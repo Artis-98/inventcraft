@@ -1176,7 +1176,7 @@ class Viewport(QtWidgets.QWidget):
         """A flat see-through polygon through 3D corners, such as a box."""
         if not self._ready or len(corners) < 3:
             return None
-        from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
+        from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,  # noqa
                                         BRepBuilderAPI_MakePolygon)
         try:
             ring = BRepBuilderAPI_MakePolygon()
@@ -2938,6 +2938,63 @@ class Viewport(QtWidgets.QWidget):
         for obj in self._overlay:
             self.context.Remove(obj, False)
         self._overlay = []
+
+    def show_images(self, owner: str, items) -> None:
+        """Pictures on sketch planes, for ``owner`` (the sketch being
+        edited, or the visible sketches): each item is (key, four corners
+        in 3D, the PNG's bytes, transparency).  A picture already shown
+        under the same key stays; the owner's others go.  Kept apart from
+        the overlay, so the sketch's every redraw does not reload them."""
+        if not self._ready or self.context is None:
+            return
+        from OCP.AIS import AIS_TexturedShape
+        from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,  # noqa
+                                        BRepBuilderAPI_MakePolygon)
+        from OCP.TCollection import TCollection_AsciiString
+        shown = self.__dict__.setdefault("_images", {})
+        mine = shown.setdefault(owner, {})
+        wanted = {}
+        for key, corners, data, transparency in items:
+            wanted[key] = (corners, data, transparency)
+        for key in [k for k in mine if k not in wanted]:
+            self.context.Remove(mine.pop(key), False)
+        for key, (corners, data, transparency) in wanted.items():
+            if key in mine:
+                continue
+            path = _image_file(data)
+            if path is None:
+                continue
+            try:
+                # the face in the picture's own frame, from its first
+                # corner along its bottom edge, so the texture, which is
+                # laid out along the face's own directions, turns and
+                # stretches with it
+                o, a, _c, d = [gp_Pnt(*c) for c in corners]
+                along, up = gp_Vec(o, a), gp_Vec(o, d)
+                width, height = along.Magnitude(), up.Magnitude()
+                if width < 1e-9 or height < 1e-9:
+                    continue
+                frame = gp_Ax3(o, gp_Dir(along.Crossed(up)), gp_Dir(along))
+                face = BRepBuilderAPI_MakeFace(
+                    gp_Pln(frame), 0.0, width, 0.0, height).Face()
+                ais = AIS_TexturedShape(face)
+                ais.SetTextureFileName(TCollection_AsciiString(path))
+                ais.SetTextureMapOn()
+                ais.SetTextureRepeat(False, 1.0, 1.0)
+                ais.SetTextureScale(True, 1.0, 1.0)
+                ais.SetTextureOrigin(True, 0.0, 0.0)
+                ais.DisableTextureModulate()
+                ais.SetDisplayMode(3)
+                if transparency > 0:
+                    ais.SetTransparency(min(0.95, float(transparency)))
+                # not marked infinite, as the overlay is: OpenCASCADE then
+                # draws no texture on it.  Fit All takes the picture in.
+                self.context.Display(ais, False)
+                self.context.Deactivate(ais)
+            except Exception:
+                continue
+            mine[key] = ais
+        self.view.Redraw() if self.view is not None else None
 
     def set_cosmetic(self, shapes, colour: str = "#1f252c",
                      width: float = 1.4) -> None:
@@ -4755,3 +4812,23 @@ Viewport.CUBE_BUTTONS["nav_look"] = ((_NAV_X, _NAV_TOP + 3 * _NAV_STEP), (
 Viewport.CUBE_BUTTONS["nav_fit"] = ((_NAV_X, _NAV_TOP + 4 * _NAV_STEP), (
     (((-7.0, -7.0), (7.0, -7.0), (7.0, 7.0), (-7.0, 7.0)), True),
     (((-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)), True)))
+
+
+def _image_file(data: bytes):
+    """A picture's bytes as a file OpenCASCADE can load its texture from,
+    written once per picture to the temporary folder."""
+    import hashlib
+    import tempfile
+    if not data:
+        return None
+    folder = os.path.join(tempfile.gettempdir(), "inventcraft-images")
+    path = os.path.join(folder, hashlib.sha1(data).hexdigest() + ".png")
+    if not os.path.exists(path):
+        try:
+            os.makedirs(folder, exist_ok=True)
+            with open(path + ".part", "wb") as handle:
+                handle.write(data)
+            os.replace(path + ".part", path)
+        except OSError:
+            return None
+    return path

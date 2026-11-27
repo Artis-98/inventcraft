@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -343,6 +344,8 @@ class SketchEditor(QtCore.QObject):
         self.selected_entities = []
         self.selected_points = []
         self.selected_texts = []
+        self.selected_images = []
+        self._drag_image = None
         self._drag_offset = (0.0, 0.0)
         self._box_start = self._box_end = None
         self._hover_point = None
@@ -376,6 +379,12 @@ class SketchEditor(QtCore.QObject):
     def end(self) -> None:
         if self.sketch is not None:
             self.sketch.name_pool = None
+        try:
+            self.viewport.show_images("editor", [])
+        except Exception:
+            pass
+        self.selected_images = []
+        self._drag_image = None
         self.viewport.fit_extra = None
         self.sketch = None
         self.references = []
@@ -990,6 +999,7 @@ class SketchEditor(QtCore.QObject):
         self.selected_entities = []
         self.selected_points = []
         self.selected_texts = []
+        self.selected_images = []
         self._midpoint_picks = set()
         self._box_start = self._box_end = None
         self._hover_point = None
@@ -1133,6 +1143,7 @@ class SketchEditor(QtCore.QObject):
         target.entities = restored.entities
         target.constraints = restored.constraints
         target.texts = restored.texts
+        target.images = restored.images
         target._next_id = restored._next_id
         self._pending = []
         self._dim_target = None
@@ -1292,7 +1303,10 @@ class SketchEditor(QtCore.QObject):
                 len(self.sketch.constraints), self.sketch._next_id,
                 tuple(sorted((t.id, t.text, t.font, t.size, t.angle,
                               t.bold, t.italic)
-                             for t in self.sketch.texts.values())))
+                             for t in self.sketch.texts.values())),
+                tuple(sorted(tuple(sorted(i.to_dict().items()))
+                             for i in getattr(self.sketch, "images",
+                                              {}).values())))
 
     def _press_hits(self, u: float, v: float) -> bool:
         """Whether a press here would grab something to drag."""
@@ -1302,10 +1316,18 @@ class SketchEditor(QtCore.QObject):
             return True
         eid, pid = self.pick(u, v)
         return (eid is not None or pid is not None
-                or self.text_at(u, v) is not None)
+                or self.text_at(u, v) is not None
+                or self.image_grip_at(u, v) is not None
+                or self.image_at(u, v) is not None)
 
     def _on_drag_start(self, u: float, v: float) -> None:
         if not self.active or self.tool != "select":
+            return
+        # a picked picture's grips first: they sit on its corners, over
+        # whatever is drawn there
+        grip = self.image_grip_at(u, v)
+        if grip is not None:
+            self._start_image_drag(grip[0], grip[1], u, v)
             return
         dim = self.pick_dimension(u, v)
         if dim is not None:
@@ -1322,12 +1344,24 @@ class SketchEditor(QtCore.QObject):
             self._drag_offset = (u - anchor.x, v - anchor.y)
             return
         if pid is None and eid is None:
+            # a picture is under the geometry, so it moves only when
+            # nothing drawn on the sketch is where the drag began
+            iid = self.image_at(u, v)
+            if iid is not None:
+                if iid not in self.selected_images:
+                    self.selected_images = [iid]
+                self._drag_point = None
+                self._start_image_drag(iid, "move", u, v)
+                return
             # nothing under the cursor, so the drag is a selection box
             self._box_start = (u, v)
             self._box_end = (u, v)
 
     def _on_drag_move(self, u: float, v: float) -> None:
         if not self.active:
+            return
+        if self._drag_image is not None:
+            self._move_image_drag(u, v)
             return
         if self._box_start is not None:
             self._box_end = (u, v)
@@ -1533,6 +1567,12 @@ class SketchEditor(QtCore.QObject):
             tid = self.text_at(u, v)
             if tid is not None:
                 self.edit_text(tid)
+                return
+            eid, pid = self.pick(u, v)
+            iid = self.image_at(u, v) if eid is None and pid is None \
+                else None
+            if iid is not None:
+                self.edit_image(iid)
             return
         c = self.sketch.constraints[cid]
         current = (unitlib.for_display(
@@ -1926,6 +1966,10 @@ class SketchEditor(QtCore.QObject):
                                            reach * math.sin(half))
 
     def _on_drag_end(self) -> None:
+        if self._drag_image is not None:
+            self._drag_image = None
+            self._touch()
+            return
         if self._box_start is not None:
             self._apply_box()
             return
@@ -2180,6 +2224,20 @@ class SketchEditor(QtCore.QObject):
                     self.status_changed.emit(
                         "Text selected - double-click to edit it, Delete to "
                         "remove it.")
+                return
+            iid = self.image_at(u, v)
+            if iid is not None:
+                if bool(modifiers & QtCore.Qt.ControlModifier):
+                    if iid in self.selected_images:
+                        self.selected_images.remove(iid)
+                    else:
+                        self.selected_images.append(iid)
+                else:
+                    self.selected_images = ([] if self.selected_images == [iid]
+                                            else [iid])
+                self.render()
+                if self.selected_images:
+                    self.status_changed.emit(self.IMAGE_HINT)
                 return
         # a glyph sits on top of the geometry it belongs to, so it gets the
         # click first - otherwise it could never be hit
@@ -3611,6 +3669,240 @@ class SketchEditor(QtCore.QObject):
         self._touch()
         return True
 
+    # -- pictures to trace over -------------------------------------------
+
+    IMAGE_HINT = ("Picture selected - drag it to move, a corner to scale, "
+                  "the round grip to turn it; double-click for exact values, "
+                  "Delete to remove it.")
+    # where pictures' bytes are kept, by hash: the part's own store, set by
+    # the window when a sketch is opened
+    image_store: Dict[str, bytes] = {}
+    image_adder = None
+
+    def insert_image(self, path: str) -> Optional[int]:
+        """A picture from a file put on the sketch, its longer side 100
+        mm (in the sketch's units), its middle on the sketch origin, and
+        picked so it can be moved and sized straight away."""
+        if not self.active or self.sketch is None:
+            return None
+        picture = QtGui.QImage(path)
+        if picture.isNull():
+            self._complain("That file could not be read as a picture.")
+            return None
+        # big photos are kept at a size that traces as well and saves small
+        most = 2400
+        if max(picture.width(), picture.height()) > most:
+            picture = picture.scaled(most, most, QtCore.Qt.KeepAspectRatio,
+                                     QtCore.Qt.SmoothTransformation)
+        buffer = QtCore.QBuffer()
+        buffer.open(QtCore.QIODevice.WriteOnly)
+        picture.save(buffer, "PNG")
+        data = bytes(buffer.data())
+        if self.image_adder is not None:
+            key = self.image_adder(data)
+        else:
+            import hashlib
+            key = hashlib.sha1(data).hexdigest()
+        self.image_store[key] = data
+        long_side = 100.0          # the sketch keeps millimetres
+        w, h = picture.width(), picture.height()
+        width = long_side if w >= h else long_side * w / h
+        height = long_side if h >= w else long_side * h / w
+        self.begin_change()
+        iid = self.sketch.add_image(key, width, height, 0.0, 0.0,
+                                    name=os.path.basename(path))
+        self.clear_selection()
+        self.selected_images = [iid]
+        self._touch()
+        self.status_changed.emit(self.IMAGE_HINT)
+        return iid
+
+    def image_at(self, u: float, v: float) -> Optional[int]:
+        """The picture under this point, the one on top where several
+        overlap."""
+        if self.sketch is None:
+            return None
+        for iid in reversed(list(getattr(self.sketch, "images", {}))):
+            if self.sketch.images[iid].contains(u, v):
+                return iid
+        return None
+
+    def _image_grips(self, picture) -> List[Tuple[str, Tuple[float, float]]]:
+        """A picked picture's grips: its four corners to scale it, and a
+        round one above its top edge to turn it."""
+        grips = [("corner%d" % k, c) for k, c in
+                 enumerate(picture.corners())]
+        lift = picture.height / 2.0 + 14.0 * self.viewport.pixel_scale()
+        a = math.radians(picture.angle)
+        grips.append(("rotate", (picture.x - lift * math.sin(a),
+                                 picture.y + lift * math.cos(a))))
+        return grips
+
+    def image_grip_at(self, u: float, v: float):
+        """(picture id, grip) under this point, of a picked picture."""
+        if self.sketch is None:
+            return None
+        tol = PICK_PIXELS * self.viewport.pixel_scale()
+        for iid in getattr(self, "selected_images", []):
+            picture = self.sketch.images.get(iid)
+            if picture is None:
+                continue
+            for name, at in self._image_grips(picture):
+                if math.hypot(at[0] - u, at[1] - v) <= tol:
+                    return iid, name
+        return None
+
+    def _start_image_drag(self, iid: int, mode: str, u: float,
+                          v: float) -> None:
+        picture = self.sketch.images.get(iid)
+        if picture is None:
+            return
+        self.begin_change()
+        self._drag_image = (iid, mode, (u, v), dict(picture.to_dict()))
+        self._box_start = self._box_end = None
+
+    def _move_image_drag(self, u: float, v: float) -> None:
+        iid, mode, start, was = self._drag_image
+        picture = self.sketch.images.get(iid)
+        if picture is None:
+            return
+        if mode == "move":
+            picture.x = was["x"] + (u - start[0])
+            picture.y = was["y"] + (v - start[1])
+        elif mode == "rotate":
+            a0 = math.atan2(start[1] - was["y"], start[0] - was["x"])
+            a1 = math.atan2(v - was["y"], u - was["x"])
+            turn = math.degrees(a1 - a0)
+            # it clicks to whole 15 degrees when near one
+            angle = (was["angle"] + turn) % 360.0
+            near = round(angle / 15.0) * 15.0
+            if abs(angle - near) < 2.0:
+                angle = near
+            picture.angle = angle % 360.0
+        else:
+            # a corner: the opposite corner stays, the picture keeps its
+            # shape, and the corner follows the pointer
+            k = int(mode[-1])
+            from ..core.sketch import SketchImage
+            ghost = SketchImage.from_dict(was)
+            fixed = ghost.corners()[(k + 2) % 4]
+            a, b = ghost.local(u, v)
+            fa, fb = ghost.local(*fixed)
+            scale = max(abs(a - fa) / max(ghost.width, 1e-9),
+                        abs(b - fb) / max(ghost.height, 1e-9), 0.01)
+            picture.width = ghost.width * scale
+            picture.height = ghost.height * scale
+            c, s = math.cos(math.radians(ghost.angle)), \
+                math.sin(math.radians(ghost.angle))
+            # the middle moves so the fixed corner stays where it was
+            corner = ghost.corners()[k]
+            du = (corner[0] - fixed[0]) * scale / 2.0
+            dv = (corner[1] - fixed[1]) * scale / 2.0
+            picture.x = fixed[0] + du
+            picture.y = fixed[1] + dv
+        self.status_changed.emit(
+            "%s: %.1f x %.1f, at %.1f, %.1f, turned %.1f\u00b0"
+            % (picture.name or "Picture", picture.width, picture.height,
+               picture.x, picture.y, picture.angle))
+        self.render()
+
+    def edit_image(self, iid: int) -> bool:
+        """Exact values for a picture: where its middle is, how wide, how
+        far turned and how see-through."""
+        picture = self.sketch.images.get(iid) if self.sketch else None
+        if picture is None:
+            return False
+        dialog = QtWidgets.QDialog(self.viewport)
+        dialog.setWindowTitle("Image Properties")
+        form = QtWidgets.QFormLayout(dialog)
+
+        def number(value, low, high, decimals=2, suffix=""):
+            box = QtWidgets.QDoubleSpinBox(dialog)
+            box.setRange(low, high)
+            box.setDecimals(decimals)
+            box.setValue(value)
+            if suffix:
+                box.setSuffix(suffix)
+            return box
+        x = number(picture.x, -1e6, 1e6)
+        y = number(picture.y, -1e6, 1e6)
+        width = number(picture.width, 0.01, 1e6)
+        height = number(picture.height, 0.01, 1e6)
+        keep = QtWidgets.QCheckBox("Keep its proportions", dialog)
+        keep.setChecked(True)
+        aspect = picture.height / max(picture.width, 1e-9)
+        width.valueChanged.connect(
+            lambda w: keep.isChecked() and height.setValue(w * aspect))
+        height.valueChanged.connect(
+            lambda h: keep.isChecked() and width.blockSignals(True)
+            or width.setValue(h / aspect) or width.blockSignals(False))
+        angle = number(picture.angle, -360.0, 360.0, 1, "\u00b0")
+        see = QtWidgets.QSpinBox(dialog)
+        see.setRange(0, 90)
+        see.setSuffix(" %")
+        see.setValue(int(round(picture.transparency * 100)))
+        form.addRow("Middle X", x)
+        form.addRow("Middle Y", y)
+        form.addRow("Width", width)
+        form.addRow("Height", height)
+        form.addRow("", keep)
+        form.addRow("Rotation", angle)
+        form.addRow("Transparency", see)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel,
+            parent=dialog)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return False
+        self.begin_change()
+        picture.x, picture.y = x.value(), y.value()
+        picture.width, picture.height = width.value(), height.value()
+        picture.angle = angle.value() % 360.0
+        picture.transparency = see.value() / 100.0
+        self._touch()
+        return True
+
+    def _image_items(self, sketch: Sketch, owner_key: str = "") -> list:
+        """What the viewport needs to show a sketch's pictures."""
+        items = []
+        for picture in getattr(sketch, "images", {}).values():
+            data = self.image_store.get(picture.image)
+            if not data:
+                continue
+            corners = [sketch.plane.to_3d(*c) for c in picture.corners()]
+            key = "%s|%s|%s" % (owner_key, picture.image, ",".join(
+                "%.6f" % c for corner in corners for c in corner)
+                + ",%.3f" % picture.transparency)
+            items.append((key, corners, data, picture.transparency))
+        return items
+
+    def _render_images(self) -> None:
+        s = self.sketch
+        # a drawing sheet's sketch is drawn on the sheet, which shows no
+        # pictures
+        if s is None or not hasattr(self.viewport, "show_images"):
+            return
+        self.viewport.show_images("editor", self._image_items(s))
+        for iid in getattr(self, "selected_images", []):
+            picture = s.images.get(iid)
+            if picture is None:
+                continue
+            outline = BRepBuilderAPI_MakePolygon()
+            for corner in picture.corners():
+                outline.Add(kernel.pnt(self._to3d(corner)))
+            outline.Close()
+            self.viewport.draw_shape(outline.Wire(), C.sketch_picked, 1.6,
+                                     dashed=True)
+            for name, at in self._image_grips(picture):
+                self.viewport.draw_point(
+                    self._to3d(at), C.sketch_picked,
+                    5.5 if name == "rotate" else 4.5,
+                    marker=(Aspect_TypeOfMarker.Aspect_TOM_O_POINT
+                            if name == "rotate"
+                            else Aspect_TypeOfMarker.Aspect_TOM_O))
+
     def text_at(self, u: float, v: float) -> Optional[int]:
         """The text whose box is under this point, if any."""
         if self.sketch is None:
@@ -3762,6 +4054,17 @@ class SketchEditor(QtCore.QObject):
             return
         dims = [c for c in self.selected_dimensions
                 if c in self.sketch.constraints]
+        pictures = [i for i in getattr(self, "selected_images", [])
+                    if i in getattr(self.sketch, "images", {})]
+        if pictures:
+            self.begin_change()
+            for iid in pictures:
+                self.sketch.remove_image(iid)
+            self.selected_images = []
+            if not self.selected_entities and not self.selected_points \
+                    and not dims and not self.selected_texts:
+                self._touch()
+                return
         texts = [t for t in getattr(self, "selected_texts", [])
                  if t in self.sketch.texts]
         if texts:
@@ -4021,6 +4324,7 @@ class SketchEditor(QtCore.QObject):
             return
 
         self._render_references()
+        self._render_images()
         s = self.sketch
         conflicting = set()
         for cid in s.conflicting:

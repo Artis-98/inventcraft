@@ -39,6 +39,10 @@ DESCRIPTIONS = {
     "extrude": "A sketch's regions pushed along the sketch normal: join, "
                "cut, intersect or a new solid.",
     "revolve": "A sketch's regions turned about an axis.",
+    "coil": "A sketch's region wound round an axis: a spring or a thread "
+            "(method pitch_turns, turns_height or pitch_height, with "
+            "pitch, turns, height, taper, left_hand), or a flat spiral "
+            "(method spiral: pitch is how far it moves out each turn).",
     "primitive": "A box, cylinder, sphere, cone or torus.",
     "fillet": "Rounded edges.",
     "chamfer": "Bevelled edges.",

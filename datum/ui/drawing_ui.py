@@ -1895,6 +1895,21 @@ class DrawingController(QtCore.QObject):
 
     # --------------------------------------------------------------- output
 
+    def edit_styles(self) -> bool:
+        """The Styles Editor: the drawing's line and text styles, all of
+        them, changed in one place."""
+        doc = self.document
+        if doc is None:
+            return False
+        dialog = StylesEditorDialog(self.host, doc)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return False
+        if not dialog.apply():
+            return False
+        self.canvas.update()
+        self.host.update_title()
+        return True
+
     def export_pdf(self, all_sheets: bool = True) -> None:
         self.refine_now()
         doc = self.document
@@ -2405,6 +2420,141 @@ class DimensionDialog(QtWidgets.QDialog):
             style.line_width = width.value()
             self.doc.styles["dimension"] = style
             self.doc.modified = True
+
+
+class StylesEditorDialog(QtWidgets.QDialog):
+    """Inventor's Styles Editor, for a drawing: every line and text style
+    it is drawn with, in one place, each with its line width, text
+    height, arrow size and colour.  What is changed here changes every
+    view, dimension and note on every sheet that uses the style."""
+
+    # the order Inventor lists them in, near enough, and what each is for
+    ORDER = (("visible", "Visible edges"), ("hidden", "Hidden edges"),
+             ("smooth", "Tangent edges"), ("outline", "Outline"),
+             ("centre", "Centre lines and marks"),
+             ("dimension", "Dimensions"), ("text", "Text and notes"),
+             ("section", "Section lines and labels"),
+             ("hatch", "Hatching"), ("thread", "Threads"),
+             ("border", "Border and title block"))
+
+    def __init__(self, parent, doc) -> None:
+        super().__init__(parent)
+        self.doc = doc
+        self.setWindowTitle("Styles Editor")
+        self.setMinimumWidth(520)
+        # worked on as copies: Cancel leaves the drawing as it was
+        self.styles = {key: dwg.Style.from_dict(style.to_dict())
+                       for key, style in doc.styles.items()}
+        for key, _label in self.ORDER:
+            self.styles.setdefault(key, dwg.default_styles().get(
+                key, dwg.Style()))
+        root = QtWidgets.QHBoxLayout(self)
+        self.list = QtWidgets.QListWidget()
+        self.list.setMaximumWidth(220)
+        for key, label in self.ORDER:
+            item = QtWidgets.QListWidgetItem(label)
+            item.setData(QtCore.Qt.UserRole, key)
+            self.list.addItem(item)
+        root.addWidget(self.list)
+
+        side = QtWidgets.QVBoxLayout()
+        form = QtWidgets.QFormLayout()
+
+        def number(low, high, decimals=2):
+            box = QtWidgets.QDoubleSpinBox()
+            box.setRange(low, high)
+            box.setDecimals(decimals)
+            box.setSuffix(" mm")
+            box.setSingleStep(0.05 if decimals == 2 else 0.5)
+            return box
+        self.width = number(0.05, 3.0)
+        self.width.setToolTip("How thick the line is drawn, on paper")
+        self.height = number(1.0, 20.0, 1)
+        self.height.setToolTip("How tall the letters are, on paper")
+        self.arrow = number(0.5, 12.0, 1)
+        self.arrow.setToolTip("How long the arrowheads are, on paper")
+        self.colour = QtWidgets.QPushButton()
+        self.colour.setToolTip("The colour it is drawn in")
+        self.colour.clicked.connect(self._pick_colour)
+        form.addRow("Line width", self.width)
+        form.addRow("Text height", self.height)
+        form.addRow("Arrow size", self.arrow)
+        form.addRow("Colour", self.colour)
+        side.addLayout(form)
+        reset = QtWidgets.QPushButton("Back to the standard's")
+        reset.setToolTip("This style as the drawing standard has it")
+        reset.clicked.connect(self._reset)
+        side.addWidget(reset)
+        side.addStretch(1)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        side.addWidget(buttons)
+        root.addLayout(side, 1)
+
+        self._key = None
+        self.list.currentRowChanged.connect(self._show)
+        for box in (self.width, self.height, self.arrow):
+            box.valueChanged.connect(self._store)
+        self.list.setCurrentRow(0)
+
+    def _show(self, row: int) -> None:
+        item = self.list.item(row)
+        if item is None:
+            return
+        self._key = None            # nothing stored while the boxes fill
+        key = item.data(QtCore.Qt.UserRole)
+        style = self.styles[key]
+        self.width.setValue(style.line_width)
+        self.height.setValue(style.text_height)
+        self.arrow.setValue(style.arrow_size)
+        self._paint_colour(style.colour)
+        self._key = key
+
+    def _store(self, *_a) -> None:
+        if self._key is None:
+            return
+        style = self.styles[self._key]
+        style.line_width = self.width.value()
+        style.text_height = self.height.value()
+        style.arrow_size = self.arrow.value()
+
+    def _paint_colour(self, colour: str) -> None:
+        self.colour.setText(colour)
+        self.colour.setStyleSheet(
+            "QPushButton { background: %s; color: %s; }"
+            % (colour, "#ffffff" if QtGui.QColor(colour).lightness() < 140
+               else "#000000"))
+
+    def _pick_colour(self) -> None:
+        if self._key is None:
+            return
+        chosen = QtWidgets.QColorDialog.getColor(
+            QtGui.QColor(self.styles[self._key].colour), self, "Colour")
+        if chosen.isValid():
+            self.styles[self._key].colour = chosen.name()
+            self._paint_colour(chosen.name())
+
+    def _reset(self) -> None:
+        if self._key is None:
+            return
+        standard = dwg.default_styles().get(self._key, dwg.Style())
+        self.styles[self._key] = dwg.Style.from_dict(standard.to_dict())
+        self._show(self.list.currentRow())
+
+    def apply(self) -> bool:
+        """The styles onto the drawing, as one undo step; False when
+        nothing changed."""
+        before = {k: v.to_dict() for k, v in self.doc.styles.items()}
+        after = {k: v.to_dict() for k, v in self.styles.items()}
+        if all(before.get(k) == v for k, v in after.items()):
+            return False
+        self.doc.push_undo()
+        for key, style in self.styles.items():
+            self.doc.styles[key] = style
+        self.doc.modified = True
+        return True
 
 
 class PartsListDialog(QtWidgets.QDialog):

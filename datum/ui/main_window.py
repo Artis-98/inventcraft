@@ -27,6 +27,7 @@ from ..core.features import (
     DirectEditFeature, DeleteBodyFeature,
     PrimitiveFeature, RevolveFeature, ShellFeature, SketchFeature,
     SweepFeature, WorkPlaneFeature, plane_from_face, CodeFeature,
+    CoilFeature,
     WorkAxisFeature, SplitFeature, CombineFeature, EmbossFeature,
     SheetFaceFeature,
     FlangeFeature, HemFeature, FoldFeature, ContourFlangeFeature,
@@ -182,7 +183,8 @@ class _QuickLooks(QtCore.QObject):
         future.add_done_callback(lambda _f: self.arrived.emit())
 
     def _arrived(self) -> None:
-        if self.over or self.shown or self.exact.done()                 or not all(f.done() for f in self.futures):
+        if self.over or self.shown or self.exact.done() \
+            or not all(f.done() for f in self.futures):
             return
         try:
             results = [f.result() for f in self.futures]
@@ -573,6 +575,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(lambda: self.new_feature(SweepFeature))
         panel.add_small("loft", "Loft", "Blend between sketch sections"
                         ).clicked.connect(lambda: self.new_feature(LoftFeature))
+        panel.add_small("sweep", "Coil",
+                        "Wind a profile round an axis: a spring, a thread "
+                        "or a flat spiral").clicked.connect(
+            lambda: self.new_feature(CoilFeature))
         panel.add_small("emboss", "Emboss",
                         "Raise text or a profile out of a face, or engrave "
                         "it in, flat or curved").clicked.connect(
@@ -723,6 +729,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "into this sketch, as Inventor's Insert ACAD: a "
                         "title block drawn in AutoCAD, say"
                         ).clicked.connect(self.import_sketch_dxf)
+        panel.add_small("import", "Insert Image",
+                        "Put a picture on the sketch to trace over: a photo, "
+                        "a scan or a drawing. Drag it to move, its corners to "
+                        "scale, its round grip to turn it"
+                        ).clicked.connect(self.insert_sketch_image)
 
         panel = sketch.add_panel("Format")
         self.construction_btn = panel.add_small(
@@ -1107,6 +1118,11 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("properties", "Document Settings",
                         "This drawing's own: units and its standard"
                         ).clicked.connect(self.document_settings)
+        panel.add_small("dimension", "Styles Editor",
+                        "The drawing's line and text styles: line widths, "
+                        "text heights, arrows and colours, for dimensions, "
+                        "notes, edges and the rest"
+                        ).clicked.connect(lambda: ui.edit_styles())
         panel = tools.add_panel("Manage")
         panel.add_small("properties", "icProperties",
                         "Title, part number, units, mass and bounding box"
@@ -3620,6 +3636,8 @@ class MainWindow(QtWidgets.QMainWindow):
     # =============================================================== rebuild
 
     def rebuild(self, keep_camera: bool = True):
+        if self.in_cam or self.in_assembly:
+            self.viewport.show_images("visible", [])
         if self.in_cam:
             report = self.cam_ui.rebuild(keep_camera)
             self._after_rebuild()
@@ -3866,12 +3884,17 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.viewport.clear_overlay()
         units = getattr(self.document, "units", "mm") or "mm"
+        pictures = []
+        self.editor.image_store = self.document.images
         for feature in self.document.sketch_features():
             if self.browser.is_sketch_hidden(feature.id, self.document):
                 continue
             if feature.suppressed:
                 continue
             self.editor.draw_reference(feature.sketch, units)
+            pictures += self.editor._image_items(feature.sketch,
+                                                 str(feature.id))
+        self.viewport.show_images("visible", pictures)
         self._draw_work_axes()
         self.model_annotate.draw()
         self._show_tree_pick()
@@ -4027,7 +4050,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.editor.active:
             self.finish_sketch()
         needs_sketch = (ExtrudeFeature, RevolveFeature, HoleFeature,
-                        SweepFeature, LoftFeature)
+                        SweepFeature, LoftFeature, CoilFeature)
         if cls in needs_sketch:
             wanted = 2 if cls in (SweepFeature, LoftFeature) else 1
             if len(self.document.sketch_features()) < wanted:
@@ -4969,6 +4992,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # the part as it stands under the sketch: its corners and edge
         # middles are places to snap to
         self.editor.set_model_shape(self.document.shape)
+        # the part keeps the pictures a sketch traces over
+        self.editor.image_store = self.document.images
+        self.editor.image_adder = self.document.add_image
+        # the visible sketches' pictures go while one is edited: its own
+        # are drawn by the editor, where they can be moved
+        self.viewport.show_images("visible", [])
         self.editor.begin(feature.sketch, self.document.parameter_view())
         self._draw_visible_planes()      # clears them while sketching
         # swing round to the plane rather than snapping, so it stays obvious
@@ -6439,7 +6468,9 @@ class MainWindow(QtWidgets.QMainWindow):
         builds it exactly, and the quick look is drawn when it comes, until
         the exact one replaces it.  See Document.preview_requests."""
         looks = _QuickLooks(self, document, exact)
-        if document is not self.document or self.in_place                 or getattr(self, "_active_dialog", None) is not None                 or getattr(self, "flat_mode", False) or self.editor.active:
+        if document is not self.document or self.in_place \
+            or getattr(self, "_active_dialog", None) is not None \
+            or getattr(self, "flat_mode", False) or self.editor.active:
             return looks
         try:
             spare = max(0, helpers.ready - 1)
@@ -6939,6 +6970,17 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.status_message.setStyleSheet("")
         self.status_message.setText("Exported %s" % os.path.basename(written))
+
+    def insert_sketch_image(self) -> None:
+        """Insert Image: a picture from a file onto the sketch being
+        edited, to trace over."""
+        if not self.editor.active:
+            return
+        path, _filter = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Insert Image", "",
+            "Pictures (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;All files (*)")
+        if path:
+            self.editor.insert_image(path)
 
     def import_sketch_dxf(self, path: str = "") -> int:
         """A DXF's lines and text into the sketch being edited."""

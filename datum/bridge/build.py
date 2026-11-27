@@ -499,7 +499,7 @@ class Build:
                                   "not %r" % (what, value))
             return [self.stored(v, "length", what) for v in value]
         if kind == "text":
-            if type_name == "revolve" and key == "axis":
+            if type_name in ("revolve", "coil") and key == "axis":
                 return self.axis(value, sid, data)
             if key in ("plane", "base", "plane_a", "plane_b", "dir1", "dir2",
                        "axis", "origin_axis") and isinstance(value, str) \

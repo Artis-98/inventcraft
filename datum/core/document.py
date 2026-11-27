@@ -360,7 +360,8 @@ def _suppressing(data: Dict[str, Any], keep=None, drop=None
     features = []
     for entry in data.get("features", []):
         fid = entry.get("id")
-        if (keep is not None and fid not in keep) or                 (drop is not None and fid in drop):
+        if (keep is not None and fid not in keep) or \
+            (drop is not None and fid in drop):
             entry = dict(entry, suppressed=True)
         features.append(entry)
     out["features"] = features
@@ -603,6 +604,8 @@ class Document:
         self.remote_key = uuid.uuid4().hex
         self._remote_shapes: Dict[str, TopoDS_Shape] = {}
         self._remote_recent: List[List[str]] = []
+        # pictures shown on sketches, PNG bytes by hash; see add_image
+        self.images: Dict[str, bytes] = {}
         # which bodies each feature read and changed when it last built,
         # and the bodies it made, by name: (reads, writes, made).  What
         # says which bodies can be previewed apart; see preview_requests()
@@ -1909,6 +1912,7 @@ class Document:
             path, self.doc_type, self.to_dict(), units=self.units,
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
+            blobs=self.image_blobs(),
         )
         self.path = written
         self.modified = False
@@ -1930,6 +1934,27 @@ class Document:
         doc.modified = opened.migrated_from is not None
         doc.migrated_from = opened.migrated_from
         doc.thumbnail = opened.thumbnail
+        doc.images = {name[:-4]: data for name, data in opened.blobs.items()
+                      if name.endswith(".png")}
         if build:
             doc.rebuild()
         return doc
+
+    def add_image(self, data: bytes) -> str:
+        """A picture's PNG bytes kept with the part; the hash a sketch
+        refers to it by."""
+        import hashlib
+        key = hashlib.sha1(data).hexdigest()
+        self.images[key] = data
+        return key
+
+    def image_blobs(self) -> Dict[str, bytes]:
+        """The pictures some sketch still shows, for the file; one
+        removed from every sketch is not saved."""
+        wanted = set()
+        for feature in self.features:
+            sketch = getattr(feature, "sketch", None)
+            for picture in getattr(sketch, "images", {}).values():
+                wanted.add(picture.image)
+        return {key + ".png": self.images[key] for key in wanted
+                if key in self.images}

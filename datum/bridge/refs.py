@@ -315,7 +315,7 @@ class Resolver:
 
     EDGE_RE = re.compile(r"^(?P<face>.+?)\.edge\((?P<other>.+)\)$")
     SKETCH_OF = {"extrude": "profile", "revolve": "profile",
-                 "sweep": "profile", "loft": "sections"}
+                 "coil": "profile", "sweep": "profile", "loft": "sections"}
 
     def _sketch_id(self, f) -> Optional[int]:
         if f.type_name == "loft":

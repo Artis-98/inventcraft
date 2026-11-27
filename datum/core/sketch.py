@@ -330,6 +330,63 @@ class SketchText:
                    italic=bool(d.get("italic", False)))
 
 
+@dataclass
+class SketchImage:
+    """A picture placed on a sketch to trace over: a photo, a scan, a
+    drawing.  Only where it sits is kept here: its middle, its size, its
+    turn and how see-through it is.  The picture itself is kept once in
+    the part file, under ``image``, the hash of its bytes, so a rebuild
+    never carries it about.  It is not geometry: nothing extrudes it."""
+
+    id: int
+    image: str
+    name: str = ""
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 100.0
+    height: float = 100.0
+    angle: float = 0.0          # degrees, anticlockwise from the sketch X
+    transparency: float = 0.3   # 0 solid, 1 invisible
+
+    def corners(self) -> List[Tuple[float, float]]:
+        """Bottom left, bottom right, top right, top left, in the sketch."""
+        c, s = math.cos(math.radians(self.angle)), \
+            math.sin(math.radians(self.angle))
+        out = []
+        for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            u, v = dx * self.width / 2.0, dy * self.height / 2.0
+            out.append((self.x + u * c - v * s, self.y + u * s + v * c))
+        return out
+
+    def local(self, u: float, v: float) -> Tuple[float, float]:
+        """A sketch point in the picture's own frame, from its middle."""
+        c, s = math.cos(math.radians(self.angle)), \
+            math.sin(math.radians(self.angle))
+        du, dv = u - self.x, v - self.y
+        return du * c + dv * s, -du * s + dv * c
+
+    def contains(self, u: float, v: float, margin: float = 0.0) -> bool:
+        a, b = self.local(u, v)
+        return (abs(a) <= self.width / 2.0 + margin
+                and abs(b) <= self.height / 2.0 + margin)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "image": self.image, "name": self.name,
+                "x": self.x, "y": self.y, "width": self.width,
+                "height": self.height, "angle": self.angle,
+                "transparency": self.transparency}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "SketchImage":
+        return cls(id=int(d["id"]), image=str(d.get("image", "")),
+                   name=str(d.get("name", "")),
+                   x=float(d.get("x", 0.0)), y=float(d.get("y", 0.0)),
+                   width=float(d.get("width", 100.0)),
+                   height=float(d.get("height", 100.0)),
+                   angle=float(d.get("angle", 0.0)),
+                   transparency=float(d.get("transparency", 0.3)))
+
+
 class Sketch:
     """A constrained 2D profile living on a :class:`SketchPlane`."""
 
@@ -342,6 +399,8 @@ class Sketch:
         # geometry cast from the model, re-cast whenever it changes
         self.projections: List[Projection] = []
         self.texts: Dict[int, SketchText] = {}
+        # pictures to trace over; see SketchImage
+        self.images: Dict[int, SketchImage] = {}
         self._next_id = 1
         self.dof = 0
         self.solve_message = ""
@@ -666,6 +725,19 @@ class Sketch:
         self.texts[tid] = SketchText(tid, pid, text, font, float(size),
                                      float(angle), bold, italic)
         return tid
+
+    def add_image(self, image: str, width: float, height: float,
+                  x: float = 0.0, y: float = 0.0, name: str = "",
+                  angle: float = 0.0, transparency: float = 0.3) -> int:
+        """A picture, by the hash it is kept under, centred at (x, y)."""
+        iid = self._new_id()
+        self.images[iid] = SketchImage(iid, image, name, float(x), float(y),
+                                       float(width), float(height),
+                                       float(angle), float(transparency))
+        return iid
+
+    def remove_image(self, iid: int) -> None:
+        self.images.pop(iid, None)
 
     def text_of_point(self, pid: int) -> Optional[int]:
         for text in self.texts.values():
@@ -1505,6 +1577,8 @@ class Sketch:
             "constraints": [c.to_dict() for c in self.constraints.values()],
             "projections": [p.to_dict() for p in self.projections],
             "texts": [t.to_dict() for t in self.texts.values()],
+            **({"images": [i.to_dict() for i in self.images.values()]}
+               if self.images else {}),
         }
 
     @classmethod
@@ -1527,9 +1601,15 @@ class Sketch:
             text = SketchText.from_dict(record)
             if text.point in s.points:
                 s.texts[text.id] = text
+        for record in data.get("images", []):
+            try:
+                picture = SketchImage.from_dict(record)
+            except (KeyError, TypeError, ValueError):
+                continue
+            s.images[picture.id] = picture
         s._next_id = int(data.get("next_id", max(
             [1] + list(s.points) + list(s.entities) + list(s.constraints)
-            + list(s.texts)) + 1))
+            + list(s.texts) + list(s.images)) + 1))
         return s
 
     def add_projection(self, source: Dict[str, Any], entities: List[int],

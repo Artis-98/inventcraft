@@ -24,7 +24,7 @@ from ..core.features import (
     HoleFeature, ImportFeature, LoftFeature, MirrorFeature, MoveFeature,
     PatternFeature, PrimitiveFeature, RevolveFeature, ShellFeature,
     SketchFeature, SweepFeature, WorkPlaneFeature, CodeFeature,
-    AXIS_PREFIX, WorkAxisFeature,
+    AXIS_PREFIX, WorkAxisFeature, CoilFeature, COIL_METHODS,
     SplitFeature, CombineFeature, EmbossFeature, SheetFaceFeature,
     FlangeFeature, DirectEditFeature, DeleteBodyFeature,
     HemFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature,
@@ -46,6 +46,7 @@ OP_OPTIONS = [(op, OP_ICONS[op],
 
 # feature types that put a solid into the part
 SOLID_MAKERS = (ExtrudeFeature, RevolveFeature, SweepFeature, LoftFeature,
+                CoilFeature,
                 PrimitiveFeature, ImportFeature, CodeFeature,
                 FrameMemberFeature)
 
@@ -940,6 +941,29 @@ class ExtrudeDialog(FeatureDialog):
                                                 self.preview()))
         self.match_side.toggled.connect(lambda _on: self.preview())
 
+        # Thin: a wall along the profile instead of the profile filled in;
+        # with no region picked, the sketch's open profile gets the wall
+        self.thin = QtWidgets.QCheckBox("Thin")
+        self.thin.setToolTip(
+            "A wall of the given thickness along the profile's edges, "
+            "instead of the profile filled in. An open profile works too.")
+        self.form.add("", self.thin)
+        self.thickness = self.expression(self.feature.thickness)
+        self.thickness.setToolTip("How thick the wall is")
+        self.form.add("Thickness", self.thickness)
+        self.thin_side = QtWidgets.QComboBox()
+        self.thin_side.addItem("One side (inside)", "one")
+        self.thin_side.addItem("Other side (outside)", "other")
+        self.thin_side.addItem("Both sides, half each", "middle")
+        self.thin_side.setToolTip(
+            "Which side of the profile the wall goes: inside a closed "
+            "profile, or outside it, or straddling the line")
+        self.form.add("Wall side", self.thin_side)
+        self.thin.toggled.connect(lambda _on: (self._sync_enabled(),
+                                               self.preview()))
+        self.thin_side.currentIndexChanged.connect(
+            lambda _i: self.preview())
+
         self.form.add_section("Advanced")
         self.taper = self.expression(self.feature.taper, "deg")
         self.form.add("Taper", self.taper)
@@ -1008,10 +1032,14 @@ class ExtrudeDialog(FeatureDialog):
         # a taper grows from the sketch, so it only makes sense one way
         self.taper.setEnabled(
             mode == "distance" and direction != "symmetric")
-        self.form.set_visible(self.match_row, bool(self._open_sketch))
+        thin = self.thin.isChecked()
+        self.form.set_visible(self.match_row,
+                              bool(self._open_sketch) and not thin)
         self.match_side.setEnabled(self.match.isChecked())
+        self.form.set_visible(self.thickness, thin)
+        self.form.set_visible(self.thin_side, thin)
         if getattr(self, "profiles", None) is not None:
-            self.profiles.setEnabled(not self.match.isChecked())
+            self.profiles.setEnabled(not self.match.isChecked() or thin)
 
     def load(self):
         self.load_boolean()
@@ -1036,6 +1064,10 @@ class ExtrudeDialog(FeatureDialog):
         self.match.setChecked(self.feature.match_shape
                               and bool(self._open_sketch))
         self.match_side.setChecked(self.feature.match_flip)
+        self.thin.setChecked(self.feature.thin)
+        self.thickness.set_text(self.feature.thickness)
+        self.thin_side.setCurrentIndex(
+            max(0, self.thin_side.findData(self.feature.thin_side)))
         self._sync_enabled()
 
     def store(self):
@@ -1059,10 +1091,17 @@ class ExtrudeDialog(FeatureDialog):
         self.feature.extend_face = self.extend_face.isChecked()
         self.feature.taper = self.taper.text()
         self.feature.taper2 = self.taper2.text()
-        matching = self.match.isChecked() and bool(self._open_sketch)
+        thin = self.thin.isChecked()
+        matching = (self.match.isChecked() and bool(self._open_sketch)
+                    and not thin)
         self.feature.match_shape = matching
         self.feature.match_flip = self.match_side.isChecked()
-        self.feature.sketch_id = (self._open_sketch if matching
+        self.feature.thin = thin
+        self.feature.thickness = self.thickness.text()
+        self.feature.thin_side = self.thin_side.currentData()
+        # thin with no region picked: the open profile's sketch
+        open_thin = thin and not len(self.feature.profiles)
+        self.feature.sketch_id = (self._open_sketch if matching or open_thin
                                   else self._sketch_id)
 
 
@@ -1236,6 +1275,73 @@ class RevolveDialog(FeatureDialog):
             self.feature.axis = data
         self.feature.angle = self.angle.text()
         self.feature.reversed = self.flip.isChecked()
+
+
+class CoilDialog(RevolveDialog):
+    """Inventor's Coil: a profile and an axis, as Revolve takes them, and
+    the coil's size: two of pitch, revolutions and height, or a spiral."""
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        FeatureDialog.__init__(self, host, feature, "Coil", "sweep", is_new,
+                               snapshot)
+
+    def build(self):
+        super().build()
+        # a coil has no angle; Reverse direction runs it the other way
+        # along the axis
+        self.form.set_visible(self.angle, False)
+        self.form.add_section("Size")
+        self.method = QtWidgets.QComboBox()
+        for key, label in COIL_METHODS:
+            self.method.addItem(label, key)
+        self.form.add("Type", self.method)
+        self.pitch = self.expression(self.feature.pitch)
+        self.pitch.setToolTip("How far it rises each turn; for a spiral, "
+                              "how far it moves out each turn")
+        self.form.add("Pitch", self.pitch)
+        self.turns = self.expression(self.feature.turns)
+        self.turns.setToolTip("How many times it goes round")
+        self.form.add("Revolution", self.turns)
+        self.height = self.expression(self.feature.height)
+        self.height.setToolTip("How high it rises altogether")
+        self.form.add("Height", self.height)
+        self.taper = self.expression(self.feature.taper, "deg")
+        self.taper.setToolTip("Widening as it rises, a cone instead of a "
+                              "cylinder; negative narrows it")
+        self.form.add("Taper", self.taper)
+        self.left = QtWidgets.QCheckBox("Left hand (counterclockwise)")
+        self.bind(self.left)
+        self.form.add("", self.left)
+        self.method.currentIndexChanged.connect(
+            lambda _i: (self._sync_size(), self.preview()))
+
+    def _sync_size(self) -> None:
+        method = self.method.currentData()
+        self.form.set_visible(self.pitch, method != "turns_height")
+        self.form.set_visible(self.turns, method != "pitch_height")
+        self.form.set_visible(self.height,
+                              method in ("turns_height", "pitch_height"))
+        self.form.set_visible(self.taper, method != "spiral")
+
+    def load(self):
+        super().load()
+        self.method.setCurrentIndex(
+            max(0, self.method.findData(self.feature.method)))
+        self.pitch.set_text(self.feature.pitch)
+        self.turns.set_text(self.feature.turns)
+        self.height.set_text(self.feature.height)
+        self.taper.set_text(self.feature.taper)
+        self.left.setChecked(self.feature.left_hand)
+        self._sync_size()
+
+    def store(self):
+        super().store()
+        self.feature.method = self.method.currentData()
+        self.feature.pitch = self.pitch.text()
+        self.feature.turns = self.turns.text()
+        self.feature.height = self.height.text()
+        self.feature.taper = self.taper.text()
+        self.feature.left_hand = self.left.isChecked()
 
 
 class SweepDialog(FeatureDialog):
@@ -3838,6 +3944,7 @@ class ContourFlangeDialog(FeatureDialog):
 DIALOGS = {
     ExtrudeFeature: ExtrudeDialog,
     RevolveFeature: RevolveDialog,
+    CoilFeature: CoilDialog,
     SweepFeature: SweepDialog,
     LoftFeature: LoftDialog,
     HoleFeature: HoleDialog,

@@ -1338,40 +1338,28 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
     _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
                 layout.pen_width(style.arrow_size) * 1.4)
     line(knee, end)
-    side = 1.0 if "other" in flags else -1.0      # over the line, or under
     s = h * 1.2
-    mid = knee[0] + way * (3.0 + h * 0.62 * len(size) + s)
-    if kind == "fillet":
-        line((mid - s / 2, knee[1]), (mid - s / 2, knee[1] + side * s))
-        line((mid - s / 2, knee[1] + side * s), (mid + s / 2, knee[1]))
-    elif kind == "v_butt":
-        line((mid - s / 2, knee[1] + side * s), (mid, knee[1]))
-        line((mid, knee[1]), (mid + s / 2, knee[1] + side * s))
-    elif kind == "bevel":
-        line((mid - s / 2, knee[1]), (mid - s / 2, knee[1] + side * s))
-        line((mid - s / 2, knee[1]), (mid + s / 2, knee[1] + side * s))
-    elif kind == "square_butt":
-        line((mid - s / 4, knee[1]), (mid - s / 4, knee[1] + side * s))
-        line((mid + s / 4, knee[1]), (mid + s / 4, knee[1] + side * s))
-    elif kind == "plug":
-        a = at((mid - s / 2, knee[1] + side * s * 0.6))
-        b = at((mid + s / 2, knee[1]))
-        painter.setPen(pen)
-        painter.drawRect(QtCore.QRectF(QtCore.QPointF(*a),
-                                       QtCore.QPointF(*b)).normalized())
-    else:       # spot: a circle on the line
-        r = s * 0.45 * layout.scale
-        painter.setPen(pen)
-        painter.drawEllipse(QtCore.QPointF(*at((mid, knee[1]))), r, r)
-    base = knee[1] + (side * s * 0.25 if side > 0 else -s * 0.9)
-    if size:
-        _text(painter, layout, size, view.x + mid - way * (s / 2 + 1.0),
-              view.y + base, h, align="right" if way > 0 else "left",
-              colour=colour)
-    if length:
-        _text(painter, layout, length, view.x + mid + way * (s / 2 + 1.0),
-              view.y + base, h, align="left" if way > 0 else "right",
-              colour=colour)
+    if "both" in flags:
+        other_kind, other_size, other_length = dwg.weld_other(note.text)
+        welds = [(kind, size, length, -1.0),
+                 (other_kind, other_size, other_length, 1.0)]
+    else:
+        # over the line for the other side, under it for the arrow side
+        welds = [(kind, size, length, 1.0 if "other" in flags else -1.0)]
+    widest = max(len(w[1]) for w in welds)
+    mid = knee[0] + way * (3.0 + h * 0.62 * widest + s)
+    for kind, size, length, side in welds:
+        _weld_mark(painter, layout, pen, line, at, kind, mid, knee[1],
+                   side, s)
+        base = knee[1] + (side * s * 0.25 if side > 0 else -s * 0.9)
+        if size:
+            _text(painter, layout, size,
+                  view.x + mid - way * (s / 2 + 1.0), view.y + base, h,
+                  align="right" if way > 0 else "left", colour=colour)
+        if length:
+            _text(painter, layout, length,
+                  view.x + mid + way * (s / 2 + 1.0), view.y + base, h,
+                  align="left" if way > 0 else "right", colour=colour)
     if "all_around" in flags:
         r = h * 0.55 * layout.scale
         painter.setPen(pen)
@@ -1385,6 +1373,34 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
         painter.drawPolygon(QtGui.QPolygonF(
             [QtCore.QPointF(*c) for c in flag]))
         painter.setBrush(QtCore.Qt.NoBrush)
+
+
+def _weld_mark(painter, layout, pen, line, at, kind, mid, y, side,
+               s) -> None:
+    """One weld's mark on the reference line at ``mid``: under it for the
+    arrow side (side -1), over it for the other (side 1)."""
+    if kind == "fillet":
+        line((mid - s / 2, y), (mid - s / 2, y + side * s))
+        line((mid - s / 2, y + side * s), (mid + s / 2, y))
+    elif kind == "v_butt":
+        line((mid - s / 2, y + side * s), (mid, y))
+        line((mid, y), (mid + s / 2, y + side * s))
+    elif kind == "bevel":
+        line((mid - s / 2, y), (mid - s / 2, y + side * s))
+        line((mid - s / 2, y), (mid + s / 2, y + side * s))
+    elif kind == "square_butt":
+        line((mid - s / 4, y), (mid - s / 4, y + side * s))
+        line((mid + s / 4, y), (mid + s / 4, y + side * s))
+    elif kind == "plug":
+        a = at((mid - s / 2, y + side * s * 0.6))
+        b = at((mid + s / 2, y))
+        painter.setPen(pen)
+        painter.drawRect(QtCore.QRectF(QtCore.QPointF(*a),
+                                       QtCore.QPointF(*b)).normalized())
+    else:       # spot: a circle on the line
+        r = s * 0.45 * layout.scale
+        painter.setPen(pen)
+        painter.drawEllipse(QtCore.QPointF(*at((mid, y))), r, r)
 
 
 def _symbol(painter, doc, view, note, layout, at, colour) -> None:

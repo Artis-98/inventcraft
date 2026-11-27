@@ -210,13 +210,21 @@ class DatumFile:
     # model data - a drawing's generated views, for instance, which are
     # bulky, derived, and better not tangled up with what was authored
     extra: Dict[str, Any] = field(default_factory=dict)
+    # pictures kept in the archive, by name under images/: a sketch's
+    # picture to trace over, say
+    blobs: Dict[str, bytes] = field(default_factory=dict)
+
+
+# where pictures live in the archive
+BLOB_FOLDER = "images/"
 
 
 def write(path: str, doc_type: str, geometry: Dict[str, Any],
           units: str = "mm", thumbnail: Optional[bytes] = None,
           created: str = "", application: str = "",
           references: Optional[List[Dict[str, Any]]] = None,
-          extra: Optional[Dict[str, Any]] = None) -> str:
+          extra: Optional[Dict[str, Any]] = None,
+          blobs: Optional[Dict[str, bytes]] = None) -> str:
     """Write a DATUM archive, replacing any file already at ``path``."""
     if doc_type not in DOCUMENT_TYPES:
         raise FileFormatError("unknown document type %r" % doc_type)
@@ -248,6 +256,9 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
                     compresslevel=JSON_COMPRESS_LEVEL)
             if thumbnail:
                 archive.writestr(THUMBNAIL_NAME, thumbnail,
+                                 compress_type=BLOB_COMPRESSION)
+            for name, payload in (blobs or {}).items():
+                archive.writestr(BLOB_FOLDER + str(name), payload,
                                  compress_type=BLOB_COMPRESSION)
         # the file this replaces, kept in OldVersions beside it first
         from . import oldversions
@@ -332,8 +343,12 @@ def read(path: str, expected_type: Optional[str] = None) -> DatumFile:
         if THUMBNAIL_NAME in archive.namelist():
             thumbnail = archive.read(THUMBNAIL_NAME)
         extra: Dict[str, Any] = {}
+        blobs: Dict[str, bytes] = {}
         for name in archive.namelist():
             if name in (MANIFEST_NAME, GEOMETRY_NAME, THUMBNAIL_NAME):
+                continue
+            if name.startswith(BLOB_FOLDER) and len(name) > len(BLOB_FOLDER):
+                blobs[name[len(BLOB_FOLDER):]] = archive.read(name)
                 continue
             if not name.endswith(".json"):
                 continue
@@ -355,7 +370,7 @@ def read(path: str, expected_type: Optional[str] = None) -> DatumFile:
 
     return DatumFile(manifest=manifest, geometry=geometry,
                      thumbnail=thumbnail, path=path,
-                     migrated_from=migrated_from, extra=extra)
+                     migrated_from=migrated_from, extra=extra, blobs=blobs)
 
 
 def thumbnail_of(path: str) -> Optional[bytes]:

@@ -261,6 +261,15 @@ class StartPage(QtWidgets.QWidget):
             "QListWidget::item { padding: 6px; }")
         self.recent_list.itemActivated.connect(self._activate)
         self.recent_list.itemClicked.connect(self._activate)
+        # one or a few taken off the list, rather than Clear for all of them
+        self.recent_list.setSelectionMode(
+            QtWidgets.QAbstractItemView.ExtendedSelection)
+        self.recent_list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.recent_list.customContextMenuRequested.connect(
+            self._recent_menu)
+        remove = QtGui.QShortcut(QtGui.QKeySequence.Delete, self.recent_list)
+        remove.setContext(QtCore.Qt.WidgetShortcut)
+        remove.activated.connect(self._remove_selected)
         layout.addWidget(self.recent_list, 1)
 
         self.empty_note = QtWidgets.QLabel(
@@ -314,9 +323,48 @@ class StartPage(QtWidgets.QWidget):
         return icons.icon(fallback, 40)
 
     def _activate(self, item: QtWidgets.QListWidgetItem) -> None:
+        # a click with Ctrl or Shift is choosing rows, not opening one
+        if QtWidgets.QApplication.keyboardModifiers() & (
+                QtCore.Qt.ControlModifier | QtCore.Qt.ShiftModifier):
+            return
         path = item.data(QtCore.Qt.UserRole)
         if path:
             self.open_path_requested.emit(path)
+
+    def _recent_menu(self, pos: QtCore.QPoint) -> None:
+        item = self.recent_list.itemAt(pos)
+        if item is None:
+            return
+        if not item.isSelected():
+            self.recent_list.clearSelection()
+            item.setSelected(True)
+        chosen = self.recent_list.selectedItems()
+        menu = QtWidgets.QMenu(self)
+        menu.addAction("Open", lambda: self._activate(item))
+        menu.addAction("Open Containing Folder",
+                       lambda: self._show_folder(item))
+        menu.addSeparator()
+        menu.addAction("Remove from Recent" if len(chosen) == 1 else
+                       "Remove %d from Recent" % len(chosen),
+                       self._remove_selected)
+        menu.exec(self.recent_list.viewport().mapToGlobal(pos))
+
+    def _show_folder(self, item: QtWidgets.QListWidgetItem) -> None:
+        path = item.data(QtCore.Qt.UserRole) or ""
+        folder = os.path.dirname(path)
+        if os.path.isdir(folder):
+            QtGui.QDesktopServices.openUrl(
+                QtCore.QUrl.fromLocalFile(folder))
+
+    def _remove_selected(self) -> None:
+        """The chosen documents off the list; the files stay where they
+        are."""
+        paths = [i.data(QtCore.Qt.UserRole)
+                 for i in self.recent_list.selectedItems()]
+        paths = [p for p in paths if p]
+        if paths:
+            self.projects.active().forget_paths(paths)
+            self.refresh()
 
     def _clear_recent(self) -> None:
         self.projects.active().clear_recent()

@@ -1098,10 +1098,29 @@ WELDS = (("fillet", "Fillet"), ("v_butt", "Single V butt"),
 
 def weld_parts(text: str):
     """A weld symbol as stored: kind|size|length|flags, flags a comma
-    list of all_around, field and other (the weld on the other side)."""
+    list of all_around, field and other (the weld on the other side), or
+    both (a weld on each side, the other side's in weld_other)."""
     parts = (text or "").split("|") + ["", "", "", ""]
     flags = {f for f in parts[3].split(",") if f}
     return parts[0] or "fillet", parts[1], parts[2], flags
+
+
+def weld_other(text: str):
+    """The other side's weld of a symbol with a weld on both sides:
+    kind, size and length, stored after the flags.  Without its own, the
+    other side is the same as the arrow side."""
+    parts = (text or "").split("|") + [""] * 7
+    kind, size, length = parts[0] or "fillet", parts[1], parts[2]
+    return parts[4] or kind, parts[5] or size, parts[6] or length
+
+
+def weld_text(kind: str, size: str, length: str, flags,
+              other=None) -> str:
+    """A weld symbol's stored text, from its parts (see weld_parts)."""
+    cells = [kind, size, length, ",".join(f for f in flags if f)]
+    if other is not None:
+        cells += list(other)
+    return "|".join(cells)
 
 # surface texture, by what the symbol's shape says
 SURFACE_ANY = ""            # the plain tick: any process

@@ -78,6 +78,18 @@ class Project:
         self.recent = []
         self.save()
 
+    def forget_paths(self, paths) -> int:
+        """Take these documents off the recent list, leaving the files and
+        the rest of the list alone.  How many came off."""
+        gone = {os.path.normcase(os.path.abspath(p)) for p in paths}
+        kept = [e for e in self.recent
+                if os.path.normcase(os.path.abspath(e["path"])) not in gone]
+        removed = len(self.recent) - len(kept)
+        if removed:
+            self.recent = kept
+            self.save()
+        return removed
+
     # ------------------------------------------------------- the file itself
 
     def to_dict(self) -> Dict[str, Any]:

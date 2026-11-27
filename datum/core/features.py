@@ -1378,6 +1378,12 @@ class ExtrudeFeature(Feature):
     # Match Shape: the sketch's open profile, run out to the part
     match_shape: bool = False
     match_flip: bool = False
+    # Thin: a wall of ``thickness`` along the profile instead of the
+    # profile filled in; an open profile works too.  ``thin_side`` is
+    # "one" (inside a closed profile), "other" or "middle"
+    thin: bool = False
+    thickness: str = "2"
+    thin_side: str = "one"
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -1385,7 +1391,9 @@ class ExtrudeFeature(Feature):
 
     def build(self, ctx: BuildContext) -> None:
         square = None
-        if self.match_shape:
+        if self.thin:
+            profile, plane = self._thin_profile(ctx)
+        elif self.match_shape:
             profile, plane, square = self._open_profile(ctx)
         else:
             profile, plane = resolve_profile(ctx, self.profiles, self.name,
@@ -1714,6 +1722,42 @@ class ExtrudeFeature(Feature):
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
         return region, sketch.plane, square
 
+    def _thin_profile(self, ctx: BuildContext):
+        """(the wall, its plane): the chosen regions given a wall along
+        their edges, or, with no region chosen, the sketch's open profile
+        given one."""
+        t = ctx.evaluate(self.thickness, "%s thickness" % self.name)
+        if t <= 0:
+            raise FeatureError("%s: the wall thickness must be more than 0"
+                               % self.name)
+        side = self.thin_side if self.thin_side in (
+            "one", "other", "middle") else "one"
+        try:
+            if len(self.profiles):
+                region, plane = resolve_profile(ctx, self.profiles,
+                                                self.name, self.sketch_id)
+                walls = [kernel.thin_region(face, t, side) for face in
+                         kernel.explore(region, kernel.TopAbs_FACE)]
+                return (walls[0] if len(walls) == 1
+                        else kernel.compound(walls)), plane
+            sid = self.sketch_id or next(iter(self.profiles.sketch_ids()),
+                                         0)
+            sketch = ctx.sketches.get(sid) if sid else None
+            if sketch is None:
+                raise FeatureError("%s: pick a profile, or a sketch with an "
+                                   "open one" % self.name)
+            wire = kernel.open_chain_wire(sketch)
+            if wire is not None:
+                return kernel.thin_open(wire, t, side), sketch.plane
+            region, plane = resolve_profile(ctx, self.profiles, self.name,
+                                            sid)
+            walls = [kernel.thin_region(face, t, side) for face in
+                     kernel.explore(region, kernel.TopAbs_FACE)]
+            return (walls[0] if len(walls) == 1
+                    else kernel.compound(walls)), plane
+        except KernelError as exc:
+            raise FeatureError("%s: %s" % (self.name, exc)) from exc
+
     def _matched(self, ctx: BuildContext, tool: TopoDS_Shape,
                  square: TopoDS_Shape,
                  normal: Sequence[float]) -> TopoDS_Shape:
@@ -1821,6 +1865,8 @@ class ExtrudeFeature(Feature):
             "taper2": self.taper2,
             "match_shape": self.match_shape,
             "match_flip": self.match_flip,
+            **({"thin": True, "thickness": self.thickness,
+                "thin_side": self.thin_side} if self.thin else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -1841,6 +1887,9 @@ class ExtrudeFeature(Feature):
         self.taper2 = str(data.get("taper2", "0"))
         self.match_shape = bool(data.get("match_shape", False))
         self.match_flip = bool(data.get("match_flip", False))
+        self.thin = bool(data.get("thin", False))
+        self.thickness = str(data.get("thickness", "2"))
+        self.thin_side = str(data.get("thin_side", "one"))
 
 
 def _through_all_reach(shape: Optional[TopoDS_Shape], plane: SketchPlane) -> float:
@@ -2120,6 +2169,112 @@ class RevolveFeature(Feature):
         self.axis = data.get("axis", "X")
         self.axis_entity = int(data.get("axis_entity", 0))
         self.reversed = bool(data.get("reversed", False))
+
+
+# how a coil's size is given, as Inventor's Coil Size tab: two of pitch,
+# turns and height, or a flat spiral of a pitch and turns
+COIL_METHODS = (("pitch_turns", "Pitch and Revolution"),
+                ("turns_height", "Revolution and Height"),
+                ("pitch_height", "Pitch and Height"),
+                ("spiral", "Spiral"))
+
+
+@dataclass
+class CoilFeature(RevolveFeature):
+    """A profile wound round an axis: a spring, a thread, a helical
+    groove, or a flat spiral.  The profile and its axis are picked as for
+    a Revolve; the size is two of pitch, turns and height."""
+
+    type_name: str = "coil"
+    icon: str = "sweep"
+    name: str = "Coil"
+    method: str = "pitch_turns"
+    pitch: str = "10"
+    turns: str = "5"
+    height: str = "50"
+    taper: str = "0"
+    left_hand: bool = False
+
+    def size(self, ctx: BuildContext) -> Tuple[float, float]:
+        """(pitch, turns) as the method gives them."""
+        method = self.method if self.method in dict(COIL_METHODS) \
+            else "pitch_turns"
+        pitch = turns = height = 0.0
+        if method != "turns_height":
+            pitch = ctx.evaluate(self.pitch, "%s pitch" % self.name)
+        if method != "pitch_height":
+            turns = ctx.evaluate(self.turns, "%s revolutions" % self.name)
+        if method in ("turns_height", "pitch_height"):
+            height = ctx.evaluate(self.height, "%s height" % self.name)
+        if method == "turns_height" and turns > 0:
+            pitch = height / turns
+        elif method == "pitch_height" and pitch > 0:
+            turns = height / pitch
+        if pitch <= 0 or turns <= 0:
+            raise FeatureError("%s: the pitch, revolutions and height must "
+                               "be more than 0" % self.name)
+        return pitch, turns
+
+    def build(self, ctx: BuildContext) -> None:
+        profile, plane = resolve_profile(ctx, self.profiles, self.name,
+                                        self.sketch_id)
+        pitch, turns = self.size(ctx)
+        taper = ctx.evaluate(self.taper or "0", "%s taper" % self.name)
+        ids = self.profiles.sketch_ids() or ([self.sketch_id]
+                                             if self.sketch_id else [])
+        sketch = ctx.sketches.get(ids[0]) if ids else None
+        if self.axis.startswith(AXIS_PREFIX):
+            named = ctx.axes.get(self.axis[len(AXIS_PREFIX):])
+            if named is None:
+                raise FeatureError("%s: axis %s no longer exists"
+                                   % (self.name,
+                                      self.axis[len(AXIS_PREFIX):]))
+            origin, axis_dir = named.origin, named.direction
+        else:
+            origin, axis_dir = (self._axis(sketch) if sketch is not None
+                                else (plane.origin, plane.xdir))
+        if self.reversed:
+            axis_dir = tuple(-c for c in axis_dir)
+        try:
+            tool = kernel.coil(profile, origin, axis_dir, pitch, turns,
+                               taper, self.left_hand,
+                               spiral=self.method == "spiral")
+        except KernelError as exc:
+            raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        ctx.apply(tool, self.operation, self.id, name=self.body_name,
+                  targets=self.solids)
+
+    def summary(self) -> str:
+        about = (self.axis[len(AXIS_PREFIX):]
+                 if self.axis.startswith(AXIS_PREFIX) else self.axis)
+        if self.method == "spiral":
+            size = "spiral, %s a turn, %s turns" % (self.pitch, self.turns)
+        elif self.method == "turns_height":
+            size = "%s turns in %s" % (self.turns, self.height)
+        elif self.method == "pitch_height":
+            size = "pitch %s, %s high" % (self.pitch, self.height)
+        else:
+            size = "pitch %s, %s turns" % (self.pitch, self.turns)
+        return "%s: %s about %s%s, %s" % (
+            self.name, size, about, ", left hand" if self.left_hand else "",
+            self.output_summary())
+
+    def field_dict(self) -> Dict[str, Any]:
+        out = super().field_dict()
+        out.pop("angle", None)
+        out.update(method=self.method, pitch=self.pitch, turns=self.turns,
+                   height=self.height, taper=self.taper,
+                   left_hand=self.left_hand)
+        return out
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        super().load_fields(data)
+        self.method = str(data.get("method", "pitch_turns"))
+        self.pitch = str(data.get("pitch", "10"))
+        self.turns = str(data.get("turns", "5"))
+        self.height = str(data.get("height", "50"))
+        self.taper = str(data.get("taper", "0"))
+        self.left_hand = bool(data.get("left_hand", False))
 
 
 @dataclass
@@ -4474,7 +4629,7 @@ FEATURE_TYPES: Dict[str, type] = {
         SketchFeature, WorkPlaneFeature, WorkAxisFeature,
         ExtrudeFeature, RevolveFeature,
         SweepFeature, LoftFeature, HoleFeature, PrimitiveFeature,
-        ImportFeature, FilletFeature, ChamferFeature, ShellFeature,
+        CoilFeature, ImportFeature, FilletFeature, ChamferFeature, ShellFeature,
         MirrorFeature, PatternFeature, MoveFeature, CodeFeature,
         SplitFeature, EmbossFeature, SheetFaceFeature, FlangeFeature,
         HemFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature,

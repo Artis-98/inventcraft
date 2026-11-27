@@ -610,14 +610,46 @@ class SymbolDialog(QtWidgets.QDialog):
             self.size = QtWidgets.QLineEdit("a4", self)
             self.length = QtWidgets.QLineEdit("", self)
             self.length.setPlaceholderText("all along")
-            self.other = QtWidgets.QCheckBox("On the other side", self)
+            # which side of the joint: under the reference line for the
+            # arrow side, over it for the other, or a weld on each
+            self.side = QtWidgets.QComboBox(self)
+            self.side.addItem("Arrow side", "arrow")
+            self.side.addItem("Other side", "other")
+            self.side.addItem("Both sides", "both")
+            self.weld2 = QtWidgets.QComboBox(self)
+            for key, label in dwg.WELDS:
+                self.weld2.addItem(label, key)
+            self.size2 = QtWidgets.QLineEdit("a4", self)
+            self.length2 = QtWidgets.QLineEdit("", self)
+            self.length2.setPlaceholderText("all along")
             self.around = QtWidgets.QCheckBox("All round", self)
             self.field = QtWidgets.QCheckBox("Welded on site", self)
+            form.addRow("Side", self.side)
             form.addRow("Weld", self.weld)
             form.addRow("Size", self.size)
             form.addRow("Length", self.length)
-            for box in (self.other, self.around, self.field):
+            self._other_rows = []
+            for label, widget in (("Other side weld", self.weld2),
+                                  ("Other side size", self.size2),
+                                  ("Other side length", self.length2)):
+                form.addRow(label, widget)
+                self._other_rows.append(widget)
+            for box in (self.around, self.field):
                 form.addRow("", box)
+
+            def sides(_i=None, form=form) -> None:
+                both = self.side.currentData() == "both"
+                for widget in self._other_rows:
+                    form.setRowVisible(widget, both)
+            self.side.currentIndexChanged.connect(sides)
+            # the other side starts as the arrow side's, until changed
+            self.weld.currentIndexChanged.connect(
+                lambda i: self.weld2.setCurrentIndex(i)
+                if self.side.currentData() != "both" else None)
+            self.size.textChanged.connect(
+                lambda s: self.size2.setText(s)
+                if self.side.currentData() != "both" else None)
+            sides()
         else:
             self.letter = QtWidgets.QLineEdit(letter, self)
             self.letter.setMaxLength(3)
@@ -676,7 +708,15 @@ class SymbolDialog(QtWidgets.QDialog):
                 self.weld.setCurrentIndex(index)
             self.size.setText(size)
             self.length.setText(length)
-            self.other.setChecked("other" in flags)
+            side = ("both" if "both" in flags else
+                    "other" if "other" in flags else "arrow")
+            self.side.setCurrentIndex(self.side.findData(side))
+            kind2, size2, length2 = dwg.weld_other(note.text)
+            index = self.weld2.findData(kind2)
+            if index >= 0:
+                self.weld2.setCurrentIndex(index)
+            self.size2.setText(size2)
+            self.length2.setText(length2)
             self.around.setChecked("all_around" in flags)
             self.field.setChecked("field" in flags)
         else:
@@ -703,14 +743,17 @@ class SymbolDialog(QtWidgets.QDialog):
                       if d.text().strip()]
             return {"text": "|".join(cells)}
         if self.kind == dwg.WELD:
-            flags = [name for name, box in (("other", self.other),
-                                            ("all_around", self.around),
-                                            ("field", self.field))
-                     if box.isChecked()]
-            return {"text": "|".join([self.weld.currentData(),
-                                      self.size.text().strip(),
-                                      self.length.text().strip(),
-                                      ",".join(flags)])}
+            side = self.side.currentData()
+            flags = [side] if side in ("other", "both") else []
+            flags += [name for name, box in (("all_around", self.around),
+                                             ("field", self.field))
+                      if box.isChecked()]
+            other = ((self.weld2.currentData(), self.size2.text().strip(),
+                      self.length2.text().strip())
+                     if side == "both" else None)
+            return {"text": dwg.weld_text(
+                self.weld.currentData(), self.size.text().strip(),
+                self.length.text().strip(), flags, other)}
         return {"text": self.letter.text().strip().upper() or "A"}
 
 

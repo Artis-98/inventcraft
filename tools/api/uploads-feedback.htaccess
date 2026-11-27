@@ -1,0 +1,13 @@
+# api.iiteg.com/uploads/feedback/: pictures sent with the Suggest button.
+# Nothing is listed, nothing runs, and only PNG and JPEG are served.
+Options -Indexes -ExecCGI
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+RemoveHandler .php .phtml .php5 .php7 .php8 .phar
+<FilesMatch "\.(?!(png|jpg)$)[^.]+$">
+    Require all denied
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>

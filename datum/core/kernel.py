@@ -1111,6 +1111,144 @@ def chain_wire(edges: Sequence[Any], tolerance: float = 1e-4) -> Any:
     return maker.Wire()
 
 
+def _offset_open(wire: TopoDS_Shape, distance: float) -> TopoDS_Shape:
+    """An open planar wire moved sideways by ``distance``, corners kept
+    sharp; which side by the sign."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+    from OCP.GeomAbs import GeomAbs_Intersection
+    if abs(distance) < 1e-9:
+        return wire
+    maker = BRepOffsetAPI_MakeOffset(TopoDS.Wire_s(wire),
+                                     GeomAbs_Intersection, True)
+    maker.Perform(float(distance))
+    if not maker.IsDone() or maker.Shape().IsNull():
+        raise KernelError("the open profile cannot be thickened that much")
+    found = list(explore(maker.Shape(), TopAbs_WIRE))
+    if len(found) != 1:
+        raise KernelError("the open profile cannot be thickened that much")
+    return found[0]
+
+
+def _ordered_edges(wire: TopoDS_Shape) -> List[TopoDS_Shape]:
+    """A wire's edges from its first end to its last, each the way round
+    the wire runs."""
+    from OCP.BRepTools import BRepTools_WireExplorer
+    out = []
+    walk = BRepTools_WireExplorer(TopoDS.Wire_s(wire))
+    while walk.More():
+        out.append(walk.Current())
+        walk.Next()
+    return out
+
+
+def _reversed_wire(wire: TopoDS_Shape) -> TopoDS_Shape:
+    maker = BRepBuilderAPI_MakeWire()
+    for edge in reversed(_ordered_edges(wire)):
+        maker.Add(TopoDS.Edge_s(edge.Reversed()))
+    return maker.Wire()
+
+
+def _ends(wire: TopoDS_Shape):
+    from OCP.TopoDS import TopoDS_Vertex
+    first, last = TopoDS_Vertex(), TopoDS_Vertex()
+    TopExp.Vertices_s(TopoDS.Wire_s(wire), first, last)
+    return BRep_Tool.Pnt_s(first), BRep_Tool.Pnt_s(last)
+
+
+def thin_open(wire: TopoDS_Shape, thickness: float,
+              side: str = "one") -> TopoDS_Shape:
+    """An open profile given a wall: the flat band between it and its copy
+    ``thickness`` to one side ("one"), the other ("other"), or half to each
+    ("middle"), with square ends, as Inventor's Thin does."""
+    if thickness <= 0:
+        raise KernelError("the wall thickness must be more than 0")
+    if side == "middle":
+        a = _offset_open(wire, thickness / 2.0)
+        b = _offset_open(wire, -thickness / 2.0)
+    else:
+        a = wire
+        b = _offset_open(wire, thickness if side == "one" else -thickness)
+    a0, a1 = _ends(a)
+    b0, b1 = _ends(b)
+    # the copy can come out running the other way round
+    if a0.Distance(b0) + a1.Distance(b1) > a0.Distance(b1) + a1.Distance(b0):
+        b0, b1 = b1, b0
+        b = _reversed_wire(b)
+    maker = BRepBuilderAPI_MakeWire()
+    for edge in _ordered_edges(a):
+        maker.Add(edge)
+    maker.Add(BRepBuilderAPI_MakeEdge(a1, b1).Edge())
+    for edge in reversed(_ordered_edges(b)):
+        maker.Add(TopoDS.Edge_s(edge.Reversed()))
+    maker.Add(BRepBuilderAPI_MakeEdge(b0, a0).Edge())
+    if not maker.IsDone():
+        raise KernelError("the open profile's wall does not close up")
+    face = BRepBuilderAPI_MakeFace(maker.Wire(), True)
+    if not face.IsDone():
+        raise KernelError("the open profile's wall does not close up")
+    return _fixed_face(face.Face())
+
+
+def _fixed_face(face: TopoDS_Shape) -> TopoDS_Shape:
+    fixer = ShapeFix_Face(TopoDS.Face_s(face))
+    fixer.Perform()
+    return fixer.Face()
+
+
+def _offset_face(face: TopoDS_Shape, distance: float) -> TopoDS_Shape:
+    """A flat face grown (distance > 0) or shrunk, holes and all; None
+    when it shrinks away to nothing."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+    from OCP.GeomAbs import GeomAbs_Intersection
+    if abs(distance) < 1e-9:
+        return face
+    maker = BRepOffsetAPI_MakeOffset(TopoDS.Face_s(face),
+                                     GeomAbs_Intersection)
+    maker.Perform(float(distance))
+    if not maker.IsDone():
+        return None
+    wires = list(explore(maker.Shape(), TopAbs_WIRE))
+    if not wires:
+        return None
+    surface = BRep_Tool.Surface_s(TopoDS.Face_s(face))
+
+    def area(w):
+        made = BRepBuilderAPI_MakeFace(surface, TopoDS.Wire_s(w), True)
+        return abs(face_area(made.Face())) if made.IsDone() else 0.0
+    wires.sort(key=area, reverse=True)
+    made = BRepBuilderAPI_MakeFace(surface, TopoDS.Wire_s(wires[0]), True)
+    for hole in wires[1:]:
+        made.Add(TopoDS.Wire_s(hole))
+    if not made.IsDone():
+        return None
+    return _fixed_face(made.Face())
+
+
+def thin_region(face: TopoDS_Shape, thickness: float,
+                side: str = "one") -> TopoDS_Shape:
+    """A closed region given a wall along its edges instead of filled in:
+    the wall inside the outline ("one"), outside it ("other"), or half each
+    side ("middle").  Holes in the region get walls round them too."""
+    if thickness <= 0:
+        raise KernelError("the wall thickness must be more than 0")
+    grow = {"one": (0.0, -thickness), "other": (thickness, 0.0),
+            "middle": (thickness / 2.0, -thickness / 2.0)}[side]
+    outer = _offset_face(face, grow[0])
+    if outer is None:
+        raise KernelError("the region cannot be thickened that much")
+    inner = _offset_face(face, grow[1])
+    if inner is None:
+        return outer        # thicker than the region: it is all wall
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    cut = BRepAlgoAPI_Cut(outer, inner)
+    if not cut.IsDone():
+        raise KernelError("the region cannot be thickened that much")
+    faces = list(explore(cut.Shape(), TopAbs_FACE))
+    if not faces:
+        raise KernelError("the wall is thicker than the region")
+    return faces[0] if len(faces) == 1 else compound(faces)
+
+
 def open_chain_wire(sketch: Sketch) -> Any:
     """The longest open chain of a sketch as a wire, Match Shape's profile;
     None when every curve in it closes on itself."""
@@ -2031,6 +2169,109 @@ def _mitred_sweep(profile: TopoDS_Shape, path_wire: Any) -> TopoDS_Shape:
     if out is None:
         raise KernelError("sweep failed")
     return check(out, "Sweep")
+
+
+def coil_path(start: Sequence[float], axis_origin: Sequence[float],
+              axis_dir: Sequence[float], pitch: float, turns: float,
+              taper_deg: float = 0.0, left_hand: bool = False,
+              spiral: bool = False) -> TopoDS_Shape:
+    """The path of a coil through ``start``: round the axis ``turns``
+    times, rising ``pitch`` a turn (a helix, its radius growing by the
+    taper as it rises), or, for a spiral, staying level and moving out by
+    ``pitch`` a turn.  A smooth curve through closely spaced points."""
+    from OCP.GeomAPI import GeomAPI_Interpolate
+    from OCP.TColgp import TColgp_HArray1OfPnt
+
+    d = _unit3(axis_dir)
+    rel = [start[i] - axis_origin[i] for i in range(3)]
+    along0 = sum(rel[i] * d[i] for i in range(3))
+    foot = [axis_origin[i] + d[i] * along0 for i in range(3)]
+    radial = [start[i] - foot[i] for i in range(3)]
+    r0 = math.sqrt(sum(c * c for c in radial))
+    if r0 < 1e-6:
+        raise KernelError("the profile sits on the axis: move it off it")
+    if turns <= 0 or pitch <= 0:
+        raise KernelError("a coil needs a pitch and turns above 0")
+    if turns > 500:
+        raise KernelError("more than 500 turns is too many")
+    u = [c / r0 for c in radial]
+    v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2],
+         d[0] * u[1] - d[1] * u[0]]
+    hand = -1.0 if left_hand else 1.0
+    grow = math.tan(math.radians(taper_deg))
+    count = max(24, int(math.ceil(turns * 48)))
+    points = TColgp_HArray1OfPnt(1, count + 1)
+    for k in range(count + 1):
+        f = k / count
+        ang = hand * 2.0 * math.pi * turns * f
+        if spiral:
+            rise, r = 0.0, r0 + pitch * turns * f
+        else:
+            rise = pitch * turns * f
+            r = r0 + rise * grow
+            if r <= 1e-6:
+                raise KernelError("the taper closes the coil onto its axis")
+        c, s = math.cos(ang), math.sin(ang)
+        points.SetValue(k + 1, gp_Pnt(*[
+            foot[i] + d[i] * rise + r * (c * u[i] + s * v[i])
+            for i in range(3)]))
+    fit = GeomAPI_Interpolate(points, False, 1e-7)
+    fit.Perform()
+    if not fit.IsDone():
+        raise KernelError("the coil's path could not be made")
+    edge = BRepBuilderAPI_MakeEdge(fit.Curve()).Edge()
+    return BRepBuilderAPI_MakeWire(edge).Wire()
+
+
+def _unit3(v: Sequence[float]) -> List[float]:
+    n = math.sqrt(sum(c * c for c in v))
+    if n < 1e-12:
+        raise KernelError("the axis has no direction")
+    return [c / n for c in v]
+
+
+def coil(profile: TopoDS_Shape, axis_origin: Sequence[float],
+         axis_dir: Sequence[float], pitch: float, turns: float,
+         taper_deg: float = 0.0, left_hand: bool = False,
+         spiral: bool = False) -> TopoDS_Shape:
+    """A profile swept round an axis as a coil (a spring, a thread, a
+    spiral), the profile kept square to the axis all the way round the way
+    Inventor's Coil keeps it."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Dir
+
+    faces = explore(profile, TopAbs_FACE) or [profile]
+    start = shape_centre(faces[0])
+    path = coil_path(start, axis_origin, axis_dir, pitch, turns, taper_deg,
+                     left_hand, spiral)
+    axis = gp_Dir(*_unit3(axis_dir))
+
+    def pipe(wire):
+        shell = BRepOffsetAPI_MakePipeShell(TopoDS.Wire_s(path))
+        # binormal mode: the profile turns with the coil about its axis,
+        # and does not twist
+        shell.SetMode(axis)
+        shell.Add(TopoDS.Wire_s(wire), False, False)
+        shell.Build()
+        if not shell.IsDone() or not shell.MakeSolid():
+            raise KernelError("the coil could not be made: the profile may "
+                              "be too big for the pitch, so turns run into "
+                              "each other")
+        return shell.Shape()
+
+    out = None
+    for face in faces:
+        outer = BRepTools.OuterWire_s(TopoDS.Face_s(face))
+        solid = pipe(outer)
+        for wire in explore(face, TopAbs_WIRE):
+            if wire.IsSame(outer):
+                continue
+            solid = boolean(solid, pipe(wire), "cut")
+        out = solid if out is None else boolean(out, solid, "join")
+    if out is None:
+        raise KernelError("the coil has no profile")
+    return check(out, "Coil")
 
 
 def loft(profiles: Sequence[Any], solid: bool = True,
