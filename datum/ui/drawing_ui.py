@@ -437,6 +437,10 @@ class DrawingController(QtCore.QObject):
         view.label_visible = bool(settings.get("label_visible", False))
         view.flat = bool(settings.get("flat", False))
         view.tangents = bool(settings.get("tangents", True))
+        if view.kind == BASE:
+            view.exploded = str(settings.get("exploded", "") or "")
+            view.step = int(settings.get("step", 0) or 0)
+            view.arrows = bool(settings.get("arrows", True))
         view.projection = None
         view.direction = [float(c) for c in direction]
         view.up = [float(c) for c in up]
@@ -515,6 +519,28 @@ class DrawingController(QtCore.QObject):
         self.host.status_message.setStyleSheet("")
         self.host.status_message.setText(
             "Placed %d view(s)." % placed if placed else "No view placed.")
+
+    def exploded_views(self, path: str) -> List[Tuple[str, List[int]]]:
+        """An assembly's exploded views, (name, steps), from the one open
+        in a tab if it is, else from its file; [] for anything else."""
+        from ..core import explode
+        session = getattr(self.host, "session", None)
+        entry = session.by_path(path) if session is not None and path \
+            else None
+        document = getattr(entry, "document", None) if entry else None
+        if document is not None and hasattr(document, "exploded"):
+            return [(v.name, v.steps()) for v in document.exploded]
+        try:
+            if fileformat.peek(path).type != fileformat.ASSEMBLY:
+                return []
+            data = fileformat.read(path).geometry or {}
+        except Exception:
+            return []
+        out = []
+        for raw in data.get("exploded") or []:
+            view = explode.ExplodedView.from_dict(raw)
+            out.append((view.name, view.steps()))
+        return out
 
     def is_sheet_metal(self, path: str) -> bool:
         """Whether a file is a sheet metal part, which can be drawn flat."""
@@ -638,7 +664,10 @@ class DrawingController(QtCore.QObject):
                     name=settings.get("name", ""),
                     label_visible=bool(settings.get("label_visible", False)),
                     flat=bool(settings.get("flat", False)),
-                    tangents=bool(settings.get("tangents", True)))
+                    tangents=bool(settings.get("tangents", True)),
+                    exploded=str(settings.get("exploded", "") or ""),
+                    step=int(settings.get("step", 0) or 0),
+                    arrows=bool(settings.get("arrows", True)))
         base.ref = fileformat.ComponentRef(
             path=fileformat.relative_path(path, doc.base_dir),
             name=os.path.basename(path),
@@ -2983,17 +3012,44 @@ class BaseViewDialog(QtWidgets.QDialog):
         sm.addWidget(self.folded)
         sm.addWidget(self.flat)
         left.addWidget(self.sheet_metal)
+
+        # an assembly's exploded views, the same way: there, and greyed
+        # out, when the model has none
+        self.explode_box = QtWidgets.QGroupBox("Assembly View")
+        ex = QtWidgets.QFormLayout(self.explode_box)
+        self.exploded = QtWidgets.QComboBox()
+        self.exploded.setToolTip("Assembled, or one of the exploded views "
+                                 "the assembly holds")
+        self.step = QtWidgets.QComboBox()
+        self.step.setToolTip("All of it pulled apart, or one step: what "
+                             "went on before in place, that step's parts "
+                             "pulled out, nothing of the steps after")
+        self.arrows = QtWidgets.QCheckBox("Arrows")
+        self.arrows.setChecked(True)
+        self.arrows.setToolTip("In a step, arrows showing which way each "
+                               "part goes on")
+        ex.addRow("View", self.exploded)
+        ex.addRow("Step", self.step)
+        ex.addRow("", self.arrows)
+        left.addWidget(self.explode_box)
+        self._explosions: Dict[str, List[int]] = {}
+        self.exploded.currentIndexChanged.connect(
+            lambda _i: (self._fill_steps(), self.changed.emit()))
+        self.step.currentIndexChanged.connect(lambda _i: self.changed.emit())
         left.addStretch(1)
 
         style_box = QtWidgets.QGroupBox("Style")
         style_row = QtWidgets.QHBoxLayout(style_box)
         self.style_buttons = QtWidgets.QButtonGroup(self)
         for key, tip in ((WITH_HIDDEN, "Hidden Line"),
-                         (dwg.VISIBLE_ONLY, "Hidden Line Removed")):
+                         (dwg.VISIBLE_ONLY, "Hidden Line Removed"),
+                         (dwg.SHADED, "Shaded: visible lines over flat "
+                          "greys, as an instruction sheet")):
             button = QtWidgets.QToolButton()
             button.setCheckable(True)
             button.setIcon(icons.icon(
-                "view_hidden" if key == WITH_HIDDEN else "view_visible", 22))
+                {WITH_HIDDEN: "view_hidden",
+                 dwg.SHADED: "shaded"}.get(key, "view_visible"), 22))
             button.setIconSize(QtCore.QSize(22, 22))
             button.setToolTip(tip)
             button.setProperty("style_key", key)
@@ -3092,6 +3148,10 @@ class BaseViewDialog(QtWidgets.QDialog):
         self.flat.setChecked(view.flat)
         self.folded.setChecked(not view.flat)
         self.tangents.setChecked(view.tangents)
+        base = model if model is not None else view
+        self._fill_explosions(getattr(base, "exploded", ""),
+                              getattr(base, "step", 0))
+        self.arrows.setChecked(getattr(base, "arrows", True))
 
     # -- reading it -----------------------------------------------------------
 
@@ -3110,7 +3170,40 @@ class BaseViewDialog(QtWidgets.QDialog):
                 "flat": (self.flat.isChecked()
                          and self.sheet_metal.isEnabled()),
                 "tangents": self.tangents.isChecked(),
-                "centrelines": self.centrelines.isChecked()}
+                "centrelines": self.centrelines.isChecked(),
+                "exploded": (self.exploded.currentData() or ""
+                             if self.explode_box.isEnabled() else ""),
+                "step": (self.step.currentData() or 0
+                         if self.explode_box.isEnabled() else 0),
+                "arrows": self.arrows.isChecked()}
+
+    def _fill_explosions(self, chosen: str = "", step: int = 0) -> None:
+        path = self.path()
+        found = self.controller.exploded_views(path) if path else []
+        self._explosions = dict(found)
+        was = self.exploded.blockSignals(True)
+        self.exploded.clear()
+        self.exploded.addItem("Assembled", "")
+        for name, _steps in found:
+            self.exploded.addItem(name, name)
+        at = self.exploded.findData(chosen) if chosen else 0
+        self.exploded.setCurrentIndex(max(0, at))
+        self.exploded.blockSignals(was)
+        self.explode_box.setEnabled(bool(found))
+        self._fill_steps(step)
+
+    def _fill_steps(self, step: int = 0) -> None:
+        name = self.exploded.currentData() or ""
+        was = self.step.blockSignals(True)
+        self.step.clear()
+        self.step.addItem("All, pulled apart", 0)
+        for n in self._explosions.get(name, []):
+            self.step.addItem("Step %d" % n, n)
+        at = self.step.findData(step) if step else 0
+        self.step.setCurrentIndex(max(0, at))
+        self.step.setEnabled(bool(name))
+        self.arrows.setEnabled(bool(name))
+        self.step.blockSignals(was)
 
     # -- keeping up -----------------------------------------------------------
 
@@ -3143,6 +3236,8 @@ class BaseViewDialog(QtWidgets.QDialog):
         self.sheet_metal.setEnabled(sheet_metal)
         if not sheet_metal:
             self.folded.setChecked(True)
+        self._fill_explosions(self.exploded.currentData() or "",
+                              self.step.currentData() or 0)
         self.changed.emit()
 
     def _set_scale(self, value: float) -> None:

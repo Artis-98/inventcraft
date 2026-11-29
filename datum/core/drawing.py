@@ -805,13 +805,12 @@ VIEW_LABELS = {BASE: "Base View", PROJECTED: "Projected View",
 # display styles
 VISIBLE_ONLY = "visible"
 WITH_HIDDEN = "hidden"
+# visible lines over flat greys, three tones by how each face meets the
+# light: the look of a printed instruction sheet
 SHADED = "shaded"
 DISPLAY_LABELS = {VISIBLE_ONLY: "Visible lines only",
-                  WITH_HIDDEN: "Hidden lines shown"}
-# SHADED stays defined so a file that already names it still loads, but it
-# is not offered: hidden line removal gives edges, and a shaded view needs
-# filled faces, which is a different piece of work.  Offering a setting
-# that quietly does nothing is worse than not having it.
+                  WITH_HIDDEN: "Hidden lines shown",
+                  SHADED: "Shaded line art"}
 
 
 @dataclass
@@ -866,6 +865,12 @@ class View:
     # Crop: the corners of a rectangle on the view, in its own unbroken
     # millimetres; only what is inside it is drawn
     crop: List[float] = field(default_factory=list)
+    # an assembly's base view as one of its exploded views, by name, "" for
+    # assembled; and which step of it, 0 for all of it pulled apart
+    exploded: str = ""
+    step: int = 0
+    # in a step, arrows along the trails showing which way parts go on
+    arrows: bool = True
 
     # filled in by a rebuild; never written to the drawing.json
     projection: Optional[hlr.Projection] = None
@@ -895,6 +900,8 @@ class View:
                if self.breakout else {}),
             **({"bounded": True} if self.bounded else {}),
             **({"crop": list(self.crop)} if self.crop else {}),
+            **({"exploded": self.exploded, "step": self.step,
+                "arrows": self.arrows} if self.exploded else {}),
         }
 
     @classmethod
@@ -926,7 +933,10 @@ class View:
                       for p in d.get("breakout") or []],
             breakout_depth=float(d.get("breakout_depth", 0.0) or 0.0),
             bounded=bool(d.get("bounded", False)),
-            crop=[float(v) for v in d.get("crop") or []][:4])
+            crop=[float(v) for v in d.get("crop") or []][:4],
+            exploded=str(d.get("exploded", "") or ""),
+            step=max(0, int(d.get("step", 0) or 0)),
+            arrows=bool(d.get("arrows", True)))
 
     @property
     def label(self) -> str:
@@ -1236,6 +1246,9 @@ class Annotation:
     # text sits up and down: top, middle or bottom
     box: List[float] = field(default_factory=list)
     valign: str = "top"
+    # the box drawn round it, with rounded corners: an instruction page's
+    # "what goes on in this step" box
+    frame: bool = False
     precision: int = -1
     tolerance: str = ""
     upper: float = 0.0
@@ -1256,6 +1269,8 @@ class Annotation:
             extra["box"] = [float(v) for v in self.box[:2]]
         if self.valign != "top":
             extra["valign"] = self.valign
+        if self.frame:
+            extra["frame"] = True
         if self.tolerance:
             extra.update({"tolerance": self.tolerance, "upper": self.upper,
                           "lower": self.lower, "fit": self.fit})
@@ -1300,6 +1315,7 @@ class Annotation:
                    precision=int(d.get("precision", -1)),
                    box=[float(v) for v in (d.get("box") or [])[:2]],
                    valign=str(d.get("valign", "top") or "top"),
+                   frame=bool(d.get("frame", False)),
                    tolerance=str(d.get("tolerance", "") or ""),
                    upper=float(d.get("upper", 0.0) or 0.0),
                    lower=float(d.get("lower", 0.0) or 0.0),

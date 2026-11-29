@@ -107,6 +107,7 @@ headings = [dialog.tables[bom_ui.PARTS_ONLY].horizontalHeaderItem(i).text()
             for i in range(dialog.tables[bom_ui.PARTS_ONLY].columnCount())]
 check("the usual ones to start with", headings == [
     "Item", "Thumbnail", "Part Number", "QTY", "Description", "Material",
+    "Process",
     "Mass"], headings)
 offered = [bom_ui.heading(c) for c in dialog.available()]
 check("every icProperties field can be one", all(

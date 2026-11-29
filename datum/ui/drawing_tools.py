@@ -669,8 +669,14 @@ class SymbolDialog(QtWidgets.QDialog):
         self.grow.setValue(100)
         if kind not in (dwg.DATUM_ID, dwg.WELD):
             form.addRow("Rotation", self.turn)
+        else:
+            # made with the dialog as parent, so one left out of the form
+            # sat in its top left corner over the first list (#437)
+            self.turn.hide()
         if kind != dwg.DATUM_ID:
             form.addRow("", self.flip)
+        else:
+            self.flip.hide()
         form.addRow("Size", self.grow)
         if note is not None:
             self._fill(note)

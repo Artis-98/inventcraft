@@ -1,0 +1,57 @@
+# Making: exploded views, manuals, processes, milling
+
+The `+making` tool group (off by default: `--tools +making`) covers what
+happens after a design is done.
+
+## Exploded views and steps
+
+An exploded view lives in the assembly: named moves that pull components
+apart, each in a **step**. Steps are the order things go together, as an
+instruction sheet counts them: step 1 goes on first. A component goes on
+in the step of its first move; one with no move is the base. Nothing is
+moved for real: placements, constraints and the parts list stay as they
+are.
+
+1. `explode(action="auto")` works a view out from the constraints: what is
+   constrained to the grounded parts goes on in step 1, what is
+   constrained to those in step 2, each pulled out along the face it sits
+   on, taking what is fastened to it along (`carried`). Read the answer:
+   steps, components and moves with ids.
+2. Tidy: `explode(action="edit_move", move=id, distance=..., step=...)`,
+   `explode(action="slide", components=[...], direction="+Z",
+   distance=120, step=3)` (a distance of 0 just says "goes on in step 3"),
+   `explode(action="turn", components=[...], direction="+Z", angle=90)`,
+   `explode(action="title", step=1, title="Frame and shelves")`.
+3. `save_document()` the assembly. Drawings and manuals read the saved
+   file.
+
+## Drawings and manuals
+
+- `drawing_base_view(exploded="Exploded")` draws an assembly pulled apart
+  with dashed trails; `step=n` draws one step as an instruction page does
+  (earlier steps in place, that step's parts pulled out with arrows, later
+  steps not there). This needs the `+drawing` group.
+- `manual(pdf=<path>)` makes the whole picture manual in one call: an A4
+  drawing with a parts page (counts, small bought hardware at actual size)
+  and a page per step (big number, a box of what goes on, the step with
+  trails and arrows), plus the PDF. Open the .icdraw to refine any page.
+
+## How each part is made
+
+`manufacturing()` lists every part with its count, material and process:
+Plasma, Plasma + bending, Tube laser, Saw, CNC milling, Lathe, 3D print,
+Bought, Weldment or Other. Unset ones are guessed (`guessed: true`, with
+`why`). `set_process={"Gas Bottle": "Bought"}` and
+`set_material={"Handle Gusset": "Aluminium 6061"}` write into the parts,
+as the Bill of Materials does in the app.
+
+## 3D milling
+
+`mill(doc=<part>, operations=[...], side="top", path=<.nc>)` makes
+toolpaths for a 3-axis mill and checks them with a material removal
+simulation: `deepest_into_part_mm` should be 0. Operations run in order:
+`roughing` (level by level, leaving `allowance`), `waterline` (constant
+heights on walls steeper than `steep` degrees), `raster` (back and forth,
+`stepover` apart). A part needing work from below is a second call with
+`side="bottom"`, flipped in the vice between them. G-code origin is the
+top of the stock at its lower left corner.

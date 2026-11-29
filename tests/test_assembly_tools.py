@@ -125,9 +125,12 @@ c = AssemblyConstraint(id=doc.new_id(), kind=constraints3d.MATE,
                        a=Attachment(occurrence=first.id),
                        b=Attachment(occurrence=second.id))
 doc.constraints.append(c)
-check("a constrained component is not freely movable",
-      not ui.freely_movable(first.id))
-check("nor is the other end of it", not ui.freely_movable(second.id))
+# since #29 a constrained one with freedom left is dragged along it, the
+# way Inventor drags; one held completely is not picked up (see
+# test_constrained_drag.py)
+check("a constrained component with freedom left can be dragged",
+      ui.freely_movable(first.id))
+check("and so can the other end of it", ui.freely_movable(second.id))
 
 print("suppressing the constraint gives it back")
 c.suppressed = True

@@ -160,7 +160,9 @@ def to_image(doc: DrawingDocument, sheet: Sheet, path: str,
 
 DXF_LAYERS = {"visible": "VIEW_VISIBLE", "hidden": "VIEW_HIDDEN",
               "outline": "VIEW_OUTLINE", "smooth": "VIEW_TANGENT",
-              "cut": "VIEW_SECTION", "bend": "BEND_CENTERLINE"}
+              "cut": "VIEW_SECTION", "bend": "BEND_CENTERLINE",
+              "trail": "EXPLODE_TRAIL", "arrow": "EXPLODE_ARROW",
+              "arrowhead": "EXPLODE_ARROW"}
 
 
 def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,

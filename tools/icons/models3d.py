@@ -1113,3 +1113,46 @@ def _render():
     ball("Ball", 0.9, (0, 0, 0.9))
     _shadow("Shadow", 0.95, 0.62, (-0.5, 0.5, 0.0), rot=-45)
     ball("Lamp", 0.34, (0.75, -0.75, 2.05), mat="accent")
+
+
+@model("coil")
+def _coil():
+    # a fat spring: a round wire wound four times about the axis, the
+    # profile it is wound from in the accent at its start
+    cu = bpy.data.curves.new("Helix", "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = 0.17
+    cu.bevel_resolution = 6
+    cu.use_fill_caps = True
+    sp = cu.splines.new("POLY")
+    turns, radius, rise = 3.2, 0.85, 2.0
+    pts = []
+    for k in range(161):
+        t = k / 160.0
+        a = math.radians(-60) + 2 * math.pi * turns * t
+        pts.append((radius * math.cos(a), radius * math.sin(a),
+                    -0.9 + rise * t))
+    sp.points.add(len(pts) - 1)
+    for spt, co in zip(sp.points, pts):
+        spt.co = co + (1.0,)
+    ob = bpy.data.objects.new("Coil", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.data.materials.append(MATS["grey"])
+    d = Vector(pts[1]) - Vector(pts[0])
+    ring = cyl("Profile", 0.26, 0.08, mat="accent", axis="Z")
+    ring.matrix_world = Matrix.Translation(Vector(pts[0]) - d.normalized()
+                                           * 0.04) @ \
+        d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    cyl("Axis", 0.05, 2.7, at=(0, 0, -1.15), mat="dark", segments=16)
+
+
+@model("explode")
+def _explode():
+    # Exploded views: a part pulled up off the one it sits on, the line
+    # it travels shown in dashes, an arrow the way it goes
+    box_object("Base", 2.0, 2.0, 0.7, (0, 0, -0.7), mat="grey")
+    box_object("Lid", 1.6, 1.6, 0.55, (0, 0, 0.45), mat="accent")
+    for k in range(2):
+        cyl("Dash%d" % k, 0.07, 0.17, at=(0.0, 0.0, -0.02 + k * 0.26),
+            mat="dark", segments=12)
+    arrow((0.0, 0.0, 1.05), (0.0, 0.0, 1.75), radius=0.07, head=0.2)

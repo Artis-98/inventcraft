@@ -635,10 +635,13 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
                       name: str = "", sheet: str = "",
                       label_visible: bool = False, flat: bool = False,
                       up: Any = None, layout: str = "",
+                      exploded: str = "", step: int = 0,
+                      arrows: bool = True,
                       dry_run: bool = False,
                       expected_revision: Optional[int] = None
                       ) -> Dict[str, Any]:
-    """Put a model on the sheet as a base view."""
+    """Put a model on the sheet as a base view; an assembly's can show
+    one of its exploded views (whole, or one step)."""
     entry = ws.get(doc)
     d = need_drawing(entry)
     sh = _sheet(d, sheet)
@@ -656,9 +659,10 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
             raise BridgeError(
                 "NO_MODEL", "give source: the part or assembly to draw",
                 ["A saved part's path or its open handle."])
-    if display not in ("hidden", "visible"):
+    if display not in ("hidden", "visible", "shaded"):
         raise BridgeError("BAD_VALUE", "display is hidden (hidden edges "
-                          "dashed) or visible (visible lines only)")
+                          "dashed), visible (visible lines only) or "
+                          "shaded (visible lines over flat greys)")
     if layout not in ("", "three_view", "single"):
         raise BridgeError("BAD_VALUE", "layout is three_view (room for a "
                           "view beside and below) or single (this view "
@@ -673,6 +677,31 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
             raise BridgeError("BAD_VIEW", "no orientation %r" % named,
                               ["One of %s, or [x, y, z] to look along."
                                % ", ".join(hlr.ORIENTATIONS)])
+    exploded = str(exploded or "").strip()
+    if exploded:
+        from ..core import explode as core_explode
+        try:
+            raw = (fileformat.read(model).geometry or {}).get("exploded")                 if fileformat.is_assembly(model) else None
+        except Exception:
+            raw = None
+        if raw is None:
+            raise BridgeError(
+                "BAD_VALUE", "only an assembly has exploded views",
+                ["explode(action=\"auto\") on the assembly makes one."])
+        known = [core_explode.ExplodedView.from_dict(v) for v in raw]
+        chosen = next((v for v in known if v.name == exploded), None)
+        if chosen is None:
+            raise BridgeError(
+                "NOT_FOUND", "the assembly has no exploded view %r"
+                % exploded,
+                ["It has: %s." % (", ".join(v.name for v in known)
+                                  or "none; explode(action=\"auto\") "
+                                  "makes one, then save_document")])
+        if step and int(step) not in chosen.steps():
+            raise BridgeError(
+                "BAD_VALUE", "%s has no step %s" % (exploded, step),
+                ["Its steps are %s; 0 is all of it pulled apart."
+                 % (chosen.steps() or "none")])
     asked = _scale_value(scale)
     position = _at(at)
     others = [v for v in sh.views if v.kind == BASE]
@@ -682,9 +711,13 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
 
     def mutate():
         view = View(kind=BASE, orientation=named, scale=asked or 1.0,
-                    display=WITH_HIDDEN if display == "hidden" else
-                    dwg.VISIBLE_ONLY, label_visible=label_visible,
-                    flat=flat, name=name or "")
+                    display={"hidden": WITH_HIDDEN,
+                             "shaded": dwg.SHADED}.get(
+                        display, dwg.VISIBLE_ONLY),
+                    label_visible=label_visible,
+                    flat=flat, name=name or "", exploded=exploded,
+                    step=int(step or 0) if exploded else 0,
+                    arrows=bool(arrows))
         if direction is not None:
             view.direction = direction
             view.up = [float(c) for c in up] if up else [0.0, 0.0, 1.0]

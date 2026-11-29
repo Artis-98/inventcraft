@@ -69,11 +69,13 @@ excluded_qt = [
     "PySide6.QtPositioning", "PySide6.QtQml", "PySide6.QtQuick",
     "PySide6.QtQuick3D", "PySide6.QtQuickControls2", "PySide6.QtQuickWidgets",
     "PySide6.QtRemoteObjects", "PySide6.QtScxml", "PySide6.QtSensors",
-    "PySide6.QtSerialBus", "PySide6.QtSerialPort", "PySide6.QtSpatialAudio",
+    "PySide6.QtSerialBus", "PySide6.QtSpatialAudio",
+    # QtSerialPort and QtWebSockets stay: the Machine panel talks to CNC
+    # controllers over USB serial and FluidNC's WebSocket
     "PySide6.QtSql", "PySide6.QtStateMachine", "PySide6.QtTest",
     "PySide6.QtTextToSpeech", "PySide6.QtUiTools", "PySide6.QtWebChannel",
     "PySide6.QtWebEngineCore", "PySide6.QtWebEngineQuick",
-    "PySide6.QtWebEngineWidgets", "PySide6.QtWebSockets",
+    "PySide6.QtWebEngineWidgets",
     "PySide6.QtXml", "PySide6.QtConcurrent", "PySide6.QtGraphs",
     "PySide6.QtPdfWidgets",   # QtNetwork stays: the agent bridge (QLocalServer)
 ]
@@ -105,6 +107,8 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=_agent_imports + [
+        # imported where the Machine panel opens a link
+        "PySide6.QtSerialPort", "PySide6.QtWebSockets",
         # cryptography is used only through a late import when a release
         # signature is checked, so nothing static points at it
         "cryptography.hazmat.primitives.asymmetric.ed25519",

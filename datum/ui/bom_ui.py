@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import bom, units as unitlib
+from ..core import bom, process, units as unitlib
 from . import icons
 from .panels import DocumentProperties
 from .theme import C
@@ -33,15 +33,68 @@ THUMBNAIL = "thumbnail"
 QTY = "qty"
 MATERIAL = "material"
 MASS = "mass"
+PROCESS = "process"
 
 COMPUTED = {ITEM: "Item", THUMBNAIL: "Thumbnail", QTY: "QTY",
-            MATERIAL: "Material", MASS: "Mass"}
+            MATERIAL: "Material", MASS: "Mass", PROCESS: "Process"}
 
 # the part number is a property too, but it is the row's name: always shown
 PART_NUMBER = bom.PROP + "PartNumber"
 
 DEFAULT = [ITEM, THUMBNAIL, PART_NUMBER, QTY, bom.PROP + "Description",
-           MATERIAL, MASS]
+           MATERIAL, PROCESS, MASS]
+
+AUTO = "Auto (guess)"
+
+
+def material_names() -> List[str]:
+    from ..core import materials
+    return sorted(materials.library().materials, key=str.lower)
+
+
+class ProcessDelegate(QtWidgets.QStyledItemDelegate):
+    """The Process and Material columns' cells pick from a list.  A
+    process can also be typed, for one the list does not have; a material
+    has to be one the library knows, since its density comes from there.
+    Other cells edit as usual."""
+
+    def _column(self, index) -> str:
+        held = index.data(QtCore.Qt.UserRole)
+        return held[1] if held else ""
+
+    def createEditor(self, parent, option, index):
+        column = self._column(index)
+        if column not in (PROCESS, MATERIAL):
+            return super().createEditor(parent, option, index)
+        box = QtWidgets.QComboBox(parent)
+        if column == MATERIAL:
+            box.addItems(material_names())
+            box.setMaxVisibleItems(20)
+        else:
+            box.setEditable(True)
+            box.addItem(AUTO)
+            box.addItems(list(process.CHOICES))
+        box.activated.connect(lambda _i, b=box: (
+            self.commitData.emit(b), self.closeEditor.emit(b)))
+        return box
+
+    def setEditorData(self, editor, index):
+        if not isinstance(editor, QtWidgets.QComboBox):
+            return super().setEditorData(editor, index)
+        guessed = (self._column(index) == PROCESS
+                   and bool(index.data(QtCore.Qt.UserRole + 1)))
+        text = "" if guessed else str(index.data(QtCore.Qt.DisplayRole) or "")
+        at = editor.findText(text) if text else 0
+        if at >= 0:
+            editor.setCurrentIndex(at)
+        else:
+            editor.setEditText(text)
+
+    def setModelData(self, editor, model, index):
+        if not isinstance(editor, QtWidgets.QComboBox):
+            return super().setModelData(editor, model, index)
+        text = editor.currentText().strip()
+        model.setData(index, "" if text == AUTO else text)
 
 MODEL_DATA = "Model Data"
 PARTS_ONLY = "Parts Only"
@@ -71,6 +124,8 @@ class BomDialog(QtWidgets.QDialog):
         self.resize(980, 560)
         # path -> {property: value}, what has been typed and not yet kept
         self.changes: Dict[str, Dict[str, str]] = {}
+        # path -> material picked and not yet kept
+        self.materials: Dict[str, str] = {}
         self._filling = False
 
         self.columns: List[str] = list(getattr(assembly, "bom_columns", [])
@@ -110,6 +165,10 @@ class BomDialog(QtWidgets.QDialog):
             table.setAlternatingRowColors(True)
             table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectItems)
             table.setIconSize(QtCore.QSize(THUMB, THUMB))
+            table.setItemDelegate(ProcessDelegate(table))
+            table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            table.customContextMenuRequested.connect(
+                lambda pos, t=table: self._row_menu(t, pos))
             table.horizontalHeader().setStretchLastSection(True)
             table.itemChanged.connect(
                 lambda item, tab=name: self._edited(tab, item))
@@ -172,7 +231,7 @@ class BomDialog(QtWidgets.QDialog):
     def available(self) -> List[str]:
         """Every column there is to show: the worked out ones, every fixed
         icProperties field, and every property any part has of its own."""
-        out = [ITEM, THUMBNAIL, QTY, MATERIAL, MASS]
+        out = [ITEM, THUMBNAIL, QTY, MATERIAL, PROCESS, MASS]
         out += [bom.PROP + key for key, _label in DocumentProperties.FIELDS]
         for rows in self.rows.values():
             for name in bom.property_names(rows):
@@ -201,7 +260,9 @@ class BomDialog(QtWidgets.QDialog):
         if column == QTY:
             return str(row.quantity)
         if column == MATERIAL:
-            return row.material
+            return self.materials.get(row.path, row.material)
+        if column == PROCESS:
+            return self.process_of(row)[0]
         if column == MASS:
             grams = bom.mass_grams(row.path, self.library)
             if grams is None:
@@ -209,6 +270,34 @@ class BomDialog(QtWidgets.QDialog):
             unit = getattr(self.assembly, "units", "mm") or "mm"
             return unitlib.mass_text(grams, unit)
         return ""
+
+    def _row_menu(self, table, pos) -> None:
+        item = table.itemAt(pos)
+        held = item.data(QtCore.Qt.UserRole) if item is not None else None
+        path = held[0] if held else ""
+        host = self.parent()
+        if not path or host is None or not hasattr(host, "open_path"):
+            return
+        menu = QtWidgets.QMenu(table)
+        menu.addAction(icons.icon("open", 16), "Open").triggered.connect(
+            lambda: host.open_path(path))
+        if self._is_part(path):
+            menu.addAction(icons.icon("toolpath", 16),
+                           "3D Milling...").triggered.connect(
+                lambda: (host.open_path(path), host.show_milling()))
+        menu.exec(table.viewport().mapToGlobal(pos))
+
+    def process_of(self, row: bom.Row) -> Tuple[str, str]:
+        """(process, why it was guessed): why is "" when it was chosen."""
+        pending = self.changes.get(row.path, {})
+        if process.PROPERTY in pending:
+            picked = pending[process.PROPERTY]
+        else:
+            picked = process.chosen(row.extra)
+        if picked:
+            return picked, ""
+        guessed, why = process.guess(row.path, self.library)
+        return guessed, why or "nothing to go on"
 
     def _thumbnail(self, path: str) -> Optional[QtGui.QIcon]:
         if path in self._thumbnails:
@@ -247,7 +336,37 @@ class BomDialog(QtWidgets.QDialog):
                     item.setFlags(QtCore.Qt.ItemIsEnabled)
                 else:
                     item = QtWidgets.QTableWidgetItem(self.value(row, column))
-                    if column.startswith(bom.PROP):
+                    if column == MATERIAL and self._is_part(row.path):
+                        item.setFlags(QtCore.Qt.ItemIsEnabled
+                                      | QtCore.Qt.ItemIsSelectable
+                                      | QtCore.Qt.ItemIsEditable)
+                        item.setToolTip("Double-click to pick a material")
+                        if row.path in self.materials:
+                            item.setForeground(QtGui.QBrush(
+                                QtGui.QColor(C.accent)))
+                    elif column == PROCESS:
+                        item.setFlags(QtCore.Qt.ItemIsEnabled
+                                      | QtCore.Qt.ItemIsSelectable
+                                      | QtCore.Qt.ItemIsEditable)
+                        _text, why = self.process_of(row)
+                        item.setData(QtCore.Qt.UserRole + 1, bool(why))
+                        if why:
+                            font = item.font()
+                            font.setItalic(True)
+                            item.setFont(font)
+                            item.setForeground(QtGui.QBrush(
+                                QtGui.QColor(C.text_dim)))
+                            item.setToolTip("Guessed: %s.  Double-click to "
+                                            "pick how it is made." % why)
+                        else:
+                            if process.PROPERTY in self.changes.get(
+                                    row.path, {}):
+                                item.setForeground(QtGui.QBrush(
+                                    QtGui.QColor(C.accent)))
+                            item.setToolTip("Picked for this part; choose "
+                                            "%s to go back to the guess"
+                                            % AUTO)
+                    elif column.startswith(bom.PROP):
                         item.setFlags(QtCore.Qt.ItemIsEnabled
                                       | QtCore.Qt.ItemIsSelectable
                                       | QtCore.Qt.ItemIsEditable)
@@ -283,9 +402,30 @@ class BomDialog(QtWidgets.QDialog):
         if not held:
             return
         path, column = held
+        if path and column == MATERIAL:
+            self.set_material(path, item.text())
+            return
+        if path and column == PROCESS:
+            self.set_value(path, process.PROPERTY, item.text())
+            return
         if not path or not column.startswith(bom.PROP):
             return
         self.set_value(path, column[len(bom.PROP):], item.text())
+
+    @staticmethod
+    def _is_part(path: str) -> bool:
+        from ..core import fileformat
+        ext = os.path.splitext(path or "")[1].lower()
+        return fileformat.TYPE_BY_EXTENSION.get(ext) == fileformat.PART
+
+    def set_material(self, path: str, name: str) -> None:
+        """Pick a part's material, for every row of it, in both tabs."""
+        name = name.strip()
+        if not name or not self._is_part(path):
+            return
+        self.materials[path] = name
+        for tab in (MODEL_DATA, PARTS_ONLY):
+            self._fill(tab)
 
     def set_value(self, path: str, name: str, text: str) -> None:
         """Type a property of one part, for every row of it, in both tabs."""
@@ -315,6 +455,24 @@ class BomDialog(QtWidgets.QDialog):
                 bom.write_properties(path, changes)
                 written.append(path)
         self.changes = {}
+        for path, name in self.materials.items():
+            entry = self.session.by_path(path) if self.session else None
+            document = entry.document if entry is not None else None
+            if document is not None and hasattr(document, "material"):
+                if document.material != name:
+                    if hasattr(document, "push_undo"):
+                        document.push_undo()
+                    document.material = name
+                    # the density goes with the material
+                    if hasattr(document, "_density_override"):
+                        document._density_override = None
+                    document.modified = True
+                continue
+            if path and os.path.exists(path):
+                bom.write_material(path, name)
+                if path not in written:
+                    written.append(path)
+        self.materials = {}
         return written
 
     def accept(self) -> None:

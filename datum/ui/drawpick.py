@@ -125,6 +125,8 @@ def items(view) -> List[Item]:
     for line in projection.lines:
         if len(line.points) < 2:
             continue
+        if line.kind in ("trail", "arrow", "arrowhead"):
+            continue            # an exploded view's marks, not the model
         found = classify(line.points)
         if found[0] == LINE:
             item = Item(LINE, view.id, found[1], found[2])
@@ -149,6 +151,25 @@ def items(view) -> List[Item]:
     if len(_CACHE) > 64:
         _CACHE.clear()
     _CACHE[id(projection)] = (projection, out)
+    return out
+
+
+def centre_items(sheet, view) -> List[Item]:
+    """A view's centre marks and centre lines, to dimension to (#436): a
+    mark's centre is a point, a centre line is a line with two ends."""
+    out: List[Item] = []
+    for note in getattr(sheet, "annotations", []):
+        if note.view != view.id or not note.points:
+            continue
+        if note.kind == dwg.CENTRE_MARK:
+            out.append(Item(POINT, view.id, (float(note.points[0][0]),
+                                             float(note.points[0][1]))))
+        elif note.kind == dwg.CENTRELINE and len(note.points) >= 2:
+            a = (float(note.points[0][0]), float(note.points[0][1]))
+            b = (float(note.points[1][0]), float(note.points[1][1]))
+            out.append(Item(LINE, view.id, a, b))
+            out.append(Item(POINT, view.id, a))
+            out.append(Item(POINT, view.id, b))
     return out
 
 
@@ -184,7 +205,7 @@ def nearest(sheet, point: Point, tolerance: float,
         if not (box[0] - tolerance <= local[0] <= box[2] + tolerance
                 and box[1] - tolerance <= local[1] <= box[3] + tolerance):
             continue
-        for item in items(view):
+        for item in items(view) + centre_items(sheet, view):
             if item.kind not in kinds:
                 continue
             if item.kind == POINT:

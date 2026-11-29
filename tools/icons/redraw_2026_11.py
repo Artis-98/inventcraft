@@ -401,6 +401,79 @@ def pipe_cutlist():
                path("M5 16.6H19M5 20H15", SOLID, 1.6))
 
 
+# ------------------------------------------------------- sketch pictures
+
+@icon
+def insert_image():
+    # a picture brought into a sketch: its frame, hills and a sun, and a
+    # corner grip to pull it bigger by
+    return svg(rect(3.2, 4.6, 18.4, 17.2, LINE, 1.0, 0.9).replace(
+                   'fill="%s"' % LINE, 'fill="none" stroke="%s" '
+                   'stroke-width="1.5"' % LINE),
+               poly([(4.4, 16.0), (9.0, 9.8), (12.2, 13.4), (14.4, 11.2),
+                     (17.2, 16.0)], SOLID),
+               '<circle cx="14.2" cy="8.0" r="1.9" fill="%s" />' % ACCENT,
+               poly([(16.6, 15.4), (21.6, 15.4), (21.6, 20.4),
+                     (16.6, 20.4)], ACCENT),
+               path("M17.6 19.4L20.6 16.4", "#ffffff", 1.1))
+
+
+# -------------------------------------------------------------- manuals
+
+@icon
+def make_manual():
+    # an instruction page: a big step number, a part coming down onto
+    # another along dashes, with an arrow
+    page = ('<rect x="3.4" y="1.8" width="17.2" height="20.4" rx="1.6" '
+            'fill="none" stroke="%s" stroke-width="1.5" />' % LINE)
+    one = path("M6.0 6.2L8.8 3.8V11.0", LINE, 2.1)
+    base = box(-4.4, -4.4, 0, 8.8, 8.8, 2.6, SOLID, ox=12.6, oy=16.4,
+               k=0.72)
+    lid = box(-3.0, -3.0, 0, 6.0, 6.0, 2.0, ACCENT, ox=14.6, oy=8.6,
+              k=0.72)
+    return svg(page, one, base, lid,
+               path("M19.0 11.4V13.6", LINE, 1.1, dash="1.0 0.9"),
+               arrow_head(19.0, 15.4, 90, 1.5, LINE))
+
+
+@icon
+def coil():
+    # the drawing behind the render: a spring side on, its wire in
+    # slanted loops, the profile it is wound from in the accent
+    loops = "".join(
+        '<ellipse cx="12" cy="%.2f" rx="7.2" ry="2.1" fill="none" '
+        'stroke="%s" stroke-width="1.7" transform="rotate(-8 12 %.2f)" />'
+        % (5.2 + 3.4 * k, LINE, 5.2 + 3.4 * k) for k in range(5))
+    return svg(path("M12 2.2V21.8", SOLID, 1.0, dash="1.4 1.2"), loops,
+               '<circle cx="4.9" cy="6.2" r="1.9" fill="%s" />' % ACCENT)
+
+
+@icon
+def explode():
+    # the drawing behind the render: a part pulled up off the one it
+    # sits on, its trail dashed, an arrow the way it goes
+    base = box(-5.0, -5.0, 0, 10.0, 10.0, 3.2, SOLID, oy=16.4)
+    lid = box(-3.6, -3.6, 0, 7.2, 7.2, 2.6, ACCENT, oy=8.2)
+    return svg(base, lid,
+               path("M12 10.6V13.8", LINE, 1.1, dash="1.1 1.0"),
+               path("M12 4.6V1.8", LINE, 1.2),
+               arrow_head(12, 1.0, -90, 1.6, LINE))
+
+
+@icon
+def machine():
+    # a gantry machine: the bed, two uprights, the beam and the spindle
+    # coming down onto the work, the cutter in the accent
+    return svg(rect(2.4, 18.2, 21.6, 20.6, SOLID, 1.0, 0.6),
+               rect(3.6, 5.6, 6.0, 18.2, LINE, 1.0, 0.5),
+               rect(18.0, 5.6, 20.4, 18.2, LINE, 1.0, 0.5),
+               rect(2.8, 3.4, 21.2, 6.6, LINE, 1.0, 0.8),
+               rect(9.4, 6.6, 14.6, 12.4, SOLID, 1.0, 0.6),
+               poly([(10.6, 12.4), (13.4, 12.4), (12.6, 15.6),
+                     (11.4, 15.6)], ACCENT),
+               path("M12 15.6V17.6", ACCENT, 1.4))
+
+
 def main(names):
     for name in names or sorted(ICONS):
         with open(os.path.join(OUT, name + ".svg"), "w",

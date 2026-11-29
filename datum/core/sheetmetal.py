@@ -718,6 +718,56 @@ def corner_trims(edges: Sequence[TopoDS_Shape], thickness: float,
     return out
 
 
+def corner_mitres(edges: Sequence[TopoDS_Shape], gap: float):
+    """For each flange's edge, the corners it shares with another as
+    (which end, the corner, the way off the mitre towards this flange's
+    side): the mitre is the plane through the corner square to the
+    difference of the two edges' directions, and each flange keeps what
+    is more than half the gap to its own side of it."""
+    ends = [edge_ends_ordered(e) for e in edges]
+    out = []
+    for i, (a, b) in enumerate(ends):
+        mine = []
+        for n, point in enumerate((a, b)):
+            other_end = b if n == 0 else a
+            for j, (c, d) in enumerate(ends):
+                if j == i:
+                    continue
+                if math.dist(point, c) < 1e-6:
+                    theirs = d
+                elif math.dist(point, d) < 1e-6:
+                    theirs = c
+                else:
+                    continue
+                along = _unit(_sub(other_end, point))
+                across = _unit(_sub(theirs, point))
+                away = _sub(along, across)
+                if math.sqrt(_dot(away, away)) < 1e-6:
+                    continue            # in line: no corner to mitre
+                away = _unit(away)
+                shifted = tuple(point[k] + away[k] * gap / 2.0
+                                for k in range(3))
+                mine.append((n, shifted, away))
+                break
+        out.append(mine)
+    return out
+
+
+def _mitre_block(point, away, size: float = 1.0e5) -> TopoDS_Shape:
+    """A block on the far side of the plane through ``point`` square to
+    ``away``: what a mitre cuts off."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Ax2
+    normal = gp_Dir(*[-c for c in away])
+    ref = gp_Dir(1, 0, 0) if abs(normal.X()) < 0.9 else gp_Dir(0, 1, 0)
+    xdir = normal.Crossed(ref)
+    corner = gp_Pnt(*point).Translated(
+        gp_Vec(xdir).Multiplied(-size / 2.0)).Translated(
+        gp_Vec(normal.Crossed(xdir)).Multiplied(-size / 2.0))
+    return BRepPrimAPI_MakeBox(gp_Ax2(corner, normal, xdir), size, size,
+                               size).Shape()
+
+
 def end_reliefs(shape: TopoDS_Shape, edge: TopoDS_Shape, thickness: float,
                 radius: float, angle_deg: float, height: float,
                 flip: bool = False, position: str = INSIDE,
@@ -819,21 +869,34 @@ def flanges(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
             thickness: float, radius: float, angle_deg: float,
             height: float, flip: bool = False,
             position: str = INSIDE,
-            gap: Optional[float] = None) -> TopoDS_Shape:
+            gap: Optional[float] = None,
+            corner: str = "square") -> TopoDS_Shape:
     """The body with a flange on every edge, as one Flange feature makes
-    them: worked out on the body as it was, then cut and added together,
-    stopping short of one another at shared corners."""
+    them: worked out on the body as it was, then cut and added together.
+    Where two meet at a corner they stop short of one another, squarely,
+    or with ``corner`` "miter" each runs on to a 45 degree cut along the
+    corner's diagonal, the gap between them, as Inventor's corners are
+    (#433)."""
     trims = corner_trims(edges, thickness, radius, angle_deg, position, gap)
+    mitres = corner_mitres(edges, thickness if gap is None else gap) \
+        if corner == "miter" else [[] for _e in edges]
     made = []
-    for e, trim in zip(edges, trims):
+    for e, trim, cuts in zip(edges, trims, mitres):
         ends = end_reliefs(shape, e, thickness, radius, angle_deg, height,
                            flip, position, gap)
         # a corner shared with another of these flanges is seen to by its
         # own trim
         ends = [(0.0, 0.0) if t else end for end, t in zip(ends, trim)]
-        made.append(flange_tools(
+        if cuts:
+            # mitred: the full length, then cut along the diagonal
+            trim = tuple(0.0 if any(k == n for k, _p, _m in cuts) else t
+                         for n, t in enumerate(trim))
+        cut, tool = flange_tools(
             shape, e, thickness, radius, angle_deg, height, flip, position,
-            trim, tuple(r for r, _c in ends), tuple(c for _r, c in ends)))
+            trim, tuple(r for r, _c in ends), tuple(c for _r, c in ends))
+        for _end, point, away in cuts:
+            tool = kernel.boolean(tool, _mitre_block(point, away), "cut")
+        made.append((cut, tool))
     body = shape
     cuts = [c for c, _t in made if c is not None]
     if cuts:

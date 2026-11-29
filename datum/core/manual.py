@@ -1,0 +1,270 @@
+"""Assembly instructions, made from an exploded view: a picture manual.
+
+Nothing here is a new kind of document. A manual is an ordinary drawing,
+laid out the way flat pack instructions are: portrait pages with no border
+and no title block, line drawings only, and as few words as possible.
+
+    the parts page    every part in the box, each drawn on its own with how
+                      many there are ("4x"); small bought hardware, screws
+                      and the like, drawn at actual size, so a screw can be
+                      held against the page to tell it from its neighbour
+    a page per step   a big step number, a box with what goes on in this
+                      step and how many, and the assembly as that step of
+                      the exploded view shows it: what went on before in
+                      place, this step's parts pulled out along dashed
+                      trails, arrows showing which way they go
+
+Being a drawing, every page can then be changed like one: views moved,
+notes added, dimensions put on, and it goes to PDF with the rest.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections import OrderedDict
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from . import drawing as dwg
+from . import explode, fileformat, hlr, kernel
+from . import views as viewgen
+from .drawing import NOTE, SHADED, Annotation, View
+
+SIZE = "A4"
+MARGIN = 12.0
+ACTUAL_SIZE = 60.0        # hardware no longer than this is drawn 1:1
+NUMBER_SIZE = 16.0        # the step number's height, mm
+COUNT_SIZE = 5.0          # "4x"
+NAME_SIZE = 2.6
+
+
+def _span(box, direction, up) -> Tuple[float, float]:
+    return viewgen.outline(box, direction, up)
+
+
+def _fit(room_w: float, room_h: float, box, direction, up,
+         exact: bool = False) -> float:
+    """The scale a model this size is drawn at to fill a space: a standard
+    one, or with ``exact`` whatever fits, for pictures where nobody reads
+    the scale off."""
+    w, h = _span(box, direction, up)
+    if w <= 1e-9 or h <= 1e-9:
+        return 1.0
+    if exact:
+        return min(room_w / w, room_h / h)
+    return dwg.fit_scale(room_w, room_h, w, h)
+
+
+def _ref(doc, path: str) -> fileformat.ComponentRef:
+    base = doc.base_dir or os.path.dirname(os.path.abspath(path))
+    return fileformat.ComponentRef(
+        path=fileformat.relative_path(path, base),
+        name=os.path.basename(path),
+        label=os.path.splitext(os.path.basename(path))[0])
+
+
+def _note(doc, sheet, view: View, text: str, x: float, y: float,
+          size: float, bold: bool = False, align: str = "left",
+          box: Optional[Sequence[float]] = None,
+          frame: bool = False) -> Annotation:
+    """Text on the page, at sheet position (x, y): held by a view, as
+    every note is, at its offset from that view's middle."""
+    note = Annotation(kind=NOTE, view=view.id,
+                      points=[[x - view.x, y - view.y]], offset=[0.0, 0.0],
+                      text=text, size=size, bold=bold, align=align)
+    if box:
+        note.box = [float(box[0]), float(box[1])]
+    if frame:
+        note.frame = True
+    return doc.add_annotation(sheet, note)
+
+
+def _new_page(doc, name: str):
+    sheet = doc.add_sheet(SIZE, dwg.PORTRAIT, name=name)
+    sheet.border = ""
+    sheet.title_block = ""
+    return sheet
+
+
+def _parts(assembly, view: Optional[explode.ExplodedView]
+           ) -> "OrderedDict[str, List[int]]":
+    """Each part file the box holds, and its components, in the order
+    they go on."""
+    order = []
+    if view is not None:
+        order = [o for o in [occ.id for occ in assembly.occurrences]
+                 if view.step_of(o) == 0]
+        for step in view.steps():
+            order += view.in_step(step)
+    seen = set(order)
+    order += [o.id for o in assembly.occurrences if o.id not in seen]
+    out: "OrderedDict[str, List[int]]" = OrderedDict()
+    for oid in order:
+        o = assembly.occurrence(oid)
+        if o is None or o.suppressed or not o.visible or o.placed() is None:
+            continue
+        path = assembly.component_path(o) or ""
+        if not path:
+            continue
+        out.setdefault(os.path.normcase(os.path.abspath(path)),
+                       []).append(oid)
+    return out
+
+
+def _is_hardware(path: str, box) -> bool:
+    """Small and bought: drawn at actual size."""
+    from . import process
+    if max(box[3] - box[0], box[4] - box[1], box[5] - box[2]) > ACTUAL_SIZE:
+        return False
+    try:
+        geometry = fileformat.read(path).geometry or {}
+    except Exception:
+        return False
+    picked = process.chosen(geometry.get("properties"))
+    how = picked or process.from_geometry(geometry)[0]
+    return how == process.BOUGHT
+
+
+def build(doc, assembly_path: str, view_name: str, library=None,
+          parts_page: bool = True, title: str = "") -> List:
+    """Pages for an assembly manual, added to the drawing ``doc`` (whose
+    path is set, so the model can be found from it): the parts page and
+    one page per step of the exploded view. Returns the sheets made."""
+    from .assembly import AssemblyDocument
+    from .parts import PartLibrary
+
+    library = library or PartLibrary()
+    assembly = AssemblyDocument.load(assembly_path)
+    assembly.library = library
+    assembly.rebuild(os.path.dirname(os.path.abspath(assembly_path)))
+    view = explode.find(assembly, view_name)
+    if view is None:
+        raise ValueError("%s has no exploded view called %s" % (
+            os.path.basename(assembly_path), view_name))
+    if not view.steps():
+        raise ValueError("%s has no moves yet, so no steps to show"
+                         % view_name)
+    direction, up = hlr.ORIENTATIONS["iso"]
+    width, height = dwg.sheet_extent(SIZE, dwg.PORTRAIT, None)
+    heading = title or os.path.splitext(os.path.basename(assembly_path))[0]
+    made = []
+    files = _parts(assembly, view)
+
+    def part_view(sheet, path, x, y, room_w, room_h, exact=False,
+                  actual=False):
+        shape = library.shape(path)
+        if shape is None:
+            return None, 1.0
+        box = kernel.bounding_box(shape)
+        if actual:
+            w, h = _span(box, direction, up)
+            scale = 1.0 if w <= room_w and h <= room_h else _fit(
+                room_w, room_h, box, direction, up)
+        else:
+            scale = _fit(room_w, room_h, box, direction, up, exact=exact)
+        v = View(kind=dwg.BASE, orientation="iso", scale=scale, x=x, y=y,
+                 display=SHADED, label_visible=False,
+                 tangents=False)
+        v.ref = _ref(doc, path)
+        doc.add_view(sheet, v)
+        return v, scale
+
+    # ------------------------------------------------------- the parts
+    if parts_page:
+        columns = 3
+        cell_w = (width - 2 * MARGIN) / columns
+        cell_h = 58.0
+        top = height - MARGIN - 18.0
+        rows_per_page = max(1, int((top - MARGIN) // cell_h))
+        entries = list(files.items())
+        page = 0
+        while entries:
+            sheet = _new_page(doc, "Parts" if page == 0
+                              else "Parts %d" % (page + 1))
+            made.append(sheet)
+            chunk = entries[:columns * rows_per_page]
+            entries = entries[columns * rows_per_page:]
+            holder = None
+            for n, (path, ids) in enumerate(chunk):
+                col, row = n % columns, n // columns
+                cx = MARGIN + cell_w * (col + 0.5)
+                cy = top - cell_h * (row + 0.5)
+                shape = library.shape(path)
+                if shape is None:
+                    continue
+                box = kernel.bounding_box(shape)
+                actual = _is_hardware(path, box)
+                v, scale = part_view(sheet, path, cx, cy + 5.0,
+                                     cell_w - 8.0, cell_h - 20.0,
+                                     exact=not actual, actual=actual)
+                if v is None:
+                    continue
+                holder = holder or v
+                _note(doc, sheet, v, "%dx" % len(ids), cx - cell_w / 2 + 4,
+                      cy - cell_h / 2 + 12.0, COUNT_SIZE, bold=True)
+                name = os.path.splitext(os.path.basename(
+                    assembly.occurrence(ids[0]).ref.name or path))[0]
+                _note(doc, sheet, v, name + ("   1:1" if actual and
+                                             abs(scale - 1.0) < 1e-9
+                                             else ""),
+                      cx - cell_w / 2 + 4, cy - cell_h / 2 + 5.5,
+                      NAME_SIZE)
+            if holder is not None and page == 0:
+                _note(doc, sheet, holder, heading, MARGIN,
+                      height - MARGIN - 7.0, 7.0, bold=True)
+            page += 1
+
+    # ------------------------------------------------------- the steps
+    for step in view.steps():
+        sheet = _new_page(doc, "Step %d" % step)
+        made.append(sheet)
+        shape = explode.exploded_shape(assembly, view, step)
+        box = kernel.bounding_box(shape)
+        header = 46.0
+        room_w = width - 2 * MARGIN
+        room_h = height - 2 * MARGIN - header
+        scale = _fit(room_w, room_h, box, direction, up, exact=True)
+        main = View(kind=dwg.BASE, orientation="iso", scale=scale,
+                    x=width / 2, y=MARGIN + room_h / 2,
+                    display=SHADED, label_visible=False,
+                    tangents=False, exploded=view.name, step=step,
+                    arrows=True)
+        main.ref = _ref(doc, assembly_path)
+        doc.add_view(sheet, main)
+        # a note sits on its first line's foot
+        _note(doc, sheet, main, str(step), MARGIN,
+              height - MARGIN - NUMBER_SIZE, NUMBER_SIZE, bold=True)
+        if view.titles.get(step):
+            _note(doc, sheet, main, view.titles[step], MARGIN,
+                  height - MARGIN - NUMBER_SIZE - 8.0, 3.5)
+
+        # what goes on in this step, counted, in a box
+        going = OrderedDict()
+        for oid in view.in_step(step):
+            o = assembly.occurrence(oid)
+            path = assembly.component_path(o) if o is not None else ""
+            if path:
+                key = os.path.normcase(os.path.abspath(path))
+                going.setdefault(key, [path, 0])[1] += 1
+        if going:
+            left = MARGIN + 30.0
+            right = width - MARGIN
+            shown = list(going.values())
+            # narrower pictures when many parts go on at once
+            cell = max(16.0, min(30.0, (right - left - 4.0) / len(shown)))
+            shown = shown[:max(1, int((right - left - 4.0) // cell))]
+            box_w = cell * len(shown) + 4.0
+            box_top = height - MARGIN
+            _note(doc, sheet, main, "", left, box_top, 3.0,
+                  box=(box_w, header - 6.0), frame=True)
+            for n, (path, count) in enumerate(shown):
+                cx = left + 2.0 + cell * (n + 0.5)
+                v, _s = part_view(sheet, path, cx, box_top - 17.0,
+                                  cell - 6.0, header - 22.0, exact=True)
+                if v is None:
+                    continue
+                _note(doc, sheet, v, "%dx" % count, cx - cell / 2 + 3.0,
+                      box_top - header + 9.0, COUNT_SIZE if cell >= 24
+                      else COUNT_SIZE * 0.8, bold=True)
+    doc.modified = True
+    return made

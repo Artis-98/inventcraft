@@ -2186,7 +2186,7 @@ class CoilFeature(RevolveFeature):
     a Revolve; the size is two of pitch, turns and height."""
 
     type_name: str = "coil"
-    icon: str = "sweep"
+    icon: str = "coil"
     name: str = "Coil"
     method: str = "pitch_turns"
     pitch: str = "10"
@@ -4000,6 +4000,9 @@ class FlangeFeature(Feature):
     thickness: str = "Thickness"
     flipped: bool = False
     position: str = "inside"
+    # where two of its walls meet: "square" (stop short, as before) or
+    # "miter" (45 degrees along the corner's diagonal, #433)
+    corner: str = "square"
 
     def build(self, ctx: BuildContext) -> None:
         from . import sheetmetal
@@ -4017,7 +4020,7 @@ class FlangeFeature(Feature):
             owner = ctx.require_body(self.name, edges[0])
             owner.shape = sheetmetal.flanges(
                 owner.shape, [TopoDS.Edge_s(e) for e in edges], t, r, a, h,
-                self.flipped, self.position)
+                self.flipped, self.position, corner=self.corner)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
@@ -4029,9 +4032,13 @@ class FlangeFeature(Feature):
         return {"edges": self.edges.to_list(), "height": self.height,
                 "angle": self.angle, "bend_radius": self.bend_radius,
                 "thickness": self.thickness, "flipped": self.flipped,
-                "position": self.position}
+                "position": self.position,
+                **({"corner": self.corner} if self.corner != "square"
+                   else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
+        self.corner = "miter" if data.get("corner") == "miter" \
+            else "square"
         self.edges = RefSet.from_list(data.get("edges", []))
         self.height = str(data.get("height", "10"))
         self.angle = str(data.get("angle", "90"))

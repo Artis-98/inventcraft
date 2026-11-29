@@ -1282,7 +1282,7 @@ class CoilDialog(RevolveDialog):
     the coil's size: two of pitch, revolutions and height, or a spiral."""
 
     def __init__(self, host, feature, is_new, snapshot=None):
-        FeatureDialog.__init__(self, host, feature, "Coil", "sweep", is_new,
+        FeatureDialog.__init__(self, host, feature, "Coil", "coil", is_new,
                                snapshot)
 
     def build(self):
@@ -3513,6 +3513,18 @@ class FlangeDialog(FeatureDialog):
         self.position = SegmentedControl(self.POSITIONS)
         self.bind(self.position)
         self.form.add("Bend Position", self.position)
+        self.corner = QtWidgets.QComboBox()
+        self.corner.addItem("Mitred at 45 degrees", "miter")
+        self.corner.addItem("Square, stopped short", "square")
+        self.corner.setToolTip("Where two of its walls meet at a corner: "
+                               "cut along the diagonal, as Inventor does, "
+                               "or stopped short of each other")
+        self.bind(self.corner)
+        self.form.add("Corners", self.corner)
+        if self.is_new:
+            # a new flange mitres its corners; one made before keeps its
+            # square ones, so no part changes by being opened
+            self.feature.corner = "miter"
         QtCore.QTimer.singleShot(0, lambda: self.edges.set_picking(True))
 
     def _show_edges(self) -> None:
@@ -3548,6 +3560,8 @@ class FlangeDialog(FeatureDialog):
         self.radius.set_text(self.feature.bend_radius)
         self.flip.setChecked(self.feature.flipped)
         self.position.set_value(self.feature.position)
+        at = self.corner.findData(self.feature.corner)
+        self.corner.setCurrentIndex(max(0, at))
         self._show_edges()
 
     def store(self):
@@ -3556,6 +3570,7 @@ class FlangeDialog(FeatureDialog):
         self.feature.bend_radius = self.radius.text()
         self.feature.flipped = self.flip.isChecked()
         self.feature.position = self.position.value()
+        self.feature.corner = self.corner.currentData() or "square"
 
     # -- the arrow that drags the height ----------------------------------
 

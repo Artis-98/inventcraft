@@ -586,6 +586,9 @@ class Document:
         # Sheet Metal Defaults, for a part converted to sheet metal; None
         # for an ordinary part.  See core/sheetmetal.py
         self.sheet_metal = None
+        # 3D milling setups, as dicts (core/cam3d.Setup): kept with the
+        # part, so they go wherever it goes
+        self.machining: List[Dict[str, Any]] = []
         self._density_override = None
         self.modified = False
         self.rollback_index: Optional[int] = None
@@ -1831,6 +1834,8 @@ class Document:
             **({"annotations": [a.to_dict() for a in self.annotations],
                 "annotations_visible": self.annotations_visible}
                if self.annotations else {}),
+            **({"machining": [dict(s) for s in self.machining]}
+               if getattr(self, "machining", None) else {}),
             **({"standard_part": dict(self.standard_part)}
                if self.standard_part else {}),
             **({"requirements": self.requirements.to_list()}
@@ -1877,6 +1882,8 @@ class Document:
         from .sheetmetal import SheetMetalDefaults
         self.sheet_metal = SheetMetalDefaults.from_dict(
             data.get("sheet_metal"))
+        self.machining = [dict(s) for s in data.get("machining") or []
+                          if isinstance(s, dict)]
         self.params.load(data.get("parameters", []))
         from .annotations import ModelAnnotation
         self.annotations = [ModelAnnotation.from_dict(a)

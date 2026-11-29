@@ -322,12 +322,41 @@ def write_properties(path: str, changes: Dict[str, str]) -> None:
     so whatever else it holds, its thumbnail and anything a later version
     adds, comes through untouched.  An empty value takes a property away.
     """
+    if not changes:
+        return
+
+    def change(geometry):
+        held = {str(k): str(v) for k, v
+                in (geometry.get("properties") or {}).items()}
+        for name, value in changes.items():
+            if str(value).strip():
+                held[name] = str(value)
+            else:
+                held.pop(name, None)
+        geometry["properties"] = held
+    _rewrite(path, change)
+
+
+def write_material(path: str, name: str) -> None:
+    """Give a closed part another material, its density with it."""
+    from . import materials
+
+    def change(geometry):
+        geometry["material"] = name
+        known = materials.library().materials.get(name)
+        if known is not None:
+            geometry["density"] = known.density
+        else:
+            geometry.pop("density", None)
+    _rewrite(path, change)
+
+
+def _rewrite(path: str, change) -> None:
+    """A closed file with its geometry changed by ``change`` and every
+    other member copied as it was."""
     import json
     import zipfile
     from . import fileformat
-
-    if not changes:
-        return
     with zipfile.ZipFile(path, "r") as archive:
         members = [(info, archive.read(info.filename))
                    for info in archive.infolist()]
@@ -337,14 +366,7 @@ def write_properties(path: str, changes: Dict[str, str]) -> None:
             for info, payload in members:
                 if info.filename == fileformat.GEOMETRY_NAME:
                     geometry = json.loads(payload.decode("utf-8"))
-                    held = {str(k): str(v) for k, v
-                            in (geometry.get("properties") or {}).items()}
-                    for name, value in changes.items():
-                        if str(value).strip():
-                            held[name] = str(value)
-                        else:
-                            held.pop(name, None)
-                    geometry["properties"] = held
+                    change(geometry)
                     payload = json.dumps(geometry, indent=1).encode("utf-8")
                 archive.writestr(info, payload,
                                  compress_type=info.compress_type)

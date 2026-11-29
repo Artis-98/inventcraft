@@ -658,6 +658,9 @@ class AssemblyController(QtCore.QObject):
         # (attachment, colour) pairs drawn as normal arrows while a
         # constraint is being placed
         self._arrows: List[Any] = []
+        # which exploded view is shown, and which step of it
+        from .explode_ui import ExplodeState
+        self.explode = ExplodeState()
         self._init_extras()
         self._wire()
 
@@ -747,6 +750,12 @@ class AssemblyController(QtCore.QObject):
         doc = self.document
         if doc is None:
             return AssemblyReport()
+        if self.explode.name:
+            # pulled apart: the pictures are not where the placements
+            # say, so they are drawn again rather than shifted
+            report = doc.resolve()
+            self.show_components(keep_camera=True)
+            return self._reported(report)
         drawn = getattr(self, "_drawn", None)
         if not drawn or set(drawn) != self._showable():
             return self.rebuild()
@@ -782,6 +791,10 @@ class AssemblyController(QtCore.QObject):
         doc = self.document
         if doc is None:
             return AssemblyReport()
+        if self.explode.name:
+            self.show_components(keep_camera=True)
+            return self._reported(getattr(doc, "last_report", None)
+                                  or AssemblyReport())
         drawn = getattr(self, "_drawn", None)
         shapes = getattr(self, "_drawn_shapes", None)
         if not drawn or not shapes or set(drawn) != self._showable() or any(
@@ -901,6 +914,8 @@ class AssemblyController(QtCore.QObject):
             self.viewport.set_selection_mode("assembly")
         self.viewport.clear_overlay()
         self.viewport.set_shape(None, keep_camera=True)
+        from . import explode_ui
+        items = explode_ui.shown_items(self, items)
         self.viewport.set_components(items + ghosts, keep_camera=keep_camera)
         # where each was drawn, so a solve can shift the pictures into
         # line rather than draw them all again; see resolve()
@@ -920,6 +935,9 @@ class AssemblyController(QtCore.QObject):
         # have to be put back where the faces now are
         self._draw_arrows()
         self.draw_threads()
+        explode_ui.draw_trails(self)
+        if hasattr(self.host, "sync_explode_bar"):
+            self.host.sync_explode_bar()
 
     def draw_threads(self) -> None:
         """The cosmetic threads of every part placed here, read from the
@@ -1813,8 +1831,11 @@ class AssemblyController(QtCore.QObject):
         self.close_dialogs()
         self.tool = mode
         self.viewport.begin_component_tool(mode)
-        self.viewport.set_selection_mode("solid" if mode else "assembly")
+        self.viewport.set_selection_mode(
+            "solid" if mode and mode != "explode" else "assembly")
         self.host.sync_assembly_tools()
+        if mode == "explode":
+            return
         if mode is None:
             self.host.status_message.setText("")
             return
@@ -1839,6 +1860,9 @@ class AssemblyController(QtCore.QObject):
         placed = occurrence.placed() if occurrence is not None else None
         self._drag_centre = (kernel.shape_centre(placed)
                              if placed is not None else None)
+        if self.tool != "explode":
+            # it goes where its constraints let it while it is dragged
+            doc.begin_drag(occurrence_id)
 
     def _free_drag_allowed(self, occurrence_id: int) -> bool:
         """What the viewport asks before dragging with no tool armed.
@@ -1851,6 +1875,10 @@ class AssemblyController(QtCore.QObject):
         return self.tool is None and self.freely_movable(occurrence_id)
 
     def _drag_moved(self, delta) -> None:
+        if self.tool == "explode":
+            from . import explode_ui
+            explode_ui.tweak_moved(self, delta)
+            return
         doc = self.document
         occurrence = doc.occurrence(self._dragging) if doc else None
         if occurrence is None:
@@ -1861,9 +1889,13 @@ class AssemblyController(QtCore.QObject):
                 placed = occurrence.placed()
                 centre = (kernel.shape_centre(placed)
                           if placed is not None else None)
-            occurrence.placement = occurrence.placement.rotated(delta, centre)
+            wanted = occurrence.placement.rotated(delta, centre)
         else:
-            occurrence.placement = occurrence.placement.translated(delta)
+            wanted = occurrence.placement.translated(delta)
+        # as near the cursor as its constraints allow: along the face it is
+        # mated to, round the axis it is inserted on (#29)
+        if not doc.drag_to(occurrence.id, wanted):
+            return
         doc.modified = True
         # Move the body only; a full solve on every mouse move would fight
         # the drag, and the constraints are re-solved on release.  Only its
@@ -1883,9 +1915,14 @@ class AssemblyController(QtCore.QObject):
             self._applied.pop(occurrence.id, None)
 
     def _drag_finished(self) -> None:
+        if self.tool == "explode":
+            from . import explode_ui
+            explode_ui.tweak_finished(self)
+            return
         doc = self.document
         if doc is None or self._drag_snapshot is None:
             return
+        doc.end_drag()
         doc._undo.append(self._drag_snapshot)
         del doc._undo[:-60]
         doc._redo.clear()
@@ -1898,24 +1935,26 @@ class AssemblyController(QtCore.QObject):
     # --------------------------------------------------------- plumbing
 
     def freely_movable(self, occurrence_id: int) -> bool:
-        """Whether nothing is holding this component in place.
+        """Whether this component can be dragged with no tool armed.
 
-        Grounded, suppressed, or named by any live constraint means no: the
-        solver would only drag it back, and a part that springs home the
-        instant you let go feels broken rather than constrained.  Free Move
-        still overrides all of this, which is the point of it.
+        Anything not grounded can: a constrained one goes only where its
+        constraints let it, sliding over the face it is mated to or along
+        the axis it is on, the way Inventor drags (#29).  One with no
+        freedom left does not move at all, so it is not picked up.
         """
         doc = self.document
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None or occurrence.grounded or occurrence.suppressed:
             return False
-        for constraint in doc.constraints:
-            if getattr(constraint, "suppressed", False):
-                continue
-            for attachment in (constraint.a, constraint.b):
-                if getattr(attachment, "occurrence", None) == occurrence_id:
-                    return False
-        return True
+        held = any(not getattr(c, "suppressed", False)
+                   and occurrence_id in (c.a.occurrence, c.b.occurrence)
+                   for c in doc.constraints)
+        if not held:
+            return True
+        try:
+            return doc.freedom().dof.get(occurrence_id, 6) > 0
+        except Exception:
+            return True
 
     # ------------------------------------------------- copy, paste, replace
 

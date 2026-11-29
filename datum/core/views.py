@@ -1080,9 +1080,24 @@ class Generator:
         if path is None or not os.path.exists(path):
             return None
         try:
-            return self.library.shape(path)
+            shape = self.library.shape(path)
         except Exception:
             return None
+        if getattr(origin, "exploded", "") and shape is not None:
+            # pulled apart: snapping and measuring use what is drawn
+            try:
+                from .assembly import AssemblyDocument
+                stamp = drawing.file_hash(path)
+                key = (os.path.normcase(os.path.abspath(path)), stamp,
+                       origin.exploded, origin.step)
+                held = getattr(self, "_explosions", {}).get(key)
+                if held is not None:
+                    return held[0]
+                return self._exploded(origin, AssemblyDocument.load(path),
+                                      path, stamp)
+            except Exception:
+                return shape
+        return shape
 
     @staticmethod
     def _in_order(sheet: Sheet) -> List[View]:
@@ -1152,6 +1167,13 @@ class Generator:
                 except Exception:
                     pass
         shape, document, _p = models[origin.id]
+        if getattr(origin, "exploded", "") and shape is not None:
+            try:
+                shape = self._exploded(origin, document, path, stamp)
+            except Exception as exc:
+                view.error = "cannot explode it: %s" % exc
+                report.errors.append("%s: %s" % (view.label, view.error))
+                return
         if shape is None:
             view.error = "%s has no body to draw" % os.path.basename(path)
             report.errors.append(view.error)
@@ -1175,6 +1197,8 @@ class Generator:
             return
 
         self._add_threads(doc, sheet, view, document, projection)
+        self._add_fills(doc, sheet, view, shape, projection)
+        self._add_trails(doc, sheet, view, origin, projection)
         if len(view.crop) >= 4:
             cropped = cropped_projection(projection, view.crop)
             if cropped is None:
@@ -1217,6 +1241,120 @@ class Generator:
         for line in lines:
             line.points = [(x * scale, y * scale) for x, y in line.points]
         projection.lines.extend(lines)
+
+    def _exploded(self, origin: View, document, path: str, stamp):
+        """The assembly pulled apart as the base view asks, kept so every
+        view of it on the sheet draws the same body."""
+        from . import explode
+        if document is None or getattr(document, "occurrences", None) \
+                is None:
+            raise ValueError("only an assembly can be exploded")
+        held = getattr(self, "_explosions", None)
+        if held is None:
+            held = self._explosions = {}
+        key = (os.path.normcase(os.path.abspath(path)), stamp,
+               origin.exploded, origin.step)
+        found = held.get(key)
+        if found is not None:
+            return found[0]
+        chosen = explode.find(document, origin.exploded)
+        if chosen is None:
+            raise ValueError("it has no exploded view called %s"
+                             % origin.exploded)
+        if not any(o.shape is not None for o in document.occurrences):
+            document.library = self.library
+            document.rebuild(os.path.dirname(os.path.abspath(path)))
+        step = origin.step or None
+        shape = explode.exploded_shape(document, chosen, step)
+        marks = chosen.trails_of(explode.centres(document), step)
+        held[key] = (shape, marks, step)
+        self._marks_now = marks
+        return shape
+
+    def _add_fills(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                   shape, projection: hlr.Projection) -> None:
+        """A shaded view's flat greys under its lines."""
+        projection.fills = []
+        if doc.view_display(sheet, view) != drawing.SHADED:
+            return
+        if view.kind in (SECTION, DETAIL) or view.breakout or view.breaks:
+            return
+        try:
+            direction, up = self._plain_direction(doc, sheet, view)
+        except Exception:
+            return
+        held = getattr(self, "_fill_cache", None)
+        if held is None:
+            held = self._fill_cache = {}
+        key = (id(shape), tuple(round(c, 9) for c in direction),
+               tuple(round(c, 9) for c in up),
+               tuple(round(c, 6) for c in projection.centre))
+        found = held.get(key)
+        if found is None:
+            try:
+                found = hlr.shade_fills(shape, direction, up,
+                                        projection.centre)
+            except Exception:
+                found = []
+            held[key] = (shape, found)
+        else:
+            found = found[1]
+        scale = doc.view_scale(sheet, view) or 1.0
+        projection.fills = [(colour, [[(x * scale, y * scale)
+                                       for x, y in tri] for tri in tris])
+                            for colour, tris in found]
+
+    def _add_trails(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                    origin: Optional[View], projection: hlr.Projection
+                    ) -> None:
+        """An exploded view's trails, dashed, and at a step the arrows
+        showing which way each part goes on."""
+        if origin is None or not getattr(origin, "exploded", ""):
+            return
+        if view.kind in (SECTION, DETAIL) or view.breakout:
+            return
+        held = getattr(self, "_explosions", {})
+        found = None
+        here = getattr(self, "_path_now", "")
+        for key, value in held.items():
+            if key[0] == here and key[2] == origin.exploded                     and key[3] == origin.step:
+                found = value
+        if found is None:
+            return
+        _shape, marks, step = found
+        try:
+            direction, up = self._plain_direction(doc, sheet, view)
+        except Exception:
+            return
+        scale = doc.view_scale(sheet, view) or 1.0
+        frame = hlr.camera(direction, up)
+
+        def paper(p):
+            x, y = hlr.to_paper(p, frame, projection.centre)
+            return (x * scale, y * scale)
+
+        for _oid, _step, path in marks:
+            points = [paper(p) for p in path]
+            projection.lines.append(hlr.Polyline(points, hlr.TRAIL))
+            if not (step and getattr(origin, "arrows", True)):
+                continue
+            # along the trail, between the part and where it goes,
+            # pointing the way it goes on
+            a = points[-1]
+            b = points[0]
+            span = math.dist(a, b)
+            if span < 4.0:
+                continue
+            tail = (a[0] + (b[0] - a[0]) * 0.25, a[1] + (b[1] - a[1]) * 0.25)
+            head = (a[0] + (b[0] - a[0]) * 0.6, a[1] + (b[1] - a[1]) * 0.6)
+            ux, uy = (b[0] - a[0]) / span, (b[1] - a[1]) / span
+            size = min(3.5, span * 0.12)
+            base = (head[0] - ux * size, head[1] - uy * size)
+            left = (base[0] - uy * size * 0.45, base[1] + ux * size * 0.45)
+            right = (base[0] + uy * size * 0.45, base[1] - ux * size * 0.45)
+            projection.lines.append(hlr.Polyline([tail, base], hlr.ARROW))
+            projection.lines.append(hlr.Polyline(
+                [head, left, right, head], hlr.ARROWHEAD))
 
     @staticmethod
     def _tangents(doc: DrawingDocument, sheet: Sheet, view: View) -> bool:
@@ -1282,6 +1420,8 @@ class Generator:
                 origin = doc.view_model(sheet, view)
                 if origin is None or not origin.ref.path:
                     continue
+                if getattr(origin, "exploded", ""):
+                    continue            # pulled apart here, not by a worker
                 path = origin.ref.resolve(base) if base else (
                     origin.ref.path if os.path.isabs(origin.ref.path)
                     else None)
@@ -1849,6 +1989,10 @@ def _scaled(projection: hlr.Projection, scale: float) -> hlr.Projection:
         return projection
     for line in projection.lines:
         line.scaled(scale)
+    projection.fills = [(colour, [[(x * scale, y * scale) for x, y in tri]
+                                  for tri in tris])
+                        for colour, tris in getattr(projection, "fills",
+                                                    [])]
     projection.box = tuple(c * scale for c in projection.box)
     return projection
 
@@ -1948,6 +2092,7 @@ def cropped_projection(projection: hlr.Projection, crop):
     xs = [p[0] for line in lines for p in line.points]
     ys = [p[1] for line in lines for p in line.points]
     projection.lines = lines
+    projection.fills = []           # a cropped view is drawn in lines only
     projection.box = (min(xs), min(ys), max(xs), max(ys))
     return projection
 

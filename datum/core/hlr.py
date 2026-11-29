@@ -44,7 +44,14 @@ BEND = "bend"
 # a cosmetic thread as ISO 6410 draws it: thin continuous lines at the
 # root of an external thread or the crest of an internal one
 THREAD = "thread"
-KINDS = (HIDDEN, SMOOTH, OUTLINE, VISIBLE, CUT, BEND, THREAD)
+# an exploded view's dashed line from where a part sits to where it has
+# been pulled, and the arrow showing which way it goes on: a shaft, and a
+# head drawn as a closed outline to be filled
+TRAIL = "trail"
+ARROW = "arrow"
+ARROWHEAD = "arrowhead"
+KINDS = (HIDDEN, SMOOTH, OUTLINE, VISIBLE, CUT, BEND, THREAD, TRAIL, ARROW,
+         ARROWHEAD)
 
 # how finely a curved edge is broken into straight segments, in millimetres
 # of allowed deviation.  Small enough that a 3 mm fillet still reads round.
@@ -139,6 +146,10 @@ class Projection:
     # point projected later lands in the same place as the lines did
     centre: Tuple[float, float] = (0.0, 0.0)
     error: str = ""
+    # a shaded view's flat tones under its lines, farthest first: each
+    # (colour, triangles), a triangle three (x, y) points
+    fills: List[Tuple[str, List[List[Tuple[float, float]]]]] = field(
+        default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -156,7 +167,13 @@ class Projection:
         return [line for line in self.lines if line.kind == kind]
 
     def to_dict(self) -> Dict:
-        return {"box": list(self.box), "centre": list(self.centre),
+        extra = {}
+        if self.fills:
+            extra["fills"] = [{"c": colour, "t": [
+                [[round(x, 3), round(y, 3)] for x, y in tri]
+                for tri in tris]} for colour, tris in self.fills]
+        return {**extra,
+                "box": list(self.box), "centre": list(self.centre),
                 "error": self.error, "hatch": self.hatch,
                 "lines": [dict({"k": line.kind,
                                 "p": [[round(x, 4), round(y, 4)]
@@ -181,12 +198,103 @@ class Projection:
                                       else None))
         box = data.get("box", [0, 0, 0, 0])
         middle = data.get("centre", [0.0, 0.0])
+        fills = []
+        for raw in data.get("fills") or []:
+            tris = [[(float(p[0]), float(p[1])) for p in tri[:3]]
+                    for tri in raw.get("t", []) if len(tri) >= 3]
+            if tris:
+                fills.append((str(raw.get("c", TONES[1])), tris))
         return cls(lines=lines, hatch=str(data.get("hatch", "")),
+                   fills=fills,
                    box=tuple(float(v) for v in box[:4]) if len(box) >= 4
                    else (0.0, 0.0, 0.0, 0.0),
                    centre=(float(middle[0]), float(middle[1]))
                    if len(middle) >= 2 else (0.0, 0.0),
                    error=str(data.get("error", "")))
+
+
+# a shaded view's three tones, lit from the upper left, as a printed
+# instruction sheet has them: nearly white facing the light, two greys away
+TONES = ("#f1f1f1", "#d9d9d9", "#bdbdbd")
+
+
+def shade_fills(shape, direction: Sequence[float], up: Sequence[float],
+                centre: Sequence[float] = (0.0, 0.0),
+                deflection: float = 0.0):
+    """Flat tones for a shaded line drawing: the faces turned towards the
+    viewer, as triangles on the paper in one of three greys by how they
+    face the light, grouped by face and tone, farthest first, so that
+    painting them in order leaves the nearer faces on top."""
+    import numpy as np
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+
+    if shape is None or shape.IsNull():
+        return []
+    frame = camera(direction, up)
+    o = frame.Location()
+    origin = np.array([o.X(), o.Y(), o.Z()])
+    xd, yd, zd = frame.XDirection(), frame.YDirection(), frame.Direction()
+    right = np.array([xd.X(), xd.Y(), xd.Z()])
+    upward = np.array([yd.X(), yd.Y(), yd.Z()])
+    toward = np.array([zd.X(), zd.Y(), zd.Z()])     # out of the paper
+    light = -0.45 * right + 0.65 * upward + 0.62 * toward
+    light /= np.linalg.norm(light)
+
+    if deflection <= 0:
+        box = kernel.bounding_box(shape)
+        size = max(box[3] - box[0], box[4] - box[1], box[5] - box[2], 1.0)
+        deflection = max(0.02, size / 600.0)
+    work = BRepBuilderAPI_Copy(shape, True, False).Shape()
+    BRepMesh_IncrementalMesh(work, deflection, False, 0.35, True)
+    groups = []
+    explorer = TopExp_Explorer(work, TopAbs_FACE)
+    while explorer.More():
+        face = TopoDS.Face_s(explorer.Current())
+        explorer.Next()
+        loc = TopLoc_Location()
+        net = BRep_Tool.Triangulation_s(face, loc)
+        if net is None or not net.NbTriangles():
+            continue
+        move = loc.Transformation()
+        pts = np.array([(q.X(), q.Y(), q.Z()) for q in
+                        (net.Node(i).Transformed(move)
+                         for i in range(1, net.NbNodes() + 1))])
+        tri = np.array([net.Triangle(i).Get()
+                        for i in range(1, net.NbTriangles() + 1)],
+                       dtype=np.int64) - 1
+        if (face.Orientation() == TopAbs_REVERSED) != move.IsNegative():
+            tri = tri[:, [0, 2, 1]]
+        a, b, c = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
+        normal = np.cross(b - a, c - a)
+        length = np.linalg.norm(normal, axis=1)
+        keep = length > 1e-12
+        normal[keep] /= length[keep][:, None]
+        facing = (normal @ toward) > 1e-6
+        keep &= facing
+        if not keep.any():
+            continue
+        rel = pts - origin
+        u = rel @ right - centre[0]
+        v = rel @ upward - centre[1]
+        depth = rel @ toward
+        bright = normal[keep] @ light
+        tone = np.where(bright > 0.55, 0, np.where(bright > 0.15, 1, 2))
+        chosen = tri[keep]
+        for level in (0, 1, 2):
+            pick = chosen[tone == level]
+            if not len(pick):
+                continue
+            tris = [[(float(u[i]), float(v[i])) for i in t3]
+                    for t3 in pick]
+            groups.append((float(depth[pick].mean()), TONES[level], tris))
+    groups.sort(key=lambda g: g[0])
+    return [(colour, tris) for _d, colour, tris in groups]
 
 
 def camera(direction: Sequence[float],

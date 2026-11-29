@@ -32,6 +32,16 @@ DOC_KEYS = ("units", "standard", "properties", "styles", "params",
             "material", "angle", "scale")
 
 
+
+def _segment_distance(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    if length < 1e-18:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy)
+                     / length))
+    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
+
 class SheetCanvas(QtWidgets.QWidget):
     """Shows one sheet of a drawing, and lets things on it be moved."""
 
@@ -494,6 +504,20 @@ class SheetCanvas(QtWidgets.QWidget):
         for note in reversed(sheet.annotations):
             view = sheet.view(note.view)
             if view is None or not note.points:
+                continue
+            if note.kind in (dwg.CENTRE_MARK, dwg.CENTRELINE):
+                # no text to take hold of: picked on its lines (#436)
+                local = (point[0] - view.x, point[1] - view.y)
+                if note.kind == dwg.CENTRELINE and len(note.points) >= 2:
+                    segments = [(note.points[0], note.points[1])]
+                else:
+                    c = note.points[0]
+                    reach = max(3.0, note.value or 6.0)
+                    segments = [((c[0] - reach, c[1]), (c[0] + reach, c[1])),
+                                ((c[0], c[1] - reach), (c[0], c[1] + reach))]
+                for a, b in segments:
+                    if _segment_distance(local, a, b) < tolerance * 1.2:
+                        return note.id
                 continue
             # taken hold of by its text, wherever that was put
             label = dwg.label_at(dwg.broken_note(

@@ -575,7 +575,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(lambda: self.new_feature(SweepFeature))
         panel.add_small("loft", "Loft", "Blend between sketch sections"
                         ).clicked.connect(lambda: self.new_feature(LoftFeature))
-        panel.add_small("sweep", "Coil",
+        panel.add_small("coil", "Coil",
                         "Wind a profile round an axis: a spring, a thread "
                         "or a flat spiral").clicked.connect(
             lambda: self.new_feature(CoilFeature))
@@ -729,7 +729,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         "into this sketch, as Inventor's Insert ACAD: a "
                         "title block drawn in AutoCAD, say"
                         ).clicked.connect(self.import_sketch_dxf)
-        panel.add_small("import", "Insert Image",
+        panel.add_small("insert_image", "Insert Image",
                         "Put a picture on the sketch to trace over: a photo, "
                         "a scan or a drawing. Drag it to move, its corners to "
                         "scale, its round grip to turn it"
@@ -788,6 +788,67 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("c_fix", "Ground",
                         "Pin the selected component so the solver leaves it"
                         ).clicked.connect(self.ground_selected_component)
+
+        # exploded views, for drawings and instructions
+        from .explode_ui import ExplodePanel
+        self.explode_panel = ExplodePanel(self)
+        panel = assemble.add_panel("Explode")
+        bar = QtWidgets.QWidget()
+        bar.setFixedHeight(68)
+        rows = QtWidgets.QVBoxLayout(bar)
+        rows.setContentsMargins(2, 2, 2, 2)
+        rows.setSpacing(3)
+        self.explode_combo = QtWidgets.QComboBox()
+        self.explode_combo.setMinimumWidth(130)
+        self.explode_combo.setToolTip(
+            "Show the assembly as it is, or one of its exploded views")
+        self.explode_step = QtWidgets.QComboBox()
+        self.explode_step.setToolTip(
+            "All of it pulled apart, or one step as an instruction page "
+            "shows it")
+        rows.addWidget(self.explode_combo)
+        rows.addWidget(self.explode_step)
+        panel.add_widget(bar)
+        self.explode_combo.activated.connect(
+            lambda _i: self.explode_panel.show(
+                self.explode_combo.currentData() or "", 0))
+        self.explode_step.activated.connect(
+            lambda _i: self.explode_panel.show(
+                self.explode_combo.currentData() or "",
+                self.explode_step.currentData() or 0))
+        self.tweak_button = panel.add_big(
+            "explode", "Tweak", "Drag parts out of the assembly into the "
+            "exploded view shown; picked parts go together", checkable=True)
+        self.tweak_button.clicked.connect(
+            lambda: self.explode_panel.toggle_tweak())
+        panel.add_small("auto", "Auto Explode",
+                        "A new exploded view, worked out from how the "
+                        "assembly is constrained, in steps"
+                        ).clicked.connect(
+            lambda: self.explode_panel.new_view())
+        panel.add_small("move_to", "Add Move...",
+                        "Slide or turn the picked parts an exact amount, in "
+                        "a step").clicked.connect(
+            lambda: self.explode_panel.add_move())
+        panel.add_small("edit", "Moves...",
+                        "Every move of the exploded view shown: steps, "
+                        "distances, trails").clicked.connect(
+            lambda: self.explode_panel.edit_moves())
+        panel.add_small("new", "Empty View", "A new exploded view with no "
+                        "moves yet").clicked.connect(
+            lambda: self.explode_panel.empty_view())
+        panel.add_small("properties", "Rename", "Rename the exploded view "
+                        "shown").clicked.connect(
+            lambda: self.explode_panel.rename_view())
+        panel.add_small("delete", "Delete View", "Delete the exploded view "
+                        "shown").clicked.connect(
+            lambda: self.explode_panel.delete_view())
+        panel.add_big("make_manual", "Make\nManual",
+                      "Assembly instructions from the exploded view: a "
+                      "parts page with counts, then a page per step with "
+                      "what goes on and arrows, as a drawing"
+                      ).clicked.connect(
+            lambda: self.explode_panel.make_manual())
 
         panel = assemble.add_panel("Relationships")
         panel.add_big("c3d_insert", "Assemble",
@@ -1190,6 +1251,16 @@ class MainWindow(QtWidgets.QMainWindow):
                       "A feature whose solid a script builds: stairs, "
                       "railings, anything a loop can describe"
                       ).clicked.connect(self.new_code_feature)
+
+        panel = manage.add_panel("Make")
+        panel.add_big("toolpath", "3D\nMilling",
+                      "Toolpaths for a CNC mill: setups, roughing, "
+                      "waterline and raster finishing, played back on the "
+                      "part, G-code out").clicked.connect(self.show_milling)
+        panel.add_big("machine", "Machine",
+                      "Connect to a CNC machine (USB, network, or a "
+                      "simulated one), jog it and run a program"
+                      ).clicked.connect(self.show_machine)
 
         panel = manage.add_panel("Options")
         panel.add_big("preferences", "Application\nOptions",
@@ -3960,10 +4031,94 @@ class MainWindow(QtWidgets.QMainWindow):
             mode = None
         self.assembly_ui.begin_tool(mode)
 
+    def show_milling(self) -> None:
+        """The 3D Milling window for the part in front."""
+        document = self.document if not self.in_assembly else None
+        if document is None or not hasattr(document, "features"):
+            QtWidgets.QMessageBox.information(
+                self, "3D Milling", "Open the part to machine first.  From "
+                "an assembly's Bill of Materials, right-click a part.")
+            return
+        from .mill_ui import MillWindow
+        held = getattr(self, "_mill_windows", None)
+        if held is None:
+            held = self._mill_windows = {}
+        window = held.get(id(document))
+        if window is None or window.document is not document:
+            window = held[id(document)] = MillWindow(self)
+        dock = getattr(self, "_mill_dock", None)
+        if dock is None:
+            dock = self._mill_dock = QtWidgets.QDockWidget("3D Milling",
+                                                           self)
+            dock.setObjectName("MillDock")
+            self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        if dock.widget() is not window:
+            old = dock.widget()
+            if old is not None:
+                old.hide()
+            dock.setWidget(window)
+        dock.setWindowTitle(window.windowTitle())
+        window.show()
+        dock.show()
+        dock.raise_()
+
+    def machine_panel(self):
+        """The one Machine panel, made when first wanted."""
+        from .machine_ui import MachineWindow
+        window = getattr(self, "_machine_window", None)
+        if window is None:
+            window = self._machine_window = MachineWindow(self)
+            dock = self._machine_dock = QtWidgets.QDockWidget("Machine",
+                                                              self)
+            dock.setObjectName("MachineDock")
+            dock.setWidget(window)
+            self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+            mill = getattr(self, "_mill_dock", None)
+            if mill is not None:
+                self.tabifyDockWidget(mill, dock)
+        return window
+
+    def show_machine(self) -> None:
+        """The Machine panel, for jogging or running a program."""
+        self.machine_panel()
+        self._machine_dock.show()
+        self._machine_dock.raise_()
+
     def sync_assembly_tools(self) -> None:
         tool = self.assembly_ui.tool
         self.move_button.setChecked(tool == "move")
         self.rotate_button.setChecked(tool == "rotate")
+        if hasattr(self, "tweak_button"):
+            self.tweak_button.setChecked(tool == "explode")
+
+    def sync_explode_bar(self) -> None:
+        """The Explode panel's lists, as the assembly and what is shown
+        have them."""
+        if not hasattr(self, "explode_combo"):
+            return
+        from ..core import explode
+        document = self.assembly if self.in_assembly else None
+        state = self.assembly_ui.explode
+        views = explode.views_of(document) if document is not None else []
+        shown = state.view(document) if document is not None else None
+        for box in (self.explode_combo, self.explode_step):
+            box.blockSignals(True)
+            box.clear()
+        self.explode_combo.addItem("Assembled", "")
+        for view in views:
+            self.explode_combo.addItem(view.name, view.name)
+        at = self.explode_combo.findData(shown.name) if shown else 0
+        self.explode_combo.setCurrentIndex(max(0, at))
+        self.explode_step.addItem("All steps", 0)
+        if shown is not None:
+            for n in shown.steps():
+                self.explode_step.addItem("Step %d" % n, n)
+            at = self.explode_step.findData(state.step)
+            self.explode_step.setCurrentIndex(max(0, at))
+        self.explode_step.setEnabled(shown is not None)
+        self.explode_combo.setEnabled(bool(views))
+        for box in (self.explode_combo, self.explode_step):
+            box.blockSignals(False)
 
     def selected_component(self) -> Optional[int]:
         picked = (self.assembly_ui.browser.selected_occurrence_ids()

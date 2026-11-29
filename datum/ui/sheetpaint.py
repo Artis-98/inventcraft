@@ -452,6 +452,9 @@ KIND_STYLES = {
     hlr.HIDDEN: ("hidden", True),
     hlr.BEND: ("centre", "chain"),
     hlr.THREAD: ("thread", False),
+    hlr.TRAIL: ("smooth", True),
+    hlr.ARROW: ("visible", False),
+    hlr.ARROWHEAD: ("visible", False),
 }
 
 # ISO 128-20 line types, in pen widths
@@ -459,8 +462,8 @@ DASHED = [12.0, 3.0]
 CHAIN = [24.0, 3.0, 0.5, 3.0]
 
 # hidden first so a visible line drawn over one wins
-DRAW_ORDER = (hlr.HIDDEN, hlr.SMOOTH, hlr.THREAD, hlr.OUTLINE, hlr.VISIBLE,
-              hlr.BEND)
+DRAW_ORDER = (hlr.HIDDEN, hlr.TRAIL, hlr.SMOOTH, hlr.THREAD, hlr.OUTLINE,
+              hlr.VISIBLE, hlr.BEND, hlr.ARROW, hlr.ARROWHEAD)
 
 
 def _view(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
@@ -471,6 +474,28 @@ def _view(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         if on_screen:
             _placeholder(painter, doc, view, layout)
         return
+
+    # a shaded view's greys go down first of all, farthest first
+    fills = getattr(projection, "fills", None)
+    if fills and not view.breaks:
+        painter.save()
+        painter.setPen(QtCore.Qt.NoPen)
+        for colour, tris in fills:
+            path = QtGui.QPainterPath()
+            path.setFillRule(QtCore.Qt.WindingFill)
+            for tri in tris:
+                a, b, c = [layout.to_device(view.x + x, view.y + y)
+                           for x, y in tri]
+                # every triangle the same way round, so winding fills
+                # their union with no seams between them
+                if (b[0] - a[0]) * (c[1] - a[1]) -                         (b[1] - a[1]) * (c[0] - a[0]) < 0:
+                    b, c = c, b
+                path.moveTo(*a)
+                path.lineTo(*b)
+                path.lineTo(*c)
+                path.closeSubpath()
+            painter.fillPath(path, QtGui.QColor(colour))
+        painter.restore()
 
     # the fill goes down first, so every edge is drawn over it rather than
     # half-buried by it
@@ -486,6 +511,16 @@ def _view(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         if on_screen and getattr(view, "draft", False):
             colour = DRAFT
         painter.setPen(_pen(layout, style, dashed, colour))
+        if kind == hlr.ARROWHEAD:
+            # filled, the way an instruction sheet's arrows are
+            painter.save()
+            painter.setBrush(painter.pen().color())
+            for line in lines:
+                painter.drawPolygon(QtGui.QPolygonF([
+                    QtCore.QPointF(*layout.to_device(view.x + x, view.y + y))
+                    for x, y in line.points]))
+            painter.restore()
+            continue
         if view.breaks:
             # a broken view: what is in a band taken out is not drawn,
             # and the rest closes up round it
@@ -1591,6 +1626,18 @@ def _note(painter, doc, view, note, layout, at, colour) -> None:
         # in its box: across by the alignment, up and down by valign
         w, h = box[0], box[1]
         left, top = view.x + anchor[0] + ox, view.y + anchor[1] + oy
+        if getattr(note, "frame", False):
+            corner = layout.to_device(left, top)
+            far = layout.to_device(left + w, top - h)
+            painter.save()
+            painter.setBrush(QtCore.Qt.NoBrush)
+            radius = 3.0 * layout.scale
+            painter.drawRoundedRect(QtCore.QRectF(
+                QtCore.QPointF(min(corner[0], far[0]),
+                               min(corner[1], far[1])),
+                QtCore.QPointF(max(corner[0], far[0]),
+                               max(corner[1], far[1]))), radius, radius)
+            painter.restore()
         x = {"centre": left + w / 2.0,
              "right": left + w - 1.0}.get(note.align or "left", left + 1.0)
         block = height * (1.5 * (len(lines) - 1) + 1.0)

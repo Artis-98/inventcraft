@@ -407,6 +407,8 @@ class AssemblyDocument:
         # the columns its Bill of Materials shows, picked there and kept
         # with the assembly; empty is the usual set
         self.bom_columns: List[str] = []
+        # exploded views, for drawings and instructions: see explode.py
+        self.exploded: List[Any] = []
         self.rules = RuleSet()
         self.material = "Generic"
         # "" means "whatever the material comes in", which is what somebody
@@ -603,6 +605,8 @@ class AssemblyDocument:
         # the way Inventor's does: the link goes, the lines stay
         self.adaptive = [link for link in self.adaptive
                          if occurrence_id not in (link.target, link.source)]
+        for view in self.exploded:
+            view.forget(occurrence_id)
         self.modified = True
 
     def add_adaptive(self, target: int, feature: int, record: int,
@@ -808,6 +812,44 @@ class AssemblyDocument:
             # follows it is moved now, not at the next full rebuild
             report = self._follow_adaptive(report, base_dir)
         return report
+
+    # ------------------------------------------------------------ dragging
+
+    def begin_drag(self, occurrence_id: int) -> None:
+        """A component is about to be dragged: its constraints are found
+        on the bodies once, not on every move of the mouse (#29)."""
+        saved = {c.id: c.error for c in self.constraints}
+        try:
+            resolved = self._resolve_constraints(AssemblyReport())
+        finally:
+            for constraint in self.constraints:
+                constraint.error = saved.get(constraint.id, constraint.error)
+        self._drag_held = [c for c in resolved
+                           if occurrence_id in (c.occ_a, c.occ_b)]
+
+    def drag_to(self, occurrence_id: int, wanted) -> bool:
+        """Put a dragged component as near ``wanted`` as its constraints
+        let it, everything else held where it is: a part mated to a face
+        slides over the face, one on an axis turns and slides along it.
+        True when it could go there at all."""
+        occurrence = self.occurrence(occurrence_id)
+        if occurrence is None:
+            return False
+        held = getattr(self, "_drag_held", None)
+        if not held or occurrence.grounded:
+            occurrence.placement = wanted
+            return True
+        placements = {o.id: o.placement.copy() for o in self.active()
+                      if o.shape is not None}
+        placements[occurrence_id] = wanted.copy()
+        report = constraints3d.solve(placements, held, [occurrence_id])
+        if not report.ok:
+            return False
+        occurrence.placement = placements[occurrence_id]
+        return True
+
+    def end_drag(self) -> None:
+        self._drag_held = None
 
     def freedom(self) -> constraints3d.Freedom:
         """How many motions each free component still has, and which
@@ -1298,6 +1340,8 @@ class AssemblyDocument:
             else None,
             **({"adaptive": [link.to_dict() for link in self.adaptive]}
                if self.adaptive else {}),
+            **({"exploded": [v.to_dict() for v in self.exploded]}
+               if self.exploded else {}),
         }
 
     def load_dict(self, data: Dict[str, Any]) -> None:
@@ -1305,6 +1349,9 @@ class AssemblyDocument:
         self.properties = {str(k): str(v)
                            for k, v in (data.get("properties") or {}).items()}
         self.bom_columns = [str(c) for c in data.get("bom_columns") or []]
+        from .explode import ExplodedView
+        self.exploded = [ExplodedView.from_dict(v)
+                         for v in data.get("exploded") or []]
         self.view = ViewSetup.from_dict(data.get("view"))
         from .frames import FrameDefinition
         self.frame = FrameDefinition.from_dict(data.get("frame"))
