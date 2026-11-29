@@ -3256,7 +3256,45 @@ class MainWindow(QtWidgets.QMainWindow):
 
         document = entry.document
         path = document.path
-        if as_new or not path:
+        if as_new and self.in_drawing and document is self.drawing:
+            # Save As offers PDF, DXF, SVG and PNG beside the drawing's own
+            # type, as a copy, with Options; the drawing's own saves it
+            ui = self.drawing_ui
+            ui._save_as_path = ""
+            if ui.export_as("", "Save As",
+                            native=fileformat.save_filter(
+                                document.doc_type).split(";;")[0]):
+                return False
+            path = ui._save_as_path
+            if not path:
+                return False
+        elif as_new and getattr(document, "shape", None) is not None \
+                and document.doc_type in (fileformat.PART,
+                                          fileformat.ASSEMBLY):
+            from .export_dialog import (SHAPE_FORMATS, ExportFileDialog,
+                                        write_shape)
+            dialog = ExportFileDialog(
+                self, "Save As", self.in_project(
+                    document.title
+                    + fileformat.extension_for(document.doc_type)),
+                SHAPE_FORMATS, native=fileformat.save_filter(
+                    document.doc_type).split(";;")[0])
+            chosen, kind, options = dialog.run()
+            if not chosen:
+                return False
+            if kind:
+                # a copy as STEP, STL...: the part itself stays as it is
+                try:
+                    write_shape(document.shape, chosen, kind, options)
+                except Exception as exc:
+                    QtWidgets.QMessageBox.critical(self, "Save failed",
+                                                   str(exc))
+                    return False
+                self.status_message.setText(
+                    "Saved a copy as %s" % os.path.basename(chosen))
+                return True
+            path = chosen
+        elif as_new or not path:
             suggested = self.in_project(
                 document.title + fileformat.extension_for(document.doc_type))
             path, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -3649,18 +3687,25 @@ class MainWindow(QtWidgets.QMainWindow):
             # a sheet's deliverable is its toolpath, not a solid
             self.cam_ui.export_dxf()
             return
+        if self.in_drawing:
+            # a drawing goes out as what it is: PDF, DXF, SVG or a picture
+            self.drawing_ui.export_as("pdf", "Export")
+            return
         document = self.active_document
         if document.shape is None:
             QtWidgets.QMessageBox.information(self, "Export",
                                               "There is no body to export.")
             return
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, "Export Geometry",
-            self.in_project(document.title + ".step"), fileio.EXPORT_FILTER)
+        from .export_dialog import SHAPE_FORMATS, ExportFileDialog, \
+            write_shape
+        dialog = ExportFileDialog(
+            self, "Export", self.in_project(document.title + ".step"),
+            SHAPE_FORMATS, default="step")
+        path, kind, options = dialog.run()
         if not path:
             return
         try:
-            fileio.write_shape(document.shape, path)
+            write_shape(document.shape, path, kind, options)
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Export failed", str(exc))
             return

@@ -204,6 +204,17 @@ def install() -> None:
         return _files.get("directory", "")
 
     dialog.getSaveFileName = staticmethod(save_name)
+
+    def run_dialog(self, *_args, **_kwargs):
+        # a file dialog opened as an object (the save dialog with
+        # Options): it answers what the next Save As is set to
+        path = _files.get("save", ("", ""))[0]
+        if not path:
+            return QtWidgets.QDialog.Rejected
+        self.selectFile(path)
+        return QtWidgets.QDialog.Accepted
+
+    dialog.exec = run_dialog
     dialog.getOpenFileName = staticmethod(open_name)
     dialog.getOpenFileNames = staticmethod(open_names)
     dialog.getExistingDirectory = staticmethod(existing)

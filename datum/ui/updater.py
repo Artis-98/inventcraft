@@ -409,6 +409,11 @@ class UpdateController(QtCore.QObject):
         # offers to save anything unsaved, and stops if the answer is Cancel
         if not self.host._confirm_discard():
             return
+        # Anything else running from this installation holds the files the
+        # update replaces: the swap waited only for this window, and an AI
+        # agent's MCP server left InventCraft.exe locked (0.5.1)
+        if not self._others_closed():
+            return
         # If a previous attempt left a log behind, the swap did not
         # finish, and saying so beats offering the same restart again as
         # if nothing had happened.
@@ -431,6 +436,38 @@ class UpdateController(QtCore.QObject):
         # open would strand the update rather than break it.
         self.host._closing_for_update = True
         self.host.close()
+
+    def _others_closed(self) -> bool:
+        """Other InventCraft processes out of the way: an agent's server
+        stopped (its client starts it again when it needs it), another
+        window asked to be closed first.  False stops the restart."""
+        running = swap.others()
+        if not running:
+            return True
+        servers = [pid for pid, cmd in running if swap.is_agent_server(cmd)]
+        windows = [pid for pid, cmd in running
+                   if not swap.is_agent_server(cmd)]
+        if windows:
+            QtWidgets.QMessageBox.information(
+                self.host, "Restart InventCraft",
+                "Another InventCraft window is open (%d).  Close it first, "
+                "then press Restart Now again: the update cannot replace "
+                "files a window still has open." % len(windows))
+            return False
+        if servers:
+            if QtWidgets.QMessageBox.question(
+                    self.host, "Restart InventCraft",
+                    "InventCraft is also running as a server for an AI "
+                    "agent (Codex, Claude or another MCP client), %d of "
+                    "them.  It will be stopped for the update; the agent "
+                    "starts it again the next time it needs InventCraft."
+                    % len(servers),
+                    QtWidgets.QMessageBox.Ok
+                    | QtWidgets.QMessageBox.Cancel
+                    ) != QtWidgets.QMessageBox.Ok:
+                return False
+            swap.stop(servers)
+        return True
 
     # ---------------------------------------------------------------- extras
 

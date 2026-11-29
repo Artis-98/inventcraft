@@ -112,7 +112,7 @@ def script_for(target: str, staging: str, executable: str, pid: int,
         # and time as the one it replaces, or differing only in attributes,
         # which robocopy would otherwise skip and, moving, delete from
         # staging all the same
-        'robocopy "%s" "%s" /E /MOVE /IS /IT /IM /NFL /NDL /NP /R:2 /W:1 '
+        'robocopy "%s" "%s" /E /MOVE /IS /IT /IM /NFL /NDL /NP /R:10 /W:1 '
         '/LOG+:"%%LOG%%"'
         % (staging.rstrip("\\/"), target.rstrip("\\/")),
         'echo robocopy said %errorlevel% >> "%LOG%"',
@@ -213,6 +213,62 @@ def apply(target: Optional[str] = None, executable: Optional[str] = None,
                      creationflags=CREATE_NO_WINDOW,
                      close_fds=True)
     return path
+
+
+def others(target: Optional[str] = None) -> list:
+    """Every other InventCraft running from this installation, as
+    (pid, command line).  Any of them holds the files the update has to
+    replace: a second window, or an AI agent's MCP server
+    (``InventCraft.exe --mcp``) that a client such as Codex or Claude
+    started and keeps running in the background.  Windows only; [] where
+    it cannot be told."""
+    if sys.platform != "win32":
+        return []
+    folder = os.path.normcase(os.path.abspath(target or
+                                              update.install_dir()))
+    script = ("Get-CimInstance Win32_Process | ForEach-Object { "
+              "'{0}|{1}|{2}' -f $_.ProcessId, $_.ExecutablePath, "
+              "$_.CommandLine }")
+    try:
+        found = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             script], capture_output=True, text=True, timeout=20,
+            creationflags=CREATE_NO_WINDOW)
+    except Exception:
+        return []
+    mine = os.getpid()
+    out = []
+    for line in found.stdout.splitlines():
+        parts = line.split("|", 2)       # no path can hold a bar
+        if len(parts) < 2 or not parts[0].strip().isdigit():
+            continue
+        pid = int(parts[0])
+        path = os.path.normcase(parts[1].strip())
+        if pid == mine or not path:
+            continue
+        if os.path.dirname(path) == folder or path.startswith(
+                folder + os.sep):
+            out.append((pid, parts[2].strip() if len(parts) > 2 else ""))
+    return out
+
+
+def is_agent_server(command: str) -> bool:
+    """An MCP server started for an AI agent, not a window someone uses."""
+    return "--mcp" in (command or "").split() or command.rstrip().endswith(
+        "--mcp")
+
+
+def stop(pids) -> None:
+    """End these processes: only ever the agent servers of this very
+    installation, which their client starts again when it next needs
+    one."""
+    for pid in pids:
+        try:
+            subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"],
+                           capture_output=True, timeout=10,
+                           creationflags=CREATE_NO_WINDOW)
+        except Exception:
+            pass
 
 
 def _alive(pid: int) -> bool:

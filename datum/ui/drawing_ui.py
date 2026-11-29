@@ -1939,74 +1939,55 @@ class DrawingController(QtCore.QObject):
         self.host.update_title()
         return True
 
-    def export_pdf(self, all_sheets: bool = True) -> None:
+    def export_as(self, kind: str = "pdf", title: str = "",
+                  native: str = "") -> bool:
+        """Save a copy of the drawing as PDF, DXF, SVG or PNG, through
+        the file dialog with Options in it (which sheets, black lines,
+        resolution).  With ``native``, the drawing's own type is offered
+        first too, for Save As; choosing it returns False to say "save
+        the drawing itself"."""
+        from .export_dialog import (DRAWING_FORMATS, ExportFileDialog,
+                                    write_drawing)
         self.refine_now()
         doc = self.document
         if doc is None or not doc.sheets:
-            return
+            return True
+        ext = "icdraw" if native and not kind else kind
         suggested = os.path.join(doc.base_dir or self.host.project_folder(),
-                                 "%s.pdf" % doc.title)
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self.host, "Export PDF", suggested, drawingexport.PDF_FILTER)
+                                 "%s.%s" % (doc.title, ext))
+        dialog = ExportFileDialog(
+            self.host, title or "Export %s" % kind.upper(), suggested,
+            DRAWING_FORMATS, native=native, sheet_count=len(doc.sheets),
+            default=kind)
+        path, chosen, options = dialog.run()
         if not path:
-            return
-        sheets = None if all_sheets else [doc.active()]
+            return True
+        if not chosen:
+            self._save_as_path = path
+            return False
         try:
             written = self._in_background(
                 "Writing %s" % os.path.basename(path),
-                lambda: drawingexport.to_pdf(doc, path, sheets,
-                                             self._sheet_properties))
+                lambda: write_drawing(doc, path, chosen, options,
+                                      doc.active(), self._sheet_properties))
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self.host, "Export failed",
                                            str(exc))
-            return
+            return True
+        self.canvas.update()
         self.host.status_message.setStyleSheet("")
-        self.host.status_message.setText("Exported %s"
-                                         % os.path.basename(written))
+        self.host.status_message.setText(
+            "Exported %s" % ", ".join(os.path.basename(w) for w in written))
+        return True
+
+    def export_pdf(self, all_sheets: bool = True) -> None:
+        self.export_as("pdf")
 
     def export_svg(self) -> None:
-        self.refine_now()
-        doc = self.document
-        sheet = doc.active() if doc else None
-        if sheet is None:
-            return
-        suggested = os.path.join(doc.base_dir or self.host.project_folder(),
-                                 "%s.svg" % doc.title)
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self.host, "Export SVG", suggested, drawingexport.SVG_FILTER)
-        if not path:
-            return
-        try:
-            written = drawingexport.to_svg(doc, sheet, path,
-                                           self._sheet_properties)
-        except Exception as exc:
-            QtWidgets.QMessageBox.critical(self.host, "Export failed", str(exc))
-            return
-        self.host.status_message.setText("Exported %s"
-                                         % os.path.basename(written))
+        self.export_as("svg")
 
     def export_dxf(self) -> None:
-        self.refine_now()
-        from ..core.dxf import DXF_FILTER
-
-        doc = self.document
-        sheet = doc.active() if doc else None
-        if sheet is None:
-            return
-        suggested = os.path.join(doc.base_dir or self.host.project_folder(),
-                                 "%s.dxf" % doc.title)
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self.host, "Export DXF", suggested, DXF_FILTER)
-        if not path:
-            return
-        try:
-            written = drawingexport.to_dxf(doc, sheet, path,
-                                           self._sheet_properties)
-        except Exception as exc:
-            QtWidgets.QMessageBox.critical(self.host, "Export failed", str(exc))
-            return
-        self.host.status_message.setText("Exported %s"
-                                         % os.path.basename(written))
+        self.export_as("dxf")
 
     def print_drawing(self) -> None:
         self.refine_now()
