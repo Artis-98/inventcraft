@@ -721,6 +721,7 @@ class AssemblyController(QtCore.QObject):
 
         v = self.viewport
         v.component_drag_started.connect(self._drag_started)
+        v.component_drag_pointer.connect(self._drag_pointer)
         v.component_drag_moved.connect(self._drag_moved)
         v.component_drag_finished.connect(self._drag_finished)
         # the viewport asks this before letting a drag start with no tool
@@ -1860,9 +1861,79 @@ class AssemblyController(QtCore.QObject):
         placed = occurrence.placed() if occurrence is not None else None
         self._drag_centre = (kernel.shape_centre(placed)
                              if placed is not None else None)
+        self._drag_track = None
+        self._drag_pointer_at = None
         if self.tool != "explode":
             # it goes where its constraints let it while it is dragged
             doc.begin_drag(occurrence_id)
+            if self.tool != "rotate":
+                self._drag_track = self._track_for(occurrence_id)
+
+    def _track_for(self, occurrence_id: int):
+        """What a constrained part may move along: ("plane", normal) when
+        it slides over a face, ("axis", direction) along an axis, or None
+        when it is free or held.  Found by asking its constraints where it
+        goes when pushed along each axis, the way it will be dragged."""
+        import numpy as np
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id)
+        if occurrence is None or not getattr(doc, "_drag_held", None):
+            return None
+        start = occurrence.placement.copy()
+        moves = []
+        for axis in np.eye(3):
+            doc.drag_to(occurrence_id, start.translated(tuple(axis * 10.0)))
+            moves.append(np.array(occurrence.placement.position)
+                         - np.array(start.position))
+            occurrence.placement = start.copy()
+        u, sv, vt = np.linalg.svd(np.array(moves))
+        rank = int(sum(sv > 0.5))
+        centre = np.array(self._drag_centre if self._drag_centre is not None
+                          else start.position, float)
+        press = getattr(self.viewport, "_component_press", None)
+        if press is None:
+            return None
+        if rank == 2:
+            normal = vt[2]
+            hit = self._ray_hit(press, "plane", normal, centre)
+            return ("plane", normal, centre, hit, start) if hit is not None \
+                else None
+        if rank == 1:
+            direction = vt[0]
+            hit = self._ray_hit(press, "axis", direction, centre)
+            return ("axis", direction, centre, hit, start) if hit is not None \
+                else None
+        return None
+
+    def _ray_hit(self, pos, kind, vector, centre):
+        """Where the cursor's ray meets the plane through ``centre`` square
+        to ``vector``, or comes nearest the axis through it along it."""
+        import numpy as np
+        ray = self.viewport.ray_at(pos.x(), pos.y())
+        if ray is None:
+            return None
+        o = np.array(ray[0], float)
+        d = np.array(ray[1], float)
+        d = d / max(np.linalg.norm(d), 1e-12)
+        n = np.array(vector, float)
+        n = n / max(np.linalg.norm(n), 1e-12)
+        if kind == "plane":
+            along = float(np.dot(d, n))
+            if abs(along) < 1e-3:
+                return None             # looking edge on at the plane
+            s = float(np.dot(centre - o, n)) / along
+            return o + d * s
+        # nearest point of the axis to the ray
+        w = o - centre
+        b = float(np.dot(n, d))
+        denom = 1.0 - b * b
+        if denom < 1e-6:
+            return None                 # looking straight down the axis
+        s = (float(np.dot(n, w)) - b * float(np.dot(d, w))) / denom
+        return centre + n * s
+
+    def _drag_pointer(self, x: int, y: int) -> None:
+        self._drag_pointer_at = QtCore.QPoint(x, y)
 
     def _free_drag_allowed(self, occurrence_id: int) -> bool:
         """What the viewport asks before dragging with no tool armed.
@@ -1892,6 +1963,16 @@ class AssemblyController(QtCore.QObject):
             wanted = occurrence.placement.rotated(delta, centre)
         else:
             wanted = occurrence.placement.translated(delta)
+            track = getattr(self, "_drag_track", None)
+            pointer = getattr(self, "_drag_pointer_at", None)
+            if track is not None and pointer is not None:
+                # under the cursor exactly, on the plane or axis it may
+                # move along, whatever angle it is looked at from
+                kind, vector, centre, hit0, start = track
+                hit = self._ray_hit(pointer, kind, vector, centre)
+                if hit is not None:
+                    wanted = start.translated(tuple(float(c) for c in
+                                                    hit - hit0))
         # as near the cursor as its constraints allow: along the face it is
         # mated to, round the axis it is inserted on (#29)
         if not doc.drag_to(occurrence.id, wanted):

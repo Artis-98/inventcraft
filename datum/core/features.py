@@ -4000,9 +4000,14 @@ class FlangeFeature(Feature):
     thickness: str = "Thickness"
     flipped: bool = False
     position: str = "inside"
-    # where two of its walls meet: "square" (stop short, as before) or
-    # "miter" (45 degrees along the corner's diagonal, #433)
-    corner: str = "square"
+    # Inventor's Corner Defaults: edges picked together meet at their
+    # shared corners (auto-mitering) with this gap ("" is the thickness),
+    # and the 2-bend relief cut where their bends meet, of this size
+    # ("" is four times the thickness)
+    automiter: bool = True
+    miter_gap: str = ""
+    relief: str = "trim"
+    relief_size: str = ""
 
     def build(self, ctx: BuildContext) -> None:
         from . import sheetmetal
@@ -4016,11 +4021,17 @@ class FlangeFeature(Feature):
         r = ctx.evaluate(self.bend_radius, "%s bend radius" % self.name)
         h = ctx.evaluate(self.height, "%s height" % self.name)
         a = ctx.evaluate(self.angle, "%s angle" % self.name)
+        gap = ctx.evaluate(self.miter_gap, "%s miter gap" % self.name) \
+            if self.miter_gap.strip() else None
+        size = ctx.evaluate(self.relief_size, "%s relief size"
+                            % self.name) if self.relief_size.strip() \
+            else None
         try:
             owner = ctx.require_body(self.name, edges[0])
             owner.shape = sheetmetal.flanges(
                 owner.shape, [TopoDS.Edge_s(e) for e in edges], t, r, a, h,
-                self.flipped, self.position, corner=self.corner)
+                self.flipped, self.position, gap,
+                "meet" if self.automiter else "square", self.relief, size)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
@@ -4033,12 +4044,13 @@ class FlangeFeature(Feature):
                 "angle": self.angle, "bend_radius": self.bend_radius,
                 "thickness": self.thickness, "flipped": self.flipped,
                 "position": self.position,
-                **({"corner": self.corner} if self.corner != "square"
-                   else {})}
+                **({"automiter": False} if not self.automiter else {}),
+                **({"miter_gap": self.miter_gap} if self.miter_gap else {}),
+                **({"relief": self.relief} if self.relief != "trim" else {}),
+                **({"relief_size": self.relief_size}
+                   if self.relief_size else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
-        self.corner = "miter" if data.get("corner") == "miter" \
-            else "square"
         self.edges = RefSet.from_list(data.get("edges", []))
         self.height = str(data.get("height", "10"))
         self.angle = str(data.get("angle", "90"))
@@ -4048,6 +4060,12 @@ class FlangeFeature(Feature):
         self.position = data.get("position", "inside")
         if self.position not in ("inside", "adjacent"):
             self.position = "inside"
+        self.automiter = bool(data.get("automiter", True))
+        self.miter_gap = str(data.get("miter_gap", "") or "")
+        self.relief = data.get("relief", "trim")
+        if self.relief not in ("trim", "round", "square", "tear"):
+            self.relief = "trim"
+        self.relief_size = str(data.get("relief_size", "") or "")
 
 
 def _edge_set(ctx: BuildContext, refs: RefSet, name: str):
@@ -4306,6 +4324,10 @@ class CornerSeamFeature(Feature):
     gap: str = "Thickness"
     bend_radius: str = "BendRadius"
     thickness: str = "Thickness"
+    # the 2-bend relief, as Flange's Corner Defaults: trim, round, square,
+    # tear; the size "" is four times the thickness
+    relief: str = "trim"
+    relief_size: str = ""
 
     def build(self, ctx: BuildContext) -> None:
         from . import sheetmetal
@@ -4317,10 +4339,14 @@ class CornerSeamFeature(Feature):
         t = ctx.evaluate(self.thickness, "%s thickness" % self.name)
         r = ctx.evaluate(self.bend_radius, "%s bend radius" % self.name)
         g = ctx.evaluate(self.gap, "%s gap" % self.name)
+        size = ctx.evaluate(self.relief_size, "%s relief size"
+                            % self.name) if self.relief_size.strip() \
+            else None
         try:
             owner = ctx.require_body(self.name, edges[0])
             owner.shape = sheetmetal.corner_seam(owner.shape, edges[0],
-                                                 edges[1], t, r, g)
+                                                 edges[1], t, r, g,
+                                                 self.relief, size)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
@@ -4329,13 +4355,20 @@ class CornerSeamFeature(Feature):
 
     def field_dict(self) -> Dict[str, Any]:
         return {"edges": self.edges.to_list(), "gap": self.gap,
-                "bend_radius": self.bend_radius, "thickness": self.thickness}
+                "bend_radius": self.bend_radius, "thickness": self.thickness,
+                **({"relief": self.relief} if self.relief != "trim" else {}),
+                **({"relief_size": self.relief_size}
+                   if self.relief_size else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.edges = RefSet.from_list(data.get("edges", []))
         self.gap = str(data.get("gap", "Thickness"))
         self.bend_radius = str(data.get("bend_radius", "BendRadius"))
         self.thickness = str(data.get("thickness", "Thickness"))
+        self.relief = data.get("relief", "trim")
+        if self.relief not in ("trim", "round", "square", "tear"):
+            self.relief = "trim"
+        self.relief_size = str(data.get("relief_size", "") or "")
 
 
 @dataclass

@@ -37,7 +37,7 @@ app = QtWidgets.QApplication(sys.argv)
 QtWidgets.QMessageBox.question = staticmethod(
     lambda *a, **k: QtWidgets.QMessageBox.Yes)
 
-print("mitred flange corners (#433)")
+print("flange corners: auto-mitering and the 2-bend relief (#433)")
 from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: E402
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox  # noqa: E402
 from OCP.TopAbs import TopAbs_EDGE  # noqa: E402
@@ -52,22 +52,36 @@ for e in kernel.explore(plate, TopAbs_EDGE):
             (abs(b[1]) < 1e-6 and abs(b[4]) < 1e-6)
             or (abs(b[0]) < 1e-6 and abs(b[3]) < 1e-6)):
         edges.append(e)
-for position in ("inside", "adjacent"):
-    square = sheetmetal.flanges(plate, edges, 2.0, 2.0, 90.0, 20.0,
-                                position=position)
-    mitred = sheetmetal.flanges(plate, edges, 2.0, 2.0, 90.0, 20.0,
-                                position=position, corner="miter")
-    check("%s: mitred corner is one valid solid" % position,
-          len(kernel.solids(mitred)) == 1
-          and BRepCheck_Analyzer(mitred).IsValid())
-    check("%s: mitred walls run on into the corner" % position,
-          kernel.volume(mitred) > kernel.volume(square))
+square90 = sheetmetal.flanges(plate, edges, 2.0, 2.0, 90.0, 20.0,
+                              corner="square")
+met90 = sheetmetal.flanges(plate, edges, 2.0, 2.0, 90.0, 20.0)
+check("square on, auto-mitering is Inventor's corner as before",
+      abs(kernel.volume(square90) - kernel.volume(met90)) < 1e-6)
+apart45 = sheetmetal.flanges(plate, edges, 2.0, 2.0, 45.0, 20.0,
+                             corner="square")
+met45 = sheetmetal.flanges(plate, edges, 2.0, 2.0, 45.0, 20.0)
+check("at 45 degrees the walls are carried on to meet",
+      kernel.volume(met45) > kernel.volume(apart45) + 1.0)
+for relief in ("trim", "round", "square", "tear"):
+    for angle in (90.0, 45.0):
+        made = sheetmetal.flanges(plate, edges, 2.0, 2.0, angle, 20.0,
+                                  relief=relief)
+        check("%s relief at %g: one valid solid" % (relief, angle),
+              len(kernel.solids(made)) == 1
+              and BRepCheck_Analyzer(made).IsValid())
+round90 = sheetmetal.flanges(plate, edges, 2.0, 2.0, 90.0, 20.0,
+                             relief="round")
+check("a round relief takes material out of the corner",
+      kernel.volume(round90) < kernel.volume(met90) - 1.0)
 flange = features.FlangeFeature()
-check("a flange made before keeps square corners", flange.corner == "square"
-      and "corner" not in flange.field_dict())
-flange.corner = "miter"
+check("a flange made before reads as auto-mitered, trim to bend",
+      flange.automiter and flange.relief == "trim"
+      and "relief" not in flange.field_dict())
+flange.relief = "tear"
+flange.miter_gap = "1.5"
 back = features.Feature.from_dict(flange.to_dict())
-check("a mitred one says so in the file", back.corner == "miter")
+check("Corner Defaults are kept in the file",
+      back.relief == "tear" and back.miter_gap == "1.5")
 
 print("the weld dialog (#437)")
 from datum.core import drawing as dwg  # noqa: E402

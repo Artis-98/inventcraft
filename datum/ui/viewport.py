@@ -249,6 +249,9 @@ class Viewport(QtWidgets.QWidget):
     # dragging a component about in an assembly
     component_drag_started = QtCore.Signal(int)             # occurrence id
     component_drag_moved = QtCore.Signal(object)            # 3 world floats
+    # where the cursor is during a drag, for a constrained part to follow
+    # it exactly on the plane or axis it may move along (#29)
+    component_drag_pointer = QtCore.Signal(int, int)
     component_drag_finished = QtCore.Signal()
     # the width on screen changed: a zoom, a fit; what is sized to the
     # screen, a drag arrow, draws itself again to stay that size
@@ -3597,6 +3600,9 @@ class Viewport(QtWidgets.QWidget):
         scale = self.pixel_scale()
         delta = tuple(right[i] * (dx * scale) - up[i] * (dy * scale)
                       for i in range(3))
+        pos = getattr(self, "_last_pointer", None)
+        if pos is not None:
+            self.component_drag_pointer.emit(pos.x(), pos.y())
         self.component_drag_moved.emit(delta)
 
     # -- geometry from screen coordinates -----------------------------------
@@ -4225,6 +4231,7 @@ class Viewport(QtWidgets.QWidget):
                     self._free_drag = False
                     self._component_drag = occurrence
                     self._component_basis = self.screen_basis()
+                    self._component_press = QtCore.QPoint(pos)
                     self.component_drag_started.emit(occurrence)
                 else:
                     self._left_nav = left_nav
@@ -4252,6 +4259,7 @@ class Viewport(QtWidgets.QWidget):
                     self._free_drag = True
                     self._component_drag = grabbed
                     self._component_basis = self.screen_basis()
+                    self._component_press = QtCore.QPoint(pos)
                     self.component_drag_started.emit(grabbed)
                 elif left_nav is not None:
                     # the left button navigates: a drag moves the view, and
@@ -4333,6 +4341,7 @@ class Viewport(QtWidgets.QWidget):
             if self.context.HasDetected():
                 self.context.ClearDetected(False)
             self._lit_owner = None
+            self._last_pointer = pos
             self._drag_component(dx, dy)
             self._last_pos = pos
             return
