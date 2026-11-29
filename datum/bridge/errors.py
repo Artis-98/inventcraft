@@ -198,6 +198,9 @@ KINDS: Dict[str, Tuple[str, str]] = {
     "USER_DECLINED": ("The user said no when the client asked them.",
                       "Do not repeat it. Choose another path or ask what "
                       "they want."),
+    "NOT_SAVED": ("Something is made from the file as saved, and the "
+                  "document has unsaved changes or was never saved.",
+                  "save_document() it first, then call again."),
     "NOT_FOUND": ("A file, feature or parameter of that name is not "
                   "there.", "Check the name with model_tree()."),
     "BAD_PATH": ("A path is relative or has the wrong extension.",

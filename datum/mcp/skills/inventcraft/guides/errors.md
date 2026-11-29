@@ -69,6 +69,7 @@ passed `keep_partial`.
 | `NOT_IN_GUI_HOST` | That tool is not run in the app: the user's session never runs an agent's code, and their open documents are theirs to close. | run_script goes to a separate host by itself; for a structure that follows a parameter use a code op in build (the user is asked to allow it). |
 | `NOT_MATEABLE` | The face or edge is free-form (a spline), so the solver has no plane, axis or circle to hold. | Pick a flat face, a hole or shaft wall, or a circular edge. |
 | `NOT_PARAMETRIC` | recognize() found no base to build on (the body is not a prism along x, y or z). | Rebuild it by hand from find_geometry() and measure(); ic://guide/import. |
+| `NOT_SAVED` | Something is made from the file as saved, and the document has unsaved changes or was never saved. | save_document() it first, then call again. |
 | `NOT_SHEET_METAL` | The part has no sheet metal rules and no Thickness parameter, so there is nothing to lay flat or check. | sheet_rules(thickness=..., bend_radius=..., k_factor=...) converts it; build the sheet features first. |
 | `NOT_VERIFIED` | parametrize() could not check its tree against the original, so it did not apply it. | recognize(detail=true) shows the ops; use verify=false only to see what it would do. |
 | `NOT_YET` | That part of the API is planned, not built. | The message says what to use meanwhile. |
