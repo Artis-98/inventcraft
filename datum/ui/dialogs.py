@@ -3537,7 +3537,7 @@ class FlangeDialog(FeatureDialog):
         self.form.add("Corner Relief", self.relief)
         self.relief_size = self.expression(self.feature.relief_size or "")
         self.relief_size.setToolTip("Round or Square relief's size; empty "
-                                    "is four times the thickness")
+                                    "is as wide as the bend laid flat")
         self.form.add("Relief Size", self.relief_size)
         QtCore.QTimer.singleShot(0, lambda: self.edges.set_picking(True))
 
@@ -3873,7 +3873,7 @@ class CornerSeamDialog(_EdgesDialog):
         self.form.add("Corner Relief", self.relief)
         self.relief_size = self.expression(self.feature.relief_size or "")
         self.relief_size.setToolTip("Round or Square relief's size; empty "
-                                    "is four times the thickness")
+                                    "is as wide as the bend laid flat")
         self.form.add("Relief Size", self.relief_size)
 
     def load(self):

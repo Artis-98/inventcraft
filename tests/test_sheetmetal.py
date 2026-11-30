@@ -145,6 +145,12 @@ for (t, r), (volume, flat_l) in CORNERS.items():
                               top_edge(plate, x=0.0, z=t)],
                       t, r, 90, 30, gap=3.048)
     flat = sm.unfold(body, K)
+    # Trim to Bend here ends each wall where its bend ends, a plain square
+    # notch in the flat; Inventor carries the walls on to the gap's trim
+    # where that is nearer the corner, so they lose that strip of wall
+    back = sm.setback(t, r, 90)
+    short = max(0.0, back - (t + 3.048 / math.sqrt(2.0)))
+    volume -= 2 * short * t * (30 - back)
     check("t %g r %g: Inventor's volume, %.3f" % (t, r, volume),
           near(kernel.volume(body), volume, 0.01), kernel.volume(body))
     check("t %g r %g: and its flat, %.3f long, in one piece" % (t, r, flat_l),

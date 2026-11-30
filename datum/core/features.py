@@ -4003,7 +4003,7 @@ class FlangeFeature(Feature):
     # Inventor's Corner Defaults: edges picked together meet at their
     # shared corners (auto-mitering) with this gap ("" is the thickness),
     # and the 2-bend relief cut where their bends meet, of this size
-    # ("" is four times the thickness)
+    # ("" is the bend's flat length)
     automiter: bool = True
     miter_gap: str = ""
     relief: str = "trim"
@@ -4031,7 +4031,8 @@ class FlangeFeature(Feature):
             owner.shape = sheetmetal.flanges(
                 owner.shape, [TopoDS.Edge_s(e) for e in edges], t, r, a, h,
                 self.flipped, self.position, gap,
-                "meet" if self.automiter else "square", self.relief, size)
+                "meet" if self.automiter else "square", self.relief, size,
+                getattr(ctx, "k_factor", 0.44))
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
@@ -4325,7 +4326,7 @@ class CornerSeamFeature(Feature):
     bend_radius: str = "BendRadius"
     thickness: str = "Thickness"
     # the 2-bend relief, as Flange's Corner Defaults: trim, round, square,
-    # tear; the size "" is four times the thickness
+    # tear; the size "" is the bend's flat length
     relief: str = "trim"
     relief_size: str = ""
 
@@ -4346,7 +4347,9 @@ class CornerSeamFeature(Feature):
             owner = ctx.require_body(self.name, edges[0])
             owner.shape = sheetmetal.corner_seam(owner.shape, edges[0],
                                                  edges[1], t, r, g,
-                                                 self.relief, size)
+                                                 self.relief, size,
+                                                 getattr(ctx, "k_factor",
+                                                         0.44))
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
