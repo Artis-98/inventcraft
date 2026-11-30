@@ -656,7 +656,7 @@ ROUND = "round"
 SQUARE = "square"
 TEAR = "tear"
 RELIEFS = ((TRIM_TO_BEND, "Trim to Bend"), (ROUND, "Round"),
-           (SQUARE, "Square"), (TEAR, "Tear"))
+           (TEAR, "Tear"))
 POSITIONS = (INSIDE, ADJACENT)
 
 
@@ -817,6 +817,72 @@ def flange_wall_tip(shape: TopoDS_Shape, edge: TopoDS_Shape,
     return base, _unit(out)
 
 
+def _meetings(ends, limit: float = 0.0):
+    """Where the picked edges meet, as {(edge, end): (other edge, its end,
+    the corner)}: at an end they share, or, when both stop short of it by
+    no more than ``limit``, where their two lines cross.  The tops of
+    walls parted by a corner gap are such a pair: a flange on them meets
+    at that corner as though they ran on to it."""
+    out = {}
+    for i in range(len(ends)):
+        for j in range(i + 1, len(ends)):
+            found = None
+            for n in (0, 1):
+                for m in (0, 1):
+                    if math.dist(ends[i][n], ends[j][m]) < 1e-6:
+                        found = (n, m, ends[i][n])
+            if found is None and limit > 0.0:
+                found = _lines_meet(ends[i], ends[j], limit)
+            if found is not None:
+                n, m, x = found
+                out[(i, n)] = (j, m, x)
+                out[(j, m)] = (i, n, x)
+    return out
+
+
+def _crossing(pa, da, pb, db):
+    """Where two lines, through ``pa`` along ``da`` and ``pb`` along
+    ``db``, cross; None where they are parallel or pass each other."""
+    cross = _cross(da, db)
+    denom = _dot(cross, cross)
+    if denom < 1e-12:
+        return None
+    w = _sub(pb, pa)
+    ta = _dot(_cross(w, db), cross) / denom
+    tb = _dot(_cross(w, da), cross) / denom
+    on_a = _add(pa, _mul(da, ta))
+    if math.dist(on_a, _add(pb, _mul(db, tb))) > 1e-6:
+        return None
+    return on_a
+
+
+def _lines_meet(a, b, limit: float):
+    """Where the lines of two segments cross, if each segment's nearer end
+    is within ``limit`` of it and short of it: (which end of a, which of
+    b, the point)."""
+    da = _sub(a[1], a[0])
+    db = _sub(b[1], b[0])
+    cross = _cross(da, db)
+    denom = _dot(cross, cross)
+    if denom < 1e-12:
+        return None
+    w = _sub(b[0], a[0])
+    ta = _dot(_cross(w, db), cross) / denom
+    tb = _dot(_cross(w, da), cross) / denom
+    pa = _add(a[0], _mul(da, ta))
+    pb = _add(b[0], _mul(db, tb))
+    if math.dist(pa, pb) > 1e-6:
+        return None                 # skew: they never meet
+    n = 0 if math.dist(a[0], pa) < math.dist(a[1], pa) else 1
+    m = 0 if math.dist(b[0], pb) < math.dist(b[1], pb) else 1
+    if math.dist(a[n], pa) > limit or math.dist(b[m], pb) > limit:
+        return None
+    # the corner lies past both ends, not along either edge
+    if (0.0 < ta < 1.0) or (0.0 < tb < 1.0):
+        return None
+    return n, m, pa
+
+
 def corner_trims(edges: Sequence[TopoDS_Shape], thickness: float,
                  radius: float, angle_deg: float,
                  position: str = INSIDE,
@@ -832,19 +898,28 @@ def corner_trims(edges: Sequence[TopoDS_Shape], thickness: float,
     gap = thickness if gap is None else gap
     trim = thickness + gap / math.sqrt(2.0)
     ends = [edge_ends_ordered(e) for e in edges]
+    meet = _meetings(ends, _MEET * thickness)
     out = []
     for i, (a, b) in enumerate(ends):
         trims = []
-        for point in (a, b):
-            shared = any(j != i and (math.dist(point, o[0]) < 1e-6
-                                     or math.dist(point, o[1]) < 1e-6)
-                         for j, o in enumerate(ends))
-            trims.append(trim if shared else 0.0)
+        for n, point in enumerate((a, b)):
+            if (i, n) in meet:
+                # counted from the corner, which may lie past the end
+                short = math.dist(point, meet[(i, n)][2])
+                trims.append(max(trim - short, 0.0))
+            else:
+                trims.append(0.0)
         out.append((trims[0], trims[1]))
     return out
 
 
-def corner_mitres(edges: Sequence[TopoDS_Shape], gap: float):
+# how far short of a corner two picked edges may stop and still meet
+# there, in sheet thicknesses
+_MEET = 6.0
+
+
+def corner_mitres(edges: Sequence[TopoDS_Shape], gap: float,
+                  limit: float = 0.0):
     """For each flange's edge, the corners it shares with another as
     (which end, the corner, the way towards this flange's side).
 
@@ -856,30 +931,25 @@ def corner_mitres(edges: Sequence[TopoDS_Shape], gap: float):
     each is cut: each keeps what is more than half the gap to its own
     side."""
     ends = [edge_ends_ordered(e) for e in edges]
+    meet = _meetings(ends, limit)
     out = []
     for i, (a, b) in enumerate(ends):
         mine = []
-        for n, point in enumerate((a, b)):
+        for n in (0, 1):
             other_end = b if n == 0 else a
-            for j, (c, d) in enumerate(ends):
-                if j == i:
-                    continue
-                if math.dist(point, c) < 1e-6:
-                    theirs = d
-                elif math.dist(point, d) < 1e-6:
-                    theirs = c
-                else:
-                    continue
-                along = _unit(_sub(other_end, point))
-                across = _unit(_sub(theirs, point))
-                away = _sub(along, across)
-                if math.sqrt(_dot(away, away)) < 1e-6:
-                    continue            # in line: no corner to mitre
-                away = _unit(away)
-                shifted = tuple(point[k] + away[k] * gap / 2.0
-                                for k in range(3))
-                mine.append((n, shifted, away))
-                break
+            if (i, n) not in meet:
+                continue
+            j, m, point = meet[(i, n)]
+            theirs = ends[j][1 - m]
+            along = _unit(_sub(other_end, point))
+            across = _unit(_sub(theirs, point))
+            away = _sub(along, across)
+            if math.sqrt(_dot(away, away)) < 1e-6:
+                continue            # in line: no corner to mitre
+            away = _unit(away)
+            shifted = tuple(point[k] + away[k] * gap / 2.0
+                            for k in range(3))
+            mine.append((n, shifted, away))
         out.append(mine)
     return out
 
@@ -1008,10 +1078,11 @@ def flanges(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
     them: worked out on the body as it was, then cut and added together.
 
     Where two bends meet at a shared corner, ``relief`` is the shape cut
-    there, Inventor's 2-Bend Relief: Trim to Bend (as before), Round or
-    Square (a hole of ``relief_size`` where the bend lines cross), or Tear
-    (the bends carried right into the corner and parted along its
-    diagonal, so there is no gap there when it is bent).
+    there, Inventor's 2-Bend Relief: Trim to Bend (each bend ended at the
+    other's bend line), Round (a hole of ``relief_size`` through the ends
+    of both bends, see round_place), or Tear (the gap between the walls
+    carried down through the bends to the sheet).  Square, no longer
+    offered, is made as Round.
 
     Edges picked together that share a corner meet there, at any flange
     angle, as Inventor's do: each wall and its bend is carried on past the
@@ -1020,13 +1091,22 @@ def flanges(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
     it always was; leaning out, at 45 say, the walls no longer stop at the
     ends of their edges with nothing between them.  ``corner`` "square"
     is the old way, each stopped short at its own edge."""
+    if relief == SQUARE:
+        relief = ROUND          # Square is no longer offered
     trims = corner_trims(edges, thickness, radius, angle_deg, position, gap)
     size = relief_size if relief_size else relief_default(
-        thickness, radius, angle_deg, k)
+        thickness, radius, angle_deg, k, relief)
     # square on, the corner is Inventor's as measured; only leaning walls,
-    # in or out, are carried on to meet
-    meet = corner != "square" and abs(angle_deg - 90.0) > 1e-6
-    mitres = corner_mitres(edges, thickness if gap is None else gap) \
+    # in or out, are carried on to meet.  Edges on faces at an angle to each other, the tops of leaning walls
+    # say, never meet square: their flanges meet at the mitre too
+    flat_base = _one_plane(shape, edges, thickness, flip)
+    gap_used = thickness if gap is None else gap
+    meetings = _meetings([edge_ends_ordered(e) for e in edges],
+                         _MEET * thickness)
+    meet = corner != "square" and (abs(angle_deg - 90.0) > 1e-6
+                                   or not flat_base)
+    mitres = corner_mitres(edges, thickness if gap is None else gap,
+                           _MEET * thickness) \
         if meet else [[] for _e in edges]
     # far enough on to reach any neighbour, whatever the angle
     reach = height + radius + 2.0 * thickness
@@ -1037,32 +1117,111 @@ def flanges(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
     # and the gap carried on, as wide, down through the bends to the
     # sheet, where the two bends run together.  Every cut stands square on
     # the sheet.
-    corners = [] if meet else _corner_frames(
-        shape, edges, thickness, radius, angle_deg, flip, position, k)
+    # (the corner of the sheet between two bends is only drawn where they
+    # bend from one flat face; elsewhere the mitre parts them, bends too)
+    corners = _corner_frames(
+        shape, edges, thickness, radius, angle_deg, flip, position, k) \
+        if flat_base else []
     trims = [list(x) for x in trims]
+    ahead = [[0.0, 0.0] for _e in edges]
     for c in corners:
-        if relief == TEAR:
-            c["wall"] = trims[c["edge_i"]][c["end"]]
-            trims[c["edge_i"]][c["end"]] = c["wall"]
+        if meet:
+            # the walls meet at the mitre, cut square across it; each
+            # bend is carried on past the corner with its wall, and is cut
+            # back from where that wall's end meets it
+            c["wall"] = _mitre_wall(c, thickness if gap is None else gap)
+            c["from"] = -reach - 1.0
+            # the mitre ends the wall, the corner the bend: no trim
+            trims[c["edge_i"]][c["end"]] = 0.0
         else:
-            trims[c["edge_i"]][c["end"]] = max(trims[c["edge_i"]][c["end"]], c["xc"])
+            # the walls reach in to the miter gap, past where their bends
+            # end.  The gap is between the walls, measured from where their
+            # outsides meet: walls Adjacent to the edge stand that far out
+            # past the sheet's corner, and reach on past its end to there
+            out = setback(thickness, radius, angle_deg) \
+                if position != INSIDE else 0.0
+            c["wall"] = trims[c["edge_i"]][c["end"]] - out
+            if out > 0.0:
+                # made on past the end, and cut back square to the wall's
+                # end below, bend and wall together
+                trims[c["edge_i"]][c["end"]] = 0.0
+                ahead[c["edge_i"]][c["end"]] = max(-c["wall"], 0.0) + out
+                c["cut_at"] = c["wall"]
     trims = [tuple(x) for x in trims]
     made = []
     for e, trim, cuts in zip(edges, trims, mitres):
         ends = end_reliefs(shape, e, thickness, radius, angle_deg, height,
                            flip, position, gap)
         # a corner shared with another of these flanges is seen to by its
-        # own trim
-        ends = [(0.0, 0.0) if t else end for end, t in zip(ends, trim)]
-        extend = tuple(reach if any(k == n for k, _p, _m in cuts) else 0.0
-                       for n in range(2))
+        # own trim, or the corner drawn for it; elsewhere the flange still
+        # stops short of the sheet it would run into
+        drawn = {(c["edge_i"], c["end"]) for c in corners}
+        ends = [(0.0, 0.0) if t or (len(made), n) in drawn else end
+                for n, (end, t) in enumerate(zip(ends, trim))]
+        extend = tuple(reach if any(k == n for k, _p, _m in cuts)
+                       else ahead[len(made)][n] for n in range(2))
         cut, tool = flange_tools(
             shape, e, thickness, radius, angle_deg, height, flip, position,
             trim, tuple(r for r, _c in ends), tuple(c for _r, c in ends),
             extend)
-        for _end, point, away in cuts:
+        for c in corners:
+            if c["edge_i"] == len(made) and "cut_at" in c:
+                tool = kernel.boolean(tool, _mitre_block(
+                    _add(c["c"], _mul(c["dd"], c["cut_at"])), c["dd"]),
+                    "cut")
+            elif c["edge_i"] == len(made) and "from" in c:
+                # carried on to meet, the bend goes on with its wall, for
+                # the corner below to cut as it needs
+                ends_k = edge_ends_ordered(e)
+                upto = _dot(_sub(ends_k[c["end"]], _sub(
+                    c["c"], _add(_mul(c["s"], -c["back"]),
+                                 _mul(c["v0"], -c["r"])))), c["dd"])
+                try:
+                    tool = _one_face_each(kernel.fuse_all([
+                        tool, _bend_band(c, c["from"], upto + 1e-3)]))
+                except KernelError:
+                    pass
+        for end, point, away in cuts:
+            # The mitre cuts the wall.  Where the corner below makes the
+            # bend's end (see _corner_tool) that is all; elsewhere the
+            # bend is cut square across half the gap short of the corner,
+            # so the two bends never run into each other
+            framed = [c for c in corners
+                      if c["edge_i"] == len(made) and c["end"] == end]
+            if framed:
+                # the mitre drawn from the bend, as Corner Seam draws it
+                fr = framed[0]
+                fr["va"] = _turn(fr["v0"], fr["D"], fr["a"])
+                fr["up"] = _cross(fr["D"], fr["va"])
+                tool = _mitre_cut_wall(tool, fr, gap_used)
+                continue
+            stop = None
+            whole = False
+            if not framed and (len(made), end) in meetings:
+                ends = edge_ends_ordered(e)
+                j, m, corner_at = meetings[(len(made), end)]
+                along = _unit(_sub(ends[1 - end], corner_at))
+                theirs = edge_ends_ordered(edges[j])
+                across = _unit(_sub(theirs[1 - m], corner_at))
+                # never past the end of the edge it bends from: a bend
+                # needs sheet to bend from
+                short = max(gap_used / 2.0, math.dist(corner_at, ends[end]))
+                if _folds_towards(shape, e, across, thickness, angle_deg,
+                                  flip):
+                    # folded in towards the other, the two bends turn into
+                    # the same corner: this one stops clear of the other's
+                    # whole bend, and half the gap more, cut square
+                    clear = _bend_reach(shape, edges[j], corner_at, along,
+                                        thickness, radius, angle_deg, flip,
+                                        position)
+                    if clear is None:
+                        whole = True
+                    else:
+                        short = max(short, clear + gap_used / 2.0)
+                if not whole:
+                    stop = (_add(corner_at, _mul(along, short)), along)
             tool = _square_end(tool, shape, e, thickness, angle_deg, flip,
-                               point, away)
+                               point, away, stop, whole)
         made.append((cut, tool))
     for stage in ("add", "cut"):
         for c in corners:
@@ -1085,24 +1244,74 @@ def flanges(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
     adds = [t for _c, t in made if t is not None]
     body = kernel.boolean(body, adds[0] if len(adds) == 1
                           else kernel.fuse_all(adds), "join")
-    if relief in (ROUND, SQUARE):
+    if relief == SQUARE:
         holes = corner_reliefs(shape, edges, thickness, radius, angle_deg,
                                flip, position, relief, size)
-        if holes:
-            # through the flat of the sheet, square to it; the bends and
-            # walls already end square at its edge
-            flat = kernel.boolean(shape, kernel.fuse_all(cuts), "cut") \
-                if cuts else shape
+    elif relief == ROUND:
+        holes = [_round_in_sheet(c, size) for c in corners]
+    else:
+        holes = []
+    if holes:
+        # through the flat of the sheet, square to it; the bends and
+        # walls already end square at its edge
+        flat = kernel.boolean(shape, kernel.fuse_all(cuts), "cut") \
+            if cuts else shape
+        try:
             keep = kernel.boolean(kernel.fuse_all(holes)
                                   if len(holes) > 1 else holes[0], flat,
                                   "intersect")
-            if keep is not None and kernel.volume(keep) > 1e-9:
-                body = kernel.boolean(body, keep, "cut")
-    return _without_remnants(body, len(kernel.explore(shape, TopAbs_SOLID)))
+        except KernelError:
+            keep = None         # the hole does not reach into the sheet
+        if keep is not None and kernel.volume(keep) > 1e-9:
+            body = kernel.boolean(body, keep, "cut")
+    body = _without_remnants(body, len(kernel.explore(shape, TopAbs_SOLID)))
+    # the corners leave faces split that are one, and slivers of no size
+    return _one_face_each(_no_slivers(body)) if corners else body
+
+
+def _one_plane(shape, edges, thickness: float, flip: bool) -> bool:
+    """Whether the edges all lie on faces of one plane."""
+    planes = []
+    for e in edges:
+        try:
+            a, _b, n, _s = _sheet_edge(shape, e, thickness, flip)
+        except KernelError:
+            continue
+        planes.append((n, _dot(a, n)))
+    return all(abs(abs(_dot(n, planes[0][0])) - 1.0) < 1e-6
+               and abs(abs(level) - abs(planes[0][1])) < 1e-4
+               for n, level in planes[1:]) if planes else True
+
+
+def _bend_reach(shape, edge, corner, along, thickness: float, radius: float,
+                angle_deg: float, flip: bool, position: str):
+    """How far ``along`` from ``corner`` a flange's bend on ``edge`` can
+    reach at most: its axis, and its outside radius on."""
+    try:
+        e0, e1, n, s = _sheet_edge(shape, edge, thickness, flip)
+    except KernelError:
+        return None
+    back = setback(thickness, radius, angle_deg) if position == INSIDE \
+        else 0.0
+    axis = _add(_add(e0, _mul(s, -back)), _mul(n, radius))
+    return _dot(_sub(axis, corner), along) + radius + thickness
+
+
+def _folds_towards(shape, edge, across, thickness: float, angle_deg: float,
+                   flip: bool) -> bool:
+    """Whether a flange on ``edge`` folds over towards ``across``, the way
+    its neighbour at a corner runs."""
+    try:
+        _a, _b, n, s = _sheet_edge(shape, edge, thickness, flip)
+    except KernelError:
+        return False
+    a = math.radians(angle_deg)
+    up = _add(_mul(s, math.cos(a)), _mul(n, math.sin(a)))
+    return _dot(up, across) > 1e-6
 
 
 def _square_end(tool, shape, edge, thickness: float, angle_deg: float,
-                flip: bool, point, away):
+                flip: bool, point, away, stop=None, whole: bool = False):
     """A flange's wall cut off where it meets its neighbour, square to its
     own face, as a plasma or a laser cuts sheet: the cut is the plane
     through the line where the wall's middle meets the halfway plane
@@ -1128,9 +1337,19 @@ def _square_end(tool, shape, edge, thickness: float, angle_deg: float,
             continue
         c = kernel.shape_centre(f)
         if abs(abs(_dot(face_normal(f, c), w)) - 1.0) < 1e-6:
-            levels.append((_dot(c, w), c))
+            levels.append((kernel.face_area(f), _dot(c, w), c))
     if not levels:
         return tool
+    # the wall's two broad faces, the largest: any other face that way
+    # (a sliver of the sheet beside it) is not the wall
+    levels.sort(key=lambda x: -x[0])
+    # its other broad face is the sheet's thickness from the first
+    other = [x for x in levels[1:]
+             if abs(abs(x[1] - levels[0][1]) - thickness) < 1e-4]
+    broad = [levels[0]] + (other[:1] or [
+        x for x in levels[1:] if abs(x[1] - levels[0][1]) > 1e-6][:1])
+    walls = [round(v, 6) for _a, v, _c in broad]
+    levels = [(v, c) for _a, v, c in broad]
     mid = (min(v for v, _c in levels) + max(v for v, _c in levels)) / 2.0
     c = levels[0][1]
     on_wall = _add(c, _mul(w, mid - _dot(c, w)))
@@ -1138,23 +1357,57 @@ def _square_end(tool, shape, edge, thickness: float, angle_deg: float,
     if abs(along) < 1e-9:
         return tool
     x = _add(on_wall, _mul(d, _dot(_sub(point, on_wall), away) / along))
-    return kernel.boolean(tool, _mitre_block(x, m), "cut")
+    # The gap is between the walls' inside corners, the nearest: the face
+    # of the wall that leans towards the other comes half the thickness
+    # times that lean nearer the halfway plane than the middle, so the
+    # cut steps back by as much
+    half_t = thickness / 2.0
+    lean = abs(_dot(w, away))
+    toward = _dot(m, away)
+    if toward > 1e-9:
+        x = _add(x, _mul(m, half_t * lean / toward))
+    cutter = _mitre_block(x, m)
+    # the wall only, from where its bend ends: the bend's own corner is
+    # cut square to the sheet by the corner (see _corner_tool), which this
+    # plane, slanting through the bend, would bevel
+    bottom = None
+    for f in kernel.faces(tool):
+        if _kind(f) != GeomAbs_Plane:
+            continue
+        c = kernel.shape_centre(f)
+        if abs(abs(_dot(face_normal(f, c), w)) - 1.0) < 1e-6 and \
+                round(_dot(c, w), 6) in walls:
+            for v in kernel.vertices(f):
+                q = kernel.vertex_point(v)
+                if bottom is None or _dot(q, up) < _dot(bottom, up):
+                    bottom = q
+    if bottom is not None and not whole:
+        above = _mitre_block(bottom, _mul(up, -1.0))
+        cutter = kernel.boolean(cutter, above, "intersect")
+        if stop is not None:
+            # the bend below: cut square across its run at ``stop``
+            # (a point, the way away from the corner)
+            below = _mitre_block(bottom, up)
+            short = _mitre_block(stop[0], stop[1])
+            try:
+                cutter = kernel.fuse_all([cutter, kernel.boolean(
+                    short, below, "intersect")])
+            except KernelError:
+                pass
+    return kernel.boolean(tool, cutter, "cut")
 
 
-def _shared_corners(edges: Sequence[TopoDS_Shape]):
+def _shared_corners(edges: Sequence[TopoDS_Shape], limit: float = 0.0):
     """Each corner two of the edges share: (i, j, the corner, along i,
-    along j), the directions pointing away from the corner."""
+    along j), the directions pointing away from the corner.  With
+    ``limit``, also where they stop short of it (see _meetings)."""
     ends = [edge_ends_ordered(e) for e in edges]
     out = []
-    for i in range(len(ends)):
-        for j in range(i + 1, len(ends)):
-            for p in ends[i]:
-                for q in ends[j]:
-                    if math.dist(p, q) < 1e-6:
-                        oi = ends[i][1] if p is ends[i][0] else ends[i][0]
-                        oj = ends[j][1] if q is ends[j][0] else ends[j][0]
-                        out.append((i, j, p, _unit(_sub(oi, p)),
-                                    _unit(_sub(oj, q))))
+    for (i, n), (j, m, p) in sorted(_meetings(ends, limit).items()):
+        if j < i:
+            continue
+        oi, oj = ends[i][1 - n], ends[j][1 - m]
+        out.append((i, j, p, _unit(_sub(oi, p)), _unit(_sub(oj, p))))
     return out
 
 
@@ -1250,12 +1503,35 @@ def _bend_point(f, x: float, angle: float, rho: float):
                 _mul(_turn(f["v0"], f["D"], angle), rho))
 
 
+# Round: how far the circle's centre sits off where the bend lines cross,
+# towards the corner on the diagonal, as a share of the bend's flat length.
+# The circle runs through the ends of both bends, and crosses the edge of
+# the sheet at 60 degrees, so no sharp wedge of bend is left beside it.
+ROUND_OFF = 1.0 / (1.0 + math.sqrt(3.0))
+
+
 def relief_default(thickness: float, radius: float, angle_deg: float,
-                   k: float = 0.44) -> float:
-    """A Round or Square corner relief's size when none is given: as wide
-    as the bend is long laid flat, so the hole just clears the bend."""
-    return max(math.radians(angle_deg) * (radius + k * thickness),
-               thickness)
+                   k: float = 0.44, relief: str = "square") -> float:
+    """A Round or Square corner relief's size when none is given.  Square:
+    as wide as the bend is long laid flat.  Round: the circle through the
+    ends of both bends that meets the edge of the sheet at 60 degrees (see
+    :func:`round_place`)."""
+    flat = math.radians(angle_deg) * (radius + k * thickness)
+    if relief == ROUND:
+        flat *= 2.0 * math.hypot(ROUND_OFF, 1.0 - ROUND_OFF)
+    return max(flat, thickness)
+
+
+def round_place(flat: float, size: float) -> float:
+    """Round: how far the centre of a circle of ``size`` sits off where the
+    bend lines cross, along each, towards the corner, for a bend ``flat``
+    long laid flat.  As near the crossing as still reaches the ends of
+    both bends; a circle too small for that sits in the middle."""
+    r = size / 2.0
+    under = 2.0 * r * r - flat * flat
+    if under < 0.0:
+        return flat / 2.0
+    return min(max((flat - math.sqrt(under)) / 2.0, 0.0), flat / 2.0)
 
 
 def _corner_frames(shape, edges, thickness: float, radius: float,
@@ -1267,7 +1543,7 @@ def _corner_frames(shape, edges, thickness: float, radius: float,
     back = setback(thickness, radius, angle_deg) if position == INSIDE \
         else 0.0
     out = []
-    for i, j, p, di, dj in _shared_corners(edges):
+    for i, j, p, di, dj in _shared_corners(edges, _MEET * thickness):
         try:
             found = _relief_centre(shape, edges, i, j, p, di, dj, thickness,
                                    radius, angle_deg, flip, position)
@@ -1282,8 +1558,10 @@ def _corner_frames(shape, edges, thickness: float, radius: float,
             except KernelError:
                 continue
             ends = edge_ends_ordered(edges[kk])
-            end = 0 if math.dist(p, ends[0]) < 1e-6 else 1
+            end = 0 if math.dist(p, ends[0]) < math.dist(p, ends[1]) else 1
             at = e0 if end == 0 else e1
+            # where the edge stops short of the corner: from the corner
+            at = _sub(at, _mul(d_me, math.dist(p, ends[end])))
             m = _sub(d_me, d_other)
             if math.sqrt(_dot(m, m)) < 1e-9:
                 continue
@@ -1335,6 +1613,33 @@ def _loft(f, xs, upto) -> Optional[TopoDS_Shape]:
     return maker.Shape()
 
 
+def _loft_band(f, xs, lo, hi) -> Optional[TopoDS_Shape]:
+    """As :func:`_loft`, between the angles ``lo(x)`` and ``hi(x)``, both
+    smooth over ``xs``; where they meet the slice is kept a hair wide."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    rho0 = max(f["r"] - 0.5 * f["t"], 0.0)
+    rho1 = f["r"] + 1.5 * f["t"]
+    maker = BRepOffsetAPI_ThruSections(True, False, 1e-6)
+    for x in xs:
+        a0, a1 = lo(x), hi(x)
+        if a1 < a0 + 1e-5:
+            mid = (a0 + a1) / 2.0
+            a0, a1 = mid - 5e-6, mid + 5e-6
+        maker.AddWire(_sector(f, x, a0, a1, rho0, rho1))
+    maker.CheckCompatibility(False)
+    maker.Build()
+    if not maker.IsDone():
+        return None
+    shape = maker.Shape()
+    if kernel.volume(shape) < 0.0:
+        from OCP.BRepLib import BRepLib
+        from OCP.TopoDS import TopoDS
+        solid = TopoDS.Solid_s(kernel.explore(shape, TopAbs_SOLID)[0])
+        BRepLib.OrientClosedSolid_s(solid)
+        shape = solid
+    return shape
+
+
 def _bend_piece(f, x0: float, x1: float) -> TopoDS_Shape:
     """The bend between ``x0`` and ``x1`` along from the corner."""
     r, t = f["r"], f["t"]
@@ -1362,15 +1667,51 @@ def _relief_cut(f, relief: str, size: float):
     rho1 = f["r"] + 1.5 * f["t"]
     bend_cut = wall_cut = None
     if relief == ROUND:
-        steps = 20
-        xs = [x_clip] + [xc + half * math.sin(0.5 * math.pi * i / steps)
-                         for i in range(steps + 1)]
+        # in the flat the circle's centre sits off where the bend lines
+        # cross, towards the corner on the diagonal (see round_place)
+        cx, cs, half = _round_circle(f, size)
+        # the circle's tip: its sections there still span the bend from
+        # before it starts to the circle, so none is ever empty
+        x_end = cx + half
+        flat = a * rn
 
-        def upto(x):
-            w = max(half * half - (x - xc) ** 2, 0.0) if x > xc else \
-                half * half
-            return min(math.sqrt(w) / rn, a)
-        bend_cut = _loft(f, xs, upto)
+        def chord(x):
+            return math.sqrt(max(half * half - (x - cx) ** 2, 0.0))
+
+        def span(x0, x1, steps=16):
+            # closer together towards both ends, where the circle turns
+            return [x0 + (x1 - x0) * 0.5 * (1.0 - math.cos(math.pi * i / steps))
+                    for i in range(steps + 1)]
+
+        # Each loft runs only where its edge is one smooth curve, so none
+        # bulges past the circle: up to the end of the bend where the
+        # circle reaches past it, then up to the circle's far side, less
+        # what lies below its near side past the bend line
+        top = half * half - (flat - cs) ** 2
+        x_top = cx + math.sqrt(top) if top > 0.0 else x_clip
+        x_top = min(max(x_top, x_clip), x_end)
+        low = cx + math.sqrt(max(half * half - cs * cs, 0.0))
+        low = min(max(low, xc, x_top), x_end)
+
+        def far(x):
+            return min((cs + chord(x)) / rn, a)
+
+        def near(x):
+            return max((cs - chord(x)) / rn, 0.0)
+
+        # three stretches, each a loft with smooth edges: up to the end
+        # of the bend, then up to the circle's far side, then between
+        # its near side and its far side, past where it leaves the sheet
+        parts = []
+        if x_top > x_clip + 1e-6:
+            parts.append(_loft(f, [x_clip, x_top], lambda x: a))
+        if low > x_top + 1e-6:
+            parts.append(_loft(f, span(x_top, low), far))
+        if x_end > low + 1e-6:
+            parts.append(_loft_band(f, span(low, x_end), near, far))
+        parts = [q for q in parts if q is not None]
+        bend_cut = (kernel.compound(parts) if len(parts) > 1 else parts[0]) \
+            if parts else None
     else:
         poly = BRepBuilderAPI_MakePolygon()
         for x, rho in ((x_clip, rho0), (xc + half, rho0), (xc + half, rho1),
@@ -1382,7 +1723,8 @@ def _relief_cut(f, relief: str, size: float):
             face, gp_Ax1(gp_Pnt(*f["c"]), gp_Dir(*f["D"])),
             0.3 + min(half / rn, a)).Shape()
     allowance = a * rn
-    if half > allowance + 1e-6:
+    reach = cs + half if relief == ROUND else half
+    if reach > allowance + 1e-6:
         # the hole reaches past the bend into the wall: there it is cut
         # square to the wall, as laid flat
         va = _turn(f["v0"], f["D"], a)
@@ -1394,9 +1736,12 @@ def _relief_cut(f, relief: str, size: float):
         depth = rho1 - rho0
         if relief == ROUND:
             hole = BRepPrimAPI_MakeCylinder(
-                gp_Ax2(gp_Pnt(*on_wall(xc, -allowance)), gp_Dir(*va)),
+                gp_Ax2(gp_Pnt(*on_wall(cx, cs - allowance)), gp_Dir(*va)),
                 half, depth).Shape()
-            box = (x_clip, xc + half + 1.0, 0.0, half + 1.0)
+            # only this flange's wall: it reaches in to its trim, or a
+            # mitred one leaning in further still as it rises
+            box = (min(f.get("from", xc), f.get("wall", xc), xc),
+                   cx + half + 1.0, 0.0, cs + half + 1.0)
         else:
             hole = None
             box = (x_clip, xc + half, 0.0, half - allowance)
@@ -1407,9 +1752,55 @@ def _relief_cut(f, relief: str, size: float):
         poly.Close()
         face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
         block = BRepPrimAPI_MakePrism(face, gp_Vec(*_mul(va, depth))).Shape()
-        wall_cut = kernel.boolean(hole, block, "intersect") \
-            if hole is not None else block
+        try:
+            wall_cut = kernel.boolean(hole, block, "intersect") \
+                if hole is not None else block
+        except KernelError:
+            wall_cut = None     # the hole stops short of this wall
     return bend_cut, wall_cut
+
+
+def _round_in_sheet(f, size: float) -> TopoDS_Shape:
+    """Round: the circle as a cylinder square through the flat sheet the
+    bend starts from, to be kept to the sheet."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2
+    cx, cs, half = _round_circle(f, size)
+    t = f["t"]
+    low = _add(_add(_add(f["c"], _mul(f["dd"], cx)),
+                    _mul(f["s"], cs)), _mul(f["v0"], f["r"] - t))
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*low), gp_Dir(*f["v0"])),
+                                    half, 3.0 * t).Shape()
+
+
+def _round_circle(f, size: float):
+    """Round, laid flat in a bend's frame: the circle's centre as (x along,
+    s across from where the bend starts) and its radius.  Where the wall
+    reaches nearer the corner than the bend line, as leaning walls that
+    meet at a mitre do, the bend is cut back to its line beneath it and
+    the circle grows just enough to take in that corner too, so none of
+    it is left standing out of the hole."""
+    flat = f["a"] * f["rn"]
+    off = round_place(flat, size)
+    cx, cs, half = f["xc"] - off, off, size / 2.0
+    wall_x = f.get("wall", f["xc"])
+    if wall_x < f["xc"]:
+        half = max(half, math.hypot(wall_x - cx, flat - cs),
+                   math.hypot(wall_x - cx, cs))
+    return cx, cs, half
+
+
+def _mitre_wall(f, gap: float) -> float:
+    """Where a wall cut square across the mitre (see _square_end) meets
+    the end of its bend, as x along from the corner: the middle of the
+    wall half the gap off the plane halfway between the two flanges."""
+    ms, md, t = f["ms"], f["md"], f["t"]
+    if md < 1e-9:
+        return 0.0
+    rho = f["r"] + 0.5 * t
+    lean = abs(ms * math.sin(f["a"]))
+    return (0.5 * gap + 0.5 * t * lean + ms * f["back"]
+            - ms * rho * math.sin(f["a"])) / md
 
 
 def _tear_edge(f, wall: float):
@@ -1449,6 +1840,27 @@ def _tear_cut(f, wall: float):
     xs = [wall - 0.3] + [wall + (top - wall) * i / steps
                          for i in range(steps + 1)]
     return _loft(f, xs, upto), top
+
+
+def _no_slivers(shape: TopoDS_Shape) -> TopoDS_Shape:
+    """The shape less faces of next to no size, where that leaves it a
+    valid solid of the same volume; otherwise as it was."""
+    from OCP.ShapeFix import ShapeFix_FixSmallFace
+    try:
+        fix = ShapeFix_FixSmallFace()
+        fix.Init(shape)
+        fix.SetPrecision(1e-4)
+        fix.Perform()
+        result = fix.FixShape()
+    except Exception:
+        return shape
+    if not kernel.is_valid(result) or not kernel.explore(result,
+                                                         TopAbs_SOLID):
+        return shape
+    before = kernel.volume(shape)
+    if abs(kernel.volume(result) - before) > 1e-6 * max(abs(before), 1.0):
+        return shape
+    return result
 
 
 def _one_face_each(shape: TopoDS_Shape) -> TopoDS_Shape:
@@ -1500,10 +1912,26 @@ def _corner_tool(tool, f, relief: str, size: float,
     """A flange's bend and wall with its corner made: see flanges.  Tear
     first adds the bends' pieces at every corner (``stage`` "add"), then
     cuts them, so each bend is one face before it is cut."""
+    if stage == "cut" and "wall" in f:
+        # the bend ends at the bend line (Tear: where its wall ends), the
+        # wall above it reaches on
+        start = f.get("from", f["wall"] - 1.0)
+        # (and never past where its wall stops: no bend without a wall)
+        end = f["wall"] if relief == TEAR else max(f["xc"], f["wall"])
+        if end > start + 1e-6 and (relief != TEAR or "from" in f):
+            bend = _loft(f, [start, end], lambda x: f["a"])
+            if bend is not None:
+                tool = kernel.boolean(tool, bend, "cut")
     if relief in (ROUND, SQUARE) and stage == "cut":
         for cutter in _relief_cut(f, relief, size):
             if cutter is not None:
                 tool = kernel.boolean(tool, cutter, "cut")
+        # the circle's tip, where its cut narrows to nothing, leaves faces
+        # of no size that stop the part's faces being made one again
+        tool = _no_slivers(tool)
+    elif relief == TEAR and "wall" in f and stage == "add" and \
+            "from" in f:
+        pass                    # mitred: the bend already runs on past
     elif relief == TEAR and "wall" in f and stage == "add":
         bend_end = max(f["wall"], setback(f["t"], f["r"],
                                           math.degrees(f["a"]))
@@ -1841,6 +2269,8 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
     ``edge_a`` and ``edge_b`` are the ends of the two walls, picked as in
     Inventor: straight, parallel, one on each wall.
     """
+    if relief == SQUARE:
+        relief = ROUND          # Square is no longer offered
     if not (_is_line(edge_a) and _is_line(edge_b)):
         raise KernelError("a corner seam needs two straight edges")
     gap = thickness if gap is None else gap
@@ -1848,6 +2278,11 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
     b0, b1 = _edge_ends(edge_b)
     h = _unit(_sub(a1, a0))
     found = _neighbours(shape)
+    try:
+        return _seam_rebuilt(shape, found, edge_a, edge_b, thickness,
+                             radius, gap, relief, relief_size, k)
+    except KernelError:
+        pass                    # not two plain flanges: as before
     if abs(abs(_dot(h, _unit(_sub(b1, b0)))) - 1.0) > 1e-6:
         # walls at an angle have end edges that lean apart
         return _seam_leaning(shape, found, edge_a, edge_b, thickness, gap)
@@ -1916,7 +2351,7 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
     # the 2-bend relief, drawn in the flat as Flange draws it: each bend
     # in the frame of its own corner
     size = relief_size if relief_size else relief_default(
-        thickness, radius, 90.0, k)
+        thickness, radius, 90.0, k, relief)
     frames = []
     for along, other, out in ((ua, ub, na), (ub, ua, nb)):
         m = _unit(_sub(along, other))
@@ -1924,12 +2359,12 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
             _add(_add(c, _mul(h, thickness + radius)), _mul(out, -back)),
             along, _mul(h, -1.0), out, thickness, radius, 90.0, k,
             xc=back, back=back, ms=_dot(m, out), md=_dot(m, along)))
-    if relief == TEAR:
-        for f in frames:
-            f["wall"] = trim
-    else:
-        trim = max(trim, back)
-    reach_on = back + size / 2.0 if relief in (ROUND, SQUARE) else 0.0
+    for f in frames:
+        f["wall"] = trim
+    reach_on = back + size / 2.0 if relief == SQUARE else 0.0
+    if relief == ROUND:
+        reach_on = back + size / 2.0 - round_place(
+            frames[0]["a"] * frames[0]["rn"], size)
     if relief == TEAR:
         # the gap is carried down to the sheet: the bends are made again
         # out to where its edge reaches at the bottom
@@ -1992,7 +2427,11 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
             piece = _bend_piece(f, back, bend_trim)
             bend_cut, wall_cut = _relief_cut(f, relief, size)
             if bend_cut is not None:
-                piece = kernel.boolean(piece, bend_cut, "cut")
+                try:
+                    piece = kernel.boolean(piece, bend_cut, "cut")
+                except KernelError:
+                    # a square relief as long as the bend takes all of it
+                    piece = None
             if wall_cut is not None:
                 result = kernel.boolean(result, wall_cut, "cut")
             pieces.append(piece)
@@ -2008,7 +2447,9 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
     if relief in (ROUND, SQUARE):
         from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
         from OCP.gp import gp_Ax2
-        centre = _add(_add(c, _mul(ua, back)), _mul(ub, back))
+        off = round_place(frames[0]["a"] * frames[0]["rn"], size) \
+            if relief == ROUND else 0.0
+        centre = _add(_add(c, _mul(ua, back - off)), _mul(ub, back - off))
         if relief == ROUND:
             hole = BRepPrimAPI_MakeCylinder(
                 gp_Ax2(gp_Pnt(*_add(centre, _mul(h, -1.0))), gp_Dir(*h)),
@@ -2020,10 +2461,295 @@ def corner_seam(shape: TopoDS_Shape, edge_a: TopoDS_Shape,
         # in the flat of the sheet only, square through it
         flat = block(back, bend_trim + 1.0, back, bend_trim + 1.0, -0.5,
                      thickness + 0.5)
-        hole = kernel.boolean(hole, flat, "intersect")
+        try:
+            hole = kernel.boolean(hole, flat, "intersect")
+        except KernelError:
+            hole = None         # the hole does not reach into the sheet
         if hole is not None and kernel.volume(hole) > 1e-9:
             result = kernel.boolean(result, hole, "cut")
     return result
+
+
+def _flange_at(shape, found, edge, thickness: float, radius: float):
+    """What a flange is, read off the part at the end of its wall: the
+    bend's axis and its way along, the sheet it bends from, how far it
+    turns and how high its wall stands.  ``edge`` is one of the wall's end
+    edges.  A dict, or a KernelError where it is not a plain flange."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    planes = sorted((f for f in _faces_of(found, edge)
+                     if _kind(f) == GeomAbs_Plane),
+                    key=kernel.face_area, reverse=True)
+    if len(planes) < 2:
+        raise KernelError("the edge is not the end of a wall")
+    broad, end = planes[0], planes[1]
+    here = _mid(edge)
+    # along the flange, away from the corner: into the material from the
+    # end face
+    d = _mul(face_normal(end, kernel.shape_centre(end)), -1.0)
+    end_at = _dot(kernel.shape_centre(end), d)
+    # the bend: the cylinder along d whose axis is nearest the wall's end
+    best = None
+    for f in kernel.faces(shape):
+        if _kind(f) != GeomAbs_Cylinder:
+            continue
+        cyl = BRepAdaptor_Surface(TopoDS.Face_s(f)).Cylinder()
+        ax = cyl.Axis()
+        a_dir = (ax.Direction().X(), ax.Direction().Y(), ax.Direction().Z())
+        if abs(abs(_dot(a_dir, d)) - 1.0) > 1e-6:
+            continue
+        if abs(cyl.Radius() - radius) > 1e-4 and \
+                abs(cyl.Radius() - radius - thickness) > 1e-4:
+            continue
+        loc = (ax.Location().X(), ax.Location().Y(), ax.Location().Z())
+        b = kernel.bounding_box(f)
+        # it must reach the wall's end, and lie next to the wall
+        lo = min(_dot((x, y, z), d) for x in (b[0], b[3])
+                 for y in (b[1], b[4]) for z in (b[2], b[5]))
+        if lo > end_at + 1e-3:
+            continue
+        off = _sub(here, loc)
+        off = _sub(off, _mul(d, _dot(off, d)))
+        dist = math.sqrt(_dot(off, off))
+        if best is None or dist < best[0]:
+            best = (dist, loc)
+    if best is None:
+        raise KernelError("no bend found next to that wall")
+    axis = best[1]
+    return {"d": d, "axis": axis, "broad": broad, "end": end,
+            "end_at": end_at, "edge": edge}
+
+
+def _plate_of(shape, da, db):
+    """The sheet two flanges bend from: its largest face square to both
+    their runs, as (a point on it, its normal)."""
+    n = _unit(_cross(da, db))
+    best = None
+    for f in kernel.faces(shape):
+        if _kind(f) != GeomAbs_Plane:
+            continue
+        c = kernel.shape_centre(f)
+        if abs(abs(_dot(face_normal(f, c), n)) - 1.0) > 1e-6:
+            continue
+        area = kernel.face_area(f)
+        if best is None or area > best[0]:
+            best = (area, c)
+    if best is None:
+        raise KernelError("the two flanges do not bend from one sheet")
+    return best[1], n
+
+
+def _seam_rebuilt(shape, found, edge_a, edge_b, thickness: float,
+                  radius: float, gap: float, relief: str,
+                  relief_size: Optional[float], k: float) -> TopoDS_Shape:
+    """Corner Seam on two flanges made apart: the corner made again as one
+    Flange on both edges makes it.  Each flange is read off the part (see
+    _flange_at); near the corner both are taken away, the sheet between
+    their bends is put back where the later one's relief cut it, and the
+    two are made again, carried on through the corner and cut there by the
+    same corner Flange draws, at any angle: the walls parted by the gap
+    between their inside corners, the bends by Trim to Bend, Round or
+    Tear."""
+    t, r = thickness, radius
+    fa = _flange_at(shape, found, edge_a, t, r)
+    fb = _flange_at(shape, found, edge_b, t, r)
+    plate_at, n = _plate_of(shape, fa["d"], fb["d"])
+    for f in (fa, fb):
+        d, axis = f["d"], f["axis"]
+        side = _dot(_sub(axis, plate_at), n)
+        n_side = n if side > 0 else _mul(n, -1.0)
+        v0 = _mul(n_side, -1.0)
+        s_out = _unit(_cross(d, n))
+        if _dot(_sub(plate_at, axis), s_out) > 0:
+            s_out = _mul(s_out, -1.0)
+        nw = face_normal(f["broad"], _mid(f["edge"]))
+        a = math.atan2(_dot(nw, s_out), _dot(nw, v0))
+        if a <= 1e-9:
+            a += math.pi
+        f.update(n_side=n_side, v0=v0, s=s_out, a=a,
+                 back=setback(t, r, math.degrees(a)))
+    # the corner: where the sheet's edges, each the setback out from its
+    # bend's start, run into each other
+    lines = []
+    for f in (fa, fb):
+        p0 = _add(_add(f["axis"], _mul(f["s"], f["back"])),
+                  _mul(f["n_side"], -r))
+        lines.append((p0, _add(p0, f["d"])))
+    corner = _crossing(lines[0][0], fa["d"], lines[1][0], fb["d"])
+    if corner is None:
+        # parallel or skew: nothing to make one corner of
+        raise KernelError("these two flanges do not meet at a corner")
+    # both run away from the corner
+    for f in (fa, fb):
+        if _dot(_sub(_mid(f["edge"]), corner), f["d"]) < -1e-6:
+            raise KernelError("the edges picked are not the walls' ends "
+                              "at the corner they share")
+    starts = [(_sub(corner, _mul(f["s"], f["back"])), f["d"])
+              for f in (fa, fb)]
+    cross = _crossing(starts[0][0], starts[0][1], starts[1][0], starts[1][1])
+    if cross is None:
+        raise KernelError("these two flanges do not meet at a corner")
+    m = _unit(_sub(fa["d"], fb["d"]))
+    built = []
+    for i, (f, other) in enumerate(((fa, fb), (fb, fa))):
+        mm = m if i == 0 else _mul(m, -1.0)
+        c = _add(_sub(corner, _mul(f["s"], f["back"])),
+                 _mul(f["n_side"], r))
+        fr = _frame(c, f["d"], f["v0"], f["s"], t, r, math.degrees(f["a"]),
+                    k, edge_i=i, end=0, xc=_dot(_sub(cross, corner), f["d"]),
+                    back=f["back"], ms=_dot(mm, f["s"]),
+                    md=_dot(mm, f["d"]))
+        va = _turn(fr["v0"], fr["D"], fr["a"])
+        up = _cross(fr["D"], va)
+        # the wall's height, from its broad face
+        base = _add(c, _mul(va, r))
+        tops = [_dot(_sub(kernel.vertex_point(v), base), up)
+                for v in kernel.vertices(f["broad"])]
+        if max(tops) < -min(tops):
+            up = _mul(up, -1.0)
+            tops = [-x for x in tops]
+        fr["up"], fr["va"], fr["height"] = up, va, max(tops)
+        built.append(fr)
+    fa_fr, fb_fr = built
+    meet = any(abs(fr["a"] - math.pi / 2.0) > 1e-6 for fr in built) or \
+        abs(abs(_dot(fa["d"], fb["d"]))) > 1e-6
+    # how far out from the corner it is all made again: past where either
+    # flange ends there and past anything the corner cuts
+    reach = max(fr["height"] for fr in built) + r + 3.0 * t
+    zone = max(_dot(_sub(_mid(f["edge"]), corner), f["d"])
+               for f in (fa, fb)) + reach
+    size = relief_size if relief_size else relief_default(
+        t, r, math.degrees(fa_fr["a"]), k, relief)
+
+    def piece(fr, x0, x1, grow=0.0):
+        """The flange, bend and wall, from x0 to x1 along."""
+        bend = _bend_band(fr, x0, x1, grow)
+        wall = _wall_band(fr, x0, x1, grow)
+        return kernel.fuse_all([bend, wall])
+
+    # 1. both flanges away near the corner
+    result = shape
+    for fr in built:
+        result = kernel.boolean(result, piece(fr, -reach, zone),
+                                "cut")
+    # ... and the sheet each bend takes the place of, out from where it
+    # starts: the later flange, cut short, left it standing at the corner
+    for fr, f in ((fa_fr, fa), (fb_fr, fb)):
+        start = _sub(fr["c"], _mul(f["n_side"], r))
+        out = _mul(f["s"], zone + reach)
+        quad = [_add(start, _mul(fr["dd"], -reach)),
+                _add(start, _mul(fr["dd"], zone)),
+                _add(_add(start, _mul(fr["dd"], zone)), out),
+                _add(_add(start, _mul(fr["dd"], -reach)), out)]
+        poly = BRepBuilderAPI_MakePolygon()
+        for q in quad:
+            poly.Add(gp_Pnt(*_add(q, _mul(f["n_side"], 1e-3))))
+        poly.Close()
+        face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+        slab = BRepPrimAPI_MakePrism(
+            face, gp_Vec(*_mul(f["n_side"], -(t + 2e-3)))).Shape()
+        try:
+            result = kernel.boolean(result, slab, "cut")
+        except KernelError:
+            pass
+    # 2. the sheet between the two bends put back
+    pa, pb = fa_fr["dd"], fb_fr["dd"]
+    level = _mul(fa["n_side"], -t)
+    quad = [cross, _add(cross, _mul(pa, zone)),
+            _add(_add(cross, _mul(pa, zone)), _mul(pb, zone)),
+            _add(cross, _mul(pb, zone))]
+    poly = BRepBuilderAPI_MakePolygon()
+    for q in quad:
+        poly.Add(gp_Pnt(*q))
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    sheet = BRepPrimAPI_MakePrism(face, gp_Vec(*level)).Shape()
+    result = kernel.boolean(result, sheet, "join")
+    # 3. the two made again through the corner, and the corner cut
+    gap_used = t if gap is None else gap
+    tools = []
+    for fr in built:
+        if meet:
+            fr["wall"] = _mitre_wall(fr, gap_used)
+            fr["from"] = -reach - 1.0
+            tool = piece(fr, -reach, zone)
+            tool = _mitre_cut_wall(tool, fr, gap_used)
+        else:
+            fr["wall"] = t + gap_used / math.sqrt(2.0)
+            tool = piece(fr, fr["wall"], zone)
+        tools.append(tool)
+    for stage in ("add", "cut"):
+        tools = [_corner_tool(tool, fr, relief, size, stage)
+                 for tool, fr in zip(tools, built)]
+    result = kernel.boolean(result, kernel.fuse_all(tools), "join")
+    if relief == ROUND:
+        holes = [_round_in_sheet(fr, size) for fr in built]
+        try:
+            keep = kernel.boolean(kernel.fuse_all(holes), sheet,
+                                  "intersect")
+        except KernelError:
+            keep = None
+        if keep is not None and kernel.volume(keep) > 1e-9:
+            result = kernel.boolean(result, keep, "cut")
+    if relief == TEAR:
+        floor = _tear_floor(fa_fr, fb_fr)
+        if floor is not None:
+            result = kernel.boolean(result, floor, "cut")
+    return _one_face_each(_no_slivers(result))
+
+
+def _bend_band(f, x0: float, x1: float, grow: float = 0.0):
+    """A bend from x0 to x1 along, a hair larger all round by ``grow``."""
+    r, t = f["r"], f["t"]
+    poly = BRepBuilderAPI_MakePolygon()
+    for x, rho in ((x0, r - grow), (x1, r - grow), (x1, r + t + grow),
+                   (x0, r + t + grow)):
+        poly.Add(gp_Pnt(*_bend_point(f, x, -grow / max(r, 1e-3), rho)))
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    turn = f["a"] + 2.0 * grow / max(r, 1e-3)
+    return BRepPrimAPI_MakeRevol(
+        face, gp_Ax1(gp_Pnt(*f["c"]), gp_Dir(*f["D"])), turn).Shape()
+
+
+def _wall_band(f, x0: float, x1: float, grow: float = 0.0):
+    """A flange's wall from x0 to x1 along: from where its bend ends up to
+    its height."""
+    r, t = f["r"], f["t"]
+    va, up = f["va"], f["up"]
+    corners = []
+    for x, rho in ((x0, r - grow), (x1, r - grow), (x1, r + t + grow),
+                   (x0, r + t + grow)):
+        corners.append(_add(_add(f["c"], _mul(f["dd"], x)), _mul(va, rho)))
+    poly = BRepBuilderAPI_MakePolygon()
+    for q in corners:
+        poly.Add(gp_Pnt(*q))
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    return BRepPrimAPI_MakePrism(
+        face, gp_Vec(*_mul(up, f["height"] + grow))).Shape()
+
+
+def _mitre_cut_wall(tool, f, gap: float):
+    """A flange's wall cut square across where it meets its neighbour's,
+    the gap between their inside corners (see _mitre_wall); the bend below
+    is left to the corner."""
+    va, up = f["va"], f["up"]
+    rho = f["r"] + 0.5 * f["t"]
+    at = _add(_add(f["c"], _mul(f["dd"], f["wall"])), _mul(va, rho))
+    # the halfway plane's way, laid onto the wall
+    away = _unit(_add(_mul(f["s"], f["ms"]), _mul(f["dd"], f["md"])))
+    w = _sub(away, _mul(va, _dot(away, va)))
+    if math.sqrt(_dot(w, w)) < 1e-9:
+        return tool
+    w = _unit(w)
+    if _dot(w, f["dd"]) < 0:
+        w = _mul(w, -1.0)
+    # the cut passes through the wall's middle at its foot, square to it
+    cutter = kernel.boolean(_mitre_block(at, w),
+                            _mitre_block(_add(f["c"], _mul(va, rho)),
+                                         _mul(up, -1.0)), "intersect")
+    return kernel.boolean(tool, cutter, "cut")
 
 
 def _seam_leaning(shape, found, edge_a, edge_b, thickness: float,

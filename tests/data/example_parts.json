@@ -888,7 +888,7 @@
   "volume": 1618400.0
  },
  "examples/walking-excavator/parts/Cab roof 4mm flanged.icpart": {
-  "area": 2903927.7071082103,
+  "area": 2905906.768582368,
   "bbox": [
    -562.0000006,
    97.9999994,
@@ -897,12 +897,12 @@
    1012.0000006,
    1744.0000006
   ],
-  "edges": 76,
+  "edges": 100,
   "errors": [],
-  "faces": 38,
+  "faces": 46,
   "solids": 1,
-  "vertices": 40,
-  "volume": 5768555.166497104
+  "vertices": 56,
+  "volume": 5772107.328117375
  },
  "examples/walking-excavator/parts/Cab rubber mount.icpart": {
   "area": 19066.79378608257,
@@ -3319,7 +3319,7 @@
   "volume": 61928.82920587625
  },
  "examples/weld-cart/Bottle Tray.icpart": {
-  "area": 146182.45924918528,
+  "area": 146702.6376057979,
   "bbox": [
    -6.000000053290705e-07,
    -6.000000053290705e-07,
@@ -3328,12 +3328,12 @@
    220.0000006,
    40.0000006
   ],
-  "edges": 71,
+  "edges": 103,
   "errors": [],
-  "faces": 31,
+  "faces": 47,
   "solids": 1,
-  "vertices": 42,
-  "volume": 213948.47653001352
+  "vertices": 58,
+  "volume": 214665.47912966856
  },
  "examples/weld-cart/Cart Skeleton.icpart": {
   "empty": true,
@@ -3442,7 +3442,7 @@
   "volume": 39011261.90716119
  },
  "examples/weld-cart/Top Tray.icpart": {
-  "area": 764425.5910860831,
+  "area": 764556.8072481113,
   "bbox": [
    -6.000000028865798e-07,
    -6.00000003330669e-07,
@@ -3451,12 +3451,12 @@
    454.0000006,
    30.0000006
   ],
-  "edges": 88,
+  "edges": 98,
   "errors": [],
-  "faces": 42,
+  "faces": 44,
   "solids": 1,
-  "vertices": 48,
-  "volume": 759342.1928623987
+  "vertices": 56,
+  "volume": 759464.0364414237
  },
  "examples/weld-cart/Welding Cart/Frame0001/DIN EN 10219-2 30 x 30 x 2 00001.icpart": {
   "area": 150193.81065461386,

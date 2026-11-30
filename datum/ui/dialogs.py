@@ -324,7 +324,9 @@ class FeatureDialog(QtWidgets.QDialog):
     def bind(self, *widgets) -> None:
         for w in widgets:
             if isinstance(w, ExpressionEdit):
-                w.changed.connect(self.preview)
+                # typed a key at a time: previewed once the typing pauses,
+                # not at every keystroke (45 would build 4 first)
+                w.changed.connect(self._preview_soon)
             elif isinstance(w, SegmentedControl):
                 w.changed.connect(lambda _=None: self.preview())
             elif isinstance(w, QtWidgets.QComboBox):
@@ -334,7 +336,22 @@ class FeatureDialog(QtWidgets.QDialog):
             elif isinstance(w, QtWidgets.QLineEdit):
                 w.textChanged.connect(lambda _="": self.preview())
 
+    def _preview_soon(self) -> None:
+        if self._updating or self._closed:
+            return
+        timer = getattr(self, "_soon", None)
+        if timer is None:
+            timer = self._soon = QtCore.QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(250)
+            timer.timeout.connect(
+                lambda: None if self._closed else self.preview())
+        timer.start()
+
     def preview(self) -> None:
+        timer = getattr(self, "_soon", None)
+        if timer is not None:
+            timer.stop()
         if self._updating or self._closed:
             return
         self.store()
@@ -3530,14 +3547,15 @@ class FlangeDialog(FeatureDialog):
             self.relief.addItem(label, key)
         self.relief.setToolTip(
             "2-Bend Relief: what is cut where two bends meet at a corner. "
-            "Round and Square cut a hole of the relief size where the bend "
-            "lines cross; Tear carries the bends into the corner so it "
-            "closes with no gap when bent")
+            "Trim to Bend ends each bend at the other's bend line; Round "
+            "cuts a round hole that ends where the bends end; Tear carries "
+            "the gap between the walls down through the bends to the "
+            "sheet")
         self.bind(self.relief)
         self.form.add("Corner Relief", self.relief)
         self.relief_size = self.expression(self.feature.relief_size or "")
-        self.relief_size.setToolTip("Round or Square relief's size; empty "
-                                    "is as wide as the bend laid flat")
+        self.relief_size.setToolTip("Round relief's diameter; empty runs "
+                                    "it through the ends of both bends")
         self.form.add("Relief Size", self.relief_size)
         QtCore.QTimer.singleShot(0, lambda: self.edges.set_picking(True))
 
@@ -3576,8 +3594,10 @@ class FlangeDialog(FeatureDialog):
         self.position.set_value(self.feature.position)
         self.automiter.setChecked(self.feature.automiter)
         self.miter_gap.set_text(self.feature.miter_gap)
+        # Square is no longer offered: a part that has it is made Round
         self.relief.setCurrentIndex(max(0, self.relief.findData(
-            self.feature.relief)))
+            "round" if self.feature.relief == "square"
+            else self.feature.relief)))
         self.relief_size.set_text(self.feature.relief_size)
         self._show_edges()
 
@@ -3867,19 +3887,21 @@ class CornerSeamDialog(_EdgesDialog):
             self.relief.addItem(label, key)
         self.relief.setToolTip(
             "2-Bend Relief: what is cut where the two bends meet. Round "
-            "and Square cut a hole of the relief size in the corner; Tear "
+            "cuts a round hole that ends where the bends end; Tear "
             "carries the bends on so the gap runs down to the sheet")
         self.bind(self.relief)
         self.form.add("Corner Relief", self.relief)
         self.relief_size = self.expression(self.feature.relief_size or "")
-        self.relief_size.setToolTip("Round or Square relief's size; empty "
-                                    "is as wide as the bend laid flat")
+        self.relief_size.setToolTip("Round relief's diameter; empty runs "
+                                    "it through the ends of both bends")
         self.form.add("Relief Size", self.relief_size)
 
     def load(self):
         self.gap.set_text(self.feature.gap)
+        # Square is no longer offered: a part that has it is made Round
         self.relief.setCurrentIndex(max(0, self.relief.findData(
-            self.feature.relief)))
+            "round" if self.feature.relief == "square"
+            else self.feature.relief)))
         self.relief_size.set_text(self.feature.relief_size)
         self._show_edges()
 
