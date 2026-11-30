@@ -3319,7 +3319,7 @@
   "volume": 61928.82920587625
  },
  "examples/weld-cart/Bottle Tray.icpart": {
-  "area": 146702.6376057979,
+  "area": 146182.45924918528,
   "bbox": [
    -6.000000053290705e-07,
    -6.000000053290705e-07,
@@ -3328,12 +3328,12 @@
    220.0000006,
    40.0000006
   ],
-  "edges": 103,
+  "edges": 71,
   "errors": [],
-  "faces": 47,
+  "faces": 31,
   "solids": 1,
-  "vertices": 58,
-  "volume": 214665.47912966856
+  "vertices": 42,
+  "volume": 213948.47653001352
  },
  "examples/weld-cart/Cart Skeleton.icpart": {
   "empty": true,
@@ -3442,7 +3442,7 @@
   "volume": 39011261.90716119
  },
  "examples/weld-cart/Top Tray.icpart": {
-  "area": 764556.8072481113,
+  "area": 764425.5910860831,
   "bbox": [
    -6.000000028865798e-07,
    -6.00000003330669e-07,
@@ -3451,12 +3451,12 @@
    454.0000006,
    30.0000006
   ],
-  "edges": 100,
+  "edges": 88,
   "errors": [],
-  "faces": 46,
+  "faces": 42,
   "solids": 1,
-  "vertices": 56,
-  "volume": 759464.0364414239
+  "vertices": 48,
+  "volume": 759342.1928623987
  },
  "examples/weld-cart/Welding Cart/Frame0001/DIN EN 10219-2 30 x 30 x 2 00001.icpart": {
   "area": 150193.81065461386,
