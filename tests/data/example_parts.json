@@ -888,7 +888,7 @@
   "volume": 1618400.0
  },
  "examples/walking-excavator/parts/Cab roof 4mm flanged.icpart": {
-  "area": 2905906.768582368,
+  "area": 2903927.7071082103,
   "bbox": [
    -562.0000006,
    97.9999994,
@@ -897,12 +897,12 @@
    1012.0000006,
    1744.0000006
   ],
-  "edges": 100,
+  "edges": 76,
   "errors": [],
-  "faces": 46,
+  "faces": 38,
   "solids": 1,
-  "vertices": 56,
-  "volume": 5772107.328117383
+  "vertices": 40,
+  "volume": 5768555.166497104
  },
  "examples/walking-excavator/parts/Cab rubber mount.icpart": {
   "area": 19066.79378608257,
