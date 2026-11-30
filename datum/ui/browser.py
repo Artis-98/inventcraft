@@ -255,12 +255,19 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             icon = ("sketch_shared"
                     if as_shared and isinstance(feature, SketchFeature)
                     else feature.icon)
-            item.setIcon(0, icons.icon(icon, 16))
+            sketch = getattr(feature, "sketch", None) \
+                if isinstance(feature, SketchFeature) else None
+            pinned = (sketch is not None and getattr(
+                sketch, "solve_message", "") == "fully constrained")
+            # a fully constrained sketch wears a pin, as in Inventor
+            item.setIcon(0, icons.pinned(icon, 16) if pinned
+                         else icons.icon(icon, 16))
             item.setData(0, ROLE_ID, feature.id)
             item.setData(0, ROLE_KIND, "feature")
             item.setData(0, ROLE_INDEX, index)
             item.setData(0, ROLE_SHARED, as_shared)
-            item.setToolTip(0, feature.summary())
+            item.setToolTip(0, feature.summary() + (
+                "\nFully constrained" if pinned else ""))
 
             rolled_back = rollback is not None and index >= rollback
             if feature.error:
@@ -416,6 +423,38 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                     and item.data(0, ROLE_ID) in ids):
                 item.setSelected(True)
         self.blockSignals(False)
+
+    # -- the row lit up from the model -----------------------------------
+
+    def light_row(self, kind: str, key) -> None:
+        """Light up the row of what the pointer is over on the model, in
+        the colour the model lights it, and scroll to it (GitHub #31)."""
+        old = getattr(self, "_lit_item", None)
+        if old is not None:
+            try:
+                brush, font = getattr(self, "_lit_was", (None, None))
+                old.setForeground(0, brush if brush is not None
+                                  else QtGui.QBrush())
+                if font is not None:
+                    old.setFont(0, font)
+            except RuntimeError:
+                pass                 # the tree was rebuilt under it
+        self._lit_item = None
+        if not kind:
+            return
+        for item in self._iter_items():
+            if item.data(0, ROLE_KIND) == kind \
+                    and str(item.data(0, ROLE_ID)) == str(key):
+                # in the blue the model lights it, and bold: the theme
+                # paints the rows' backgrounds over any colour put there
+                self._lit_was = (item.foreground(0), item.font(0))
+                item.setForeground(0, QtGui.QBrush(QtGui.QColor("#0d59ff")))
+                font = QtGui.QFont(item.font(0))
+                font.setBold(True)
+                item.setFont(0, font)
+                self._lit_item = item
+                self.scrollToItem(item)
+                return
 
     def _iter_items(self):
         it = QtWidgets.QTreeWidgetItemIterator(self)

@@ -60,6 +60,9 @@ class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
         return size
 
 ORIGIN_PLANES = (("XY Plane", "XY"), ("XZ Plane", "XZ"), ("YZ Plane", "YZ"))
+# the rest of an origin, as Inventor lists it (GitHub #31)
+ORIGIN_REST = (("X Axis", "X", "axis"), ("Y Axis", "Y", "axis"),
+               ("Z Axis", "Z", "axis"), ("Center Point", "point", "point"))
 
 # the frame that is the assembly open itself, as frames_ui.SELF
 SELF_FRAME = -1
@@ -103,6 +106,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     # ("frame_member", its id, its frame's occurrence); ("", 0, 0) for
     # nothing, so the view can light up what the row is
     hovered_changed = QtCore.Signal(str, int, int)
+    # an origin plane, axis or point of a placed part clicked: (its
+    # occurrence, XY / X / point), for a constraint to take (GitHub #31)
+    origin_clicked = QtCore.Signal(int, str)
     # a click on a row of the part being edited in place, as the part's own
     # tree says it: ("feature", its id) or ("plane", its name), for the
     # pick fields of a feature's window
@@ -212,6 +218,13 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             if key in self.hidden_planes:
                 item.setText(0, "%s   (hidden)" % label)
                 item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.tree_hidden)))
+        for label, key, icon in ORIGIN_REST:
+            item = QtWidgets.QTreeWidgetItem(origin, [i18n.tr(label)])
+            item.setIcon(0, icons.icon(icon, 16))
+            item.setData(0, ROLE_KIND, "origin_item")
+            item.setData(0, ROLE_ID, key)
+            item.setData(0, ROLE_OWNER, 0)
+            item.setToolTip(0, "Point at it to see it in the view")
 
         if not doc.occurrences:
             empty = QtWidgets.QTreeWidgetItem(
@@ -267,6 +280,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 self._add_features(item, occurrence)
                 continue
             self._add_members(item, occurrence)
+            self._add_origin(item, occurrence)
 
             for constraint in doc.constraints_on(occurrence.id):
                 child = QtWidgets.QTreeWidgetItem(item, [constraint.name])
@@ -295,6 +309,28 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
 
         self.select_occurrences(selected)
         self.verticalScrollBar().setValue(scroll)
+
+    def _add_origin(self, item, occurrence) -> None:
+        """The part's own origin, its planes, axes and point, under it as
+        Inventor lists them: to see one by pointing at it, and to click
+        into a constraint (GitHub #31).  Hidden in the view as they are."""
+        folder = QtWidgets.QTreeWidgetItem(item, [i18n.tr("Origin")])
+        folder.setIcon(0, icons.icon("plane", 16))
+        folder.setData(0, ROLE_KIND, "occurrence_origin")
+        folder.setData(0, ROLE_ID, occurrence.id)
+        folder.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+        rows = [(label, key, "plane") for label, key in ORIGIN_PLANES]
+        rows += list(ORIGIN_REST)
+        for label, key, icon in rows:
+            child = QtWidgets.QTreeWidgetItem(folder, [i18n.tr(label)])
+            child.setIcon(0, icons.icon(icon, 16))
+            child.setData(0, ROLE_KIND, "origin_item")
+            child.setData(0, ROLE_ID, key)
+            child.setData(0, ROLE_OWNER, occurrence.id)
+            child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+            child.setToolTip(0, "%s of %s\nPoint at it to see it; click it "
+                                "while making a constraint to pick it"
+                             % (i18n.tr(label), occurrence.label))
 
     def _icon_of(self, occurrence) -> str:
         """A frame and a frame's members have icons of their own, so they
@@ -629,6 +665,45 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         if constraints:
             self.constraint_selected.emit(constraints[0])
 
+    # -- the row lit up from the model -----------------------------------
+
+    def light_row(self, kind: str, key) -> None:
+        """Light up the row of what the pointer is over on the model, in
+        the colour the model lights it, and scroll to it (GitHub #31)."""
+        old = getattr(self, "_lit_item", None)
+        if old is not None:
+            try:
+                brush, font = getattr(self, "_lit_was", (None, None))
+                old.setForeground(0, brush if brush is not None
+                                  else QtGui.QBrush())
+                if font is not None:
+                    old.setFont(0, font)
+            except RuntimeError:
+                pass                 # the tree was rebuilt under it
+        self._lit_item = None
+        if not kind:
+            return
+        for item in self._all_items():
+            if item.data(0, ROLE_KIND) == kind \
+                    and str(item.data(0, ROLE_ID)) == str(key):
+                # in the blue the model lights it, and bold: the theme
+                # paints the rows' backgrounds over any colour put there
+                self._lit_was = (item.foreground(0), item.font(0))
+                item.setForeground(0, QtGui.QBrush(QtGui.QColor("#0d59ff")))
+                font = QtGui.QFont(item.font(0))
+                font.setBold(True)
+                item.setFont(0, font)
+                self._lit_item = item
+                self.scrollToItem(item)
+                return
+
+    def _all_items(self):
+        stack = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        while stack:
+            item = stack.pop()
+            yield item
+            stack.extend(item.child(i) for i in range(item.childCount()))
+
     def _clicked(self, item: QtWidgets.QTreeWidgetItem, _col: int) -> None:
         """A feature of the part being edited in place, or an origin plane,
         clicked: passed on as the part's own tree passes it, so Pattern,
@@ -639,6 +714,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             self.item_clicked.emit("feature", str(item.data(0, ROLE_ID)))
         elif kind == "plane":
             self.item_clicked.emit("plane", str(item.data(0, ROLE_ID)))
+        elif kind == "origin_item" and int(item.data(0, ROLE_OWNER) or 0):
+            self.origin_clicked.emit(int(item.data(0, ROLE_OWNER)),
+                                     str(item.data(0, ROLE_ID)))
 
     def _entered(self, item: QtWidgets.QTreeWidgetItem, _col: int) -> None:
         kind = item.data(0, ROLE_KIND) if item is not None else None
@@ -647,6 +725,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         elif kind == "frame_member":
             self._set_hovered(("frame_member", int(item.data(0, ROLE_ID)),
                                int(item.data(0, ROLE_OWNER))))
+        elif kind in ("origin_item", "plane"):
+            # an origin's plane, axis or point: the assembly's, or a part's
+            self._set_hovered(("origin:%s" % item.data(0, ROLE_ID),
+                               int(item.data(0, ROLE_OWNER) or 0), 0))
         else:
             self._set_hovered(("", 0, 0))
 

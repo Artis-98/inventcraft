@@ -53,7 +53,8 @@ from OCP.Prs3d import (
 )
 from OCP.Quantity import Quantity_Color, Quantity_NOC_BLACK, Quantity_TOC_RGB
 from OCP.TCollection import TCollection_ExtendedString
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHAPE, TopAbs_VERTEX
+from OCP.TopAbs import (TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE,
+                        TopAbs_SHAPE, TopAbs_VERTEX)
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 from OCP.V3d import (
@@ -227,6 +228,9 @@ class Viewport(QtWidgets.QWidget):
     """Interactive 3D view."""
 
     selection_changed = QtCore.Signal()
+    # what the pointer has lit up on the model: (the sub-shape or None, the
+    # occurrence it is on or -1), so the tree can light up its row too
+    hover_changed = QtCore.Signal(object, int)
     plane_point_clicked = QtCore.Signal(float, float, object)   # u, v, modifiers
     plane_point_moved = QtCore.Signal(float, float, object)
     plane_double_clicked = QtCore.Signal(float, float)
@@ -3198,7 +3202,9 @@ class Viewport(QtWidgets.QWidget):
         ais.SetWidth(4.0)
         drawer = ais.Attributes()
         drawer.SetFaceBoundaryDraw(False)
-        if shape.ShapeType() == TopAbs_FACE:
+        if shape.ShapeType() == TopAbs_FACE or (
+                shape.ShapeType() == TopAbs_COMPOUND and kernel.faces(shape)
+                and not kernel.solids(shape)):
             ais.SetDisplayMode(1)
             ais.SetTransparency(0.25)
             try:
@@ -3665,6 +3671,7 @@ class Viewport(QtWidgets.QWidget):
         there gets.
         """
         ctx = self.context
+        self._detect_at = (x, y)
         ctx.MoveTo(*self._px(x, y), self.view, False)
         try:
             for _ in range(16):
@@ -3694,7 +3701,52 @@ class Viewport(QtWidgets.QWidget):
                 if now is not None or getattr(self, "_lit_owner",
                                               None) is not None:
                     self.view.RedrawImmediate()
+                    self._tell_hover(now)
             self._lit_owner = now
+
+    def _face_under(self, body) -> Optional[TopoDS_Shape]:
+        """The face of ``body`` under the pointer, by a ray through it."""
+        at = getattr(self, "_detect_at", None)
+        ray = self.ray_at(*at) if at is not None else None
+        if ray is None:
+            return None
+        origin, way = ray
+        try:
+            box = kernel.bounding_box(body)
+            middle = [(box[k] + box[k + 3]) / 2.0 for k in range(3)]
+            if sum((middle[k] - origin[k]) * way[k] for k in range(3)) < 0:
+                way = tuple(-c for c in way)
+            reach = 4.0 * math.dist(box[:3], box[3:]) + 1.0
+            start = tuple(origin[k] - way[k] * reach for k in range(3))
+            hit = kernel.first_hit(body, start, way)
+        except Exception:
+            return None
+        return hit[0] if hit is not None else None
+
+    def _tell_hover(self, owner) -> None:
+        """Say what is lit up now (see hover_changed)."""
+        shape, occurrence = None, -1
+        if owner is not None:
+            try:
+                ctx = self.context
+                if ctx.HasDetectedShape():
+                    shape = ctx.DetectedShape()
+                found = self._occurrence_of(ctx.DetectedInteractive()) \
+                    if self._component_ais else None
+                if found is not None:
+                    occurrence = int(found)
+            except Exception:
+                shape, occurrence = None, -1
+            if (shape is not None and occurrence < 0
+                    and shape.ShapeType() not in (TopAbs_FACE, TopAbs_EDGE,
+                                                  TopAbs_VERTEX)):
+                # a whole body lit up, picking solids: the face under the
+                # pointer is still what the tree wants to know
+                shape = self._face_under(shape) or shape
+        try:
+            self.hover_changed.emit(shape, occurrence)
+        except Exception:
+            pass
 
     def ray_at(self, x: int, y: int) -> Optional[Tuple[Tuple[float, float, float],
                                                        Tuple[float, float, float]]]:

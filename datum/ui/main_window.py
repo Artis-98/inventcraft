@@ -2049,6 +2049,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.body_visibility_requested.connect(self.set_body_visibility)
         b.picked_changed.connect(self._tree_picked)
         b.hovered_changed.connect(self._tree_hovered)
+        self.viewport.hover_changed.connect(self._view_hovered)
         b.sketch_on_plane_requested.connect(self.start_sketch_on_plane)
         b.plane_action_requested.connect(self.plane_action)
         b.annotation_requested.connect(self.model_annotate.action)
@@ -7323,7 +7324,46 @@ class MainWindow(QtWidgets.QMainWindow):
                     vp.draw_plane(doc.planes[feature.name], size, colour,
                                   layer=Graphic3d_ZLayerId_Default,
                                   transparency=0.8)
+                elif feature is not None and hasattr(doc, "feature_faces"):
+                    # the faces it made, lit up on the model (GitHub #31)
+                    try:
+                        faces = doc.feature_faces(feature.id)
+                    except Exception:
+                        faces = []
+                    if faces:
+                        ais = vp.draw_tint(kernel.compound(faces) if len(
+                            faces) > 1 else faces[0], colour, preview=False)
+                        try:
+                            # filled, not outlined: an overlay is drawn as
+                            # infinite, which OCCT shows as an outline only
+                            ais.SetDisplayMode(1)
+                            ais.SetInfiniteState(False)
+                            vp.context.SetTransparency(ais, 0.35, False)
+                            vp.context.Redisplay(ais, False)
+                        except Exception:
+                            pass
         return drawn
+
+    def _view_hovered(self, shape, occurrence: int) -> None:
+        """The pointer over the model: the row of what it is over lit up in
+        the tree, as Inventor does (GitHub #31)."""
+        if self.in_assembly:
+            controller = getattr(self, "assembly_ui", None)
+            if controller is not None and hasattr(controller,
+                                                  "view_hovered"):
+                controller.view_hovered(shape, occurrence)
+            return
+        doc = self.document
+        fid = None
+        if (shape is not None and doc is not None and not self.editor.active
+                and hasattr(doc, "feature_owning")):
+            from OCP.TopAbs import TopAbs_FACE
+            if shape.ShapeType() == TopAbs_FACE:
+                try:
+                    fid = doc.feature_owning(shape)
+                except Exception:
+                    fid = None
+        self.browser.light_row("feature" if fid is not None else "", fid)
 
     def set_body_visibility(self, action: str, name: str) -> None:
         """Hide or show solid bodies, from the tree's right click."""

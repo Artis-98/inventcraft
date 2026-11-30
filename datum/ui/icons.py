@@ -1785,6 +1785,34 @@ def icon(name: str, size: int = 24) -> QtGui.QIcon:
     return _cache[key]
 
 
+def pinned(name: str, size: int = 16) -> QtGui.QIcon:
+    """The icon with a pin at its corner: Inventor's mark, in the model
+    tree, of a sketch that is fully constrained (GitHub #30)."""
+    key = (name, size, "pinned")
+    if key not in _cache:
+        ic = QtGui.QIcon()
+        for ratio in (1.0, 2.0):
+            px = pixmap(name, size, ratio)
+            painter = QtGui.QPainter(px)
+            painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
+            s = size / 16.0
+            # a push pin, its head up and to the right, the point down
+            # into the icon's corner
+            pen = QtGui.QPen(QtGui.QColor("#5b6670"), 1.3 * s)
+            pen.setCapStyle(QtCore.Qt.RoundCap)
+            painter.setPen(pen)
+            painter.drawLine(QtCore.QPointF(9.6 * s, 15.0 * s),
+                             QtCore.QPointF(12.0 * s, 12.0 * s))
+            painter.setPen(QtGui.QPen(QtGui.QColor("#ffffff"), 0.9 * s))
+            painter.setBrush(QtGui.QColor("#d9534f"))
+            painter.drawEllipse(QtCore.QPointF(12.9 * s, 10.8 * s),
+                                2.6 * s, 2.6 * s)
+            painter.end()
+            ic.addPixmap(px)
+        _cache[key] = ic
+    return _cache[key]
+
+
 # The DATUM mark, taken straight off the drawing rather than redrawn by
 # eye: two closed polygons, no curves anywhere, so they port exactly.  The
 # coordinates are the artwork's own; _mark_point maps them onto the 24 unit

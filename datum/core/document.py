@@ -780,6 +780,103 @@ class Document:
                     found = feature_id
         return found
 
+    def feature_faces(self, feature_id: int) -> list:
+        """The faces of the finished part that a feature made: those its
+        added or cut away solid lies on, where no later feature's does.
+        How a feature hovered in the model tree lights up on the model, as
+        it does in Inventor (GitHub #31).  Worked out once per rebuild."""
+        shape = self.visible_shape() if hasattr(self, "visible_shape") \
+            else self.shape
+        if shape is None:
+            return []
+        key = (id(shape), id(self._built))
+        cache = getattr(self, "_face_owner_cache", None)
+        if cache is None or cache[0] != key:
+            owners = {}
+            state = self._state_before(None)
+            tools = []
+            if state is not None:
+                for fid, entry in state.tools.items():
+                    tool = entry[0] if isinstance(entry, tuple) else entry
+                    if tool is not None and kernel.is_valid(tool):
+                        tools.append((self.index_of(fid), fid, tool))
+            tools.sort(key=lambda x: -x[0])          # the latest first
+            from . import provenance
+            bodies = [b.shape for b in getattr(self, "bodies", [])
+                      if b.shape is not None] or [shape]
+            for body in bodies:
+                for face in kernel.faces(body):
+                    # the roles the rebuild gave it name the features that
+                    # made it: the latest of them is its owner
+                    fids = []
+                    for role in provenance.roles_of(body, face):
+                        try:
+                            fids.append(provenance.split_role(role)[0])
+                        except ValueError:
+                            pass
+                    fids = [f for f in fids if self.index_of(f) >= 0]
+                    if fids:
+                        owner = max(fids, key=self.index_of)
+                        owners.setdefault(owner, []).append(face)
+                        continue
+                    # else the solid it added or cut away that it lies on
+                    point = kernel.point_on_face(face)
+                    if point is None:
+                        continue
+                    found = None
+                    for _i, fid, tool in tools:
+                        if kernel.distance_to_point(tool, point) < 1e-4:
+                            found = fid
+                            break
+                    if found is None:
+                        # else the feature from which on the part's
+                        # surface has passed through it: a flange's wall
+                        found = self._surface_since(point)
+                    if found is not None:
+                        owners.setdefault(found, []).append(face)
+            cache = (key, owners)
+            self._face_owner_cache = cache
+        return list(cache[1].get(feature_id, []))
+
+    def feature_owning(self, face) -> Optional[int]:
+        """The feature that made a face of the finished part (see
+        feature_faces), or None."""
+        if face is None:
+            return None
+        if getattr(self, "_face_owner_cache", None) is None:
+            self.feature_faces(-1)
+        else:
+            self.feature_faces(-1)       # brought up to date if stale
+        for fid, faces in self._face_owner_cache[1].items():
+            if any(f.IsSame(face) for f in faces):
+                return fid
+        return None
+
+    def _surface_since(self, point) -> Optional[int]:
+        """The feature from which on the part's surface has passed through
+        ``point``, after every feature since: the one that made it."""
+        skins = getattr(self, "_skins", None)
+        if skins is None or skins[0] is not self._built:
+            listed = []
+            for feature in self.features:
+                held = self._built.get(feature.id)
+                if not held:
+                    continue
+                faces = []
+                for _name, body in held[0][1].bodies:
+                    if body is not None and kernel.is_valid(body):
+                        faces.extend(kernel.faces(body))
+                listed.append((feature.id, kernel.compound(faces)
+                               if faces else None))
+            skins = (self._built, listed)
+            self._skins = skins
+        owner = None
+        for fid, skin in reversed(skins[1]):
+            if skin is None or kernel.distance_to_point(skin, point) > 1e-4:
+                break
+            owner = fid
+        return owner
+
     # -- named entities -------------------------------------------------
 
     NAME_KINDS = {"face": "face", "edge": "edge", "vertex": "vertex"}

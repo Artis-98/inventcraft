@@ -309,7 +309,43 @@ class ConstraintDialog(QtWidgets.QDialog):
                 "Nothing can be mated to that - pick a flat or round face, a "
                 "circular edge or a straight one.")
             return True
+        return self._take(field, occurrence_id, attachment)
 
+    def take_origin(self, occurrence_id: int, what: str) -> bool:
+        """A placed part's origin plane (XY, XZ, YZ), axis (X, Y, Z) or
+        point, clicked in the tree, taken as a pick (GitHub #31): the same
+        geometry ``Part:1/origin.XY`` names to the assembly tools."""
+        field = getattr(self, "_armed", None)
+        if field is None or self._closed:
+            return False
+        occurrence = self.doc.occurrence(occurrence_id)
+        if occurrence is None:
+            return False
+        from ..core.sketch import STANDARD_PLANES
+        if what in ("XY", "XZ", "YZ"):
+            n = STANDARD_PLANES[what].normal
+            frame = constraints3d.Frame(
+                constraints3d.PLANE, (0.0, 0.0, 0.0),
+                tuple(float(c) for c in n), 0.0, "origin %s plane" % what)
+            kind = "face"
+        elif what in ("X", "Y", "Z"):
+            axis = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
+                    "Z": (0.0, 0.0, 1.0)}[what]
+            frame = constraints3d.Frame(constraints3d.AXIS, (0.0, 0.0, 0.0),
+                                        axis, 0.0, "origin %s axis" % what)
+            kind = "edge"
+        else:
+            frame = constraints3d.Frame(
+                constraints3d.POINT, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0,
+                "origin point")
+            kind = "face"
+        attachment = Attachment(occurrence=occurrence_id, kind=kind,
+                                ref=None, frame=frame,
+                                text="origin.%s" % what)
+        return self._take(field, occurrence_id, attachment)
+
+    def _take(self, field, occurrence_id: int, attachment) -> bool:
+        """One pick into the armed field: from the model or the tree."""
         other = (self.constraint.b if field is self.first
                  else self.constraint.a)
         if (other and other.valid
@@ -707,6 +743,7 @@ class AssemblyController(QtCore.QObject):
         b.frame_action_requested.connect(
             lambda what, oid, ids: self.host.frame_action(what, oid, ids))
         b.hovered_changed.connect(self.show_hover)
+        b.origin_clicked.connect(self.origin_clicked)
         b.item_clicked.connect(self._item_clicked)
         b.plane_action_requested.connect(
             lambda what, fid: self.host.plane_action(what, fid))
@@ -1046,11 +1083,96 @@ class AssemblyController(QtCore.QObject):
         elif doc is not None and kind == "frame_member":
             from .frames_ui import member_shapes
             shape = member_shapes(doc, owner).get(item_id)
+        elif doc is not None and kind.startswith("origin:"):
+            # an origin's plane, axis or point, the assembly's or a part's,
+            # shown where it is for as long as the pointer is on its row
+            with vp.collecting() as drawn:
+                self._draw_origin(kind.split(":", 1)[1], item_id)
+            self._hover_drawn = drawn
         if shape is not None and not shape.IsNull():
             with vp.collecting() as drawn:
                 vp.draw_ghost(shape, C.highlight, 0.45)
             self._hover_drawn = drawn
         vp.redraw()
+
+    def _origin_size(self) -> float:
+        """How big an origin plane or axis is drawn: a share of the
+        assembly, so it reads at any scale."""
+        cached = getattr(self, "_origin_size_cache", None)
+        doc = self.document
+        key = (id(doc), len(doc.occurrences) if doc is not None else 0)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        lo, hi = [1e18] * 3, [-1e18] * 3
+        for occurrence in (doc.occurrences if doc is not None else []):
+            try:
+                placed = occurrence.placed()
+                if placed is None or placed.IsNull():
+                    continue
+                box = kernel.bounding_box(placed)
+            except Exception:
+                continue
+            lo = [min(lo[k], box[k]) for k in range(3)]
+            hi = [max(hi[k], box[k + 3]) for k in range(3)]
+        size = 50.0 if lo[0] > hi[0] else max(
+            10.0, 0.35 * math.dist(lo, hi))
+        self._origin_size_cache = (key, size)
+        return size
+
+    def _draw_origin(self, what: str, occurrence_id: int) -> None:
+        """Draw one origin plane, axis or point lit up: the assembly's own
+        (occurrence 0) or a placed part's, where the part sits."""
+        vp = self.viewport
+        doc = self.document
+        placement = None
+        if occurrence_id:
+            occurrence = doc.occurrence(occurrence_id)
+            if occurrence is None:
+                return
+            placement = occurrence.placement
+
+        def at(p):
+            return placement.apply_point(p) if placement else tuple(p)
+
+        def way(d):
+            return placement.apply_direction(d) if placement else tuple(d)
+
+        size = self._origin_size()
+        colour = C.highlight
+        planes = {"XY": ((1, 0, 0), (0, 1, 0)), "XZ": ((1, 0, 0), (0, 0, 1)),
+                  "YZ": ((0, 1, 0), (0, 0, 1))}
+        axes = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
+        o = at((0.0, 0.0, 0.0))
+        if what in planes:
+            u, v = (way(d) for d in planes[what])
+            h = size / 2.0
+            corners = [tuple(o[k] + su * h * u[k] + sv * h * v[k]
+                             for k in range(3))
+                       for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            vp.draw_fill(corners, colour, 0.7, preview=False)
+            for i in range(4):
+                vp.draw_edge(corners[i], corners[(i + 1) % 4], colour, 1.6)
+        elif what in axes:
+            d = way(axes[what])
+            vp.draw_edge(tuple(o[k] - d[k] * size / 2.0 for k in range(3)),
+                         tuple(o[k] + d[k] * size / 2.0 for k in range(3)),
+                         colour, 2.4)
+        elif what == "point":
+            vp.draw_point(o, colour, 6.0)
+
+    def view_hovered(self, shape, occurrence: int) -> None:
+        """The pointer over a part in the view: its row lit up in the tree
+        (GitHub #31)."""
+        self.browser.light_row("occurrence" if occurrence and occurrence > 0
+                               else "", occurrence)
+
+    def origin_clicked(self, occurrence_id: int, what: str) -> None:
+        """A placed part's origin plane, axis or point clicked in the tree:
+        into the constraint being made, if one is, as a face picked on the
+        model would go (GitHub #31)."""
+        dialog = getattr(self, "dialog", None)
+        if dialog is not None and hasattr(dialog, "take_origin"):
+            dialog.take_origin(occurrence_id, what)
 
     # ------------------------------------------- the parts' sketches, placed
 
