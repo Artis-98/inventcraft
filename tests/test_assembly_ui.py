@@ -315,9 +315,17 @@ check("it is named Mate:1", doc.constraints[0].name == "Mate:1",
 check("it goes back to picking components, not faces",
       win.viewport.selection_mode == "assembly",
       win.viewport.selection_mode)
+def _constraint_rows(item):
+    # a part's own Origin folder hangs under it too, since 0.5.3
+    from datum.ui import assembly_browser as AB
+    return sum(1 for i in range(item.childCount())
+               if item.child(i).data(0, AB.ROLE_KIND) == "constraint")
+
+
 check("the tree nests it under both parts",
-      win.assembly_ui.browser.topLevelItem(0).child(1).childCount() == 1
-      and win.assembly_ui.browser.topLevelItem(0).child(2).childCount() == 1)
+      _constraint_rows(win.assembly_ui.browser.topLevelItem(0).child(1)) == 1
+      and _constraint_rows(
+          win.assembly_ui.browser.topLevelItem(0).child(2)) == 1)
 
 print("the ribbon's Flush button opens a mate on the flush solution")
 win.assembly_ui.constrain(FLUSH)

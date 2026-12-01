@@ -317,6 +317,9 @@ class Viewport(QtWidgets.QWidget):
         self._plane_labels: List[AIS_InteractiveObject] = []
         self._plane_display: Dict[str, AIS_Shape] = {}
         self._plane_display_labels: List[AIS_InteractiveObject] = []
+        # axes shown beside the planes, picked the same way: a placed
+        # part's origin axes, to constrain to (GitHub #33)
+        self._axis_display: Dict[str, AIS_Shape] = {}
         self._profile_display: List[Tuple[int, AIS_Shape]] = []
         # sketch curves offered to click, for a sweep's path
         self._curve_display: List[Tuple[int, AIS_Shape]] = []
@@ -2633,7 +2636,11 @@ class Viewport(QtWidgets.QWidget):
     PLANE_COLOURS = {"XY": "#4f8fd1", "XZ": "#6fbf5f", "YZ": "#d1544f"}
 
     def show_planes(self, planes: Dict[str, SketchPlane],
-                    size: float = 45.0) -> None:
+                    size: float = 45.0,
+                    labels: Optional[Dict[str, str]] = None,
+                    axes: Optional[Dict[str, Tuple[Sequence[float],
+                                                   Sequence[float]]]] = None
+                    ) -> None:
         """Display datum and work planes as translucent, pickable sheets.
 
         They behave like faces: hovering highlights them and right-clicking
@@ -2661,7 +2668,28 @@ class Viewport(QtWidgets.QWidget):
 
             label = plane.to_3d(size * 0.66, size * 0.82)
             suffix = " Plane" if key in self.PLANE_COLOURS else ""
-            text = self.draw_text("%s%s" % (key, suffix), label, colour, 13.0)
+            words = (labels or {}).get(key) or "%s%s" % (key, suffix)
+            text = self.draw_text(words, label, colour, 13.0)
+            if text in self._overlay:
+                self._overlay.remove(text)
+            self._plane_display_labels.append(text)
+
+        for key, (a, b) in (axes or {}).items():
+            try:
+                edge = BRepBuilderAPI_MakeEdge(kernel.pnt(a),
+                                               kernel.pnt(b)).Edge()
+            except Exception:
+                continue
+            colour = "#c8a24f"
+            ais = AIS_Shape(edge)
+            ais.SetColor(_col(colour))
+            ais.SetWidth(2.4)
+            self.context.Display(ais, False)
+            ais.SetInfiniteState(False)
+            self.context.Activate(ais, SEL_SHAPE, True)
+            self._axis_display[key] = ais
+            words = (labels or {}).get(key) or key
+            text = self.draw_text(words, tuple(b), colour, 13.0)
             if text in self._overlay:
                 self._overlay.remove(text)
             self._plane_display_labels.append(text)
@@ -2673,9 +2701,12 @@ class Viewport(QtWidgets.QWidget):
             return
         for ais in self._plane_display.values():
             self.context.Remove(ais, False)
+        for ais in self._axis_display.values():
+            self.context.Remove(ais, False)
         for label in self._plane_display_labels:
             self.context.Remove(label, False)
         self._plane_display = {}
+        self._axis_display = {}
         self._plane_display_labels = []
 
     def show_plane_picker(self, planes: Dict[str, SketchPlane],
@@ -2743,7 +2774,8 @@ class Viewport(QtWidgets.QWidget):
         """
         if not self._ready:
             return None
-        pools = (self._plane_picker, self._plane_display)
+        pools = (self._plane_picker, self._plane_display,
+                 getattr(self, "_axis_display", {}))
         ctx = self.context
         ctx.InitSelected()
         while ctx.MoreSelected():
@@ -2780,6 +2812,7 @@ class Viewport(QtWidgets.QWidget):
         """True for our own overlay objects rather than model geometry."""
         helpers = list(self._plane_picker.values())
         helpers += list(self._plane_display.values())
+        helpers += list(getattr(self, "_axis_display", {}).values())
         helpers += [ais for _i, ais in self._profile_display]
         helpers += [ais for _i, ais in self._curve_display]
         for ais in helpers:

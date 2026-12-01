@@ -276,6 +276,17 @@ class ConstraintDialog(QtWidgets.QDialog):
         field = getattr(self, "_armed", None)
         if field is None or self._in_selection or self._closed:
             return False
+        # a placed part's origin plane or axis, shown and clicked in the
+        # view (GitHub #33): taken as the same pick from the tree is
+        plane = self.host.viewport.picked_plane()
+        if plane and plane.startswith("occ:"):
+            _tag, oid, what = plane.split(":", 2)
+            self._in_selection = True
+            try:
+                self.host.viewport.clear_selection()
+            finally:
+                self._in_selection = False
+            return self.take_origin(int(oid), what)
         picked = self.host.viewport.selected_component_shapes()
         if not picked:
             return False
@@ -744,6 +755,7 @@ class AssemblyController(QtCore.QObject):
             lambda what, oid, ids: self.host.frame_action(what, oid, ids))
         b.hovered_changed.connect(self.show_hover)
         b.origin_clicked.connect(self.origin_clicked)
+        b.origin_visibility_toggled.connect(self.toggle_origin)
         b.item_clicked.connect(self._item_clicked)
         b.plane_action_requested.connect(
             lambda what, fid: self.host.plane_action(what, fid))
@@ -814,6 +826,9 @@ class AssemblyController(QtCore.QObject):
             applied[occurrence.id] = key
         self._draw_arrows()
         self.draw_threads()
+        if getattr(self.browser, "shown_origins", None):
+            # a part's origin shown in the view goes where the part went
+            self.show_planes()
         return self._reported(report)
 
     def follow(self) -> AssemblyReport:
@@ -854,6 +869,9 @@ class AssemblyController(QtCore.QObject):
             applied[occurrence.id] = key
         self._draw_arrows()
         self.draw_threads()
+        if getattr(self.browser, "shown_origins", None):
+            # a part's origin shown in the view goes where the part went
+            self.show_planes()
         return self._reported(getattr(doc, "last_report", None) or AssemblyReport())
 
     def _showable(self):
@@ -967,7 +985,7 @@ class AssemblyController(QtCore.QObject):
                               for item in items}
         if held:
             self.viewport.select_components(held)
-        self.viewport.show_planes(self.visible_planes(), self._plane_size())
+        self.show_planes()
         self.draw_component_sketches()
         # the components were just rebuilt underneath them, so the arrows
         # have to be put back where the faces now are
@@ -1338,7 +1356,58 @@ class AssemblyController(QtCore.QObject):
         else:
             self.browser.hidden_planes.add(key)
         self.browser.refresh()
-        self.viewport.show_planes(self.visible_planes(), self._plane_size())
+        self.show_planes()
+
+    def show_planes(self) -> None:
+        """The assembly's own origin planes that are visible, and every
+        placed part's origin planes and axes made visible in the tree,
+        where each part now sits; all of them pickable (GitHub #33)."""
+        from ..core.sketch import STANDARD_PLANES, SketchPlane
+        planes = dict(self.visible_planes())
+        labels: Dict[str, str] = {}
+        axes: Dict[str, Any] = {}
+        doc = self.document
+        size = self._plane_size()
+        shown = getattr(self.browser, "shown_origins", set())
+        directions = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
+                      "Z": (0.0, 0.0, 1.0)}
+        for entry in sorted(shown):
+            oid, _sep, what = entry.partition(":")
+            occurrence = doc.occurrence(int(oid)) if doc else None
+            if occurrence is None or occurrence.suppressed \
+                    or not occurrence.visible:
+                continue
+            placement = occurrence.placement
+            key = "occ:%s:%s" % (oid, what)
+            labels[key] = "%s %s" % (occurrence.label, what)
+            o = placement.apply_point((0.0, 0.0, 0.0))
+            if what in STANDARD_PLANES:
+                base = STANDARD_PLANES[what]
+                planes[key] = SketchPlane(
+                    o, placement.apply_direction(base.normal),
+                    placement.apply_direction(base.xdir), key)
+            elif what in directions:
+                d = placement.apply_direction(directions[what])
+                h = size / 2.0
+                axes[key] = (tuple(o[k] - d[k] * h for k in range(3)),
+                             tuple(o[k] + d[k] * h for k in range(3)))
+        self.viewport.show_planes(planes, size, labels, axes)
+
+    def toggle_origin(self, occurrence_id: int, what: str) -> None:
+        """A part's origin plane or axis shown in the view or hidden; with
+        no ``what``, all six of them together."""
+        shown = self.browser.shown_origins
+        every = ("XY", "XZ", "YZ", "X", "Y", "Z")
+        keys = ["%d:%s" % (occurrence_id, w) for w in (
+            (what,) if what else every)]
+        if what:
+            on = keys[0] not in shown
+        else:
+            on = not any(k in shown for k in keys)
+        for key in keys:
+            (shown.add if on else shown.discard)(key)
+        self.browser.refresh()
+        self.show_planes()
 
     # ------------------------------------------------------ placing parts
 

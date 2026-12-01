@@ -109,6 +109,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     # an origin plane, axis or point of a placed part clicked: (its
     # occurrence, XY / X / point), for a constraint to take (GitHub #31)
     origin_clicked = QtCore.Signal(int, str)
+    # a placed part's origin plane or axis shown in the view, or hidden:
+    # (occurrence, XY..Z), "" for all of them (GitHub #33)
+    origin_visibility_toggled = QtCore.Signal(int, str)
     # a click on a row of the part being edited in place, as the part's own
     # tree says it: ("feature", its id) or ("plane", its name), for the
     # pick fields of a feature's window
@@ -156,6 +159,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         self._doc: Optional[AssemblyDocument] = None
         self._expanded: Dict[str, bool] = {}
         self.hidden_planes: set = {"XY", "XZ", "YZ"}
+        # the placed parts' origin planes and axes shown in the view, as
+        # "occurrence:XY"; hidden unless asked for, as in Inventor
+        self.shown_origins: set = set()
 
     # ------------------------------------------------------------- building
 
@@ -183,6 +189,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         self.refresh()
 
     def set_document(self, doc: AssemblyDocument) -> None:
+        if doc is not self._doc:
+            # the origins shown are this assembly's parts', by their ids
+            self.shown_origins = set()
         self._doc = doc
         self.refresh()
 
@@ -327,9 +336,14 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             child.setData(0, ROLE_KIND, "origin_item")
             child.setData(0, ROLE_ID, key)
             child.setData(0, ROLE_OWNER, occurrence.id)
-            child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+            shown = "%d:%s" % (occurrence.id, key) in self.shown_origins
+            if not shown:
+                child.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                    C.text_dim)))
             child.setToolTip(0, "%s of %s\nPoint at it to see it; click it "
-                                "while making a constraint to pick it"
+                                "while making a constraint to pick it. "
+                                "Right-click, Visible, to keep it in the "
+                                "view and pick it there"
                              % (i18n.tr(label), occurrence.label))
 
     def _icon_of(self, occurrence) -> str:
@@ -942,6 +956,30 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             visible.setChecked(key not in self.hidden_planes)
             visible.triggered.connect(
                 lambda: self.plane_visibility_toggled.emit(key))
+
+        elif kind == "origin_item" and int(item.data(0, ROLE_OWNER) or 0) \
+                and str(item.data(0, ROLE_ID)) != "point":
+            # Inventor's: a part's origin plane or axis made visible stays
+            # in the view, to be picked there for a constraint (#33)
+            oid = int(item.data(0, ROLE_OWNER))
+            key = str(item.data(0, ROLE_ID))
+            visible = menu.addAction("Visible")
+            visible.setCheckable(True)
+            visible.setChecked("%d:%s" % (oid, key) in self.shown_origins)
+            visible.triggered.connect(
+                lambda: self.origin_visibility_toggled.emit(oid, key))
+
+        elif kind == "occurrence_origin":
+            oid = int(item.data(0, ROLE_ID))
+            mine = [k for k in self.shown_origins
+                    if k.startswith("%d:" % oid)]
+            visible = menu.addAction("Visible")
+            visible.setCheckable(True)
+            visible.setChecked(bool(mine))
+            visible.setToolTip("Its origin planes and axes in the view, to "
+                               "pick for a constraint")
+            visible.triggered.connect(
+                lambda: self.origin_visibility_toggled.emit(oid, ""))
 
         else:
             if kind == "root":
