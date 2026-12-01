@@ -583,6 +583,10 @@ class TitleBlock:
             if point is not None:
                 xs.append(point.x)
                 ys.append(point.y)
+        for picture in getattr(sketch, "images", {}).values():
+            for x, y in picture.corners():
+                xs.append(x)
+                ys.append(y)
         if not xs:
             self.sketch, self.width, self.height = sketch.to_dict(), 0.0, 0.0
             return
@@ -590,6 +594,9 @@ class TitleBlock:
         for point in sketch.points.values():
             point.x -= x0
             point.y -= y0
+        for picture in getattr(sketch, "images", {}).values():
+            picture.x -= x0
+            picture.y -= y0
         self.width, self.height = max(xs) - x0, max(ys) - y0
         self.sketch = sketch.to_dict()
         self.lines, self.fields = [], []
@@ -615,6 +622,10 @@ class TitleBlock:
                                record.bold, record.italic, record.font))
         return pieces, texts
 
+    def pictures(self):
+        """The pictures on a sketch block, in its own millimetres."""
+        return sketch_pictures(self.sketch)
+
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TitleBlock":
         return cls(name=str(d.get("name", "Standard")),
@@ -626,6 +637,19 @@ class TitleBlock:
                            for f in d.get("fields", [])],
                    sketch=(d.get("sketch")
                            if isinstance(d.get("sketch"), dict) else None))
+
+
+def sketch_pictures(sketch: Optional[Dict[str, Any]]):
+    """The pictures a saved sketch holds, a logo in a title block or a
+    photo on a sheet, as SketchImages in the sketch's own millimetres."""
+    from .sketch import SketchImage
+    out = []
+    for raw in (sketch or {}).get("images") or []:
+        try:
+            out.append(SketchImage.from_dict(raw))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def constrain_block(sketch, lines) -> None:
@@ -1757,6 +1781,10 @@ class DrawingSketch:
         holder = TitleBlock(sketch=self.sketch)
         return holder.drawn()
 
+    def pictures(self):
+        """Its pictures, in its own millimetres."""
+        return sketch_pictures(self.sketch)
+
 
 @dataclass
 class Sheet:
@@ -1870,6 +1898,9 @@ class DrawingDocument:
         self.thumbnail: Optional[bytes] = None
         self.material = "Generic"
         self.density = 1.0
+        # pictures on the drawing's sketches and title blocks, PNG bytes by
+        # hash, kept in the file once however many sheets show them
+        self.images: Dict[str, bytes] = {}
 
         # what each referenced file looked like when its views were generated
         self.hashes: Dict[str, str] = {}
@@ -2352,6 +2383,7 @@ class DrawingDocument:
             application="%s %s" % (APP_NAME, __version__),
             references=[r.to_dict() for r in self.components],
             extra={self.CACHE_NAME: self.cache_dict()},
+            blobs=self.image_blobs(),
         )
         self.path = written
         self.modified = False
@@ -2366,9 +2398,37 @@ class DrawingDocument:
         doc.units = data.manifest.units
         doc.load_dict(data.geometry)
         doc.thumbnail = data.thumbnail
+        doc.images = {name[:-4]: blob for name, blob
+                      in (data.blobs or {}).items() if name.endswith(".png")}
         doc.load_cache(data.extra.get(cls.CACHE_NAME) or {})
         doc.modified = False
         return doc
+
+    # ------------------------------------------------------------ pictures
+
+    def add_image(self, data: bytes) -> str:
+        """A picture's PNG bytes kept with the drawing; the hash a sketch
+        refers to it by."""
+        import hashlib
+        key = hashlib.sha1(data).hexdigest()
+        self.images[key] = data
+        return key
+
+    def used_images(self) -> set:
+        """The hashes of every picture some sketch or title block shows."""
+        wanted = set()
+        for block in self.title_blocks.values():
+            wanted.update(p.image for p in block.pictures())
+        for sheet in self.sheets:
+            for item in sheet.sketches:
+                wanted.update(p.image for p in item.pictures())
+        return wanted
+
+    def image_blobs(self) -> Dict[str, bytes]:
+        """The pictures still shown, for the file; one taken off every
+        sketch is not saved."""
+        return {key + ".png": self.images[key] for key in self.used_images()
+                if key in self.images}
 
     def _rebase(self, base: str) -> None:
         """Rewrite every reference relative to where the drawing now lives."""

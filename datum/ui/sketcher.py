@@ -3708,14 +3708,34 @@ class SketchEditor(QtCore.QObject):
         w, h = picture.width(), picture.height()
         width = long_side if w >= h else long_side * w / h
         height = long_side if h >= w else long_side * h / w
+        # on a drawing the picture is printed, a logo or a photo, so it
+        # goes in solid; on a part's sketch it is to trace over
+        solid = bool(getattr(self.viewport, "solid_pictures", False))
+        if solid:
+            # a drawing measures true millimetres: a picture starts the
+            # size of a logo, and in the middle of what is on screen
+            long_side = 40.0
+            width = long_side if w >= h else long_side * w / h
+            height = long_side if h >= w else long_side * h / w
+        at = self._image_spot() if solid else (0.0, 0.0)
         self.begin_change()
-        iid = self.sketch.add_image(key, width, height, 0.0, 0.0,
-                                    name=os.path.basename(path))
+        iid = self.sketch.add_image(key, width, height, at[0], at[1],
+                                    name=os.path.basename(path),
+                                    transparency=0.0 if solid else 0.3)
         self.clear_selection()
         self.selected_images = [iid]
         self._touch()
         self.status_changed.emit(self.IMAGE_HINT)
         return iid
+
+    def _image_spot(self) -> Tuple[float, float]:
+        """Where a picture goes in: the middle of what the viewport shows,
+        when it can say, else the sketch's origin."""
+        spot = getattr(self.viewport, "visible_middle", None)
+        try:
+            return tuple(spot()) if spot is not None else (0.0, 0.0)
+        except Exception:
+            return (0.0, 0.0)
 
     def image_at(self, u: float, v: float) -> Optional[int]:
         """The picture under this point, the one on top where several

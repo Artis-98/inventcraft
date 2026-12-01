@@ -1143,6 +1143,12 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("sketch", "Start\nSketch",
                       "Then click a view to sketch on it, or the sheet"
                       ).clicked.connect(ui.start_sketch)
+        panel.add_big("insert_image", "Insert\nImage",
+                      "Put a picture on the sheet: a logo, a photo, a "
+                      "rendering. Drag it into place and size it by its "
+                      "corners. For a logo on every sheet, double-click "
+                      "the title block and Insert Image there"
+                      ).clicked.connect(ui.insert_image)
 
         panel = annotate.add_panel("Table")
         panel.add_big("revision_table", "Revision",

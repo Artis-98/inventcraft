@@ -1666,6 +1666,32 @@ class DrawingController(QtCore.QObject):
         self.end_placement()
         self._start_placer(SketchPicker(self, sheet))
 
+    def insert_image(self) -> None:
+        """Insert Image on the drawing: a picture from a file put on the
+        sheet in a sketch of its own, picked to drag into place and size
+        by its corners; Finish Sketch when it is where it goes. For a
+        logo on every sheet, open the title block and Insert Image there."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        if sheet is None:
+            return
+        if self.sheet_sketch_active:
+            self.host.insert_sketch_image()
+            return
+        path, _filter = QtWidgets.QFileDialog.getOpenFileName(
+            self.host, "Insert Image", self.host.project_folder(),
+            "Pictures (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;"
+            "All files (*)")
+        if not path:
+            return
+        self.begin_drawing_sketch(sheet, None)
+        if self.host.editor.insert_image(path) is None:
+            return
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Drag the picture into place, its corners to size it; "
+            "double-click it for exact values. Finish Sketch when done.")
+
     def begin_drawing_sketch(self, sheet, view) -> None:
         """A new sketch on a view, or on the sheet when ``view`` is None."""
         from .sheet_sketch import new_sketch
@@ -1734,8 +1760,14 @@ class DrawingController(QtCore.QObject):
         for signal, slot in sheet_sketch.signal_pairs(surface, editor):
             signal.connect(slot)
         self._sheet_sketch = {"surface": surface, "done": done,
-                              "viewport": editor.viewport}
+                              "viewport": editor.viewport,
+                              "images": (editor.image_store,
+                                         editor.image_adder)}
         editor.viewport = surface
+        # Insert Image keeps its picture in the drawing, not in whatever
+        # part was last sketched in
+        editor.image_store = self.document.images
+        editor.image_adder = self.document.add_image
         editor.property_fields = True
         editor.autoscale = False
         editor.set_model_shape(None)
@@ -1779,11 +1811,13 @@ class DrawingController(QtCore.QObject):
             except (RuntimeError, TypeError):
                 pass
         editor.viewport = held["viewport"]
+        editor.image_store, editor.image_adder = held["images"]
         editor.property_fields = False
         self.canvas.sketch_surface = None
         self.canvas.hide_title_block = False
         self.canvas.editing_ids = ()
-        if sketch is not None and (sketch.entities or sketch.texts):
+        if sketch is not None and (sketch.entities or sketch.texts
+                                   or getattr(sketch, "images", None)):
             self._lay_down_steps(held["done"], sketch, steps)
             self.document.modified = True
         host = self.host

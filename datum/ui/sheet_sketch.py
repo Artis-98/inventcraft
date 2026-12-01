@@ -52,6 +52,9 @@ class SheetSketchSurface(QtCore.QObject):
     BOX_FILL = 0.85
     TOPMOST_LAYER = 0
     DRAG_PIXELS = 4
+    # a picture put on a drawing is printed, so it goes in solid, where
+    # one on a part's sketch is there to trace over and goes in faint
+    solid_pictures = True
 
     def __init__(self, canvas, origin: Tuple[float, float]) -> None:
         super().__init__(canvas)
@@ -59,6 +62,8 @@ class SheetSketchSurface(QtCore.QObject):
         self.origin = origin
         self._overlay: List[Primitive] = []
         self._preview: List[Primitive] = []
+        # the sketch's pictures, as the editor hands them to show
+        self._images: list = []
         self.plane_drag_allowed = True
         self.grid_unit = "mm"
         self.fit_extra = None
@@ -75,6 +80,18 @@ class SheetSketchSurface(QtCore.QObject):
 
     def _uv(self, pos: QtCore.QPoint) -> Tuple[float, float]:
         x, y = self.canvas.layout().to_sheet(pos.x(), pos.y())
+        return (x - self.origin[0], y - self.origin[1])
+
+    def visible_middle(self) -> Tuple[float, float]:
+        """The middle of the sheet as the window shows it, in the sketch,
+        kept on the sheet."""
+        canvas = self.canvas
+        x, y = canvas.layout().to_sheet(canvas.width() / 2.0,
+                                        canvas.height() / 2.0)
+        sheet = canvas.sheet()
+        if sheet is not None:
+            w, h = sheet.extent()
+            x, y = min(max(x, 0.0), w), min(max(y, 0.0), h)
         return (x - self.origin[0], y - self.origin[1])
 
     def pixel_scale(self) -> float:
@@ -144,6 +161,38 @@ class SheetSketchSurface(QtCore.QObject):
         return self._keep(("fill", tuple(tuple(c[:2]) for c in corners),
                            colour, transparency, False), preview)
 
+    def show_images(self, owner: str, items) -> None:
+        """The sketch's pictures, drawn under its lines: each item is
+        (key, four corners, the PNG's bytes, transparency), the corners
+        bottom left, bottom right, top right, top left."""
+        self._images = list(items)
+
+    def _paint_images(self, painter, at) -> None:
+        from . import sheetpaint
+        for key, corners, data, transparency in self._images:
+            parts = str(key).split("|")
+            name = parts[1] if len(parts) > 1 else str(key)
+            image = sheetpaint._PICTURES.get(name)
+            if image is None:
+                image = QtGui.QImage.fromData(data)
+                if image.isNull():
+                    continue
+                sheetpaint._PICTURES[name] = image
+            o, a, _c, d = [at(c[:2]) for c in corners]
+            width = math.hypot(a.x() - o.x(), a.y() - o.y())
+            height = math.hypot(d.x() - o.x(), d.y() - o.y())
+            if width < 0.5 or height < 0.5:
+                continue
+            painter.save()
+            painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
+            painter.setOpacity(max(0.0, min(1.0, 1.0 - transparency)))
+            # the picture's top left on the device, its bottom edge's way
+            painter.translate(d)
+            painter.rotate(math.degrees(math.atan2(a.y() - o.y(),
+                                                   a.x() - o.x())))
+            painter.drawImage(QtCore.QRectF(0.0, 0.0, width, height), image)
+            painter.restore()
+
     def clear_overlay(self) -> None:
         self._overlay = []
 
@@ -187,6 +236,7 @@ class SheetSketchSurface(QtCore.QObject):
 
         def at(p):
             return QtCore.QPointF(*layout.to_device(*self._sheet(p)))
+        self._paint_images(painter, at)
         for kind, data, colour, size, dashed in self._overlay + self._preview:
             if kind == "fill":
                 fill = QtGui.QColor(colour)

@@ -279,11 +279,56 @@ def _border(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
             _text(painter, layout, letter, cx, cy, 2.5, align="centre")
 
 
+# pictures read from their PNG bytes once, by hash; QImage, not QPixmap,
+# since a PDF is painted on a thread of its own
+_PICTURES: Dict[str, QtGui.QImage] = {}
+
+
+def picture_image(doc, key: str) -> Optional[QtGui.QImage]:
+    """A drawing's picture, by the hash its sketch keeps."""
+    held = _PICTURES.get(key)
+    if held is not None:
+        return held
+    data = (getattr(doc, "images", None) or {}).get(key)
+    if not data:
+        return None
+    image = QtGui.QImage.fromData(data)
+    if image.isNull():
+        return None
+    if len(_PICTURES) > 64:
+        _PICTURES.clear()
+    _PICTURES[key] = image
+    return image
+
+
+def _pictures(painter, doc, pictures, ox: float, oy: float,
+              layout: Layout) -> None:
+    """Pictures placed in a sketch, at their size and turn, under its
+    lines: a logo in the title block, a photo beside a view."""
+    for picture in pictures:
+        image = picture_image(doc, picture.image)
+        if image is None or picture.width <= 0 or picture.height <= 0:
+            continue
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
+        painter.setOpacity(max(0.0, min(1.0, 1.0 - picture.transparency)))
+        middle = layout.to_device(ox + picture.x, oy + picture.y)
+        painter.translate(QtCore.QPointF(*middle))
+        # the sheet's Y is up and the device's down: anticlockwise on
+        # paper is clockwise to the painter
+        painter.rotate(-picture.angle)
+        w = picture.width * layout.scale
+        h = picture.height * layout.scale
+        painter.drawImage(QtCore.QRectF(-w / 2.0, -h / 2.0, w, h), image)
+        painter.restore()
+
+
 def _sketch(painter, doc, sheet, item, layout) -> None:
     """A sketch drawn on the sheet or on a view: its lines and text."""
     if not item.sketch:
         return
     ox, oy = sheet.sketch_origin(item)
+    _pictures(painter, doc, item.pictures(), ox, oy, layout)
     pieces, texts = item.drawn()
     painter.setPen(_pen(layout, doc.styles.get("visible", dwg.Style())))
     for x1, y1, x2, y2 in pieces:
@@ -319,8 +364,11 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     style = doc.styles.get("border", dwg.Style())
     painter.setPen(_pen(layout, style))
     if block.sketch is not None:
-        # a block edited as a sketch: its lines, arcs, circles and text,
-        # the text's properties filled in
+        # a block edited as a sketch: its pictures, a logo say, then its
+        # lines, arcs, circles and text, the text's properties filled in
+        _pictures(painter, doc, block.pictures(), origin[0], origin[1],
+                  layout)
+        painter.setPen(_pen(layout, style))
         pieces, texts = block.drawn()
         for x1, y1, x2, y2 in pieces:
             painter.drawLine(

@@ -993,6 +993,12 @@ class SheetCanvas(QtWidgets.QWidget):
                     (px - ax) * dx + (py - ay) * dy) / span))
                 if math.hypot(ax + dx * t - px, ay + dy * t - py) < reach:
                     return drawn.id
+        # a picture is taken anywhere on it, as a sketch of its own
+        for drawn in reversed(sheet.sketches):
+            ox, oy = sheet.sketch_origin(drawn)
+            for picture in drawn.pictures():
+                if picture.contains(px - ox, py - oy):
+                    return drawn.id
         return None
 
     def event(self, event: QtCore.QEvent) -> bool:
