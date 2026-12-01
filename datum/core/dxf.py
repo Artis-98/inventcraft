@@ -189,6 +189,11 @@ class DxfDocument:
         return header + tables + body + _pair(0, "EOF")
 
     def save(self, path: str) -> str:
+        """Written as DXF; a path ending .dwg is converted to a DWG, see
+        core.dwg."""
+        if path.lower().endswith(".dwg"):
+            from . import dwg
+            return dwg.save_as(path, self.save)
         if not path.lower().endswith(".dxf"):
             path += ".dxf"
         with open(path, "w", encoding="ascii", errors="replace",
@@ -348,4 +353,4 @@ def sketch_to_dxf(sketch, path: str) -> str:
     return document.save(path)
 
 
-DXF_FILTER = "DXF (*.dxf);;All files (*)"
+DXF_FILTER = "DXF (*.dxf);;AutoCAD DWG (*.dwg);;All files (*)"

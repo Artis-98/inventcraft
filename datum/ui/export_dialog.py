@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtWidgets
 
 DRAWING_FORMATS = (("pdf", "PDF document (*.pdf)"),
                    ("dxf", "AutoCAD DXF (*.dxf)"),
+                   ("dwg", "AutoCAD DWG (*.dwg)"),
                    ("svg", "SVG drawing (*.svg)"),
                    ("png", "PNG picture (*.png)"))
 SHAPE_FORMATS = (("step", "STEP (*.step *.stp)"),
@@ -48,7 +49,7 @@ class ExportOptions:
             bits.append("black lines")
         if kind == "png":
             bits.append("%d dpi" % self.dpi)
-        if kind in ("dxf", "svg", "png") and self.sheets != "current":
+        if kind in ("dxf", "dwg", "svg", "png") and self.sheets != "current":
             bits.append("one file a sheet")
         return ", ".join(bits) + "."
 
@@ -95,7 +96,7 @@ class OptionsDialog(QtWidgets.QDialog):
         self.options = ExportOptions(**options.__dict__)
         form = QtWidgets.QVBoxLayout(self)
         self.kind = kind
-        if kind in ("pdf", "dxf", "svg", "png"):
+        if kind in ("pdf", "dxf", "dwg", "svg", "png"):
             box = QtWidgets.QGroupBox("Sheets")
             v = QtWidgets.QVBoxLayout(box)
             self.all = QtWidgets.QRadioButton(
@@ -134,7 +135,7 @@ class OptionsDialog(QtWidgets.QDialog):
                     options.dpi)))
                 pf.addRow("Resolution", self.dpi)
                 form.addWidget(pic)
-            if kind in ("dxf", "svg", "png"):
+            if kind in ("dxf", "dwg", "svg", "png"):
                 note = QtWidgets.QLabel(
                     "%s holds one sheet a file: more than one sheet is "
                     "written as name - Sheet 2.%s and so on."
@@ -166,7 +167,7 @@ class OptionsDialog(QtWidgets.QDialog):
 
     def _ok(self) -> None:
         o = self.options
-        if self.kind in ("pdf", "dxf", "svg", "png"):
+        if self.kind in ("pdf", "dxf", "dwg", "svg", "png"):
             o.sheets = ("current" if self.current.isChecked() else
                         "range" if self.ranged.isChecked() else "all")
             o.sheet_range = self.range_text.text().strip()
@@ -322,7 +323,8 @@ def write_drawing(doc, path: str, kind: str, options: ExportOptions,
         many = len(pages) > 1
         for i, sheet in enumerate(pages):
             target = numbered(path, sheet, i, many)
-            if kind == "dxf":
+            if kind in ("dxf", "dwg"):
+                # a DWG is the DXF, converted: see core.dwg
                 out.append(drawingexport.to_dxf(doc, sheet, target,
                                                 properties))
             elif kind == "svg":

@@ -186,12 +186,18 @@ class FlatPatternDialog(QtWidgets.QDialog):
             start = os.path.splitext(getattr(self.doc, "path", "") or
                                      "Flat Pattern")[0] + " flat.dxf"
             path, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "Export Flat Pattern", start, "DXF (*.dxf)")
+                self, "Export Flat Pattern", start,
+                "DXF (*.dxf);;AutoCAD DWG (*.dwg)")
         if not path:
             return None
-        written = sheetmetal.flat_to_dxf(self.flat, path,
-                                         self.bend_lines.isChecked(),
-                                         self.doc.units)
+        try:
+            written = sheetmetal.flat_to_dxf(self.flat, path,
+                                             self.bend_lines.isChecked(),
+                                             self.doc.units)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "Export Flat Pattern",
+                                          str(exc))
+            return None
         self.size.setText(self.size.text().split("  |")[0]
                           + "  |  saved %s" % os.path.basename(written))
         return written
