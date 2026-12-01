@@ -765,8 +765,11 @@ class MainWindow(QtWidgets.QMainWindow):
                                             "Bring a part or sub-assembly in")
         self.place_button.setCheckable(False)
         self.place_button.chosen.connect(self._place_chosen)
-        panel.add_small("create_part", "Create Part", "Start a new part for this "
-                        "assembly").clicked.connect(self.new_part_for_assembly)
+        panel.add_small("create_part", "Create",
+                        "Create Component: a new part made in place. Name "
+                        "it, then click a flat face or an origin plane for "
+                        "its first sketch; it stays flush to it"
+                        ).clicked.connect(self.assembly_ui.create_component)
         panel.add_small("delete", "Delete").clicked.connect(
             self.delete_selected_component)
         panel.add_small("open", "Open Part").clicked.connect(

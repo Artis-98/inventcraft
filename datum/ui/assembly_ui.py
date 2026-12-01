@@ -688,6 +688,84 @@ def read_clipboard() -> List[Dict[str, Any]]:
     return out
 
 
+def _any_across(normal) -> tuple:
+    """A direction square to ``normal``, the world's X where it can be."""
+    import numpy as np
+    n = np.asarray(normal, dtype=float)
+    n = n / max(np.linalg.norm(n), 1e-12)
+    for guess in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)):
+        g = np.asarray(guess)
+        x = g - n * float(g @ n)
+        if np.linalg.norm(x) > 1e-6:
+            x = x / np.linalg.norm(x)
+            return (float(x[0]), float(x[1]), float(x[2]))
+    return (1.0, 0.0, 0.0)
+
+
+class CreateComponentDialog(QtWidgets.QDialog):
+    """Inventor's Create In-Place Component: the new part's name and the
+    folder it is saved in, beside the assembly unless told otherwise."""
+
+    def __init__(self, parent, doc) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Create Component")
+        self.setWindowIcon(icons.icon("create_part", 24))
+        self.setMinimumWidth(460)
+        form = QtWidgets.QFormLayout(self)
+        folder = os.path.dirname(os.path.abspath(doc.path))
+        n = 1
+        while os.path.exists(os.path.join(folder, "Part%d.icpart" % n)):
+            n += 1
+        self.name = QtWidgets.QLineEdit("Part%d" % n)
+        self.name.selectAll()
+        form.addRow("New component name", self.name)
+        row = QtWidgets.QHBoxLayout()
+        self.folder = QtWidgets.QLineEdit(folder)
+        browse = QtWidgets.QPushButton("...")
+        browse.setFixedWidth(32)
+        browse.clicked.connect(self._browse)
+        row.addWidget(self.folder, 1)
+        row.addWidget(browse)
+        form.addRow("New file location", row)
+        note = QtWidgets.QLabel(
+            "Then click a flat face of a part, or an origin plane: the new "
+            "part's first sketch goes on it, and the part stays flush to it.")
+        note.setWordWrap(True)
+        note.setProperty("hint", True)
+        form.addRow(note)
+        self.problem = QtWidgets.QLabel("")
+        self.problem.setStyleSheet("color: %s;" % C.warn)
+        form.addRow(self.problem)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def _browse(self) -> None:
+        chosen = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "New file location", self.folder.text())
+        if chosen:
+            self.folder.setText(chosen)
+
+    def path(self) -> str:
+        name = self.name.text().strip()
+        if not name.lower().endswith(".icpart"):
+            name += ".icpart"
+        return os.path.join(self.folder.text().strip(), name)
+
+    def _ok(self) -> None:
+        name = self.name.text().strip()
+        if not name or any(c in name for c in '\\/:*?"<>|'):
+            self.problem.setText("Give it a name a file can have.")
+            return
+        if os.path.exists(self.path()):
+            self.problem.setText("%s is there already: pick another name."
+                                 % os.path.basename(self.path()))
+            return
+        self.accept()
+
+
 class AssemblyController(QtCore.QObject):
     """Everything the main window does while an assembly is open."""
 
@@ -725,6 +803,9 @@ class AssemblyController(QtCore.QObject):
         """State for copy, paste and Save and Replace."""
         self._clipboard: List[Any] = []
         self._pending_replace = False
+        # Create Component waiting for the face or plane its first sketch
+        # goes on: the new part's path (GitHub #32)
+        self._pending_create: Optional[str] = None
 
     def _wire(self) -> None:
         b = self.browser
@@ -2476,6 +2557,8 @@ class AssemblyController(QtCore.QObject):
             dialog.close()
 
     def on_selection(self) -> bool:
+        if self._pending_create and self._create_picked():
+            return True
         if self._pending_replace:
             picked = self.viewport.selected_components()
             if picked:
@@ -2499,9 +2582,16 @@ class AssemblyController(QtCore.QObject):
             self._pending_replace = False
             self.host.status_message.setText("")
             return True
+        if self._pending_create:
+            self._pending_create = None
+            self.viewport.hide_plane_picker()
+            self.host.status_message.setText("Create Component cancelled.")
+            return True
         return False
 
     def on_escape(self) -> bool:
+        if self._pending_create:
+            return self.cancel_pending()
         if self.dialog is not None:
             getattr(self.dialog, "cancel", self.dialog.close)()
             return True
@@ -2613,6 +2703,163 @@ class AssemblyController(QtCore.QObject):
             self.viewport.fit_all)
         menu.addAction(icons.icon("iso", 16), "Home View").triggered.connect(
             lambda: self.viewport.set_view("iso"))
+
+    # -------------------------------------------- Create Component (#32)
+
+    def create_component(self) -> None:
+        """Inventor's Create Component: a new part, named and saved beside
+        the assembly, then a click on a face of a part or an origin plane
+        for its first sketch. The part is placed there, flush to that face,
+        and opened in place with the sketch started, the rest of the
+        assembly round it to sketch against and project from."""
+        doc = self.document
+        if doc is None:
+            return
+        if not doc.path:
+            QtWidgets.QMessageBox.information(
+                self.host, "Create Component",
+                "Save the assembly first: the new part is saved in a "
+                "folder beside it.")
+            return
+        dialog = CreateComponentDialog(self.host, doc)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        self.take_over()
+        self.close_dialogs()
+        self._pending_create = dialog.path()
+        self.viewport.clear_selection()
+        self.viewport.set_selection_mode("assembly", force=True)
+        from ..core.sketch import STANDARD_PLANES
+        self.viewport.show_plane_picker(dict(STANDARD_PLANES),
+                                        self._plane_size())
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Create Component: click a flat face of a part, or one of the "
+            "assembly's origin planes, for %s's first sketch. Esc to cancel."
+            % os.path.splitext(os.path.basename(self._pending_create))[0])
+
+    def _create_picked(self) -> bool:
+        """The click Create Component was waiting for: a plane or a flat
+        face, or not something it can use."""
+        doc = self.document
+        vp = self.viewport
+        from ..core.sketch import STANDARD_PLANES
+        key = vp.picked_plane()
+        target = None
+        if key in STANDARD_PLANES:
+            plane = STANDARD_PLANES[key]
+            origin, normal, xdir = plane.origin, plane.normal, plane.xdir
+        elif key and key.startswith("occ:"):
+            _tag, oid, what = key.split(":", 2)
+            occurrence = doc.occurrence(int(oid))
+            if occurrence is None or what not in STANDARD_PLANES:
+                return True
+            base = STANDARD_PLANES[what]
+            origin = occurrence.placement.apply_point((0.0, 0.0, 0.0))
+            normal = occurrence.placement.apply_direction(base.normal)
+            xdir = occurrence.placement.apply_direction(base.xdir)
+            target = Attachment(
+                occurrence=occurrence.id, kind="face", ref=None,
+                frame=constraints3d.Frame(
+                    constraints3d.PLANE, (0.0, 0.0, 0.0),
+                    tuple(float(c) for c in base.normal), 0.0,
+                    "origin %s plane" % what),
+                text="origin.%s" % what)
+        else:
+            picked = vp.selected_component_shapes()
+            if not picked:
+                return False
+            oid, shape = picked[0]
+            occurrence = doc.occurrence(oid)
+            if occurrence is not None and occurrence.shape is not None \
+                    and shape.ShapeType() == TopAbs_FACE:
+                target = doc.attach(occurrence, "face",
+                                    occurrence.unplaced(shape))
+            if target is None or target.frame.kind != constraints3d.PLANE:
+                vp.clear_selection()
+                self.host.status_message.setStyleSheet(
+                    "color: %s;" % C.warn)
+                self.host.status_message.setText(
+                    "That is not a flat face. Click a flat face, or an "
+                    "origin plane. Esc to cancel.")
+                return True
+            frame = target.frame
+            normal = occurrence.placement.apply_direction(frame.direction)
+            # the sketch's origin in the middle of the face clicked, on its
+            # plane, where Inventor's new part starts
+            on = occurrence.placement.apply_point(frame.origin)
+            middle = kernel.shape_centre(shape)
+            lift = sum((middle[k] - on[k]) * normal[k] for k in range(3))
+            origin = tuple(middle[k] - lift * normal[k] for k in range(3))
+            xdir = _any_across(normal)
+        path, self._pending_create = self._pending_create, None
+        vp.hide_plane_picker()
+        vp.clear_selection()
+        self.create_component_at(path, origin, normal, xdir, target)
+        return True
+
+    def create_component_at(self, path: str, origin, normal, xdir,
+                            target: Optional[Attachment] = None
+                            ) -> Optional[int]:
+        """The new part made, saved at ``path``, and placed with its XY
+        plane on the plane given; held there by a Flush to ``target`` when
+        there is one, grounded when it is the assembly's own plane. Then
+        opened in place with a sketch on its XY plane. Its occurrence id."""
+        import numpy as np
+        from ..core.document import Document
+        doc = self.document
+        folder = os.path.dirname(path)
+        try:
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            part = Document()
+            part.save(path)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self.host, "Create Component",
+                                          "%s could not be saved: %s"
+                                          % (os.path.basename(path), exc))
+            return None
+        n = np.asarray(normal, dtype=float)
+        n = n / max(np.linalg.norm(n), 1e-12)
+        x = np.asarray(xdir, dtype=float)
+        x = x - n * float(x @ n)
+        if np.linalg.norm(x) < 1e-9:
+            x = np.asarray(_any_across(tuple(n)), dtype=float)
+        x = x / np.linalg.norm(x)
+        y = np.cross(n, x)
+        turn = np.column_stack((x, y, n))
+        doc.push_undo()
+        stem = os.path.splitext(os.path.basename(path))[0]
+        occurrence = doc.place(path, label=stem)
+        occurrence.placement = constraints3d.Placement(
+            [float(c) for c in origin],
+            list(constraints3d.rotation_vector(turn)))
+        if target is not None:
+            occurrence.grounded = False
+            doc.add_constraint(AssemblyConstraint(
+                kind=FLUSH, a=target,
+                b=Attachment(occurrence=occurrence.id, kind="face", ref=None,
+                             frame=constraints3d.Frame(
+                                 constraints3d.PLANE, (0.0, 0.0, 0.0),
+                                 (0.0, 0.0, 1.0), 0.0, "origin XY plane"),
+                             text="origin.XY")))
+        else:
+            occurrence.grounded = True
+        doc.modified = True
+        self.rebuild()
+        self.browser.refresh()
+        self.host.update_title() if hasattr(self.host, "update_title") \
+            else None
+        # into the part where it sits, sketching on its XY plane: which is
+        # the face or plane just clicked
+        self.host.edit_in_place(occurrence.id)
+        if getattr(self.host, "in_place", None):
+            self.host.start_sketch_on_plane("XY")
+            self.host.status_message.setStyleSheet("")
+            self.host.status_message.setText(
+                "Sketching %s's first sketch, in place. Finish Sketch, then "
+                "Extrude; Return goes back to the assembly." % stem)
+        return occurrence.id
 
     def place_dialog(self, occurrence_id: int) -> None:
         doc = self.document
