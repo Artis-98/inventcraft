@@ -1902,17 +1902,30 @@ class FilletDialog(EdgeOpDialog):
     def _size_value(self):
         return self.feature.radius
 
+    def build(self):
+        super().build()
+        # Inventor's variable fillet at its simplest: start and end radius
+        self.end_radius = self.expression(self.feature.radius2 or "")
+        self.end_radius.setToolTip(
+            "Leave empty for the same radius all along. A value makes the "
+            "round grow from Radius at each edge's start to this at its end")
+        self.form.add("End radius", self.end_radius)
+
     def load(self):
         super().load()
         self.size.set_text(self.feature.radius)
+        self.end_radius.set_text(self.feature.radius2 or "")
 
     def store(self):
         self.feature.radius = self.size.text()
+        self.feature.radius2 = self.end_radius.text().strip()
         self.feature.all_edges = self.all_edges.isChecked()
 
 
 class ChamferDialog(EdgeOpDialog):
     size_label = "Distance"
+    KINDS = (("distance", "Distance"), ("two", "Two distances"),
+             ("angle", "Distance and angle"))
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Chamfer", "chamfer", is_new, snapshot)
@@ -1920,12 +1933,48 @@ class ChamferDialog(EdgeOpDialog):
     def _size_value(self):
         return self.feature.distance
 
+    def build(self):
+        super().build()
+        # Inventor's three chamfers
+        self.kind = QtWidgets.QComboBox()
+        for key, text in self.KINDS:
+            self.kind.addItem(text, key)
+        self.bind(self.kind)
+        self.form.add("Chamfer", self.kind)
+        self.second = self.expression(self.feature.distance2
+                                      or self.feature.angle or "")
+        self.form.add("Second", self.second)
+        self.flip = QtWidgets.QCheckBox("Measure from the other face")
+        self.bind(self.flip)
+        self.form.add("", self.flip)
+        self.kind.currentIndexChanged.connect(self._sync_kind)
+
+    def _sync_kind(self, *_args):
+        key = self.kind.currentData()
+        self.second.setEnabled(key != "distance")
+        self.flip.setEnabled(key != "distance")
+        self.second.setToolTip("Angle, degrees from the first face"
+                               if key == "angle" else
+                               "Distance along the other face")
+
     def load(self):
         super().load()
         self.size.set_text(self.feature.distance)
+        key = ("angle" if str(self.feature.angle).strip() else "two"
+               if str(self.feature.distance2).strip() else "distance")
+        self.kind.setCurrentIndex(max(0, self.kind.findData(key)))
+        self.second.set_text(self.feature.angle or self.feature.distance2
+                             or "")
+        self.flip.setChecked(bool(self.feature.flip))
+        self._sync_kind()
 
     def store(self):
         self.feature.distance = self.size.text()
+        key = self.kind.currentData()
+        second = self.second.text().strip()
+        self.feature.distance2 = second if key == "two" else ""
+        self.feature.angle = second if key == "angle" else ""
+        self.feature.flip = self.flip.isChecked() and key != "distance"
         self.feature.all_edges = self.all_edges.isChecked()
 
 

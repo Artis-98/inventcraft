@@ -819,6 +819,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
             now = metrics(d.shape)
             if (spec.get("op") in SHAPE_OPS
                     and spec.get("operation") not in ("new", "intersect")
+                    and not spec.get("suppressed")
+                    and not spec.get("suppress_if")
                     and _unchanged(last, now)):
                 no_effect.append({"index": i, "op": spec.get("op"),
                                   "name": spec.get("name") or spec.get("id")})

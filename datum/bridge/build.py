@@ -474,7 +474,7 @@ class Build:
             data["sketch_id"] = self.feature_id(spec["sketch"], "sketch")
         if "sketch_id" in spec:
             data["sketch_id"] = self.feature_id(spec["sketch_id"], "sketch_id")
-        for key in ("name", "suppressed"):
+        for key in ("name", "suppressed", "suppress_if"):
             if key in spec:
                 data[key] = spec[key] if key == "suppressed" else str(spec[key])
         if "suppressed" in data:

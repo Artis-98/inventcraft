@@ -3186,8 +3186,11 @@ def fillet(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
 
 
 def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
-             radius: float) -> Tuple[TopoDS_Shape, History]:
-    """``fillet``; ``generated(edge)`` is the round that edge became."""
+             radius: float, radius2: Optional[float] = None
+             ) -> Tuple[TopoDS_Shape, History]:
+    """``fillet``; ``generated(edge)`` is the round that edge became. With
+    ``radius2`` the round runs from ``radius`` at each edge's start to
+    ``radius2`` at its end (a variable fillet)."""
     if radius <= 0:
         raise KernelError("fillet radius must be positive")
     if not edge_list:
@@ -3202,7 +3205,10 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         size = float(radius) * (1.0 - shrink)
         mk = BRepFilletAPI_MakeFillet(shape)
         for e in edge_list:
-            mk.Add(size, e)
+            if radius2 is not None and radius2 > 0:
+                mk.Add(size, float(radius2) * (1.0 - shrink), e)
+            else:
+                mk.Add(size, e)
         try:
             mk.Build()
         except Exception:
@@ -3219,15 +3225,57 @@ def chamfer(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
     return chamfer_h(shape, edge_list, distance)[0]
 
 
+def _face_of(shape: TopoDS_Shape, edge: TopoDS_Edge):
+    """The first face of ``shape`` that has ``edge``: the face a chamfer's
+    first distance, or its angle, is measured on."""
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from OCP.TopoDS import TopoDS
+    faces_by_edge = TopTools_IndexedDataMapOfShapeListOfShape()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE,
+                                   faces_by_edge)
+    if not faces_by_edge.Contains(edge):
+        return None
+    found = faces_by_edge.FindFromKey(edge)
+    return TopoDS.Face_s(found.First()) if found.Size() else None
+
+
 def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
-              distance: float) -> Tuple[TopoDS_Shape, History]:
+              distance: float, distance2: Optional[float] = None,
+              angle: Optional[float] = None, flip: bool = False
+              ) -> Tuple[TopoDS_Shape, History]:
+    """Equal chamfer by ``distance``; or two distances (``distance2``), or a
+    distance and an ``angle`` in degrees, measured from one of the faces
+    beside each edge (``flip`` takes the other)."""
     if distance <= 0:
         raise KernelError("chamfer distance must be positive")
     if not edge_list:
         raise KernelError("no edges selected for chamfer")
     mk = BRepFilletAPI_MakeChamfer(shape)
     for e in edge_list:
-        mk.Add(float(distance), e)
+        if distance2 is None and angle is None:
+            mk.Add(float(distance), e)
+            continue
+        face = _face_of(shape, e)
+        if face is None:
+            raise KernelError("a chamfer edge has no face beside it")
+        if flip:
+            from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+            from OCP.TopoDS import TopoDS
+            faces_by_edge = TopTools_IndexedDataMapOfShapeListOfShape()
+            TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE,
+                                           faces_by_edge)
+            found = faces_by_edge.FindFromKey(e)
+            if found.Size() > 1:
+                face = TopoDS.Face_s(found.Last())
+        if angle is not None:
+            if not 0 < angle < 90:
+                raise KernelError("a chamfer angle is between 0 and 90 "
+                                  "degrees")
+            mk.AddDA(float(distance), math.radians(float(angle)), e, face)
+        else:
+            if distance2 <= 0:
+                raise KernelError("chamfer distances must be positive")
+            mk.Add(float(distance), float(distance2), e, face)
     mk.Build()
     if not mk.IsDone():
         raise KernelError("chamfer failed - distance %.3f is probably too large"

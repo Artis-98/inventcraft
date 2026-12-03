@@ -215,6 +215,11 @@ def schema(type_name: str) -> Dict[str, Any]:
         "name": {"type": "string", "description": "the feature's name in "
                  "the tree"},
         "suppressed": {"type": "boolean"},
+        "suppress_if": {"type": "string", "description": "a condition on "
+                        "the parameters, \"w < 100\": while it holds the "
+                        "feature is left out"},
+        "why": {"type": "string", "description": "what the feature is for, "
+                "in a sentence; kept with it and shown in the tree"},
         "comments": {"type": "object", "description": "field -> a comment, "
                      "shown in the Parameters table"},
         "solids": {"type": "array", "items": {"type": "string"},

@@ -43,11 +43,13 @@ SIGNATURES: Dict[str, Tuple[str, ...]] = {
 # kinds whose refs may take more than one shape
 FLEXIBLE = ("horizontal", "vertical", "distance", "distance_pl", "angle",
             "fix", "ground", "length")
-DIMENSIONS = tuple(DIMENSION_KINDS) + ("length",)
-KINDS = tuple(CONSTRAINT_KINDS) + ("length",)
+DIMENSIONS = tuple(DIMENSION_KINDS) + ("length", "diameter_about")
+KINDS = tuple(CONSTRAINT_KINDS) + ("length", "diameter_about")
 
 ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
-                 "polygon", "spline", "ellipse")
+                 "polygon", "spline", "ellipse", "slot", "arc_slot",
+                 "sector", "rounded_rect", "keyhole", "fill", "curve",
+                 "spiral", "dxf")
 
 
 class SketchBuilder:
@@ -253,6 +255,328 @@ class SketchBuilder:
         a, b = (self.sketch.points[p] for p in self.sketch.entities[eid].points)
         return (b.x - a.x, b.y - a.y)
 
+    # -- composite shapes (0.6.0) -----------------------------------------
+
+    def _xy(self, g, what="center"):
+        cx, cy = g.get(what, [0, 0])
+        return cx, cy, self.num(cx, "x"), self.num(cy, "y")
+
+    def _centre_point(self, ids, cx, cy, ux, uy, key):
+        """A point at a composite's middle, placed, and named key.center."""
+        pid = self.sketch.add_point(ux, uy)
+        self.place(pid, cx, cy)
+        if key:
+            self.name("%s.center" % key, "point", pid)
+        return pid
+
+    def _slot(self, ent, g, construction, key) -> None:
+        """{"center", "length" (centre to centre), "width", "angle"}"""
+        cx, cy, ux, uy = self._xy(g)
+        length = self.num(g.get("length", 20), "slot length")
+        width = self.num(g.get("width", 6), "slot width")
+        angle = math.radians(self.num(g.get("angle", 0), "slot angle"))
+        dx, dy = math.cos(angle) * length / 2, math.sin(angle) * length / 2
+        ids = self.sketch.add_slot((ux - dx, uy - dy), (ux + dx, uy + dy),
+                                   width)
+        if not ids:
+            raise BridgeError("BAD_VALUE", "a slot needs a length")
+        middle = self.sketch.slot_middle(ids)
+        if middle is not None:
+            self.place(middle, cx, cy)
+        arcs = ids[2:4]
+        self.dim("radius", entities=[arcs[0]],
+                 value="(%s) / 2" % self.job.text(g.get("width", 6)))
+        centres = [self.sketch.entities[a].points[0] for a in arcs]
+        self.dim("distance", points=centres, value=g.get("length", 20))
+        if not g.get("angle"):
+            self.sketch.add_constraint("horizontal", entities=[ids[0]])
+        if key:
+            self.name(key, "entity", ids[0])
+            if middle is not None:
+                self.name("%s.center" % key, "point", middle)
+
+    def _arc_slot(self, ent, g, construction, key) -> None:
+        """{"center", "r" (to the slot's middle), "start", "end" (deg),
+        "width"}"""
+        cx, cy, ux, uy = self._xy(g)
+        ids = self.sketch.add_arc_slot(
+            (ux, uy), self.num(g.get("r", 20), "arc slot radius"),
+            math.radians(self.num(g.get("start", 0), "start")),
+            math.radians(self.num(g.get("end", 90), "end")),
+            self.num(g.get("width", 6), "arc slot width"))
+        if not ids:
+            raise BridgeError("BAD_VALUE", "an arc slot needs r bigger "
+                              "than half its width")
+        centre = self.sketch.entities[ids[0]].points[0]
+        self.place(centre, cx, cy)
+        if key:
+            self.name(key, "entity", ids[0])
+            self.name("%s.center" % key, "point", centre)
+
+    def _sector(self, ent, g, construction, key) -> None:
+        """A ring sector: {"center", "r1" (inner, 0 for a pie slice),
+        "r2" (outer), "start", "end" (deg, anticlockwise)}"""
+        cx, cy, ux, uy = self._xy(g)
+        r1 = self.num(g.get("r1", 0), "inner radius")
+        r2 = self.num(g.get("r2", 20), "outer radius")
+        a0 = math.radians(self.num(g.get("start", 0), "start"))
+        a1 = math.radians(self.num(g.get("end", 90), "end"))
+        if r2 <= r1 or a1 <= a0:
+            raise BridgeError("BAD_VALUE", "a sector needs r2 > r1 and "
+                              "end > start")
+        sk = self.sketch
+        outer = sk.add_arc((ux, uy), r2, a0, a1, construction)
+        c_out, o0, o1 = sk.entities[outer].points
+        if r1 > 1e-9:
+            inner = sk.add_arc((ux, uy), r1, a0, a1, construction)
+            c_in, i0, i1 = sk.entities[inner].points
+            sk.add_constraint("coincident", points=[c_in, c_out])
+            first = sk.add_line_ids(i0, o0, construction)
+            second = sk.add_line_ids(i1, o1, construction)
+            self.dim("radius", entities=[inner], value=g.get("r1", 0))
+        else:
+            first = sk.add_line_ids(c_out, o0, construction)
+            second = sk.add_line_ids(c_out, o1, construction)
+        self.place(c_out, cx, cy)
+        self.dim("radius", entities=[outer], value=g.get("r2", 20))
+        if r1 > 1e-9:
+            # the sides held radial: each runs through the centre
+            sk.add_constraint("point_on", points=[c_out], entities=[first])
+            sk.add_constraint("point_on", points=[c_out], entities=[second])
+        self.dim("angle", entities=[first], value=g.get("start", 0))
+        self.dim("angle", entities=[second], value=g.get("end", 90))
+        if key:
+            self.name(key, "entity", outer)
+            self.name("%s.center" % key, "point", c_out)
+            self.name("%s.start_side" % key, "entity", first)
+            self.name("%s.end_side" % key, "entity", second)
+
+    def _rounded_rect(self, ent, g, construction, key) -> None:
+        """{"center", "size": [w, h], "r"}: a rectangle with round
+        corners, sides tangent to the corners."""
+        cx, cy, ux, uy = self._xy(g)
+        w, h = (self.num(v, "size") for v in g.get("size", [40, 20]))
+        r = self.num(g.get("r", 3), "corner radius")
+        if r <= 0 or 2 * r >= min(w, h):
+            raise BridgeError("BAD_VALUE", "the corner radius must be above "
+                              "0 and under half the shorter side")
+        sk = self.sketch
+        hw, hh = w / 2.0, h / 2.0
+        corners = [((ux + hw - r, uy + hh - r), 0.0),
+                   ((ux - hw + r, uy + hh - r), math.pi / 2),
+                   ((ux - hw + r, uy - hh + r), math.pi),
+                   ((ux + hw - r, uy - hh + r), 1.5 * math.pi)]
+        arcs = [sk.add_arc(c, r, a, a + math.pi / 2, construction)
+                for c, a in corners]
+        sides = []
+        for i in range(4):
+            here = sk.entities[arcs[i]].points[2]
+            there = sk.entities[arcs[(i + 1) % 4]].points[1]
+            side = sk.add_line_ids(here, there, construction)
+            sides.append(side)
+            sk.add_constraint("tangent", entities=[arcs[i], side])
+            sk.add_constraint("tangent", entities=[arcs[(i + 1) % 4], side])
+        for a, b in zip(arcs, arcs[1:]):
+            sk.add_constraint("equal", entities=[a, b])
+        sk.add_constraint("horizontal", entities=[sides[0]])
+        sk.add_constraint("vertical", entities=[sides[1]])
+        sk.add_constraint("horizontal", entities=[sides[2]])
+        sk.add_constraint("vertical", entities=[sides[3]])
+        self.dim("radius", entities=[arcs[0]], value=g.get("r", 3))
+        self.dim("distance_pl", points=[sk.entities[arcs[3]].points[0]],
+                 entities=[sides[0]], value="(%s) - (%s)" % (
+                     self.job.text(g.get("size", [40, 20])[1]),
+                     self.job.text(g.get("r", 3))))
+        self.dim("distance_pl", points=[sk.entities[arcs[0]].points[0]],
+                 entities=[sides[1]], value="(%s) - (%s)" % (
+                     self.job.text(g.get("size", [40, 20])[0]),
+                     self.job.text(g.get("r", 3))))
+        middle = sk.add_point(ux, uy)
+        diagonal = sk.add_line_ids(sk.entities[arcs[0]].points[0],
+                                   sk.entities[arcs[2]].points[0], True)
+        sk.add_constraint("midpoint", points=[middle], entities=[diagonal])
+        self.place(middle, cx, cy)
+        if key:
+            self.name(key, "entity", sides[0])
+            self.name("%s.center" % key, "point", middle)
+            for side, eid in zip(("top", "left", "bottom", "right"), sides):
+                self.name("%s.%s" % (key, side), "entity", eid)
+
+    def _keyhole(self, ent, g, construction, key) -> None:
+        """{"center" (of the big hole), "d" (big hole), "width" (slot),
+        "length" (centre to the slot's round end), "angle" (deg, the way
+        the slot runs; 90 is up)}: hang a screw head through, slide."""
+        cx, cy, ux, uy = self._xy(g)
+        big = self.num(g.get("d", 10), "keyhole d") / 2.0
+        half = self.num(g.get("width", 5), "keyhole width") / 2.0
+        length = self.num(g.get("length", 12), "keyhole length")
+        angle = math.radians(self.num(g.get("angle", 90), "keyhole angle"))
+        if half >= big or length <= 0:
+            raise BridgeError("BAD_VALUE", "a keyhole's slot must be "
+                              "narrower than its hole, and long enough")
+        sk = self.sketch
+        gap = math.asin(half / big)
+        ex, ey = ux + math.cos(angle) * length, uy + math.sin(angle) * length
+        hole = sk.add_arc((ux, uy), big, angle + gap,
+                          angle - gap + 2 * math.pi, construction)
+        hc, h0, h1 = sk.entities[hole].points
+        end = sk.add_arc((ex, ey), half, angle - math.pi / 2,
+                         angle + math.pi / 2, construction)
+        ec, e0, e1 = sk.entities[end].points
+        left = sk.add_line_ids(h0, e1, construction)
+        right = sk.add_line_ids(e0, h1, construction)
+        for side in (left, right):
+            sk.add_constraint("tangent", entities=[end, side])
+        # the side that runs out from the hole to the end gives the angle
+        self.dim("angle", entities=[left], value=g.get("angle", 90))
+        self.place(hc, cx, cy)
+        self.dim("radius", entities=[hole],
+                 value="(%s) / 2" % self.job.text(g.get("d", 10)))
+        self.dim("radius", entities=[end],
+                 value="(%s) / 2" % self.job.text(g.get("width", 5)))
+        self.dim("distance", points=[hc, ec], value=g.get("length", 12))
+        if key:
+            self.name(key, "entity", hole)
+            self.name("%s.center" % key, "point", hc)
+            self.name("%s.end" % key, "point", ec)
+
+    def _fill(self, ent, g, construction, key) -> None:
+        """Points (or holes, with "d") filling a box or a closed outline at
+        a pitch, at least "margin" from its edge: {"inside": [x0, y0, x1,
+        y1] or "outline": [[x, y], ...], "pitch", "margin", "hex": false,
+        "d"}. Named key.0, key.1 ... for the hole op."""
+        pitch = self.num(g.get("pitch", 10), "fill pitch")
+        margin = self.num(g.get("margin", 0), "fill margin")
+        if pitch <= 0:
+            raise BridgeError("BAD_VALUE", "fill needs a positive pitch")
+        if "outline" in g:
+            poly = [(self.num(p[0], "x"), self.num(p[1], "y"))
+                    for p in g["outline"]]
+        else:
+            x0, y0, x1, y1 = (self.num(v, "inside")
+                              for v in g.get("inside", [0, 0, 50, 50]))
+            poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+
+        def inside(x, y):
+            hit = False
+            for i in range(len(poly)):
+                (ax, ay), (bx, by) = poly[i], poly[(i + 1) % len(poly)]
+                if (ay > y) != (by > y) and x < ax + (y - ay) * (
+                        bx - ax) / (by - ay):
+                    hit = not hit
+            if not hit:
+                return False
+            for i in range(len(poly)):
+                (ax, ay), (bx, by) = poly[i], poly[(i + 1) % len(poly)]
+                dx, dy = bx - ax, by - ay
+                t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy)
+                                 / ((dx * dx + dy * dy) or 1.0)))
+                if math.hypot(x - ax - t * dx, y - ay - t * dy) < margin:
+                    return False
+            return True
+
+        hexed = bool(g.get("hex"))
+        row_step = pitch * (math.sqrt(3) / 2 if hexed else 1.0)
+        made, row = 0, 0
+        y = min(ys)
+        while y <= max(ys) + 1e-9:
+            shift = pitch / 2 if hexed and row % 2 else 0.0
+            x = min(xs) + shift
+            while x <= max(xs) + 1e-9:
+                if inside(x, y):
+                    if "d" in g:
+                        eid = self.sketch.add_circle(
+                            (x, y), self.num(g["d"], "d") / 2.0,
+                            construction)
+                        pid = self.sketch.entities[eid].points[0]
+                    else:
+                        pid = self.sketch.add_point(x, y)
+                    self.place(pid, x, y)
+                    if key:
+                        self.name("%s.%d" % (key, made), "point", pid)
+                    made += 1
+                x += pitch
+            y += row_step
+            row += 1
+        if not made:
+            raise BridgeError("BAD_VALUE", "nothing fits: the pitch or the "
+                              "margin is too big for the region")
+        self.job.notes.append("fill %s: %d %s" % (
+            key or "", made, "holes" if "d" in g else "points"))
+
+    def _curve(self, ent, g, construction, key) -> None:
+        """A curve from equations in t: {"x": "40 * cos(t)", "y":
+        "20 * sin(2 * t)", "t": [0, 360], "n": 48}; a spline through
+        n points of it (a cam, an involute, an airfoil). Trigonometry is
+        in degrees, as in every InventCraft expression; pi is there for
+        the rest. Ending where it began, it is closed."""
+        from ..core.params import evaluate
+        t0, t1 = (self.num(v, "t") for v in g.get("t", [0, 1]))
+        n = max(4, int(g.get("n", 48)))
+        scope = {}
+        try:
+            scope.update(self.job.doc.params.scope())
+        except Exception:
+            pass
+        pts = []
+        for i in range(n):
+            t = t0 + (t1 - t0) * i / (n - 1)
+            scope["t"] = t
+            try:
+                pts.append((float(evaluate(str(g["x"]), scope)),
+                            float(evaluate(str(g["y"]), scope))))
+            except Exception as exc:
+                raise BridgeError("BAD_EXPRESSION", "curve at t=%g: %s"
+                                  % (t, exc))
+        closed = math.hypot(pts[0][0] - pts[-1][0],
+                            pts[0][1] - pts[-1][1]) < 1e-6
+        self._spline({"closed": closed},
+                     [[round(x, 6), round(y, 6)] for x, y in pts],
+                     construction, key)
+
+    def _dxf(self, ent, g, construction, key) -> None:
+        """A DXF's geometry into the sketch: {"file": absolute path, "at":
+        [x, y]}; lines, arcs, circles, polylines and splines as drawn, in
+        millimetres from the file's units, ends joined so an outline
+        closes (a laser profile, a gasket, a panel cut-out)."""
+        import os
+        from ..core import dxfprofile
+        path = str(g.get("file", ""))
+        if not os.path.isabs(path) or not os.path.isfile(path):
+            raise BridgeError("NOT_FOUND", "dxf needs an absolute path to "
+                              "a file that is there, not %r" % path)
+        drawing = dxfprofile.read(path)
+        if not drawing.count:
+            raise BridgeError("BAD_FILE", "%s has no lines, arcs or circles "
+                              "in it" % os.path.basename(path))
+        at = g.get("at", [0, 0])
+        ids = dxfprofile.into_sketch(
+            self.sketch, drawing,
+            (self.num(at[0], "x"), self.num(at[1], "y")), construction)
+        self.job.notes.append("dxf %s: %d shape(s) from %s, %g mm a unit"
+                              % (key or "", drawing.count,
+                                 os.path.basename(path), drawing.scale))
+        if key and ids:
+            self.name(key, "entity", ids[0])
+
+    def _spiral(self, ent, g, construction, key) -> None:
+        """An Archimedean spiral: {"center", "r0", "r1", "turns", "n"}."""
+        cx, cy, ux, uy = self._xy(g)
+        r0 = self.num(g.get("r0", 2), "r0")
+        r1 = self.num(g.get("r1", 20), "r1")
+        turns = self.num(g.get("turns", 3), "turns")
+        n = max(8, int(g.get("n", int(24 * max(1.0, turns)))))
+        pts = []
+        for i in range(n):
+            f = i / (n - 1)
+            a = 2 * math.pi * turns * f
+            r = r0 + (r1 - r0) * f
+            pts.append((ux + r * math.cos(a), uy + r * math.sin(a)))
+        self._spline({"closed": False},
+                     [[round(x, 6), round(y, 6)] for x, y in pts],
+                     construction, key)
+
     def _line(self, ent, pts, construction, key) -> None:
         self._chain(ent, list(pts), False, construction, key, "line")
 
@@ -429,6 +753,13 @@ class SketchBuilder:
                               "dimension; put it in constraints" % kind)
         if not is_dim and value is not None:
             raise BridgeError("BAD_OP", "%s takes no value" % kind)
+        # a point to a revolve's axis, dimensioned as the diameter it turns
+        about = kind == "diameter_about"
+        if about:
+            kind = "distance_pl"
+            # the axis and the point, in either order
+            if len(refs) == 2 and self.ref(refs[0])[0] != "point":
+                refs = [refs[1], refs[0]]
         resolved = [self.ref(r) for r in refs]
         points, entities = self._fit(kind, resolved, refs)
         if kind == "length":
@@ -443,6 +774,8 @@ class SketchBuilder:
                                              entities=entities)
         if flip:
             self.sketch.constraints[cid].flip = True
+        if about:
+            self.sketch.constraints[cid].linear_diameter = True
         return cid
 
     def _oriented(self, kind, points, value: float) -> List[int]:

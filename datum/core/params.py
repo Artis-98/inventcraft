@@ -115,6 +115,12 @@ _ALLOWED_NODES = (
     ast.NotEq,
     ast.IfExp,
     ast.Tuple,
+    # and, or, not: conditions such as a feature's suppress_if (FreeCAD
+    # #8008, logical operators in expressions)
+    ast.BoolOp,
+    ast.And,
+    ast.Or,
+    ast.Not,
 )
 
 

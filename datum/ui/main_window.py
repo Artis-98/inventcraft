@@ -2055,6 +2055,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.solid_rename_requested.connect(self.rename_solid)
         b.flat_requested.connect(self._flat_requested)
         b.suppress_toggled.connect(self.toggle_suppress)
+        b.suppress_rule_requested.connect(self.edit_suppress_rule)
         b.share_toggled.connect(self.toggle_share)
         b.plane_visibility_toggled.connect(self.toggle_plane_visibility)
         b.item_clicked.connect(self._tree_item_clicked)
@@ -4685,6 +4686,33 @@ class MainWindow(QtWidgets.QMainWindow):
         feature.suppressed = not feature.suppressed
         self.rebuild()
 
+    def edit_suppress_rule(self, feature_id: int) -> None:
+        """A condition on the parameters that leaves the feature out while
+        it holds: the ribs only on the big variant."""
+        feature = self.document.feature(feature_id)
+        if feature is None:
+            return
+        text, ok = QtWidgets.QInputDialog.getText(
+            self, "Suppress If",
+            "Leave %s out while this holds (empty: never)\n"
+            "for example  w < 100   or   holes == 0 or thin > 0"
+            % feature.name, QtWidgets.QLineEdit.Normal,
+            getattr(feature, "suppress_if", ""))
+        if not ok:
+            return
+        text = text.strip()
+        if text:
+            from ..core.params import ExpressionError, evaluate
+            try:
+                evaluate(text, self.document.params.scope())
+            except ExpressionError as exc:
+                QtWidgets.QMessageBox.warning(self, "Suppress If", str(exc))
+                return
+        self.document.push_undo()
+        feature.suppress_if = text
+        self.document.modified = True
+        self.rebuild()
+
     def toggle_share(self, feature_id: int) -> None:
         feature = self.document.feature(feature_id)
         if not isinstance(feature, SketchFeature):
@@ -5454,6 +5482,19 @@ class MainWindow(QtWidgets.QMainWindow):
             driven.toggled.connect(
                 lambda on, c=tuple(cids):
                 [self.editor.set_driven(k, on) for k in c])
+            to_axis = [c for c in cids if constraints[c].kind == "distance_pl"]
+            if to_axis:
+                # Inventor's linear diameter: a point to a revolve's axis,
+                # dimensioned as the diameter it turns (FreeCAD #7334)
+                linear = menu.addAction("Linear Diameter")
+                linear.setCheckable(True)
+                linear.setChecked(all(constraints[c].linear_diameter
+                                      for c in to_axis))
+                linear.setToolTip("Read this distance to a centre line as "
+                                  "the diameter it makes when revolved")
+                linear.toggled.connect(
+                    lambda on, c=tuple(to_axis):
+                    self.editor.set_linear_diameter(c, on))
             menu.addSeparator()
 
         # a constraint's symbol under the cursor: its own choices too
@@ -7426,19 +7467,36 @@ class MainWindow(QtWidgets.QMainWindow):
             return 0
         sketch = self.editor.sketch
         self.editor.begin_change()
-        for x1, y1, x2, y2 in found["lines"]:
-            if math.hypot(x2 - x1, y2 - y1) > 1e-9:
-                sketch.add_line((x1, y1), (x2, y2))
+        # the geometry as it is drawn: true arcs and circles, polyline
+        # bulges, the file's units, ends joined so outlines close into
+        # regions to extrude (dxfprofile); the text as the title block
+        # reader has always taken it
+        from ..core import dxfprofile
+        try:
+            drawing = dxfprofile.read(path)
+        except OSError:
+            drawing = None
+        if drawing is not None and drawing.count:
+            dxfprofile.into_sketch(sketch, drawing)
+            shapes = drawing.count
+        else:
+            shapes = 0
+            for x1, y1, x2, y2 in found["lines"]:
+                if math.hypot(x2 - x1, y2 - y1) > 1e-9:
+                    sketch.add_line((x1, y1), (x2, y2))
+                    shapes += 1
+        scale = drawing.scale if drawing is not None else 1.0
         for x, y, height, words in found["texts"]:
             # a DXF text's height is its capitals'; a sketch text's size
             # is its font's, of which the capitals are about seven tenths
-            sketch.add_text(x, y, words, size=height / 0.7)
+            sketch.add_text(x * scale, y * scale, words,
+                            size=height * scale / 0.7)
         self.editor._touch()
-        made = len(found["lines"]) + len(found["texts"])
-        self.status_message.setText("Imported %d line(s) and %d text(s)."
-                                    % (len(found["lines"]),
-                                       len(found["texts"])))
-        return made
+        self.status_message.setText(
+            "Imported %d shape(s) and %d text(s)%s."
+            % (shapes, len(found["texts"]),
+               "" if scale == 1.0 else ", %g mm a drawing unit" % scale))
+        return shapes + len(found["texts"])
 
     def export_sketch_dxf(self) -> None:
         from ..core import dxf

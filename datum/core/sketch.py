@@ -252,6 +252,10 @@ class Constraint:
     # for end: of the two angles where lines cross, the other one, so the
     # angle is the one between the arms on the side it was placed
     flip: bool = False
+    # a point-to-line distance read as a diameter about that line, the axis
+    # of a revolve: it holds and shows twice the distance, with its
+    # diameter sign (Inventor's linear diameter; FreeCAD #7334)
+    linear_diameter: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         out = {
@@ -269,6 +273,8 @@ class Constraint:
             out["comment"] = self.comment
         if self.flip:
             out["flip"] = True
+        if self.linear_diameter:
+            out["linear_diameter"] = True
         return out
 
     @classmethod
@@ -285,6 +291,7 @@ class Constraint:
             label_offset=tuple(d.get("label_offset", (0.0, 0.0))),
             comment=str(d.get("comment", "")),
             flip=bool(d.get("flip", False)),
+            linear_diameter=bool(d.get("linear_diameter", False)),
         )
 
     @property
@@ -871,7 +878,8 @@ class Sketch:
                 length = math.hypot(dx, dy)
                 if length < 1e-9:
                     return 0.0
-                return abs(((p.x - a.x) * dy - (p.y - a.y) * dx) / length)
+                gap = abs(((p.x - a.x) * dy - (p.y - a.y) * dx) / length)
+                return gap * (2.0 if c.linear_diameter else 1.0)
             if c.kind == "angle":
                 first = self.entities[c.entities[0]].points
                 ux, uy = direction(first[0], first[1])
@@ -1171,7 +1179,9 @@ class Sketch:
                         n = math.hypot(dx, dy)
                         if n < TOL:
                             continue
-                        out.append(((px - ax) * dy - (py - ay) * dx) / n - val)
+                        held = val / 2.0 if c.linear_diameter else val
+                        out.append(((px - ax) * dy - (py - ay) * dx) / n
+                                   - held)
                     elif kind == "radial_gap":
                         # across the ring between two circles on one centre:
                         # the outer radius less the inner, signed, so the

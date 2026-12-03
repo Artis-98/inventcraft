@@ -2204,6 +2204,33 @@ class SketchEditor(QtCore.QObject):
         self.selected_constraint = cid
         self.render()
 
+    def set_linear_diameter(self, cids, on: bool) -> None:
+        """Point to centre line dimensions read as diameters, or back to
+        distances. The geometry stays put: the value doubles or halves
+        with the meaning, so nothing moves."""
+        s = self.sketch
+        if s is None:
+            return
+        changed = [s.constraints[c] for c in cids
+                   if c in s.constraints and s.constraints[c].kind
+                   == "distance_pl" and s.constraints[c].linear_diameter
+                   != on]
+        if not changed:
+            return
+        self.begin_change()
+        for c in changed:
+            c.linear_diameter = on
+            if not c.expression:
+                c.value = c.value * 2.0 if on else c.value / 2.0
+            else:
+                c.expression = ("(%s) * 2" % c.expression if on
+                                else "(%s) / 2" % c.expression)
+        self._touch()
+        self.status_changed.emit(
+            "%d dimension%s read as %s." % (
+                len(changed), "" if len(changed) == 1 else "s",
+                "diameters about the centre line" if on else "distances"))
+
     def set_driven(self, cid: int, driven: bool) -> bool:
         """Make a dimension driven, reading the sketch, or driving again.
 
@@ -4700,6 +4727,8 @@ class SketchEditor(QtCore.QObject):
             prefix = ""
 
         value = self._dimension_value(c)
+        if getattr(c, "linear_diameter", False):
+            prefix = "ø"            # the diameter about the axis it is to
         shown = "%s%s%s" % (prefix, self._shown(c.kind, value),
                             " deg" if c.kind == "angle" else "")
         written = (unitlib.for_display(

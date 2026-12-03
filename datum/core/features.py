@@ -507,6 +507,10 @@ class Feature:
     # in from outside". Kept with the feature so the next person, or agent,
     # knows what it is for before changing it
     intent: str = ""
+    # a condition on the parameters, "w < 100": while it holds the feature
+    # is left out, as if suppressed (a big variant gets its ribs, a small
+    # one does not)
+    suppress_if: str = ""
 
     # -- interface ----------------------------------------------------------
 
@@ -553,6 +557,8 @@ class Feature:
             d["solids"] = list(self.solids)
         if self.intent:
             d["intent"] = self.intent
+        if self.suppress_if:
+            d["suppress_if"] = self.suppress_if
         d.update(self.field_dict())
         return d
 
@@ -571,6 +577,7 @@ class Feature:
                                (data.get("param_comments") or {}).items()}
         feat.solids = [str(n) for n in (data.get("solids") or []) if n]
         feat.intent = str(data.get("intent") or "")
+        feat.suppress_if = str(data.get("suppress_if") or "")
         feat.load_fields(data)
         return feat
 
@@ -2870,6 +2877,9 @@ class FilletFeature(Feature):
     icon: str = "fillet"
     name: str = "Fillet"
     radius: str = "2"
+    # Inventor's variable fillet, at its simplest: the round grows from
+    # radius at each edge's start to radius2 at its end ("" for constant)
+    radius2: str = ""
     refs: RefSet = field(default_factory=RefSet)
     all_edges: bool = False
     # edges picked by a rule rather than a click; see edgequery
@@ -2878,6 +2888,8 @@ class FilletFeature(Feature):
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
         r = ctx.evaluate(self.radius, "%s radius" % self.name)
+        r2 = (ctx.evaluate(self.radius2, "%s end radius" % self.name)
+              if str(self.radius2).strip() else None)
 
         if self.all_edges:
             targets = kernel.edges(body)
@@ -2899,7 +2911,8 @@ class FilletFeature(Feature):
             for owner, mine in ctx.by_owner(targets, self.name):
                 old = ctx.tags_of(owner)
                 edge_list = [TopoDS.Edge_s(e) for e in mine]
-                result, hist = kernel.fillet_h(owner.shape, edge_list, r)
+                result, hist = kernel.fillet_h(owner.shape, edge_list, r,
+                                               r2)
                 owner.tags = _rounded(ctx, old, hist, result, edge_list,
                                       self.id)
                 owner.shape = result
@@ -2911,17 +2924,22 @@ class FilletFeature(Feature):
     def summary(self) -> str:
         n = ("all edges" if self.all_edges else _query_text(self.query)
              if self.query is not None else "%d edge(s)" % len(self.refs))
-        return "%s: R%s on %s" % (self.name, self.radius, n)
+        size = ("R%s to R%s" % (self.radius, self.radius2)
+                if str(self.radius2).strip() else "R%s" % self.radius)
+        return "%s: %s on %s" % (self.name, size, n)
 
     def field_dict(self) -> Dict[str, Any]:
         out = {"radius": self.radius, "refs": self.refs.to_list(),
                "all_edges": self.all_edges}
+        if str(self.radius2).strip():
+            out["radius2"] = self.radius2
         if self.query is not None:
             out["query"] = self.query
         return out
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.radius = str(data.get("radius", "2"))
+        self.radius2 = str(data.get("radius2", "") or "")
         self.refs = RefSet.from_list(data.get("refs", []))
         self.all_edges = bool(data.get("all_edges", False))
         self.query = data.get("query")
@@ -2933,6 +2951,11 @@ class ChamferFeature(Feature):
     icon: str = "chamfer"
     name: str = "Chamfer"
     distance: str = "1"
+    # Inventor's other two chamfers: two distances, or a distance and an
+    # angle, both measured from a face beside each edge (flip: the other)
+    distance2: str = ""
+    angle: str = ""
+    flip: bool = False
     refs: RefSet = field(default_factory=RefSet)
     all_edges: bool = False
     # edges picked by a rule rather than a click; see edgequery
@@ -2941,6 +2964,10 @@ class ChamferFeature(Feature):
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
         d = ctx.evaluate(self.distance, "%s distance" % self.name)
+        d2 = (ctx.evaluate(self.distance2, "%s second distance" % self.name)
+              if str(self.distance2).strip() else None)
+        a = (ctx.evaluate(self.angle, "%s angle" % self.name)
+             if str(self.angle).strip() else None)
 
         if self.all_edges:
             targets = kernel.edges(body)
@@ -2958,7 +2985,8 @@ class ChamferFeature(Feature):
             for owner, mine in ctx.by_owner(targets, self.name):
                 old = ctx.tags_of(owner)
                 edge_list = [TopoDS.Edge_s(e) for e in mine]
-                result, hist = kernel.chamfer_h(owner.shape, edge_list, d)
+                result, hist = kernel.chamfer_h(owner.shape, edge_list, d,
+                                                d2, a, self.flip)
                 owner.tags = _rounded(ctx, old, hist, result, edge_list,
                                       self.id)
                 owner.shape = result
@@ -2970,17 +2998,31 @@ class ChamferFeature(Feature):
     def summary(self) -> str:
         n = ("all edges" if self.all_edges else _query_text(self.query)
              if self.query is not None else "%d edge(s)" % len(self.refs))
-        return "%s: %s on %s" % (self.name, self.distance, n)
+        size = self.distance
+        if str(self.angle).strip():
+            size = "%s x %s deg" % (self.distance, self.angle)
+        elif str(self.distance2).strip():
+            size = "%s x %s" % (self.distance, self.distance2)
+        return "%s: %s on %s" % (self.name, size, n)
 
     def field_dict(self) -> Dict[str, Any]:
         out = {"distance": self.distance, "refs": self.refs.to_list(),
                "all_edges": self.all_edges}
+        if str(self.distance2).strip():
+            out["distance2"] = self.distance2
+        if str(self.angle).strip():
+            out["angle"] = self.angle
+        if self.flip:
+            out["flip"] = True
         if self.query is not None:
             out["query"] = self.query
         return out
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.distance = str(data.get("distance", "1"))
+        self.distance2 = str(data.get("distance2", "") or "")
+        self.angle = str(data.get("angle", "") or "")
+        self.flip = bool(data.get("flip", False))
         self.refs = RefSet.from_list(data.get("refs", []))
         self.all_edges = bool(data.get("all_edges", False))
         self.query = data.get("query")

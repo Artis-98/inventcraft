@@ -63,6 +63,7 @@ class ModelBrowser(QtWidgets.QTreeWidget):
     # the flat feature's index, or -1)
     flat_requested = QtCore.Signal(str, int)
     suppress_toggled = QtCore.Signal(int)
+    suppress_rule_requested = QtCore.Signal(int)
     share_toggled = QtCore.Signal(int)
     plane_visibility_toggled = QtCore.Signal(str)
     # one click on a plane, axis, point or feature: (kind, id as text)
@@ -792,6 +793,13 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             label = "Unsuppress" if feature.suppressed else "Suppress"
             sup = menu.addAction(icons.icon("suppress", 16), label)
             sup.triggered.connect(lambda: self.suppress_toggled.emit(fid))
+            rule = menu.addAction("Suppress If...")
+            rule.setToolTip("Leave it out while a condition on the "
+                            "parameters holds: w < 100")
+            if getattr(feature, "suppress_if", ""):
+                rule.setText("Suppress If %s..." % feature.suppress_if)
+            rule.triggered.connect(lambda: self.suppress_rule_requested.emit(
+                fid))
 
             index = self._doc.index_of(fid)
             roll = menu.addAction(icons.icon("rollback", 16), "Roll to Here")

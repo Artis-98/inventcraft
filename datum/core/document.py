@@ -1132,6 +1132,19 @@ class Document:
             report.requirements = []
         return report
 
+    def _suppressed_by_rule(self, feature, ctx) -> bool:
+        """Whether a feature's suppress_if holds for the parameters now. A
+        condition that cannot be worked out leaves the feature in, and says
+        so on it."""
+        rule = getattr(feature, "suppress_if", "")
+        if not rule:
+            return False
+        try:
+            return bool(ctx.evaluate(rule, "%s suppress if" % feature.name))
+        except Exception as exc:                     # noqa: BLE001
+            feature.error = "suppress if %r: %s" % (rule, exc)
+            return False
+
     def _rebuild_tree(self) -> RebuildReport:
         """Bring the body up to date with the tree.
 
@@ -1370,7 +1383,7 @@ class Document:
                 continue
             if i >= limit:
                 continue
-            if feature.suppressed:
+            if feature.suppressed or self._suppressed_by_rule(feature, ctx):
                 chain = _fingerprint(chain, "suppressed", feature.id)
                 continue
             if reuse:
