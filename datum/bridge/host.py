@@ -53,6 +53,17 @@ def _answer(ident, result=None, error=None) -> Dict[str, Any]:
 
 def serve() -> int:
     """Answer requests until stdin closes."""
+    # a crash in the kernel takes the process down with no traceback; this
+    # writes where it was to the file the client named, so a HOST_LOST can
+    # say where instead of only that it happened
+    crash_log = os.environ.get("DATUM_HOST_CRASH_LOG")
+    if crash_log:
+        try:
+            import faulthandler
+            serve._crash_file = open(crash_log, "w", encoding="utf-8")
+            faulthandler.enable(file=serve._crash_file, all_threads=True)
+        except Exception:
+            pass
     answers = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     try:
         quiet = os.open(os.devnull, os.O_WRONLY)

@@ -29,6 +29,16 @@ START_SECONDS = 120
 _EOF = object()
 
 
+_starts = itertools.count(1)
+
+
+def _crash_folder() -> str:
+    import tempfile
+    folder = os.path.join(tempfile.gettempdir(), "InventCraft")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
 class HostLost(RuntimeError):
     """The host died while working, or could not be started."""
 
@@ -83,6 +93,9 @@ class HostClient:
         # ...but evaluate may start workers of its own, which is what its
         # variants are for (bridge/explore_ops.py)
         env["DATUM_HEADLESS_HOST"] = "1"
+        self.crash_log = os.path.join(_crash_folder(), "host-%d-%d.log"
+                                      % (os.getpid(), next(_starts)))
+        env["DATUM_HOST_CRASH_LOG"] = self.crash_log
         flags = 0
         if sys.platform == "win32":
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -107,6 +120,11 @@ class HostClient:
             proc.wait(5)
         except Exception:
             proc.kill()
+        # a host that ended cleanly leaves no fault log behind
+        try:
+            os.remove(self.crash_log)
+        except (AttributeError, OSError):
+            pass
 
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
@@ -165,7 +183,8 @@ class HostClient:
                 line = self._next(self.timeout)
                 if line is _EOF:
                     self._lost("the host process exited (code %s) while "
-                               "working" % self._exit_code())
+                               "working on %s%s" % (self._exit_code(), method,
+                                                    self._crash_where()))
                 if line is None:
                     self._lost("the host did not answer within %.0f s"
                                % self.timeout)
@@ -184,6 +203,28 @@ class HostClient:
                               or {"kind": "INTERNAL",
                                   "message": answer["error"].get("message")})
         return answer.get("result") or {}
+
+    def _crash_where(self) -> str:
+        """Where a crashed host was, from its fault log, kept for a report."""
+        path = getattr(self, "crash_log", "")
+        try:
+            text = open(path, encoding="utf-8", errors="replace").read()
+        except OSError:
+            return ""
+        # the crashed thread's own calls, not the stdin reader beside it
+        current = text.split("Current thread", 1)[-1]
+        frames = [l.strip() for l in current.splitlines()
+                  if l.strip().startswith("File ")]
+        if not frames:
+            return ""
+        kept = os.path.join(_crash_folder(), "last-host-crash.log")
+        try:
+            with open(kept, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        except OSError:
+            kept = path
+        # faulthandler lists the innermost call first
+        return "; it crashed in %s (full trace: %s)" % (frames[0], kept)
 
     def _lost(self, why: str) -> None:
         proc, self._proc = self._proc, None
