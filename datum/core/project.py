@@ -93,8 +93,23 @@ class Project:
     # ------------------------------------------------------- the file itself
 
     def to_dict(self) -> Dict[str, Any]:
+        # documents inside the folder are written relative to it, so the
+        # folder can be moved and its recent list still points at them
+        # (GitHub #36); ones elsewhere stay absolute
+        folder = self.folder
+        recent = []
+        for entry in self.recent:
+            entry = dict(entry)
+            path = entry.get("path", "")
+            if folder and os.path.isabs(path):
+                inside = os.path.relpath(path, folder) if os.path.splitdrive(
+                    path)[0].lower() == os.path.splitdrive(
+                    folder)[0].lower() else ".."
+                if not inside.startswith(".."):
+                    entry["path"] = inside.replace(os.sep, "/")
+            recent.append(entry)
         return {"datum_project": 1, "name": self.name,
-                "created": self.created, "recent": self.recent}
+                "created": self.created, "folder": folder, "recent": recent}
 
     def save(self) -> str:
         if not self.path:
@@ -119,8 +134,12 @@ class Project:
         if not isinstance(data, dict):
             raise ProjectError("%s is not a project file"
                                % os.path.basename(path))
-        recent = [e for e in data.get("recent", [])
+        recent = [dict(e) for e in data.get("recent", [])
                   if isinstance(e, dict) and e.get("path")]
+        folder = os.path.dirname(os.path.abspath(path))
+        old = str(data.get("folder") or "")
+        for entry in recent:
+            entry["path"] = _where_now(str(entry["path"]), folder, old)
         return cls(name=str(data.get("name")
                             or os.path.splitext(os.path.basename(path))[0]),
                    path=os.path.abspath(path),
@@ -142,6 +161,24 @@ class Project:
         project = cls(name=name, path=path, created=fileformat.now())
         project.save()
         return project
+
+
+def _where_now(stored: str, folder: str, old_folder: str) -> str:
+    """An entry of the recent list, as an absolute path today."""
+    if not os.path.isabs(stored):
+        return os.path.normpath(os.path.join(folder, stored))
+    if os.path.exists(stored):
+        return stored
+    # written before paths were kept relative, and the folder moved since
+    if old_folder:
+        try:
+            inside = os.path.relpath(stored, old_folder)
+        except ValueError:
+            inside = ".."
+        if not inside.startswith(".."):
+            return os.path.normpath(os.path.join(folder, inside))
+    found = fileformat.rebase_path(stored, folder, levels=0)
+    return found or stored
 
 
 def documents_folder(home: Optional[str] = None) -> str:
@@ -205,6 +242,18 @@ class ProjectManager:
 
     def add(self, project: Project) -> None:
         self._set_known([project.path] + self.known_paths())
+
+    def rename(self, path: str, name: str) -> Project:
+        """Give a project a new name; its file and folder stay where they are."""
+        name = (name or "").strip()
+        if not name:
+            raise ProjectError("a project needs a name")
+        key = os.path.normcase(os.path.abspath(path))
+        project = self._cache.get(key) or Project.load(path)
+        project.name = name
+        project.save()
+        self._cache[key] = project
+        return project
 
     def forget(self, path: str) -> None:
         """Take a project off the list without touching the folder itself."""

@@ -458,7 +458,41 @@ class ComponentRef:
             nearby = os.path.join(base_dir, self.name)
             if os.path.exists(nearby):
                 return nearby
+        # or moved as a whole: a path written where it was (GitHub #36)
+        return rebase_path(self.path, base_dir)
+
+
+def rebase_path(stored: str, base_dir: str, levels: int = 4) -> Optional[str]:
+    """Find a file whose folder was moved, by the end of its old path.
+
+    ``C:/Old/Job/parts/bolt.ipt`` seen from an assembly now in
+    ``D:/New/Job/asm`` is looked for as ``D:/New/Job/parts/bolt.ipt`` and
+    the like: the longest tail of the old path that exists under the base
+    folder or one of the few folders above it.  Only for paths that are
+    gone where they were, so a file that is there is never second guessed.
+    """
+    if not stored or not base_dir:
         return None
+    parts = [p for p in stored.replace("\\", "/").split("/")
+             if p and p not in (".", "..") and not p.endswith(":")]
+    if not parts:
+        return None
+    roots, here = [], os.path.abspath(base_dir)
+    for _ in range(levels + 1):
+        roots.append(here)
+        up = os.path.dirname(here)
+        if up == here:
+            break
+        here = up
+    for start in range(len(parts)):
+        tail = os.path.join(*parts[start:])
+        # a bare file name is trusted only in the base folder itself: a
+        # bolt.ipt three folders up is more likely somebody else's bolt
+        for root in (roots if start < len(parts) - 1 else roots[:1]):
+            candidate = os.path.normpath(os.path.join(root, tail))
+            if os.path.isfile(candidate):
+                return candidate
+    return None
 
 
 @dataclass

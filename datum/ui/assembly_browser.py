@@ -103,7 +103,8 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     """Tree of placed components and the relationships between them."""
 
     occurrence_selected = QtCore.Signal(int)
-    occurrence_activated = QtCore.Signal(int)        # double-click -> open part
+    occurrence_activated = QtCore.Signal(int)        # double-click -> edit in place
+    open_requested = QtCore.Signal(int)              # the part in a tab of its own
     feature_activated = QtCore.Signal(int)           # a feature of the live part
     occurrence_delete_requested = QtCore.Signal(int)
     occurrence_rename_requested = QtCore.Signal(int, str)
@@ -902,10 +903,17 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                     self._frame_menu(menu, frame_oid, member_ids)
                     menu.addSeparator()
 
-            open_part = menu.addAction(icons.icon("open", 16), "Open Part")
-            open_part.setToolTip("Edit the file this component places")
-            open_part.triggered.connect(
+            here = menu.addAction(icons.icon("edit_in_place", 16),
+                                  "Edit in Place")
+            here.setToolTip("Edit it here, where it sits in the assembly")
+            here.triggered.connect(
                 lambda: self.occurrence_activated.emit(oid))
+            # GitHub #35: the part on its own, in a tab of its own
+            open_tab = menu.addAction(icons.icon("open", 16),
+                                      "Open in New Tab")
+            open_tab.setToolTip("Open the file this component places in its "
+                                "own tab, or go to that tab if it is open")
+            open_tab.triggered.connect(lambda: self.open_requested.emit(oid))
 
             replace = menu.addAction(icons.icon("replace", 16), "Replace...")
             replace.triggered.connect(

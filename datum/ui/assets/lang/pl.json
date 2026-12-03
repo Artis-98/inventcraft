@@ -1676,6 +1676,7 @@
 "Take this folder out of the library; nothing on disk is touched": "Usuń ten folder z biblioteki; na dysku nic się nie zmienia",
 "One of your own folders of parts, assemblies or STEP files, under My Folders, kept for next time": "Własny folder części, złożeń lub plików STEP, w Moich folderach, zapamiętany na następny raz",
 "Place a part or assembly file from anywhere, through Place Component": "Wstaw część lub złożenie z dowolnego miejsca, przez Wstaw komponent",
-"Place what is picked: a family through its size window, a file as it is": "Wstaw wybrane: rodzinę przez okno rozmiarów, plik taki, jaki jest"
+"Place what is picked: a family through its size window, a file as it is": "Wstaw wybrane: rodzinę przez okno rozmiarów, plik taki, jaki jest",
+"Open in New Tab": "Otwórz w nowej karcie"
 }
 }

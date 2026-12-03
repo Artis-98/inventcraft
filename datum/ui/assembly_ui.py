@@ -811,6 +811,7 @@ class AssemblyController(QtCore.QObject):
         b = self.browser
         b.occurrence_selected.connect(self._occurrence_selected)
         b.occurrence_activated.connect(self.host.edit_in_place)
+        b.open_requested.connect(self.open_component)
         b.occurrence_delete_requested.connect(self.delete_occurrence)
         b.occurrence_rename_requested.connect(self.rename_occurrence)
         b.ground_toggled.connect(self.toggle_ground)
@@ -2684,7 +2685,8 @@ class AssemblyController(QtCore.QObject):
                                       "Edit in Place")
                 here.triggered.connect(
                     lambda: self.host.edit_in_place(occurrence.id))
-                open_part = menu.addAction(icons.icon("open", 16), "Open Part")
+                open_part = menu.addAction(icons.icon("open", 16),
+                                           "Open in New Tab")
                 open_part.triggered.connect(
                     lambda: self.open_component(occurrence.id))
                 from ..core import standard_parts

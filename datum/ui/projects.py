@@ -81,6 +81,12 @@ class ProjectsDialog(QtWidgets.QDialog):
         self.browse_button.clicked.connect(self.browse)
         row.addWidget(self.browse_button)
 
+        # GitHub #36: what a project holds can be changed after it is made
+        self.edit_button = QtWidgets.QPushButton("Edit...")
+        self.edit_button.setToolTip("Rename the project, or open its folder")
+        self.edit_button.clicked.connect(self.edit)
+        row.addWidget(self.edit_button)
+
         self.remove_button = QtWidgets.QPushButton("Remove")
         self.remove_button.setToolTip(
             "Take it off this list. The folder and its files are left alone.")
@@ -133,6 +139,7 @@ class ProjectsDialog(QtWidgets.QDialog):
         chosen = bool(path)
         self.active_button.setEnabled(
             chosen and os.path.normcase(path or "") != active)
+        self.edit_button.setEnabled(chosen)
         # the active project always stays on the list: removing it would
         # leave the application with nowhere to save
         self.remove_button.setEnabled(
@@ -177,6 +184,28 @@ class ProjectsDialog(QtWidgets.QDialog):
         self.refresh()
         self.activated.emit(created.path)
 
+    def edit(self) -> None:
+        path = self.selected()
+        if not path:
+            return
+        try:
+            project = core.Project.load(path)
+        except core.ProjectError as exc:
+            QtWidgets.QMessageBox.warning(self, "Edit Project", str(exc))
+            return
+        dialog = ProjectEditDialog(project, self)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        try:
+            self.projects.rename(path, dialog.name())
+        except core.ProjectError as exc:
+            QtWidgets.QMessageBox.warning(self, "Edit Project", str(exc))
+            return
+        self.refresh()
+        if os.path.normcase(path) == os.path.normcase(
+                self.projects.active_path()):
+            self.activated.emit(path)
+
     def browse(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Add an existing project", "",
@@ -205,3 +234,44 @@ class ProjectsDialog(QtWidgets.QDialog):
             return
         self.projects.forget(path)
         self.refresh()
+
+
+class ProjectEditDialog(QtWidgets.QDialog):
+    """A project's own settings: its name, and where its folder is."""
+
+    def __init__(self, project: core.Project, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Edit Project")
+        self.setMinimumWidth(460)
+        form = QtWidgets.QFormLayout(self)
+        self.name_edit = QtWidgets.QLineEdit(project.name)
+        form.addRow("Name", self.name_edit)
+
+        where = QtWidgets.QHBoxLayout()
+        folder = QtWidgets.QLabel(project.folder)
+        folder.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        folder.setWordWrap(True)
+        where.addWidget(folder, 1)
+        show = QtWidgets.QPushButton("Open Folder")
+        show.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
+            QtCore.QUrl.fromLocalFile(project.folder)))
+        where.addWidget(show)
+        form.addRow("Folder", where)
+
+        note = QtWidgets.QLabel(
+            "The folder is wherever the project file is. To move a project, "
+            "move the whole folder, then add its project file again with Add "
+            "Existing: the recent files and the parts that assemblies place "
+            "are found in the new place.")
+        note.setWordWrap(True)
+        note.setProperty("hint", True)
+        form.addRow(note)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def name(self) -> str:
+        return self.name_edit.text().strip()
