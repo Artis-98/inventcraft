@@ -247,7 +247,10 @@ def build(doc, assembly_path: str, view_name: str, library=None,
                 key = os.path.normcase(os.path.abspath(path))
                 going.setdefault(key, [path, 0])[1] += 1
         if going:
-            left = MARGIN + 30.0
+            # clear of the step's title, which runs out from under the
+            # number (about 0.6 of its 3.5 mm height a character)
+            title_w = 2.1 * len(view.titles.get(step) or "")
+            left = MARGIN + max(30.0, title_w + 6.0)
             right = width - MARGIN
             shown = list(going.values())
             # narrower pictures when many parts go on at once
