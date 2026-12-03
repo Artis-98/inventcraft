@@ -82,13 +82,22 @@ class PreferencesDialog(QtWidgets.QDialog):
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(9)
 
+        # FreeCAD #13538: find an option by any word on it
+        self.search = QtWidgets.QLineEdit()
+        self.search.setPlaceholderText("Search options")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._search)
+        root.addWidget(self.search)
+
         tabs = QtWidgets.QTabWidget()
+        self.tabs = tabs
         # Inventor's Application Options: yours, on this computer, never in
         # a file.  A document's own settings are Document Settings.
         tabs.addTab(self._general_page(), "General")
         tabs.addTab(self._file_page(), "File")
         tabs.addTab(self._colours_page(), "Colours")
         tabs.addTab(self._display_page(), "Display")
+        tabs.addTab(self._sketch_page(), "Sketch")
         tabs.addTab(self._shortcuts_page(), "Shortcuts")
         tabs.addTab(self._ai_page(), "AI")
         root.addWidget(tabs, 1)
@@ -106,6 +115,67 @@ class PreferencesDialog(QtWidgets.QDialog):
         buttons.button(QtWidgets.QDialogButtonBox.Apply).clicked.connect(
             self.apply)
         root.addWidget(buttons)
+
+    # -- search -------------------------------------------------------------
+
+    @staticmethod
+    def _words(widget: QtWidgets.QWidget) -> str:
+        """Everything a person might search a widget by."""
+        parts = [widget.toolTip()]
+        if isinstance(widget, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
+            parts.append(widget.text())
+        if isinstance(widget, QtWidgets.QGroupBox):
+            parts.append(widget.title())
+        if isinstance(widget, QtWidgets.QComboBox):
+            parts += [widget.itemText(i) for i in range(widget.count())]
+        return " ".join(p for p in parts if p).lower()
+
+    def _search(self, text: str) -> None:
+        """Mark the options that match on every page, count them on the
+        tabs, show the first page with any, and narrow tables to the rows
+        that match."""
+        wanted = text.strip().lower()
+        first = -1
+        for index in range(self.tabs.count()):
+            page = self.tabs.widget(index)
+            if not hasattr(self, "_tab_titles"):
+                self._tab_titles = {}
+            title = self._tab_titles.setdefault(index,
+                                                self.tabs.tabText(index))
+            hits = 0
+            for widget in page.findChildren(QtWidgets.QWidget):
+                if isinstance(widget, QtWidgets.QTableWidget):
+                    for row in range(widget.rowCount()):
+                        cells = [widget.item(row, c)
+                                 for c in range(widget.columnCount())]
+                        line = " ".join(c.text() for c in cells if c).lower()
+                        match = not wanted or wanted in line
+                        widget.setRowHidden(row, not match)
+                        hits += bool(wanted and match)
+                    continue
+                if not isinstance(widget, (QtWidgets.QLabel,
+                                           QtWidgets.QAbstractButton,
+                                           QtWidgets.QGroupBox,
+                                           QtWidgets.QComboBox)):
+                    continue
+                match = bool(wanted) and wanted in self._words(widget)
+                # its own style kept: a colour button paints its colour
+                # with one, and a search must not wipe that
+                own = widget.property("own_style")
+                if own is None:
+                    own = widget.styleSheet()
+                    widget.setProperty("own_style", own)
+                widget.setStyleSheet(
+                    own + " background: %s; border-radius: 3px;"
+                    % C.accent_soft if match and not isinstance(
+                        widget, ColourButton) else own)
+                hits += match
+            self.tabs.setTabText(index, "%s (%d)" % (title, hits)
+                                 if wanted and hits else title)
+            if hits and first < 0:
+                first = index
+        if wanted and first >= 0:
+            self.tabs.setCurrentIndex(first)
 
     # -- pages --------------------------------------------------------------
 
@@ -311,6 +381,39 @@ class PreferencesDialog(QtWidgets.QDialog):
 
     # -- AI -----------------------------------------------------------------
 
+    def _sketch_page(self) -> QtWidgets.QWidget:
+        """Inventor's Sketch tab: what drawing constrains by itself, and
+        what editing a sketch does to the view."""
+        page = QtWidgets.QWidget()
+        outer = QtWidgets.QVBoxLayout(page)
+        group = QtWidgets.QGroupBox("Constraints added while drawing")
+        box = QtWidgets.QVBoxLayout(group)
+        self.auto_boxes = {}
+        for kind, text, tip in (
+                ("hv", "Horizontal and vertical",
+                 "A line drawn near level or plumb is made so"),
+                ("coincident", "Coincident",
+                 "A point dropped on another point is joined to it"),
+                ("midpoint", "Midpoint",
+                 "A point dropped on a line's middle stays at its middle"),
+                ("on_curve", "Point on curve",
+                 "A point dropped on a line or curve stays on it")):
+            check = QtWidgets.QCheckBox(text)
+            check.setToolTip(tip)
+            check.setChecked(self.prefs.auto(kind))
+            self.auto_boxes[kind] = check
+            box.addWidget(check)
+        outer.addWidget(group)
+        self.look_at_box = QtWidgets.QCheckBox(
+            "Look at the sketch plane when a sketch is made or edited")
+        self.look_at_box.setToolTip(
+            "Off: the view stays where it is, and the sketch is edited "
+            "at whatever angle you are looking from")
+        self.look_at_box.setChecked(self.prefs.sketch_look_at)
+        outer.addWidget(self.look_at_box)
+        outer.addStretch(1)
+        return page
+
     def _ai_page(self) -> QtWidgets.QWidget:
         """Whether an AI agent may drive the documents open in this window."""
         from ..bridge import pairing
@@ -488,6 +591,9 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.templates_folder = self.templates_edit.text().strip()
         self.prefs.language = self.language_combo.currentData() or "en"
         self.prefs.allow_agents = self.agents_box.isChecked()
+        self.prefs.sketch_auto = {kind: box.isChecked()
+                                  for kind, box in self.auto_boxes.items()}
+        self.prefs.sketch_look_at = self.look_at_box.isChecked()
         from . import shortcuts
         self.prefs.shortcuts = shortcuts.changes(self.shortcut_keys())
         # only what differs from the shipped palette is written, so a

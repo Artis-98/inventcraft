@@ -109,6 +109,9 @@ def main() -> int:
     command = [c for c in args.command if c != "--"]
     if not command:
         parser.error("give a command after --")
+    # tests end with os._exit, which drops whatever Python still holds
+    # in its output buffer when that goes to a file
+    os.environ.setdefault("PYTHONUNBUFFERED", "1")
     log = args.log or os.path.join(tempfile.gettempdir(),
                                    "inventcraft-hidden-%d.log" % os.getpid())
     code = run_hidden(command, log, args.timeout)

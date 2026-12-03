@@ -1393,9 +1393,12 @@ class Document:
                 feature.build(ctx)
             except (FeatureError, kernel.KernelError) as exc:
                 feature.error = str(exc)
-                report.errors.append((feature.id, str(exc)))
+                if "not done" in feature.error.lower():
+                    # the kernel's words passed straight through
+                    feature.error = kernel.explain(exc, feature.type_name)
+                report.errors.append((feature.id, feature.error))
             except Exception as exc:  # a kernel crash must not kill the app
-                feature.error = "%s: %s" % (type(exc).__name__, exc)
+                feature.error = kernel.explain(exc, feature.type_name)
                 report.errors.append((feature.id, feature.error))
             finally:
                 watch.stop()

@@ -89,6 +89,54 @@ class KernelError(RuntimeError):
     """A modelling operation failed."""
 
 
+# What to try, by the feature that failed, when the kernel only says it
+# could not do it (FreeCAD #19255: "BRep_API: command not done" is not an
+# error message anybody can act on).
+_TRY = {
+    "fillet": "a radius too big for an edge next to it is the usual cause: "
+              "try a smaller radius, or fewer edges at once",
+    "chamfer": "a distance too big for a face next to it is the usual "
+               "cause: try a smaller distance, or fewer edges at once",
+    "shell": "a wall thicker than a fillet or a thin part allows is the "
+             "usual cause: try a thinner wall",
+    "loft": "profiles with different numbers of edges, or in a twisted "
+            "order, are the usual cause",
+    "sweep": "a path that turns tighter than the profile is wide is the "
+             "usual cause",
+    "extrude": "a cut or join that only touches the body at an edge or a "
+               "face is the usual cause: make it overlap",
+    "revolve": "a profile that crosses the axis is the usual cause",
+    "hole": "a hole that misses the body, or a point off the face, is the "
+            "usual cause",
+    "pattern": "copies that overlap each other or miss the body are the "
+               "usual cause",
+    "thread": "a thread longer than the face, or a pitch too fine for the "
+              "size, is the usual cause",
+}
+
+
+def explain(exc: BaseException, feature_type: str = "") -> str:
+    """A kernel failure in words a person can act on, with the kernel's
+    own words kept at the end for whoever reports it."""
+    kind = type(exc).__name__
+    raw = str(exc).strip()
+    words = ("%s %s" % (kind, raw)).lower()
+    if "notdone" in words or "not done" in words or "failure" in kind.lower():
+        head = "the shape could not be made"
+    elif "construction" in words:
+        head = ("these values make no shape: a zero length, points on top "
+                "of each other or a zero radius")
+    elif "nullobject" in words or "null" in kind.lower():
+        head = "something it uses is empty or no longer there"
+    elif "domain" in words or "range" in words:
+        head = "a value is outside what this operation accepts"
+    else:
+        return "%s: %s" % (kind, raw) if raw else kind
+    hint = _TRY.get(feature_type, "")
+    text = head + ("; " + hint if hint else "")
+    return "%s (kernel: %s)" % (text, raw or kind)
+
+
 # ==========================================================================
 # small helpers
 # ==========================================================================

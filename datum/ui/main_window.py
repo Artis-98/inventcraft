@@ -1737,6 +1737,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message = QtWidgets.QLabel("Ready")
         i18n.translated_label(self.status_message)
         bar.addWidget(self.status_message, 0)
+        self._watch_system_theme()
 
         self._build_sketch_toggles(bar)
 
@@ -2080,8 +2081,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.axis_drag_moved.connect(self._section_drag_moved)
         self.viewport.axis_drag_finished.connect(self._section_drag_finished)
         self.viewport.escape_pressed.connect(self._on_escape)
-        self.viewport.enter_pressed.connect(
-            lambda: self.model_annotate.accept_single())
+        self.viewport.enter_pressed.connect(self._viewport_enter)
         self.viewport.context_menu_requested.connect(self._viewport_menu)
         self.viewport.view_setup_of = self._view_setup
         self.viewport.home_clicked.connect(lambda: self.go_home())
@@ -3045,6 +3045,28 @@ class MainWindow(QtWidgets.QMainWindow):
         from .prefs_ui import open_dialog
 
         open_dialog(self, self._preferences_applied)
+
+    def _watch_system_theme(self) -> None:
+        """A scheme that follows the system says so when the system turns
+        light or dark while InventCraft is open (FreeCAD #29297)."""
+        try:
+            hints = QtGui.QGuiApplication.styleHints()
+            hints.colorSchemeChanged.connect(self._system_theme_changed)
+        except Exception:
+            pass
+
+    def _system_theme_changed(self, *_args) -> None:
+        from ..core import prefs as user_prefs
+        from . import theme
+        chosen = user_prefs.prefs().theme
+        if not chosen.endswith(theme.SYSTEM_SUFFIX):
+            return
+        if theme.resolve(chosen) == theme.current_theme():
+            return
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(
+            "The system turned %s: InventCraft follows it the next time it "
+            "starts." % ("dark" if theme.system_is_dark() else "light"))
 
     def _preferences_applied(self) -> None:
         """Repaint with whatever Preferences just changed."""
@@ -5216,9 +5238,11 @@ class MainWindow(QtWidgets.QMainWindow):
         # swing round to the plane rather than snapping, so it stays obvious
         # which way the model turned
         span, middle = self._sketches_extent()
-        self.viewport.look_at_plane(feature.sketch.plane, fit=True,
-                                    animate=True, default_span=span,
-                                    around=middle)
+        from ..core import prefs as user_prefs
+        if user_prefs.prefs().sketch_look_at:
+            self.viewport.look_at_plane(feature.sketch.plane, fit=True,
+                                        animate=True, default_span=span,
+                                        around=middle)
         self.viewport.refresh_grid()
         self.ribbon.set_tab_visible(TAB_SKETCH, True)
         self.ribbon.show_tab(TAB_SKETCH)
@@ -5306,6 +5330,33 @@ class MainWindow(QtWidgets.QMainWindow):
                 [self.editor.set_driven(k, on) for k in c])
             menu.addSeparator()
 
+        # a constraint's symbol under the cursor: its own choices too
+        # (FreeCAD #11413)
+        badge = self._badge_under_menu()
+        if badge is not None and cid is None:
+            editor = self.editor
+            constraint = editor.sketch.constraints.get(badge)
+            kind = (constraint.kind.replace("_", " ").title()
+                    if constraint is not None else "")
+            editor.selected_constraint = badge
+            editor.render()
+            menu.addAction(icons.icon("delete", 16),
+                           "Delete %s Constraint" % kind).triggered.connect(
+                lambda _=False, b=badge: editor.delete_constraint(b))
+
+            def pick_geometry(_=False, b=badge):
+                c = editor.sketch.constraints.get(b)
+                if c is None:
+                    return
+                editor.selected_entities = [e for e in c.entities
+                                            if e in editor.sketch.entities]
+                editor.selected_points = [p for p in c.points
+                                          if p in editor.sketch.points]
+                editor.render()
+            menu.addAction("Select Its Geometry").triggered.connect(
+                pick_geometry)
+            menu.addSeparator()
+
         # OK comes first, because the common thing to want after drawing a
         # run of lines is to stop.  It is only offered when a tool is
         # actually running - with nothing going on there is nothing to OK.
@@ -5324,6 +5375,17 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addAction(icons.icon("finish", 16),
                        "Finish Sketch").triggered.connect(self.finish_sketch)
         return menu
+
+    def _badge_under_menu(self) -> Optional[int]:
+        """The constraint symbol the right click was on, if any."""
+        editor = self.editor
+        if not editor.active or editor.sketch is None:
+            return None
+        where = getattr(self.viewport, "_menu_pos", None)
+        if where is None:
+            return None
+        uv = self.viewport.plane_point(where.x(), where.y())
+        return editor.pick_badge(uv[0], uv[1]) if uv is not None else None
 
     def _dimension_under_menu(self) -> Optional[int]:
         """The sketch dimension the right click was on, if any."""
@@ -6881,8 +6943,33 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             self.assembly_ui.delete_selected()
 
+    def _viewport_enter(self) -> None:
+        """Enter: finish what is in hand, or with nothing in hand run the
+        last ribbon command again, as Inventor does."""
+        if self.model_annotate.accept_single():
+            return
+        if self.editor.active or self.viewport.nav_mode is not None:
+            return
+        if QtWidgets.QApplication.activeModalWidget() is not None:
+            return
+        from . import ribbon
+        ribbon.repeat_last()
+
+    def _add_repeat(self, menu: QtWidgets.QMenu) -> None:
+        """Repeat <command> on top of the 3D view's menu (FreeCAD #22932)."""
+        from . import ribbon
+        text = ribbon.last_command()
+        if not text:
+            return
+        action = menu.addAction(icons.icon("redo", 16), "Repeat %s" % text)
+        action.setShortcut(QtGui.QKeySequence("Return"))
+        action.setShortcutVisibleInContextMenu(True)
+        action.triggered.connect(ribbon.repeat_last)
+        menu.addSeparator()
+
     def _viewport_menu(self, global_pos: QtCore.QPoint) -> None:
         menu = QtWidgets.QMenu(self)
+        self._add_repeat(menu)
         if self.in_cam:
             self.cam_ui.context_menu(menu)
             menu.exec(global_pos)

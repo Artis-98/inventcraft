@@ -216,6 +216,12 @@ def _side_of(a, b, p) -> float:
     return ((p[1] - a[1]) * dx - (p[0] - a[0]) * dy) / length
 
 
+
+def _auto_hv() -> bool:
+    """Whether drawing a line near level or plumb makes it so."""
+    from ..core import prefs as user_prefs
+    return user_prefs.prefs().auto("hv")
+
 class SketchEditor(QtCore.QObject):
     """Drives sketch creation and editing in the viewport."""
 
@@ -822,6 +828,11 @@ class SketchEditor(QtCore.QObject):
             return
         kind, oid, _position = target
         s = self.sketch
+        from ..core import prefs as user_prefs
+        wanted = {"point": "coincident", "midpoint": "midpoint",
+                  "entity": "on_curve"}.get(kind)
+        if wanted and not user_prefs.prefs().auto(wanted):
+            return
         if kind == "point":
             if oid == point_id or oid not in s.points:
                 return
@@ -914,6 +925,49 @@ class SketchEditor(QtCore.QObject):
                 if d < entity_d:
                     entity_id, entity_d = eid, d
         return (entity_id, point_id)
+
+    def _candidates(self, u: float, v: float) -> List[Tuple[str, int]]:
+        """Everything within reach of the cursor, nearest first: points
+        before curves, as pick() prefers them."""
+        tol = PICK_PIXELS * self.viewport.pixel_scale()
+        points = sorted((math.hypot(p.x - u, p.y - v), p.id)
+                        for p in self.sketch.points.values()
+                        if math.hypot(p.x - u, p.y - v) < tol)
+        curves = []
+        for eid in self.sketch.entities:
+            poly = self.sketch.entity_polyline(eid, 48)
+            d = min((_dist_point_segment((u, v), poly[i], poly[i + 1])
+                     for i in range(len(poly) - 1)), default=tol)
+            if d < tol:
+                curves.append((d, eid))
+        return ([("point", pid) for _d, pid in points]
+                + [("entity", eid) for _d, eid in sorted(curves)])
+
+    def _pick_cycling(self, u: float, v: float
+                      ) -> Tuple[Optional[int], Optional[int]]:
+        """Inventor's Select Other: a second click on the same spot takes
+        the next thing under the cursor, so a line hidden under another,
+        or a point under a line, can be picked (FreeCAD #5648)."""
+        if self.sketch is None:
+            return (None, None)
+        found = self._candidates(u, v)
+        if len(found) < 2:
+            self._cycle = None
+            return self.pick(u, v)
+        tol = PICK_PIXELS * self.viewport.pixel_scale()
+        last = getattr(self, "_cycle", None)
+        index = 0
+        if (last is not None and last[2] == found
+                and math.hypot(last[0] - u, last[1] - v) < tol):
+            index = (last[3] + 1) % len(found)
+        self._cycle = (u, v, found, index)
+        if index == 0:
+            return self.pick(u, v)
+        kind, oid = found[index]
+        self.status_changed.emit(
+            "%d of %d under the cursor - click again for the next"
+            % (index + 1, len(found)))
+        return (oid, None) if kind == "entity" else (None, oid)
 
     def pick_dimension(self, u: float, v: float) -> Optional[int]:
         if self.sketch is None:
@@ -2289,7 +2343,7 @@ class SketchEditor(QtCore.QObject):
         if not ctrl:
             self.selected_constraint = None
 
-        eid, pid = self.pick(u, v)
+        eid, pid = self._pick_cycling(u, v)
         # while a constraint is waiting for its geometry, each click adds -
         # holding Ctrl to build up a selection would be busywork
         additive = ctrl or self._pending_constraint is not None
@@ -2323,7 +2377,8 @@ class SketchEditor(QtCore.QObject):
             return
         end_target = self._snap_target(*point)
         eid = self.sketch.add_line(start, point)
-        self.sketch.auto_constrain_new([eid], AXIS_SNAP_DEG)
+        if _auto_hv():
+            self.sketch.auto_constrain_new([eid], AXIS_SNAP_DEG)
         self._attach(self._endpoint_of(eid, start), self._start_target)
         self._attach(self._endpoint_of(eid, point), end_target)
         self._pending = [point]
@@ -2472,7 +2527,8 @@ class SketchEditor(QtCore.QObject):
             return
         s = self.sketch
         axis = [e for e in ids if e in s.entities and s.entities[e].construction]
-        s.auto_constrain_new(axis, AXIS_SNAP_DEG)
+        if _auto_hv():
+            s.auto_constrain_new(axis, AXIS_SNAP_DEG)
         if target is not None:
             self._attach(s.slot_middle(ids), target)
 

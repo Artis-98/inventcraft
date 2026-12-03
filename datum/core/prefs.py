@@ -52,6 +52,11 @@ THEMES = (THEME_MIDNIGHT + "_light", THEME_MIDNIGHT,
           THEME_COPPER + "_light", THEME_COPPER,
           THEME_CHARCOAL + "_light", THEME_CHARCOAL,
           THEME_OLIVE + "_light", THEME_OLIVE)
+# each colour also following the system: its light version while Windows
+# (or the desktop) is light, its dark one while it is dark
+SYSTEM_SUFFIX = "_system"
+THEMES = THEMES + tuple(t + SYSTEM_SUFFIX for t in (
+    THEME_MIDNIGHT, THEME_COPPER, THEME_CHARCOAL, THEME_OLIVE))
 # Midnight Navy Light, for everybody who has not chosen otherwise
 DEFAULT_THEME = THEME_MIDNIGHT + "_light"
 # the two schemes before 0.3.8, and where a file that chose one goes now:
@@ -149,6 +154,16 @@ class Preferences:
     # (ui/agent_bridge.py). Off until the person turns it on, and it is a
     # fact about this person, so it is never written into a document.
     allow_agents: bool = False
+    # Sketch (Application Options): which constraints drawing adds on its
+    # own, each its own switch (FreeCAD #21761), and whether editing a
+    # sketch swings the view square onto it (FreeCAD #12895)
+    sketch_auto: Dict[str, bool] = field(default_factory=dict)
+    sketch_look_at: bool = True
+
+    def auto(self, kind: str) -> bool:
+        """Whether drawing adds this kind of constraint by itself:
+        "hv", "coincident", "midpoint" or "on_curve"."""
+        return bool(self.sketch_auto.get(kind, True))
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "initials": self.initials,
@@ -170,7 +185,9 @@ class Preferences:
                 "language": self.language,
                 "library_folders": list(self.library_folders),
                 "hidden_standards": list(self.hidden_standards),
-                "allow_agents": self.allow_agents}
+                "allow_agents": self.allow_agents,
+                "sketch_auto": dict(self.sketch_auto),
+                "sketch_look_at": self.sketch_look_at}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Preferences":
@@ -220,6 +237,11 @@ class Preferences:
                               data.get("hidden_standards") or [] if f]
             if isinstance(data.get("hidden_standards"), list) else [],
             allow_agents=data.get("allow_agents") is True,
+            sketch_auto={str(k): bool(v) for k, v in
+                         (data.get("sketch_auto") or {}).items()
+                         if k in ("hv", "coincident", "midpoint",
+                                  "on_curve")},
+            sketch_look_at=data.get("sketch_look_at") is not False,
             old_versions=_count(data.get("old_versions"), 1),
             shortcuts={str(k): str(v) for k, v in
                        (data.get("shortcuts") or {}).items()

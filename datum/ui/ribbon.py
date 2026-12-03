@@ -47,6 +47,46 @@ class _Squeezable:
         return QtWidgets.QToolButton.event(self, event)
 
 
+class _LastCommand:
+    """The last command run from the ribbon, to run again with Enter or
+    the 3D view's Repeat entry, as Inventor does (FreeCAD #22932)."""
+
+    button = None
+    text = ""
+
+    @classmethod
+    def remember(cls, button: QtWidgets.QToolButton) -> None:
+        # a toggle (a sketch tool, a visibility switch) is a mode, not a
+        # command: running it again would only switch it back off
+        if button.isCheckable():
+            return
+        text = " ".join(button.text().split())
+        if not text:
+            return
+        cls.button = button
+        cls.text = text
+
+
+def last_command() -> str:
+    """What Repeat would run, or "" when there is nothing to repeat."""
+    button = _LastCommand.button
+    try:
+        if button is None or not button.isEnabled():
+            return ""
+    except RuntimeError:             # its C++ side has gone
+        _LastCommand.button = None
+        return ""
+    return _LastCommand.text
+
+
+def repeat_last() -> bool:
+    """Run the last ribbon command again; False when there is none."""
+    if not last_command():
+        return False
+    _LastCommand.button.click()
+    return True
+
+
 class RibbonButton(_Squeezable, QtWidgets.QToolButton):
     """Large button: icon on top, caption underneath."""
 
@@ -67,6 +107,7 @@ class RibbonButton(_Squeezable, QtWidgets.QToolButton):
         self.setFixedHeight(68)
         self.setStyleSheet("font-size: 11px;")
         self.setCursor(QtCore.Qt.PointingHandCursor)
+        self.clicked.connect(lambda _=False: _LastCommand.remember(self))
 
     def setText(self, text: str) -> None:
         """A caption too wide for one line goes onto two, broken at the
@@ -106,6 +147,7 @@ class RibbonSmallButton(_Squeezable, QtWidgets.QToolButton):
         self.setCursor(QtCore.Qt.PointingHandCursor)
         self.setSizePolicy(QtWidgets.QSizePolicy.Minimum,
                            QtWidgets.QSizePolicy.Fixed)
+        self.clicked.connect(lambda _=False: _LastCommand.remember(self))
 
     def set_compact(self, on: bool) -> None:
         """Icon only, packed tight, or icon and caption."""

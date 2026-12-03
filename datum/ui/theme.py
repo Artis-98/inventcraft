@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sys
+
 from typing import Any, Dict, Optional
 
-from PySide6 import QtGui
+from PySide6 import QtCore, QtGui
 
 from ..core import prefs as user_prefs
 
@@ -366,6 +368,46 @@ for _name, _value in LIGHT.items():
     setattr(C, _name, _value)
 
 
+SYSTEM_SUFFIX = "_system"
+for _key, _name in (("midnight", "Midnight Navy"), ("copper", "Copper Rust"),
+                    ("charcoal", "Charcoal"), ("olive", "Olive Moss")):
+    THEME_NAMES[_key + SYSTEM_SUFFIX] = _name + ", following the system"
+
+
+def system_is_dark() -> bool:
+    """Whether the operating system is set to a dark look right now."""
+    try:
+        app = QtGui.QGuiApplication.instance()
+        if app is not None:
+            scheme = app.styleHints().colorScheme()
+            if scheme == QtCore.Qt.ColorScheme.Dark:
+                return True
+            if scheme == QtCore.Qt.ColorScheme.Light:
+                return False
+    except Exception:
+        pass
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion\Themes"
+                    r"\Personalize") as key:
+                return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+        except OSError:
+            return False
+    return False
+
+
+def resolve(name: str) -> str:
+    """The scheme a preference means now: a "_system" one is the light or
+    the dark version of its colour, as the system is set (FreeCAD #29297)."""
+    if name.endswith(SYSTEM_SUFFIX):
+        colour = name[:-len(SYSTEM_SUFFIX)]
+        return colour if system_is_dark() else colour + "_light"
+    return name
+
+
 def current_theme() -> str:
     return _current
 
@@ -378,6 +420,7 @@ def is_dark() -> bool:
 def set_theme(name: str) -> None:
     """Use a colour scheme: every named colour taken from it."""
     global _current
+    name = resolve(name)
     _current = name if name in THEMES else DEFAULT_THEME
     for key, value in THEMES[_current].items():
         setattr(C, key, value)
