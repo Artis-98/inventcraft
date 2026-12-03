@@ -145,11 +145,15 @@ class ExplodedView:
     # ----------------------------------------------------------- showing
 
     def _applied(self, step: Optional[int]) -> List[Move]:
-        """The moves that are applied: all of them for the whole view,
-        only that step's for a step."""
+        """The moves that are applied: all of them for the whole view; for
+        a step, that step's and every later one's, in step order.  What
+        happens after a step has not happened yet at it: a spool built in
+        steps 3 to 5 and dropped into its stand in step 6 is shown beside
+        the stand until then, not already in it."""
         if step is None or step <= 0:
             return list(self.moves)
-        return [m for m in self.moves if m.step == step]
+        later = [m for m in self.moves if m.step >= step]
+        return sorted(later, key=lambda m: m.step)
 
     def shown(self, occurrence_ids: Iterable[int],
               step: Optional[int] = None) -> List[int]:
@@ -183,14 +187,18 @@ class ExplodedView:
         steps: Dict[int, int] = {}
         for move in self._applied(step):
             m = move.matrix()
-            for oid in move.carry:
+            # a later step's move only carries this step's picture along:
+            # its own trail belongs on its own page
+            pending = step is not None and step > 0 and move.step > step
+            for oid in move.moved() if pending else move.carry:
                 # taken along: its trail, if any yet, goes with it, and it
                 # starts from where it has been carried to
-                if oid in centres and oid not in move.occurrences:
+                if oid in centres and (pending
+                                       or oid not in move.occurrences):
                     path = paths.setdefault(
                         oid, [np.array(centres[oid], float)])
                     paths[oid] = [m[:3, :3] @ p + m[:3, 3] for p in path]
-            for oid in move.occurrences:
+            for oid in ([] if pending else move.occurrences):
                 if oid not in centres:
                     continue
                 path = paths.setdefault(

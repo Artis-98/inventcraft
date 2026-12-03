@@ -22,6 +22,11 @@ are.
    distance=120, step=3)` (a distance of 0 just says "goes on in step 3"),
    `explode(action="turn", components=[...], direction="+Z", angle=90)`,
    `explode(action="title", step=1, title="Frame and shelves")`.
+   Parts only grounded in place, with no constraints, give auto nothing
+   to work from: write the steps with slide and turn instead. A later
+   step's move still applies on the earlier pages, so a sub-assembly
+   built in steps 3 to 5 and lowered in at step 6 (slide its base part
+   with `carry=[the rest]`) is drawn beside its stand until then.
 3. `save_document()` the assembly. Drawings and manuals read the saved
    file.
 

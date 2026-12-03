@@ -27,6 +27,28 @@ class ExplodeTest(unittest.TestCase):
                    distance=30))
         return v
 
+    def test_later_steps_have_not_happened_yet(self):
+        # a spool built in step 1 beside the stand (1), dropped in in step 2
+        v = ExplodedView("Build")
+        v.add(Move(step=1, occurrences=[3], direction=[1, 0, 0],
+                   distance=50))
+        v.add(Move(step=2, occurrences=[2], carry=[3],
+                   direction=[0, 0, 1], distance=200))
+        at1 = v.transforms(1)
+        # in step 1 the spool is still lifted by step 2's move, and its
+        # bearing (3) is pulled out of it as well as lifted
+        self.assertAlmostEqual(at1[2][2, 3], 200)
+        self.assertAlmostEqual(at1[3][2, 3], 200)
+        self.assertAlmostEqual(at1[3][0, 3], 50)
+        centres = {2: (0, 0, 0), 3: (0, 0, 0)}
+        trails = v.trails_of(centres, 1)
+        # only step 1's own trail, lifted with the spool
+        self.assertEqual([(t[0], t[1]) for t in trails], [(3, 1)])
+        self.assertAlmostEqual(trails[0][2][0][2], 200)
+        # in step 2 only the drop
+        self.assertEqual(set(v.transforms(2)), {2, 3})
+        self.assertAlmostEqual(v.transforms(2)[3][0, 3], 0)
+
     def test_steps(self):
         v = self.view()
         self.assertEqual(v.steps(), [1, 2])
