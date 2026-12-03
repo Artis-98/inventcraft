@@ -233,7 +233,9 @@ async def main():
                   .read_only_hint is True)
             check("build documents its ops", "fillet" in
                   (tools["build"].description or ""))
-            check("the default surface stays small", len(tools) <= 33,
+            # 35 since 0.6.0: self_check and assemble earn their place
+            # (an agent kit with 66 tools spent 23 000 tokens on them)
+            check("the default surface stays small", len(tools) <= 35,
                   len(tools))
             check("the drawing tools are off by default (+drawing)",
                   not [n for n in tools if n.startswith("drawing_")],

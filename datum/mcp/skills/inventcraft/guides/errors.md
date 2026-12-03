@@ -106,6 +106,7 @@ passed `keep_partial`.
 | `TIMEOUT` | A script ran past its timeout. | Raise timeout (max 240 s) or do less per call. |
 | `TOO_COMPLEX` | The body has too many faces to read (5000). | Split the import into parts, or hand-model it. |
 | `TOO_MANY` | An evaluate would build more variants than the most allowed (200). | Use fewer values, or optimise(), which searches with a budget. |
+| `TOO_MANY_DOCUMENTS` | The host holds as many documents as it keeps open, and every one has changes not saved. | save_document() or close_document() some, then try again. |
 | `UNKNOWN_MATERIAL` | No material of that name. | ic://materials lists them. |
 | `UNKNOWN_METHOD` | Internal: the server asked the host for a method it does not have. | Report it. |
 | `UNKNOWN_OP` | There is no op of that type. | ic://schema/ops lists them. |

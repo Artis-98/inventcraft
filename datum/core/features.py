@@ -503,6 +503,10 @@ class Feature:
     # the solids a joining, cutting or intersecting feature works on, by
     # name; empty means the one its material meets.  See BuildContext.apply
     solids: List[str] = field(default_factory=list)
+    # why it is there, in a sentence: "seat for the 6805 bearing, pressed
+    # in from outside". Kept with the feature so the next person, or agent,
+    # knows what it is for before changing it
+    intent: str = ""
 
     # -- interface ----------------------------------------------------------
 
@@ -547,6 +551,8 @@ class Feature:
             d["param_comments"] = dict(self.param_comments)
         if self.solids:
             d["solids"] = list(self.solids)
+        if self.intent:
+            d["intent"] = self.intent
         d.update(self.field_dict())
         return d
 
@@ -564,6 +570,7 @@ class Feature:
         feat.param_comments = {str(k): str(v) for k, v in
                                (data.get("param_comments") or {}).items()}
         feat.solids = [str(n) for n in (data.get("solids") or []) if n]
+        feat.intent = str(data.get("intent") or "")
         feat.load_fields(data)
         return feat
 

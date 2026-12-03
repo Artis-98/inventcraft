@@ -448,4 +448,24 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
             "items": len(items)}
     if len(glass) > LAYERS:
         info["see_through_not_drawn"] = len(glass) - LAYERS
+    from . import render
+    picture = _mark_axes(picture, render.axis_segments(direction, up, size))
+    info["looking"] = render.describe_view(direction)
+    info["axes"] = "marked bottom left: X red, Y green, Z blue"
     return png((picture * 255.0 + 0.5).clip(0, 255).astype(np.uint8)), info
+
+
+def _mark_axes(picture: np.ndarray, segments) -> np.ndarray:
+    """The axis marker painted into a finished picture, two pixels wide."""
+    height, width = picture.shape[:2]
+    for colour, x0, y0, x1, y1 in segments:
+        steps = int(max(abs(x1 - x0), abs(y1 - y0)) * 2) + 1
+        t = np.linspace(0.0, 1.0, steps)
+        xs = x0 + (x1 - x0) * t
+        ys = y0 + (y1 - y0) * t
+        rgb = np.array(colour, dtype=float) / 255.0
+        for ox, oy in ((0, 0), (1, 0), (0, 1)):
+            px = np.clip(np.round(xs).astype(int) + ox, 0, width - 1)
+            py = np.clip(np.round(ys).astype(int) + oy, 0, height - 1)
+            picture[py, px] = rgb
+    return picture

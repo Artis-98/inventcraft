@@ -51,6 +51,10 @@ TOPICS: Dict[str, tuple] = {
     "making": ("Making: exploded views, manuals, processes, milling",
                "Exploded views in steps, picture manuals, how each part "
                "is made, 3D milling G-code: the +making tool group."),
+    "recipes": ("Recipes", "Proven plans for common jobs: a bracket, an "
+                "electronics enclosure, a bearing housing, a two part spool "
+                "on a stand, a welded frame; and the check and repair loop "
+                "every one ends with."),
     "model-states": ("Model states", "A family of parts in one file: "
                      "parameter, suppression and property variants."),
     "branches": ("Branches", "Try a change in isolation: create, "
@@ -101,10 +105,12 @@ and edit. So build a design someone can change, not only the right shape.
    every build reports them (`reqs 3/3 ✓`).
 3. **build()** in a few calls, in the usual order: datum planes, the
    base body, the main cuts and bosses, holes, patterns, then fillets and
-   chamfers last. Each call is one change, all or nothing.
+   chamfers last. Each call is one change, all or nothing. `sketches`
+   gives each sketch's DOF and which way its x, y and extrusion run.
 4. **Read the summary line** before anything else: `+Sketch +Extrusion
    | V 48 200 mm³ (+12 000) | F 14 E 36 | 1 solid | reqs 3/3 ✓`.
-   A cut whose volume change is 0 did nothing; 2 solids where you wanted
+   `NO EFFECT: <name>` is a feature that changed nothing (a cut that
+   missed the body, a join inside it); 2 solids where you wanted
    one means something did not touch; a volume a thousand times off is a
    unit slip.
 5. **inspect()** with `expected` (bbox, volume, solids, valid): numbers
@@ -114,7 +120,8 @@ and edit. So build a design someone can change, not only the right shape.
 6. **render_view()** to see the form: iso first, then the view that
    shows what you changed. `style="shaded"` is how it really looks (flat
    spots, colours, finish; `section`, `focus`); lines are for exact edges.
-   `highlight` shows what a reference names,
+   A marker bottom left shows X red, Y green, Z blue, and `looking` says
+   where the camera is. `highlight` shows what a reference names,
    `highlight_edges` what an edge query picks, before you fillet them.
 7. **Refine** with one-op builds, edit_feature(), or properties()
    (`parameters={"w": 160}`). Check a sketch with sketch_status().
@@ -128,8 +135,8 @@ and edit. So build a design someone can change, not only the right shape.
 
 - Size everything from parameters: `"w/2 - wall"`, never a hand-worked
   number. The build warns (`lint`) when one number keeps coming back.
-- Name features (`"name":"Mounting holes"`) and use `id`s within a build:
-  `"$s1"`, `"$e1.end"`.
+- Name features (`"name":"Mounting holes"`), say why (`"why":"M3 inserts
+  for the lid"`, shown in the tree), and use `id`s: `"$s1"`, `"$e1.end"`.
 - Pick geometry by rule or by definition, never by index
   (ic://guide/references).
 - Try risky steps with `dry_run`, or snapshot() first and come back.
@@ -164,6 +171,9 @@ document is never saved over it (`FILE_OPEN_IN_APP`). If they edited since
 you read, the change is refused as `STALE_REVISION` with `changes` saying
 which features and parameters moved: read again, then redo it.
 
+Documents stay open in the host until closed or it restarts (HOST_LOST);
+past 40 the oldest saved, unchanged one is closed to make room (said in
+`closed_to_make_room`). A run_script starts fresh every time.
 Files, limits and what in a file is data: ic://guide/safety.
 
 Other guides: %s.
@@ -1188,13 +1198,75 @@ top of the stock at its lower left corner.
 """
 
 
+def _recipes(f: Dict[str, Any]) -> str:
+    return """# Recipes
+
+Plans that have worked, step by step. Real features every time: a sketch
+and an extrude a person can edit, never a raw script for what an op does.
+Give every feature a `why`.
+
+## Every recipe ends the same way
+
+1. self_check(): every check that applies, findings or a pass.
+2. render_view() iso and the view that shows the change; read `looking`
+   and the X/Y/Z marker before judging up, front or left.
+3. A finding or a picture that looks wrong: fix that one feature with a
+   one-op build or edit_feature, and go back to 1. Never stack fixes.
+4. Change a main parameter 30 %% and back: still builds, still passes.
+
+## Bracket (L, with holes and a gusset)
+
+Parameters first (thickness, legs, hole size and pitch). Sketch the L
+profile on a side plane, extrude its width. Holes with the hole op from
+sketch points, sized for the screw (clearance, or 2.85 mm for an M3
+thread-forming screw in plastic). A gusset as a triangle sketch on the
+middle plane, extruded symmetric. Fillet the inside corner last.
+
+## Electronics enclosure (box and lid)
+
+Import the board (a .kicad_pcb comes in with its outline and holes) or
+place its STEP with simplify=true. Box: rectangle round the board plus
+clearance, extrude, shell open at the top, wall from a parameter.
+Standoffs: circles on the board's hole centres, extruded from the floor,
+with a hole for the insert. Lid: a new part sized from the box's
+parameters, with a lip 0.3 mm inside the wall. Cut-outs for connectors
+from the board's own geometry. Check: assemble box, board and lid, then
+self_check for clashes.
+
+## Bearing housing
+
+Bore = bearing outside diameter plus the press allowance for the process
+(printed: about +0.15). A shoulder behind it that only meets the outer
+ring (outer ring diameter minus 2 to 4 mm), a lead-in chamfer at the
+mouth. Two bearings side by side when the shaft is long or loaded.
+
+## Two part spool on a stand (proven: Pallet Filament Spool v2)
+
+Each half one revolve of its half profile (flange, core, hub), axis Z.
+Join them with a sleeve 30 mm or more deep, lugs in blind L grooves (a
+twist of 30 degrees), and spring tongues with a nub in a pocket for the
+click. Bearings in the hubs, hex axles that drop into open V slots in
+flat side plates, rails through slots in the plates, bolted with nuts in
+pockets. Place it all with `assemble`, then the exploded view and the
+manual (ic://guide/making).
+
+## Welded frame
+
+A skeleton part with the layout lines (ic://guide/skeleton), members on
+them from the profile library (ic://guide/frames), mitres at the
+corners, then the cut list. Base plates as sheet parts welded on.
+
+Other guides: %s.
+""" % ", ".join("ic://guide/%s" % t for t in TOPICS if t != "recipes")
+
+
 RENDER: Dict[str, Callable[[Dict[str, Any]], str]] = {
     "workflow": _workflow, "sketches": _sketches,
     "references": _references, "units": _units, "safety": _safety,
     "requirements": _requirements, "scripts": _scripts,
     "sheet-metal": _sheet_metal, "frames": _frames, "skeleton": _skeleton,
     "assemblies": _assemblies, "drawings": _drawings,
-    "making": _making,
+    "making": _making, "recipes": _recipes,
     "model-states": _model_states, "branches": _branches,
     "explore": _explore, "import": _import, "errors": _errors,
 }

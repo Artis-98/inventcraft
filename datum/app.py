@@ -255,6 +255,10 @@ def glcheck(app, window_class, report_path: str = "") -> int:
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
 
+    if "--check" in argv:
+        # a folder rebuilt and self checked without a window (batch.py)
+        from . import batch
+        return batch.main(argv[1:])
     if "--textconv" in argv:
         # git's textconv: a document as text for `git diff` (see
         # core.fileformat.text_dump and Projects, Edit, Git)

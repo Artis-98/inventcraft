@@ -116,7 +116,36 @@ class Workspace:
         """Told by a long request how far it has got (evaluate, optimise).
         A host that can pass it on does; here it is dropped."""
 
+    # A host that kept every document an agent ever opened went down with
+    # dozens held at once (a SolidWorks agent kit crashed at 31 open
+    # documents, 2 GB). Past this many, the oldest that is saved and
+    # unchanged is closed to make room; one holding changes never is.
+    MAX_OPEN = 40
+
+    def _make_room(self) -> None:
+        if len(self.entries) < self.MAX_OPEN:
+            return
+        for handle, entry in list(self.entries.items()):
+            if handle == self.active:
+                continue
+            if getattr(entry.document, "modified", False) or not entry.path:
+                continue
+            self.close(handle)
+            self.closed_for_room.append(handle)
+            if len(self.entries) < self.MAX_OPEN:
+                return
+        from .errors import BridgeError
+        raise BridgeError(
+            "TOO_MANY_DOCUMENTS",
+            "%d documents are open, every one with changes not saved"
+            % len(self.entries),
+            ["save_document() or close_document() some first; the host "
+             "keeps at most %d open." % self.MAX_OPEN])
+
     def add(self, document: Any, doc_type: str = "part") -> Entry:
+        if not hasattr(self, "closed_for_room"):
+            self.closed_for_room: List[str] = []
+        self._make_room()
         handle = "%s%d" % (self.PREFIX, self._next)
         self._next += 1
         entry = Entry(handle, document, doc_type)

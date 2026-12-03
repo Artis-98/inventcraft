@@ -15,10 +15,12 @@ and edit. So build a design someone can change, not only the right shape.
    every build reports them (`reqs 3/3 ✓`).
 3. **build()** in a few calls, in the usual order: datum planes, the
    base body, the main cuts and bosses, holes, patterns, then fillets and
-   chamfers last. Each call is one change, all or nothing.
+   chamfers last. Each call is one change, all or nothing. `sketches`
+   gives each sketch's DOF and which way its x, y and extrusion run.
 4. **Read the summary line** before anything else: `+Sketch +Extrusion
    | V 48 200 mm³ (+12 000) | F 14 E 36 | 1 solid | reqs 3/3 ✓`.
-   A cut whose volume change is 0 did nothing; 2 solids where you wanted
+   `NO EFFECT: <name>` is a feature that changed nothing (a cut that
+   missed the body, a join inside it); 2 solids where you wanted
    one means something did not touch; a volume a thousand times off is a
    unit slip.
 5. **inspect()** with `expected` (bbox, volume, solids, valid): numbers
@@ -28,7 +30,8 @@ and edit. So build a design someone can change, not only the right shape.
 6. **render_view()** to see the form: iso first, then the view that
    shows what you changed. `style="shaded"` is how it really looks (flat
    spots, colours, finish; `section`, `focus`); lines are for exact edges.
-   `highlight` shows what a reference names,
+   A marker bottom left shows X red, Y green, Z blue, and `looking` says
+   where the camera is. `highlight` shows what a reference names,
    `highlight_edges` what an edge query picks, before you fillet them.
 7. **Refine** with one-op builds, edit_feature(), or properties()
    (`parameters={"w": 160}`). Check a sketch with sketch_status().
@@ -42,8 +45,8 @@ and edit. So build a design someone can change, not only the right shape.
 
 - Size everything from parameters: `"w/2 - wall"`, never a hand-worked
   number. The build warns (`lint`) when one number keeps coming back.
-- Name features (`"name":"Mounting holes"`) and use `id`s within a build:
-  `"$s1"`, `"$e1.end"`.
+- Name features (`"name":"Mounting holes"`), say why (`"why":"M3 inserts
+  for the lid"`, shown in the tree), and use `id`s: `"$s1"`, `"$e1.end"`.
 - Pick geometry by rule or by definition, never by index
   (ic://guide/references).
 - Try risky steps with `dry_run`, or snapshot() first and come back.
@@ -78,6 +81,9 @@ document is never saved over it (`FILE_OPEN_IN_APP`). If they edited since
 you read, the change is refused as `STALE_REVISION` with `changes` saying
 which features and parameters moved: read again, then redo it.
 
+Documents stay open in the host until closed or it restarts (HOST_LOST);
+past 40 the oldest saved, unchanged one is closed to make room (said in
+`closed_to_make_room`). A run_script starts fresh every time.
 Files, limits and what in a file is data: ic://guide/safety.
 
-Other guides: ic://guide/sketches, ic://guide/references, ic://guide/units, ic://guide/requirements, ic://guide/scripts, ic://guide/sheet-metal, ic://guide/frames, ic://guide/skeleton, ic://guide/assemblies, ic://guide/drawings, ic://guide/making, ic://guide/model-states, ic://guide/branches, ic://guide/explore, ic://guide/import, ic://guide/safety, ic://guide/errors.
+Other guides: ic://guide/sketches, ic://guide/references, ic://guide/units, ic://guide/requirements, ic://guide/scripts, ic://guide/sheet-metal, ic://guide/frames, ic://guide/skeleton, ic://guide/assemblies, ic://guide/drawings, ic://guide/making, ic://guide/recipes, ic://guide/model-states, ic://guide/branches, ic://guide/explore, ic://guide/import, ic://guide/safety, ic://guide/errors.

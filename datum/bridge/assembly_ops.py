@@ -1453,3 +1453,71 @@ def bom(ws: Workspace, doc: str = "", structure: str = "both"
         len(flat), "" if len(flat) == 1 else "s", parts,
         "" if parts == 1 else "s", total / 1000.0)
     return out
+
+
+# ---------------------------------------------------------------- assemble
+
+ASSEMBLE_STEPS = ("place_component", "constrain", "create_component")
+
+
+@op
+def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
+             dry_run: bool = False,
+             expected_revision: Optional[int] = None) -> Dict[str, Any]:
+    """Many placements and constraints as one change: every step or none,
+    one undo step, one answer. Each step is {"place_component": {...}} or
+    {"constrain": {...}} (or create_component) with that tool's own
+    arguments; the assembly is the same for all of them."""
+    entry = ws.get(doc)
+    d = need_assembly(entry)
+    ops._check_revision(entry, expected_revision)
+    if not isinstance(steps, list) or not steps:
+        raise BridgeError("BAD_VALUE", "steps must be a non-empty list")
+    before_state = d.snapshot()
+    undo_depth = len(d._undo)
+    answers = []
+    try:
+        for i, step in enumerate(steps):
+            if not isinstance(step, dict) or len(step) != 1:
+                raise BridgeError("BAD_VALUE", "step %d is not one "
+                                  "{tool: {arguments}}" % i)
+            (tool, args), = step.items()
+            if tool not in ASSEMBLE_STEPS:
+                raise BridgeError("BAD_VALUE", "step %d: %r is not one of "
+                                  "%s" % (i, tool, ", ".join(ASSEMBLE_STEPS)))
+            args = dict(args or {})
+            args["doc"] = entry.handle
+            args.pop("expected_revision", None)
+            try:
+                got = ops.OPS[tool](ws, **args)
+            except BridgeError as exc:
+                raise BridgeError(
+                    exc.kind, "step %d (%s): %s" % (i, tool, exc.message),
+                    exc.hints + ["Nothing of the steps was kept: fix that "
+                                 "step and send them all again."],
+                    **exc.extra)
+            answers.append({"step": i, "tool": tool,
+                            "summary": got.get("summary", "")})
+    except Exception:
+        d.load_dict(json.loads(before_state))
+        del d._undo[undo_depth:]
+        d.rebuild()
+        raise
+    if dry_run:
+        d.load_dict(json.loads(before_state))
+        del d._undo[undo_depth:]
+        d.rebuild()
+    else:
+        # the steps' own undo steps folded into one
+        del d._undo[undo_depth:]
+        d._undo.append(before_state)
+        d._redo.clear()
+        d.modified = True
+        entry.touch()
+    report = d.last_report
+    return {"doc": entry.handle, "revision": entry.revision,
+            "dry_run": bool(dry_run), "steps": answers,
+            "summary": "%s %d step%s | %s | %s" % (
+                "would do" if dry_run else "did", len(answers),
+                "" if len(answers) == 1 else "s", _counts(d),
+                getattr(report, "solver", "") or "placed")}

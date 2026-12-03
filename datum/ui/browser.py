@@ -288,6 +288,10 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                                    "feature in the tree." % feature.summary())
             elif isinstance(feature, SketchFeature):
                 item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+            if getattr(feature, "intent", ""):
+                # what it is for, as whoever made it wrote it down
+                item.setToolTip(0, "%s\n\nWhy: %s" % (item.toolTip(0),
+                                                     feature.intent))
 
             if (isinstance(feature, SketchFeature)
                     and feature.id in self._hidden_sketches

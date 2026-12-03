@@ -119,8 +119,8 @@ def _dashed(points, dash: float):
 
 
 def draw(lines: Sequence[Tuple[str, Sequence[Tuple[float, float]]]],
-         size: Tuple[int, int] = (800, 600), margin: int = 24
-         ) -> Tuple[bytes, float]:
+         size: Tuple[int, int] = (800, 600), margin: int = 24,
+         marks: Optional[Sequence] = None) -> Tuple[bytes, float]:
     """Fit ``(kind, points)`` lines in model millimetres onto a picture.
 
     Returns the PNG and the scale in pixels per millimetre."""
@@ -154,6 +154,8 @@ def draw(lines: Sequence[Tuple[str, Sequence[Tuple[float, float]]]],
             else:
                 for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
                     canvas.line(x0, y0, x1, y1, colour, bold)
+    for colour, x0, y0, x1, y1 in marks or ():
+        canvas.line(x0, y0, x1, y1, colour, 2.0)
     return canvas.png(), scale
 
 
@@ -202,7 +204,69 @@ def render_shape(shape, view="iso", size=(800, 600), hidden: bool = True,
                     flat = [hlr.to_paper(p, frame) for p in pts]
                     lines.append(("highlight",
                                   [(x - cx, y - cy) for x, y in flat]))
-    png, scale = draw(lines, size)
+    png, scale = draw(lines, size,
+                      marks=axis_segments(direction, up, size))
     return png, {"view": view if isinstance(view, str) else list(view),
                  "size": list(size), "px_per_mm": round(scale, 4),
-                 "lines": len(lines)}
+                 "lines": len(lines),
+                 "looking": describe_view(direction),
+                 "axes": "marked bottom left: X red, Y green, Z blue"}
+
+
+# ---------------------------------------------------------- which way is up
+
+AXIS_COLOURS = {"X": (210, 50, 50), "Y": (40, 150, 60), "Z": (50, 90, 220)}
+
+# each letter as strokes in a 0..1 box, y up
+_GLYPHS = {
+    "X": [((0, 0), (1, 1)), ((0, 1), (1, 0))],
+    "Y": [((0, 1), (0.5, 0.5)), ((1, 1), (0.5, 0.5)), ((0.5, 0.5), (0.5, 0))],
+    "Z": [((0, 1), (1, 1)), ((1, 1), (0, 0)), ((0, 0), (1, 0))],
+}
+
+
+def describe_view(direction: Sequence[float]) -> str:
+    """Where the camera is, in words: "from the front right, above". The
+    direction is the way the viewer faces, so the camera sits against it
+    (CAD-GPT's agents built wheels flat for want of exactly this)."""
+    n = math.sqrt(sum(float(c) * float(c) for c in direction)) or 1.0
+    eye = [-float(c) / n for c in direction]
+    side = "right" if eye[0] > 0.3 else "left" if eye[0] < -0.3 else ""
+    depth = "front" if eye[1] < -0.3 else "back" if eye[1] > 0.3 else ""
+    height = "above" if eye[2] > 0.3 else "below" if eye[2] < -0.3 else ""
+    place = " ".join(w for w in (depth, side) if w)
+    words = ("from the %s" % place) if place else ""
+    if height:
+        words = (words + ", " + height) if words else "from straight " + height
+    return words or "from straight on"
+
+
+def axis_segments(direction, up, size, corner: int = 46
+                  ) -> List[Tuple[Tuple[int, int, int], float, float, float,
+                                  float]]:
+    """The X, Y and Z axes as the view sees them, each a coloured line
+    with its letter, in the picture's bottom left corner: (colour, x0, y0,
+    x1, y1) in pixels."""
+    from ..core import hlr
+    frame = hlr.camera(direction, up)
+    origin = hlr.to_paper((0.0, 0.0, 0.0), frame)
+    ox, oy = 16 + corner * 0.55, size[1] - 16 - corner * 0.55
+    length = corner * 0.55
+    out = []
+    for name, axis in (("X", (1.0, 0.0, 0.0)), ("Y", (0.0, 1.0, 0.0)),
+                       ("Z", (0.0, 0.0, 1.0))):
+        tip = hlr.to_paper(axis, frame)
+        dx, dy = tip[0] - origin[0], tip[1] - origin[1]
+        if math.hypot(dx, dy) < 0.08:
+            # pointing straight at the camera or away: a dot with its letter
+            dx = dy = 0.0
+        ex, ey = ox + dx * length, oy - dy * length
+        colour = AXIS_COLOURS[name]
+        out.append((colour, ox, oy, ex, ey))
+        # the letter just past the tip
+        lx = ex + (dx * 9 if abs(dx) > 1e-9 else 4) - 3
+        ly = ey - (dy * 9 if abs(dy) > 1e-9 else 4) - 3
+        for (a, b) in _GLYPHS[name]:
+            out.append((colour, lx + a[0] * 6, ly + (1 - a[1]) * 7,
+                        lx + b[0] * 6, ly + (1 - b[1]) * 7))
+    return out

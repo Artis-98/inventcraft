@@ -565,6 +565,16 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
 
 
 @server.tool(annotations=READ)
+def self_check(doc: str = "") -> Any:
+    """Before saying a design is done: every check that applies, in one
+    call. A part: valid solid, one body, every feature builds, every sketch
+    fully defined, requirements met. An assembly: no clashes, every
+    constraint holds. ok=true with the list of what passed, or findings
+    that each name what to look at."""
+    return _call("self_check", doc=doc or None)
+
+
+@server.tool(annotations=READ)
 def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None
             ) -> Any:
     """Measure the model: bounding box, volume (mm³), mass (g) for its
@@ -1232,6 +1242,8 @@ async def run_script(ctx: Context, code: str, doc: str = "",
     what it changed in the tree and parameters (compared by feature id)
     is applied to the real part as one build: all or nothing, one undo
     step, the usual summary. The real document never runs your code.
+    Each run starts fresh: variables, imports and anything else a script
+    made are gone when it ends; only what it changed in the part lasts.
     This is not a sandbox: the script has the user's privileges. timeout
     (s, default 60, max 240) stops it; safe_mode (default on) refuses
     imports other than math-like modules, file access and dunder tricks,
@@ -1656,6 +1668,20 @@ async def create_component(ctx: Context, file: str, doc: str = "",
         "create_component", doc=doc or None, file=file, on=on or "XY",
         name=name or None, dry_run=dry_run,
         expected_revision=None if dry_run else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
+def assemble(steps: List[Dict[str, Any]], doc: str = "",
+             dry_run: bool = False) -> Any:
+    """Many placements and constraints in one call, as one change: every
+    step or none, one undo step. steps is a list, each one tool with its
+    own arguments: {"place_component": {"file": ..., "name": ...}},
+    {"constrain": {"a": ..., "b": ..., "kind": "insert"}}, or
+    {"create_component": {...}}. Use it for a part and its constraints,
+    or eight screws: a failure names the step and keeps nothing."""
+    return _call("assemble", steps=steps, doc=doc or None,
+                 dry_run=dry_run or None,
+                 expected_revision=None if dry_run else _changing(doc))
 
 
 @server.tool(annotations=CHANGE)
@@ -2349,6 +2375,7 @@ def skeleton_set(set: Dict[str, Any], doc: str = "",
 # removed again when the group is turned off (--tools)
 GROUPS: Dict[str, List[str]] = {
     "assembly": ["place_component", "create_component", "constrain",
+                 "assemble",
                  "assembly_check", "bom", "build_project"],
     # exploded views and manuals, how parts are made, 3D milling
     "making": ["exploded_views", "explode", "manual", "manufacturing",

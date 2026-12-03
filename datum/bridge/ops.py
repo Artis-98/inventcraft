@@ -415,6 +415,8 @@ def model_tree(ws: Workspace, doc: str = "") -> Dict[str, Any]:
         for f in d.features:
             item = {"id": f.id, "name": f.name, "type": f.type_name,
                     "summary": f.summary()}
+            if getattr(f, "intent", ""):
+                item["why"] = f.intent
             if f.suppressed:
                 item["suppressed"] = True
             err = errors.get(f.id) or getattr(f, "error", "")
@@ -632,7 +634,16 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
     else:
         from . import shade
         items = _drawn_items(entry)
-        box = _focus_box(items, focus) if focus else None
+        box = _focus_box(items, focus, entry) if focus else None
+        if isinstance(section, dict) and section.get("through"):
+            # a cut through the middle of a named feature
+            through = feature_box(entry, str(section["through"]))
+            if through is None:
+                raise BridgeError("BAD_REF", "no feature %r to cut through"
+                                  % section["through"])
+            section = {k: v for k, v in section.items() if k != "through"}
+            section["origin"] = [(through[i] + through[i + 3]) / 2.0
+                                 for i in range(3)]
         direction, up = render.view_direction(view)
         png, info = shade.render_items(
             items, direction, up, (width, height),
@@ -694,8 +705,31 @@ def _drawn_items(entry: Entry) -> List[Dict[str, Any]]:
     return out
 
 
-def _focus_box(items: List[Dict[str, Any]], focus: Any) -> List[float]:
-    """A box to zoom to: given outright, or round named components."""
+def feature_box(entry: Entry, name: str) -> Optional[List[float]]:
+    """The box round the faces a feature of a part made, found by the
+    feature's name: what "show me the bearing seat" zooms to."""
+    from ..core import provenance
+    if entry.doc_type != "part":
+        return None
+    d = entry.document
+    feature = next((f for f in d.features if f.name == name), None)
+    shape = d.shape
+    if feature is None or shape is None:
+        return None
+    mark = "%d:" % feature.id
+    faces = [f for f in kernel.faces(shape)
+             if any(r.startswith(mark)
+                    for r in provenance.roles_of(shape, f))]
+    if not faces:
+        return None
+    box = kernel.exact_bounding_box(kernel.compound(faces))
+    return list(box)
+
+
+def _focus_box(items: List[Dict[str, Any]], focus: Any,
+               entry: Optional[Entry] = None) -> List[float]:
+    """A box to zoom to: given outright, round named components, or in a
+    part round the faces a named feature made."""
     if (isinstance(focus, (list, tuple)) and len(focus) == 6
             and all(isinstance(v, (int, float)) for v in focus)):
         return ([min(focus[i], focus[i + 3]) for i in range(3)]
@@ -707,12 +741,20 @@ def _focus_box(items: List[Dict[str, Any]], focus: Any) -> List[float]:
                           "[x0, y0, z0, x1, y1, z1]")
     found = [it for it in items if it["name"] in names]
     missing = set(names) - {it["name"] for it in found}
+    feature_boxes = []
+    if missing and entry is not None:
+        for name in sorted(missing):
+            box = feature_box(entry, name)
+            if box is not None:
+                feature_boxes.append(box)
+                missing.discard(name)
     if missing:
         raise BridgeError(
             "BAD_REF", "no component %s to focus on"
             % ", ".join(sorted(missing)),
             ["Here: %s" % ", ".join(sorted({it["name"] for it in items}))])
     boxes = [kernel.bounding_box(it["shape"]) for it in found]
+    boxes += feature_boxes
     return ([min(b[i] for b in boxes) for i in range(3)]
             + [max(b[i] for b in boxes) for i in range(3, 6)])
 
@@ -738,6 +780,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     waiting: Dict[int, str] = {}
     failure: Optional[Dict[str, Any]] = None
     done = 0
+    no_effect: List[Dict[str, Any]] = []
+    last = before
     for i, spec in enumerate(ops):
         try:
             if ws.should_cancel():
@@ -769,6 +813,16 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                 raise BridgeError(
                     "FEATURE_FAILED", new_errors[0][1],
                     classify(RuntimeError(new_errors[0][1]))["hints"])
+            # a feature meant to change the solid that left it exactly as
+            # it was is reported, never passed off as done (agents' tools
+            # elsewhere report success on a cut that cut nothing)
+            now = metrics(d.shape)
+            if (spec.get("op") in SHAPE_OPS
+                    and spec.get("operation") not in ("new", "intersect")
+                    and _unchanged(last, now)):
+                no_effect.append({"index": i, "op": spec.get("op"),
+                                  "name": spec.get("name") or spec.get("id")})
+            last = now
             done += 1
         except Exception as exc:
             failure = classify(exc)
@@ -793,11 +847,22 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     }
     if job.vias:
         result["refs"] = job.vias
+    if getattr(job, "sketch_dof", None) and not roll_back:
+        result["sketches"] = job.sketch_dof
+    if no_effect and not roll_back:
+        result["no_effect"] = no_effect
+        result.setdefault("warnings", [])
+        for item in no_effect:
+            result["warnings"].append(
+                "op %d (%s %s) did not change the solid: %s"
+                % (item["index"], item["op"], item["name"] or "",
+                   NO_EFFECT_HINTS.get(item["op"], "check that it reaches "
+                                       "the body")))
     # what the rebuild noticed: a pick found by where it was and not by the
     # feature that made it, an edge that could not be found
     fresh = [w for w in d.last_report.warnings if w not in known_warnings]
     if fresh and not roll_back:
-        result["warnings"] = fresh
+        result["warnings"] = fresh + result.get("warnings", [])
     still = {f.id: f.name for f in d.features}
     waiting_names = [still[fid] for fid in waiting if fid in still]
     if waiting_names and not roll_back:
@@ -830,6 +895,32 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         result["reqs"] = got["summary"]
     result["summary"] = _summary(result, d)
     return result
+
+
+# ops that exist to change the solid: one that leaves it as it was failed
+SHAPE_OPS = {"extrude", "revolve", "sweep", "loft", "hole", "fillet",
+             "chamfer", "shell", "pattern", "mirror", "coil", "thread",
+             "emboss", "combine", "split", "flange", "hem", "fold",
+             "contour_flange", "corner_seam", "direct", "move"}
+NO_EFFECT_HINTS = {
+    "extrude": "a cut or join that misses the body, or a join wholly "
+               "inside it; check the sketch's plane and the direction",
+    "revolve": "the profile may lie inside the body already, or miss it",
+    "hole": "the hole may miss the body: check the points and the face",
+    "fillet": "the edges may not be on the body any more",
+    "chamfer": "the edges may not be on the body any more",
+    "pattern": "the copies may overlap the original or miss the body",
+    "mirror": "the mirror may land on top of the original",
+    "combine": "the tool body may not touch the target",
+}
+
+
+def _unchanged(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    """The solid exactly as it was: same volume, faces and edges."""
+    if not b.get("solids"):
+        return False
+    return (abs(a["volume"] - b["volume"]) <= 1e-6 * max(1.0, a["volume"])
+            and a["faces"] == b["faces"] and a["edges"] == b["edges"])
 
 
 def _needs_no_body(d: Document, spec: Any) -> bool:
@@ -875,6 +966,9 @@ def _summary(r: Dict[str, Any], d: Document) -> str:
         _fmt(a["volume"]), _signed(dl["volume"]), a["faces"], a["edges"],
         a["solids"], "" if a["solids"] == 1 else "s")
     bits = [head]
+    if r.get("no_effect"):
+        bits.append("NO EFFECT: %s" % ", ".join(
+            str(x["name"] or x["op"]) for x in r["no_effect"]))
     if made:
         bits.append(made)
     bits += [geo, "rev %d" % r["revision"]]
@@ -1636,6 +1730,15 @@ def call(ws: Workspace, method: str, params: Dict[str, Any]
             seen.setdefault(item["hash"], item)
         result["code_to_allow"] = list(seen.values())
     del codepolicy.pending[:]
+    # documents closed to keep the host under its limit: said, not hidden
+    closed = getattr(ws, "closed_for_room", None)
+    if closed and isinstance(result, dict):
+        result["closed_to_make_room"] = list(closed)
+        result.setdefault("warnings", []).append(
+            "closed %s (saved, unchanged) to keep under %d open documents; "
+            "open_document() brings one back" % (", ".join(closed),
+                                                 ws.MAX_OPEN))
+        del closed[:]
     return result
 
 
@@ -1681,3 +1784,80 @@ from . import explore_ops  # noqa: E402,F401
 from . import project_ops  # noqa: E402,F401
 from . import import_ops  # noqa: E402,F401
 from . import make_ops  # noqa: E402,F401
+
+
+# ---------------------------------------------------------------- self check
+
+
+@op
+def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
+    """Everything worth checking before calling a design done, in one call:
+    for a part, a valid solid, one body unless it was meant, features that
+    failed, sketches left free, the requirements; for an assembly, its own
+    check (failed constraints, clashes, what is still free). Findings
+    name what to look at; an empty list is a pass."""
+    entry = ws.get(doc)
+    findings: List[str] = []
+    passed: List[str] = []
+    if entry.doc_type == "part":
+        d = entry.document
+        shape = d.shape
+        if shape is None or shape.IsNull():
+            findings.append("there is no solid yet")
+        else:
+            if kernel.is_valid(shape):
+                passed.append("the solid is valid")
+            else:
+                findings.append("the solid is not valid: a feature left "
+                                "bad geometry (check the last few)")
+            solids = len(kernel.solids(shape))
+            if solids > 1:
+                findings.append("%d separate solids: something does not "
+                                "touch, unless several bodies were meant"
+                                % solids)
+            else:
+                passed.append("one solid")
+        failed = [f.name for f in d.features if getattr(f, "error", "")]
+        if failed:
+            findings.append("features with errors: %s" % ", ".join(failed))
+        else:
+            passed.append("every feature builds")
+        free = []
+        for f in d.features:
+            sketch = getattr(f, "sketch", None)
+            if sketch is not None and getattr(sketch, "dof", 0):
+                free.append("%s (%d DOF)" % (f.name, sketch.dof))
+        if free:
+            findings.append("sketches not fully defined: %s; sketch_status "
+                            "says what can move" % ", ".join(free))
+        else:
+            passed.append("every sketch fully defined")
+        got = _requirements(d)
+        if got["results"]:
+            bad = [r for r in got["results"] if not r.get("pass")]
+            if bad:
+                findings.append("requirements not met: %s" % ", ".join(
+                    str(r.get("name", "?")) for r in bad))
+            else:
+                passed.append("requirements met (%s)" % got["summary"])
+    elif entry.doc_type == "assembly":
+        from .assembly_ops import assembly_check
+        check = assembly_check(ws, doc=entry.handle)
+        summary = check.get("summary", "")
+        hits = (check.get("interference") or {}).get("count", 0)
+        if hits:
+            findings.append("%d clash(es) between components: "
+                            "assembly_check lists them" % hits)
+        else:
+            passed.append("no clashes")
+        if " 0 failed" not in summary and "failed" in summary:
+            findings.append("constraints that fail: %s" % summary)
+        else:
+            passed.append("every constraint holds")
+    else:
+        passed.append("nothing to check for a %s yet" % entry.doc_type)
+    return {"doc": entry.handle, "revision": entry.revision,
+            "ok": not findings, "findings": findings, "passed": passed,
+            "summary": ("self check: all %d passed" % len(passed))
+            if not findings else "self check: %d to look at | %s"
+            % (len(findings), findings[0])}

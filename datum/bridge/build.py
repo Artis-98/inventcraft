@@ -389,6 +389,25 @@ class Build:
     # ops ---------------------------------------------------------------
 
     def run(self, spec: Dict[str, Any], index: int) -> None:
+        # "why": the intent, kept on the feature the op makes (or edits)
+        why = spec.get("why")
+        if why is not None:
+            spec = {k: v for k, v in spec.items() if k != "why"}
+            made_before = len(self.created)
+        self._run(spec, index)
+        if why is not None:
+            target = None
+            if len(self.created) > made_before:
+                target = self.doc.feature(self.created[-1]["id"])
+            elif spec.get("op") == "edit":
+                which = spec.get("feature")
+                target = (self.doc.feature(which) if isinstance(which, int)
+                          else next((f for f in self.doc.features
+                                     if f.name == which), None))
+            if target is not None:
+                target.intent = str(why).strip()
+
+    def _run(self, spec: Dict[str, Any], index: int) -> None:
         kind = spec.get("op")
         handler = getattr(self, "op_%s" % kind, None)
         if handler is not None:
@@ -857,6 +876,13 @@ class Build:
         if old_names:
             sk = self.keep_ids(feature, sk, old_names, names)
         self._driven(feature, sk, sb.new_dims, names)
+        # every sketch written, fully defined or not (SolidWorks agents ask
+        # for "fully defined, and checked")
+        self.sketch_dof = [x for x in getattr(self, "sketch_dof", [])
+                           if x["name"] != feature.name]
+        self.sketch_dof.append({"name": feature.name, "dof": int(sk.dof),
+                                "fully_defined": not sk.dof,
+                                "axes": _axes_text(sk.plane)})
         if sk.dof:
             self.notes.append("%s: %d DOF left (sketch_status says what can "
                               "move)" % (feature.name, sk.dof))
@@ -1213,6 +1239,24 @@ class Build:
 
 
 # ---------------------------------------------------------------- helpers
+
+
+def _direction_text(v) -> str:
+    """A direction as an axis name when it is one: +X, -Z; else numbers."""
+    for name, axis in (("X", 0), ("Y", 1), ("Z", 2)):
+        if abs(abs(v[axis]) - 1.0) < 1e-6:
+            return ("+" if v[axis] > 0 else "-") + name
+    return "[%s]" % ", ".join("%.3g" % c for c in v)
+
+
+def _axes_text(plane) -> str:
+    """Which way a sketch's own axes run in the model (CAD-GPT: agents
+    get positions and directions wrong for want of this)."""
+    n, x = plane.normal, plane.xdir
+    y = (n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2],
+         n[0] * x[1] - n[1] * x[0])
+    return "sketch x along %s, y along %s, extrudes towards %s" % (
+        _direction_text(x), _direction_text(y), _direction_text(n))
 
 
 def _num(v: float) -> str:

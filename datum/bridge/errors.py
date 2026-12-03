@@ -79,6 +79,10 @@ _RULES: List[Tuple[str, str, List[str]]] = [
 # ic://guide/errors is written from this table and the rules above, and a
 # test checks that every kind raised anywhere in the bridge is listed here.
 KINDS: Dict[str, Tuple[str, str]] = {
+    "TOO_MANY_DOCUMENTS": ("The host holds as many documents as it keeps "
+                           "open, and every one has changes not saved.",
+                           "save_document() or close_document() some, "
+                           "then try again."),
     "BAD_OP": ("An op is malformed: an unknown field, a missing one, or a "
                "value of the wrong shape.",
                "The error lists the fields the op takes; the op's schema "
