@@ -324,7 +324,7 @@ def write_drawing(doc, path: str, kind: str, options: ExportOptions,
         for i, sheet in enumerate(pages):
             target = numbered(path, sheet, i, many)
             if kind in ("dxf", "dwg"):
-                # a DWG is the DXF, converted: see core.dwg
+                # a .dwg path is written as DWG by core.dwgwrite
                 out.append(drawingexport.to_dxf(doc, sheet, target,
                                                 properties))
             elif kind == "svg":

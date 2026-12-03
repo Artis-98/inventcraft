@@ -31,6 +31,23 @@ def _pair(code: int, value: Any) -> str:
     return "%d\n%s\n" % (code, value)
 
 
+# AutoCAD's own codes for the drawing symbols, which every reader and every
+# font draws, where the characters themselves often come out as "?"
+_SYMBOLS = {"⌀": "%%c", "°": "%%d", "±": "%%p"}
+
+
+def acad_text(text: str) -> str:
+    """Drawing symbols as AutoCAD writes them: %%c diameter, %%d degree,
+    %%p plus or minus."""
+    return "".join(_SYMBOLS.get(ch, ch) for ch in text)
+
+
+def ascii_text(text: str) -> str:
+    """Anything past ASCII as AutoCAD's \\U+XXXX escape, for R12 DXF."""
+    return "".join(ch if ord(ch) < 128 else "\\U+%04X" % ord(ch)
+                   for ch in text)
+
+
 class DxfDocument:
     """Accumulates R12 entities, then renders the whole file."""
 
@@ -42,6 +59,8 @@ class DxfDocument:
         # every layer written has to be declared, or strict readers reject
         # the file rather than inventing the layer
         self.layers: List[str] = ["0"]
+        # the same entities as plain tuples, for the DWG writer
+        self.items: List[tuple] = []
 
     def _layer(self, name: str) -> str:
         if name not in self.layers:
@@ -62,6 +81,7 @@ class DxfDocument:
              layer: str = "0") -> None:
         self._touch(*a)
         self._touch(*b)
+        self.items.append(("line", layer, (a[0], a[1]), (b[0], b[1])))
         self.entities.append(
             _pair(0, "LINE") + _pair(8, self._layer(layer))
             + _pair(10, "%.6f" % a[0]) + _pair(20, "%.6f" % a[1])
@@ -70,8 +90,10 @@ class DxfDocument:
             + _pair(31, "0.0"))
 
     def text(self, at: Sequence[float], height: float, content: str,
-             layer: str = "0", align: str = "left") -> None:
-        """An R12 TEXT entity, placed by its baseline.
+             layer: str = "0", align: str = "left",
+             turn: float = 0.0) -> None:
+        """An R12 TEXT entity, placed by its baseline, ``turn`` degrees
+        anticlockwise.
 
         Written as one entity per line: R12 has no multi-line text, and a
         reader that meets a newline inside a TEXT string does something
@@ -82,28 +104,55 @@ class DxfDocument:
             return
         justify = {"left": 0, "centre": 1, "center": 1, "right": 2}.get(
             align, 0)
+        down = (math.sin(math.radians(turn)), -math.cos(math.radians(turn)))
         for index, piece in enumerate(content.split(chr(10))):
             if not piece:
                 continue
-            y = at[1] - index * height * 1.6
-            self._touch(at[0], y)
-            self._touch(at[0] + height * 0.7 * len(piece), y + height)
+            step = index * height * 1.6
+            x, y = at[0] + down[0] * step, at[1] + down[1] * step
+            piece = acad_text(piece)
+            self._touch(x, y)
+            self._touch(x + height * 0.7 * len(piece), y + height)
             body = (_pair(0, "TEXT") + _pair(8, self._layer(layer))
-                    + _pair(10, "%.6f" % at[0]) + _pair(20, "%.6f" % y)
+                    + _pair(10, "%.6f" % x) + _pair(20, "%.6f" % y)
                     + _pair(30, "0.0") + _pair(40, "%.6f" % height)
-                    + _pair(1, piece))
+                    + _pair(1, ascii_text(piece)))
+            if turn:
+                body += _pair(50, "%.6f" % (turn % 360.0))
             if justify:
                 # a justified TEXT needs its alignment point as well, or the
                 # code 72 is quietly ignored
                 body += (_pair(72, justify)
-                         + _pair(11, "%.6f" % at[0]) + _pair(21, "%.6f" % y)
+                         + _pair(11, "%.6f" % x) + _pair(21, "%.6f" % y)
                          + _pair(31, "0.0"))
             self.entities.append(body)
+            self.items.append(("text", layer, (x, y), height, piece,
+                               justify, math.radians(turn % 360.0)))
+
+    def solid(self, points: Sequence[Sequence[float]],
+              layer: str = "0") -> None:
+        """A filled triangle or four sided shape: an arrowhead, say."""
+        pts = [(p[0], p[1]) for p in points][:4]
+        if len(pts) < 3:
+            return
+        for p in pts:
+            self._touch(*p)
+        # SOLID's corners run 1, 2, 4, 3: a quad is given as a bow tie
+        corners = (pts + [pts[2]])[:4] if len(pts) == 3 else [
+            pts[0], pts[1], pts[3], pts[2]]
+        body = _pair(0, "SOLID") + _pair(8, self._layer(layer))
+        for i, p in enumerate(corners):
+            body += _pair(10 + i, "%.6f" % p[0]) + _pair(20 + i,
+                                                         "%.6f" % p[1])
+            body += _pair(30 + i, "0.0")
+        self.entities.append(body)
+        self.items.append(("solid", layer, corners))
 
     def circle(self, centre: Sequence[float], radius: float,
                layer: str = "0") -> None:
         self._touch(centre[0] - radius, centre[1] - radius)
         self._touch(centre[0] + radius, centre[1] + radius)
+        self.items.append(("circle", layer, (centre[0], centre[1]), radius))
         self.entities.append(
             _pair(0, "CIRCLE") + _pair(8, self._layer(layer))
             + _pair(10, "%.6f" % centre[0]) + _pair(20, "%.6f" % centre[1])
@@ -113,6 +162,8 @@ class DxfDocument:
             start_deg: float, end_deg: float, layer: str = "0") -> None:
         self._touch(centre[0] - radius, centre[1] - radius)
         self._touch(centre[0] + radius, centre[1] + radius)
+        self.items.append(("arc", layer, (centre[0], centre[1]), radius,
+                           start_deg, end_deg))
         self.entities.append(
             _pair(0, "ARC") + _pair(8, self._layer(layer))
             + _pair(10, "%.6f" % centre[0]) + _pair(20, "%.6f" % centre[1])
@@ -132,6 +183,9 @@ class DxfDocument:
         whole = abs(end_deg - start_deg) >= 360.0 - 1e-9
         a = 0.0 if whole else math.radians(start_deg) % (2 * math.pi)
         b = 2 * math.pi if whole else math.radians(end_deg) % (2 * math.pi)
+        self.items.append(("ellipse", layer, (centre[0], centre[1]),
+                           (rx * math.cos(t), rx * math.sin(t)),
+                           ry / rx if rx else 1.0, a, b))
         self.entities.append(
             _pair(0, "ELLIPSE") + _pair(8, self._layer(layer))
             + _pair(100, "AcDbEntity") + _pair(100, "AcDbEllipse")
@@ -149,6 +203,8 @@ class DxfDocument:
             return
         for p in points:
             self._touch(p[0], p[1])
+        self.items.append(("lwpolyline", layer,
+                           [(p[0], p[1]) for p in points], closed))
         body = (_pair(0, "LWPOLYLINE") + _pair(8, self._layer(layer))
                 + _pair(100, "AcDbEntity") + _pair(100, "AcDbPolyline")
                 + _pair(90, len(points)) + _pair(70, 1 if closed else 0))
@@ -189,11 +245,11 @@ class DxfDocument:
         return header + tables + body + _pair(0, "EOF")
 
     def save(self, path: str) -> str:
-        """Written as DXF; a path ending .dwg is converted to a DWG, see
-        core.dwg."""
+        """Written as DXF; a path ending .dwg is written as an AutoCAD 2000
+        DWG, see core.dwgwrite."""
         if path.lower().endswith(".dwg"):
-            from . import dwg
-            return dwg.save_as(path, self.save)
+            from . import dwgwrite
+            return dwgwrite.write(self, path)
         if not path.lower().endswith(".dxf"):
             path += ".dxf"
         with open(path, "w", encoding="ascii", errors="replace",

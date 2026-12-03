@@ -666,6 +666,8 @@ builds, colours, saves and places them all in one call.
 5. render_view(style="shaded") shows it in colour; render_view(highlight=[...]) and
    measure() take occurrence references too (measure the gap you meant).
 
+A new part in place: create_component(file=<new .icpart>, on=<face, part
+origin plane or "XY">), flush there; then sketch it on XY and save it.
 ## Occurrence references
 
 `<occurrence>/<reference in that part>`, in the grammar of
@@ -758,10 +760,13 @@ which is **off by default**: start the server with `--tools +drawing`.
    `diameter` for every round hole (`4x` for equal ones), `linear` between
    two points. `drawing_note(kind="hole_notes")` and `"centre_marks"` are
    automatic. For an assembly: `drawing_parts_list(balloons=true)`.
+   `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a
+   logo or photo on the sheet (sheet mm from the bottom left).
 7. **drawing_render()** and look at it; model_tree() has every view's
    position and size as numbers, and warns of overlaps and overflow.
 8. save_document(path=...) writes the .icdraw;
-   `drawing_export(path=...pdf)` or `.dxf`, `.svg`, `.png`.
+   `drawing_export(path=...pdf)` or `.dxf`, `.dwg` (AutoCAD 2000 DWG,
+   written by InventCraft, nothing to install), `.svg`, `.png`.
 
 ## Coordinates (all mm)
 

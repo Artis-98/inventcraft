@@ -1451,6 +1451,66 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
 
 
 @op
+def drawing_image(ws: Workspace, doc: str = "", file: str = "",
+                  at: Any = None, width: Any = None, angle: Any = 0.0,
+                  sheet: str = "", dry_run: bool = False,
+                  expected_revision: Optional[int] = None
+                  ) -> Dict[str, Any]:
+    """A picture (PNG, JPG...) on a sheet: a logo, a photo, a reference;
+    ``at`` its middle in sheet mm from the bottom left, ``width`` in mm
+    (the height follows the picture)."""
+    entry = ws.get(doc)
+    d = need_drawing(entry)
+    sh = _sheet(d, sheet)
+    path = ops._absolute(file, "drawing_image")
+    if not os.path.isfile(path):
+        raise BridgeError("NOT_FOUND", "no such file: %s" % path)
+    qt_application()
+    from PySide6 import QtCore, QtGui
+    picture = QtGui.QImage(path)
+    if picture.isNull():
+        raise BridgeError("BAD_FILE", "%s is not a picture Qt can read"
+                          % os.path.basename(path),
+                          ["PNG, JPG, BMP and GIF are read."])
+    buffer = QtCore.QBuffer()
+    buffer.open(QtCore.QIODevice.WriteOnly)
+    picture.save(buffer, "PNG")
+    data = bytes(buffer.data())
+    sheet_w, sheet_h = sh.extent()
+    wide = float(width) if width not in (None, "") else 40.0
+    if wide <= 0:
+        raise BridgeError("BAD_VALUE", "width is in mm and above 0")
+    high = wide * picture.height() / max(1, picture.width())
+    spot = _at(at, "at") or (sheet_w / 2.0, sheet_h / 2.0)
+
+    def mutate():
+        from ..core.sketch import Sketch
+        key = d.add_image(data)
+        sk = Sketch()
+        sk.add_image(key, wide, high, spot[0], spot[1],
+                     os.path.basename(path), float(angle or 0.0), 0.0)
+        taken = {s.name for s in sh.sketches}
+        n = 1
+        while "Sketch%d" % n in taken:
+            n += 1
+        made = dwg.DrawingSketch(id=d.new_id(), name="Sketch%d" % n,
+                                 view=0, sketch=sk.to_dict())
+        sh.sketches.append(made)
+        return made
+
+    def finish(made, report):
+        return {"sketch": made.name, "id": made.id,
+                "at": [round(spot[0], 3), round(spot[1], 3)],
+                "size": [round(wide, 3), round(high, 3)],
+                "summary": "%s on %s: %s, %.0f x %.0f mm | rev @REV@" % (
+                    os.path.basename(path), sh.name, made.name, wide,
+                    high)}
+
+    return _apply(entry, mutate, finish, dry_run, "drawing_image",
+                  expected_revision)
+
+
+@op
 def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
                        balloons: bool = True, columns: Any = None,
                        recurse: bool = False, sheet: str = "",
@@ -1631,16 +1691,16 @@ def drawing_render(ws: Workspace, doc: str = "", sheet: str = "",
 def drawing_export(ws: Workspace, path: str, doc: str = "",
                    sheet: str = "", overwrite: bool = False,
                    app_open: Any = None) -> Dict[str, Any]:
-    """The drawing as PDF (every sheet), or one sheet as DXF, SVG or PNG,
-    chosen by the extension of the absolute path."""
+    """The drawing as PDF (every sheet), or one sheet as DXF, DWG, SVG or
+    PNG, chosen by the extension of the absolute path."""
     entry = ws.get(doc)
     d = need_drawing(entry)
     path = ops._absolute(path, "drawing_export")
     ops._refuse_app_file(path, app_open, "exporting onto it")
     ext = os.path.splitext(path)[1].lower()
-    if ext not in (".pdf", ".dxf", ".svg", ".png"):
+    if ext not in (".pdf", ".dxf", ".dwg", ".svg", ".png"):
         raise BridgeError("BAD_FORMAT", "cannot export a drawing as %r"
-                          % ext, ["Formats: .pdf .dxf .svg .png"])
+                          % ext, ["Formats: .pdf .dxf .dwg .svg .png"])
     if os.path.exists(path) and not overwrite:
         raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
                           ["Pass overwrite: true only if the user asked."])
@@ -1657,7 +1717,8 @@ def drawing_export(ws: Workspace, path: str, doc: str = "",
         drawingexport.to_pdf(d, path, None, props)
     else:
         sh = _sheet(d, sheet)
-        if ext == ".dxf":
+        if ext in (".dxf", ".dwg"):
+            # a .dwg path is written as AutoCAD 2000 DWG, see core.dwgwrite
             drawingexport.to_dxf(d, sh, path, props)
         elif ext == ".svg":
             drawingexport.to_svg(d, sh, path, props)

@@ -483,8 +483,14 @@ def _problems(d: AssemblyDocument) -> Dict[int, str]:
         return all(d.occurrence(att.occurrence) is not None
                    and not d.occurrence(att.occurrence).suppressed
                    for att in (c.a, c.b))
+    def empty(c) -> bool:
+        # a part just made (create_component) and not modelled yet loads
+        # fine with no body: its constraint waits for the body, as in the
+        # app, and is not a failure
+        return c.error.endswith("has no body") and all(
+            not d.occurrence(att.occurrence).error for att in (c.a, c.b))
     return {c.id: c.error for c in d.constraints
-            if c.error and not c.suppressed and held(c)}
+            if c.error and not c.suppressed and held(c) and not empty(c)}
 
 
 def _apply(entry: Entry, mutate, finish, dry_run: bool = False,
@@ -801,6 +807,111 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "constrain",
                            expected_revision))
+
+
+# ---------------------------------------------------------------- create
+
+
+_ASSEMBLY_PLANES = {"XY": ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+                    "XZ": ((0.0, -1.0, 0.0), (1.0, 0.0, 0.0)),
+                    "YZ": ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))}
+
+
+@op
+def create_component(ws: Workspace, doc: str = "", file: str = "",
+                     on: Any = "XY", name: str = "", dry_run: bool = False,
+                     expected_revision: Optional[int] = None
+                     ) -> Dict[str, Any]:
+    """A new, empty part made in the assembly, as Inventor's Create
+    Component: saved at ``file`` and placed with its XY plane on ``on``,
+    a flat face (Bracket:1/Extrusion1.end), a part's origin plane
+    (Bracket:1/origin.XZ) or the assembly's own XY, XZ or YZ. On a face
+    it is held there by a Flush; on the assembly's plane it is grounded.
+    Its first sketch then goes on its XY plane, which is that face."""
+    import numpy as np
+    from ..core.document import Document
+    entry = ws.get(doc)
+    d = need_assembly(entry)
+    path = ops._absolute(file, "create_component")
+    if fileformat.type_for_path(path) != fileformat.PART:
+        raise BridgeError("BAD_FILE", "%s is not a .icpart path" % path)
+    if os.path.exists(path):
+        raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
+                          ["Name a new file; place_component() places an "
+                           "existing one."])
+    label = name.strip() if name else os.path.splitext(
+        os.path.basename(path))[0]
+    plane = str(on or "XY").strip()
+    res = AssemblyResolver(entry)
+    target: Optional[Attachment] = None
+    if plane.upper() in _ASSEMBLY_PLANES:
+        normal, xdir = _ASSEMBLY_PLANES[plane.upper()]
+        origin = (0.0, 0.0, 0.0)
+    else:
+        target = _attach(res, on, "on")
+        if target.frame.kind != c3.PLANE:
+            raise BridgeError(
+                "NOT_FLAT", "on: %s is not flat; a new part's first sketch "
+                "goes on a flat face or a plane" % plane,
+                ["Name a flat face, or an origin plane like "
+                 "%s/origin.XY." % plane.split("/", 1)[0]])
+        host = d.occurrence(target.occurrence)
+        normal = host.placement.apply_direction(target.frame.direction)
+        origin = host.placement.apply_point(target.frame.origin)
+        xdir = (1.0, 0.0, 0.0)
+    n = np.asarray(normal, dtype=float)
+    n = n / max(np.linalg.norm(n), 1e-12)
+    x = np.asarray(xdir, dtype=float)
+    x = x - n * float(x @ n)
+    if np.linalg.norm(x) < 1e-9:
+        x = np.asarray((0.0, 1.0, 0.0)) - n * n[1]
+    x = x / np.linalg.norm(x)
+    turn = np.column_stack((x, np.cross(n, x), n))
+
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    Document().save(path)
+
+    def mutate():
+        o = d.place(path, label=label)
+        o.placement = c3.Placement([float(c) for c in origin],
+                                   list(c3.rotation_vector(turn)))
+        if target is not None:
+            o.grounded = False
+            d.add_constraint(AssemblyConstraint(
+                kind=c3.FLUSH, a=target,
+                b=Attachment(occurrence=o.id, kind="face", ref=None,
+                             frame=c3.Frame(c3.PLANE, (0.0, 0.0, 0.0),
+                                            (0.0, 0.0, 1.0), 0.0,
+                                            "origin XY plane"),
+                             text="origin.XY")))
+        else:
+            o.grounded = True
+        return o
+
+    def finish(o: Occurrence, report: AssemblyReport):
+        dof = _freedom_by_name(d).get(o.name)
+        return {"occurrence": occurrence_info(d, o, dof), "path": path,
+                "assembly": report_info(report),
+                "next": ["open_document(path=%r), sketch on its XY plane "
+                         "(which lies on %s), extrude, save_document(); "
+                         "assembly_check() then shows it in place"
+                         % (path, plane)],
+                "summary": "created %s on %s, %s | %s | rev @REV@" % (
+                    o.name, plane, "grounded" if o.grounded
+                    else "flush to it", _counts(d))}
+
+    try:
+        result = _apply(entry, mutate, finish, dry_run, "create_component",
+                        expected_revision)
+    except Exception:
+        if os.path.exists(path):
+            os.remove(path)
+        raise
+    if dry_run and os.path.exists(path):
+        os.remove(path)
+    return _stamped(result)
 
 
 # ---------------------------------------------------------------- edit

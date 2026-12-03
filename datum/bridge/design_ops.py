@@ -277,9 +277,10 @@ def flat_pattern(ws: Workspace, doc: str = "", path: str = "",
     d = _need_part(entry)
     if path:
         path = ops._absolute(path, "flat_pattern")
-        if os.path.splitext(path)[1].lower() != ".dxf":
+        if os.path.splitext(path)[1].lower() not in (".dxf", ".dwg"):
             raise BridgeError("BAD_FORMAT", "a flat pattern is written as "
-                              ".dxf, not %r" % os.path.splitext(path)[1])
+                              ".dxf or .dwg, not %r"
+                              % os.path.splitext(path)[1])
         ops._refuse_app_file(path, app_open, "writing it")
         if os.path.exists(path) and not overwrite:
             raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,

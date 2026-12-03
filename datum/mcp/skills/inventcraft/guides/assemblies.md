@@ -27,6 +27,8 @@ builds, colours, saves and places them all in one call.
 5. render_view(style="shaded") shows it in colour; render_view(highlight=[...]) and
    measure() take occurrence references too (measure the gap you meant).
 
+A new part in place: create_component(file=<new .icpart>, on=<face, part
+origin plane or "XY">), flush there; then sketch it on XY and save it.
 ## Occurrence references
 
 `<occurrence>/<reference in that part>`, in the grammar of

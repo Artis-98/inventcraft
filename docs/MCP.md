@@ -161,8 +161,8 @@ What you see and can do:
 | Group | On by default | Tools |
 |---|---|---|
 | (core) | yes | `status`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
-| `assembly` | yes | `place_component`, `constrain`, `assembly_check`, `bom` |
-| `drawing` | no | `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
+| `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `bom` |
+| `drawing` | no | `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
 | `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check` |
 | `frames` | no | `frame_profiles`, `frame_insert`, `frame_treat`, `cut_list` |
 | `skeleton` | no | `skeleton_params`, `derive_part`, `skeleton_set` |
@@ -251,7 +251,8 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `measure` | One reference (area, normal, radius, length, position, a body's volume and box), or two (least distance, angle, plane gap, axis distance, centre distance) |
 | `requirements` | Read, set or remove what the part must be (mass, bbox, volume, clearance, hole count, parameter range); stored in the part, checked on every rebuild, reported in every build |
 | `run_script` | Python against the part in a separate host on a copy; what it changed is applied as one build. `timeout`, `safe_mode`, `dry_run`. Not a sandbox |
-| `place_component` | `+assembly`. Place a saved part or sub-assembly file in an assembly, with a name and an optional `transform`; the first is grounded |
+| `place_component` | `+assembly`. Place a saved part or sub-assembly file in an assembly, with a name and an optional `transform`; the first is grounded (`position [0,0,0]` with `grounded` is Place Grounded at Origin) |
+| `create_component` | `+assembly`. A new, empty part made in the assembly with its XY plane on a flat face, a part's origin plane or the assembly's own plane; held flush to the face, or grounded |
 | `constrain` | `+assembly`. Mate, flush, insert, tangent, angle or parallel between a face or edge of one occurrence and one of another; atomic, refused when nothing can satisfy it |
 | `assembly_check` | `+assembly`. Degrees of freedom per component, failed and redundant constraints, interference (pair, volume, place) |
 | `bom` | `+assembly`. Flat and structured bill of materials: quantity, part number, description, material, mass. Paged |
@@ -263,10 +264,11 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `branch` | Work on a copy of a saved design: `create`, `switch`, `check_in`, `merge` (a conflicting merge is refused and listed), `discard`, `list`; built on the file's version history; `diff` takes `branch:<name>` |
 | `drawing_create` | `+drawing`. A new drawing (.icdraw) of a saved part or assembly: sheet size, standard, template, title block properties |
 | `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view` | `+drawing`. The views, laid out clear of each other and of the title block at a standard scale; a projection by `place` (right, below, iso...) or by the view you want (`shows`); a section by a vertical or horizontal cut; a detail by centre and radius |
+| `drawing_image` | `+drawing`. A picture (PNG, JPG) on a sheet, kept in the drawing: a logo, a photo |
 | `drawing_dimension`, `drawing_note`, `drawing_parts_list` | `+drawing`. Overall, linear, diameter and radius dimensions tied to the model, notes and leaders, automatic hole notes and centre marks, a parts list with balloons for an assembly |
-| `drawing_render`, `drawing_export` | `+drawing`. The sheet as a PNG; PDF (every sheet), DXF, SVG or PNG to a path (refuses to overwrite; `overwrite` plus the user's yes) |
+| `drawing_render`, `drawing_export` | `+drawing`. The sheet as a PNG; PDF (every sheet), DXF, DWG, SVG or PNG to a path (refuses to overwrite; `overwrite` plus the user's yes) |
 | `sheet_rules` | `+sheetmetal`. A part's sheet metal rules, read or set: thickness, bend radius, K-factor (0 to 1, default 0.44), corner gap; setting converts the part |
-| `flat_pattern` | `+sheetmetal`. A sheet metal part laid flat: size, area, blank mass and the bend list (angle, inside radius, line, allowance, which way it folds); `path` writes a DXF (outline and holes on `OUTER_PROFILE`, bend centre lines on `BEND_CENTERLINE`); `k_factor` tries another value |
+| `flat_pattern` | `+sheetmetal`. A sheet metal part laid flat: size, area, blank mass and the bend list (angle, inside radius, line, allowance, which way it folds); `path` writes a DXF or DWG (outline and holes on `OUTER_PROFILE`, bend centre lines on `BEND_CENTERLINE`); `k_factor` tries another value |
 | `sheet_check` | `+sheetmetal`. Manufacturing rules with numbers: bend radius under 0.5 t, K-factor outside 0.25 to 0.5, flange under 4 t, hole within 2 t of a bend, a part that will not unfold (relief wanted: t wide, t + r deep) |
 | `frame_profiles` | `+frames`. The profile library: families, columns and sizes |
 | `frame_insert` | `+frames`. Members of a library profile along a skeleton sketch's lines, one part each, in a frame beside the assembly that follows the skeleton; later inserts add to the same frame |

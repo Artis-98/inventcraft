@@ -29,10 +29,13 @@ which is **off by default**: start the server with `--tools +drawing`.
    `diameter` for every round hole (`4x` for equal ones), `linear` between
    two points. `drawing_note(kind="hole_notes")` and `"centre_marks"` are
    automatic. For an assembly: `drawing_parts_list(balloons=true)`.
+   `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a
+   logo or photo on the sheet (sheet mm from the bottom left).
 7. **drawing_render()** and look at it; model_tree() has every view's
    position and size as numbers, and warns of overlaps and overflow.
 8. save_document(path=...) writes the .icdraw;
-   `drawing_export(path=...pdf)` or `.dxf`, `.svg`, `.png`.
+   `drawing_export(path=...pdf)` or `.dxf`, `.dwg` (AutoCAD 2000 DWG,
+   written by InventCraft, nothing to install), `.svg`, `.png`.
 
 ## Coordinates (all mm)
 

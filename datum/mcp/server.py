@@ -1489,6 +1489,8 @@ async def place_component(ctx: Context, doc: str = "", file: str = "",
     transform is optional, in mm and degrees: {"position":[x,y,z],
     "rotate":{"axis":[0,0,1],"angle":90}} or "euler":[rx,ry,rz]. The first
     component placed is grounded (fixed); grounded=true/false overrides.
+    Place Grounded at Origin, as Inventor's: transform={"position":[0,0,0]}
+    with grounded=true puts the part's origin on the assembly's, fixed.
     Answers with the occurrence, its bounding box and the degrees of
     freedom it has until constrained (constrain())."""
     if part_doc and not file:
@@ -1607,6 +1609,28 @@ async def build_project(ctx: Context, parts: List[Dict[str, Any]],
         return CallToolResult(content=[_text(result["summary"]),
                                        _text(result)], is_error=True)
     return result
+
+
+@server.tool(annotations=CHANGE)
+async def create_component(ctx: Context, file: str, doc: str = "",
+                           on: str = "XY", name: str = "",
+                           dry_run: bool = False) -> Any:
+    """Make a new, empty part inside an assembly, as Inventor's Create
+    Component. file is the absolute .icpart path for it (must not exist
+    yet). on is where its XY plane goes: a flat face of a placed part
+    ("Bracket:1/Extrusion1.end", see find_geometry), a part's origin plane
+    ("Bracket:1/origin.XZ"), or the assembly's own "XY", "XZ" or "YZ". On
+    a face it is held there by a Flush constraint and moves with that
+    part; on the assembly's plane it is grounded. Then open_document() the
+    new file, sketch on its XY plane (that face), extrude and save: the
+    assembly shows it where it was made."""
+    bad = await _guard(ctx, file, what="new part file")
+    if bad:
+        return bad
+    return await _blocking(
+        "create_component", doc=doc or None, file=file, on=on or "XY",
+        name=name or None, dry_run=dry_run,
+        expected_revision=None if dry_run else _changing(doc))
 
 
 @server.tool(annotations=CHANGE)
@@ -2027,6 +2051,27 @@ def drawing_note(view: str, doc: str = "", kind: str = "note",
 
 
 @server.tool(annotations=CHANGE)
+async def drawing_image(ctx: Context, file: str, doc: str = "",
+                        at: Optional[List[float]] = None,
+                        width: Optional[float] = None, angle: float = 0.0,
+                        sheet: str = "", dry_run: bool = False) -> Any:
+    """Put a picture (absolute path to a PNG, JPG, BMP or GIF) on a drawing
+    sheet: a company logo, a photo of the part, a reference image. `at` is
+    its middle in sheet mm from the sheet's bottom left (default the
+    sheet's middle), `width` in mm (default 40; the height keeps the
+    picture's proportions), `angle` in degrees anticlockwise. It is kept
+    inside the drawing file, prints, and goes into PDF, SVG and PNG
+    exports; in the app it is a sketch the user can drag and resize."""
+    bad = await _guard(ctx, file, what="picture file")
+    if bad:
+        return bad
+    return await _blocking(
+        "drawing_image", doc=doc or None, file=file, at=at, width=width,
+        angle=angle, sheet=sheet or None, dry_run=dry_run,
+        expected_revision=None if dry_run else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
 def drawing_parts_list(doc: str = "", view: str = "", balloons: bool = True,
                        columns: Optional[List[str]] = None,
                        recurse: bool = False, sheet: str = "",
@@ -2062,8 +2107,9 @@ async def drawing_export(ctx: Context, path: str, doc: str = "",
                          sheet: str = "", overwrite: bool = False,
                          confirm: bool = False) -> Any:
     """Write the drawing as PDF (every sheet, vector, to scale), or one
-    sheet as DXF (lines on layers by kind, mm), SVG or PNG, chosen by the
-    extension of the absolute path. Writing over an existing file is
+    sheet as DXF or DWG (AutoCAD 2000 DWG, written by InventCraft itself;
+    lines on layers by kind, mm, dimensions with their lines, arrows and
+    values), SVG or PNG, chosen by the extension of the absolute path. Writing over an existing file is
     refused unless overwrite is true, which you should pass only if the
     user asked for it; the user is then asked too (or pass confirm=true
     once they said yes), since an export keeps no old version."""
@@ -2103,7 +2149,8 @@ async def flat_pattern(ctx: Context, doc: str = "", path: str = "",
     arc it takes of the flat at the K-factor), whether it folds toward the
     front (the face the flat lies on) or away, and its line on the flat
     from the flat's lower left corner. With an absolute `path` ending in
-    .dxf it also writes the flat for cutting: outline and holes on layer
+    .dxf (or .dwg, AutoCAD 2000 DWG, written by InventCraft itself) it
+    also writes the flat for cutting: outline and holes on layer
     OUTER_PROFILE, bend centre lines on BEND_CENTERLINE (bend_lines=false
     leaves them out), origin at the lower left. k_factor tries another
     value without changing the part. Refuses a shape that cannot be
@@ -2276,8 +2323,8 @@ def skeleton_set(set: Dict[str, Any], doc: str = "",
 # tool groups: the tools of a group are registered like any others and
 # removed again when the group is turned off (--tools)
 GROUPS: Dict[str, List[str]] = {
-    "assembly": ["place_component", "constrain", "assembly_check", "bom",
-                 "build_project"],
+    "assembly": ["place_component", "create_component", "constrain",
+                 "assembly_check", "bom", "build_project"],
     # exploded views and manuals, how parts are made, 3D milling
     "making": ["exploded_views", "explode", "manual", "manufacturing",
                "mill"],
@@ -2287,7 +2334,8 @@ GROUPS: Dict[str, List[str]] = {
     "drawing": ["drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
-                "drawing_parts_list", "drawing_render", "drawing_export"],
+                "drawing_image", "drawing_parts_list", "drawing_render",
+                "drawing_export"],
 }
 DEFAULT_GROUPS = ("assembly",)
 

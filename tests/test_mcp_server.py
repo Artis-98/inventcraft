@@ -233,7 +233,7 @@ async def main():
                   .read_only_hint is True)
             check("build documents its ops", "fillet" in
                   (tools["build"].description or ""))
-            check("the default surface stays small", len(tools) <= 32,
+            check("the default surface stays small", len(tools) <= 33,
                   len(tools))
             check("the drawing tools are off by default (+drawing)",
                   not [n for n in tools if n.startswith("drawing_")],

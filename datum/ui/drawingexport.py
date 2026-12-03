@@ -259,6 +259,7 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
         out.text((view.x, view.y + box[1] - 6.0), 3.5, view.label,
                  "ANNOTATION", "centre")
 
+    drawn = []
     for note in sheet.annotations:
         view = sheet.view(note.view)
         if view is None or not note.points:
@@ -277,9 +278,36 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
                          (view.x + anchor[0] + dx, view.y + anchor[1] + dy),
                          "CENTRE")
             continue
-        offset = (list(note.offset) + [0.0, 0.0])[:2]
-        out.text((view.x + anchor[0] + offset[0],
-                  view.y + anchor[1] + offset[1]),
-                 3.5, note.caption(scale), "ANNOTATION")
+        drawn.append(note)
+
+    # dimensions, balloons, weld and surface symbols: drawn as the sheet
+    # draws them, lines, arrows and values, and caught as geometry
+    if drawn:
+        from . import vectorcapture
+
+        def paint(painter, layout):
+            for note in drawn:
+                sheetpaint._annotation(painter, doc, sheet, note, layout)
+
+        width, height = sheet.extent()
+        for shape in vectorcapture.capture(paint, width, height):
+            kind = shape[0]
+            if kind == "line":
+                out.line(shape[1], shape[2], "ANNOTATION")
+            elif kind == "circle":
+                out.circle(shape[1], shape[2], "ANNOTATION")
+            elif kind == "poly":
+                points, closed, filled = shape[1], shape[2], shape[3]
+                if filled and 3 <= len(points) <= 4:
+                    out.solid(points, "ANNOTATION")
+                elif filled:
+                    for i in range(1, len(points) - 1):
+                        out.solid((points[0], points[i], points[i + 1]),
+                                  "ANNOTATION")
+                else:
+                    out.polyline(points, closed, "ANNOTATION")
+            elif kind == "text":
+                out.text(shape[1], shape[2], shape[3], "ANNOTATION",
+                         turn=shape[4])
 
     return out.save(path)
