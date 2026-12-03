@@ -3537,9 +3537,12 @@ class FlangeDialog(FeatureDialog):
             "angle, parted by the miter gap")
         self.bind(self.automiter)
         self.form.add("Corners", self.automiter)
-        self.miter_gap = self.expression(self.feature.miter_gap or "")
-        self.miter_gap.setToolTip("The gap between two walls at a corner; "
-                                  "empty is the sheet's thickness")
+        self.miter_gap = self.expression(self.feature.miter_gap
+                                         or "Thickness")
+        self.miter_gap.setToolTip("The gap between two walls at a corner, "
+                                  "the sheet's thickness to start with, as "
+                                  "Inventor's; a formula like "
+                                  "Thickness / 2 works too")
         self.form.add("Miter Gap", self.miter_gap)
         from ..core.sheetmetal import RELIEFS
         self.relief = QtWidgets.QComboBox()
@@ -3553,10 +3556,6 @@ class FlangeDialog(FeatureDialog):
             "sheet")
         self.bind(self.relief)
         self.form.add("Corner Relief", self.relief)
-        self.relief_size = self.expression(self.feature.relief_size or "")
-        self.relief_size.setToolTip("Round relief's diameter; empty runs "
-                                    "it through the ends of both bends")
-        self.form.add("Relief Size", self.relief_size)
         QtCore.QTimer.singleShot(0, lambda: self.edges.set_picking(True))
 
     def _show_edges(self) -> None:
@@ -3593,12 +3592,11 @@ class FlangeDialog(FeatureDialog):
         self.flip.setChecked(self.feature.flipped)
         self.position.set_value(self.feature.position)
         self.automiter.setChecked(self.feature.automiter)
-        self.miter_gap.set_text(self.feature.miter_gap)
+        self.miter_gap.set_text(self.feature.miter_gap or "Thickness")
         # Square is no longer offered: a part that has it is made Round
         self.relief.setCurrentIndex(max(0, self.relief.findData(
             "round" if self.feature.relief == "square"
             else self.feature.relief)))
-        self.relief_size.set_text(self.feature.relief_size)
         self._show_edges()
 
     def store(self):
@@ -3610,7 +3608,6 @@ class FlangeDialog(FeatureDialog):
         self.feature.automiter = self.automiter.isChecked()
         self.feature.miter_gap = self.miter_gap.text().strip()
         self.feature.relief = self.relief.currentData() or "trim"
-        self.feature.relief_size = self.relief_size.text().strip()
 
     # -- the arrow that drags the height ----------------------------------
 
@@ -3891,10 +3888,6 @@ class CornerSeamDialog(_EdgesDialog):
             "carries the bends on so the gap runs down to the sheet")
         self.bind(self.relief)
         self.form.add("Corner Relief", self.relief)
-        self.relief_size = self.expression(self.feature.relief_size or "")
-        self.relief_size.setToolTip("Round relief's diameter; empty runs "
-                                    "it through the ends of both bends")
-        self.form.add("Relief Size", self.relief_size)
 
     def load(self):
         self.gap.set_text(self.feature.gap)
@@ -3902,13 +3895,11 @@ class CornerSeamDialog(_EdgesDialog):
         self.relief.setCurrentIndex(max(0, self.relief.findData(
             "round" if self.feature.relief == "square"
             else self.feature.relief)))
-        self.relief_size.set_text(self.feature.relief_size)
         self._show_edges()
 
     def store(self):
         self.feature.gap = self.gap.text()
         self.feature.relief = self.relief.currentData() or "trim"
-        self.feature.relief_size = self.relief_size.text().strip()
 
 
 class FoldDialog(FeatureDialog):
