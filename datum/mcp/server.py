@@ -27,7 +27,8 @@ from mcp.server.subscriptions import InMemorySubscriptionBus, ResourceUpdated
 from mcp.server.mcpserver.prompts.base import Prompt as SdkPrompt
 from mcp.types import (EmptyResult, PromptArgument, SubscribeRequestParams,
                        UnsubscribeRequestParams)
-from mcp.types import (CallToolResult, ImageContent, TextContent,
+from mcp.types import (BlobResourceContents, CallToolResult,
+                       EmbeddedResource, ImageContent, TextContent,
                        ToolAnnotations)
 
 from .. import APP_NAME, __version__
@@ -451,16 +452,62 @@ async def save_document(ctx: Context, doc: str = "", path: str = "",
 
 @server.tool(annotations=WRITE_FILE)
 async def export(ctx: Context, path: str, doc: str = "",
-                 overwrite: bool = False, confirm: bool = False) -> Any:
+                 overwrite: bool = False, confirm: bool = False,
+                 attach: bool = False) -> Any:
     """Export the solid to STEP, STL, IGES or BREP, chosen by the
     extension of the absolute path; an assembly also to .urdf (a robot for
     ROS and Gazebo: a link per component with its mesh, mass and inertia,
-    meshes in a folder beside it). An existing file is only replaced with
+    meshes in a folder beside it). attach=true also sends the file back in
+    the answer (up to 8 MB), for a client on another machine that cannot
+    open a path on this one. An existing file is only replaced with
     overwrite=true, and the user is asked first (or pass confirm=true once
     they said yes): an export keeps no old version."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
-    return bad or await _blocking("export", path=path, doc=doc or None,
-                                  overwrite=overwrite)
+    if bad:
+        return bad
+    result = await _blocking("export", path=path, doc=doc or None,
+                             overwrite=overwrite)
+    return _attached(result, path) if attach else result
+
+
+# what an attached file may weigh: an agent on another machine cannot open
+# a path on this one, so the file itself comes back, up to this
+MAX_ATTACH = 8 * 1024 * 1024
+MIME_BY_EXT = {".step": "model/step", ".stp": "model/step",
+               ".stl": "model/stl", ".iges": "model/iges",
+               ".igs": "model/iges", ".brep": "application/octet-stream",
+               ".urdf": "application/xml", ".pdf": "application/pdf",
+               ".dxf": "image/vnd.dxf", ".dwg": "image/vnd.dwg",
+               ".svg": "image/svg+xml", ".png": "image/png",
+               ".zip": "application/zip"}
+
+
+def _attached(result: Any, path: str) -> Any:
+    """The answer, and the file written beside it as data (SolidWorks
+    agent kits returned only local paths, useless to a remote client)."""
+    import base64
+    if not isinstance(result, dict) or result.get("error"):
+        return result
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return result
+    if size > MAX_ATTACH:
+        result["attached"] = False
+        result["attach_note"] = ("%d MB is over the %d MB that comes back "
+                                 "attached; the file is at path"
+                                 % (size // 1048576, MAX_ATTACH // 1048576))
+        return result
+    with open(path, "rb") as handle:
+        data = base64.b64encode(handle.read()).decode("ascii")
+    result["attached"] = True
+    mime = MIME_BY_EXT.get(os.path.splitext(path)[1].lower(),
+                           "application/octet-stream")
+    return CallToolResult(content=[
+        _text(result),
+        EmbeddedResource(type="resource", resource=BlobResourceContents(
+            uri="file:///" + path.replace("\\", "/").lstrip("/"),
+            mime_type=mime, blob=data))])
 
 
 @server.tool(annotations=WRITE_FILE)
