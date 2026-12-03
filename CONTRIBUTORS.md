@@ -10,5 +10,14 @@ own code. Thank you.
 | [@calumk](https://github.com/calumk) | macOS support: clicks in the 3D view and the view cube made to work on Retina displays, and the first recipe for building InventCraft as a Mac app ([#5](https://github.com/Artis-98/inventcraft/pull/5)) | October 2026 |
 | [@RedstoneProff](https://github.com/RedstoneProff) | Exact mass, volume and area on freeform shapes, splines through their points and lofts that are solids or errors ([#22](https://github.com/Artis-98/inventcraft/pull/22)); model states that keep their own sketch sizes ([#23](https://github.com/Artis-98/inventcraft/pull/23)); section views that cut where the line is ([#24](https://github.com/Artis-98/inventcraft/pull/24)); work planes by numbers and fillets by an edge rule ([#25](https://github.com/Artis-98/inventcraft/pull/25)); parts that remember which feature made each face, so references hold through big changes ([#26](https://github.com/Artis-98/inventcraft/pull/26)); the MCP server that lets AI agents design parts, assemblies and drawings in InventCraft ([#27](https://github.com/Artis-98/inventcraft/pull/27), [#28](https://github.com/Artis-98/inventcraft/pull/28)) | November 2026 |
 
+## Feature requests
+
+These people found what was missing and described it so well that it was
+built as they asked. Thank you too.
+
+| Who | What | When |
+| --- | --- | --- |
+| [@Unlisted35](https://github.com/Unlisted35) | The Inventor details that matter in assemblies: parts created in place ([#32](https://github.com/Artis-98/inventcraft/issues/32)), part origin planes and axes as constraint references ([#33](https://github.com/Artis-98/inventcraft/issues/33)), constraint status dots, grounded pins and Place Grounded at Origin ([#34](https://github.com/Artis-98/inventcraft/issues/34)) | December 2026 |
+
 Everyone whose pull request is merged goes on this list. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to start.
