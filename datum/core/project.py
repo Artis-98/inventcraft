@@ -47,7 +47,8 @@ class Project:
     recent: List[Dict[str, Any]] = field(default_factory=list)
     created: str = ""
     # which way is up for every new part and assembly in this project: "Z"
-    # as Inventor has it, or "Y" as SolidWorks and most mesh tools do
+    # as InventCraft has it, or "Y" as SolidWorks, Fusion and Inventor's own
+    # templates do
     up: str = "Z"
     # the units new documents in this project are drawn in; "" leaves it to
     # Application Options
@@ -247,7 +248,7 @@ def make_git_friendly(folder: str) -> List[str]:
 
 def view_for_up(up: str):
     """The Front and Top a new document starts with for a project's up
-    axis: Inventor's stock ones for Z, SolidWorks' (Top along +Y, Front
+    axis: InventCraft's own for Z; for Y, SolidWorks' (Top along +Y, Front
     facing +Z) for Y."""
     from .viewsetup import ViewSetup
     if str(up).upper() == "Y":

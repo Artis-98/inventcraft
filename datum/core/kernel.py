@@ -3891,3 +3891,54 @@ def edge_loop(shape, edge, angle_deg: float = 2.0) -> list:
                 return unique
             wires.Next()
     return chain
+
+
+# ==========================================================================
+# simplify: the outside of a vendor model only
+# ==========================================================================
+
+
+def simplify_outside(shape, min_fraction: float = 0.0) -> Tuple:
+    """A vendor model's outside, for designing round it: every solid's
+    outer skin with its inner cavities dropped, and every solid that sits
+    wholly inside another left out (a motor's windings inside its can, the
+    pins inside a connector's shell). ``min_fraction`` also drops solids
+    smaller than that share of the biggest (dust like screw threads).
+    Returns (shape, solids kept, solids dropped)."""
+    from OCP.BRepClass3d import BRepClass3d
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopoDS import TopoDS
+
+    solids = [TopoDS.Solid_s(s) for s in explore(shape, TopAbs_SOLID)]
+    if not solids:
+        return shape, 0, 0
+    sized = sorted(((volume(s), s) for s in solids), key=lambda x: -x[0])
+    biggest = sized[0][0] or 1.0
+    kept: list = []
+    dropped = 0
+    for vol, solid in sized:
+        if min_fraction and vol < biggest * min_fraction:
+            dropped += 1
+            continue
+        box = bounding_box(solid)
+        inside = False
+        for _v, outer in kept:
+            obox = bounding_box(outer)
+            if all(obox[i] <= box[i] + 1e-6 for i in range(3)) and all(
+                    obox[i + 3] >= box[i + 3] - 1e-6 for i in range(3)):
+                centre = ((box[0] + box[3]) / 2, (box[1] + box[4]) / 2,
+                          (box[2] + box[5]) / 2)
+                if point_inside(outer, centre):
+                    inside = True
+                    break
+        if inside:
+            dropped += 1
+            continue
+        try:
+            skin = BRepClass3d.OuterShell_s(solid)
+            solid = BRepBuilderAPI_MakeSolid(skin).Solid()
+        except Exception:
+            pass
+        kept.append((vol, solid))
+    return compound([s for _v, s in kept]), len(kept), dropped

@@ -35,6 +35,14 @@ EXTENSIONS: Dict[str, str] = {
 }
 
 
+MIME_TYPES: Dict[str, str] = {
+    "IITEG.DATUM.Part": "application/x-inventcraft-part",
+    "IITEG.DATUM.Assembly": "application/x-inventcraft-assembly",
+    "IITEG.DATUM.Cam": "application/x-inventcraft-cam",
+    "IITEG.DATUM.Drawing": "application/x-inventcraft-drawing",
+}
+
+
 def icon_folder() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "assets", "filetypes")
@@ -84,6 +92,26 @@ def register(exe: str = "", folder: str = "",
                                 winreg.KEY_SET_VALUE) as k:
             winreg.SetValueEx(k, "", 0, winreg.REG_SZ, value)
         written += 1
+    # the MIME type of each ending InventCraft owns, as Linux has them, so
+    # a browser or mail program knows what it is handed (FreeCAD #17727)
+    for ext, progid in EXTENSIONS.items():
+        path = base + "\\" + ext
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0,
+                                winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+                if winreg.QueryValueEx(k, "")[0] != progid:
+                    continue
+                mime = MIME_TYPES[progid]
+                try:
+                    have = winreg.QueryValueEx(k, "Content Type")[0]
+                except OSError:
+                    have = None
+                if have != mime:
+                    winreg.SetValueEx(k, "Content Type", 0, winreg.REG_SZ,
+                                      mime)
+                    written += 1
+        except OSError:
+            continue
     if written and base == r"Software\Classes":
         # Explorer redraws file icons only once it is told they changed
         try:

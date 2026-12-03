@@ -480,3 +480,39 @@ def _distinct_parts(top: Product) -> List[Product]:
                 seen.setdefault(child.key, child)
     walk(top)
     return list(seen.values())
+
+
+# programs whose models stand Y up, as their STEP files keep them
+Y_UP_SYSTEMS = ("solidworks", "fusion", "autodesk inventor", "inventor",
+                "creo", "pro/engineer", "catia")
+
+
+def origin_system(path: str) -> str:
+    """The program a STEP file says made it (its FILE_NAME header), or ""."""
+    if os.path.splitext(path)[1].lower() not in (".step", ".stp"):
+        return ""
+    try:
+        with open(path, "r", encoding="latin-1", errors="replace") as fh:
+            head = ""
+            for _ in range(60):
+                line = fh.readline()
+                if not line:
+                    break
+                head += line
+                if "ENDSEC" in line:
+                    break
+    except OSError:
+        return ""
+    start = head.find("FILE_NAME")
+    return head[start:start + 600] if start >= 0 else ""
+
+
+def made_y_up(path: str) -> str:
+    """The Y up program a STEP file came from, or "" when it was not one."""
+    text = origin_system(path).lower()
+    for name in Y_UP_SYSTEMS:
+        if name in text:
+            return {"solidworks": "SolidWorks", "fusion": "Fusion",
+                    "creo": "Creo", "pro/engineer": "Pro/ENGINEER",
+                    "catia": "CATIA"}.get(name, "Inventor")
+    return ""

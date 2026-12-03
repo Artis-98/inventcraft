@@ -69,6 +69,16 @@ def read_shape(path: str) -> TopoDS_Shape:
     if held is not None:
         _READ.move_to_end(key)
         return held
+    if ext == ".kicad_pcb":
+        # a KiCad board: outline, thickness and mounting holes, read from
+        # the board file itself each time, so it follows the board
+        from . import kicad
+        try:
+            shape = kicad.board_shape(path)
+        except (OSError, ValueError) as exc:
+            raise KernelError(str(exc))
+        _READ[key] = shape
+        return shape
     if ext not in (".step", ".stp", ".iges", ".igs", ".brep", ".brp"):
         raise KernelError("unsupported import format: %s" % ext)
     shape = _from_disk_cache(path)
@@ -228,8 +238,9 @@ def write_brep(shape: TopoDS_Shape, path: str) -> None:
 
 
 IMPORT_FILTER = (
-    "CAD files (*.step *.stp *.iges *.igs *.brep);;"
-    "STEP (*.step *.stp);;IGES (*.iges *.igs);;BREP (*.brep);;All files (*)"
+    "CAD files (*.step *.stp *.iges *.igs *.brep *.kicad_pcb);;"
+    "STEP (*.step *.stp);;IGES (*.iges *.igs);;BREP (*.brep);;"
+    "KiCad board (*.kicad_pcb);;All files (*)"
 )
 EXPORT_FILTER = (
     "STEP (*.step);;STL (*.stl);;IGES (*.iges);;BREP (*.brep);;All files (*)"

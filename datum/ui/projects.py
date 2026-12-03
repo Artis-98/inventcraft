@@ -261,8 +261,8 @@ class ProjectEditDialog(QtWidgets.QDialog):
         form.addRow("Folder", where)
 
         self.up_combo = QtWidgets.QComboBox()
-        self.up_combo.addItem("Z up, as Inventor", "Z")
-        self.up_combo.addItem("Y up, as SolidWorks", "Y")
+        self.up_combo.addItem("Z up, InventCraft's own", "Z")
+        self.up_combo.addItem("Y up, as SolidWorks, Fusion and Inventor's templates", "Y")
         self.up_combo.setCurrentIndex(max(0, self.up_combo.findData(
             project.up)))
         self.up_combo.setToolTip(

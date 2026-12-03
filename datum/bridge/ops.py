@@ -284,12 +284,25 @@ def export(ws: Workspace, path: str, doc: str = "",
     path = _absolute(path, "export")
     _refuse_app_file(path, app_open, "exporting onto it")
     ext = os.path.splitext(path)[1].lower()
-    if ext not in (".step", ".stp", ".stl", ".iges", ".igs", ".brep"):
+    if ext not in (".step", ".stp", ".stl", ".iges", ".igs", ".brep",
+                   ".urdf"):
         raise BridgeError("BAD_FORMAT", "cannot export %r" % ext,
-                          ["Formats: .step .stl .iges .brep"])
+                          ["Formats: .step .stl .iges .brep, and .urdf for "
+                           "an assembly"])
     if os.path.exists(path) and not overwrite:
         raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
                           ["Pass overwrite: true only if the user asked."])
+    if ext == ".urdf":
+        if entry.doc_type != "assembly":
+            raise BridgeError("WRONG_TYPE", "URDF is written from an "
+                              "assembly: each component a link")
+        from ..core import urdf
+        done = urdf.export(entry.document, path)
+        return {"path": path, "bytes": os.path.getsize(path),
+                "links": done["links"], "meshes": done["meshes"],
+                "base": done["base"],
+                "note": "meshes in the meshes folder beside it; joints are "
+                        "fixed, change a joint's type in the file to move"}
     shape = shape_of(entry)
     if shape is None:
         raise BridgeError("NO_BODY", "there is nothing to export")

@@ -416,7 +416,7 @@ def new_document(type: str = "part", units: str = "mm",
     InventCraft (handle g1...) when it is connected and agents are allowed,
     otherwise in a headless host (d1...).
 
-    up is which way Top points: "Z" (Inventor, the default) or "Y"
+    up is which way Top points: "Z" (InventCraft's default) or "Y"
     (SolidWorks). It sets the view cube and named views; the XY, XZ and YZ
     planes and all coordinates stay as they are."""
     return _call("new_document", type=type, units=units, name=name or None,
@@ -453,7 +453,9 @@ async def save_document(ctx: Context, doc: str = "", path: str = "",
 async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False) -> Any:
     """Export the solid to STEP, STL, IGES or BREP, chosen by the
-    extension of the absolute path. An existing file is only replaced with
+    extension of the absolute path; an assembly also to .urdf (a robot for
+    ROS and Gazebo: a link per component with its mesh, mass and inertia,
+    meshes in a folder beside it). An existing file is only replaced with
     overwrite=true, and the user is asked first (or pass confirm=true once
     they said yes): an export keeps no old version."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))

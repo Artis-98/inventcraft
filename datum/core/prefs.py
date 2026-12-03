@@ -280,10 +280,12 @@ class Preferences:
         return properties
 
     def save(self, path: str = "") -> str:
-        target = path or config_path()
+        target = path or _writable_path()
         os.makedirs(os.path.dirname(target), exist_ok=True)
+        data = self.to_dict()
+        data["written_by"] = _running_version()
         with open(target, "w", encoding="utf-8") as handle:
-            json.dump(self.to_dict(), handle, indent=2)
+            json.dump(data, handle, indent=2)
             handle.write("\n")
         return target
 
@@ -306,9 +308,82 @@ def _is_colour(value: Any) -> bool:
             and all(c in "0123456789abcdefABCDEF" for c in text[1:]))
 
 
+# --------------------------------------------------------------------------
+# settings per version (FreeCAD #16926): one file shared by every version,
+# with a copy kept per version so running an older one beside a newer one
+# never breaks either
+# --------------------------------------------------------------------------
+
+
+def _running_version() -> str:
+    try:
+        from .. import __version__
+        return str(__version__)
+    except Exception:
+        return "0"
+
+
+def _release(text: str) -> tuple:
+    """"0.5.5" as (0, 5): settings change between releases, not patches."""
+    parts = []
+    for piece in str(text or "0").split(".")[:2]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits or 0))
+    return tuple(parts + [0] * (2 - len(parts)))
+
+
+def version_copy_path(release: tuple) -> str:
+    """Where one release keeps its own copy of the preferences."""
+    return config_path("preferences-%d.%d.json" % release)
+
+
+def _written_by(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return str(json.load(handle).get("written_by") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _writable_path() -> str:
+    """The file this version saves to: the shared one, unless a newer
+    version has written it, in which case this version's own copy."""
+    shared = config_path()
+    mine = _release(_running_version())
+    if (os.path.exists(shared)
+            and _release(_written_by(shared)) > mine):
+        return version_copy_path(mine)
+    return shared
+
+
+def _keep_older_copy(shared: str) -> None:
+    """A newer version opening settings an older one wrote first keeps
+    them as the older version's own copy, so going back finds them."""
+    written = _written_by(shared) or "0.5"
+    older = _release(written)
+    if older >= _release(_running_version()):
+        return
+    copy = version_copy_path(older)
+    if not os.path.exists(copy):
+        try:
+            import shutil
+            shutil.copyfile(shared, copy)
+        except OSError:
+            pass
+
+
 def load(path: str = "") -> Preferences:
     """Read the file, or hand back the defaults if there is not one yet."""
-    target = path or config_path()
+    target = path
+    if not target:
+        shared = config_path()
+        target = _writable_path()
+        if target == shared and os.path.exists(shared):
+            _keep_older_copy(shared)
+        elif not os.path.exists(target):
+            # an older version with no copy of its own yet starts from what
+            # the newer one wrote, and saves to its own copy from then on
+            target = shared
     if not os.path.exists(target):
         return Preferences()
     try:

@@ -3608,8 +3608,38 @@ class MainWindow(QtWidgets.QMainWindow):
             if answer == QtWidgets.QMessageBox.Yes:
                 self.import_as_assembly(path)
                 return
+        simplify = False
+        if placements or solids > 1:
+            # a vendor's motor or connector, brought in as one body: most
+            # of what is in it is hidden inside and only slows the part
+            simplify = QtWidgets.QMessageBox.question(
+                self, "Import",
+                "Keep only the outside of it? Parts hidden inside others "
+                "and inner cavities are left out: lighter and quicker, and "
+                "the same to design round.",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.Yes) == QtWidgets.QMessageBox.Yes
+        up_from = ""
+        maker = stepimport.made_y_up(path)
+        project_up = "Z"
+        try:
+            project_up = self.start_page.projects.active().up
+        except Exception:
+            pass
+        if maker and project_up == "Z":
+            # its Y up was the maker's up: stand it on this part's floor
+            if QtWidgets.QMessageBox.question(
+                    self, "Import",
+                    "%s came from %s, where Y is up. Stand it up the way "
+                    "this part is, with its Y along Z?"
+                    % (os.path.basename(path), maker),
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                    QtWidgets.QMessageBox.Yes) == QtWidgets.QMessageBox.Yes:
+                up_from = "Y"
         self.document.push_undo()
         feature = ImportFeature()
+        feature.simplify = simplify
+        feature.up_from = up_from
         feature.path = path
         feature.name = os.path.splitext(os.path.basename(path))[0]
         feature.operation = "new" if self.document.shape is None else "join"
@@ -3617,6 +3647,32 @@ class MainWindow(QtWidgets.QMainWindow):
         report = self.rebuild(keep_camera=False)
         if not report.ok:
             QtWidgets.QMessageBox.warning(self, "Import", report.message)
+            return
+        self._check_import_size(feature)
+
+    def _check_import_size(self, feature) -> None:
+        """A model a few hundredths of a millimetre across was drawn in
+        metres and read as millimetres: offer it a thousand times bigger."""
+        from ..core import kernel
+        shape = self.document.shape
+        if shape is None:
+            return
+        try:
+            box = kernel.bounding_box(shape)
+        except Exception:
+            return
+        largest = max(box[3] - box[0], box[4] - box[1], box[5] - box[2])
+        if not 0 < largest < 2.0:
+            return
+        if QtWidgets.QMessageBox.question(
+                self, "Import",
+                "It is only %.3g mm across. Was it drawn in metres? Make it "
+                "1000 times bigger, %.4g mm across?" % (largest,
+                                                        largest * 1000),
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.Yes) == QtWidgets.QMessageBox.Yes:
+            feature.scale = 1000.0
+            self.rebuild(keep_camera=False)
 
     @staticmethod
     def _describe_foreign(placements: int, solids: int) -> str:
@@ -3792,13 +3848,24 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         from .export_dialog import SHAPE_FORMATS, ExportFileDialog, \
             write_shape
+        formats = SHAPE_FORMATS
+        if self.in_assembly:
+            # an assembly can also go out as a robot, for ROS and Gazebo
+            formats = SHAPE_FORMATS + (("urdf", "URDF robot (*.urdf)"),)
         dialog = ExportFileDialog(
             self, "Export", self.in_project(document.title + ".step"),
-            SHAPE_FORMATS, default="step")
+            formats, default="step")
         path, kind, options = dialog.run()
         if not path:
             return
         try:
+            if kind == "urdf" or path.lower().endswith(".urdf"):
+                from ..core import urdf
+                done = urdf.export(document, path)
+                self.status_message.setText(
+                    "Exported %s: %d links, meshes in the meshes folder "
+                    "beside it" % (os.path.basename(path), done["links"]))
+                return
             write_shape(document.shape, path, kind, options)
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Export failed", str(exc))

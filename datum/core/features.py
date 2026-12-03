@@ -2728,6 +2728,12 @@ class ImportFeature(Feature):
     # keeping a part's numbers through a change of unit does to a body
     # that has no numbers of its own (see rescale.py)
     scale: float = 1.0
+    # a vendor model's outside only: inner parts and cavities dropped, for
+    # designing round it (kernel.simplify_outside)
+    simplify: bool = False
+    # "Y" when the file stands Y up and this part Z up: turned a quarter
+    # about X on the way in, its Y becoming Z
+    up_from: str = ""
     _cache: Optional[TopoDS_Shape] = None
     _scaled: Optional[Tuple[float, TopoDS_Shape]] = None
 
@@ -2742,6 +2748,16 @@ class ImportFeature(Feature):
                     self.resolved(ctx.base_dir))
             except Exception as exc:
                 raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            if self.simplify:
+                self._cache = kernel.simplify_outside(self._cache)[0]
+            if self.up_from == "Y":
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+                from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf
+                turn = gp_Trsf()
+                turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)),
+                                 math.pi / 2)
+                self._cache = BRepBuilderAPI_Transform(
+                    self._cache, turn, True).Shape()
         # The body read from the file, as it is, not a copy of it. Copying
         # 15 000 faces on every rebuild cost most of a second, and worse,
         # every copy is new geometry nothing has meshed, so the whole

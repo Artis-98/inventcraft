@@ -96,6 +96,20 @@ if [ -n "$BRAND" ]; then
     done
 fi
 
+# each file type its own icon, as Windows shows them (FreeCAD #17727)
+TYPES=$(find "$TARGET" -type d -path "*datum/ui/assets/filetypes" 2>/dev/null | head -n 1)
+if [ -n "$TYPES" ]; then
+    for kind in part assembly drawing cam; do
+        for size in 16 32 48 64 128 256; do
+            if [ -f "$TYPES/$kind-$size.png" ]; then
+                mkdir -p "$ICONS/${size}x${size}/mimetypes"
+                cp "$TYPES/$kind-$size.png" \
+                    "$ICONS/${size}x${size}/mimetypes/application-x-inventcraft-$kind.png"
+            fi
+        done
+    done
+fi
+
 # the file types, the new endings and DATUM's old ones both
 mkdir -p "$MIME/packages"
 cat > "$MIME/packages/inventcraft.xml" <<'XML'
@@ -103,25 +117,29 @@ cat > "$MIME/packages/inventcraft.xml" <<'XML'
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-inventcraft-part">
     <comment>InventCraft part</comment>
-    <icon name="inventcraft"/>
+    <icon name="application-x-inventcraft-part"/>
+    <sub-class-of type="application/zip"/>
     <glob pattern="*.icpart"/>
     <glob pattern="*.pdat"/>
   </mime-type>
   <mime-type type="application/x-inventcraft-assembly">
     <comment>InventCraft assembly</comment>
-    <icon name="inventcraft"/>
+    <icon name="application-x-inventcraft-assembly"/>
+    <sub-class-of type="application/zip"/>
     <glob pattern="*.icasm"/>
     <glob pattern="*.adat"/>
   </mime-type>
   <mime-type type="application/x-inventcraft-drawing">
     <comment>InventCraft drawing</comment>
-    <icon name="inventcraft"/>
+    <icon name="application-x-inventcraft-drawing"/>
+    <sub-class-of type="application/zip"/>
     <glob pattern="*.icdraw"/>
     <glob pattern="*.ddat"/>
   </mime-type>
   <mime-type type="application/x-inventcraft-cam">
     <comment>InventCraft CAM sheet</comment>
-    <icon name="inventcraft"/>
+    <icon name="application-x-inventcraft-cam"/>
+    <sub-class-of type="application/zip"/>
     <glob pattern="*.iccam"/>
     <glob pattern="*.cdat"/>
   </mime-type>
