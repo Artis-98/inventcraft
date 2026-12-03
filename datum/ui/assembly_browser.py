@@ -26,15 +26,32 @@ ROLE_OWNER = QtCore.Qt.UserRole + 3
 ROLE_TYPE = QtCore.Qt.UserRole + 4
 # a component that follows another (adaptive): a badge in front of its icon
 ROLE_ADAPTIVE = QtCore.Qt.UserRole + 5
+# how held a free component is: "full" when its constraints leave it no
+# motion, "free" when it can still move; a dot in front of its icon
+ROLE_FREEDOM = QtCore.Qt.UserRole + 6
 BADGE = 16
+DOT = 10
+
+
+def _badges(index) -> int:
+    """The room the marks in front of a row's icon take."""
+    width = 0
+    if index.data(ROLE_FREEDOM):
+        width += DOT + 2
+    if index.data(ROLE_ADAPTIVE):
+        width += BADGE + 2
+    return width
 
 
 class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
-    """Inventor puts a second icon in front of an adaptive part's: the row
-    is drawn as usual, moved over, with the badge in the space left."""
+    """Inventor puts marks in front of a component's icon: a dot, filled
+    when its constraints hold it completely and hollow while it can still
+    move (GitHub #34), and a second icon on an adaptive part. The row is
+    drawn as usual, moved over, with the marks in the space left."""
 
     def paint(self, painter, option, index) -> None:
-        if not index.data(ROLE_ADAPTIVE):
+        room = _badges(index)
+        if not room:
             super().paint(painter, option, index)
             return
         widget = option.widget
@@ -46,17 +63,31 @@ class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
         style.drawPrimitive(QtWidgets.QStyle.PE_PanelItemViewItem, whole,
                             painter, widget)
         rect = option.rect
-        top = rect.top() + (rect.height() - BADGE) // 2
-        icons.icon("adaptive", BADGE).paint(
-            painter, QtCore.QRect(rect.left() + 1, top, BADGE, BADGE))
+        left = rect.left() + 1
+        freedom = index.data(ROLE_FREEDOM)
+        if freedom in ("full", "free"):
+            painter.save()
+            painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
+            colour = QtGui.QColor(C.text)
+            painter.setPen(QtGui.QPen(colour, 1.4))
+            painter.setBrush(colour if freedom == "full"
+                             else QtCore.Qt.NoBrush)
+            centre = QtCore.QPointF(left + DOT / 2.0, rect.center().y() + 0.5)
+            painter.drawEllipse(centre, 3.6, 3.6)
+            painter.restore()
+        if freedom:
+            left += DOT + 2
+        if index.data(ROLE_ADAPTIVE):
+            top = rect.top() + (rect.height() - BADGE) // 2
+            icons.icon("adaptive", BADGE).paint(
+                painter, QtCore.QRect(left, top, BADGE, BADGE))
         moved = QtWidgets.QStyleOptionViewItem(option)
-        moved.rect = rect.adjusted(BADGE + 2, 0, 0, 0)
+        moved.rect = rect.adjusted(room, 0, 0, 0)
         super().paint(painter, moved, index)
 
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)
-        if index.data(ROLE_ADAPTIVE):
-            size.setWidth(size.width() + BADGE + 2)
+        size.setWidth(size.width() + _badges(index))
         return size
 
 ORIGIN_PLANES = (("XY Plane", "XY"), ("XZ Plane", "XZ"), ("YZ Plane", "YZ"))
@@ -188,6 +219,18 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             self.mode = "modeling"
         self.refresh()
 
+    @staticmethod
+    def _freedom(doc: AssemblyDocument) -> dict:
+        """Each free component's motions left, for its dot; nothing when the
+        sum cannot be done, so the tree still draws."""
+        if not any(o.shape is not None and not o.grounded
+                   for o in doc.occurrences):
+            return {}
+        try:
+            return dict(doc.freedom().dof)
+        except Exception:
+            return {}
+
     def set_document(self, doc: AssemblyDocument) -> None:
         if doc is not self._doc:
             # the origins shown are this assembly's parts', by their ids
@@ -244,21 +287,34 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             f.setItalic(True)
             empty.setFont(0, f)
 
+        freedom = self._freedom(doc)
         for occurrence in doc.occurrences:
             item = QtWidgets.QTreeWidgetItem(root, [occurrence.label])
-            item.setIcon(0, icons.icon(self._icon_of(occurrence), 16))
+            # grounded wears a pin, as in Inventor, rather than saying so
+            item.setIcon(0, (icons.pinned if occurrence.grounded
+                             else icons.icon)(self._icon_of(occurrence), 16))
+            left = freedom.get(occurrence.id)
+            if occurrence.grounded and freedom:
+                # no dot, but its room kept so the icons line up
+                item.setData(0, ROLE_FREEDOM, "ground")
+            elif left is not None:
+                item.setData(0, ROLE_FREEDOM, "full" if left == 0 else "free")
             item.setData(0, ROLE_ID, occurrence.id)
             item.setData(0, ROLE_KIND, "occurrence")
-            item.setToolTip(0, occurrence.summary())
+            tip = occurrence.summary()
             if any(link.adaptive and link.target == occurrence.id
                    for link in getattr(doc, "adaptive", None) or []):
                 item.setData(0, ROLE_ADAPTIVE, True)
-                item.setToolTip(0, occurrence.summary() + "\nAdaptive: it "
-                                "follows the parts it was drawn from")
+                tip += "\nAdaptive: it follows the parts it was drawn from"
+            if occurrence.grounded:
+                tip += "\nGrounded: it never moves"
+            elif left == 0:
+                tip += "\nFully constrained: nothing left free"
+            elif left is not None:
+                tip += "\n%d of 6 motions still free" % left
+            item.setToolTip(0, tip)
 
             tags = []
-            if occurrence.grounded:
-                tags.append("grounded")
             if occurrence.suppressed:
                 tags.append("suppressed")
             if not occurrence.visible:

@@ -1492,8 +1492,10 @@ class AssemblyController(QtCore.QObject):
 
     # ------------------------------------------------------ placing parts
 
-    def place_component(self) -> None:
-        """Bring one or more files into the assembly."""
+    def place_component(self, at_origin: bool = False) -> None:
+        """Bring one or more files into the assembly. ``at_origin`` is
+        Inventor's Place Grounded at Origin: each one sits with its own
+        origin on the assembly's, grounded there (GitHub #34)."""
         doc = self.document
         if doc is None:
             return
@@ -1530,16 +1532,25 @@ class AssemblyController(QtCore.QObject):
         # the bodies have to be loaded before anything can be set down beside
         # anything else, so this first rebuild is what measures them
         doc.rebuild()
-        self._spread(arrivals)
+        if at_origin:
+            for occurrence in arrivals:
+                occurrence.placement = constraints3d.Placement()
+                occurrence.grounded = True
+        else:
+            self._spread(arrivals)
         report = self.rebuild(keep_camera=False)
 
         self.host.status_message.setStyleSheet("")
-        self.host.status_message.setText(
-            "Placed %d component(s). %s" % (
+        if at_origin:
+            said = "Placed %d component(s) on the origin, grounded." % len(
+                arrivals)
+        else:
+            said = "Placed %d component(s). %s" % (
                 len(arrivals),
                 "The first one is grounded; constrain the rest to it."
                 if len(doc.occurrences) == len(arrivals)
-                else "Use Constrain to tie them together."))
+                else "Use Constrain to tie them together.")
+        self.host.status_message.setText(said)
         if report.missing:
             QtWidgets.QMessageBox.warning(self.host, "Place Component",
                                           report.message)

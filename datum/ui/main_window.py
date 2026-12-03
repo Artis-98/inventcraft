@@ -137,6 +137,7 @@ ALL_TABS = (TAB_MODEL, TAB_ASSEMBLE, TAB_DESIGN, TAB_CAM, TAB_DRAWING,
 # the same order, titles and all.
 PLACE_OPTIONS = [
     ("place", "place", "Place", "Component (P)"),
+    ("origin", "place", "Place Grounded", "at Origin"),
     ("library", "library", "Place from", "Library"),
 ]
 
@@ -2564,6 +2565,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """The Place button, or one of the variants under its arrow."""
         if key == "library":
             self.place_from_library()
+        elif key == "origin":
+            self.assembly_ui.place_component(at_origin=True)
         else:
             self.assembly_ui.place_component()
 
