@@ -224,6 +224,20 @@ def build(doc, assembly_path: str, view_name: str, library=None,
         room_w = width - 2 * MARGIN
         room_h = height - 2 * MARGIN - header
         scale = _fit(room_w, room_h, box, direction, up, exact=True)
+        # the box's corners can draw smaller than the outline really does
+        # (a lifted sub-assembly drew 10% taller and ran into the header):
+        # fit what is drawn, with room left for the arrows
+        try:
+            drawn = hlr.project(shape, direction, up, hidden=False,
+                                tangents=False, fast=True)
+            if drawn.ok:
+                dw = drawn.box[2] - drawn.box[0]
+                dh = drawn.box[3] - drawn.box[1]
+                if dw > 1e-9 and dh > 1e-9:
+                    scale = min(scale, 0.97 * room_w / dw,
+                                0.97 * room_h / dh)
+        except Exception:
+            pass
         main = View(kind=dwg.BASE, orientation="iso", scale=scale,
                     x=width / 2, y=MARGIN + room_h / 2,
                     display=SHADED, label_visible=False,
