@@ -404,7 +404,7 @@ def status() -> Any:
 
 @server.tool(annotations=CHANGE)
 def new_document(type: str = "part", units: str = "mm",
-                 name: str = "") -> Any:
+                 name: str = "", up: str = "Z") -> Any:
     """Create a new, empty, unsaved part, or with type="assembly" an
     assembly (place_component, constrain; see ic://guide/assemblies).
     Returns its handle ("d1").
@@ -414,8 +414,13 @@ def new_document(type: str = "part", units: str = "mm",
 
     Where it is made follows the server's --host: in the user's running
     InventCraft (handle g1...) when it is connected and agents are allowed,
-    otherwise in a headless host (d1...)."""
-    return _call("new_document", type=type, units=units, name=name or None)
+    otherwise in a headless host (d1...).
+
+    up is which way Top points: "Z" (Inventor, the default) or "Y"
+    (SolidWorks). It sets the view cube and named views; the XY, XZ and YZ
+    planes and all coordinates stay as they are."""
+    return _call("new_document", type=type, units=units, name=name or None,
+                 up=up)
 
 
 @server.tool(annotations=SET)
@@ -453,6 +458,24 @@ async def export(ctx: Context, path: str, doc: str = "",
     they said yes): an export keeps no old version."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
     return bad or await _blocking("export", path=path, doc=doc or None,
+                                  overwrite=overwrite)
+
+
+@server.tool(annotations=WRITE_FILE)
+async def pack_and_go(ctx: Context, path: str, doc: str = "",
+                      file: str = "", include_drawings: bool = False,
+                      overwrite: bool = False,
+                      confirm: bool = False) -> Any:
+    """Inventor's Pack and Go: a saved part, assembly or drawing (doc, or
+    file by absolute path) and every file it uses, all the way down, in one
+    .zip at path, laid out as on disk so it opens anywhere.
+    include_drawings adds the drawings in the same folder tree that draw
+    any of the packed files. Answers with the files, and any reference
+    that could not be found (missing) rather than guessing."""
+    bad = await _guard(ctx, path, write=(path, overwrite, confirm))
+    return bad or await _blocking("pack_and_go", path=path, doc=doc or None,
+                                  file=file or None,
+                                  include_drawings=include_drawings,
                                   overwrite=overwrite)
 
 
@@ -2327,6 +2350,7 @@ GROUPS: Dict[str, List[str]] = {
                  "assembly_check", "bom", "build_project"],
     # exploded views and manuals, how parts are made, 3D milling
     "making": ["exploded_views", "explode", "manual", "manufacturing",
+               "pack_and_go",
                "mill"],
     "sheetmetal": ["sheet_rules", "flat_pattern", "sheet_check"],
     "frames": ["frame_profiles", "frame_insert", "frame_treat", "cut_list"],

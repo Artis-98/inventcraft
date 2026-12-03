@@ -612,6 +612,11 @@ class Viewport(QtWidgets.QWidget):
                 style.SetColor(_col(colour))
                 style.SetDisplayMode(1)
                 style.SetZLayer(Graphic3d_ZLayerId_Top)
+                # a corner lit as a solid ball, big enough to see that it
+                # is the corner and not the edge (FreeCAD #14445)
+                style.SetPointAspect(Prs3d_PointAspect(
+                    Aspect_TypeOfMarker.Aspect_TOM_BALL, _col(colour),
+                    4.0 * self._occt_ratio()))
             except Exception:
                 pass
 
@@ -1455,6 +1460,42 @@ class Viewport(QtWidgets.QWidget):
     def selected_faces(self) -> List[Any]:
         return [TopoDS.Face_s(s) for s in self.selected_shapes()
                 if s.ShapeType() == TopAbs_FACE]
+
+    def select_edge_loop(self, x: int, y: int) -> bool:
+        """Double click on an edge: the whole smooth run it is part of, or
+        when it runs on its own, the closed loop round its face, added to
+        what is picked (FreeCAD #12316, as Fusion does)."""
+        from OCP.StdSelect import StdSelect_BRepOwner
+        from ..core import kernel
+
+        if self._model_ais is None:
+            return False
+        self._finish_arming()
+        self._detect(x, y)
+        if not self.context.HasDetected():
+            return False
+        try:
+            if not self.context.HasDetectedShape():
+                return False
+            picked = self.context.DetectedShape()
+        except Exception:
+            return False
+        if picked is None or picked.IsNull()                 or picked.ShapeType() != TopAbs_EDGE:
+            return False
+        model = self._model_ais.Shape()
+        edges = kernel.edge_loop(model, picked)
+        if len(edges) < 2:
+            return False
+        ctx = self.context
+        chosen = self.selected_edges()
+        for edge in edges:
+            if any(edge.IsSame(c) for c in chosen):
+                continue
+            loop_owner = StdSelect_BRepOwner(edge, self._model_ais, 0)
+            ctx.AddOrRemoveSelected(loop_owner, False)
+        self.view.Redraw()
+        self.selection_changed.emit()
+        return True
 
     def selected_edges(self) -> List[Any]:
         return [TopoDS.Edge_s(s) for s in self.selected_shapes()
@@ -4693,6 +4734,11 @@ class Viewport(QtWidgets.QWidget):
             return
         if event.button() == QtCore.Qt.LeftButton:
             pos = event.position().toPoint()
+            if (not self.plane_mode and not self._component_ais
+                    and SEL_EDGE in SELECTION_MODES.get(
+                        self.selection_mode, ())
+                    and self.select_edge_loop(pos.x(), pos.y())):
+                return
             if self.plane_mode:
                 uv = self.plane_point(pos.x(), pos.y())
                 if uv is not None:

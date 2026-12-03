@@ -46,6 +46,12 @@ class Project:
     path: str = ""
     recent: List[Dict[str, Any]] = field(default_factory=list)
     created: str = ""
+    # which way is up for every new part and assembly in this project: "Z"
+    # as Inventor has it, or "Y" as SolidWorks and most mesh tools do
+    up: str = "Z"
+    # the units new documents in this project are drawn in; "" leaves it to
+    # Application Options
+    units: str = ""
 
     @property
     def folder(self) -> str:
@@ -109,7 +115,9 @@ class Project:
                     entry["path"] = inside.replace(os.sep, "/")
             recent.append(entry)
         return {"datum_project": 1, "name": self.name,
-                "created": self.created, "folder": folder, "recent": recent}
+                "created": self.created, "folder": folder, "up": self.up,
+                "units": self.units,
+                "recent": recent}
 
     def save(self) -> str:
         if not self.path:
@@ -144,7 +152,9 @@ class Project:
                             or os.path.splitext(os.path.basename(path))[0]),
                    path=os.path.abspath(path),
                    recent=recent,
-                   created=str(data.get("created") or fileformat.now()))
+                   created=str(data.get("created") or fileformat.now()),
+                   up="Y" if str(data.get("up", "Z")).upper() == "Y" else "Z",
+                   units=str(data.get("units") or ""))
 
     @classmethod
     def create(cls, name: str, folder: str) -> "Project":
@@ -179,6 +189,70 @@ def _where_now(stored: str, folder: str, old_folder: str) -> str:
             return os.path.normpath(os.path.join(folder, inside))
     found = fileformat.rebase_path(stored, folder, levels=0)
     return found or stored
+
+
+def textconv_command() -> str:
+    """The command git runs to read a document as text: this program
+    with --textconv, the installed one or the source launcher."""
+    import sys
+    if getattr(sys, "frozen", False):
+        return '"%s" --textconv' % sys.executable.replace("\\", "/")
+    launcher = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__)))), "datum.py")
+    return '"%s" "%s" --textconv' % (sys.executable.replace("\\", "/"),
+                                     launcher.replace("\\", "/"))
+
+
+def make_git_friendly(folder: str) -> List[str]:
+    """Set a project folder up so `git diff` reads its documents as text:
+    a .gitattributes naming the InventCraft files (kept if already there,
+    its lines added), and when the folder is in a git repository, the
+    textconv command in that repository's own config. What was done, as
+    lines to show."""
+    import subprocess
+    done = []
+    attributes = os.path.join(folder, ".gitattributes")
+    have = ""
+    if os.path.exists(attributes):
+        with open(attributes, encoding="utf-8") as handle:
+            have = handle.read()
+    wanted = [line for line in fileformat.GITATTRIBUTES.splitlines()
+              if line not in have.splitlines()]
+    if wanted:
+        with open(attributes, "a", encoding="utf-8") as handle:
+            if have and not have.endswith("\n"):
+                handle.write("\n")
+            handle.write("\n".join(wanted) + "\n")
+        done.append("added %d line(s) to .gitattributes" % len(wanted))
+    else:
+        done.append(".gitattributes already names the InventCraft files")
+    command = textconv_command()
+    try:
+        inside = subprocess.run(
+            ["git", "-C", folder, "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, timeout=10)
+        if inside.returncode == 0:
+            subprocess.run(["git", "-C", folder, "config",
+                            "diff.inventcraft.textconv", command],
+                           check=True, timeout=10)
+            done.append("set diff.inventcraft.textconv in this repository")
+        else:
+            done.append("not a git repository yet: after git init, run\n"
+                        "git config diff.inventcraft.textconv '%s'" % command)
+    except (OSError, subprocess.SubprocessError):
+        done.append("git was not found: when it is installed, run\n"
+                    "git config diff.inventcraft.textconv '%s'" % command)
+    return done
+
+
+def view_for_up(up: str):
+    """The Front and Top a new document starts with for a project's up
+    axis: Inventor's stock ones for Z, SolidWorks' (Top along +Y, Front
+    facing +Z) for Y."""
+    from .viewsetup import ViewSetup
+    if str(up).upper() == "Y":
+        return ViewSetup(front=(0.0, 0.0, 1.0), top=(0.0, 1.0, 0.0))
+    return ViewSetup()
 
 
 def documents_folder(home: Optional[str] = None) -> str:
@@ -251,6 +325,25 @@ class ProjectManager:
         key = os.path.normcase(os.path.abspath(path))
         project = self._cache.get(key) or Project.load(path)
         project.name = name
+        project.save()
+        self._cache[key] = project
+        return project
+
+    def set_units(self, path: str, units: str) -> Project:
+        """The units the project's new documents are drawn in; "" for the
+        ones in Application Options."""
+        key = os.path.normcase(os.path.abspath(path))
+        project = self._cache.get(key) or Project.load(path)
+        project.units = units or ""
+        project.save()
+        self._cache[key] = project
+        return project
+
+    def set_up(self, path: str, up: str) -> Project:
+        """Which way is up for the project's new documents, "Z" or "Y"."""
+        key = os.path.normcase(os.path.abspath(path))
+        project = self._cache.get(key) or Project.load(path)
+        project.up = "Y" if str(up).upper() == "Y" else "Z"
         project.save()
         self._cache[key] = project
         return project

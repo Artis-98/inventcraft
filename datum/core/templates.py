@@ -138,25 +138,31 @@ def by_kind(project_dir: str = "") -> "dict":
     """Every template on offer, by document kind, for the New dialog: the
     Templates folder's, then a project's own drawing templates, then the
     shipped drawing templates no other has the name of."""
-    out = {fileformat.PART: of_type(fileformat.PART),
-           fileformat.ASSEMBLY: of_type(fileformat.ASSEMBLY),
+    out = {fileformat.PART: of_type(fileformat.PART, project_dir),
+           fileformat.ASSEMBLY: of_type(fileformat.ASSEMBLY, project_dir),
            fileformat.DRAWING: available(project_dir),
-           fileformat.CAM: of_type(fileformat.CAM)}
+           fileformat.CAM: of_type(fileformat.CAM, project_dir)}
     return out
 
 
-def of_type(kind: str) -> List[Template]:
-    """Part or assembly templates in the shared Templates folder: any
-    InventCraft file of that kind there, as Inventor offers its .ipt and
-    .iam templates."""
-    folder = shared_folder()
+def of_type(kind: str, project_dir: str = "") -> List[Template]:
+    """Part or assembly templates: the project's own Templates folder
+    first, then the shared one, any InventCraft file of that kind, as
+    Inventor offers its .ipt and .iam templates. A project's template with
+    the name of a shared one wins, so a client's job can carry its own."""
     out: List[Template] = []
-    if not folder:
-        return out
-    for entry in sorted(os.listdir(folder)):
-        if fileformat.is_type(entry, kind):
-            out.append(Template(name=os.path.splitext(entry)[0],
-                                path=os.path.join(folder, entry)))
+    seen = set()
+    for folder in (project_folder(project_dir), shared_folder()):
+        if not folder or not os.path.isdir(folder):
+            continue
+        for entry in sorted(os.listdir(folder)):
+            if not fileformat.is_type(entry, kind):
+                continue
+            name = os.path.splitext(entry)[0]
+            if name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            out.append(Template(name=name, path=os.path.join(folder, entry)))
     return out
 
 

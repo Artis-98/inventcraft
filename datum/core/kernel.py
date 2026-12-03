@@ -3805,3 +3805,89 @@ def _translation(offset: Sequence[float]) -> gp_Trsf:
     move = gp_Trsf()
     move.SetTranslation(vec(offset))
     return move
+
+
+# ==========================================================================
+# edge loops (double click on an edge)
+# ==========================================================================
+
+
+def _tangent_at(edge, vertex):
+    """The unit tangent of an edge where it meets a vertex."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.gp import gp_Pnt, gp_Vec
+    curve = BRepAdaptor_Curve(edge)
+    t = BRep_Tool.Parameter_s(vertex, edge)
+    p, v = gp_Pnt(), gp_Vec()
+    curve.D1(t, p, v)
+    length = v.Magnitude()
+    if length < 1e-12:
+        return None
+    return (v.X() / length, v.Y() / length, v.Z() / length)
+
+
+def edge_loop(shape, edge, angle_deg: float = 2.0) -> list:
+    """The edges a double click on ``edge`` means: the smooth run of edges
+    it is part of (meeting tangent, as a filleted outline does), or when it
+    runs on its own, the closed loop round the face it bounds."""
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from OCP.TopoDS import TopoDS
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX, TopAbs_WIRE
+
+    if shape is None or edge is None or shape.IsNull() or edge.IsNull():
+        return []
+    edge = TopoDS.Edge_s(edge)
+    by_vertex = TopTools_IndexedDataMapOfShapeListOfShape()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_VERTEX, TopAbs_EDGE,
+                                   by_vertex)
+    limit = math.cos(math.radians(angle_deg))
+    chain = [edge]
+    todo = [edge]
+    while todo:
+        here = todo.pop()
+        ends = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(here, TopAbs_VERTEX, ends)
+        for i in range(1, ends.Extent() + 1):
+            vertex = TopoDS.Vertex_s(ends.FindKey(i))
+            if not by_vertex.Contains(vertex):
+                continue
+            others = [TopoDS.Edge_s(e) for e in
+                      by_vertex.FindFromKey(vertex)
+                      if not e.IsSame(here)
+                      and not BRep_Tool.Degenerated_s(TopoDS.Edge_s(e))]
+            # a seam meets itself; only a single neighbour can continue
+            others = [e for e in others
+                      if not any(e.IsSame(c) for c in chain)]
+            if len(others) != 1:
+                continue
+            a = _tangent_at(here, vertex)
+            b = _tangent_at(others[0], vertex)
+            if a is None or b is None:
+                continue
+            if abs(sum(x * y for x, y in zip(a, b))) >= limit:
+                chain.append(others[0])
+                todo.append(others[0])
+    if len(chain) > 1:
+        return chain
+    # on its own: the loop round the first face that has it
+    by_edge = TopTools_IndexedDataMapOfShapeListOfShape()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, by_edge)
+    if not by_edge.Contains(edge):
+        return chain
+    for face in by_edge.FindFromKey(edge):
+        wires = TopExp_Explorer(face, TopAbs_WIRE)
+        while wires.More():
+            wire = wires.Current()
+            edges = []
+            walk = TopExp_Explorer(wire, TopAbs_EDGE)
+            while walk.More():
+                edges.append(TopoDS.Edge_s(walk.Current()))
+                walk.Next()
+            if any(e.IsSame(edge) for e in edges):
+                unique = []
+                for e in edges:
+                    if not any(e.IsSame(u) for u in unique):
+                        unique.append(e)
+                return unique
+            wires.Next()
+    return chain

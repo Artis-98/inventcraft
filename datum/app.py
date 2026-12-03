@@ -255,6 +255,14 @@ def glcheck(app, window_class, report_path: str = "") -> int:
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
 
+    if "--textconv" in argv:
+        # git's textconv: a document as text for `git diff` (see
+        # core.fileformat.text_dump and Projects, Edit, Git)
+        from .core import fileformat
+        paths = [a for a in argv[1:] if a != "--textconv"]
+        for path in paths:
+            sys.stdout.write(fileformat.text_dump(path))
+        return 0
     if "--mcp" in argv:
         # the MCP server an agent talks to; it starts headless hosts
         # (below) for the geometry and never touches it itself

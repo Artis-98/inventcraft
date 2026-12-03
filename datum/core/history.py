@@ -49,6 +49,8 @@ class Version:
     file: str = ""
     # the head of the branch this version merged in, if it is a merge
     merged_from: int = 0
+    # a revision's name on top of its number: "Rev A", "Released 1.0"
+    label: str = ""
 
     @property
     def when(self) -> str:
@@ -158,6 +160,29 @@ def check_in(path: str, message: str = "", author: str = "",
     history.branches[history.current] = vid
     history.save()
     return version
+
+
+def set_label(path: str, version_id: int, label: str) -> Version:
+    """Name a version as a revision; "" takes the name off. One label is
+    one version: giving it to another moves it."""
+    history = load(path)
+    version = history.versions.get(int(version_id))
+    if version is None:
+        raise HistoryError("there is no version %s" % version_id)
+    label = (label or "").strip()
+    if label:
+        for other in history.versions.values():
+            if other.label == label and other.id != version.id:
+                other.label = ""
+    version.label = label
+    history.save()
+    return version
+
+
+def by_label(path: str, label: str) -> Optional[Version]:
+    history = load(path)
+    return next((v for v in history.versions.values()
+                 if v.label == label), None)
 
 
 def _who() -> str:

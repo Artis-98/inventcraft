@@ -1459,6 +1459,7 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         item("import", "Import...", "", self.import_geometry)
         item("export", "Export...", "", self.export_geometry)
+        item("export", "Pack and Go...", "", self.pack_and_go)
         menu.addSeparator()
         item("params", "Parameters...", "Ctrl+P", self.edit_parameters)
         item("properties", "icProperties...", "", self.show_properties)
@@ -2450,8 +2451,10 @@ class MainWindow(QtWidgets.QMainWindow):
         its default template without asking.  Blank when there is none."""
         from ..core import templates
         chosen = template
+        units = self._project_units()
         if chosen is None and prompt:
-            chosen = templates.default_for(kind, prefs.prefs().units)
+            chosen = templates.default_for(kind, units,
+                                           self.project_folder())
         if chosen is not None:
             try:
                 document = cls.load(chosen.path)
@@ -2464,8 +2467,28 @@ class MainWindow(QtWidgets.QMainWindow):
                     self, "Template",
                     "Could not open the template %s: %s" % (chosen.name, exc))
         document = cls()
-        document.units = prefs.prefs().units
+        document.units = units
+        self._project_up(document)
         return document
+
+    def _project_units(self) -> str:
+        """The units a new document starts in: the project's own, if it
+        names some, else those of Application Options."""
+        try:
+            own = self.start_page.projects.active().units
+        except Exception:
+            own = ""
+        return own or prefs.prefs().units
+
+    def _project_up(self, document) -> None:
+        """A new document stands the way its project says is up."""
+        from ..core import project as core_project
+        try:
+            up = self.start_page.projects.active().up
+        except Exception:
+            return
+        if up != "Z" and hasattr(document, "view"):
+            document.view = core_project.view_for_up(up)
 
     def send_feedback(self) -> None:
         from .feedback import FeedbackDialog
@@ -3084,11 +3107,47 @@ class MainWindow(QtWidgets.QMainWindow):
         needs_document = ("Save", "Save As...", "Versions...", "Import...",
                           "Export...",
                           "Parameters...", "icProperties...",
-                          "Save as Template...", "Document Settings...")
+                          "Save as Template...", "Document Settings...",
+                          "Pack and Go...")
         for action in self.file_menu.actions():
             label = i18n.english(action.text()).split("\t")[0]
             if label in needs_document:
                 action.setEnabled(has)
+
+    def pack_and_go(self) -> None:
+        """Inventor's Pack and Go: the open file and everything it uses,
+        with the project's drawings of them if wanted, in one zip."""
+        from ..core import packandgo
+        entry = self.session.active
+        if entry is None:
+            return
+        if not entry.document.path and not self.save_document(entry=entry):
+            return
+        if entry.modified and not self.save_document(entry=entry):
+            return
+        path = entry.document.path
+        target, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Pack and Go",
+            os.path.splitext(path)[0] + " (packed).zip", "Zip (*.zip)")
+        if not target:
+            return
+        drawings = QtWidgets.QMessageBox.question(
+            self, "Pack and Go",
+            "Also pack the drawings in this project that draw any of the "
+            "files?", QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No
+        ) == QtWidgets.QMessageBox.Yes
+        try:
+            report = packandgo.pack(path, target, drawings,
+                                    self.project_folder() or None)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "Pack and Go", str(exc))
+            return
+        note = "Packed %s into %s." % (report.summary(),
+                                       os.path.basename(target))
+        if report.missing:
+            note += "\n\nNot found, so not packed:\n  " + "\n  ".join(
+                os.path.basename(m) for m in report.missing[:10])
+        QtWidgets.QMessageBox.information(self, "Pack and Go", note)
 
     def show_versions(self):
         """Versions of the open file: check in, history, branches."""

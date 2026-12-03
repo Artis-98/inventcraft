@@ -42,7 +42,8 @@ from .workspace import Entry, Workspace
 
 op = ops.op
 
-ACTIONS = ("list", "create", "switch", "check_in", "merge", "discard")
+ACTIONS = ("list", "create", "switch", "check_in", "merge", "discard",
+           "label")
 # the parts of a part's snapshot that are bookkeeping, not design
 IGNORED = ("next_id", "view")
 
@@ -123,7 +124,7 @@ def _branch(hist: history.History, name: str) -> str:
 
 def _version_info(v: history.Version) -> Dict[str, Any]:
     return {"id": v.id, "branch": v.branch, "message": v.message,
-            "author": v.author, "when": v.when}
+            "author": v.author, "when": v.when, "label": v.label}
 
 
 def _version_file(hist: history.History, version_id: int) -> str:
@@ -456,6 +457,18 @@ def branch(ws: Workspace, doc: str = "", action: str = "list",
             "" if len(out["versions"]) == 1 else "s")
         return out
 
+    if action == "label":
+        # a revision's name on a version: name, on the latest of this branch
+        path = _path(entry)
+        hist = history.load(path)
+        head = hist.head()
+        if head is None:
+            raise BridgeError("NOT_FOUND", "nothing checked in to name",
+                              ["branch(action=\"check_in\") first."])
+        version = history.set_label(path, head.id, name)
+        return {"doc": entry.handle, "version": _version_info(version),
+                "summary": "version %d is %s" % (version.id,
+                                                 name or "unnamed")}
     path = _path(entry)
     ops._refuse_app_file(path, app_open, "branching it")
     ops._check_revision(entry, expected_revision)

@@ -198,6 +198,8 @@ class ProjectsDialog(QtWidgets.QDialog):
             return
         try:
             self.projects.rename(path, dialog.name())
+            self.projects.set_up(path, dialog.up())
+            self.projects.set_units(path, dialog.units())
         except core.ProjectError as exc:
             QtWidgets.QMessageBox.warning(self, "Edit Project", str(exc))
             return
@@ -258,6 +260,39 @@ class ProjectEditDialog(QtWidgets.QDialog):
         where.addWidget(show)
         form.addRow("Folder", where)
 
+        self.up_combo = QtWidgets.QComboBox()
+        self.up_combo.addItem("Z up, as Inventor", "Z")
+        self.up_combo.addItem("Y up, as SolidWorks", "Y")
+        self.up_combo.setCurrentIndex(max(0, self.up_combo.findData(
+            project.up)))
+        self.up_combo.setToolTip(
+            "Which way Top points for every new part and assembly made in "
+            "this project. Files already made keep their own.")
+        form.addRow("Up axis", self.up_combo)
+
+        self.units_combo = QtWidgets.QComboBox()
+        self.units_combo.addItem("As in Application Options", "")
+        for unit in ("mm", "cm", "m", "in", "ft"):
+            self.units_combo.addItem(unit, unit)
+        self.units_combo.setCurrentIndex(max(0, self.units_combo.findData(
+            project.units)))
+        self.units_combo.setToolTip(
+            "What new parts and assemblies in this project are drawn in, "
+            "and which of its templates they start from. Its own templates "
+            "go in the Templates folder beside the project file.")
+        form.addRow("Units", self.units_combo)
+
+        git = QtWidgets.QPushButton("Make Git Friendly")
+        git.setToolTip(
+            "So git diff shows what changed inside parts, assemblies and "
+            "drawings, line by line, instead of \"binary files differ\"")
+
+        def make_git_friendly():
+            lines = core.make_git_friendly(project.folder)
+            QtWidgets.QMessageBox.information(self, "Git", "\n".join(lines))
+        git.clicked.connect(make_git_friendly)
+        form.addRow("Version control", git)
+
         note = QtWidgets.QLabel(
             "The folder is wherever the project file is. To move a project, "
             "move the whole folder, then add its project file again with Add "
@@ -275,3 +310,9 @@ class ProjectEditDialog(QtWidgets.QDialog):
 
     def name(self) -> str:
         return self.name_edit.text().strip()
+
+    def up(self) -> str:
+        return self.up_combo.currentData() or "Z"
+
+    def units(self) -> str:
+        return self.units_combo.currentData() or ""

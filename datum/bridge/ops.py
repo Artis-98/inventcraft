@@ -161,7 +161,7 @@ def status(ws: Workspace) -> Dict[str, Any]:
 
 @op
 def new_document(ws: Workspace, type: str = "part", units: str = "mm",
-                 name: str = "") -> Dict[str, Any]:
+                 name: str = "", up: str = "Z") -> Dict[str, Any]:
     if type not in ("part", "assembly"):
         raise BridgeError("NOT_YET", "new %s documents come in a later "
                           "phase; parts and assemblies are supported now"
@@ -175,9 +175,14 @@ def new_document(ws: Workspace, type: str = "part", units: str = "mm",
     doc.units = ucore.known(units)
     if name:
         doc.properties["Title"] = name
+    if str(up).upper() not in ("Z", "Y"):
+        raise BridgeError("BAD_VALUE", "up is \"Z\" or \"Y\", not %r" % up)
+    if str(up).upper() == "Y":
+        from ..core.project import view_for_up
+        doc.view = view_for_up("Y")
     entry = ws.add(doc, type)
     return {"doc": entry.handle, "revision": entry.revision,
-            "units": _units(entry)}
+            "units": _units(entry), "up": str(up).upper()}
 
 
 @op
@@ -290,6 +295,48 @@ def export(ws: Workspace, path: str, doc: str = "",
         raise BridgeError("NO_BODY", "there is nothing to export")
     fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}
+
+
+@op
+def pack_and_go(ws: Workspace, path: str, doc: str = "", file: str = "",
+                include_drawings: bool = False, search_dir: str = "",
+                overwrite: bool = False) -> Dict[str, Any]:
+    """A saved file and everything it uses, in one zip (Inventor's Pack and
+    Go): components, drawn models, derived and adaptive sources, followed
+    all the way down, laid out as on disk."""
+    from ..core import packandgo
+    if file:
+        source = _absolute(file, "pack_and_go")
+    else:
+        entry = ws.get(doc)
+        source = getattr(entry.document, "path", "") or ""
+        if not source:
+            raise BridgeError("NOT_SAVED", "%s has never been saved"
+                              % entry.handle,
+                              ["save_document() it first: Pack and Go packs "
+                               "files as they are on disk."])
+        if getattr(entry.document, "modified", False):
+            raise BridgeError("UNSAVED_CHANGES", "%s has unsaved changes"
+                              % entry.handle,
+                              ["save_document() first, so the zip holds "
+                               "what is on screen."])
+    if not os.path.isfile(source):
+        raise BridgeError("NOT_FOUND", "no such file: %s" % source)
+    path = _absolute(path, "pack_and_go")
+    if os.path.splitext(path)[1].lower() != ".zip":
+        raise BridgeError("BAD_FORMAT", "Pack and Go writes a .zip")
+    if os.path.exists(path) and not overwrite:
+        raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
+                          ["Pass overwrite: true only if the user asked."])
+    report = packandgo.pack(source, path, include_drawings,
+                            search_dir or None)
+    return {"path": path, "bytes": os.path.getsize(path),
+            "files": [os.path.relpath(f, report.root).replace(os.sep, "/")
+                      if not f in report.outside else os.path.basename(f)
+                      for f in report.files],
+            "missing": report.missing, "other_drive": report.outside,
+            "summary": "packed %s into %s" % (report.summary(),
+                                              os.path.basename(path))}
 
 
 @op

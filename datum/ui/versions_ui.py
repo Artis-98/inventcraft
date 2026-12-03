@@ -33,11 +33,11 @@ class VersionsDialog(QtWidgets.QDialog):
         top.addWidget(self.every)
         layout.addLayout(top)
 
-        self.table = QtWidgets.QTableWidget(0, 5, self)
+        self.table = QtWidgets.QTableWidget(0, 6, self)
         self.table.setHorizontalHeaderLabels(
-            ["Version", "Branch", "When", "Who", "Why"])
+            ["Version", "Revision", "Branch", "When", "Who", "Why"])
         self.table.horizontalHeader().setSectionResizeMode(
-            4, QtWidgets.QHeaderView.Stretch)
+            5, QtWidgets.QHeaderView.Stretch)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table.setSelectionMode(
@@ -61,7 +61,12 @@ class VersionsDialog(QtWidgets.QDialog):
                 ("New Branch...", self.new_branch,
                  "A branch from the picked version, to try something"),
                 ("Merge into main", self.merge,
-                 "main takes this branch's latest as its next version")):
+                 "main takes this branch's latest as its next version"),
+                ("Revision...", self.label,
+                 "Name the picked version, Rev A or Released 1.0"),
+                ("Compare with Now", self.compare,
+                 "What the file as it is now changed since the picked "
+                 "version: features, parameters, size and mass")):
             button = QtWidgets.QPushButton(label, self)
             button.setToolTip(tip)
             button.clicked.connect(slot)
@@ -92,8 +97,8 @@ class VersionsDialog(QtWidgets.QDialog):
         head = h.head()
         for i, v in enumerate(rows):
             mark = " *" if head is not None and v.id == head.id else ""
-            for col, text in enumerate((str(v.id) + mark, v.branch, v.when,
-                                        v.author, v.message)):
+            for col, text in enumerate((str(v.id) + mark, v.label, v.branch,
+                                        v.when, v.author, v.message)):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setData(QtCore.Qt.UserRole, v.id)
                 self.table.setItem(i, col, item)
@@ -116,6 +121,46 @@ class VersionsDialog(QtWidgets.QDialog):
 
     def _fail(self, exc) -> None:
         self.state.setText(str(exc)[:1].upper() + str(exc)[1:] + ".")
+
+    def label(self) -> None:
+        vid = self.picked()
+        if not vid:
+            self.state.setText("Pick a version to name.")
+            return
+        current = history.load(self.path).versions[vid].label
+        text, ok = QtWidgets.QInputDialog.getText(
+            self, "Revision", "Name of version %d:" % vid,
+            QtWidgets.QLineEdit.Normal, current or "Rev A")
+        if not ok:
+            return
+        try:
+            history.set_label(self.path, vid, text)
+        except history.HistoryError as exc:
+            self._fail(exc)
+            return
+        self.refresh()
+
+    def compare(self) -> None:
+        from ..core import compare
+        vid = self.picked()
+        if not vid:
+            self.state.setText("Pick a version to compare with.")
+            return
+        self.host.save_versioned(self.path)
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            result = compare.compare_version(self.path, vid)
+        except Exception as exc:
+            QtWidgets.QApplication.restoreOverrideCursor()
+            self._fail(exc)
+            return
+        QtWidgets.QApplication.restoreOverrideCursor()
+        version = history.load(self.path).versions[vid]
+        name = version.label or "version %d" % vid
+        QtWidgets.QMessageBox.information(
+            self, "Compare", "Since %s:\n\n%s" % (
+                name, "\n".join(result.lines())))
+        self.last_comparison = result
 
     def check_in(self) -> None:
         if not self.host.save_versioned(self.path):

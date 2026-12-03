@@ -546,3 +546,41 @@ def relative_path(target: str, base_dir: str) -> str:
     except ValueError:
         # different drive on Windows - an absolute path is the only option
         return target.replace(os.sep, "/")
+
+
+# --------------------------------------------------------------------------
+# git: the archive as text, for `git diff` (FreeCAD #11936)
+# --------------------------------------------------------------------------
+
+GITATTRIBUTES = "".join(
+    "*%s diff=inventcraft\n" % ext
+    for ext in sorted(set(EXTENSIONS.values())
+                      | set(LEGACY_EXTENSIONS.values())))
+
+
+def text_dump(path: str) -> str:
+    """A document as plain text: its manifest and data as indented JSON,
+    every other entry by size and checksum. Git's textconv runs this, so
+    `git diff` shows what changed line by line instead of "binary files
+    differ". The save time is left out, so a file saved again unchanged
+    shows no difference."""
+    import hashlib
+    out = []
+    with zipfile.ZipFile(path) as archive:
+        for name in sorted(archive.namelist()):
+            data = archive.read(name)
+            if name.endswith(".json"):
+                try:
+                    value = json.loads(data.decode("utf-8"))
+                except Exception:
+                    value = None
+                if isinstance(value, dict) and name == MANIFEST_NAME:
+                    value = {k: v for k, v in value.items()
+                             if k not in ("modified",)}
+                if value is not None:
+                    out.append("=== %s" % name)
+                    out.append(json.dumps(value, indent=1, sort_keys=True))
+                    continue
+            out.append("=== %s  (%d bytes, sha1 %s)"
+                       % (name, len(data), hashlib.sha1(data).hexdigest()))
+    return "\n".join(out) + "\n"
