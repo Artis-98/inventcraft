@@ -1299,6 +1299,85 @@ class DrawingController(QtCore.QObject):
                 "Hole table added - %d hole(s)." % len(table.rows))
         return table
 
+    def _view_model_path(self, doc, view) -> str:
+        return view.ref.resolve(doc.base_dir) if doc.base_dir \
+            else (view.ref.path or "")
+
+    def add_bend_table(self, view_id: Optional[int] = None):
+        """A sheet metal part's bend table beside its view: every bend
+        numbered in the order a brake does them, which way, its angle,
+        radius and length."""
+        from ..core import manual, sheetmetal, sheetrules
+        from ..core.document import Document
+        doc, sheet, view = self._selected_view(view_id)
+        if view is None or view.projection is None:
+            self._complain("Pick a view of a sheet metal part first.")
+            return None
+        path = self._view_model_path(doc, view)
+        try:
+            part = Document.load(path)
+            if getattr(part, "sheet_metal", None) is None:
+                raise ValueError("%s is not sheet metal"
+                                 % os.path.basename(path))
+            if part.shape is None:
+                part.rebuild()
+            flat = sheetmetal.flat_pattern(part)
+        except Exception as exc:                        # noqa: BLE001
+            self._complain("No bend table: %s" % exc)
+            return None
+        k = sheetrules.rules_for(part.material).k_factor
+        rows = sheetrules.bend_table(flat, k)
+        if not rows:
+            self._complain("%s has no bends." % os.path.basename(path))
+            return None
+        doc.push_undo()
+        box = view.projection.box
+        note = manual._note(doc, sheet, view,
+                            sheetrules.bend_table_text(rows),
+                            view.x + box[2] + 12.0, view.y + box[3], 2.5)
+        doc.modified = True
+        self.rebuild()
+        self.host.status_message.setText(
+            "Bend table added: %d bend(s), outermost first." % len(rows))
+        return note
+
+    def add_weld_symbols(self, view_id: Optional[int] = None) -> int:
+        """A fillet weld symbol at every joint of a frame seen in a view,
+        sized from the thinner wall, all round where a tube is welded."""
+        from ..core import framework
+        from ..core.assembly import AssemblyDocument
+        doc, sheet, view = self._selected_view(view_id)
+        if view is None or view.projection is None:
+            self._complain("Pick a view of a frame first.")
+            return 0
+        path = self._view_model_path(doc, view)
+        try:
+            frame_doc = AssemblyDocument.load(path)
+            if getattr(frame_doc, "frame", None) is None:
+                raise ValueError("%s is not a frame"
+                                 % os.path.basename(path))
+            welds = framework.weld_points(frame_doc)
+        except Exception as exc:                        # noqa: BLE001
+            self._complain("No weld symbols: %s" % exc)
+            return 0
+        direction, up = self.generator.orientation(doc, sheet, view)
+        camera = hlr.camera(direction, up)
+        centre = view.projection.centre
+        scale = doc.view_scale(sheet, view)
+        seen: List[Tuple[float, float]] = []
+        made = 0
+        for w in welds:
+            x, y = hlr.to_paper(w.at, camera, centre)
+            on = (x * scale, y * scale)
+            if any(math.hypot(on[0] - a, on[1] - b) < 1.0 for a, b in seen):
+                continue                    # one behind another in this view
+            seen.append(on)
+            self.add_symbol(sheet, view, dwg.WELD, list(on), w.text())
+            made += 1
+        self.host.status_message.setText(
+            "%d weld symbol(s) on %s." % (made, view.name))
+        return made
+
     def add_hole_note(self) -> None:
         """Inventor's Hole and Thread: click a hole, then place its note."""
         self._start_tool("HoleNoteTool")

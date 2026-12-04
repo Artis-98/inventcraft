@@ -301,7 +301,7 @@ class LighteningFeature(Feature):
     icon: str = "hole"
     name: str = "Lightening"
     refs: RefSet = field(default_factory=lambda: RefSet())
-    pattern: str = "square"          # square / triangle
+    pattern: str = "square"          # square / triangle / hex
     cell: str = "20"
     web: str = "3"
     margin: str = "4"
@@ -330,7 +330,26 @@ class LighteningFeature(Feature):
         v = (pts - o) @ y
         windows = []
         pitch = cell + web
-        if self.pattern == "triangle":
+        if self.pattern == "hex":
+            # a honeycomb: hexagons ``cell`` across the flats, ``web``
+            # between neighbours, rows offset by half a pitch; with a depth
+            # a lattice region, through a lighter plate
+            r = cell / math.sqrt(3)             # centre to corner
+            dx = cell + web
+            dy = dx * math.sqrt(3) / 2.0
+            cols = int((u.max() - u.min()) / dx) + 3
+            rows = int((v.max() - v.min()) / dy) + 3
+            u0 = (u.max() + u.min()) / 2 - (cols - 1) * dx / 2
+            v0 = (v.max() + v.min()) / 2 - (rows - 1) * dy / 2
+            for j in range(rows):
+                for i in range(cols):
+                    cu = u0 + i * dx + (dx / 2.0 if j % 2 else 0.0)
+                    cv = v0 + j * dy
+                    windows.append([
+                        (cu + r * math.cos(math.radians(30 + 60 * k)),
+                         cv + r * math.sin(math.radians(30 + 60 * k)))
+                        for k in range(6)])
+        elif self.pattern == "triangle":
             h = cell * math.sqrt(3) / 2.0
             rows = int((v.max() - v.min()) / (h + web)) + 2
             cols = int((u.max() - u.min()) / (cell / 2.0 + web)) + 3
@@ -389,8 +408,9 @@ class LighteningFeature(Feature):
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.refs = RefSet.from_list(data.get("refs", []))
-        self.pattern = "triangle" if data.get("pattern") == "triangle" \
-            else "square"
+        self.pattern = str(data.get("pattern", "square"))
+        if self.pattern not in ("square", "triangle", "hex"):
+            self.pattern = "square"
         for key, default in (("cell", "20"), ("web", "3"), ("margin", "4"),
                              ("corner", "2"), ("depth", "0")):
             setattr(self, key, str(data.get(key, default)))
@@ -975,5 +995,30 @@ class CouponFeature(Feature):
 
 PRINT_FEATURES = PRINT_FEATURES + (CouponFeature,)
 
-from .printjoints import JOINT_FEATURES  # noqa: E402
-PRINT_FEATURES = PRINT_FEATURES + JOINT_FEATURES
+import sys as _sys  # noqa: E402
+_joints = _sys.modules.get(__package__ + ".printjoints")
+if _joints is None or hasattr(_joints, "JOINT_FEATURES"):
+    from .printjoints import JOINT_FEATURES  # noqa: E402
+    PRINT_FEATURES = PRINT_FEATURES + tuple(
+        f for f in JOINT_FEATURES if f not in PRINT_FEATURES)
+# else printjoints was imported first and registers itself at its end
+
+import sys as _sys  # noqa: E402
+_loading = _sys.modules.get(__package__ + ".punches")
+if _loading is None or hasattr(_loading, "PunchFeature"):
+    from .punches import PunchFeature  # noqa: E402
+    if PunchFeature not in PRINT_FEATURES:
+        PRINT_FEATURES = PRINT_FEATURES + (PunchFeature,)
+# else punches was imported first, and is loading us: it registers
+# itself when it is done (see the end of punches.py)
+
+
+def _register() -> None:
+    """Every print feature known as a feature type, this module imported
+    first or not (features.py skips it while this one is still loading)."""
+    from . import features
+    for cls in PRINT_FEATURES:
+        features.FEATURE_TYPES.setdefault(cls.type_name, cls)
+
+
+_register()

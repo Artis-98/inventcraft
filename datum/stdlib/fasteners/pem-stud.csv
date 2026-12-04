@@ -1,0 +1,17 @@
+# InventCraft standard parts library
+# id: pem-stud
+# name: Self-clinching Stud (PEM)
+# standard: PEM FH
+# category: Fasteners/PEM
+# kind: pem_stud
+# source: FreeCAD Fasteners Workbench, FsData/PEMFasteners.csv PEMStuddef and range
+# licence: LGPL-2.1-or-later
+# lengths: 6 8 10 12 15 18 20 25 30 35
+size,d,hole,dk,k,lmin,lmax
+M2.5,2.5,2.05,4.1,1.95,6,18
+M3,3,2.5,4.6,2.1,6,25
+M3.5,3.5,2.9,5.3,2.25,6,30
+M4,4,3.3,5.9,2.4,6,35
+M5,5,4.2,6.5,2.7,8,35
+M6,6,5,8.2,3,10,35
+M8,8,6.75,9.6,3.7,12,35

@@ -62,8 +62,10 @@ def write_pipe_part(path: str, member, geo) -> bool:
     """The tube's part, written only when something in it changed; True
     when it was."""
     dims = geo.dims
-    material = member.material or "Copper"
-    return _write(path, "pipe", member, geo, dims["d"], dims["t"],
+    cable = geo.fam.kind == "cable"
+    material = member.material or ("" if cable else "Copper")
+    return _write(path, "cable" if cable else "pipe", member, geo,
+                  dims["d"], dims.get("t", 0.0),
                   "%s %s" % (geo.fam.name, piping.size_label(dims)),
                   material)
 

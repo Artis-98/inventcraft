@@ -4047,12 +4047,35 @@ class MoveFeature(Feature):
     rx: str = "0"
     ry: str = "0"
     rz: str = "0"
+    # Reset Origin: the body moved first so this point of it is on the
+    # origin, "" for none: "bottom" (the middle of its underside, where an
+    # imported part should stand), "centre", or "corner" (its lowest
+    # corner); the moves and turns above then count from there
+    origin: str = ""
+
+    ORIGINS = (("", "Where it is"), ("bottom", "Bottom centre"),
+               ("centre", "Centre"), ("corner", "Lowest corner"))
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
         d = [ctx.evaluate(v, self.name) for v in (self.dx, self.dy, self.dz)]
         r = [ctx.evaluate(v, self.name) for v in (self.rx, self.ry, self.rz)]
+        shift = None
+        if self.origin:
+            x0, y0, z0, x1, y1, z1 = kernel.bounding_box(
+                kernel.compound([s.shape for s in ctx.live])
+                if len(ctx.live) > 1 else body)
+            at = {"bottom": ((x0 + x1) / 2, (y0 + y1) / 2, z0),
+                  "centre": ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+                  "corner": (x0, y0, z0)}.get(self.origin)
+            if at is None:
+                raise FeatureError("%s: no origin %r" % (self.name,
+                                                         self.origin))
+            shift = [-c for c in at]
+
         def moved(shape):
+            if shift is not None and any(abs(v) > 1e-12 for v in shift):
+                shape = kernel.translate(shape, shift)
             for i, axis in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
                 if abs(r[i]) > 1e-9:
                     shape = kernel.rotate(shape, (0, 0, 0), axis, r[i])
@@ -4069,15 +4092,20 @@ class MoveFeature(Feature):
         ctx.shape = moved(body)
 
     def summary(self) -> str:
+        if self.origin:
+            label = dict(self.ORIGINS).get(self.origin, self.origin)
+            return "%s: %s to the origin" % (self.name, label.lower())
         return "%s: (%s, %s, %s)" % (self.name, self.dx, self.dy, self.dz)
 
     def field_dict(self) -> Dict[str, Any]:
         return {"dx": self.dx, "dy": self.dy, "dz": self.dz,
-                "rx": self.rx, "ry": self.ry, "rz": self.rz}
+                "rx": self.rx, "ry": self.ry, "rz": self.rz,
+                **({"origin": self.origin} if self.origin else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         for k in ("dx", "dy", "dz", "rx", "ry", "rz"):
             setattr(self, k, str(data.get(k, "0")))
+        self.origin = str(data.get("origin", ""))
 
 
 @dataclass
@@ -5240,6 +5268,11 @@ FEATURE_TYPES: Dict[str, type] = {
     )
 }
 
-# the 3D print features live in their own module, which builds on this one
-from .printfeatures import PRINT_FEATURES  # noqa: E402
-FEATURE_TYPES.update({cls.type_name: cls for cls in PRINT_FEATURES})
+# the 3D print features live in their own module, which builds on this one;
+# when that module was imported first it is still loading here, and it
+# registers its features itself at its end
+import sys as _sys  # noqa: E402
+_printing = _sys.modules.get(__package__ + ".printfeatures")
+if _printing is None or hasattr(_printing, "PRINT_FEATURES"):
+    from .printfeatures import PRINT_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in PRINT_FEATURES})

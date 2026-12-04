@@ -2989,11 +2989,19 @@ def convert(doc, thickness: Optional[str] = None, base_face=None,
         refs.capture_from(doc.shape, "face", [base_face])
         base = refs.to_list()
     names = set(doc.params.names())
+    # the part's material says how tight it bends and its K-factor: a
+    # stainless part starts at 1.5 t, 6061 at 2.5 t (sheetrules)
+    from .sheetrules import rules_for
+    rules = rules_for(getattr(doc, "material", ""))
+    radius = "Thickness" if abs(rules.min_radius - 1.0) < 1e-9         else "Thickness * %g" % rules.min_radius
+    if k_factor is None and getattr(doc, "material", "") not in ("",
+                                                                 "Generic"):
+        k_factor = "%g" % rules.k_factor
     if "Thickness" not in names:
         doc.params.add("Thickness", thickness, doc.units,
                        "Sheet metal thickness")
     if "BendRadius" not in names:
-        doc.params.add("BendRadius", "Thickness", doc.units,
+        doc.params.add("BendRadius", radius, doc.units,
                        "Sheet metal bend radius")
     else:
         doc.params.set_expression("Thickness", thickness)

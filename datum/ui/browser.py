@@ -54,6 +54,30 @@ def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
 # Kept, to come back as an option.
 FOLLOW_HOVER_SCROLL = False
 
+# Group Sketches and Work Features: the part tree's sketches that are no
+# feature's own, and its work planes and axes, gathered into two folders
+# under Origin instead of standing in the history between the features.
+# A choice of yours, kept on this computer; off, the tree is Inventor's.
+GROUP_KEY = "tree/group_sketches_and_work"
+WORK_TYPES = ("workplane", "workaxis")
+
+
+def _settings() -> QtCore.QSettings:
+    """Where the rest of the app's settings are (projects.SettingsStore),
+    whoever made the QApplication."""
+    import os
+    from .projects import LEGACY_NAME
+    return QtCore.QSettings(os.environ.get("DATUM_SETTINGS_ORG", "IITEG"),
+                            LEGACY_NAME)
+
+
+def grouping() -> bool:
+    return _settings().value(GROUP_KEY, False, type=bool)
+
+
+def set_grouping(on: bool) -> None:
+    _settings().setValue(GROUP_KEY, bool(on))
+
 
 
 def show_tree_menu(menu, tree, pos) -> None:
@@ -306,6 +330,37 @@ class ModelBrowser(QtWidgets.QTreeWidget):
 
         consumers = self._consumers(doc)
 
+        # the two folders, made only when grouping and there is something
+        # to go in them, in that order, straight after Origin
+        folders: Dict[str, QtWidgets.QTreeWidgetItem] = {}
+        if grouping():
+            loose = [f for f in doc.features
+                     if consumers.get(f.id) is None or self.is_shared(f)]
+            for key, label, icon, test in (
+                    ("sketches", "Sketches", "sketch",
+                     lambda f: isinstance(f, SketchFeature)),
+                    ("work", "Work Features", "plane",
+                     lambda f: f.type_name in WORK_TYPES)):
+                if any(test(f) for f in loose):
+                    folder = QtWidgets.QTreeWidgetItem(root, [i18n.tr(label)])
+                    folder.setIcon(0, icons.icon(icon, 16))
+                    folder.setData(0, ROLE_KIND, "group_" + key)
+                    folder.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                        C.text_dim)))
+                    folder.setToolTip(0, "Grouped: right-click and untick "
+                                         "Group Sketches and Work Features "
+                                         "to see them in the history again")
+                    folders[key] = folder
+
+        def group_of(feature):
+            if not folders:
+                return None
+            if isinstance(feature, SketchFeature):
+                return folders.get("sketches")
+            if feature.type_name in WORK_TYPES:
+                return folders.get("work")
+            return None
+
         def add_feature_item(parent, feature, index: int, as_shared: bool):
             item = QtWidgets.QTreeWidgetItem(parent, [feature.name])
             icon = ("sketch_shared"
@@ -371,10 +426,12 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             # keeps a top-level row as well when it has been shared.
             if consumed_by is not None:
                 if self.is_shared(feature):
-                    add_feature_item(root, feature, index, as_shared=True)
+                    add_feature_item(group_of(feature) or root, feature,
+                                     index, as_shared=True)
                 continue
 
-            item = add_feature_item(root, feature, index, as_shared=False)
+            item = add_feature_item(group_of(feature) or root, feature, index,
+                                    as_shared=False)
 
             for child_index, child in self._consumed_by(doc, consumers,
                                                         feature.id):
@@ -710,7 +767,24 @@ class ModelBrowser(QtWidgets.QTreeWidget):
         folder.setExpanded(len(states) > 1)
 
     def _menu(self, pos: QtCore.QPoint) -> None:
-        show_tree_menu(self.menu_for(self.itemAt(pos)), self, pos)
+        menu = self.menu_for(self.itemAt(pos)) or QtWidgets.QMenu(self)
+        self.add_group_action(menu)
+        show_tree_menu(menu, self, pos)
+
+    def add_group_action(self, menu: QtWidgets.QMenu) -> QtGui.QAction:
+        """The tick for Group Sketches and Work Features, at the menu's
+        foot."""
+        if menu.actions():
+            menu.addSeparator()
+        act = menu.addAction("Group Sketches and Work Features")
+        act.setCheckable(True)
+        act.setChecked(grouping())
+        act.toggled.connect(self.set_grouped)
+        return act
+
+    def set_grouped(self, on: bool) -> None:
+        set_grouping(on)
+        self.refresh()
 
     def menu_for(self, item) -> Optional[QtWidgets.QMenu]:
         """The right-click menu for a tree item, or None if it has none.

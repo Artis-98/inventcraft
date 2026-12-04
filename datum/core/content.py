@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Tuple
 
 from .document import Document
 from .features import CUT, JOIN, CoilFeature, ExtrudeFeature, SketchFeature
-from .ports import BORE, FACE, SHAFT, Port
+from .ports import BORE, CONNECTOR, FACE, SHAFT, Port
 from .sketch import Sketch, SketchPlane
 
 CONTENT = "content"
@@ -297,10 +297,34 @@ def board(doc: Document, d: Dict[str, float], length: float,
                   [(x, y), (x + pw, y), (x + pw, y + ph), (x, y + ph)], pz)
     doc.ports = [Port("hole %d" % (i + 1), BORE, (x, y, 0.0),
                       (0.0, 0.0, -1.0), d["hole"])
-                 for i, (x, y) in enumerate(holes)]
+                 for i, (x, y) in enumerate(holes)] + [
+        connector_port(name, (x, y, t), (x + kw, y + kh, t + kz), w, h)
+        for x, y, kw, kh, kz, name in keepouts]
     doc.keepouts = [
         {"name": name, "min": [x, y, t], "max": [x + kw, y + kh, t + kz]}
         for x, y, kw, kh, kz, name in keepouts]
+
+
+def connector_port(name: str, lo, hi, w: float, h: float) -> Port:
+    """A keep-out's mouth as a connector port: the middle of the keep-out
+    side that faces the board, looking away from it, the way the plug
+    comes in."""
+    cx, cy, cz = [(a + b) / 2.0 for a, b in zip(lo, hi)]
+    if hi[0] <= 1e-6 or lo[0] >= w - 1e-6:          # off the left or right
+        on_left = hi[0] <= w / 2.0
+        x = hi[0] if on_left else lo[0]
+        return Port(name, CONNECTOR, (x, cy, cz),
+                    (-1.0 if on_left else 1.0, 0.0, 0.0),
+                    min(hi[1] - lo[1], hi[2] - lo[2]))
+    if hi[1] <= 1e-6 or lo[1] >= h - 1e-6:          # off the front or back
+        on_front = hi[1] <= h / 2.0
+        y = hi[1] if on_front else lo[1]
+        return Port(name, CONNECTOR, (cx, y, cz),
+                    (0.0, -1.0 if on_front else 1.0, 0.0),
+                    min(hi[0] - lo[0], hi[2] - lo[2]))
+    # over the board: the plug comes down from above
+    return Port(name, CONNECTOR, (cx, cy, lo[2]), (0.0, 0.0, 1.0),
+                min(hi[0] - lo[0], hi[1] - lo[1]))
 
 
 # ---------------------------------------------------------------- tables

@@ -573,7 +573,7 @@ class InsertFrameDialog(PickingDialog):
         self._fill_categories()
         if pipe and not self.changing:
             piped = next((f for f in self._families_all
-                          if f.kind == "pipe"), None)
+                          if f.kind in ("pipe", "cable")), None)
             if piped is not None:
                 self.choose(piped.id, piped.sizes()[
                     min(7, len(piped.sizes()) - 1)])
@@ -717,7 +717,7 @@ class InsertFrameDialog(PickingDialog):
 
     def is_pipe(self) -> bool:
         fam = self.current_family()
-        return fam is not None and fam.kind == "pipe"
+        return fam is not None and fam.kind in ("pipe", "cable")
 
     def _pipe_mode(self) -> None:
         """A pipe has no orientation to set; it has a bend radius and

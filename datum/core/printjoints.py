@@ -29,7 +29,7 @@ from typing import Any, Dict, List
 import numpy as np
 
 from . import kernel
-from .features import (BuildContext, Feature, FeatureError, JOIN,
+from .features import (BuildContext, Feature, FeatureError, JOIN, RefSet,
                        ProfileSelection, resolve_profile)
 from .printfeatures import (MIN_WALL, _along, _plane_axes, _polygon_face,
                             _sketch_points)
@@ -622,6 +622,631 @@ class TwistLockFeature(Feature):
         self.post = bool(data.get("post", True))
 
 
+
+
+
+# -- knurl (idea 41) -------------------------------------------------------
+
+@dataclass
+class KnurlFeature(Feature):
+    """A knurl on a round face, a knob's grip or a pressed-in pin's:
+    ``straight`` V grooves along the axis, or ``diamond``, two sets of
+    them wound opposite ways at ``angle`` to the axis.  ``pitch`` is the
+    distance between grooves round the face, ``depth`` how deep each V
+    goes (a right angled V, twice as wide as it is deep)."""
+
+    type_name: str = "knurl"
+    icon: str = "knurl"
+    name: str = "Knurl"
+    refs: RefSet = field(default_factory=lambda: RefSet())
+    pattern: str = "diamond"          # diamond / straight
+    pitch: str = "1.5"
+    depth: str = "0.5"
+    angle: str = "30"
+    # real grooves cut into the solid, for printing and export; off, they
+    # are only drawn on the face (at once, where a diamond knurl's cut
+    # takes a while), to see how it looks before it is cut
+    modelled: bool = True
+    # worked out by a build, for the view: the grooves' lines
+    lines: Any = field(default=None, repr=False, compare=False)
+
+    MOST = 160                        # grooves, both ways together
+
+    def build(self, ctx: BuildContext) -> None:
+        from . import threads
+        body = ctx.require_shape(self.name)
+        found, _lost = self.refs.resolve_all(body)
+        if not found:
+            raise FeatureError("%s: pick a round face" % self.name)
+        mark = threads.mark_for_face(found[0])
+        if mark is None or mark.internal:
+            raise FeatureError("%s: a knurl goes on the outside of a round "
+                               "face" % self.name)
+        pitch = ctx.evaluate(self.pitch, "%s pitch" % self.name)
+        depth = ctx.evaluate(self.depth, "%s depth" % self.name)
+        angle = ctx.evaluate(self.angle, "%s angle" % self.name)
+        if pitch <= 0 or depth <= 0:
+            raise FeatureError("%s: give it a pitch and a depth" % self.name)
+        if 2 * depth > 0.95 * pitch:
+            raise FeatureError("%s: grooves %.2f deep are as wide as the "
+                               "%.2f pitch; make it shallower" % (
+                                   self.name, depth, pitch))
+        if depth >= mark.radius * 0.5:
+            raise FeatureError("%s: too deep for a %.1f mm face"
+                               % (self.name, 2 * mark.radius))
+        if self.pattern == "diamond" and not (5.0 <= angle <= 60.0):
+            raise FeatureError("%s: the angle is from 5 to 60 degrees"
+                               % self.name)
+        count = max(6, int(round(2 * math.pi * mark.radius / pitch)))
+        hands = (1.0, -1.0) if self.pattern == "diamond" else (0.0,)
+        if count * len(hands) > self.MOST:
+            raise FeatureError("%s: %d grooves is more than %d; make the "
+                               "pitch coarser" % (self.name,
+                                                  count * len(hands),
+                                                  self.MOST))
+        self.lines = None
+        if not self.modelled:
+            self.lines = knurl_lines(mark, count, angle, hands)
+            return
+        # a diamond knurl the quick way where it can be: one slice worked
+        # out and copied round (see knurl_sleeve); the grooves' crossings
+        # are what makes the plain cut slow
+        if len(hands) == 2 and len(ctx.live) <= 1:
+            try:
+                fast = knurl_swap(body, mark, count, depth, angle)
+            except (ValueError, kernel.KernelError):
+                fast = None
+            if fast is not None:
+                ctx.shape = fast
+                return
+        # one cut a way round: grooves that cross each other in one tool
+        # leave the boolean nothing it can trust
+        for hand in hands:
+            try:
+                tool = knurl_cutter(mark, count, depth, angle, (hand,))
+            except (ValueError, kernel.KernelError) as exc:
+                raise FeatureError("%s: %s" % (self.name, exc))
+            ctx.apply(tool, "cut", self.id, targets=self.solids)
+
+    def summary(self) -> str:
+        return "%s: %s, pitch %s%s" % (self.name, self.pattern, self.pitch,
+                                        ", modelled" if self.modelled else "")
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"refs": self.refs.to_list(), "pattern": self.pattern,
+                "pitch": self.pitch, "depth": self.depth,
+                "angle": self.angle,
+                **({} if self.modelled else {"modelled": False})}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.refs = RefSet.from_list(data.get("refs", []))
+        self.pattern = "straight" if data.get("pattern") == "straight" \
+            else "diamond"
+        for key, default in (("pitch", "1.5"), ("depth", "0.5"),
+                             ("angle", "30")):
+            setattr(self, key, str(data.get(key, default)))
+        self.modelled = bool(data.get("modelled", True))
+
+
+def knurl_lines(mark, count: int, angle: float, hands):
+    """A cosmetic knurl: each groove's line on the face, a hair off it,
+    as polylines."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    from OCP.gp import gp_Pnt
+    d = np.array(mark.axis, float)
+    d = d / np.linalg.norm(d)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 else \
+        np.array([1.0, 0.0, 0.0])
+    side = np.cross(d, ref)
+    side = side / np.linalg.norm(side)
+    other = np.cross(d, side)
+    o = np.array(mark.origin, float)
+    r = mark.radius + max(0.02, mark.radius * 0.006)
+    out = []
+    for hand in hands:
+        turn_per_mm = 0.0 if hand == 0.0 else \
+            hand * math.tan(math.radians(angle)) / r
+        steps = 2 if hand == 0.0 else max(8, int(abs(
+            turn_per_mm * mark.length) / 0.12) + 2)
+        for k in range(count):
+            a0 = 2 * math.pi * k / count
+            poly = BRepBuilderAPI_MakePolygon()
+            for i in range(steps):
+                z = mark.length * i / (steps - 1)
+                a = a0 + turn_per_mm * z
+                p = o + d * z + r * (side * math.cos(a) + other * math.sin(a))
+                poly.Add(gp_Pnt(*map(float, p)))
+            out.append(poly.Wire())
+    return out
+
+
+def _tri_face(a, b, c):
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
+                                    BRepBuilderAPI_MakePolygon)
+    from OCP.gp import gp_Pnt
+    poly = BRepBuilderAPI_MakePolygon()
+    for q in (a, b, c):
+        poly.Add(gp_Pnt(*map(float, q)))
+    poly.Close()
+    return BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+
+
+def _frame_of(mark):
+    d = np.array(mark.axis, float)
+    d = d / np.linalg.norm(d)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 else \
+        np.array([1.0, 0.0, 0.0])
+    side = np.cross(d, ref)
+    side = side / np.linalg.norm(side)
+    return d, side, np.cross(d, side), np.array(mark.origin, float)
+
+
+def faceted_groove(mark, depth: float, angle: float, hand: float,
+                   a0: float, step_deg: float = 6.0, z0: float = 0.0,
+                   z1: float = None):
+    """One knurl groove as a solid of flat facets: the V section every
+    ``step_deg`` round the helix, joined by triangles, from ``z0`` to
+    ``z1`` along the face.  Flat faces are what makes the knurl's
+    booleans quick; at 6 degrees the facets are finer than a printer
+    lays down."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid, \
+        BRepBuilderAPI_Sewing
+    from OCP.BRepLib import BRepLib
+    from OCP.TopoDS import TopoDS
+    d, side, other, o = _frame_of(mark)
+    r = mark.radius
+    z1 = mark.length if z1 is None else z1
+    turn_per_mm = hand * math.tan(math.radians(angle)) / (r - depth / 2.0)
+    n = max(2, int(math.ceil(math.degrees(abs(turn_per_mm * (z1 - z0)))
+                             / step_deg)))
+    secs = []
+    for i in range(n + 1):
+        z = z0 + (z1 - z0) * i / n
+        a = a0 + turn_per_mm * z
+        radial = side * math.cos(a) + other * math.sin(a)
+        across = np.cross(d, radial)
+        base = o + d * z
+        secs.append([base + radial * (r - depth),
+                     base + radial * (r + 0.2) + across * (depth + 0.2),
+                     base + radial * (r + 0.2) - across * (depth + 0.2)])
+    sew = BRepBuilderAPI_Sewing(1e-6)
+    sew.Add(_tri_face(*secs[0]))
+    sew.Add(_tri_face(*secs[-1][::-1]))
+    for i in range(n):
+        A, B = secs[i], secs[i + 1]
+        for k in range(3):
+            k2 = (k + 1) % 3
+            sew.Add(_tri_face(A[k], A[k2], B[k2]))
+            sew.Add(_tri_face(A[k], B[k2], B[k]))
+    sew.Perform()
+    solid = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(sew.SewedShape())).Solid()
+    BRepLib.OrientClosedSolid_s(solid)
+    return solid
+
+
+def _algo(cls, base, tools, glue: bool = False):
+    from OCP.BOPAlgo import BOPAlgo_GlueEnum
+    from OCP.TopTools import TopTools_ListOfShape
+    op = cls()
+    args = TopTools_ListOfShape()
+    args.Append(base)
+    listed = TopTools_ListOfShape()
+    for t in tools:
+        listed.Append(t)
+    op.SetArguments(args)
+    op.SetTools(listed)
+    op.SetRunParallel(True)
+    if glue:
+        op.SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)
+    op.Build()
+    if not op.IsDone():
+        raise ValueError("a knurl boolean failed")
+    return op.Shape()
+
+
+def _ring(mark, r_in: float, r_out: float):
+    d = tuple(map(float, mark.axis))
+    return kernel.boolean(kernel.cylinder(r_out, mark.length, mark.origin, d),
+                          kernel.cylinder(r_in, mark.length, mark.origin, d),
+                          "cut")
+
+
+def knurl_sleeve(mark, count: int, depth: float, angle: float):
+    """A diamond knurl's skin, from ``depth`` and a little under the face
+    out to it: worked out on one slice of 1/count of the way round, where
+    only a few grooves cross, and that slice copied round and glued.  The
+    pattern repeats every 1/count of a turn, so the copies meet face to
+    face exactly."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from .printfeatures import _polygon_face
+    d, side, other, o = _frame_of(mark)
+    r_in = mark.radius - depth - 0.1
+    step = 2 * math.pi / count
+    reach = mark.radius * 3.0
+    pts = [o] + [o + reach * (side * math.cos(step * i / 4)
+                              + other * math.sin(step * i / 4))
+                 for i in range(5)]
+    wedge = kernel.extrude(_polygon_face(pts), tuple(d), mark.length)
+    piece = kernel.boolean(_ring(mark, r_in, mark.radius), wedge,
+                           "intersect")
+    # only the stretch of each groove that passes through the slice: a
+    # groove at a0 is at a0 + t z, inside 0..step (with a groove's width
+    # either side) for a short run of z
+    near = []
+    t = math.tan(math.radians(angle)) / (mark.radius - depth / 2.0)
+    half = (depth + 0.3) / (mark.radius - depth) + math.radians(6.0)
+    for hand in (1.0, -1.0):
+        for k in range(-count, 2 * count):
+            a0 = step * k
+            # the z where it is at the slice's two sides, widened
+            lo_a, hi_a = -half, step + half
+            za = (lo_a - a0) / (hand * t)
+            zb = (hi_a - a0) / (hand * t)
+            z0, z1 = max(0.0, min(za, zb)), min(mark.length, max(za, zb))
+            if z1 - z0 > 1e-6:
+                near.append(faceted_groove(mark, depth, angle, hand, a0,
+                                           z0=z0, z1=z1))
+    slice_ = _algo(BRepAlgoAPI_Cut, piece, near)
+    # the copies stitched along their shared sides, which are left out:
+    # twice as quick as fusing them, and the same solid
+    sides = [f for f in kernel.faces(slice_) if _along_axis(f, d)]
+    keep = [f for f in kernel.faces(slice_) if not _along_axis(f, d)]
+    faces = []
+    for k in range(count):
+        if k == 0:
+            faces += keep
+            continue
+        moved = kernel.rotate(kernel.compound(keep), mark.origin, tuple(d),
+                              math.degrees(step * k))
+        faces += kernel.faces(moved)
+    sleeve = _stitched(faces) if sides else None
+    if sleeve is None:
+        copies = [kernel.rotate(slice_, mark.origin, tuple(d),
+                                math.degrees(step * k))
+                  for k in range(1, count)]
+        sleeve = _algo(BRepAlgoAPI_Fuse, slice_, copies, glue=True)
+    return sleeve, r_in
+
+
+def _along_axis(face, d) -> bool:
+    """A flat face with the axis in it: a slice's side."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_SurfaceType as S
+    if BRepAdaptor_Surface(face).GetType() != S.GeomAbs_Plane:
+        return False
+    return abs(float(np.dot(kernel.face_normal(face), d))) < 1e-6
+
+
+def _on_cylinder(face, radius: float) -> bool:
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_SurfaceType as S
+    surf = BRepAdaptor_Surface(face)
+    return surf.GetType() == S.GeomAbs_Cylinder and \
+        abs(surf.Cylinder().Radius() - radius) < 1e-6
+
+
+def _stitched(faces):
+    """Faces sewn into one closed solid; None when they do not close."""
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeSolid,
+                                    BRepBuilderAPI_Sewing)
+    from OCP.BRepLib import BRepLib
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopoDS import TopoDS
+    sew = BRepBuilderAPI_Sewing(1e-5)
+    for f in faces:
+        sew.Add(f)
+    sew.Perform()
+    shells = kernel.explore(sew.SewedShape(), TopAbs_SHELL)
+    if len(shells) != 1:
+        return None
+    try:
+        solid = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(shells[0])).Solid()
+    except Exception:                                   # noqa: BLE001
+        return None
+    # one closed shell, oriented, and valid is the check: measuring the
+    # volume of thousands of faces again would cost more than the stitch
+    if not BRepLib.OrientClosedSolid_s(solid) or not kernel.is_valid(solid):
+        return None
+    return solid
+
+
+def knurl_swap(body, mark, count: int, depth: float, angle: float):
+    """The body with its round face's skin swapped for a knurled one:
+    the skin cut away, the knurled sleeve glued in.  None where that
+    would not be the same as cutting the grooves: the skin is not solid
+    all through (a hole crosses it), so the slow way is taken."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    sleeve, r_in = knurl_sleeve(mark, count, depth, angle)
+    skin = _ring(mark, r_in, mark.radius)
+    there = kernel.boolean(body, skin, "intersect")
+    if abs(kernel.volume(there) - kernel.volume(skin)) > \
+            1e-4 * kernel.volume(skin):
+        return None
+    zone = _ring(mark, r_in, mark.radius + 1.0)
+    core = _algo(BRepAlgoAPI_Cut, body, [zone])
+    # the sleeve stitched on where the core's skin was cut: both sides of
+    # that cylinder left out, the rest sewn; fused, if that does not close
+    out = _stitched([f for f in kernel.faces(core)
+                     if not _on_cylinder(f, r_in)]
+                    + [f for f in kernel.faces(sleeve)
+                       if not _on_cylinder(f, r_in)])
+    if out is None:
+        out = _algo(BRepAlgoAPI_Fuse, core, [sleeve], glue=True)
+    if not kernel.is_valid(out):
+        return None
+    return out
+
+
+def _groove_section(o, d, side, r: float, depth: float, turn: float):
+    """A V groove's section square to the axis at ``o``: its point
+    ``depth`` under the surface, its mouth a little outside it, turned
+    ``turn`` radians round the axis from ``side``."""
+    other = np.cross(d, side)
+    radial = side * math.cos(turn) + other * math.sin(turn)
+    across = np.cross(d, radial)
+    out = r + 0.2
+    half = depth + 0.2               # a right angled V, carried past
+    return [o + radial * (r - depth), o + radial * out + across * half,
+            o + radial * out - across * half]
+
+
+def knurl_cutter(mark, count: int, depth: float, angle: float, hands):
+    """The grooves to cut for a knurl on ``mark``'s face, trimmed to its
+    length; one hand at a time, as grooves crossing in one compound do not
+    cut."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
+                                    BRepBuilderAPI_MakePolygon,
+                                    BRepBuilderAPI_MakeWire)
+    from OCP.BRepLib import BRepLib
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+    from OCP.Geom import Geom_CylindricalSurface
+    from OCP.Geom2d import Geom2d_Line
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    d = np.array(mark.axis, float)
+    d = d / np.linalg.norm(d)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 else \
+        np.array([1.0, 0.0, 0.0])
+    side = np.cross(d, ref)
+    side = side / np.linalg.norm(side)
+    extra = 2.0 * depth + 1.0
+    start = np.array(mark.origin, float) - d * extra
+    run = mark.length + 2 * extra
+    r = mark.radius
+    tools = []
+    for hand in hands:
+        for k in range(count):
+            turn = 2 * math.pi * k / count
+            poly = BRepBuilderAPI_MakePolygon()
+            for p in _groove_section(start, d, side, r, depth, turn):
+                poly.Add(gp_Pnt(*map(float, p)))
+            poly.Close()
+            if hand == 0.0:
+                face = kernel.face_from_wire(poly.Wire()) \
+                    if hasattr(kernel, "face_from_wire") else None
+                if face is None:
+                    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+                    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+                tools.append(kernel.extrude(face, tuple(map(float, d)),
+                                            float(run)))
+                continue
+            # a helix at the groove's middle radius, wound ``angle`` off
+            # the axis, the section kept square to the axis along it
+            r_spine = r - depth / 2.0
+            lead = 2 * math.pi * r_spine / math.tan(math.radians(angle))
+            ax3 = gp_Ax3(gp_Pnt(*map(float, start)), gp_Dir(*map(float, d)),
+                         gp_Dir(*map(float, side)))
+            surface = Geom_CylindricalSurface(ax3, r_spine)
+            line = Geom2d_Line(gp_Pnt2d(turn, 0.0),
+                               gp_Dir2d(hand * 2 * math.pi, lead))
+            length = (run / lead) * math.hypot(2 * math.pi, lead)
+            edge = BRepBuilderAPI_MakeEdge(line, surface, 0.0, length).Edge()
+            BRepLib.BuildCurves3d_s(edge, 1e-6)
+            span = BRepAdaptor_Curve(edge)
+            curve = BRep_Tool.Curve_s(edge, span.FirstParameter(),
+                                      span.LastParameter())
+            spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(
+                curve, span.FirstParameter(),
+                span.LastParameter()).Edge()).Wire()
+            sweep = BRepOffsetAPI_MakePipeShell(spine)
+            sweep.SetMode(gp_Dir(*map(float, d)))
+            sweep.Add(poly.Wire(), False, False)
+            sweep.Build()
+            if not sweep.IsDone():
+                raise ValueError("a groove's sweep did not build")
+            sweep.MakeSolid()
+            found = TopExp_Explorer(sweep.Shape(), TopAbs_SOLID)
+            if not found.More():
+                raise ValueError("a groove's sweep did not close")
+            solid = TopoDS.Solid_s(found.Current())
+            BRepLib.OrientClosedSolid_s(solid)
+            tools.append(solid)
+    grooves = kernel.compound(tools)
+    zone = kernel.cylinder(r + 1.0, mark.length,
+                           tuple(map(float, mark.origin)),
+                           tuple(map(float, d)))
+    trim = BRepAlgoAPI_Common(grooves, zone)
+    trim.Build()
+    if not trim.IsDone():
+        raise ValueError("the knurl could not be trimmed to the face")
+    return trim.Shape()
+
+
+# -- decal (idea 41) -------------------------------------------------------
+
+@dataclass
+class DecalFeature(Feature):
+    """Inventor's Decal: a picture put on a face, a label or a logo, flat
+    or wrapped round a cylinder.  It is only seen: the solid is left as it
+    is, the picture is drawn over the face in the view.  ``width`` is how
+    wide it is, its height from the picture's own shape; ``x`` and ``y``
+    move it from the face's middle (round a cylinder, ``x`` is round it);
+    ``angle`` turns it on a flat face."""
+
+    type_name: str = "decal"
+    icon: str = "decal"
+    name: str = "Decal"
+    refs: RefSet = field(default_factory=lambda: RefSet())
+    image: str = ""
+    width: str = "30"
+    x: str = "0"
+    y: str = "0"
+    angle: str = "0"
+    # worked out by a build, for the view: the face the picture is drawn
+    # on, and the picture's file found
+    patch: Any = field(default=None, repr=False, compare=False)
+    image_path: str = field(default="", repr=False, compare=False)
+
+    def build(self, ctx: BuildContext) -> None:
+        from .printfeatures import _face_frame
+        from . import threads
+        self.patch, self.image_path = None, ""
+        body = ctx.require_shape(self.name)
+        found, _lost = self.refs.resolve_all(body)
+        if not found:
+            raise FeatureError("%s: pick the face it goes on" % self.name)
+        path = decal_image_path(self.image, getattr(ctx, "base_dir", "")
+                                or getattr(getattr(ctx, "document", None),
+                                           "base_dir", ""))
+        if not path:
+            raise FeatureError("%s: pick a picture (PNG or JPG)" % self.name)
+        aspect = _image_aspect(path)
+        w = ctx.evaluate(self.width, "%s width" % self.name)
+        if w <= 0:
+            raise FeatureError("%s: give it a width" % self.name)
+        h = w / aspect
+        dx = ctx.evaluate(self.x, "%s x" % self.name)
+        dy = ctx.evaluate(self.y, "%s y" % self.name)
+        face = found[0]
+        frame = _face_frame(face)
+        if frame is not None:
+            o, x, y, n = frame
+            a = math.radians(ctx.evaluate(self.angle, "%s angle"
+                                          % self.name))
+            u = x * math.cos(a) + y * math.sin(a)
+            v = np.cross(n, u)
+            c = o + x * dx + y * dy + n * 0.02
+            self.patch = decal_flat(c, u, v, w, h)
+        else:
+            mark = threads.mark_for_face(face)
+            if mark is None:
+                raise FeatureError("%s: a decal goes on a flat or a round "
+                                   "face" % self.name)
+            self.patch = decal_round(mark, w, h, dx, dy)
+        self.image_path = path
+
+    def summary(self) -> str:
+        import os
+        return "%s: %s" % (self.name, os.path.basename(self.image) or
+                           "no picture")
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"refs": self.refs.to_list(), "image": self.image,
+                "width": self.width, "x": self.x, "y": self.y,
+                "angle": self.angle}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.refs = RefSet.from_list(data.get("refs", []))
+        self.image = str(data.get("image", ""))
+        for key, default in (("width", "30"), ("x", "0"), ("y", "0"),
+                             ("angle", "0")):
+            setattr(self, key, str(data.get(key, default)))
+
+
+def decal_image_path(image: str, base_dir: str) -> str:
+    """The picture's file: as given when it is whole, else beside the
+    part; "" when it is not there."""
+    import os
+    if not image:
+        return ""
+    if os.path.isabs(image):
+        return image if os.path.exists(image) else ""
+    for root in (base_dir, os.getcwd()):
+        if root:
+            p = os.path.normpath(os.path.join(root, image))
+            if os.path.exists(p):
+                return p
+    return ""
+
+
+def _image_aspect(path: str) -> float:
+    """Width over height of a PNG or JPG, read from its header."""
+    import struct
+    with open(path, "rb") as fp:
+        head = fp.read(32)
+        if head[:8] == b"\x89PNG\r\n\x1a\n":
+            w, h = struct.unpack(">II", head[16:24])
+            return w / float(h) if h else 1.0
+        fp.seek(2)
+        while True:
+            marker = fp.read(2)
+            if len(marker) < 2 or marker[0] != 0xFF:
+                return 1.0
+            size = struct.unpack(">H", fp.read(2))[0]
+            if marker[1] in (0xC0, 0xC1, 0xC2):
+                fp.read(1)
+                h, w = struct.unpack(">HH", fp.read(4))
+                return w / float(h) if h else 1.0
+            fp.seek(size - 2, 1)
+
+
+def decal_flat(c, u, v, w: float, h: float):
+    """The decal's face on a flat face: a rectangle ``w`` by ``h`` round
+    ``c``, its parameters running with the picture (u across, v up)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.Geom import Geom_Plane
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt
+    n = np.cross(u, v)
+    ax = gp_Ax3(gp_Pnt(*map(float, c)), gp_Dir(*map(float, n)),
+                gp_Dir(*map(float, u)))
+    plane = Geom_Plane(ax)
+    return BRepBuilderAPI_MakeFace(plane, -w / 2.0, w / 2.0, -h / 2.0,
+                                   h / 2.0, 1e-7).Face()
+
+
+def decal_round(mark, w: float, h: float, dx: float, dy: float):
+    """The decal's face wrapped round a cylinder: ``w`` round it, ``h``
+    along it, a hair outside the face."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.Geom import Geom_CylindricalSurface
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt
+    d = np.array(mark.axis, float)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 else \
+        np.array([1.0, 0.0, 0.0])
+    side = np.cross(d, ref)
+    side /= np.linalg.norm(side)
+    r = mark.radius + 0.02
+    mid = mark.length / 2.0 + dy
+    o = np.array(mark.origin, float) + d * mid
+    surf = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(*map(float, o)),
+                                          gp_Dir(*map(float, d)),
+                                          gp_Dir(*map(float, side))), r)
+    span = min(w / r, 2 * math.pi - 1e-3)
+    a0 = dx / r - span / 2.0
+    return BRepBuilderAPI_MakeFace(surf, a0, a0 + span, -h / 2.0, h / 2.0,
+                                   1e-7).Face()
+
+
 JOINT_FEATURES = (TabSlotFeature, TBoltPocketFeature, DovetailFeature,
                   FingerJointFeature, RibFeature, RestFeature,
-                  TwistLockFeature)
+                  TwistLockFeature, KnurlFeature, DecalFeature)
+
+
+def _register() -> None:
+    """Known as feature types whichever module was imported first (see
+    the same in punches.py)."""
+    from . import features, printfeatures
+    for cls in JOINT_FEATURES:
+        if cls not in printfeatures.PRINT_FEATURES:
+            printfeatures.PRINT_FEATURES = printfeatures.PRINT_FEATURES + (
+                cls,)
+        features.FEATURE_TYPES.setdefault(cls.type_name, cls)
+
+
+_register()

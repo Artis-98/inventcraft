@@ -30,10 +30,14 @@ from .constraints3d import CIRCLE, PLANE, Frame
 BORE = "bore"
 SHAFT = "shaft"
 FACE = "face"
-KINDS = (BORE, SHAFT, FACE)
+# where a cable plugs in: the connector's mouth, looking the way the plug
+# goes in from; a cable is routed from one to another
+CONNECTOR = "connector"
+KINDS = (BORE, SHAFT, FACE, CONNECTOR)
 
 # what goes into what
-MATES = {BORE: (SHAFT,), SHAFT: (BORE,), FACE: (FACE,)}
+MATES = {BORE: (SHAFT,), SHAFT: (BORE,), FACE: (FACE,),
+         CONNECTOR: (CONNECTOR,)}
 
 
 @dataclass
@@ -49,7 +53,7 @@ class Port:
     root: bool = False
 
     def frame(self) -> Frame:
-        if self.kind == FACE:
+        if self.kind in (FACE, CONNECTOR):
             return Frame(PLANE, tuple(self.origin), tuple(self.direction),
                          0.0, "port " + self.name)
         return Frame(CIRCLE, tuple(self.origin), tuple(self.direction),
@@ -72,6 +76,8 @@ class Port:
     def describe(self) -> str:
         if self.kind == FACE:
             return "%s (face)" % self.name
+        if self.kind == CONNECTOR:
+            return "%s (connector)" % self.name
         return "%s (%s %s)" % (self.name, self.kind, _mm(self.diameter))
 
 

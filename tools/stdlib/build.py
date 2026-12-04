@@ -2,6 +2,7 @@
 
     python tools/stdlib/build.py <FreeCAD_FastenersWB> <cq_warehouse> <FreeCAD profiles.csv> [BOLTS bearings.blt]
     python tools/stdlib/build.py --bolts <BOLTS data/bearings.blt>
+    python tools/stdlib/build.py --pem <FastenersWB FsData/PEMFasteners.csv>
 
 Writes one CSV per family into ``datum/stdlib``: the fasteners, the
 bearings and the steel profiles.  Every file says where its numbers came
@@ -708,6 +709,91 @@ def bolts_bearing_families(blt: str, have: set):
     return out
 
 
+def _pem_tables(path: str) -> Dict[str, List[List[str]]]:
+    """PEMFasteners.csv's tables by name: a line with one quoted cell
+    names the table under it."""
+    tables: Dict[str, List[List[str]]] = {}
+    current = None
+    with open(path, newline="", encoding="utf-8") as fp:
+        for row in csv.reader(fp, skipinitialspace=True):
+            row = [c.strip() for c in row]
+            if not row or not any(row):
+                continue
+            if len(row) == 1:
+                current = row[0]
+                tables[current] = []
+                continue
+            if current is not None:
+                tables[current].append(row)
+    return tables
+
+
+def _nominal(size: str) -> float:
+    m = re.search(r"M(\d+(?:\.\d+)?)", size)
+    return float(m.group(1)) if m else 0.0
+
+
+def pem_families(path: str):
+    """PEM self-clinching hardware from FreeCAD's Fasteners Workbench:
+    press nuts, standoffs and studs, with the hole each is pressed into."""
+    t = _pem_tables(path)
+    source = "%s, FsData/PEMFasteners.csv" % FSWB
+    out = []
+    # press nuts: shank (the mounting hole) C, head E, height T, tap
+    # drill d; and the shank length for sheet thickness codes 0, 1, 2
+    nut = t["PEMPressNutdef"]
+    codes = {r[0]: r[1:] for r in t["PEMPressNuttcodes"][1:]}
+    rows = []
+    for r in nut[1:]:
+        size = r[0]
+        c, e, h, drill = (num(v) for v in r[1:5])
+        sh = [num(v) or 0.0 for v in codes.get(size, ["0"] * 4)[1:4]]
+        rows.append([size, _nominal(size), c, e, h, drill] + sh)
+    out.append(dict(id="pem-press-nut", name="Self-clinching Nut (PEM)",
+                    standard="PEM CLS", category="Fasteners/PEM",
+                    kind="pem_nut", drive="",
+                    columns=["d", "hole", "dk", "k", "drill", "sh0", "sh1",
+                             "sh2"], rows=rows, lengths=[], ranges={},
+                    source=source + " PEMPressNutdef and tcodes",
+                    licence=FSWB_LICENCE))
+    # standoffs: shank (the hole) B, hex body C, shank length H, tap
+    # drill d; lengths from the length table, each size's range
+    so = t["PEMStandoffdef"]
+    lens = [num(r[0]) for r in t["PEMStandofflength"][1:]]
+    ranges = {r[0]: (num(r[1]), num(r[2]))
+              for r in t["PEMStandoffrange"][1:]}
+    rows = []
+    for r in so[1:]:
+        size = r[0]
+        b, c, h, drill = (num(v) for v in r[1:5])
+        rows.append([size, _nominal(size), b, c, h, drill])
+    out.append(dict(id="pem-standoff", name="Self-clinching Standoff (PEM)",
+                    standard="PEM SO", category="Fasteners/PEM",
+                    kind="pem_standoff", drive="",
+                    columns=["d", "hole", "s", "k", "drill"], rows=rows,
+                    lengths=lens, ranges=ranges,
+                    source=source + " PEMStandoffdef, length and range",
+                    licence=FSWB_LICENCE))
+    # studs: head H across, head height S, its own d (the hole)
+    st = t["PEMStuddef"]
+    rng = t["PEMStudrange"]
+    lens = [num(v) for v in rng[1][1:]]
+    ranges = {r[0]: (num(r[1]), num(r[2])) for r in rng[2:]}
+    rows = []
+    for r in st[1:]:
+        size = r[0]
+        h, s, hole = (num(v) for v in r[1:4])
+        rows.append([size, _nominal(size), hole, h, s])
+    out.append(dict(id="pem-stud", name="Self-clinching Stud (PEM)",
+                    standard="PEM FH", category="Fasteners/PEM",
+                    kind="pem_stud", drive="",
+                    columns=["d", "hole", "dk", "k"], rows=rows,
+                    lengths=lens, ranges=ranges,
+                    source=source + " PEMStuddef and range",
+                    licence=FSWB_LICENCE))
+    return out
+
+
 def _have_bearings() -> set:
     """Designations already in the cq_warehouse families on disk."""
     have = set()
@@ -1010,6 +1096,13 @@ def write(fam, folder):
 
 
 def main(argv):
+    if len(argv) > 2 and argv[1] == "--pem":
+        made = pem_families(argv[2])
+        for fam in made:
+            write(fam, os.path.join(OUT, "fasteners"))
+        print("PEM %d families, %d sizes" % (
+            len(made), sum(len(f["rows"]) for f in made)))
+        return 0
     if len(argv) > 2 and argv[1] == "--bolts":
         made = bolts_bearing_families(argv[2], _have_bearings())
         for fam in made:

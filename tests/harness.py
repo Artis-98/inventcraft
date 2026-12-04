@@ -252,3 +252,46 @@ def shot_theme() -> None:
 
 install()
 shot_theme()
+
+
+# A test ends with os._exit, which skips the application's own wait for a
+# SpaceMouse scan in progress (spacemouse._wait_for_scans, run at exit):
+# leaving while the scan thread is inside hidapi crashed one run in three
+# with an access violation, after every check had passed.  So os._exit
+# waits for it first, as the application does.
+import os  # noqa: E402
+import sys  # noqa: E402
+
+_real_exit = os._exit
+
+
+def _exit_after_scans(code=0):
+    try:
+        import sys as _sys
+        scanner = _sys.modules.get("datum.ui.spacemouse")
+        if scanner is not None:
+            scanner._wait_for_scans()
+    except Exception:                                   # noqa: BLE001
+        pass
+    if sys.platform == "win32":
+        # Ended without the DLLs being told: with two 3D views open (a part
+        # in a tab of its own) the graphics driver's unload crashed the
+        # exit one run in two, after every check had passed and been
+        # printed.  Everything the test wrote is flushed by now.
+        try:
+            import ctypes
+            sys.stdout.flush()
+            sys.stderr.flush()
+            from ctypes import wintypes
+            k32 = ctypes.windll.kernel32
+            # a HANDLE is 64 bits: left as a C int it was cut short and
+            # TerminateProcess refused it
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            k32.TerminateProcess(k32.GetCurrentProcess(), int(code) & 0xFFFFFFFF)
+        except Exception:                               # noqa: BLE001
+            pass
+    _real_exit(code)
+
+
+os._exit = _exit_after_scans

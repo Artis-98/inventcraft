@@ -363,6 +363,14 @@ class FeatureDialog(QtWidgets.QDialog):
             timer.stop()
         if self._updating or self._closed:
             return
+        frame = getattr(self.host.viewport, "one_frame", None)
+        if frame is None:
+            return self._preview()
+        # the rebuild and the solids lit after it, drawn once
+        with frame():
+            return self._preview()
+
+    def _preview(self) -> None:
         self.store()
         report = self.host.rebuild(keep_camera=True)
         error = self.feature.error
@@ -396,12 +404,19 @@ class FeatureDialog(QtWidgets.QDialog):
 
     def commit(self) -> None:
         self.store()
+        # closed before the last rebuild, so it draws the part as it now
+        # is, not the preview once more over it, the dialog's OK drawing
+        # the model twice; opened again if the feature failed
+        self._closed = True
         self.host.rebuild(keep_camera=True)
         if self.feature.error:
+            self._closed = False
             QtWidgets.QMessageBox.warning(self, "Feature failed",
                                           self.feature.error)
+            self.host.rebuild(keep_camera=True)
             return
-        self._closed = True
+        # the part is built and drawn as it is: the window need not again
+        self.host._rebuilt_on_commit = True
         self.committed.emit(self.feature.id)
         self.close()
 
@@ -1394,6 +1409,12 @@ class SweepDialog(FeatureDialog):
         self.path_pick.pick_toggled.connect(self._toggle_path)
         self.path_pick.cleared.connect(self._clear_path)
         self.form.add("Path", self.path_pick)
+        self.path_sketch = QtWidgets.QComboBox()
+        self.path_sketch.setToolTip(
+            "Or take every curve of one sketch as the path, without "
+            "clicking them")
+        self.path_sketch.currentIndexChanged.connect(self._path_from_list)
+        self.form.add("Or the sketch", self.path_sketch)
 
         hint = QtWidgets.QLabel(
             "Click the profile, then the curves of the path, in any order "
@@ -1403,6 +1424,59 @@ class SweepDialog(FeatureDialog):
         hint.setWordWrap(True)
         self.form.add("", hint)
         self.boolean_row()
+
+    def _fill_path_sketches(self) -> None:
+        """Every sketch but the profile's, with the one in use picked."""
+        self.path_sketch.blockSignals(True)
+        self.path_sketch.clear()
+        self.path_sketch.addItem("Curves picked", 0)
+        used = set(self.feature.profiles.sketch_ids())
+        for f in self.doc.sketch_features():
+            if f.id not in used:
+                self.path_sketch.addItem(f.name, f.id)
+        at = self.path_sketch.findData(self.feature.path_id or 0)
+        self.path_sketch.setCurrentIndex(max(0, at))
+        self.path_sketch.blockSignals(False)
+
+    def path_candidates(self):
+        """Sketches that could be the path: not the profile's, with an
+        open run of curves in them."""
+        used = set(self.feature.profiles.sketch_ids())
+        out = []
+        for f in self.doc.sketch_features():
+            if f.id in used:
+                continue
+            sketch = getattr(f, "sketch", None)
+            entities = getattr(sketch, "entities", None) or {}
+            if any(not getattr(e, "construction", False)
+                   for e in (entities.values()
+                             if isinstance(entities, dict) else entities)):
+                out.append(f)
+        return out
+
+    def _guess_path(self) -> None:
+        """With the profile in and no path yet, the only sketch that could
+        be the path is taken as it."""
+        if self.feature.path or self.feature.path_id:
+            return
+        found = self.path_candidates()
+        if len(found) == 1:
+            self.feature.path_id = found[0].id
+            self._fill_path_sketches()
+            self._path_text()
+            self.preview()
+
+    def _path_from_list(self) -> None:
+        sid = self.path_sketch.currentData() or 0
+        if sid:
+            self.feature.path = []
+            self.feature.path_id = int(sid)
+            self._path_off()
+        else:
+            self.feature.path_id = 0
+        self._path_text()
+        self.host.refresh_curve_overlay()
+        self.preview()
 
     def _path_text(self):
         if self.feature.path:
@@ -1442,7 +1516,10 @@ class SweepDialog(FeatureDialog):
 
     def on_profile_clicked(self, sketch_id: int, centre) -> None:
         super().on_profile_clicked(sketch_id, centre)
-        # the profile in, the path is what comes next, as in Inventor
+        # the profile in, the path is what comes next, as in Inventor;
+        # where only one sketch could be it, it is taken
+        self._fill_path_sketches()
+        self._guess_path()
         if len(self.feature.profiles) and not self.feature.path \
             and not self.feature.path_id:
             QtCore.QTimer.singleShot(
@@ -1464,6 +1541,7 @@ class SweepDialog(FeatureDialog):
         super().closeEvent(event)
 
     def load(self):
+        self._fill_path_sketches()
         self._path_text()
         self.load_boolean()
 
@@ -1490,14 +1568,20 @@ class LoftDialog(FeatureDialog):
         drop = QtWidgets.QPushButton("Remove")
         drop.clicked.connect(self._drop)
         buttons.addWidget(drop)
+        order = QtWidgets.QPushButton("In Order")
+        order.setToolTip("Put the sections in the order they stand in "
+                         "space, end to end, so they need not be clicked "
+                         "in order")
+        order.clicked.connect(self.sort_sections)
+        buttons.addWidget(order)
         buttons.addStretch(1)
         row = QtWidgets.QWidget()
         row.setLayout(buttons)
         self.form.add("", row)
 
-        hint = QtWidgets.QLabel("Click each section's profile in the view, "
-                                "in the order the loft runs through them. "
-                                "Click one again to drop it.")
+        hint = QtWidgets.QLabel("Click each section's profile in the view; "
+                                "In Order puts them in the order they "
+                                "stand. Click one again to drop it.")
         hint.setProperty("hint", True)
         hint.setWordWrap(True)
         self.form.add("", hint)
@@ -1534,6 +1618,33 @@ class LoftDialog(FeatureDialog):
         if self.feature.profiles:
             self.feature.sections = []
         self._list_order()
+
+    def _section_point(self, item):
+        sid, u, v = item
+        f = self.doc.feature(sid)
+        plane = f.sketch.plane
+        o, x, y = plane.origin, plane.xdir, plane.ydir
+        return [o[i] + x[i] * u + y[i] * v for i in range(3)]
+
+    def sort_sections(self) -> None:
+        """The sections in the order they stand: along the line between
+        the two furthest apart, from the end nearest the first picked."""
+        import math as _m
+        items = self.feature.profiles.items
+        if len(items) < 3:
+            return
+        pts = [self._section_point(it) for it in items]
+        a, b = max(((i, j) for i in range(len(pts))
+                    for j in range(i + 1, len(pts))),
+                   key=lambda ij: _m.dist(pts[ij[0]], pts[ij[1]]))
+        if _m.dist(pts[0], pts[b]) < _m.dist(pts[0], pts[a]):
+            a, b = b, a
+        d = [pts[b][k] - pts[a][k] for k in range(3)]
+        keyed = sorted(range(len(items)), key=lambda i: sum(
+            (pts[i][k] - pts[a][k]) * d[k] for k in range(3)))
+        items[:] = [items[i] for i in keyed]
+        self._list_order()
+        self.preview()
 
     def _move(self, step: int):
         row = self.order.currentRow()
@@ -1802,8 +1913,13 @@ class HoleDialog(FeatureDialog):
         vp.redraw()
 
     def preview(self):
-        super().preview()
-        self._draw_centres()
+        # not while the fields are being filled in: one marker drawing,
+        # and one redraw, per field as the dialog opened
+        if self._updating:
+            return
+        with self.host.viewport.one_frame():
+            super().preview()
+            self._draw_centres()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self._closed:
@@ -2006,6 +2122,18 @@ class FieldsDialog(FeatureDialog):
                 for data, text in choices:
                     w.addItem(text, data)
                 self.bind(w)
+            elif kind == "file":
+                w = QtWidgets.QWidget()
+                row = QtWidgets.QHBoxLayout(w)
+                row.setContentsMargins(0, 0, 0, 0)
+                edit = QtWidgets.QLineEdit(str(value or ""))
+                edit.editingFinished.connect(self.preview)
+                browse = QtWidgets.QPushButton("Browse...")
+                browse.clicked.connect(
+                    lambda _c=False, e=edit, f=choices: self._browse(e, f))
+                row.addWidget(edit, 1)
+                row.addWidget(browse)
+                w.edit = edit
             elif kind == "sketch":
                 w = self.sketch_combo(int(value or 0))
             elif kind == "face":
@@ -2023,6 +2151,24 @@ class FieldsDialog(FeatureDialog):
                 w.setToolTip(tip)
             self.widgets[attr] = (w, kind)
             self.form.add(label, w)
+
+    def _browse(self, edit, filters) -> None:
+        import os
+        start = os.path.dirname(edit.text()) or (
+            getattr(self.host.document, "base_dir", "") or "")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Pick a picture", start, filters or "All files (*)")
+        if path:
+            base = getattr(self.host.document, "base_dir", "") or ""
+            if base:
+                try:
+                    rel = os.path.relpath(path, base)
+                    if not rel.startswith(".."):
+                        path = rel
+                except ValueError:
+                    pass
+            edit.setText(path)
+            self.preview()
 
     def wants_selection(self):
         return "face" if self.picker is not None and self.picker.picking \
@@ -2068,6 +2214,8 @@ class FieldsDialog(FeatureDialog):
                 w.setCurrentIndex(max(0, w.findData(int(value or 0))))
             elif kind == "face":
                 w.set_count(len(self.feature.refs), "face")
+            elif kind == "file":
+                w.edit.setText(str(value or ""))
 
     def store(self):
         for attr, (w, kind) in self.widgets.items():
@@ -2081,6 +2229,8 @@ class FieldsDialog(FeatureDialog):
                 setattr(self.feature, attr, w.currentData())
             elif kind == "sketch":
                 setattr(self.feature, attr, int(w.currentData() or 0))
+            elif kind == "file":
+                setattr(self.feature, attr, w.edit.text().strip())
 
 
 _PRINTERS = (("Bambu A1 mini", "Bambu A1 mini"), ("Bambu A1", "Bambu A1"),
@@ -2112,7 +2262,9 @@ class LighteningDialog(FieldsDialog):
     FIELDS = (
         ("refs", "Face", "face", None, "The face the windows go through"),
         ("pattern", "Pattern", "choice",
-         (("square", "Squares"), ("triangle", "Triangles")), ""),
+         (("square", "Squares"), ("triangle", "Triangles"),
+          ("hex", "Honeycomb")),
+         "Honeycomb with a depth makes a lattice region"),
         ("cell", "Window", "expr", None, "How big each window is"),
         ("web", "Web", "expr", None, "Material left between windows"),
         ("margin", "Margin", "expr", None,
@@ -2188,6 +2340,64 @@ class TabSlotDialog(FieldsDialog):
         ("thickness", "Thickness", "expr", None, "This plate's"),
         ("clearance", "Clearance", "expr", None, "Slots only"),
         ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class PunchDialog(FieldsDialog):
+    TITLE, ICON = "Punch", "punch"
+    NOTE = ("A punch from the tool library through the sheet at each of "
+            "the sketch's points. Your own are added in Punch Library.")
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        from ..core import punches
+        self.FIELDS = (
+            ("sketch_id", "Sketch", "sketch", None, ""),
+            ("tool", "Punch", "choice", tuple(
+                (p.name, "%s   %s" % (p.name, p.describe()))
+                for p in punches.library()), ""),
+            ("angle", "Turned", "deg", None, "0 is the sketch's X"),
+            ("depth", "Depth", "expr", None, "0 cuts through"),
+            ("flip", "Other way", "bool", None, ""),
+        )
+        super().__init__(host, feature, is_new, snapshot)
+
+
+def _punch_feature():
+    from ..core.punches import PunchFeature
+    return PunchFeature
+
+
+class DecalDialog(FieldsDialog):
+    TITLE, ICON = "Decal", "decal"
+    NOTE = ("A picture on a face: flat, or wrapped round a cylinder. It is "
+            "only seen; the solid is left as it is.")
+    FIELDS = (
+        ("refs", "Face", "face", None, "The face it goes on"),
+        ("image", "Picture", "file",
+         "Pictures (*.png *.jpg *.jpeg);;All files (*)", ""),
+        ("width", "Width", "expr", None, "Its height follows the picture"),
+        ("x", "Across", "expr", None, "From the face's middle; round a "
+         "cylinder, round it"),
+        ("y", "Up", "expr", None, "From the face's middle"),
+        ("angle", "Turned", "deg", None, "On a flat face"),
+    )
+
+
+class KnurlDialog(FieldsDialog):
+    TITLE, ICON = "Knurl", "knurl"
+    NOTE = ("Grooves round the outside of a round face, for grip: "
+            "straight, or diamond wound both ways, cut into the solid.")
+    FIELDS = (
+        ("refs", "Face", "face", None, "The round face to knurl"),
+        ("pattern", "Pattern", "choice",
+         (("diamond", "Diamond"), ("straight", "Straight")), ""),
+        ("pitch", "Pitch", "expr", None, "Between grooves, round the face"),
+        ("depth", "Depth", "expr", None, "How deep each V goes"),
+        ("angle", "Angle", "deg", None, "A diamond's grooves off the axis"),
+        ("modelled", "Cut into the solid", "bool", None,
+         "On: real grooves, for printing and export (a diamond knurl "
+         "takes a while). Off: only drawn on the face, at once, to judge "
+         "the look before cutting"),
     )
 
 
@@ -4014,6 +4224,15 @@ class MoveDialog(FeatureDialog):
         super().__init__(host, feature, "Move Body", "move", is_new, snapshot)
 
     def build(self):
+        self.origin = QtWidgets.QComboBox()
+        for data, text in MoveFeature.ORIGINS:
+            self.origin.addItem(text, data)
+        self.origin.setToolTip(
+            "Reset Origin: the body moved first so this point of it sits "
+            "on the origin; the moves and turns below count from there")
+        self.bind(self.origin)
+        self.form.add("Origin", self.origin)
+        self.form.add_separator()
         self.dx = self.expression(self.feature.dx)
         self.form.add("Move X", self.dx)
         self.dy = self.expression(self.feature.dy)
@@ -4032,11 +4251,14 @@ class MoveDialog(FeatureDialog):
         for widget, name in ((self.dx, "dx"), (self.dy, "dy"), (self.dz, "dz"),
                              (self.rx, "rx"), (self.ry, "ry"), (self.rz, "rz")):
             widget.set_text(getattr(self.feature, name))
+        self.origin.setCurrentIndex(max(0, self.origin.findData(
+            self.feature.origin)))
 
     def store(self):
         for widget, name in ((self.dx, "dx"), (self.dy, "dy"), (self.dz, "dz"),
                              (self.rx, "rx"), (self.ry, "ry"), (self.rz, "rz")):
             setattr(self.feature, name, widget.text())
+        self.feature.origin = self.origin.currentData() or ""
 
 
 class DirectEditDialog(FeatureDialog):
@@ -4851,6 +5073,9 @@ DIALOGS = {
     GrillFeature: GrillDialog,
     LipFeature: LipDialog,
     pj.TabSlotFeature: TabSlotDialog,
+    pj.KnurlFeature: KnurlDialog,
+    pj.DecalFeature: DecalDialog,
+    _punch_feature(): PunchDialog,
     pj.TBoltPocketFeature: TBoltPocketDialog,
     pj.DovetailFeature: DovetailDialog,
     pj.FingerJointFeature: FingerJointDialog,

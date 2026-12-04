@@ -30,6 +30,8 @@ COLUMNS = {
     "vendor": "VENDOR",
     "vendor_part": "VENDOR PART NO.",
     "link": "LINK",
+    "length": "LENGTH",
+    "total_length": "TOTAL LENGTH",
 }
 
 # the vendor columns are the part's own properties by these names
@@ -93,6 +95,16 @@ class Row:
             return str(self.quantity)
         if column in VENDOR_PROPERTIES:
             return str(self.extra.get(VENDOR_PROPERTIES[column], ""))
+        if column in ("length", "total_length"):
+            # a cut or routed part's length: a frame member's, a pipe's,
+            # a cable's, from its Length property; the total for them all
+            try:
+                each = float(self.extra.get("Length", ""))
+            except ValueError:
+                return ""
+            if column == "total_length":
+                each *= self.quantity
+            return "%.0f mm" % each
         return str(getattr(self, {"part_number": "part_number",
                                   "description": "description",
                                   "material": "material",

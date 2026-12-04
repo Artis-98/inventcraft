@@ -358,13 +358,16 @@ COLUMNS = {"angle": ["b", "t", "r1", "r2"],
            "round_tube": ["d", "t"],
            "round_bar": ["d"],
            "flat_bar": ["b", "t", "r"],
-           "pipe": ["d", "t", "r"]}
+           "pipe": ["d", "t", "r"],
+           "cable": ["d", "r"]}
+# the kinds routed along their lines and bent at the corners, not sawn
+ROUTED_KINDS = ("pipe", "cable")
 CATEGORIES = {"angle": "Angles", "square_tube": "Square Tubes",
               "unequal_angle": "Angles", "i_beam": "I and H Beams",
               "channel": "Channels", "tee": "T Sections",
               "rect_tube": "Rectangular Tubes", "round_tube": "Round Tubes",
               "round_bar": "Bars", "flat_bar": "Bars", "pipe": "Piping",
-              "sketch": "Custom"}
+              "cable": "Cables", "sketch": "Custom"}
 # the kinds a family of your own can be, as the New Family dialog names them
 KIND_NAMES = {"square_tube": "Square tube", "rect_tube": "Rectangular tube",
               "round_tube": "Round tube", "angle": "Equal angle",
@@ -372,12 +375,14 @@ KIND_NAMES = {"square_tube": "Square tube", "rect_tube": "Rectangular tube",
               "channel": "Channel", "tee": "T section",
               "flat_bar": "Flat or square bar", "round_bar": "Round bar",
               "pipe": "Pipe, bent at the corners",
+              "cable": "Cable, routed along lines",
               "sketch": "Sketch in a part"}
 _SHAPES = {"unequal_angle": unequal_angle, "i_beam": i_beam,
            "channel": channel, "tee": tee, "rect_tube": rect_tube,
            "round_tube": round_tube, "round_bar": round_bar,
            "flat_bar": flat_bar,
-           "pipe": lambda d, t, r=0.0: round_tube(d, t)}
+           "pipe": lambda d, t, r=0.0: round_tube(d, t),
+           "cable": lambda d, r=0.0: round_bar(d)}
 
 
 def builtin_families() -> List[ProfileFamily]:
@@ -609,6 +614,10 @@ class Member:
     # as [sketch, line] pairs, in the order they are walked
     segments: List[List[int]] = field(default_factory=list)
     error: str = ""
+    # a pipe's line number ("100-CW-001") and which way it flows along
+    # its run: "forward" from its first point, "back", or "" not said
+    line_number: str = ""
+    flow: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "sketch": self.sketch,
@@ -623,7 +632,10 @@ class Member:
                 "insulation_material": self.insulation_material,
                 "insulation_part": self.insulation_part,
                 "insulation_occurrence": self.insulation_occurrence,
-                "segments": [list(k) for k in self.segments]}
+                "segments": [list(k) for k in self.segments],
+                **({"line_number": self.line_number}
+                   if self.line_number else {}),
+                **({"flow": self.flow} if self.flow else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Member":
@@ -648,7 +660,9 @@ class Member:
                    insulation_occurrence=int(d.get("insulation_occurrence",
                                                    0)),
                    segments=[[int(a), int(b)]
-                             for a, b in d.get("segments", [])])
+                             for a, b in d.get("segments", [])],
+                   line_number=str(d.get("line_number", "")),
+                   flow=str(d.get("flow", "")))
 
 
 @dataclass
@@ -1342,7 +1356,7 @@ def member_geometries(fd: FrameDefinition, sketches, problems: List[str]
             if found is None:
                 raise KernelError("its sketch is gone from the skeleton")
             plane, _name, lines = found
-            if fam.kind == "pipe":
+            if fam.kind in ROUTED_KINDS:
                 if member.segments:
                     out[member.id] = pipe_geometry(
                         member, fam, all_lines(sketches), plane.normal,
@@ -1432,7 +1446,7 @@ def geometry_solid(geo: "MemberGeometry", ends: Optional[Dict[str, Any]]
     route (or its insulation), any other member its extruded profile."""
     if is_pipe(geo):
         from . import piping
-        d, t = geo.dims["d"], geo.dims["t"]
+        d, t = geo.dims["d"], geo.dims.get("t", 0.0)
         if insulation:
             thk = geo.member.insulation
             return piping.tube_solid(geo.route.points, d + 2 * thk, thk,
@@ -1530,7 +1544,7 @@ def member_runs(fam: "ProfileFamily", lines, line_ids: Sequence[int],
                 merge: bool) -> List[List[int]]:
     """The members picked lines make: a pipe's lines meeting end to end
     are one run; others one member a line, or straight runs merged."""
-    if fam.kind == "pipe":
+    if fam.kind in ROUTED_KINDS:
         from . import piping
         return piping.runs(lines, list(line_ids)) if merge \
             else [[i] for i in line_ids]
@@ -2188,7 +2202,7 @@ def preview_solids(parent, skeleton_occurrence, line_ids_by_sketch,
     fam.row(size)
     out = []
     location = skeleton_occurrence.placement.location()
-    if fam.kind == "pipe":
+    if fam.kind in ROUTED_KINDS:
         lines = all_lines(sketches)
         keys = [(sid, lid) for sid, ids in line_ids_by_sketch.items()
                 for lid in ids if (sid, lid) in lines]
@@ -2219,7 +2233,7 @@ def preview_solids(parent, skeleton_occurrence, line_ids_by_sketch,
                             rotate=rotate, mirror=mirror,
                             bend_radius=bend_radius, insulation=insulation)
             try:
-                if fam.kind == "pipe":
+                if fam.kind in ROUTED_KINDS:
                     geo = pipe_geometry(member, fam, lines, plane.normal)
                 else:
                     start, end = run_of(lines, run)

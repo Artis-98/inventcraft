@@ -91,7 +91,8 @@ def fastener_families() -> List[Family]:
 # what is sized by its length as well as its size
 NEEDS_LENGTH = {"hex_bolt", "square_bolt", "socket_head", "shoulder",
                 "dome", "countersunk", "cheese", "pan", "set_screw", "pin",
-                "taper_pin", "spring_pin", "headed_pin", "rod"}
+                "taper_pin", "spring_pin", "headed_pin", "rod", "pem_standoff",
+                "pem_stud"}
 
 
 def profile_families() -> List[Family]:
@@ -102,7 +103,7 @@ def profile_families() -> List[Family]:
     out = []
     for fam in frames.families():
         out.append(Family(fam.id, fam.name, fam.standard,
-                          fam.category if fam.kind == "pipe" else
+                          fam.category if fam.kind in ("pipe", "cable") else
                           "Structural Shapes/" + (fam.category or "Custom"),
                           PROFILE, list(fam.columns),
                           [list(r) for r in fam.rows], True,
@@ -236,6 +237,9 @@ def _fastener(fam: Family, chosen: Dict[str, Any]):
     fastener_parts.build(doc, fam.kind, fam.drive, dims, length)
     fastener_parts.add_thread(doc, fam.kind, dims, length)
     doc.material = "Steel, Mild"
+    if fam.kind.startswith("pem_") and dims.get("hole"):
+        # what the sheet is punched or cut to, for it to press into
+        doc.properties["Mounting Hole"] = "%g" % dims["hole"]
     doc.properties["Description"] = description(chosen)
     doc.properties["Part Number"] = part_name(chosen)
     doc.properties["Stock Number"] = chosen["size"]

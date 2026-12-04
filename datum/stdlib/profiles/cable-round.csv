@@ -1,0 +1,17 @@
+# InventCraft standard parts library
+# id: cable-round
+# name: Cable, Round
+# standard: 
+# category: Cables
+# kind: cable
+# source: round cable outside diameters as stockists list them; r a bend radius to start from, 6 x d for a fixed run
+# licence: CC0-1.0
+size,d,r
+3,3,18
+4,4,24
+5,5,30
+6,6,36
+8,8,48
+10,10,60
+12,12,72
+16,16,96

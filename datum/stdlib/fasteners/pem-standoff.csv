@@ -1,0 +1,15 @@
+# InventCraft standard parts library
+# id: pem-standoff
+# name: Self-clinching Standoff (PEM)
+# standard: PEM SO
+# category: Fasteners/PEM
+# kind: pem_standoff
+# source: FreeCAD Fasteners Workbench, FsData/PEMFasteners.csv PEMStandoffdef, length and range
+# licence: LGPL-2.1-or-later
+# lengths: 3 4 6 8 10 12 14 16 18 20 22 25
+size,d,hole,s,k,drill,lmin,lmax
+M3,3,3.2,4.2,4.8,2.5,3,18
+3.5M3,3,3.2,5.39,6.4,2.5,3,25
+M3.5,3.5,3.9,5.39,6.4,2.9,3,25
+M4,4,4.8,7.12,7.9,3.3,3,25
+M5,5,5.36,7.12,7.9,4.2,3,25

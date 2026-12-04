@@ -199,6 +199,28 @@ def build(doc: Document, kind: str, drive_kind: str,
     d = dims.get("d", 0.0)
     dc, c = dims.get("dc", 0.0), dims.get("c", 0.0)
 
+    if kind == "pem_nut":
+        # the shank pressed into the sheet below z=0, the head above,
+        # tapped through
+        sh = next((dims.get(k, 0.0) for k in ("sh1", "sh0", "sh2")
+                   if dims.get(k, 0.0) > 0), 1.0)
+        _disc(b, "Shank", dims["hole"], sh, z=-sh)
+        _disc(b, "Head", dims["dk"], max(dims["k"] - sh, 0.4))
+        _hole(b, dims["drill"], dims["k"], dims["k"] + sh + 0.1)
+        return
+    if kind == "pem_standoff":
+        # its shank in the sheet below z=0, the hex body up its length,
+        # tapped through
+        sh = max(dims["k"] * 0.35, 0.8)
+        _disc(b, "Shank", dims["hole"], sh, z=-sh)
+        _prism(b, "Body", 6, dims["s"], length)
+        _hole(b, dims["drill"], length, length + sh + 0.1)
+        return
+    if kind == "pem_stud":
+        # the head flush under the sheet, the threaded stud up its length
+        _disc(b, "Head", dims["dk"], dims["k"], z=-dims["k"])
+        _disc(b, "Stud", d, length)
+        return
     if kind in ("hex_bolt", "square_bolt"):
         _shank(b, d)
         if dc > 0 and c > 0:

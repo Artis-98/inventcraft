@@ -75,6 +75,20 @@ class SheetDialog(QtWidgets.QDialog):
         self.thickness = field("Thickness", self.doc.sheet_thickness, "mm")
         self.margin = field("Clamp margin", self.doc.margin, "mm")
         form.add_separator()
+        from ..core import gcode
+        self.process = QtWidgets.QComboBox()
+        self.process.addItem("My own tool", "")
+        for proc in gcode.processes():
+            self.process.addItem(proc.name, proc.name)
+            self.process.setItemData(self.process.count() - 1,
+                                     proc.describe(), QtCore.Qt.ToolTipRole)
+        at = self.process.findData(self.doc.process)
+        self.process.setCurrentIndex(max(at, 0))
+        self.process.setToolTip(
+            "How it is cut: the process's kerf becomes the tool diameter, "
+            "so the path is offset by half the cut's width")
+        self.process.currentIndexChanged.connect(self._process_picked)
+        form.add("Process", self.process)
         self.diameter = field("Tool diameter", self.doc.tool_diameter, "mm")
         self.lead = field("Lead in / out", self.doc.lead_length, "mm")
 
@@ -106,6 +120,18 @@ class SheetDialog(QtWidgets.QDialog):
         cancel.clicked.connect(self.cancel)
 
         self._updating = False
+        self._changed()
+
+    def _process_picked(self) -> None:
+        if self._updating or self._closed:
+            return
+        name = self.process.currentData() or ""
+        if self.doc.apply_process(name):
+            self._updating = True
+            self.diameter.set_text(self.doc.tool_diameter)
+            self._updating = False
+        else:
+            self.doc.process = ""
         self._changed()
 
     def _changed(self) -> None:
@@ -925,6 +951,14 @@ class CamController(QtCore.QObject):
             "with MyPlasm's own offset switched off."
             % (os.path.basename(written), len(report.cuts),
                doc.tool().label()))
+
+    def write_gcode(self) -> None:
+        from . import gcode_ui
+        gcode_ui.write_gcode(self)
+
+    def simulate_gcode(self) -> None:
+        from . import gcode_ui
+        gcode_ui.simulate(self)
 
     def regenerate(self) -> None:
         """Re-read every part from disk, keeping the layout as it is."""

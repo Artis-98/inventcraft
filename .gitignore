@@ -41,3 +41,9 @@ tests/tier2/runs/
 # Machine-local MCP client configs (examples live in examples/mcp/)
 /.mcp.json
 /opencode.json
+
+# the Test Panel's working files
+/.test-status.json
+/.test-status.json.tmp
+/.test-pause
+/.test-panel.pid

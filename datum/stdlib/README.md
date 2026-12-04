@@ -10,7 +10,7 @@ can use it.
 ```
 fasteners/   bolts, screws, nuts, washers, pins, retaining rings, rods
 bearings/    ball bearings
-profiles/    steel shapes and copper tube for the Frame Generator
+profiles/    steel shapes, copper tube and cable for the Frame Generator
 LICENSES/    the licences the sources are under
 ```
 
@@ -68,7 +68,8 @@ each file says which:
 * **FreeCAD Fasteners Workbench** by shaise and its contributors,
   <https://github.com/shaise/FreeCAD_FastenersWB>, commit `375a73d`,
   LGPL-2.1-or-later. The fastener tables, reshaped into the columns
-  above.
+  above; and its `FsData/PEMFasteners.csv` for the self-clinching
+  press nuts, standoffs and studs (`tools/stdlib/build.py --pem`).
 * **BOLTS** by Johannes Reinhardt and Javier Martínez García,
   <https://github.com/boltsparts/BOLTS>, commit `05a2acd`, LGPL-2.1+.
   The DIN 625-1 deep groove ball bearings above a 10 mm bore (6001 to
@@ -83,7 +84,8 @@ each file says which:
   were added from EN 10365, DIN 1025-1 and BS 4-1.
 * **Typed in from the standards** (UPN channels from DIN 1026-1, the
   flat and round bar size ranges of EN 10058 and EN 10060, copper
-  tube to EN 12735-1 and ASTM B280): plain
+  tube to EN 12735-1 and ASTM B280, round cable diameters as
+  stockists list them): plain
   dimensions, given away as CC0-1.0.
 
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone

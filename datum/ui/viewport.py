@@ -3100,7 +3100,8 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 continue
             mine[key] = ais
-        self.view.Redraw() if self.view is not None else None
+        # through redraw, so a rebuild drawing many things draws once
+        self.redraw()
 
     def set_cosmetic(self, shapes, colour: str = "#1f252c",
                      width: float = 1.4) -> None:
@@ -3122,6 +3123,33 @@ class Viewport(QtWidgets.QWidget):
             self.context.Display(ais, False)
             self.context.Deactivate(ais)
             self._cosmetic.append(ais)
+        self.redraw()
+
+    def set_decals(self, decals) -> None:
+        """Pictures drawn on faces: (face, image file) pairs, each a face
+        built a hair off the part's, the picture stretched over its
+        parameters.  Seen and never picked, like the cosmetic threads."""
+        if not self._ready or self.context is None:
+            return
+        from OCP.AIS import AIS_TexturedShape
+        from OCP.TCollection import TCollection_AsciiString
+        for obj in getattr(self, "_decals", []):
+            self.context.Remove(obj, False)
+        self._decals = []
+        for face, image in decals or ():
+            try:
+                ais = AIS_TexturedShape(face)
+                ais.SetTextureFileName(TCollection_AsciiString(image))
+                ais.SetTextureMapOn()
+                ais.SetTextureRepeat(False, 1.0, 1.0)
+                ais.SetTextureScale(True, 1.0, 1.0)
+                ais.DisableTextureModulate()
+                ais.SetDisplayMode(3)
+                self.context.Display(ais, False)
+                self.context.Deactivate(ais)
+                self._decals.append(ais)
+            except Exception:                           # noqa: BLE001
+                continue
         self.redraw()
 
     def clear_preview(self) -> None:

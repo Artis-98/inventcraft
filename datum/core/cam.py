@@ -207,6 +207,8 @@ class CamDocument:
         self.tool_name = ""
         self.tool_plunge = True
         self.lead_length = "0"
+        # how it is cut (gcode.PROCESSES): its kerf sets the tool diameter
+        self.process = ""
 
         self.units = "mm"
         self.path = ""
@@ -264,6 +266,45 @@ class CamDocument:
     def tool(self) -> Tool:
         return Tool(diameter=_number(self.tool_diameter, self.scope(), 6.0),
                     plunge=self.tool_plunge, name=self.tool_name)
+
+    def cutting_process(self):
+        """The process the sheet is cut with: the one picked, else the
+        plasma for its thickness, its kerf the tool's diameter either
+        way, since that is what the toolpath was offset by."""
+        from dataclasses import replace
+        from . import gcode
+        found = gcode.find(self.process) or gcode.for_thickness(
+            self.stock().thickness) or gcode.BUILT_IN[0]
+        return replace(found, kerf=self.tool().diameter)
+
+    def apply_process(self, name: str) -> bool:
+        """Cut with a process: its kerf becomes the tool diameter."""
+        from . import gcode
+        found = gcode.find(name)
+        if found is None:
+            self.process = ""
+            return False
+        self.process = found.name
+        if found.kerf > 0:
+            self.tool_diameter = "%g" % found.kerf
+        self.modified = True
+        return True
+
+    def export_gcode(self, path: str, force: bool = False) -> str:
+        """The toolpath as G-code for the process, refusing an incomplete
+        nest the way the DXF does."""
+        from . import gcode
+        report = self.last_report.toolpath
+        if not report.cuts:
+            raise FileFormatError("there is no toolpath to write - lay out "
+                                  "at least one part that generates a cut")
+        if not force and report.errors:
+            raise FileFormatError(
+                "%d cut(s) could not be generated, so this nest is "
+                "incomplete:\n\n  %s"
+                % (len(report.errors), "\n  ".join(report.errors[:6])))
+        return gcode.write(report, self.cutting_process(), path,
+                           self.stock().thickness, self.title)
 
     def leads(self) -> float:
         return max(0.0, _number(self.lead_length, self.scope(), 0.0))
@@ -667,7 +708,8 @@ class CamDocument:
                       "margin": self.margin},
             "tool": {"diameter": self.tool_diameter, "name": self.tool_name,
                      "plunge": self.tool_plunge,
-                     "lead_length": self.lead_length},
+                     "lead_length": self.lead_length,
+                     **({"process": self.process} if self.process else {})},
             "parts": [p.to_dict() for p in self.parts],
             "material": self.material,
             # the plain reference list, so anything that only wants to know
@@ -695,6 +737,7 @@ class CamDocument:
         self.tool_name = str(tool.get("name", ""))
         self.tool_plunge = bool(tool.get("plunge", True))
         self.lead_length = str(tool.get("lead_length", "0"))
+        self.process = str(tool.get("process", ""))
 
         self.parts = [PlacedPart.from_dict(p) for p in data.get("parts", [])]
         for placed in self.parts:

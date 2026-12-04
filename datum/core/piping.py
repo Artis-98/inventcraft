@@ -254,8 +254,8 @@ def _annulus(points, d: float, t: float):
                                     BRepBuilderAPI_MakeFace,
                                     BRepBuilderAPI_MakeWire)
     from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
-    if not (t > 0 and 2 * t < d):
-        raise KernelError("a tube needs a wall thinner than its radius")
+    if d <= 0:
+        raise KernelError("a run needs a diameter")
     p0 = points[0]
     n = _unit(_sub(points[1], points[0]))
     ax = gp_Ax2(gp_Pnt(*p0), gp_Dir(*n))
@@ -265,9 +265,10 @@ def _annulus(points, d: float, t: float):
         return BRepBuilderAPI_MakeWire(edge).Wire()
 
     mk = BRepBuilderAPI_MakeFace(circle(d), True)
-    inner = circle(d - 2 * t)
-    inner.Reverse()
-    mk.Add(inner)
+    if 0 < t and 2 * t < d:         # a tube; no wall, a cable: solid
+        inner = circle(d - 2 * t)
+        inner.Reverse()
+        mk.Add(inner)
     return mk.Face()
 
 
@@ -296,6 +297,8 @@ def radius_of(member, dims: Dict[str, float]) -> float:
 
 
 def size_label(dims: Dict[str, float]) -> str:
+    if not dims.get("t"):
+        return "\u2300%g" % dims["d"]
     return "%g x %g" % (dims["d"], dims["t"])
 
 
@@ -403,3 +406,210 @@ def cut_list_csv(rows: Sequence[CutRow],
         for label, n in sorted(fittings.items()):
             w.writerow([label, n])
     return out.getvalue()
+
+
+# ------------------------------------------- 116: bends a bender can make
+
+@dataclass
+class Bender:
+    """A tube bender: the radii its dies bend to (centre line, mm), the
+    least straight it can hold between two bends, and the least radius it
+    bends a tube to, in tube diameters."""
+    dies: List[float] = field(default_factory=list)
+    grip: float = 0.0              # 0: 1.5 tube diameters
+    min_ratio: float = 1.5
+
+    @classmethod
+    def load(cls) -> "Bender":
+        import json
+        import os
+        from .prefs import config_dir
+        try:
+            with open(os.path.join(config_dir(), "bender.json"),
+                      encoding="utf-8") as fp:
+                d = json.load(fp)
+            return cls([float(v) for v in d.get("dies", [])],
+                       float(d.get("grip", 0.0)),
+                       float(d.get("min_ratio", 1.5)))
+        except (OSError, ValueError, TypeError):
+            return cls()
+
+    def save(self) -> str:
+        import json
+        import os
+        from .prefs import config_dir
+        path = os.path.join(config_dir(), "bender.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fp:
+            json.dump({"dies": self.dies, "grip": self.grip,
+                       "min_ratio": self.min_ratio}, fp)
+        return path
+
+
+def check_bends(r: Route, d: float, bender: "Bender" = None
+                ) -> List[str]:
+    """What a bender will not do with a run: a radius under its least, a
+    radius no die bends to, a straight too short to grip between bends."""
+    bender = bender or Bender.load()
+    out = []
+    least = bender.min_ratio * d
+    grip = bender.grip or 1.5 * d
+    for b in r.bends:
+        if b.radius < least - 1e-6:
+            out.append("Bend at corner %d: radius %.1f mm is under %.1f "
+                       "(%g x the %.1f tube): it will flatten or kink"
+                       % (b.corner, b.radius, least, bender.min_ratio, d))
+        if bender.dies and not any(abs(b.radius - die) <= 0.5
+                                   for die in bender.dies):
+            out.append("Bend at corner %d: no die bends to %.1f mm (the "
+                       "bender has %s)" % (b.corner, b.radius, ", ".join(
+                           "%g" % die for die in bender.dies)))
+    for i, s in enumerate(r.straights):
+        between = 0 < i < len(r.straights) - 1
+        if r.bends and between and s < grip - 1e-6:
+            out.append("Straight %d is %.1f mm between two bends: the "
+                       "bender needs %.1f to grip" % (i + 1, s, grip))
+    return out
+
+
+# ------------------------------------------------- 117: the bend tables
+
+def xyz_table(points) -> List[Tuple[int, float, float, float]]:
+    """The run's points: where its centre lines cross (XYZ)."""
+    return [(i, float(p[0]), float(p[1]), float(p[2]))
+            for i, p in enumerate(points)]
+
+
+def ybc_table(r: Route) -> List[Tuple[float, float, float]]:
+    """The run as a bender is set: for each bend the feed before it (Y,
+    the straight between the last bend and this), the turn of the tube
+    about its own axis since the last bend (B, degrees), and the bend
+    angle (C); and the last straight on its own with no bend."""
+    pts = [tuple(p) for p in r.points]
+    legs = [_unit(_sub(pts[i + 1], pts[i])) for i in range(len(pts) - 1)]
+    rows = []
+    last_normal = None
+    for k, bend in enumerate(r.bends):
+        i = bend.corner
+        u, v = legs[i - 1], legs[i]
+        n = _unit(_cross(u, v))
+        rot = 0.0
+        if last_normal is not None:
+            c = max(-1.0, min(1.0, _dot(last_normal, n)))
+            rot = math.degrees(math.acos(c))
+            # the way round, about the leg the tube is fed along
+            if _dot(_cross(last_normal, n), u) < 0:
+                rot = -rot
+        rows.append((r.straights[k], rot, bend.angle))
+        last_normal = n
+    rows.append((r.straights[-1] if r.straights else 0.0, 0.0, 0.0))
+    return rows
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def bend_table_text(r: Route) -> str:
+    lines = ["POINT        X         Y         Z"]
+    for i, x, y, z in xyz_table(r.points):
+        lines.append("%-5d %9.1f %9.1f %9.1f" % (i, x, y, z))
+    lines.append("")
+    lines.append("BEND     Y (FEED)   B (TURN)   C (BEND)")
+    for k, (yv, b, c) in enumerate(ybc_table(r), 1):
+        lines.append("%-5s %10.1f %10.1f %10.1f" % (
+            k if c else "end", yv, b, c))
+    return "\n".join(lines)
+
+
+# ------------------------------------------------ 118, 119: spool drawings
+
+def lines_of(frame_doc) -> Dict[str, List[Any]]:
+    """The frame's pipes by line number ("" for those with none)."""
+    fd = frame_doc.frame
+    out: Dict[str, List[Any]] = {}
+    for m in (fd.members if fd else []):
+        try:
+            from . import frames
+            if frames.family(m.family).kind != "pipe":
+                continue
+        except Exception:                               # noqa: BLE001
+            continue
+        out.setdefault(m.line_number or "", []).append(m)
+    return out
+
+
+def spool_drawing(frame_doc, line: str, path: str) -> str:
+    """A spool drawing of one line: each of its pipes drawn as it is
+    bent, with its cut length and bend table beside it, the line number
+    and which way it flows in the title, and the fittings the frame
+    takes listed."""
+    import os
+    from . import drawing as dwg
+    from . import manual
+    from .drawing import View
+    rows, _wrong = cut_list(frame_doc)
+    members = lines_of(frame_doc).get(line, [])
+    if not members:
+        raise ValueError("no pipe on line %r" % line)
+    doc = dwg.DrawingDocument()
+    doc.path = path
+    sheet = doc.add_sheet("A3", dwg.LANDSCAPE, name="Spool %s" % (
+        line or "1"))
+    width, height = dwg.sheet_extent("A3", dwg.LANDSCAPE, None)
+    base = frame_doc.base_dir or os.path.dirname(frame_doc.path or "")
+    flow = {"forward": "FLOW ->", "back": "<- FLOW"}
+    first = None
+    cell_w = (width - 40.0) / max(1, len(members))
+    for n, m in enumerate(members):
+        part = os.path.join(base, m.part) if base and m.part and \
+            not os.path.isabs(m.part) else m.part
+        x = 20.0 + cell_w * (n + 0.5)
+        v = View(kind=dwg.BASE, orientation="iso", scale=0.0, x=x,
+                 y=height * 0.62, display=dwg.SHADED, label_visible=False,
+                 tangents=False)
+        v.ref = manual._ref(doc, part)
+        doc.add_view(sheet, v)
+        first = first or v
+        row = next((r for r in rows if r.member == m.id), None)
+        text = "%s %s%s" % (m.size, ("cut %.0f mm" % row.length)
+                            if row else "", ("   " + flow[m.flow])
+                            if m.flow in flow else "")
+        manual._note(doc, sheet, v, text, x - cell_w / 2 + 6,
+                     height * 0.36, 3.5, bold=True)
+        if row is not None:
+            r = Route([], row.bends[0].radius if row.bends else 0.0,
+                      list(row.bends), list(row.straights))
+            pts = _member_points(frame_doc, m)
+            if pts:
+                r.points = pts
+                manual._note(doc, sheet, v, bend_table_text(r),
+                             x - cell_w / 2 + 6, height * 0.32, 2.5)
+    if first is not None:
+        manual._note(doc, sheet, first, "LINE %s" % (line or "-"), 20.0,
+                     height - 14.0, 7.0, bold=True)
+        fittings = fittings_of(frame_doc)
+        if fittings:
+            manual._note(doc, sheet, first, "FITTINGS\n" + "\n".join(
+                "%dx %s" % (n, label) for label, n in sorted(
+                    fittings.items())), width - 90.0, height - 14.0, 3.0,
+                box=(70.0, 8.0 + 4.0 * len(fittings)), frame=True)
+    doc.save(path)
+    return path
+
+
+def _member_points(frame_doc, member) -> List[Tuple[float, float, float]]:
+    from . import frames
+    try:
+        geos = frames.member_geometries(frame_doc.frame,
+                                        frames.skeleton_sketches(
+                                            frames.skeleton_path(
+                                                frame_doc)), [])
+        geo = geos.get(member.id)
+        if geo is not None and getattr(geo, "route", None) is not None:
+            return [tuple(map(float, geo.to_world(p)))
+                    for p in geo.route.points]
+    except Exception:                                   # noqa: BLE001
+        pass
+    return []

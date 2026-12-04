@@ -40,6 +40,7 @@ frames should show no interference.
 | `astm-b280-drawn` | pipe | d, t, r | 3/8 in, 1/2 in, 5/8 in, 3/4 in, ... |
 | `bs-4-1-ub` | i_beam | h, b, tw, tf, r, slope, r2 | UB 127x76x13, UB 152x89x16, UB 178x102x19, UB 203x102x23, ... |
 | `bs-4-1-uc` | i_beam | h, b, tw, tf, r, slope, r2 | UC 152x152x23, UC 152x152x30, UC 152x152x37, UC 203x203x46, ... |
+| `cable-round` | cable | d, r | 3, 4, 5, 6, ... |
 | `din-1026-1-upn` | channel | h, b, tw, tf, r, slope, r2 | UPN 50, UPN 65, UPN 80, UPN 100, ... |
 | `en-10058-flat` | flat_bar | b, t, r | FL 10x3, FL 10x4, FL 10x5, FL 10x6, ... |
 | `en-10060-round` | round_bar | d | RD 6, RD 8, RD 10, RD 12, ... |

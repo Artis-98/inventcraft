@@ -53,7 +53,13 @@ ACTIONS = {
              "constraint?, start?, end?, steps?, down?, tool_length?, "
              "reach?}; read only",
     "calc": "{calc bearing_life|choose_bearing|shaft|gear_pair|belt|spring|"
-            "snap_fit|beam|bolt_shear, ...}; read only, no document needed",
+            "snap_fit|beam|bolt_shear|fit, ...}; manufacturing: "
+            "sheet_rules {material}, processes, punches, gcode {cam, out, "
+            "process?} (writes out), gcode_simulate {path|text, table?}, "
+            "cable_path {a_origin, a_dir, b_origin, b_dir, lead?}, and on "
+            "a frame assembly's file {frame}: corners {members?}, "
+            "saw_cut_list {stock?, kerf?}, welds, pipe_bends, "
+            "wire_lengths {slack?, ends?}; no document needed",
     "bolted": "a bolted connection at a hole's mouth: {component, port, "
               "kind? socket_head|hex_bolt|button|countersunk, size?, "
               "washers?}",
@@ -135,9 +141,17 @@ def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
                 int(f("count", 1)), str(args.get("grade", "8.8")),
                 int(f("planes", 1)),
                 bool(args.get("threads_in_plane", True)))}
-    except (KeyError, ValueError, TypeError) as exc:
+        made = _manufacture_calc(calc, args, f)
+        if made is not None:
+            return made
+    except (KeyError, ValueError, TypeError, OSError) as exc:
         raise BridgeError("BAD_VALUE", "%s: %s" % (calc, exc))
     raise BridgeError("BAD_VALUE", "no calc %r" % calc, [
+        "manufacturing: sheet_rules {material}, processes, punches, "
+        "gcode {cam, out, process?}, gcode_simulate {path | text, "
+        "table?}, cable_path {a_origin, a_dir, b_origin, b_dir, lead?}, "
+        "and on a frame assembly's file {frame}: corners, saw_cut_list "
+        "{stock?, kerf?}, welds, pipe_bends, wire_lengths",
         "calc: bearing_life {bearing, radial, axial?, rpm, rating?}, "
         "choose_bearing {shaft, radial, rpm, hours}, shaft {sections "
         "[[length, d]...], supports [x1, x2], loads [[x, Fy, Fz]], torque "
@@ -194,6 +208,118 @@ def _port_list(d, o) -> List[Dict[str, Any]]:
                     "facing": [round(c, 4) for c in w.direction],
                     **({"used": True} if p.name in used else {})})
     return out
+
+
+def _manufacture_calc(calc: str, args: Dict[str, Any], f):
+    """Batch 8's numbers: sheet rules, processes and G-code, cables, and
+    a frame's corners, cut list, welds, pipe bends and wire lengths."""
+    if calc == "sheet_rules":
+        from ..core import sheetrules
+        r = sheetrules.rules_for(str(args.get("material", "")))
+        shop = sheetrules.load_shop()
+        return {"calc": calc, "material": r.material,
+                "min_radius_t": r.min_radius, "k_factor": r.k_factor,
+                "lines": r.lines() + shop.lines()}
+    if calc == "processes":
+        from ..core import gcode
+        return {"calc": calc, "processes": [
+            {"name": p.name, "kind": p.kind, "kerf": p.kerf,
+             "feed": p.feed, "describe": p.describe()}
+            for p in gcode.processes()]}
+    if calc == "punches":
+        from ..core import punches
+        return {"calc": calc, "punches": [
+            {"name": p.name, "shape": p.shape, "describe": p.describe()}
+            for p in punches.library()]}
+    if calc == "gcode":
+        from ..core.cam import CamDocument
+        cam = CamDocument.load(str(args["cam"]))
+        if args.get("process"):
+            if not cam.apply_process(str(args["process"])):
+                raise ValueError("no process %r" % args["process"])
+        cam.rebuild()
+        out = cam.export_gcode(str(args["out"]),
+                               bool(args.get("force", False)))
+        from ..core import gcode
+        with open(out, encoding="utf-8") as fp:
+            sim = gcode.simulate(fp.read())
+        return {"calc": calc, "path": out,
+                "process": cam.cutting_process().name,
+                "lines": sim.lines(), "problems": sim.problems}
+    if calc == "gcode_simulate":
+        from ..core import gcode
+        text = args.get("text")
+        if text is None:
+            with open(str(args["path"]), encoding="utf-8",
+                      errors="replace") as fp:
+                text = fp.read()
+        table = tuple(map(float, args["table"])) if args.get("table") \
+            else None
+        sim = gcode.simulate(str(text), table)
+        return {"calc": calc, "moves": len(sim.moves),
+                "cut_length": round(sim.cut_length, 1),
+                "rapid_length": round(sim.rapid_length, 1),
+                "pierces": sim.pierces, "seconds": round(sim.seconds, 1),
+                "bounds": [round(v, 2) for v in sim.bounds],
+                "problems": sim.problems}
+    if calc == "cable_path":
+        from ..core import cables
+        pts = cables.path_between(args["a_origin"], args["a_dir"],
+                                  args["b_origin"], args["b_dir"],
+                                  f("lead", 20))
+        return {"calc": calc, "points": [[round(c, 4) for c in p]
+                                         for p in pts]}
+    if calc in ("corners", "saw_cut_list", "welds", "pipe_bends",
+                "wire_lengths"):
+        from ..core import cables, frames, framework, piping
+        frame_doc = frames.open_frame(str(args["frame"]))
+        if frame_doc.frame is None:
+            raise ValueError("%s is not a frame" % args["frame"])
+        if calc == "corners":
+            ids = args.get("members") or [m.id for m in
+                                          frame_doc.frame.members]
+            return {"calc": calc, "joints": [
+                {"kind": j.kind, "members": j.members, "others": j.others,
+                 "why": j.why}
+                for j in framework.corners_by_intent(frame_doc, ids)]}
+        if calc == "saw_cut_list":
+            pieces = framework.cut_pieces(frame_doc)
+            bars = framework.nest(pieces, f("stock", 6000), f("kerf", 3))
+            return {"calc": calc, "pieces": [
+                {"member": p.member, "profile": p.profile,
+                 "length": round(p.length, 1),
+                 "angles": [round(p.angle_a, 1), round(p.angle_b, 1)]}
+                for p in pieces], "nested": framework.nest_lines(bars)}
+        if calc == "welds":
+            return {"calc": calc, "welds": [
+                {"members": list(w.members), "at": [round(c, 2)
+                                                    for c in w.at],
+                 "throat": w.size, "all_round": w.all_round}
+                for w in framework.weld_points(frame_doc)]}
+        if calc == "wire_lengths":
+            return {"calc": calc, "cables": [
+                {"member": r.member, "size": r.size,
+                 "route": round(r.route, 1), "cut": round(r.cut, 1),
+                 "bends": r.bends}
+                for r in cables.wire_lengths(frame_doc, f("slack", 0.10),
+                                             f("ends", 15))]}
+        fd = frame_doc.frame
+        geos = frames.member_geometries(fd, frames.skeleton_sketches(
+            frames.skeleton_path(frame_doc)), [])
+        bender = piping.Bender.load()
+        out = []
+        for m in fd.members:
+            geo = geos.get(m.id)
+            if geo is None or not frames.is_pipe(geo) \
+                    or geo.fam.kind != "pipe":
+                continue
+            out.append({"member": m.id, "line": m.line_number,
+                        "problems": piping.check_bends(
+                            geo.route, geo.dims["d"], bender),
+                        "ybc": [[round(v, 2) for v in row] for row in
+                                piping.ybc_table(geo.route)]})
+        return {"calc": calc, "pipes": out}
+    return None
 
 
 @op
