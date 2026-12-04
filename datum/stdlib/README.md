@@ -69,6 +69,11 @@ each file says which:
   <https://github.com/shaise/FreeCAD_FastenersWB>, commit `375a73d`,
   LGPL-2.1-or-later. The fastener tables, reshaped into the columns
   above.
+* **BOLTS** by Johannes Reinhardt and Javier Martínez García,
+  <https://github.com/boltsparts/BOLTS>, commit `05a2acd`, LGPL-2.1+.
+  The DIN 625-1 deep groove ball bearings above a 10 mm bore (6001 to
+  6007, 6201 to 6206, 6301 to 6305, 16002 to 16007), bore, outside
+  diameter and width only, from `data/bearings.blt`.
 * **cq_warehouse** by Gumyr, <https://github.com/gumyr/cq_warehouse>,
   commit `a57bb7a`, Apache-2.0. Ball bearing bore, outside diameter and
   width only.

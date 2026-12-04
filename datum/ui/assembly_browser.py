@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core.assembly import AssemblyDocument
+from .browser import show_tree_menu  # noqa: E402
 from . import i18n, icons
 from .theme import C
 
@@ -41,6 +42,12 @@ def _badges(index) -> int:
     if index.data(ROLE_ADAPTIVE):
         width += BADGE + 2
     return width
+
+
+# Scroll the tree to the row the pointer lights in the view. Off for now
+# (2026-12-04): it jumped about as the pointer moved over the model.
+# Kept, to come back as an option.
+FOLLOW_HOVER_SCROLL = False
 
 
 class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
@@ -768,7 +775,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 font.setBold(True)
                 item.setFont(0, font)
                 self._lit_item = item
-                self.scrollToItem(item)
+                # the tree used to scroll to what the pointer is over,
+                # and jumped about as the pointer crossed the model; it
+                # lights the row and leaves the scrolling to the user
+                if FOLLOW_HOVER_SCROLL:
+                    self.scrollToItem(item)
                 return
 
     def _all_items(self):
@@ -851,6 +862,8 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     def _menu(self, pos: QtCore.QPoint) -> None:
         item = self.itemAt(pos)
         if item is None or self._doc is None:
+            # on nothing: just the folding
+            show_tree_menu(None, self, pos)
             return
         kind = item.data(0, ROLE_KIND)
         menu = QtWidgets.QMenu(self)
@@ -861,14 +874,14 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 item.setSelected(True)
             frame_oid, member_ids = self.selected_frame_members()
             self._frame_menu(menu, frame_oid, member_ids)
-            menu.exec(self.viewport().mapToGlobal(pos))
+            show_tree_menu(menu, self, pos)
             return
 
         if (kind in ("bodies", "body", "states", "state")
                 and self.active is not None
                 and item.data(0, ROLE_OWNER) == self.active):
             if self._part_folder_menu(menu, item, kind):
-                menu.exec(self.viewport().mapToGlobal(pos))
+                show_tree_menu(menu, self, pos)
             return
 
         if kind == "feature" and item.data(0, ROLE_OWNER) == self.active:
@@ -887,7 +900,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                                ).triggered.connect(
                     lambda: self.plane_action_requested.emit("redefine",
                                                              fid))
-            menu.exec(self.viewport().mapToGlobal(pos))
+            show_tree_menu(menu, self, pos)
             return
 
         if kind == "occurrence":
@@ -1092,7 +1105,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                                    "Place Component...")
             place.triggered.connect(self.place_requested.emit)
 
-        menu.exec(self.viewport().mapToGlobal(pos))
+        show_tree_menu(menu, self, pos)
 
     def _rename(self, occurrence_id: int, current: str) -> None:
         text, ok = QtWidgets.QInputDialog.getText(

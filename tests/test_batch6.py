@@ -328,5 +328,92 @@ got = host.call("assembly_tool", {"doc": asm, "action": "generate",
                                   "bore": 5})
 check("a gear pair placed", len(got.get("placed", [])) == 2, got)
 
+# ==========================================================================
+print("bearings past a 10 mm bore, from BOLTS")
+from datum.core import bearings as _b, libsearch                  # noqa: E402
+check("a 6305 in the library", _b.find("6305") is not None
+      and _b.find("6305").outside == 62.0)
+check("a shielded one by its name", _b.find("16005-2Z") is not None)
+hits = libsearch.search("a bearing for a 25 mm shaft under 50 OD")
+check("search finds them", hits and all(h.spec.get("size", "").startswith(
+    ("6005", "16005")) for h in hits[:4]), [h.spec for h in hits[:4]])
+check("a thin one rates less than a wide one", g.rating_estimate(
+    25, 47, 8)[0] < g.rating_estimate(25, 47, 12)[0])
+
+print("batch 4's print joints")
+from datum.core import printjoints as pj, printfeatures as pf     # noqa: E402
+from datum.core.sketch import Sketch                              # noqa: E402
+from datum.core.features import SketchFeature                     # noqa: E402
+
+
+def joint(cls, draw, **kw):
+    doc = Document()
+    content._Part(doc).polygon("Plate", 0.0, [(0, 0), (60, 0), (60, 40),
+                                              (0, 40)], 10)
+    doc.rebuild()
+    v0 = kernel.volume(doc.shape)
+    sk = Sketch(content._xy(10), "S")
+    draw(sk)
+    sf = SketchFeature(name="S")
+    sf.sketch = sk
+    doc.add_feature(sf)
+    f = cls(sketch_id=sf.id, **kw)
+    doc.add_feature(f)
+    doc.rebuild()
+    bad = [x.name for x in doc.features if getattr(x, "error", None)]
+    return kernel.volume(doc.shape) - v0, bad
+
+
+along = lambda s: s.add_line((5, 20), (55, 20))                 # noqa: E731
+dot = lambda s: s.add_point(30, 20)                              # noqa: E731
+dv, bad = joint(pj.TabSlotFeature, along)
+check("two tabs", not bad and near(dv, 2 * 8 * 3 * 3), (dv, bad))
+dv, bad = joint(pj.TabSlotFeature, along, kind="slot")
+check("and their slots, with the fit", not bad and dv < -2 * 8 * 3 * 3)
+dv, bad = joint(pj.DovetailFeature, lambda s: s.add_line((0, 20), (60, 20)))
+check("a dovetail tongue", not bad and near(dv, 60 * 4 * (8 + 8 + 8 * math.tan(
+    math.radians(15))) / 2, 0.002), (dv, bad))
+dv, bad = joint(pj.FingerJointFeature, lambda s: s.add_line((0, 0), (60, 0)))
+check("finger joint", not bad and near(dv, 3 * (12 - 0.3) * 3 * 3), dv)
+dv, bad = joint(pj.TBoltPocketFeature, dot)
+check("a T-bolt pocket", not bad and dv < -500, dv)
+dv, bad = joint(pj.RestFeature, lambda s: s.add_circle((30, 20), 8))
+check("a rest", not bad and near(dv, math.pi * 64 * 2, 0.01), dv)
+dv, bad = joint(pj.TwistLockFeature, dot)
+check("a twist lock's spigot", not bad and dv > math.pi * 100 * 9, dv)
+dv, bad = joint(pj.TwistLockFeature, dot, kind="socket", diameter="16")
+check("and its socket", not bad and dv < -math.pi * 8.25 ** 2 * 6.7, dv)
+dv, bad = joint(pf.SnapFitFeature, dot, style="nub")
+check("a snap fit with a nub", not bad and dv > 12 * 1.6 * 5, dv)
+tray = Document()
+b = content._Part(tray)
+b.polygon("Tray", 0.0, [(0, 0), (60, 0), (60, 40), (0, 40)], 20)
+b.polygon("Pocket", 2.0, [(2, 2), (58, 2), (58, 38), (2, 38)], 18,
+          operation="cut")
+tray.rebuild()
+v0 = kernel.volume(tray.shape)
+sk = Sketch(content._xy(15), "S")
+sk.add_line((20, 10), (40, 10))
+sf = SketchFeature(name="S")
+sf.sketch = sk
+tray.add_feature(sf)
+tray.add_feature(pj.RibFeature(sketch_id=sf.id))
+tray.rebuild()
+check("a rib down to the floor and out to the walls", near(
+    kernel.volume(tray.shape) - v0, 1.6 * 13 * 56, 0.01))
+
+print("an unsaved assembly")
+try:
+    g._library_folder(AssemblyDocument())
+    said = ""
+except g.NotSaved as exc:
+    said = str(exc)
+check("asks to be saved before parts are made for it", "save" in said)
+
+print("zebra, smooth")
+m = ins.zebra(kernel.cylinder(10, 20), (1, 1, -1), up=(0, 0, 1))
+check("the stripes' edges split finer", len(m.mesh.triangles) > len(
+    ins.mesh(kernel.cylinder(10, 20), 0.08, 0.2).triangles))
+
 print("%d FAILURES" % len(FAILS) if FAILS else "ALL PASS")
 os._exit(1 if FAILS else 0)

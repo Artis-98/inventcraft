@@ -67,10 +67,44 @@ def find(name: str) -> Optional[Bearing]:
     text = str(name).upper().strip()
     for suffix in ("-2RS", "2RS", "-ZZ", "ZZ", "-2Z", "2Z", "-RS", "RS",
                    "-Z", "Z"):
-        if text.endswith(suffix) and text[:-len(suffix)] in TABLE:
+        if text.endswith(suffix) and (text[:-len(suffix)] in TABLE or
+                                      text[:-len(suffix)] in
+                                      library_sizes()):
             text = text[:-len(suffix)]
             break
-    found = TABLE.get(text)
+    found = TABLE.get(text) or library_sizes().get(text)
     if found is None:
         return None
     return Bearing(text, float(found[0]), float(found[1]), float(found[2]))
+
+
+def library_sizes() -> Dict[str, tuple]:
+    """The standard parts library's deep groove bearings (datum/stdlib),
+    by designation without a shield suffix: (bore, outside, width)."""
+    out: Dict[str, tuple] = {}
+    try:
+        from . import stdlib
+        for table in stdlib.bearings():
+            cols = list(table.columns)
+            for row in table.rows:
+                name = str(row[0]).lstrip("* ").strip()
+                for suffix in ("-2Z", "-2RZ", "-2RS", "-ZZ", "-Z"):
+                    if name.upper().endswith(suffix):
+                        name = name[:-len(suffix)]
+                        break
+                got = dict(zip(cols, row[1:]))
+                try:
+                    out.setdefault(name, (float(got["d"]), float(got["D"]),
+                                          float(got["B"])))
+                except (KeyError, ValueError):
+                    continue
+    except Exception:                                   # noqa: BLE001
+        pass
+    return out
+
+
+def all_sizes() -> Dict[str, tuple]:
+    """Every deep groove bearing known: this table and the library's."""
+    out = dict(library_sizes())
+    out.update({k: v for k, v in TABLE.items() if not k.startswith("LM")})
+    return out

@@ -37,6 +37,7 @@ from ..core.printfeatures import (
     HingeFeature,
     LighteningFeature, LipFeature, SnapFitFeature,
 )
+from ..core import printjoints as pj
 from . import icons
 from .theme import C
 from .widgets import ExpressionEdit, FormRows, SegmentedControl, SelectionField
@@ -2147,6 +2148,10 @@ class SnapFitDialog(FieldsDialog):
         ("thickness", "Thickness", "expr", None,
          "1.2 to 2 for PLA or PETG; thicker is stiffer and breaks sooner"),
         ("width", "Width", "expr", None, ""),
+        ("style", "Kind", "choice", (("hook", "Hook"),
+                                     ("nub", "Tongue with a nub")),
+         "A hook catches and holds; a nub clicks into a dimple and lets go "
+         "when pulled"),
         ("hook", "Hook", "expr", None, "How far the catch sticks out"),
         ("angle", "Facing", "deg", None, "0 catches toward the sketch's X"),
         ("flip", "Other way", "bool", None, ""),
@@ -2167,6 +2172,115 @@ class GrillDialog(FieldsDialog):
         ("margin", "Margin", "expr", None, ""),
         ("angle", "Angle", "deg", None, ""),
         ("length", "Slot length", "expr", None, "For staggered slots"),
+    )
+
+
+class TabSlotDialog(FieldsDialog):
+    TITLE, ICON = "Tab and Slot", "tab_slot"
+    NOTE = ("Tabs on one part's edge along the sketch's lines; slots for "
+            "them in the other, grown by the clearance.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("kind", "Make", "choice", (("tab", "Tabs"), ("slot", "Slots")), ""),
+        ("count", "How many", "int", (1, 50), "On each line"),
+        ("width", "Width", "expr", None, ""),
+        ("height", "Height", "expr", None, "The other plate's thickness"),
+        ("thickness", "Thickness", "expr", None, "This plate's"),
+        ("clearance", "Clearance", "expr", None, "Slots only"),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class TBoltPocketDialog(FieldsDialog):
+    TITLE, ICON = "T-Bolt Pocket", "tbolt_pocket"
+    NOTE = ("At the sketch's points: the bolt's hole, and a pocket for "
+            "its head or nut below, open to one side to slide it in.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("bolt", "Bolt", "expr", None, ""),
+        ("head", "Head", "expr", None, "Across the head or the nut"),
+        ("head_height", "Head height", "expr", None, ""),
+        ("depth", "Under the face", "expr", None, "The roof over the head"),
+        ("open", "Open for", "expr", None, "How far it runs out sideways"),
+        ("angle", "Opens toward", "deg", None, "0 is the sketch's X"),
+        ("clearance", "Clearance", "expr", None, ""),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class DovetailDialog(FieldsDialog):
+    TITLE, ICON = "Dovetail", "dovetail"
+    NOTE = ("Along the sketch's lines: the tongue on one part, the groove "
+            "in the other, with clearance.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("kind", "Make", "choice", (("tongue", "Tongue"),
+                                    ("groove", "Groove")), ""),
+        ("width", "Width", "expr", None, "At its root"),
+        ("height", "Height", "expr", None, ""),
+        ("angle", "Angle", "deg", None, "15 holds well and prints"),
+        ("clearance", "Clearance", "expr", None, "Grooves only"),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class FingerJointDialog(FieldsDialog):
+    TITLE, ICON = "Finger Joint", "finger_joint"
+    NOTE = ("Box joint fingers along the sketch's lines: side A on one "
+            "plate, side B on the other.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("side", "Side", "choice", (("a", "A"), ("b", "B")), ""),
+        ("count", "Fingers", "int", (2, 60), "Across the line, both sides"),
+        ("height", "Height", "expr", None, "The other plate's thickness"),
+        ("thickness", "Thickness", "expr", None, "This plate's"),
+        ("clearance", "Clearance", "expr", None, ""),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class RibDialog(FieldsDialog):
+    TITLE, ICON = "Rib", "rib"
+    NOTE = ("A rib along the sketch's lines, down to the next face and out "
+            "to the walls.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("thickness", "Thickness", "expr", None, "About 0.6 of the wall"),
+        ("height", "Height", "expr", None, "0: down to the next face"),
+        ("extend", "Out to the walls", "bool", None, ""),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class RestDialog(FieldsDialog):
+    TITLE, ICON = "Rest", "rest"
+    NOTE = "A flat landing over the sketch's region, raised or sunk."
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("kind", "Make", "choice", (("raise", "Raised"),
+                                    ("recess", "Recessed")), ""),
+        ("height", "Height", "expr", None, ""),
+        ("draft", "Draft", "deg", None, "Its sides lean in"),
+    )
+
+
+class TwistLockDialog(FieldsDialog):
+    TITLE, ICON = "Twist Lock", "twist_lock"
+    NOTE = ("A bayonet at the sketch's point: lugs on the spigot, L slots "
+            "in the socket they turn into.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("kind", "Make", "choice", (("spigot", "Spigot"),
+                                    ("socket", "Socket")), ""),
+        ("diameter", "Diameter", "expr", None, ""),
+        ("lugs", "Lugs", "int", (1, 8), ""),
+        ("lug_width", "Lug width", "expr", None, ""),
+        ("lug_height", "Lug height", "expr", None, "How far it stands out"),
+        ("lug_thickness", "Lug thickness", "expr", None, "Along the axis"),
+        ("at", "Lug at", "expr", None, "Up from the sketch"),
+        ("turn", "Turn", "deg", None, ""),
+        ("clearance", "Clearance", "expr", None, ""),
+        ("flip", "Other way", "bool", None, ""),
     )
 
 
@@ -4736,6 +4850,13 @@ DIALOGS = {
     SnapFitFeature: SnapFitDialog,
     GrillFeature: GrillDialog,
     LipFeature: LipDialog,
+    pj.TabSlotFeature: TabSlotDialog,
+    pj.TBoltPocketFeature: TBoltPocketDialog,
+    pj.DovetailFeature: DovetailDialog,
+    pj.FingerJointFeature: FingerJointDialog,
+    pj.RibFeature: RibDialog,
+    pj.RestFeature: RestDialog,
+    pj.TwistLockFeature: TwistLockDialog,
     HingeFeature: HingeDialog,
     CouponFeature: CouponDialog,
     WorkPlaneFeature: WorkPlaneDialog,

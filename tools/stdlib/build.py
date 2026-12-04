@@ -1,6 +1,7 @@
 """Build InventCraft's standard parts library from open sources.
 
-    python tools/stdlib/build.py <FreeCAD_FastenersWB> <cq_warehouse> <FreeCAD profiles.csv>
+    python tools/stdlib/build.py <FreeCAD_FastenersWB> <cq_warehouse> <FreeCAD profiles.csv> [BOLTS bearings.blt]
+    python tools/stdlib/build.py --bolts <BOLTS data/bearings.blt>
 
 Writes one CSV per family into ``datum/stdlib``: the fasteners, the
 bearings and the steel profiles.  Every file says where its numbers came
@@ -14,6 +15,9 @@ The sources, each at a pinned commit (see datum/stdlib/README.md):
   ISO 15 boundary dimensions; no manufacturer's ratings);
 * FreeCAD BIM profiles.csv, LGPL-2.1-or-later: steel profiles, with root
   radii added from EN 10365 and the DIN 1025 / 1026 rules.
+* BOLTS data/bearings.blt, LGPL-2.1-or-later: the DIN 625-1 deep groove
+  ball bearings cq_warehouse does not have (it stops at a 10 mm bore),
+  bore, outside diameter and width only.  ``--bolts`` writes just these.
 
 Nothing here is read from any commercial CAD program's library.
 """
@@ -36,6 +40,8 @@ FSWB = "FreeCAD Fasteners Workbench"
 FSWB_LICENCE = "LGPL-2.1-or-later"
 CQW = "cq_warehouse"
 CQW_LICENCE = "Apache-2.0"
+BOLTS = "BOLTS"
+BOLTS_LICENCE = "LGPL-2.1-or-later"
 BIM = "FreeCAD BIM profiles"
 BIM_LICENCE = "LGPL-2.1-or-later"
 
@@ -664,6 +670,56 @@ def bearing_families(folder: str):
     return out
 
 
+def bolts_bearing_families(blt: str, have: set):
+    """BOLTS' DIN 625-1 single row radial ball bearings, open and shielded,
+    the sizes cq_warehouse's families do not already hold."""
+    import yaml
+    with open(blt, encoding="utf-8") as fp:
+        data = yaml.safe_load(fp)
+    cls = next(c for c in data["classes"]
+               if c["id"] == "singlerowradialbearing")
+    table = next(t for t in cls["parameters"]["tables"]
+                 if t["index"] == "key")
+    cols = table["columns"]
+    rows = []
+    for key, values in table["data"].items():
+        key = str(key)
+        if key in have:
+            continue
+        got = dict(zip(cols, values))
+        rows.append([key, float(got["d1"]), float(got["d2"]),
+                     float(got["B"])])
+    rows.sort(key=lambda r: (r[1], r[2]))
+    out = []
+    for fid, name, suffix in (
+            ("din-625-1-deep-groove", "Deep Groove Ball Bearing, open", ""),
+            ("din-625-1-deep-groove-2z",
+             "Deep Groove Ball Bearing, shielded", "-2Z")):
+        out.append(dict(
+            id=fid, name=name, standard="DIN 625-1",
+            category="Bearings/Ball Bearings", kind="bearing", drive="",
+            columns=["d", "D", "B"],
+            rows=[[r[0] + suffix] + r[1:] for r in rows
+                  if r[0] + suffix not in have],
+            lengths=[], ranges={},
+            source="%s, data/bearings.blt singlerowradialbearing, d1 d2 B "
+                   "and designation only" % BOLTS,
+            licence=BOLTS_LICENCE))
+    return out
+
+
+def _have_bearings() -> set:
+    """Designations already in the cq_warehouse families on disk."""
+    have = set()
+    for path in glob.glob(os.path.join(OUT, "bearings", "iso-*.csv")):
+        with open(path, encoding="utf-8") as fp:
+            for line in fp:
+                if line.startswith("#") or line.startswith("size,"):
+                    continue
+                have.add(line.split(",")[0].strip().lstrip("* ").strip())
+    return have
+
+
 # ---------------------------------------------------------- the profiles
 #
 # FreeCAD gives the overall sizes and the thicknesses; the root radius is
@@ -954,6 +1010,13 @@ def write(fam, folder):
 
 
 def main(argv):
+    if len(argv) > 2 and argv[1] == "--bolts":
+        made = bolts_bearing_families(argv[2], _have_bearings())
+        for fam in made:
+            write(fam, os.path.join(OUT, "bearings"))
+        print("BOLTS bearings %d families, %d sizes" % (
+            len(made), sum(len(f["rows"]) for f in made)))
+        return 0
     fswb, cqw, profiles = argv[1:4]
     tables = read_fswb(fswb)
     fasteners, report = [], []
@@ -979,6 +1042,9 @@ def main(argv):
         write(fam, os.path.join(OUT, "fasteners"))
     for fam in bearings:
         write(fam, os.path.join(OUT, "bearings"))
+    if len(argv) > 4:
+        for fam in bolts_bearing_families(argv[4], _have_bearings()):
+            write(fam, os.path.join(OUT, "bearings"))
     for fam in shapes:
         write(fam, os.path.join(OUT, "profiles"))
     for fam in fitting_families():

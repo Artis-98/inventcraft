@@ -71,10 +71,29 @@ DESCRIPTIONS = {
             "rib_length; flip builds the other way.",
     "snap_fit": "Cantilever hooks at a sketch's points: length, "
                 "thickness, width, hook (how far the catch sticks out), "
-                "angle (0 catches toward the sketch's X).",
+                "angle (0 catches toward the sketch's X); style hook, or "
+                "nub for a tongue with a round nub that clicks into a "
+                "dimple.",
     "grill": "Vent slots through a sketch region: slot, web, margin, "
              "angle; pattern staggered (with length) is a living hinge "
              "through a thin plate.",
+    "tab_slot": "Tabs or slots along a sketch's lines: kind tab or slot, "
+                "count per line, width, height (the other plate), thickness "
+                "(this plate), clearance (slots).",
+    "tbolt_pocket": "At a sketch's points: the bolt's hole (bolt) and a "
+                    "pocket for its head or nut (head, head_height) depth "
+                    "under the face, open sideways by open toward angle.",
+    "dovetail": "Along a sketch's lines: kind tongue or groove, width at "
+                "the root, height, angle, clearance (grooves).",
+    "finger_joint": "Box joint fingers along a sketch's lines: side a or b "
+                    "(the two plates), count, height, thickness, clearance.",
+    "rib": "A rib along a sketch's lines, thickness, height 0 = down to the "
+           "next face; extend runs its ends to the walls.",
+    "rest": "A flat landing over a sketch region: kind raise or recess, "
+            "height, draft.",
+    "twist_lock": "A bayonet at a sketch point: kind spigot (lugs) or "
+                  "socket (bore and L slots), diameter, lugs, lug_width, "
+                  "lug_height, lug_thickness, at, turn, clearance.",
     "lip": "Lip and groove on a shelled case's rim (refs: the rim face): "
            "kind lip or groove, height, clearance.",
     "hinge": "A print-in-place hinge along X from origin: length, "

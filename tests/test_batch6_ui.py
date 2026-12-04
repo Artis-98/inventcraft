@@ -171,8 +171,9 @@ blk = plate("Block", 40, 40, 20, [((10, 20), 4.2), ((30, 20), 4.2)],
 win.new_assembly(prompt=False)
 pump()
 asm_path = os.path.join(WORK, "rig.icasm")
-win.document.path = asm_path
-win.document.save(asm_path)
+# the assembly itself saved, so what is made for it has a folder
+win.assembly.path = asm_path
+win.assembly.save(asm_path)
 ui = win.assembly_ui
 a = ui.document
 ob, ot = a.place(blk), a.place(top)

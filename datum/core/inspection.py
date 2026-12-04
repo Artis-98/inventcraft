@@ -696,13 +696,55 @@ def zebra(shape, view: Sequence[float] = (0.0, -1.0, 0.0),
         up = np.array([0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 \
             else np.array([1.0, 0.0, 0.0])
         up = _unit(up - np.dot(up, d) * d)
-    t = np.arcsin(np.clip(r @ up, -1.0, 1.0)) / math.pi + 0.5
+    def stripe(normals):
+        rr = d[None, :] - 2.0 * (normals @ d)[:, None] * normals
+        return np.arcsin(np.clip(rr @ up, -1.0, 1.0)) / math.pi + 0.5
+
+    # each triangle is drawn one colour, so the ones a stripe's edge runs
+    # through are split, twice, to keep the edge from stepping
+    for _round in range(2):
+        m = _split_across(m, np.floor(stripe(m.normals) * stripes))
+    t = stripe(m.normals)
     band = np.floor(t * stripes).astype(int) % 2
     colours = np.where(band[:, None] == 0, 0.08, 0.96) * np.ones((1, 3))
     return Map("zebra", m, t, colours,
                [("stripes", (0.08, 0.08, 0.08)), ("", (0.96, 0.96, 0.96))],
                {"lines": ["Stripes reflected from %s" % (
                    tuple(round(float(c), 3) for c in d),)]})
+
+
+def _split_across(m: Mesh, band: np.ndarray, limit: int = 120000) -> Mesh:
+    """The triangles whose corners lie in different bands, each split in
+    four at its edges' middles (normals averaged and made unit again);
+    the rest as they were."""
+    tris = m.triangles
+    mixed = (band[tris[:, 0]] != band[tris[:, 1]]) | \
+        (band[tris[:, 1]] != band[tris[:, 2]])
+    if not np.any(mixed) or len(tris) + 3 * int(np.sum(mixed)) > limit:
+        return m
+    pts, nrm = list(m.points), list(m.normals)
+    cur, gau, face = list(m.curvature), list(m.gaussian), list(m.face)
+    middle: Dict[Tuple[int, int], int] = {}
+
+    def mid(a: int, b: int) -> int:
+        key = (a, b) if a < b else (b, a)
+        if key not in middle:
+            middle[key] = len(pts)
+            pts.append((m.points[a] + m.points[b]) / 2.0)
+            n = m.normals[a] + m.normals[b]
+            nrm.append(n / (np.linalg.norm(n) or 1.0))
+            cur.append((m.curvature[a] + m.curvature[b]) / 2.0)
+            gau.append((m.gaussian[a] + m.gaussian[b]) / 2.0)
+            face.append(m.face[a])
+        return middle[key]
+
+    out = [t for t in tris[~mixed]]
+    for a, b, c in tris[mixed]:
+        ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+        out += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+    return Mesh(np.asarray(pts, float), np.asarray(out, dtype=np.int64),
+                np.asarray(nrm, float), np.asarray(cur, float),
+                np.asarray(gau, float), np.asarray(face), m.faces)
 
 
 def curvature(shape, kind: str = "mean", m: Optional[Mesh] = None) -> Map:

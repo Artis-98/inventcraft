@@ -49,6 +49,54 @@ def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
     where.triggered.connect(lambda: location())
 
 
+# Scroll the tree to the row the pointer lights in the view. Off for now
+# (2026-12-04): it jumped about as the pointer moved over the model.
+# Kept, to come back as an option.
+FOLLOW_HOVER_SCROLL = False
+
+
+
+def show_tree_menu(menu, tree, pos) -> None:
+    """A tree's right-click menu, with Collapse All and Expand All at its
+    foot whatever was clicked, and shown."""
+    if menu is None:
+        menu = QtWidgets.QMenu(tree)
+    if menu.actions():
+        menu.addSeparator()
+    menu.addAction("Collapse All").triggered.connect(
+        lambda: fold_tree(tree, False))
+    menu.addAction("Expand All").triggered.connect(
+        lambda: fold_tree(tree, True))
+    show_menu(menu, tree.viewport().mapToGlobal(pos))
+
+
+def show_menu(menu, at) -> None:
+    """Put a menu up; a test replaces this to read the menu instead."""
+    menu.exec(at)
+
+
+def fold_tree(tree, open_: bool) -> None:
+    """Collapse All or Expand All, remembered where the tree remembers
+    what is open, so a rebuild keeps it."""
+    if open_:
+        tree.expandAll()
+    else:
+        tree.collapseAll()
+        # the document itself stays open: its parts or features are what
+        # you fold the tree to see
+        for i in range(tree.topLevelItemCount()):
+            tree.topLevelItem(i).setExpanded(True)
+    remember = getattr(tree, "_remember_expansion", None)
+    if remember is not None:
+        try:
+            remember()
+        except Exception:                               # noqa: BLE001
+            pass
+    keep = getattr(tree, "_keep_folding", None)
+    if keep is not None:
+        keep(open_)
+
+
 class ModelBrowser(QtWidgets.QTreeWidget):
     """Feature tree with the usual right-click verbs."""
 
@@ -126,6 +174,11 @@ class ModelBrowser(QtWidgets.QTreeWidget):
         # away under the feature that used it; these were shown again
         self._shown_sketches: set = set()
         self._expanded_state: Dict[str, bool] = {}
+        # once rows are opened or closed by hand (or Collapse All), a
+        # rebuild puts them back the way they were left
+        self._user_folded = False
+        self.itemExpanded.connect(self._folded_by_hand)
+        self.itemCollapsed.connect(self._folded_by_hand)
 
     # ------------------------------------------------------------- building
 
@@ -140,6 +193,8 @@ class ModelBrowser(QtWidgets.QTreeWidget):
 
         selected = self.selected_feature_ids()
         scroll = self.verticalScrollBar().value()
+        if self._user_folded:
+            self._remember_expansion()
         self.blockSignals(True)
         self.clear()
 
@@ -355,6 +410,11 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             flat.setExpanded(True)
 
         self.expandItem(root)
+        if self._user_folded:
+            for item in self._iter_items():
+                was = self._expanded_state.get(self._path(item))
+                if was is not None and item.childCount():
+                    item.setExpanded(was)
         self.blockSignals(False)
 
         self.select_features(selected)
@@ -458,8 +518,37 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                 font.setBold(True)
                 item.setFont(0, font)
                 self._lit_item = item
-                self.scrollToItem(item)
+                # the tree used to scroll to what the pointer is over,
+                # and jumped about as the pointer crossed the model; it
+                # lights the row and leaves the scrolling to the user
+                if FOLLOW_HOVER_SCROLL:
+                    self.scrollToItem(item)
                 return
+
+    def _path(self, item) -> str:
+        """A row's place in the tree, by the names down to it: the same
+        row after a rebuild has the same path."""
+        names = []
+        while item is not None:
+            names.append("%s|%s" % (item.data(0, ROLE_KIND),
+                                    item.data(0, ROLE_ID)
+                                    if item.data(0, ROLE_ID) is not None
+                                    else item.text(0)))
+            item = item.parent()
+        return "/".join(reversed(names))
+
+    def _remember_expansion(self) -> None:
+        for item in self._iter_items():
+            if item.childCount():
+                self._expanded_state[self._path(item)] = item.isExpanded()
+
+    def _folded_by_hand(self, _item=None) -> None:
+        if not self.signalsBlocked():
+            self._user_folded = True
+
+    def _keep_folding(self, _open: bool) -> None:
+        self._user_folded = True
+        self._remember_expansion()
 
     def _iter_items(self):
         it = QtWidgets.QTreeWidgetItemIterator(self)
@@ -621,9 +710,7 @@ class ModelBrowser(QtWidgets.QTreeWidget):
         folder.setExpanded(len(states) > 1)
 
     def _menu(self, pos: QtCore.QPoint) -> None:
-        menu = self.menu_for(self.itemAt(pos))
-        if menu is not None:
-            menu.exec(self.viewport().mapToGlobal(pos))
+        show_tree_menu(self.menu_for(self.itemAt(pos)), self, pos)
 
     def menu_for(self, item) -> Optional[QtWidgets.QMenu]:
         """The right-click menu for a tree item, or None if it has none.

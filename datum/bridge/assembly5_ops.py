@@ -532,8 +532,12 @@ def library_search(ws: Workspace, text: str, limit: int = 20,
         if hit.path:
             path = hit.path
         else:
-            folder = os.path.join(d.base_dir or os.path.dirname(
-                entry.path or "") or os.getcwd(), "Library")
+            base = d.base_dir or os.path.dirname(entry.path or "")
+            if not base:
+                raise BridgeError("BAD_VALUE", "save the assembly first: "
+                                  "library parts go in a Library folder "
+                                  "beside it", ["save_document(doc, path)"])
+            folder = os.path.join(base, "Library")
             path = sp.write_part(hit.spec, folder)
         out["placed"] = place_component(ws, doc=entry.handle, file=path)
     return out

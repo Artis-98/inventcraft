@@ -93,7 +93,15 @@ class _Panel(QtWidgets.QDialog):
         b = QtWidgets.QPushButton(text)
         if tip:
             b.setToolTip(tip)
-        b.clicked.connect(slot)
+
+        def pressed(_checked=False, fn=slot):
+            try:
+                fn()
+            except gen.NotSaved:
+                pass                    # said already, in a message
+            except Exception as exc:                    # noqa: BLE001
+                self.fail(exc)
+        b.clicked.connect(pressed)
         self.buttons.addWidget(b)
         return b
 
@@ -173,7 +181,7 @@ class ContentsDialog(_Panel):
     properties (and in an assembly's mass and centre of gravity)."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Contents", "properties")
+        super().__init__(host, "Contents", "contents")
         self.doc = host.document
         held = inspection.contents(self.doc)
         self.name = self.line("What", held[0] if held else "Filament",
@@ -249,7 +257,7 @@ class AnalysisDialog(_Panel):
              ("Draft", "draft"), ("Wall Thickness", "thickness"))
 
     def __init__(self, host, kind: str = "draft") -> None:
-        super().__init__(host, "Analysis", "shaded")
+        super().__init__(host, "Analysis", "zebra")
         self.kind = self.combo("Show", self.KINDS)
         self.kind.setCurrentIndex(max(0, self.kind.findData(kind)))
         self.pull = self.combo("Pull direction", AXES)
@@ -351,7 +359,7 @@ class SectionDialog(_Panel):
     centroid, second moments, principal axes, moduli."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Section Properties", "section")
+        super().__init__(host, "Section Properties", "section_props")
         self.mode = self.combo("Of", (("A cut through the part", "section"),
                                       ("The picked flat faces", "region")))
         self.origin = self.line("Through", "0, 0, 0", "x, y, z")
@@ -491,7 +499,7 @@ class CheckDialog(_Panel):
               ("Thermal", "thermal"))
 
     def __init__(self, host, check: str = "interference") -> None:
-        super().__init__(host, "Check", "intersect")
+        super().__init__(host, "Check", "interference")
         self.doc = host.assembly
         self.which = self.combo("Check", self.CHECKS)
         self.which.setCurrentIndex(max(0, self.which.findData(check)))
@@ -635,7 +643,13 @@ class _Generator(_Panel):
         self.made: List[Any] = []
 
     def place(self, part_doc, name: str):
-        folder = gen._library_folder(self.doc)
+        try:
+            folder = gen._library_folder(self.doc)
+        except gen.NotSaved:
+            QtWidgets.QMessageBox.information(
+                self, self.windowTitle(), "Save the assembly first: the "
+                "parts made for it go in a Library folder beside it.")
+            raise
         path = gen.save(part_doc, folder, name)
         self.doc.push_undo()
         o = self.doc.place(path)
@@ -668,7 +682,7 @@ class BoltedDialog(_Generator):
 
     def __init__(self, host, occurrence: int = 0, insert: bool = False):
         super().__init__(host, "Insert Fasteners" if insert else
-                         "Bolted Connection", "hole")
+                         "Bolted Connection", "bolted")
         self.part = self.components("Into")
         if occurrence:
             self.part.setCurrentIndex(max(0, self.part.findData(
@@ -738,7 +752,7 @@ class BearingDialog(_Generator):
     """A bearing for a shaft, the smallest that lasts, with its life."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Bearing", "cylinder")
+        super().__init__(host, "Bearing", "bearing")
         self.shaft = self.line("Shaft", "8", "mm")
         self.radial = self.line("Radial load", "200", "N")
         self.axial = self.line("Axial load", "0", "N")
@@ -805,7 +819,7 @@ class ShaftDialog(_Generator):
     """A stepped shaft: its sections, and its stress on two bearings."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Shaft", "revolve")
+        super().__init__(host, "Shaft", "shaft_gen")
         self.sections = self.line("Sections", "20 x 17, 80 x 20, 20 x 17",
                                   "length x diameter, from one end")
         self.chamfer = self.line("Chamfer", "0.5")
@@ -871,7 +885,7 @@ class GearDialog(_Generator):
     """Spur gears: one, or a pair meshed at their centre distance."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Spur Gears", "pattern_circ")
+        super().__init__(host, "Spur Gears", "spur_gears")
         self.module = self.line("Module", "1")
         self.z1 = self.line("Teeth", "20")
         self.z2 = self.line("Mating teeth", "40", "0 for one gear")
@@ -918,7 +932,7 @@ class PulleyDialog(_Generator):
     """A GT2 pulley, and the belt round two of them."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Pulley", "circle")
+        super().__init__(host, "Pulley", "pulley")
         self.teeth = self.line("Teeth", "20")
         self.bore = self.line("Bore", "5")
         self.width = self.line("Belt width", "6")
@@ -949,7 +963,7 @@ class SpringDialog(_Generator):
     """A compression spring: its rate, solid length and stress."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Spring", "coil")
+        super().__init__(host, "Spring", "spring_gen")
         self.wire = self.line("Wire", "1")
         self.outside = self.line("Outside diameter", "10")
         self.free = self.line("Free length", "30")
@@ -988,7 +1002,7 @@ class HandChecksDialog(_Panel):
     shear, a bearing's life."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Hand Checks", "params")
+        super().__init__(host, "Hand Checks", "hand_checks")
         self.tabs = QtWidgets.QTabWidget()
         self.layout_.insertWidget(0, self.tabs)
         self.fields: Dict[str, Dict[str, QtWidgets.QLineEdit]] = {}

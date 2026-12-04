@@ -881,15 +881,15 @@ class MainWindow(QtWidgets.QMainWindow):
         tools = lambda name: (lambda _c=False: getattr(  # noqa: E731
             self.assembly_ui.tools, name)())
         panel = assemble.add_panel("Ports")
-        panel.add_big("c3d_insert", "By Port",
+        panel.add_big("by_port", "By Port",
                       "Assemble by Port: a shaft's end into a hole's mouth, "
                       "a library part's named face onto another"
                       ).clicked.connect(tools("by_port"))
-        panel.add_small("c3d_insert", "Fit",
+        panel.add_small("fit_auto", "Fit",
                         "Fit Automatically: the picked component into the "
                         "closest free hole or onto the shaft its size"
                         ).clicked.connect(tools("fit"))
-        panel.add_small("pattern_circ", "Place Patterned",
+        panel.add_small("place_patterned", "Place Patterned",
                         "A component put in one hole by its port, put in "
                         "every other hole like it").clicked.connect(
             tools("place_patterned"))
@@ -903,19 +903,19 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Mirror Components about a plane, with right-hand "
                         "versions of parts that need one").clicked.connect(
             tools("mirror"))
-        panel.add_small("duplicate", "Stack",
+        panel.add_small("stack", "Stack",
                         "Copies of the picked part back to back"
                         ).clicked.connect(tools("stack"))
 
         panel = assemble.add_panel("Motion")
-        panel.add_big("free_rotate", "Drive",
+        panel.add_big("drive", "Drive",
                       "Drive a constraint: step its value, watch, and stop "
                       "at a collision").clicked.connect(tools("drive"))
         panel.add_small("c3d_angle", "Joint",
                         "Gear, belt, screw, rack or cam: one constraint's "
                         "value driven by another's").clicked.connect(
             tools("motion"))
-        panel.add_small("explode", "Representations",
+        panel.add_small("representations", "Representations",
                         "Positional representations: the assembly's "
                         "positions kept by name").clicked.connect(
             tools("representations"))
@@ -924,16 +924,16 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("hole", "Hole",
                         "A hole through several parts at once, where they "
                         "sit").clicked.connect(tools("hole"))
-        panel.add_small("cut", "Cutout For",
+        panel.add_small("cutout_for", "Cutout For",
                         "A component's shape, and a clearance, cut out of "
                         "others").clicked.connect(tools("cutout"))
-        panel.add_small("hole", "Holes From",
+        panel.add_small("holes_from", "Holes From",
                         "Holes where another part's holes are").clicked.connect(
             tools("holes_from"))
-        panel.add_small("box", "Keep-outs",
+        panel.add_small("keepout", "Keep-outs",
                         "Room cables and connectors need, and what is in "
                         "it").clicked.connect(tools("keepouts"))
-        panel.add_small("edit", "Features",
+        panel.add_small("asm_features", "Features",
                         "Every pattern, joint and assembly cut").clicked.connect(
             tools("items"))
 
@@ -1019,22 +1019,22 @@ class MainWindow(QtWidgets.QMainWindow):
                         "The picked members back as Insert Frame made them"
                         ).clicked.connect(lambda: self.frame_action("remove"))
         panel = design.add_panel("Generators")
-        panel.add_big("hole", "Bolted\nConnection",
+        panel.add_big("bolted", "Bolted\nConnection",
                       "A screw sized from the hole, long enough for what "
                       "it clamps, with washers and a nut"
                       ).clicked.connect(lambda: self.inspect6.bolted())
-        panel.add_big("pattern", "Insert\nFasteners",
+        panel.add_big("insert_fasteners", "Insert\nFasteners",
                       "Bolted connections in a hole and every hole like it"
                       ).clicked.connect(lambda: self.inspect6.bolted(True))
         for icon_name, label, kind, tip in (
-                ("cylinder", "Bearing", "bearing", "The smallest bearing "
+                ("bearing", "Bearing", "bearing", "The smallest bearing "
                  "on a shaft that lasts, with its life"),
-                ("revolve", "Shaft", "shaft", "A stepped shaft, and its "
+                ("shaft_gen", "Shaft", "shaft", "A stepped shaft, and its "
                  "stress and deflection on two bearings"),
-                ("pattern_circ", "Spur Gears", "gear", "A gear or a "
+                ("spur_gears", "Spur Gears", "gear", "A gear or a "
                  "meshing pair"),
-                ("circle", "Pulley", "pulley", "A GT2 pulley, and its belt"),
-                ("coil", "Spring", "spring", "A compression spring: rate, "
+                ("pulley", "Pulley", "pulley", "A GT2 pulley, and its belt"),
+                ("spring_gen", "Spring", "spring", "A compression spring: rate, "
                  "solid length, stress")):
             panel.add_small(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=kind: self.inspect6.generator(k))
@@ -1331,25 +1331,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self._part_only_panels = []
         self._assembly_only_panels = []
         contents = panel.add_small(
-            "material", "Contents", "What the part holds, 5 kg of filament "
+            "contents", "Contents", "What the part holds, 5 kg of filament "
             "on a spool: counted in its mass and centre of gravity")
         contents.clicked.connect(lambda: self.inspect6.contents())
         self._part_only_buttons = [contents]
 
         panel = inspect.add_panel("Analysis")
         for icon_name, label, kind, tip in (
-                ("shaded", "Zebra", "zebra", "Stripes reflected in the "
+                ("zebra", "Zebra", "zebra", "Stripes reflected in the "
                  "surface: smooth where they run on, a crease where they "
                  "kink"),
-                ("fillet", "Curvature", "curvature", "How tightly the "
+                ("curvature", "Curvature", "curvature", "How tightly the "
                  "surface bends, convex red to concave blue"),
-                ("dir_asymmetric", "Draft", "draft", "Faces with too "
+                ("draft", "Draft", "draft", "Faces with too "
                  "little draft for a mould, and undercuts"),
-                ("shell", "Wall\nThickness", "thickness", "How thick the "
+                ("wall_thickness", "Wall\nThickness", "thickness", "How thick the "
                  "walls are, the thin ones red")):
             panel.add_big(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=kind: self.inspect6.analysis(k))
-        panel.add_small("section", "Section Properties",
+        panel.add_small("section_props", "Section Properties",
                         "A cut's or a flat face's area, centroid, second "
                         "moments and section moduli"
                         ).clicked.connect(lambda: self.inspect6.section())
@@ -1361,35 +1361,35 @@ class MainWindow(QtWidgets.QMainWindow):
 
         panel = inspect.add_panel("Check")
         for icon_name, label, which, tip in (
-                ("intersect", "Interference", "interference",
+                ("interference", "Interference", "interference",
                  "Parts that share volume"),
-                ("dimension", "Clearance", "clearance",
+                ("clearance", "Clearance", "clearance",
                  "The gaps between parts, or how far one moves along an "
                  "axis before it touches"),
-                ("free_rotate", "Motion\nSweep", "sweep",
+                ("motion_sweep", "Motion\nSweep", "sweep",
                  "A constraint driven through its range: every clash on "
                  "the way")):
             panel.add_big(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=which: self.inspect6.check(k))
         for icon_name, label, which, tip in (
-                ("dof", "Play", "play", "What each part can still do, and "
+                ("play", "Play", "play", "What each part can still do, and "
                  "the slack in its fits"),
-                ("explode", "Assembly Order", "order", "Can each part go "
+                ("assembly_order", "Assembly Order", "order", "Can each part go "
                  "in after the ones before it"),
-                ("thread", "Fasteners", "fasteners", "Thread engagement, "
+                ("fasteners_check", "Fasteners", "fasteners", "Thread engagement, "
                  "washers, holes and heads"),
-                ("hole", "Tool Access", "tool_access", "Room for the key "
+                ("tool_access", "Tool Access", "tool_access", "Room for the key "
                  "above every screw"),
-                ("rotate_90", "Tip-over", "tip_over", "Centre of gravity, "
+                ("tip_over", "Tip-over", "tip_over", "Centre of gravity, "
                  "and how far it tilts before it falls"),
-                ("bulb", "Thermal", "thermal", "Printed plastic close to "
+                ("thermal", "Thermal", "thermal", "Printed plastic close to "
                  "motors, beds and heaters")):
             panel.add_small(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=which: self.inspect6.check(k))
         self._assembly_only_panels.append(panel)
 
         panel = inspect.add_panel("Calculate")
-        panel.add_big("params", "Hand\nChecks",
+        panel.add_big("hand_checks", "Hand\nChecks",
                       "A snap fit, a beam, bolts in shear, a bearing's life"
                       ).clicked.connect(lambda: self.inspect6.hand_checks())
 
@@ -1430,7 +1430,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       "time and filament; plates as 3MF, and a batch over "
                       "all three printers").clicked.connect(
             self.show_print_check)
-        panel.add_small("hole", "Teardrop",
+        panel.add_small("teardrop", "Teardrop",
                         "Holes lying on their side get a 45 degree point, "
                         "so they print without a sagging top"
                         ).clicked.connect(
@@ -1445,6 +1445,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.show_export_all)
 
         from ..core import printfeatures as pf
+        from ..core import printjoints as pj
         panel = manage.add_panel("Printed Parts")
         for icon, label, tip, cls in (
                 ("split", "Split for Bed", "Cut a part too big for the "
@@ -1462,7 +1463,22 @@ class MainWindow(QtWidgets.QMainWindow):
                 ("revolve", "Hinge", "A hinge that prints assembled",
                  pf.HingeFeature),
                 ("hole", "Coupon", "A calibration coupon: holes or pegs "
-                 "round a size, labelled, to find a fit", pf.CouponFeature)):
+                 "round a size, labelled, to find a fit", pf.CouponFeature),
+                ("rib", "Rib", "A stiffening rib along sketch lines, down "
+                 "to the next face", pj.RibFeature),
+                ("rest", "Rest", "A flat landing raised or sunk over a "
+                 "sketch's region", pj.RestFeature),
+                ("tab_slot", "Tab and Slot", "Tabs on one part, slots with "
+                 "a fit in the other", pj.TabSlotFeature),
+                ("dovetail", "Dovetail", "A dovetail tongue or groove along "
+                 "sketch lines", pj.DovetailFeature),
+                ("finger_joint", "Finger Joint", "Box joint fingers along a "
+                 "plate's edge", pj.FingerJointFeature),
+                ("tbolt_pocket", "T-Bolt Pocket", "A bolt's hole with a "
+                 "pocket for its head, open to slide it in",
+                 pj.TBoltPocketFeature),
+                ("twist_lock", "Twist Lock", "A bayonet: lugs and the L "
+                 "slots they turn into", pj.TwistLockFeature)):
             panel.add_small(icon, label, tip).clicked.connect(
                 lambda _c=False, k=cls: self.new_print_feature(k))
 

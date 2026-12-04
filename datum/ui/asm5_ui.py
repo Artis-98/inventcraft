@@ -108,7 +108,7 @@ class PortDialog(_Form):
     another; Fit Automatically finds the pair."""
 
     def __init__(self, tools, moving: int = 0):
-        super().__init__(tools, "Assemble by Port", "c3d_insert")
+        super().__init__(tools, "Assemble by Port", "by_port")
         self.moving = self.components("Move", moving)
         self.moving_port = self.combo("Its port", [])
         self.target = self.components("Onto", self._other(moving))
@@ -161,7 +161,7 @@ class PortDialog(_Form):
 
 class StackDialog(_Form):
     def __init__(self, tools, source: int):
-        super().__init__(tools, "Stack", "pattern")
+        super().__init__(tools, "Stack", "stack")
         self.source = source
         self.count = self.spin("How many", 4, 2, 200)
         self.axis = self.combo("Along its", [(t, t) for t, _ in AXES])
@@ -286,7 +286,7 @@ class DriveDialog(_Form):
     """Drive Constraint: step a constraint's value and watch."""
 
     def __init__(self, tools, constraint_id: int = 0):
-        super().__init__(tools, "Drive", "free_rotate")
+        super().__init__(tools, "Drive", "drive")
         self.which = self.combo("Constraint", [
             (c.name, c.id) for c in self.doc.constraints
             if not c.suppressed])
@@ -508,7 +508,7 @@ class HoleDialog(_Form):
 class CutoutDialog(_Form):
     def __init__(self, tools, ids: Sequence[int], holes: bool = False):
         super().__init__(tools, "Holes From" if holes else "Cutout For",
-                         "hole" if holes else "cut")
+                         "holes_from" if holes else "cutout_for")
         self.holes = holes
         first = ids[0] if ids else 0
         self.source = self.components("From" if holes else "The shape of",

@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core.cam import CamDocument
 from ..core.toolpath import INSIDE, OUTSIDE, SIDE_LABELS
+from .browser import show_tree_menu  # noqa: E402
 from . import icons
 from .theme import C
 
@@ -268,6 +269,8 @@ class CamBrowser(QtWidgets.QTreeWidget):
     def _menu(self, pos: QtCore.QPoint) -> None:
         item = self.itemAt(pos)
         if item is None or self._doc is None:
+            # on nothing: just the folding
+            show_tree_menu(None, self, pos)
             return
         kind = item.data(0, ROLE_KIND)
         menu = QtWidgets.QMenu(self)
@@ -347,7 +350,7 @@ class CamBrowser(QtWidgets.QTreeWidget):
             action = menu.addAction(icons.icon("cam_add_part", 16), "Add Part...")
             action.triggered.connect(self.add_requested.emit)
 
-        menu.exec(self.viewport().mapToGlobal(pos))
+        show_tree_menu(menu, self, pos)
 
     def _rename(self, part_id: int, current: str) -> None:
         text, ok = QtWidgets.QInputDialog.getText(

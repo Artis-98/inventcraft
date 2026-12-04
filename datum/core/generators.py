@@ -247,9 +247,19 @@ def plan_bolted(doc, occ_id: int, port_name: str, kind: str = "socket_head",
     return joint
 
 
+class NotSaved(ValueError):
+    """The assembly has no folder yet for the parts made for it."""
+
+
 def _library_folder(doc) -> str:
+    """Where parts made for an assembly go: a Library folder beside it.
+    An assembly never saved has no beside, and the working folder (the
+    program's own, as like as not) is no place for them: it says so."""
     base = doc.base_dir or (os.path.dirname(doc.path) if getattr(
-        doc, "path", "") else os.getcwd())
+        doc, "path", "") else "")
+    if not base:
+        raise NotSaved("save the assembly first: the parts made for it "
+                       "go in a Library folder beside it")
     return os.path.join(base, "Library")
 
 
@@ -360,12 +370,17 @@ _FC = [(0.05, 46.7), (0.06, 49.1), (0.07, 51.1), (0.08, 52.8),
        (0.24, 59.0), (0.26, 58.2), (0.28, 57.1), (0.30, 56.0)]
 
 
-def rating_estimate(bore: float, outside: float) -> Tuple[float, Dict]:
+def rating_estimate(bore: float, outside: float,
+                    width: float = 0.0) -> Tuple[float, Dict]:
     """A deep groove ball bearing's basic dynamic load rating C (N),
     estimated by ISO 281 from its size, with the ball size and count a
     bearing of that section usually has. Within about 10% of makers'
     catalogues; a maker's own figure is always better."""
     dw = 0.29 * (outside - bore)
+    if width > 0:
+        # a thin series (16xxx, 68xx) has smaller balls: they must fit
+        # its width, and more of them go round
+        dw = min(dw, 0.62 * width)
     dpw = (outside + bore) / 2.0
     z = max(5, int(round(0.6 * math.pi * dpw / dw)))
     gamma = dw / dpw
@@ -442,7 +457,7 @@ def bearing_life(name: str, radial: float, axial: float = 0.0,
         raise ValueError("no bearing %s" % name)
     estimated = not rating
     if not rating:
-        rating, _info = rating_estimate(b.bore, b.outside)
+        rating, _info = rating_estimate(b.bore, b.outside, b.width)
     p = equivalent_load(radial, axial)
     a1 = {90.0: 1.0, 95.0: 0.64, 96.0: 0.55, 97.0: 0.47, 98.0: 0.37,
           99.0: 0.25}.get(float(reliability), 1.0)
@@ -463,7 +478,7 @@ def choose_bearing(shaft: float, radial: float, axial: float = 0.0,
     life; the ones that last ``hours`` first."""
     from . import bearings
     out = []
-    for name, (bore, outside, _w) in bearings.TABLE.items():
+    for name, (bore, outside, _w) in bearings.all_sizes().items():
         if name.startswith("LM") or abs(bore - shaft) > 1e-6:
             continue
         if outside_max and outside > outside_max + 1e-6:
@@ -488,7 +503,7 @@ def bearing_part(name: str) -> Document:
     doc.material = "Steel, Mild"
     doc.properties["Description"] = "Deep groove ball bearing %s" % b.name
     doc.properties["Part Number"] = b.name
-    c, _i = rating_estimate(b.bore, b.outside)
+    c, _i = rating_estimate(b.bore, b.outside, b.width)
     doc.properties["Dynamic Load Rating"] = "%.0f N (estimated)" % c
     doc.ports = [
         Port("bore", BORE, (0.0, 0.0, 0.0), (0.0, 0.0, -1.0), b.bore),

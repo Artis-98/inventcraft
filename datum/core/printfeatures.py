@@ -523,6 +523,9 @@ class SnapFitFeature(Feature):
     hook: str = "1"
     angle: str = "0"
     flip: bool = False
+    # hook: a catch with a lead-in; nub: a tongue with a round nub that
+    # clicks into a dimple, and lets go when pulled
+    style: str = "hook"
 
     def depends_on(self) -> List[int]:
         return [self.sketch_id]
@@ -547,6 +550,17 @@ class SnapFitFeature(Feature):
         tools = []
         for p in points:
             base = p - x * t / 2.0 - y * w / 2.0
+            if self.style == "nub":
+                face = _polygon_face([base + x * u + n * v for u, v in
+                                      ((0.0, 0.0), (t, 0.0), (t, length),
+                                       (0.0, length))])
+                tools.append(_along(face, y, w))
+                # the nub: a ball standing ``hook`` proud of the tongue
+                radius = max(hook * 1.6, MIN_WALL)
+                centre = p + x * (t / 2.0 + hook - radius) \
+                    + n * (length - radius - 0.5)
+                tools.append(kernel.sphere(radius, tuple(centre)))
+                continue
             prof = [(0.0, 0.0), (t, 0.0), (t, length - catch),
                     (t + hook, length - catch), (t, length), (0.0, length)]
             face = _polygon_face([base + x * u + n * v for u, v in prof])
@@ -560,7 +574,8 @@ class SnapFitFeature(Feature):
     def field_dict(self) -> Dict[str, Any]:
         return {"sketch_id": self.sketch_id, "length": self.length,
                 "thickness": self.thickness, "width": self.width,
-                "hook": self.hook, "angle": self.angle, "flip": self.flip}
+                "hook": self.hook, "angle": self.angle, "flip": self.flip,
+                "style": self.style}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.sketch_id = int(data.get("sketch_id", 0))
@@ -568,6 +583,7 @@ class SnapFitFeature(Feature):
                              ("width", "5"), ("hook", "1"), ("angle", "0")):
             setattr(self, key, str(data.get(key, default)))
         self.flip = bool(data.get("flip", False))
+        self.style = "nub" if data.get("style") == "nub" else "hook"
 
 
 @dataclass
@@ -958,3 +974,6 @@ class CouponFeature(Feature):
 
 
 PRINT_FEATURES = PRINT_FEATURES + (CouponFeature,)
+
+from .printjoints import JOINT_FEATURES  # noqa: E402
+PRINT_FEATURES = PRINT_FEATURES + JOINT_FEATURES
