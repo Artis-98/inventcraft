@@ -106,6 +106,13 @@ class Material:
     tensile_strength: float = 0.0           # MPa
     thermal_expansion: float = 0.0          # 1e-6 / K
     notes: str = ""
+    # printing: how much a printed hole is opened up by to come out at
+    # size (mm, 0 for the default), how much the part shrinks (percent),
+    # and where it softens (deg C, the heat it stands; 0 not known)
+    hole_offset: float = 0.0
+    shrink: float = 0.0
+    softens: float = 0.0
+    printed: bool = False
 
     def mass_of(self, volume_mm3: float) -> float:
         """Grams, from a volume in cubic millimetres."""
@@ -119,7 +126,9 @@ class Material:
                 "yield_strength": self.yield_strength,
                 "tensile_strength": self.tensile_strength,
                 "thermal_expansion": self.thermal_expansion,
-                "notes": self.notes}
+                "notes": self.notes, "hole_offset": self.hole_offset,
+                "shrink": self.shrink, "softens": self.softens,
+                "printed": self.printed}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Material":
@@ -134,7 +143,11 @@ class Material:
             yield_strength=float(d.get("yield_strength", 0.0)),
             tensile_strength=float(d.get("tensile_strength", 0.0)),
             thermal_expansion=float(d.get("thermal_expansion", 0.0)),
-            notes=str(d.get("notes", "")))
+            notes=str(d.get("notes", "")),
+            hole_offset=float(d.get("hole_offset", 0.0)),
+            shrink=float(d.get("shrink", 0.0)),
+            softens=float(d.get("softens", 0.0)),
+            printed=bool(d.get("printed", False)))
 
 
 def _clamp(value: Any, low: float, high: float) -> float:
@@ -175,6 +188,27 @@ def builtin_appearances() -> List[Appearance]:
         Appearance("Plastic, Safety Orange", "Plastic", "#d4601f", 0.40,
                    False),
         Appearance("Plastic, Matte Black", "Plastic", "#232528", 0.72,
+                   False),
+        # print filaments as they come off the bed
+        Appearance("PLA, Matte Red", "Print", "#b8322c", 0.70, False),
+        Appearance("PLA, Matte Blue", "Print", "#2f5fa8", 0.70, False),
+        Appearance("PLA, Matte Green", "Print", "#3f8a4a", 0.70, False),
+        Appearance("PLA, Matte Yellow", "Print", "#e0b52a", 0.70, False),
+        Appearance("PLA, Silk Gold", "Print", "#d0a24a", 0.22, True),
+        Appearance("PLA, Silk Silver", "Print", "#c4c9ce", 0.22, True),
+        Appearance("PETG, Translucent Blue", "Print", "#4f86c6", 0.20, False,
+                   0.55),
+        Appearance("Carbon Fibre Filament", "Print", "#2b2e31", 0.58,
+                   False),
+        # metal finishes
+        Appearance("Chrome", "Metal", "#d8dde2", 0.06, True),
+        Appearance("Titanium", "Metal", "#8e8f8f", 0.36, True),
+        Appearance("Gold", "Metal", "#d4af37", 0.18, True),
+        Appearance("Anodised, Black", "Metal", "#2c2f33", 0.34, True),
+        Appearance("Anodised, Red", "Metal", "#a3262a", 0.32, True),
+        Appearance("Anodised, Blue", "Metal", "#2a4f9a", 0.32, True),
+        Appearance("Anodised, Gold", "Metal", "#c09a45", 0.32, True),
+        Appearance("Carbon Fibre, Gloss", "Composite", "#202326", 0.14,
                    False),
 
         Appearance("Plywood, Birch", "Wood", "#d8b483", 0.58, False),
@@ -228,15 +262,45 @@ def builtin_materials() -> List[Material]:
         Material("ABS", "Plastic", 1.04, "Plastic, White",
                  youngs_modulus=2.3, poisson_ratio=0.35,
                  yield_strength=40.0, tensile_strength=44.0,
-                 thermal_expansion=90.0),
+                 thermal_expansion=90.0, hole_offset=0.25, shrink=0.7,
+                 softens=95.0, printed=True),
         Material("PLA", "Plastic", 1.24, "Plastic, Natural",
                  youngs_modulus=3.5, poisson_ratio=0.36,
                  yield_strength=50.0, tensile_strength=60.0,
                  thermal_expansion=68.0,
-                 notes="What most of the print farm runs."),
+                 notes="What most of the print farm runs.",
+                 hole_offset=0.2, shrink=0.3, softens=55.0, printed=True),
         Material("PETG", "Plastic", 1.27, "Plastic, Natural",
                  youngs_modulus=2.1, poisson_ratio=0.38,
-                 yield_strength=50.0, tensile_strength=53.0),
+                 yield_strength=50.0, tensile_strength=53.0,
+                 hole_offset=0.25, shrink=0.4, softens=75.0, printed=True),
+        # more print materials: typical figures for a 0.4 mm nozzle; a
+        # coupon (Manage > Coupon) finds your own printer's hole offset
+        Material("ASA", "Plastic", 1.07, "Plastic, White",
+                 youngs_modulus=2.0, poisson_ratio=0.35,
+                 tensile_strength=45.0, hole_offset=0.25, shrink=0.6,
+                 softens=95.0, printed=True),
+        Material("TPU 95A", "Plastic", 1.21, "Rubber, Black",
+                 youngs_modulus=0.03, poisson_ratio=0.48,
+                 tensile_strength=35.0, hole_offset=0.3, shrink=0.2,
+                 softens=60.0, printed=True,
+                 notes="Flexible: holes close up, give them more room."),
+        Material("PC", "Plastic", 1.20, "Plastic, Natural",
+                 youngs_modulus=2.3, poisson_ratio=0.37,
+                 tensile_strength=60.0, hole_offset=0.25, shrink=0.7,
+                 softens=130.0, printed=True),
+        Material("PA12 (Nylon)", "Plastic", 1.01, "Plastic, White",
+                 youngs_modulus=1.7, poisson_ratio=0.4,
+                 tensile_strength=48.0, hole_offset=0.3, shrink=1.0,
+                 softens=70.0, printed=True),
+        Material("PLA-CF", "Plastic", 1.29, "Plastic, Black",
+                 youngs_modulus=5.0, poisson_ratio=0.35,
+                 tensile_strength=55.0, hole_offset=0.15, shrink=0.2,
+                 softens=55.0, printed=True),
+        Material("PETG-CF", "Plastic", 1.30, "Plastic, Black",
+                 youngs_modulus=4.0, poisson_ratio=0.36,
+                 tensile_strength=50.0, hole_offset=0.2, shrink=0.3,
+                 softens=75.0, printed=True),
         Material("Nylon 6/6", "Plastic", 1.14, "Plastic, Natural",
                  youngs_modulus=2.8, poisson_ratio=0.39,
                  yield_strength=82.0, tensile_strength=82.0),

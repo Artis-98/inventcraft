@@ -214,7 +214,8 @@ def interference(doc, min_volume: float = 0.01, allow=None,
 
 def clearance(doc, threshold: float = 1.0,
               ids: Optional[Sequence[int]] = None,
-              axis: Any = None) -> Report:
+              axis: Any = None, budget: float = 60.0,
+              start: int = 0) -> Report:
     """Every pair closer than ``threshold`` (touching ones apart), or with
     ``axis`` how far each picked part can move along it before it meets
     another."""
@@ -241,18 +242,39 @@ def clearance(doc, threshold: float = 1.0,
                            [o.label, by.label], value=best)
         return report
     boxes = {o.id: kernel.bounding_box(s) for o, s in live}
-    pairs = []
+    # the pairs whose boxes come that close, in a fixed order, measured
+    # until ``budget`` seconds are gone: a whole machine has thousands,
+    # and a check that runs out says where to go on from
+    near = []
     for i, (oa, a) in enumerate(live):
         for ob, b in live[i + 1:]:
             if ids is not None and oa.id not in ids and ob.id not in ids:
                 continue
             if _box_gap(boxes[oa.id], boxes[ob.id]) > threshold:
                 continue
-            got = _closest(a, b)
-            if got is None or got[0] > threshold:
-                continue
-            pairs.append((got[0], oa, ob, got))
+            near.append((oa, a, ob, b))
+    import time as _time
+    began = _time.perf_counter()
+    pairs = []
+    at = max(0, int(start or 0))
+    while at < len(near):
+        if at > start and budget and _time.perf_counter() - began > budget:
+            break
+        oa, a, ob, b = near[at]
+        at += 1
+        got = _closest(a, b)
+        if got is None or got[0] > threshold:
+            continue
+        pairs.append((got[0], oa, ob, got))
     pairs.sort(key=lambda p: p[0])
+    report.data["complete"] = at >= len(near)
+    report.data["pairs_checked"] = at
+    report.data["pairs"] = len(near)
+    if at < len(near):
+        report.data["next_start"] = at
+        report.add("warning", "Checked %d of %d close pairs in the time "
+                   "given; run it again to go on from there" % (at,
+                                                               len(near)))
     touching = 0
     for gap, oa, ob, got in pairs:
         middle = tuple((got[1][k] + got[2][k]) / 2 for k in range(3))
@@ -1131,6 +1153,19 @@ def _softens(material: str) -> Optional[float]:
     return None
 
 
+def _material_softens(name: str) -> Optional[float]:
+    """Where a material softens: the material library's figure, then the
+    name's."""
+    try:
+        from .materials import library
+        m = library().material(name)
+        if m is not None and m.name == name and m.softens:
+            return m.softens
+    except Exception:                                   # noqa: BLE001
+        pass
+    return _softens(name)
+
+
 def thermal(doc, reach: float = 5.0) -> Report:
     """Printed plastic close to something hot: a PLA bracket on a stepper
     motor, a PETG clip on a heated bed. ``reach`` is how close counts."""
@@ -1139,8 +1174,8 @@ def thermal(doc, reach: float = 5.0) -> Report:
     infos = {o.id: part_info(_path(doc, o)) for o, _s in live}
     hot = [(o, s, _temperature(infos[o.id], o.label)) for o, s in live]
     hot = [(o, s, t) for o, s, t in hot if t is not None]
-    soft = [(o, s, _softens(infos[o.id].get("material", ""))) for o, s in
-            live]
+    soft = [(o, s, _material_softens(infos[o.id].get("material", "")))
+            for o, s in live]
     soft = [(o, s, t) for o, s, t in soft if t is not None]
     if not hot:
         report.add("note", "Nothing here is known to get hot. A part's "

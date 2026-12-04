@@ -127,6 +127,9 @@ class BuildContext:
         self.log: List[str] = []
         # the sheet metal K-factor, for a Fold's bend allowance
         self.k_factor = 0.44
+        # what a printed hole is opened up by: the material's own fit
+        # offset, or the holes module's default
+        self.print_allowance: Optional[float] = None
         # Whether a code feature may run its script during this rebuild.
         # Set by the document from its trust, never by the file, so a part
         # somebody sent you cannot run anything by being opened.
@@ -2546,7 +2549,8 @@ class HoleFeature(Feature):
                                "mark hole centres" % self.name)
 
         seat = self._seat(ctx) if self.hole_type == "bearing" else None
-        screw = self._screw() if self.hole_type in _SCREW_TYPES else None
+        screw = self._screw(ctx) if self.hole_type in _SCREW_TYPES \
+            else None
         if screw is not None:
             dia = screw["diameter"]
         elif seat is not None:
@@ -2658,11 +2662,13 @@ class HoleFeature(Feature):
         count = max(1, int(self.bearing_count))
         return (found.outside + fit, found.width * count, found.outer_land)
 
-    def _screw(self) -> Dict[str, float]:
+    def _screw(self, ctx: Optional[BuildContext] = None
+               ) -> Dict[str, float]:
         from . import holes
         try:
             return holes.sized(self.hole_type, self.size, self.screw_fit,
-                               self.process)
+                               self.process,
+                               getattr(ctx, "print_allowance", None))
         except KeyError:
             raise FeatureError("%s: no screw size %r; try %s"
                                % (self.name, self.size,
@@ -2680,7 +2686,7 @@ class HoleFeature(Feature):
         """The radius of the counterbore or countersink, 0 for neither."""
         if self.hole_type in _SCREW_TYPES:
             try:
-                screw = self._screw()
+                screw = self._screw(ctx)
             except FeatureError:
                 return 0.0
             if screw.get("hex"):

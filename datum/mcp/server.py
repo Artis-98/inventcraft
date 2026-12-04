@@ -598,8 +598,12 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
     appearance (or an assembly's).
 
     With no arguments it only reads. parameters maps a name to an
-    expression, or to {"expression": ..., "comment": ...}; an unknown name
-    is created. Changing parameters rebuilds the model as one undoable
+    expression, or to {"expression": ..., "comment": ..., "tolerance":
+    "±0.1" | "+0.2/-0.1" | "H7"}; an unknown name is created; a tolerance
+    alone works on model parameters (d1...) too, and each toleranced one
+    reads back with its limits. A broken expression reads back with
+    "why": unknown names (and the nearest real ones), a loop, a zero
+    division. Changing parameters rebuilds the model as one undoable
     change, and is rolled back if any expression fails. props sets
     iProperties such as PartNumber, Description, Title. material must be a
     name from the material library. appearance is the colour it is drawn
@@ -1822,7 +1826,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     check {check, ...}, read only, each a list of findings (fault, warning,
       note, ok): interference {min_volume?, allow?} (a thread in its
       tapped hole is a note); clearance {threshold?, components?, axis?}
-      every pair closer than threshold, or how far each can move along
+      every pair closer than threshold (budget s, start= next_start to go
+      on), or how far each can move along
       axis; sweep {constraint, start, end, steps?} every clash on the way
       and the least clearance; play: what each part can still do and the
       slack in round fits; order: can each part go in after the ones
@@ -1844,7 +1849,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       on a port (a bearing's "bore" onto a shaft).
     calc {calc, ...}: numbers only, no document needed: bearing_life,
       choose_bearing, shaft (stress, deflection, safety on two supports),
-      gear_pair, belt, spring, snap_fit, beam, bolt_shear.
+      gear_pair, belt, spring, snap_fit, beam, bolt_shear, fit {fit
+      "H7/g6", size} (ISO 286 limits and clearances).
     library {text, limit?, place?}: the library searched by need, in words:
       "a bearing for a 25 mm shaft under 40 OD", "M5 socket head screw 20
       long", "NEMA 17 motor", "GT2 pulley 20 teeth 5 mm bore", "2020

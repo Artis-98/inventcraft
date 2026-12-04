@@ -348,6 +348,32 @@ class ExplodePanel(QtCore.QObject):
             "Tweak drags parts to tidy it." % (view.name, len(view.moves),
                                               len(view.steps())))
 
+    def suggest_steps(self):
+        """The shown exploded view's steps put in an order the parts can
+        really go in."""
+        document = self.document
+        state = getattr(self.controller, "explode", None)
+        name = getattr(state, "name", "") if state is not None else ""
+        view = explode.find(document, name) if document is not None \
+            and name else None
+        if view is None and document is not None and document.exploded:
+            view = document.exploded[-1]
+        if view is None:
+            self.host.status_message.setText("Make an exploded view first.")
+            return []
+        document.push_undo()
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            said = explode.suggest_steps(document, view)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        document.modified = True
+        self.show(view.name, 0)
+        self.host.status_message.setText(
+            "; ".join(said) if said else
+            "Every part can go in, in the steps as they are.")
+        return said
+
     def empty_view(self) -> None:
         document = self.document
         if document is None:

@@ -13,6 +13,11 @@ import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+# (key, label, what it sets): a preset frames the model, sets the
+# looks, renders, and puts the view back as it was
+PRESETS = (("", "As it is"), ("product", "Product shot"),
+           ("exploded", "Exploded"), ("section", "Section"))
+
 SIZES = (("As the window", 0, 0), ("1920 x 1080", 1920, 1080),
          ("2560 x 1440", 2560, 1440), ("3840 x 2160 (4K)", 3840, 2160),
          ("1080 x 1080", 1080, 1080))
@@ -31,6 +36,15 @@ class RenderDialog(QtWidgets.QDialog):
         self.picture.setMinimumSize(480, 320)
         self.picture.setStyleSheet("background: #ffffff;")
 
+        self.preset = QtWidgets.QComboBox()
+        for key, label in PRESETS:
+            self.preset.addItem(label, key)
+        self.preset.setToolTip(
+            "Product shot: three-quarter view, fitted, shadows and "
+            "reflections.  Exploded: the assembly's exploded view pulled "
+            "all the way apart.  Section: cut through the middle.  The "
+            "view is put back afterwards.")
+        self.preset.currentIndexChanged.connect(self.apply_preset)
         self.size_box = QtWidgets.QComboBox()
         for label, _w, _h in SIZES:
             self.size_box.addItem(label)
@@ -58,6 +72,8 @@ class RenderDialog(QtWidgets.QDialog):
         close.clicked.connect(self.close)
 
         options = QtWidgets.QHBoxLayout()
+        options.addWidget(QtWidgets.QLabel("Preset"))
+        options.addWidget(self.preset)
         options.addWidget(QtWidgets.QLabel("Size"))
         options.addWidget(self.size_box)
         for box in (self.shadows, self.reflections, self.edges, self.white):
@@ -74,6 +90,92 @@ class RenderDialog(QtWidgets.QDialog):
         layout.addWidget(self.picture, 1)
         layout.addLayout(buttons)
         self._image = QtGui.QImage()
+
+    def apply_preset(self, *_a) -> None:
+        """Set the looks the preset asks for and render through it."""
+        key = self.preset.currentData() or ""
+        if not key:
+            self.start()
+            return
+        boxes = (self.shadows, self.reflections, self.edges, self.white)
+        for b in boxes:
+            b.blockSignals(True)
+        self.shadows.setChecked(True)
+        self.reflections.setChecked(key == "product")
+        self.edges.setChecked(key != "product")
+        self.white.setChecked(True)
+        if self.size_box.currentIndex() == 0:
+            self.size_box.blockSignals(True)
+            self.size_box.setCurrentIndex(1)
+            self.size_box.blockSignals(False)
+        for b in boxes:
+            b.blockSignals(False)
+        self.render_preset(key)
+
+    def render_preset(self, key: str) -> bool:
+        """The view framed for a preset, rendered, and put back."""
+        vp = self.viewport
+        host = self.parent()
+        saved = vp.camera_state()
+        undo = []
+        try:
+            vp.set_view("iso")
+            if key == "exploded":
+                undo.append(self._explode(host))
+            elif key == "section":
+                undo.append(self._section(host))
+            vp.fit_all()
+            QtWidgets.QApplication.processEvents()
+            self.start()
+        finally:
+            for fn in reversed([u for u in undo if u]):
+                try:
+                    fn()
+                except Exception:                       # noqa: BLE001
+                    pass
+            vp.restore_camera(saved)
+            vp.redraw()
+        return not self._image.isNull()
+
+    def _explode(self, host):
+        """The assembly's last exploded view, all the way apart; what
+        puts it back."""
+        ui = getattr(host, "assembly_ui", None)
+        doc = getattr(host, "assembly", None)
+        state = getattr(ui, "explode", None)
+        if ui is None or doc is None or state is None \
+                or not getattr(doc, "exploded", None):
+            self.status.setText("No exploded view: Assemble > Auto Explode "
+                                "makes one.")
+            return None
+        was = (state.name, state.step)
+        state.name, state.step = doc.exploded[-1].name, 0
+        ui.show_components(keep_camera=True)
+
+        def back():
+            state.name, state.step = was
+            ui.show_components(keep_camera=True)
+        return back
+
+    def _section(self, host):
+        """A cut through the middle, across the longest way; what takes
+        it away."""
+        doc = getattr(host, "active_document", None)
+        shape = getattr(doc, "shape", None)
+        if shape is None:
+            return None
+        from ..core import kernel
+        box = kernel.bounding_box(shape)
+        sizes = [box[k + 3] - box[k] for k in range(3)]
+        k = sizes.index(max(sizes))
+        normal = [0.0, 0.0, 0.0]
+        normal[k] = 1.0
+        middle = [(box[i] + box[i + 3]) / 2 for i in range(3)]
+        self.viewport.set_clip("section", (middle, normal), True)
+
+        def back():
+            self.viewport.set_clip("section", None)
+        return back
 
     def start(self) -> None:
         """Render the view as it is now."""

@@ -1,0 +1,106 @@
+"""Automatic dimensions for a view, by what each one is for.
+
+What a workshop needs off a plate or a bracket, in the order it uses
+them: the overall size (to cut the blank), where the holes are (from one
+corner, the way the part is set up and marked out), and what each hole
+is (one note per size, counted, with the screw it is for).  Laid out to
+ISO 129: the overall sizes on the first row 10 mm off the outline, hole
+positions as ordinate sets along the bottom and the left.
+
+Works on what a view knows: its outline box and the holes seen end on.
+"""
+from __future__ import annotations
+
+from typing import List, Sequence, Tuple
+
+from . import drawing as dwg
+
+Point = Tuple[float, float]
+
+
+def _round_key(p: Point) -> Tuple[float, float]:
+    return (round(p[0], 3), round(p[1], 3))
+
+
+def plan(box: Sequence[float], holes: Sequence[Tuple[Point, str]] = (),
+         overall: bool = True, positions: bool = True,
+         notes: bool = True) -> List[dwg.Annotation]:
+    """The annotations for one view: ``box`` its outline (x0, y0, x1, y1)
+    and ``holes`` [(centre, note label)] in the view's millimetres."""
+    x0, y0, x1, y1 = box
+    out: List[dwg.Annotation] = []
+    row = dwg.FIRST_ROW
+    if overall:
+        out.append(dwg.Annotation(kind=dwg.LINEAR, axis="x",
+                                  points=[[x0, y0], [x1, y0]],
+                                  offset=[0.0, -row]))
+        out.append(dwg.Annotation(kind=dwg.LINEAR, axis="y",
+                                  points=[[x0, y0], [x0, y1]],
+                                  offset=[-row, 0.0]))
+    if positions and holes:
+        datum = (x0, y0)
+        xs = sorted({round(c[0], 3) for c, _l in holes
+                     if abs(c[0] - x0) > 1e-3})
+        ys = sorted({round(c[1], 3) for c, _l in holes
+                     if abs(c[1] - y0) > 1e-3})
+        # the ordinates on the next rows out, past the overall sizes
+        across = row + (dwg.ROW_STEP if overall else 0.0)
+        out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="x",
+                                  points=[list(datum), list(datum)],
+                                  offset=[0.0, -across]))
+        for x in xs:
+            out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="x",
+                                      points=[list(datum), [x, y0]],
+                                      offset=[0.0, -across]))
+        out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="y",
+                                  points=[list(datum), list(datum)],
+                                  offset=[-across, 0.0]))
+        for y in ys:
+            out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="y",
+                                      points=[list(datum), [x0, y]],
+                                      offset=[-across, 0.0]))
+    if notes and holes:
+        done = set()
+        for centre, label in holes:
+            if label in done:
+                continue
+            done.add(label)
+            # the note up and to the right of the first hole of its size,
+            # out past the outline
+            tip = [centre[0], centre[1]]
+            reach = [max(8.0, x1 - centre[0] + 6.0),
+                     max(8.0, y1 - centre[1] + 6.0) + 5.0 * len(done)]
+            out.append(dwg.Annotation(kind=dwg.LEADER, points=[tip],
+                                      offset=reach, text=label))
+    return out
+
+
+def for_view(doc, sheet, view, generator, overall: bool = True,
+             positions: bool = True, notes: bool = True
+             ) -> List[dwg.Annotation]:
+    """A drawing view's automatic dimensions, worked out from its model."""
+    from . import views as viewgen
+    projection = getattr(view, "projection", None)
+    if projection is None:
+        return []
+    holes: List[Tuple[Point, str]] = []
+    try:
+        shape = generator.model_of(doc, sheet, view)
+        direction, up = generator.orientation(doc, sheet, view)
+        scale = doc.view_scale(sheet, view)
+        if shape is not None:
+            found: list = []
+            viewgen.hole_notes(shape, direction, up, projection.centre,
+                               scale, centres_out=found)
+            holes = [((float(p[0]), float(p[1])), label)
+                     for p, label in found]
+    except Exception:                                   # noqa: BLE001
+        holes = []
+    made = plan(projection.box, holes, overall, positions, notes)
+    for note in made:
+        note.view = view.id
+        try:
+            note.value = note.measure()
+        except Exception:                               # noqa: BLE001
+            pass
+    return made

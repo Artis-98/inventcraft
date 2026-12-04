@@ -61,7 +61,9 @@ projection = hlr.project(block, *top)
 notes = sorted(n[0] for n in views.hole_notes(block, *top, projection.centre))
 check("two through holes counted, the blind one's depth, the counterbore",
       notes == sorted(["2x Ø8 THRU", "Ø6 DEPTH 8",
-                       "Ø6.6 THRU  CBORE Ø11 DEPTH 6.8"]), notes)
+                       # a 6.6 hole is ISO 273's for M6, and says so
+                       "Ø6.6 THRU  CBORE Ø11 DEPTH 6.8, M6 clearance"]),
+      notes)
 
 print()
 if FAILS:

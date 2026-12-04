@@ -917,8 +917,10 @@ def _detail_circle(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     if parent is None:
         return
     style = doc.styles.get("section", dwg.Style())
-    pen = _pen(layout, style)
-    pen.setStyle(QtCore.Qt.DashLine)
+    # ISO 128-2: the boundary a detail is taken from is a thin continuous
+    # line, so it never reads as an edge of the part it is drawn over
+    thin = doc.styles.get("dimension", dwg.Style())
+    pen = _pen(layout, thin)
     painter.setPen(pen)
     painter.setBrush(QtCore.Qt.NoBrush)
     centre = layout.to_device(parent.x + view.centre[0],

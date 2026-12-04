@@ -1411,15 +1411,17 @@ class Annotation:
         elif self.tolerance == "reference":
             number = "(%s)" % number
         return "%s%s%s%s%s" % (self.prefix, symbol, number,
-                               self._tolerance_text(), self.suffix)
+                               self._tolerance_text(raw), self.suffix)
 
     def _number(self, value: float) -> str:
         if self.precision >= 0:
             return "%.*f" % (self.precision, value)
         return _trim(value)
 
-    def _tolerance_text(self) -> str:
-        """What follows the value: ±0.1, +0.1/-0.05, or a fit's letters."""
+    def _tolerance_text(self, size: float = 0.0) -> str:
+        """What follows the value: ±0.1, +0.1/-0.05, or a fit's letters
+        with the deviations ISO 286 gives them at this size:
+        H7 (+0.021/0)."""
         places = self.precision if self.precision >= 0 else 2
 
         def signed(v):
@@ -1429,8 +1431,32 @@ class Annotation:
         if self.tolerance == "deviation":
             return " %s/%s" % (signed(self.upper), signed(-abs(self.lower)))
         if self.tolerance == "fit" and self.fit:
+            if size > 0:
+                try:
+                    from . import tolerance as tollib
+                    tol = tollib.parse(self.fit, size)
+                    if tol is not None and "/" not in self.fit:
+                        return " %s (%s)" % (self.fit, tol.deviation_text())
+                except Exception:                       # noqa: BLE001
+                    pass
             return " %s" % self.fit
         return ""
+
+    def size_limits(self, scale: float = 1.0):
+        """The smallest and largest size this dimension allows, or None
+        when it has no tolerance."""
+        raw = self.measure() / (scale or 1.0)
+        if self.tolerance in ("symmetric",):
+            return raw - abs(self.upper), raw + abs(self.upper)
+        if self.tolerance in ("deviation", "limits"):
+            return raw - abs(self.lower), raw + self.upper
+        if self.tolerance == "fit" and self.fit:
+            try:
+                from . import tolerance as tollib
+                return tollib.limits(raw, self.fit)
+            except Exception:                           # noqa: BLE001
+                return None
+        return None
 
 
 def between_lines(points: Sequence[Sequence[float]],
@@ -1503,6 +1529,46 @@ def dimension_line(note: "Annotation"):
     label = ((a[0] + b[0]) / 2.0 + ux * along,
              (a[1] + b[1]) / 2.0 + uy * along)
     return a, b, label
+
+
+# ISO 129: the first dimension line 10 mm clear of the outline, each
+# further one 7 mm beyond the last (on paper)
+FIRST_ROW = 10.0
+ROW_STEP = 7.0
+
+
+def row_snap(note: "Annotation", box, paper_scale: float = 1.0,
+             reach: float = 1.5, rows: int = 6):
+    """For a linear dimension being dragged: the shift, across its line,
+    that puts the line on one of ISO 129's rows round the view's outline
+    ``box`` (x0, y0, x1, y1 in the view's millimetres), when it is within
+    ``reach`` of one; and the row line as (a, b) for a guide.  None when
+    no row is that near.  ``paper_scale`` turns paper millimetres into
+    the view's own (they are the same when the view is drawn 1:1 on the
+    sheet's own millimetres)."""
+    if note.kind != LINEAR or len(note.points) < 2 or box is None:
+        return None
+    a, b, _label = dimension_line(note)
+    horizontal = abs(b[1] - a[1]) < 1e-9
+    k = 1 if horizontal else 0
+    at = a[k]
+    lo, hi = (box[1], box[3]) if horizontal else (box[0], box[2])
+    best = None
+    for i in range(rows):
+        gap = (FIRST_ROW + ROW_STEP * i) * paper_scale
+        for line in (lo - gap, hi + gap):
+            d = line - at
+            if abs(d) <= reach * paper_scale and (best is None or
+                                                   abs(d) < abs(best[0])):
+                best = (d, line)
+    if best is None:
+        return None
+    d, line = best
+    if horizontal:
+        guide = ((box[0] - 5, line), (box[2] + 5, line))
+        return (0.0, d), guide
+    guide = ((line, box[1] - 5), (line, box[3] + 5))
+    return (d, 0.0), guide
 
 
 def dragged_offset(note: "Annotation", origin: Sequence[float], dx: float,

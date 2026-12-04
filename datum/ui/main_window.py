@@ -837,6 +837,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "assembly is constrained, in steps"
                         ).clicked.connect(
             lambda: self.explode_panel.new_view())
+        panel.add_small("assembly_order", "Suggest Steps",
+                        "The steps put in an order the parts can really go "
+                        "in: what is in the way of a later part goes on "
+                        "after it").clicked.connect(
+            lambda: self.explode_panel.suggest_steps())
         panel.add_small("move_to", "Add Move...",
                         "Slide or turn the picked parts an exact amount, in "
                         "a step").clicked.connect(
@@ -1167,6 +1172,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "turn, right-click Continue, then place the set"
                         ).clicked.connect(
             lambda: ui.start_dimension_set("baseline"))
+        panel.add_small("auto", "Auto Dimension",
+                        "Overall sizes, hole positions from the corner and "
+                        "a note per hole size, on the picked view (or every "
+                        "base view)").clicked.connect(
+            lambda: ui.auto_dimension())
         panel.add_small("dim_ordinate", "Ordinate",
                         "Distances from an origin: click it, then the rest, "
                         "right-click Continue, then place the set"
@@ -1228,6 +1238,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         "A weld symbol: click the joint, then the weld, "
                         "its size and length").clicked.connect(
             lambda: ui.add_symbol_tool("weld"))
+        panel.add_small("an_fcf", "GD&T Check",
+                        "Every frame's datums there, form tolerances "
+                        "inside the sizes, the bonus at MMC"
+                        ).clicked.connect(lambda: ui.check_gdt())
 
         panel = annotate.add_panel("Sketch")
         panel.add_big("sketch", "Start\nSketch",
@@ -1262,6 +1276,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(lambda: ui.arrange_balloons())
 
         tools = r.add_tab(TAB_DRAWING_TOOLS)
+        panel = tools.add_panel("Check")
+        panel.add_big("dv_crop", "Check\nLayout",
+                      "Views and framed notes over each other, on every "
+                      "page: a manual's or a drawing's"
+                      ).clicked.connect(lambda: ui.check_layout())
         panel = tools.add_panel("Update")
         self.drawing_update_button = panel.add_big(
             "update_views", "Update",
@@ -1680,6 +1699,9 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         item("params", "Parameters...", "Ctrl+P", self.edit_parameters)
         item("properties", "icProperties...", "", self.show_properties)
+        item("projects", "Design Assistant...", "",
+             self.show_design_assistant)
+        item("export_pdf", "Datasheet...", "", self.write_datasheet)
         item("projects", "Projects...", "", self.choose_project)
         item("preferences", "Application Options...", "",
              self.edit_preferences)
@@ -2310,6 +2332,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.selection_changed.connect(self._on_viewport_selection)
         self.viewport.selection_changed.connect(
             lambda: self.live_readout.update_from_view())
+        self.viewport.selection_changed.connect(
+            lambda: self.viewport.recut_for_selection())
         self.viewport.section_drag_pressed.connect(self._section_drag_pressed)
         self.viewport.axis_drag_moved.connect(self._section_drag_moved)
         self.viewport.axis_drag_finished.connect(self._section_drag_finished)
@@ -2764,6 +2788,13 @@ class MainWindow(QtWidgets.QMainWindow):
         document = templates.new_from(template)
         if not document.properties.get("Author"):
             document.properties["Author"] = os.environ.get("USERNAME", "")
+        # the drawing standard chosen for new drawings, in the Styles
+        # Editor, over the template's styles
+        try:
+            from ..core import drawstd
+            drawstd.apply_default(document)
+        except Exception:
+            pass
         self._adopt(document, fileformat.DRAWING)
         self.drawing_ui.rebuild(keep_view=False)
         self.status_message.setStyleSheet("")
@@ -6310,6 +6341,69 @@ class MainWindow(QtWidgets.QMainWindow):
             self._update_title()
             self.status_message.setStyleSheet("")
             self.status_message.setText("Bill of Materials updated.")
+
+    def write_datasheet(self, path: str = "") -> str:
+        """A one page datasheet of the part or assembly on screen: a PDF,
+        or an HTML page with its picture beside it."""
+        from ..core import datasheet
+        doc = self.active_document
+        if doc is None or getattr(doc, "shape", None) is None                 or self.in_drawing:
+            self.status_message.setText("A datasheet is of a part or an "
+                                        "assembly with a body.")
+            return ""
+        if not path:
+            stem = os.path.splitext(os.path.basename(
+                getattr(doc, "path", "") or "Datasheet"))[0]
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Datasheet", os.path.join(
+                    self.project_folder(), stem + " datasheet.pdf"),
+                "PDF (*.pdf);;Web page (*.html)")
+        if not path:
+            return ""
+        folder = os.path.dirname(os.path.abspath(path))
+        stem = os.path.splitext(os.path.basename(path))[0]
+        picture = os.path.join(folder, stem + ".png")
+        try:
+            self.viewport.grab_image(picture)
+        except Exception:
+            picture = ""
+        library = getattr(doc, "library", None)
+        company = ""
+        try:
+            from ..core import prefs as _prefs
+            company = str(getattr(_prefs.load(), "company", "") or "")
+        except Exception:
+            pass
+        if path.lower().endswith(".html"):
+            datasheet.write(doc, path, picture, library, company)
+        else:
+            text = datasheet.build_html(doc, picture, library, company)
+            page = QtGui.QTextDocument()
+            page.setBaseUrl(QtCore.QUrl.fromLocalFile(folder + os.sep))
+            page.setHtml(text)
+            writer = QtGui.QPdfWriter(path)
+            writer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
+            writer.setResolution(150)
+            page.setPageSize(QtCore.QSizeF(writer.width(), writer.height()))
+            page.print_(writer)
+            if picture and os.path.exists(picture):
+                try:
+                    os.remove(picture)
+                except OSError:
+                    pass
+        self.status_message.setText("Datasheet written: %s" % path)
+        return path
+
+    def show_design_assistant(self):
+        """What the file on screen uses, and what uses it."""
+        from .assistant_ui import DesignAssistant
+        doc = self.active_document
+        path = getattr(doc, "path", "") or ""
+        dialog = DesignAssistant(self, path,
+                                 doc if self.in_part else None)
+        dialog.show()
+        self._assistant = dialog
+        return dialog
 
     def show_properties(self) -> None:
         """icProperties: what a document says about itself, its units, and

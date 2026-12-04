@@ -121,6 +121,14 @@ def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
                 str(args.get("kind", "point")),
                 str(args.get("section", "rect")), f("a", 10), f("b", 10),
                 f("t", 1), str(args.get("material", "Steel, Mild")))}
+        if calc == "fit":
+            from ..core import tolerance as tollib
+            got = tollib.fit(str(args.get("fit", "H7/g6")), f("size", 10))
+            return {"calc": calc, "kind": got.kind,
+                    "hole": list(got.hole_dev), "shaft": list(got.shaft_dev),
+                    "min_clearance": got.min_clearance,
+                    "max_clearance": got.max_clearance,
+                    "lines": got.lines()}
         if calc == "bolt_shear":
             return {"calc": calc, **g.bolt_shear(
                 f("force"), str(args.get("size", "M6")),
@@ -255,7 +263,9 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         if which == "clearance":
             kw = {"threshold": float(args.get("threshold", 1.0)),
                   "ids": occs("components") or None,
-                  "axis": args.get("axis")}
+                  "axis": args.get("axis"),
+                  "budget": min(float(args.get("budget", 60)), 280.0),
+                  "start": int(args.get("start", 0) or 0)}
         elif which == "sweep":
             kw = {"constraint_id": _constraint(d, args.get(
                 "constraint")).id, "start": float(args.get("start", 0)),

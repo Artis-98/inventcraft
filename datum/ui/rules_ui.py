@@ -552,7 +552,7 @@ class CodeEditor(QtWidgets.QPlainTextEdit):
 
     # -- the failing line ---------------------------------------------------
 
-    def mark_error(self, line: int) -> None:
+    def mark_error(self, line: int, colour: str = "") -> None:
         """Light up a line, and go to it.  Zero clears the mark."""
         self.error_line = int(line or 0)
         if not self.error_line:
@@ -566,7 +566,7 @@ class CodeEditor(QtWidgets.QPlainTextEdit):
             return
         mark = QtWidgets.QTextEdit.ExtraSelection()
         fmt = QtGui.QTextCharFormat()
-        colour = QtGui.QColor(C.error)
+        colour = QtGui.QColor(colour or C.error)
         colour.setAlpha(70)
         fmt.setBackground(colour)
         fmt.setProperty(QtGui.QTextFormat.FullWidthSelection, True)
@@ -906,6 +906,13 @@ class RuleEditor(QtWidgets.QDialog):
         run.setToolTip("Run it now (F5 or Ctrl+Enter)")
         run.clicked.connect(self.run_now)
         buttons.addButton(run, QtWidgets.QDialogButtonBox.ActionRole)
+        step = QtWidgets.QPushButton("Debug")
+        step.setIcon(icons.icon("rollback", 16))
+        step.setToolTip("Run it a line at a time and see every variable as "
+                        "it goes; the part is put back afterwards (F6)")
+        step.clicked.connect(self.debug_now)
+        buttons.addButton(step, QtWidgets.QDialogButtonBox.ActionRole)
+        QtGui.QShortcut(QtGui.QKeySequence("F6"), self, self.debug_now)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -947,6 +954,85 @@ class RuleEditor(QtWidgets.QDialog):
         if result.changed:
             self.model_changed.emit()
             self.script.refresh_reference()
+
+
+    def debug_now(self):
+        """The rule run a line at a time, in a window of its own."""
+        rule = core.Rule(name=self.name_edit.text().strip() or "Rule",
+                         source=self.script.text())
+        found = core.debug(rule, self.document)
+        dialog = RuleDebugger(found, rule.source, self)
+        dialog.show()
+        self._debugger = dialog
+        return dialog
+
+
+class RuleDebugger(QtWidgets.QDialog):
+    """A rule's run, line by line: pick a step to see the line it was on,
+    the variables then, and what the rule had set and logged."""
+
+    def __init__(self, found, source: str, parent=None) -> None:
+        super().__init__(parent)
+        self.found = found
+        self.setWindowTitle("Debug %s" % found.rule)
+        self.resize(900, 560)
+        layout = QtWidgets.QVBoxLayout(self)
+        split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        self.code = CodeEditor()
+        self.code.setPlainText(source)
+        self.code.setReadOnly(True)
+        split.addWidget(self.code)
+        right = QtWidgets.QWidget()
+        column = QtWidgets.QVBoxLayout(right)
+        column.setContentsMargins(0, 0, 0, 0)
+        self.steps = QtWidgets.QListWidget()
+        for i, s in enumerate(found.steps, 1):
+            self.steps.addItem("%d.  line %d   %s" % (i, s.line,
+                                                      s.text.strip()))
+        self.steps.currentRowChanged.connect(self.show_step)
+        column.addWidget(QtWidgets.QLabel("Steps"))
+        column.addWidget(self.steps, 2)
+        self.values = QtWidgets.QTableWidget(0, 2)
+        self.values.setHorizontalHeaderLabels(["Variable", "Value"])
+        self.values.horizontalHeader().setStretchLastSection(True)
+        self.values.verticalHeader().setVisible(False)
+        column.addWidget(self.values, 2)
+        self.state = QtWidgets.QLabel("")
+        self.state.setWordWrap(True)
+        self.state.setProperty("hint", True)
+        column.addWidget(self.state)
+        split.addWidget(right)
+        split.setSizes([480, 420])
+        layout.addWidget(split, 1)
+        ending = QtWidgets.QLabel(
+            "Ran %d lines. %s" % (len(found.steps), (
+                "It finished." if found.result.ok else
+                "It stopped at line %d: %s" % (found.result.line,
+                                               found.result.error))))
+        ending.setWordWrap(True)
+        layout.addWidget(ending)
+        close = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close)
+        close.rejected.connect(self.close)
+        layout.addWidget(close)
+        if found.steps:
+            self.steps.setCurrentRow(len(found.steps) - 1
+                                     if not found.result.ok else 0)
+
+    def show_step(self, row: int) -> None:
+        if not 0 <= row < len(self.found.steps):
+            return
+        s = self.found.steps[row]
+        self.values.setRowCount(0)
+        for k, v in s.values.items():
+            r = self.values.rowCount()
+            self.values.insertRow(r)
+            self.values.setItem(r, 0, QtWidgets.QTableWidgetItem(k))
+            self.values.setItem(r, 1, QtWidgets.QTableWidgetItem(v))
+        self.state.setText("Set so far: %s\nLogged: %s" % (
+            ", ".join(s.changed) or "nothing",
+            " | ".join(s.log[-3:]) or "nothing"))
+        last_failed = not self.found.result.ok and             row == len(self.found.steps) - 1
+        self.code.mark_error(s.line, "" if last_failed else "#3b82d6")
 
 
 class RulesPanel(QtWidgets.QWidget):

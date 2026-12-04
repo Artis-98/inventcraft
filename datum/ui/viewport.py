@@ -4233,7 +4233,9 @@ class Viewport(QtWidgets.QWidget):
             origin, normal = plane
             clip = self._make_clip(origin, normal, capping)
             if capping:
-                self._hatch_cut(clip)
+                model = self._model_pieces()
+                self._hatch_cut(clip, colour=self._ais_colour(model[0])
+                                if model else "")
             clips[name] = clip
             if name == "section":
                 self._clip = clip
@@ -4267,16 +4269,42 @@ class Viewport(QtWidgets.QWidget):
             return
         origin, normal, capping = held
         cuts = {}
+        try:
+            picked = set(self.selected_components())
+        except Exception:
+            picked = set()
         for i, (oid, ais) in enumerate(self._solid_components()):
             clip = self._make_clip(origin, normal, capping)
             if capping:
-                self._hatch_cut(clip, variant=i)
+                self._hatch_cut(clip, variant=i, colour=(
+                    "#e8a020" if oid in picked else self._ais_colour(ais)))
             try:
                 ais.AddClipPlane(clip)
             except Exception:
                 continue
             cuts[oid] = (ais, clip)
         self._part_cuts = cuts
+
+    @staticmethod
+    def _ais_colour(ais) -> str:
+        """A drawn part's colour, as #rrggbb, or "" when it has none."""
+        try:
+            from OCP.Quantity import Quantity_Color
+            c = Quantity_Color()
+            ais.Color(c)
+            return "#%02x%02x%02x" % tuple(
+                int(max(0.0, min(1.0, v)) * 255)
+                for v in (c.Red(), c.Green(), c.Blue()))
+        except Exception:
+            return ""
+
+    def recut_for_selection(self) -> None:
+        """A section on: the picked parts' cuts lit, the rest their own
+        colour again."""
+        if getattr(self, "_section_def", None) is not None \
+                and getattr(self, "_part_cuts", None):
+            self._cut_parts()
+            self.redraw()
 
     def _drop_part_cuts(self) -> None:
         for ais, clip in getattr(self, "_part_cuts", {}).values():
@@ -4297,21 +4325,28 @@ class Viewport(QtWidgets.QWidget):
     HATCH_SPACING = (1.0, 0.6, 1.6)
 
     @staticmethod
-    def _hatch_tile(flip: bool = False) -> str:
-        """The stripe tile as a PNG, made once and kept in the cache."""
+    def _hatch_tile(flip: bool = False, colour: str = "") -> str:
+        """The stripe tile as a PNG, made once and kept in the cache: in a
+        part's own colour (its ground lighter, the stripes darker), so in
+        an assembly section every part's cut is its own colour (#443)."""
         folder = os.path.join(QtCore.QStandardPaths.writableLocation(
             QtCore.QStandardPaths.CacheLocation) or os.path.expanduser("~"),
             "textures")
-        path = os.path.join(folder, "section_hatch_v1%s.png"
-                            % ("_flip" if flip else ""))
+        tint = (colour or "").lstrip("#").lower()
+        path = os.path.join(folder, "section_hatch_v1%s%s.png"
+                            % ("_flip" if flip else "",
+                               ("_" + tint) if tint else ""))
         if not os.path.isfile(path):
             os.makedirs(folder, exist_ok=True)
             n = 64
             img = QtGui.QImage(n, n, QtGui.QImage.Format_RGB32)
-            img.fill(QtGui.QColor("#b4c0cc"))
+            base = QtGui.QColor("#" + tint) if tint else None
+            img.fill(base.lighter(135) if base is not None
+                     else QtGui.QColor("#b4c0cc"))
             p = QtGui.QPainter(img)
             p.setRenderHint(QtGui.QPainter.Antialiasing)
-            pen = QtGui.QPen(QtGui.QColor("#56606c"))
+            pen = QtGui.QPen(base.darker(190) if base is not None
+                             else QtGui.QColor("#56606c"))
             pen.setWidthF(7.0)
             p.setPen(pen)
             for k in (-n, 0, n):
@@ -4323,7 +4358,8 @@ class Viewport(QtWidgets.QWidget):
             img.save(path)
         return path
 
-    def _hatch_cut(self, clip, variant: Optional[int] = None) -> None:
+    def _hatch_cut(self, clip, variant: Optional[int] = None,
+                   colour: str = "") -> None:
         """Stripes on the cut face, as a drawing's section hatch, so a part
         cut open reads as solid metal cut through and not as an empty
         shell.  Sized to the model: the stripe spacing is a share of the
@@ -4348,7 +4384,7 @@ class Viewport(QtWidgets.QWidget):
                 spacing = self.HATCH_SPACING[(variant // 2)
                                              % len(self.HATCH_SPACING)]
             tex = Graphic3d_Texture2D(
-                TCollection_AsciiString(self._hatch_tile(flip)))
+                TCollection_AsciiString(self._hatch_tile(flip, colour)))
             tex.EnableRepeat()
             tex.DisableModulate()
             # one tile is one stripe, and a scale of s makes a tile 0.6 / s

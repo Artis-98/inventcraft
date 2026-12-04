@@ -548,7 +548,8 @@ class CheckDialog(_Panel):
         kw: Dict[str, Any] = {}
         if k == "clearance":
             kw = {"threshold": _num(self.threshold.text(), 1.0),
-                  "axis": self.axis.currentData()}
+                  "axis": self.axis.currentData(),
+                  "start": self._next_start if self._resume_ok() else 0}
             ids = self._picked()
             if ids:
                 kw["ids"] = ids
@@ -581,6 +582,9 @@ class CheckDialog(_Panel):
                 except Exception:                       # noqa: BLE001
                     pass
         self.report = report
+        # a check that ran out of time goes on from there next Run
+        self._next_start = report.data.get("next_start", 0) or 0
+        self._resumed_for = (k, self.threshold.text())
         self.list.clear()
         for f in report.findings:
             item = QtWidgets.QListWidgetItem(f.text)
@@ -605,6 +609,13 @@ class CheckDialog(_Panel):
             self.viewport.on_top(drawn)
             self.viewport.redraw()
         return report
+
+    _next_start = 0
+    _resumed_for = None
+
+    def _resume_ok(self) -> bool:
+        return bool(self._next_start) and self._resumed_for == (
+            self.which.currentData(), self.threshold.text())
 
     def _picked(self) -> List[int]:
         try:
@@ -1021,6 +1032,8 @@ class HandChecksDialog(_Panel):
         self._tab("bolt", "Bolt Shear", (
             ("force", "Force (N)", "2000"), ("size", "Size", "M6"),
             ("count", "Bolts", "2"), ("grade", "Grade", "8.8")))
+        self._tab("fit", "Fit", (
+            ("fit", "Fit (ISO 286)", "H7/g6"), ("size", "Size (mm)", "20")))
         self._tab("bearing", "Bearing Life", (
             ("bearing", "Bearing", "608"), ("radial", "Radial (N)", "200"),
             ("axial", "Axial (N)", "0"), ("rpm", "Speed (rpm)", "1000"),
@@ -1064,6 +1077,10 @@ class HandChecksDialog(_Panel):
                 got = gen.bolt_shear(v("force"), self.value(key, "size"),
                                      int(v("count", 1)),
                                      self.value(key, "grade") or "8.8")
+            elif key == "fit":
+                from ..core import tolerance as tollib
+                got = {"lines": tollib.fit(self.value(key, "fit"),
+                                           v("size", 20)).lines()}
             else:
                 b = gen.bearing_life(self.value(key, "bearing"),
                                      v("radial"), v("axial"),

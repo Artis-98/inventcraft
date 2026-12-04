@@ -1958,6 +1958,77 @@ class DrawingController(QtCore.QObject):
 
     # --------------------------------------------------------------- output
 
+    def auto_dimension(self, view_id: int = 0):
+        """Automatic dimensions on the picked view (or every base view):
+        overall sizes, hole positions from the corner, a note per hole
+        size."""
+        from ..core import autodim
+        doc = self.document
+        if doc is None:
+            return []
+        sheet = doc.active() if hasattr(doc, "active") else None
+        if sheet is None:
+            return []
+        wanted = [view_id] if view_id else list(
+            getattr(self.canvas, "selected_views", []) or [])
+        targets = [v for v in sheet.views
+                   if (v.id in wanted) or (not wanted and v.kind == dwg.BASE)]
+        made = []
+        doc.push_undo()
+        for view in targets:
+            for note in autodim.for_view(doc, sheet, view, self.generator):
+                doc.add_annotation(sheet, note)
+                made.append(note)
+        if made:
+            doc.modified = True
+            self.canvas.update()
+            self.browser.refresh()
+            self.host.update_title()
+        self.host.status_message.setText(
+            "%d dimension(s) and note(s) added." % len(made))
+        return made
+
+    def check_layout(self):
+        """Pages checked for views and notes over each other."""
+        from ..core import manual
+        doc = self.document
+        if doc is None:
+            return []
+        found = manual.overlaps(doc)
+        lines = ["%s: %s over %s" % f for f in found] or [
+            "Nothing overlaps on any page."]
+        box = QtWidgets.QMessageBox(self.host)
+        box.setWindowTitle("Check Layout")
+        box.setText("\n".join(lines[:30]))
+        box.setModal(False)
+        box.show()
+        self._layout_box = box
+        return found
+
+    def check_gdt(self):
+        """GD&T on the sheet checked: datums, form against size, MMC."""
+        from ..core import gdt
+        doc = self.document
+        if doc is None:
+            return None
+        sheet = next((s for s in doc.sheets if s.id == doc.active_sheet),
+                     doc.sheets[0] if doc.sheets else None)
+        if sheet is None:
+            return None
+
+        def scale_of(view_id):
+            view = sheet.view(view_id)
+            return getattr(view, "scale", 1.0) or 1.0
+        report = gdt.check(sheet, scale_of)
+        box = QtWidgets.QMessageBox(self.host)
+        box.setWindowTitle("GD&T Check")
+        box.setText("\n".join(report.lines()))
+        box.setStandardButtons(QtWidgets.QMessageBox.Ok)
+        box.setModal(False)
+        box.show()
+        self._gdt_box = box
+        return report
+
     def edit_styles(self) -> bool:
         """The Styles Editor: the drawing's line and text styles, all of
         them, changed in one place."""
@@ -2375,6 +2446,14 @@ class DimensionDialog(QtWidgets.QDialog):
         self.precision.setSpecialValueText("The drawing's")
         self.precision.setValue(note.precision)
         form.addRow("Decimals", self.precision)
+        self.from_model_btn = QtWidgets.QPushButton("From the Model")
+        self.from_model_btn.setToolTip(
+            "The tolerance the part gave the parameter this size is")
+        self.from_model_btn.clicked.connect(self.from_model)
+        self.model_said = QtWidgets.QLabel("")
+        self.model_said.setProperty("hint", True)
+        self.model_said.setWordWrap(True)
+        form.addRow(self.from_model_btn, self.model_said)
         tabs.addTab(page, "Precision and Tolerance")
 
         self.preview = QtWidgets.QLabel()
@@ -2427,6 +2506,50 @@ class DimensionDialog(QtWidgets.QDialog):
         trial = copy.copy(self.note)
         self._settled(trial)
         self.preview.setText(trial.caption(self.scale))
+
+    def _part(self):
+        """The part this dimension's view draws, opened."""
+        view = self.sheet.view(self.note.view)
+        while view is not None and not getattr(view.ref, "path", ""):
+            view = self.sheet.view(getattr(view, "parent", 0))
+        if view is None:
+            return None
+        path = view.ref.resolve(self.doc.base_dir) if self.doc.base_dir \
+            else view.ref.path
+        if not path or not os.path.exists(path):
+            return None
+        try:
+            from ..core.document import Document
+            part = Document.load(path)
+            return part
+        except Exception:                               # noqa: BLE001
+            return None
+
+    def from_model(self):
+        """The model's tolerance for this size, into the boxes."""
+        from ..core import tolerance as tollib
+        size = self.note.measure() / (self.scale or 1.0)
+        part = self._part()
+        found = tollib.from_model(part, size) if part is not None else None
+        if found is None:
+            self.model_said.setText("The model has no tolerance on a "
+                                    "%.3f size." % size)
+            return None
+        name, text = found
+        tol = tollib.parse(text, size)
+        if tollib._CLASS.match(text.strip()) or (
+                "/" in text and not tollib._DEV.match(text.strip())):
+            self.method.setCurrentIndex(self.method.findData("fit"))
+            self.fit.setText(text.strip())
+        elif abs(tol.upper + tol.lower) < 1e-12:
+            self.method.setCurrentIndex(self.method.findData("symmetric"))
+            self.upper.setValue(tol.upper)
+        else:
+            self.method.setCurrentIndex(self.method.findData("deviation"))
+            self.upper.setValue(tol.upper)
+            self.lower.setValue(abs(tol.lower))
+        self.model_said.setText("%s: %s" % (name, text))
+        return found
 
     def apply(self) -> None:
         self._settled(self.note)
@@ -2492,7 +2615,37 @@ class StylesEditorDialog(QtWidgets.QDialog):
         for key, _label in self.ORDER:
             self.styles.setdefault(key, dwg.default_styles().get(
                 key, dwg.Style()))
-        root = QtWidgets.QHBoxLayout(self)
+        outer = QtWidgets.QVBoxLayout(self)
+        top = QtWidgets.QHBoxLayout()
+        from ..core import drawstd
+        self.standard = QtWidgets.QComboBox()
+        self.standard.setToolTip("A drawing standard's styles, built in or "
+                                 "one of yours")
+        self.standard.addItems(drawstd.names())
+        current = getattr(doc, "standard", "ISO")
+        found = self.standard.findText(getattr(doc, "style_standard", "")
+                                       or current)
+        self.standard.setCurrentIndex(max(0, found))
+        use = QtWidgets.QPushButton("Use Standard")
+        use.setToolTip("Every style as that standard has them, and its "
+                       "projection")
+        use.clicked.connect(self.use_standard)
+        keep = QtWidgets.QPushButton("Save as Standard...")
+        keep.setToolTip("These styles under a name of your own, to start "
+                        "other drawings from")
+        keep.clicked.connect(self.save_standard)
+        self.make_default = QtWidgets.QCheckBox("New drawings start with it")
+        self.make_default.setChecked(drawstd.default() ==
+                                     self.standard.currentText())
+        top.addWidget(QtWidgets.QLabel("Standard"))
+        top.addWidget(self.standard, 1)
+        top.addWidget(use)
+        top.addWidget(keep)
+        outer.addLayout(top)
+        outer.addWidget(self.make_default)
+        self.projection = getattr(doc, "standard", "ISO")
+        root = QtWidgets.QHBoxLayout()
+        outer.addLayout(root, 1)
         self.list = QtWidgets.QListWidget()
         self.list.setMaximumWidth(220)
         for key, label in self.ORDER:
@@ -2583,13 +2736,54 @@ class StylesEditorDialog(QtWidgets.QDialog):
     def _reset(self) -> None:
         if self._key is None:
             return
-        standard = dwg.default_styles().get(self._key, dwg.Style())
+        from ..core import drawstd
+        try:
+            sheet = drawstd.load(self.standard.currentText())
+        except (OSError, ValueError):
+            sheet = dwg.default_styles()
+        standard = sheet.get(self._key, dwg.Style())
         self.styles[self._key] = dwg.Style.from_dict(standard.to_dict())
         self._show(self.list.currentRow())
+
+    def use_standard(self) -> None:
+        """Every style from the standard picked, and its projection."""
+        from ..core import drawstd
+        name = self.standard.currentText()
+        try:
+            loaded = drawstd.load(name)
+        except (OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(self, "Standard", str(exc))
+            return
+        for key, style in loaded.items():
+            self.styles[key] = dwg.Style.from_dict(style.to_dict())
+        self.projection = drawstd.projection(name)
+        self._show(self.list.currentRow())
+
+    def save_standard(self, name: str = "") -> str:
+        from ..core import drawstd
+        if not name:
+            name, ok = QtWidgets.QInputDialog.getText(
+                self, "Save as Standard", "Name")
+            if not ok:
+                return ""
+        try:
+            path = drawstd.save(name, self.styles, self.projection)
+        except ValueError as exc:
+            QtWidgets.QMessageBox.warning(self, "Standard", str(exc))
+            return ""
+        if self.standard.findText(name) < 0:
+            self.standard.addItem(name)
+        self.standard.setCurrentText(name)
+        return path
 
     def apply(self) -> bool:
         """The styles onto the drawing, as one undo step; False when
         nothing changed."""
+        from ..core import drawstd
+        if self.make_default.isChecked():
+            drawstd.set_default(self.standard.currentText())
+        elif drawstd.default() == self.standard.currentText():
+            drawstd.set_default("")
         before = {k: v.to_dict() for k, v in self.doc.styles.items()}
         after = {k: v.to_dict() for k, v in self.styles.items()}
         if all(before.get(k) == v for k, v in after.items()):
@@ -2597,6 +2791,8 @@ class StylesEditorDialog(QtWidgets.QDialog):
         self.doc.push_undo()
         for key, style in self.styles.items():
             self.doc.styles[key] = style
+        if self.projection in dwg.STANDARDS:
+            self.doc.standard = self.projection
         self.doc.modified = True
         return True
 

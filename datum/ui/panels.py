@@ -14,11 +14,27 @@ from ..core.params import ExpressionError
 from . import icons
 from .theme import MONO_STACK, C
 
-COLUMNS = ("Name", "Used by", "Unit", "Expression", "Value", "Comment")
-NAME, USED, UNIT, EXPRESSION, VALUE, COMMENT = range(len(COLUMNS))
+COLUMNS = ("Name", "Used by", "Unit", "Expression", "Value", "Comment",
+           "Tolerance")
+NAME, USED, UNIT, EXPRESSION, VALUE, COMMENT, TOLERANCE = range(len(COLUMNS))
 
 HEADER, MODEL, USER, PART = "header", "model", "user", "part"
 
+
+
+class _ExpressionDelegate(QtWidgets.QStyledItemDelegate):
+    """The Expression cells' editor, offering the names as they are typed."""
+
+    def __init__(self, dialog) -> None:
+        super().__init__(dialog.table)
+        self.dialog = dialog
+
+    def createEditor(self, parent, option, index):
+        from .widgets import NameCompleter
+        edit = QtWidgets.QLineEdit(parent)
+        edit._names = NameCompleter(edit, lambda: list(
+            self.dialog._scope()))
+        return edit
 
 class ParametersDialog(QtWidgets.QDialog):
     """Every parameter of the document, the way Inventor lays them out.
@@ -72,6 +88,16 @@ class ParametersDialog(QtWidgets.QDialog):
             "keeps the value it has")
         self.release_btn.setVisible(components is not None)
         bar.addWidget(self.release_btn)
+        self.export_btn = QtWidgets.QPushButton("Export CSV...")
+        self.export_btn.setToolTip("Every parameter in a spreadsheet file")
+        self.import_btn = QtWidgets.QPushButton("Import CSV...")
+        self.import_btn.setToolTip("Read a spreadsheet of them back in: "
+                                   "what differs changes")
+        for b in (self.export_btn, self.import_btn):
+            b.setVisible(components is None)
+            bar.addWidget(b)
+        self.export_btn.clicked.connect(self.export_csv)
+        self.import_btn.clicked.connect(self.import_csv)
         bar.addStretch(1)
         hint = QtWidgets.QLabel(
             "Any parameter can be written in terms of another, "
@@ -111,6 +137,10 @@ class ParametersDialog(QtWidgets.QDialog):
         self.table.itemChanged.connect(self._item_changed)
         self.table.currentCellChanged.connect(
             lambda *_a: self._sync_buttons())
+        self.table.currentCellChanged.connect(
+            lambda *_a: self._explain_current())
+        self.table.setItemDelegateForColumn(
+            EXPRESSION, _ExpressionDelegate(self))
 
         self.reload()
 
@@ -256,10 +286,21 @@ class ParametersDialog(QtWidgets.QDialog):
         if sort == unitlib.LENGTH:
             expression = unitlib.for_display(expression, shown_unit)
             value = unitlib.to_unit(value, shown_unit)
+        tol = (getattr(self.doc, "tolerances", {}) or {}).get(name, "")
         items = [QtWidgets.QTableWidgetItem(text) for text in (
             name, used, shown_unit,
             "(measured)" if reference else expression,
-            "-" if error else "%.6g" % value, comment)]
+            "-" if error else "%.6g" % value, comment, tol)]
+        if tol and not error:
+            try:
+                from ..core import tolerance as tollib
+                lo, hi = tollib.limits(value, tol)
+                items[TOLERANCE].setToolTip("%.4f to %.4f" % (lo, hi))
+            except Exception:                           # noqa: BLE001
+                pass
+        if kind == PART or not hasattr(self.doc, "set_tolerance"):
+            items[TOLERANCE].setFlags(QtCore.Qt.ItemIsEnabled
+                                      | QtCore.Qt.ItemIsSelectable)
         locked = QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
         # what is worked out is never typed into, and a model parameter's
         # unit is the dimension's own
@@ -284,7 +325,8 @@ class ParametersDialog(QtWidgets.QDialog):
         if error:
             for col in (NAME, EXPRESSION, VALUE):
                 items[col].setForeground(QtGui.QBrush(QtGui.QColor(C.error)))
-            items[EXPRESSION].setToolTip(error)
+            items[EXPRESSION].setToolTip("\n".join(
+                self._why(name, expression) or [error]))
         else:
             items[VALUE].setForeground(QtGui.QBrush(QtGui.QColor(C.ok)))
         for col, item in enumerate(items):
@@ -385,6 +427,8 @@ class ParametersDialog(QtWidgets.QDialog):
                     self.doc.params.set_expression(name, text)
                 else:
                     self.doc.set_parameter(name, text)
+            elif col == TOLERANCE:
+                self.doc.set_tolerance(name, text)
             elif col == UNIT and kind == USER:
                 self.doc.params[name].unit = text.strip() or "mm"
             elif col == COMMENT:
@@ -395,7 +439,7 @@ class ParametersDialog(QtWidgets.QDialog):
                     found = find(self.doc, name)
                     if found is not None:
                         found.set_comment(text)
-        except ExpressionError as exc:
+        except (ExpressionError, ValueError) as exc:
             QtWidgets.QMessageBox.warning(self, "Parameter", str(exc))
         if hasattr(self.doc, "modified"):
             self.doc.modified = True
@@ -410,6 +454,67 @@ class ParametersDialog(QtWidgets.QDialog):
         if changed:
             self.parts_changed.emit(changed)
         self.changed.emit()
+
+    # -- why an expression is wrong ------------------------------------
+
+    def _scope(self):
+        try:
+            if hasattr(self.doc, "parameter_scope"):
+                return self.doc.parameter_scope()
+            return self.doc.params.scope()
+        except Exception:                               # noqa: BLE001
+            return {}
+
+    def _why(self, name: str, expression: str):
+        from ..core.params import explain
+        scope = {k: v for k, v in self._scope().items() if k != name}
+        try:
+            return explain(expression, scope, self.doc.params, name)
+        except Exception:                               # noqa: BLE001
+            return []
+
+    def _explain_current(self) -> None:
+        """A broken row's reasons under the table, when it is picked."""
+        row = self.table.currentRow()
+        if not 0 <= row < len(self._rows):
+            return
+        kind, name = self._rows[row]
+        item = self.table.item(row, EXPRESSION)
+        value = self.table.item(row, VALUE)
+        if kind == HEADER or item is None or value is None \
+                or value.text() != "-":
+            return
+        self.message.setText("%s: %s" % (name, "  ".join(
+            self._why(name, item.text()))))
+
+    # -- a spreadsheet of them ------------------------------------------
+
+    def export_csv(self, path: str = "") -> int:
+        from ..core import paramcsv
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Export Parameters", "parameters.csv",
+                "CSV (*.csv)")
+        if not path:
+            return 0
+        n = paramcsv.export(self.doc, path)
+        self.message.setText("%d parameters written to %s." % (n, path))
+        return n
+
+    def import_csv(self, path: str = ""):
+        from ..core import paramcsv
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Import Parameters", "", "CSV (*.csv *.txt)")
+        if not path:
+            return None
+        if hasattr(self.doc, "push_undo"):
+            self.doc.push_undo()
+        report = paramcsv.import_file(self.doc, path)
+        self.reload()
+        self.message.setText("  ".join(report.lines()))
+        self.changed.emit()
+        return report
 
     def _part_changed(self, name: str, col: int, text: str) -> None:
         if col != EXPRESSION or self.components is None:

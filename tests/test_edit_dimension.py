@@ -19,6 +19,7 @@ FAILS = []
 
 
 def check(name, cond, extra=""):
+    extra = ascii(extra) if extra else extra
     print(("  PASS  " if cond else "  FAIL  ") + name
           + (("  " + str(extra)) if extra and not cond else ""))
     if not cond:
@@ -39,14 +40,16 @@ check("deviation", note(tolerance="deviation", upper=0.1, lower=0.05,
                         precision=2).caption() == "25.00 +0.10/-0.05")
 check("limits", note(tolerance="limits", upper=0.1, lower=0.05,
                      precision=2).caption() == "25.10/24.95")
-check("a fit", note(tolerance="fit", fit="H7").caption() == "25 H7")
+# a fit's letters with the deviations ISO 286 gives them at that size
+check("a fit", note(tolerance="fit", fit="H7").caption() ==
+      "25 H7 (+0.021/0)", note(tolerance="fit", fit="H7").caption())
 check("basic", note(tolerance="basic").caption() == "[25]")
 check("reference", note(tolerance="reference").caption() == "(25)")
 check("text round it", note(prefix="2x ", suffix=" TYP").caption()
       == "2x 25 TYP")
 diameter = dwg.Annotation(kind=dwg.DIAMETER, points=[[0, 0], [10, 0]],
                           tolerance="fit", fit="h6")
-check("a diameter's fit", diameter.caption() == "⌀20 h6",
+check("a diameter's fit", diameter.caption() == "⌀20 h6 (0/-0.013)",
       diameter.caption())
 
 print("kept in the file")

@@ -26,6 +26,79 @@ from .theme import C
 SWATCH = 46
 
 
+def sphere(appearance: Appearance, size: int = 72) -> QtGui.QPixmap:
+    """The appearance on a lit ball, as a PBR browser shows one: the body
+    shaded from the light, the highlight small and sharp on a smooth
+    surface and broad and faint on a rough one, a metal's highlight in its
+    own colour and a plastic's white, a horizon band a polished metal
+    reflects, and see-through where it is."""
+    ratio = 2
+    pixmap = QtGui.QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(pixmap)
+    p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+    p.scale(ratio, ratio)
+    base = QtGui.QColor(appearance.colour)
+    rough = max(0.02, min(1.0, appearance.roughness))
+    r = size / 2.0 - 2
+    c = QtCore.QPointF(size / 2.0, size / 2.0)
+    ball = QtCore.QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
+    if appearance.opacity < 0.95:
+        p.setOpacity(0.3 + appearance.opacity * 0.7)
+    # the body: lit from the upper left
+    body = QtGui.QRadialGradient(c + QtCore.QPointF(-r * 0.35, -r * 0.4),
+                                 r * 1.55)
+    if appearance.metallic:
+        body.setColorAt(0.0, base.lighter(135))
+        body.setColorAt(0.5, base.darker(115))
+        body.setColorAt(1.0, base.darker(260))
+    else:
+        body.setColorAt(0.0, base.lighter(118))
+        body.setColorAt(0.6, base)
+        body.setColorAt(1.0, base.darker(190))
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QBrush(body))
+    p.drawEllipse(ball)
+    # a polished metal mirrors the horizon: a dark band below the middle
+    if appearance.metallic and rough < 0.45:
+        path = QtGui.QPainterPath()
+        path.addEllipse(ball)
+        p.save()
+        p.setClipPath(path)
+        band = QtGui.QLinearGradient(0, c.y(), 0, c.y() + r * 0.5)
+        dark = base.darker(300)
+        dark.setAlphaF(0.65 * (1.0 - rough / 0.45))
+        clear = QtGui.QColor(dark)
+        clear.setAlphaF(0.0)
+        band.setColorAt(0.0, clear)
+        band.setColorAt(0.25, dark)
+        band.setColorAt(1.0, clear)
+        p.fillRect(QtCore.QRectF(ball.left(), c.y(), ball.width(),
+                                 r * 0.5), QtGui.QBrush(band))
+        p.restore()
+    # the highlight
+    spot = QtGui.QColor("#ffffff") if not appearance.metallic \
+        else base.lighter(210)
+    size_hl = r * (0.18 + rough * 0.9)
+    strength = 0.95 * (1.0 - rough) ** 1.3 + 0.08
+    hl = QtGui.QRadialGradient(c + QtCore.QPointF(-r * 0.38, -r * 0.42),
+                               size_hl)
+    a = QtGui.QColor(spot)
+    a.setAlphaF(min(1.0, strength))
+    b = QtGui.QColor(spot)
+    b.setAlphaF(0.0)
+    hl.setColorAt(0.0, a)
+    hl.setColorAt(1.0, b)
+    p.setBrush(QtGui.QBrush(hl))
+    p.drawEllipse(ball)
+    p.setPen(QtGui.QPen(base.darker(240), 0.8))
+    p.setBrush(QtCore.Qt.NoBrush)
+    p.drawEllipse(ball)
+    p.end()
+    return pixmap
+
+
 def swatch(appearance: Appearance, size: int = SWATCH,
            radius: int = 6) -> QtGui.QPixmap:
     """A little ball of the appearance, the way a material browser shows one.
@@ -423,6 +496,13 @@ class MaterialBrowser(QtWidgets.QDialog):
         self.category.setFixedWidth(150)
         self.category.currentIndexChanged.connect(self.refresh)
         top.addWidget(self.category)
+        self.grid = QtWidgets.QToolButton()
+        self.grid.setText("Grid")
+        self.grid.setCheckable(True)
+        self.grid.setChecked(appearance)
+        self.grid.setToolTip("Lit balls in a grid, or a list with details")
+        self.grid.toggled.connect(self._layout)
+        top.addWidget(self.grid)
         root.addLayout(top)
 
         self.list = QtWidgets.QListWidget()
@@ -431,6 +511,10 @@ class MaterialBrowser(QtWidgets.QDialog):
         self.list.itemDoubleClicked.connect(lambda _i: self.use())
         self.list.currentItemChanged.connect(self._sync_buttons)
         root.addWidget(self.list, 1)
+        self.detail = QtWidgets.QLabel("")
+        self.detail.setProperty("hint", True)
+        root.addWidget(self.detail)
+        self.list.currentItemChanged.connect(self._describe)
 
         buttons = QtWidgets.QHBoxLayout()
         self.new_button = QtWidgets.QPushButton("New...")
@@ -458,11 +542,49 @@ class MaterialBrowser(QtWidgets.QDialog):
         root.addWidget(close)
 
         self._fill_categories()
-        self.refresh()
+        self._layout(self.grid.isChecked())
         if current:
             self.select(current)
 
     # ---------------------------------------------------------------- fill
+
+    def _layout(self, grid: bool) -> None:
+        """A grid of lit balls, or the list with the details."""
+        if grid:
+            self.list.setViewMode(QtWidgets.QListView.IconMode)
+            self.list.setIconSize(QtCore.QSize(64, 64))
+            self.list.setGridSize(QtCore.QSize(108, 104))
+            self.list.setResizeMode(QtWidgets.QListView.Adjust)
+            self.list.setWordWrap(True)
+            self.list.setAlternatingRowColors(False)
+        else:
+            self.list.setViewMode(QtWidgets.QListView.ListMode)
+            self.list.setIconSize(QtCore.QSize(SWATCH, SWATCH))
+            self.list.setGridSize(QtCore.QSize())
+            self.list.setAlternatingRowColors(True)
+        self.refresh()
+
+    def _describe(self, *_a) -> None:
+        name = self.current_name()
+        library = materials.library()
+        item = library.appearance(name) if self.is_appearance and name \
+            else (library.material(name) if name else None)
+        if item is None:
+            self.detail.setText("")
+            return
+        if self.is_appearance:
+            self.detail.setText("%s  ·  %s  ·  roughness %.2f%s" % (
+                item.name, "metal" if item.metallic else "dielectric",
+                item.roughness, "  ·  %.0f%% opaque" % (item.opacity * 100)
+                if item.opacity < 0.99 else ""))
+        else:
+            extra = ""
+            if getattr(item, "printed", False):
+                extra = ("  ·  printed holes +%.2f mm, shrinks %.1f%%, "
+                         "softens at %.0f C" % (item.hole_offset,
+                                                item.shrink, item.softens))
+            self.detail.setText("%s  ·  %.2f g/cm³%s" % (
+                item.name, item.density, extra))
 
     def _fill_categories(self) -> None:
         self.category.blockSignals(True)
@@ -490,8 +612,11 @@ class MaterialBrowser(QtWidgets.QDialog):
             else:
                 detail = "%s %.2f g/cm³ looks like %s" % (
                     item.category, item.density, item.appearance)
+            grid = self.list.viewMode() == QtWidgets.QListView.IconMode
             entry = QtWidgets.QListWidgetItem(
-                QtGui.QIcon(swatch(look)), "%s\n%s" % (item.name, detail))
+                QtGui.QIcon(sphere(look) if grid else swatch(look)),
+                item.name if grid else "%s\n%s" % (item.name, detail))
+            entry.setToolTip("%s\n%s" % (item.name, detail))
             entry.setData(QtCore.Qt.UserRole, item.name)
             if library.is_builtin(item.name, self.is_appearance):
                 entry.setToolTip("Ships with InventCraft. Duplicate it to edit.")

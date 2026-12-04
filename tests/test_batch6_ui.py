@@ -157,7 +157,7 @@ check("the same part is unchanged", got is not None and got.same,
 dlg.close()
 
 dlg = win.inspect6.hand_checks()
-dlg.tabs.setCurrentIndex(3)
+dlg.tabs.setCurrentIndex(4)
 got = dlg.run()
 check("124: a bearing's life by hand", got and "L10" in "\n".join(
     got["lines"]), got)

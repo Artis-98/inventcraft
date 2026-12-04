@@ -408,3 +408,87 @@ class ParameterTable:
             param = Parameter.from_dict(entry)
             self._params[param.name] = param
         self.evaluate_all()
+
+
+# --------------------------------------------------------------------------
+# why an expression fails, in words
+# --------------------------------------------------------------------------
+
+
+def explain(expression: Any, scope: Optional[Dict[str, float]] = None,
+            table: Optional["ParameterTable"] = None,
+            name: str = "") -> List[str]:
+    """What is wrong with an expression and what it reads, line by line:
+    where it does not parse, each name it does not know (with the nearest
+    ones it does), each name it reads and its value, a division by zero,
+    and, with ``table`` and ``name``, the loop a circular one goes round."""
+    import difflib
+
+    text = str(expression).strip()
+    scope = dict(scope or {})
+    out: List[str] = []
+    if not text:
+        return ["It is empty: write a number or a sum, like 20 or w / 2."]
+    try:
+        ast.parse(_strip_units(text), mode="eval")
+    except SyntaxError as exc:
+        where = max(0, (exc.offset or 1) - 1)
+        out.append("It does not parse at character %d:" % (where + 1))
+        out.append("    " + text)
+        out.append("    " + " " * where + "^")
+        if text.count("(") != text.count(")"):
+            out.append("The brackets do not pair: %d ( and %d )."
+                       % (text.count("("), text.count(")")))
+        return out
+    known = set(scope) | set(CONSTANTS) | set(FUNCTIONS)
+    for ref in referenced_names(text):
+        if ref in scope:
+            out.append("%s = %s" % (ref, _short(scope[ref])))
+        elif ref in CONSTANTS:
+            out.append("%s = %s (a constant)" % (ref, _short(CONSTANTS[ref])))
+        elif ref not in FUNCTIONS:
+            near = difflib.get_close_matches(ref, sorted(known), 3, 0.6)
+            out.append("%r is not a parameter%s" % (
+                ref, ("; did you mean %s?" % " or ".join(near))
+                if near else ""))
+    if table is not None and name and name in table:
+        _order, cyclic = table._topological_order()
+        if name in cyclic:
+            loop = [name]
+            seen = {name}
+            here = name
+            while True:
+                nxt = next((r for r in referenced_names(
+                    table[here].expression) if r in cyclic), None)
+                if nxt is None:
+                    break
+                loop.append(nxt)
+                if nxt in seen:
+                    break
+                seen.add(nxt)
+                here = nxt
+            out.append("It goes round in a circle: %s." % " -> ".join(loop))
+            return out
+    try:
+        value = evaluate(text, scope)
+        out.append("It works out to %s." % _short(value))
+    except ExpressionError as exc:
+        if "division by zero" in str(exc):
+            out.append("It divides by zero: something under a / is 0.")
+        elif not any("is not a parameter" in line for line in out):
+            out.append("It fails: %s." % exc)
+    return out
+
+
+def _short(v: float) -> str:
+    return ("%.6g" % v) if isinstance(v, (int, float)) else str(v)
+
+
+def completions(prefix: str, scope_names: Iterable[str]) -> List[str]:
+    """What a name being typed could be: parameters first, then functions
+    and constants, each starting with ``prefix`` (case ignored)."""
+    p = prefix.lower()
+    names = sorted(n for n in set(scope_names) if n.lower().startswith(p))
+    rest = sorted(n for n in list(FUNCTIONS) + list(CONSTANTS)
+                  if n.lower().startswith(p) and n not in names)
+    return names + rest

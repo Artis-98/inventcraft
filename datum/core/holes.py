@@ -67,34 +67,38 @@ def find(size: str) -> Optional[Screw]:
 
 
 def clearance(screw: Screw, fit: str = "normal",
-              process: str = "print") -> float:
+              process: str = "print",
+              allowance: Optional[float] = None) -> float:
     i = FITS.index(fit) if fit in FITS else 1
-    extra = PRINT_ALLOWANCE if process == "print" else 0.0
+    extra = (PRINT_ALLOWANCE if allowance is None else allowance) \
+        if process == "print" else 0.0
     return screw.clearance[i] + extra
 
 
 def sized(hole_type: str, size: str, fit: str = "normal",
-          process: str = "print") -> Dict[str, float]:
+          process: str = "print",
+          allowance: Optional[float] = None) -> Dict[str, float]:
     """What a screw hole of this type is: its bore ``diameter``, and for
     an insert or a nut the ``head`` pocket: ``head_diameter`` (across flats
     for a nut), ``head_depth``, and ``hex`` 1 for a nut's pocket."""
     screw = find(size)
     if screw is None:
         raise KeyError(size)
-    extra = PRINT_ALLOWANCE if process == "print" else 0.0
+    extra = (PRINT_ALLOWANCE if allowance is None else allowance) \
+        if process == "print" else 0.0
     if hole_type == "clearance":
-        return {"diameter": clearance(screw, fit, process)}
+        return {"diameter": clearance(screw, fit, process, allowance)}
     if hole_type == "tapped":
         return {"diameter": screw.tap}
     if hole_type == "forming":
         return {"diameter": screw.forming if process == "print"
                 else screw.tap}
     if hole_type == "insert":
-        return {"diameter": clearance(screw, fit, process),
+        return {"diameter": clearance(screw, fit, process, allowance),
                 "head_diameter": screw.insert[0],
                 "head_depth": screw.insert[1] + 0.5}
     if hole_type == "nut":
-        return {"diameter": clearance(screw, fit, process),
+        return {"diameter": clearance(screw, fit, process, allowance),
                 "head_diameter": screw.nut[0] + extra,
                 "head_depth": screw.nut[1] + extra, "hex": 1.0}
     raise KeyError(hole_type)

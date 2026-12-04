@@ -48,6 +48,12 @@ def run(name: str, timeout: float) -> tuple:
 
 
 def main() -> int:
+    # a failing line may carry any character: a cp1252 pipe must not stop
+    # the run over it
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
     parser = argparse.ArgumentParser()
     parser.add_argument("names", nargs="*")
     parser.add_argument("--match", default="")

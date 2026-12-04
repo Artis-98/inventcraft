@@ -407,9 +407,38 @@ def _parameters(document: Document) -> List[Dict[str, Any]]:
                 "value": round(p.value, 6)}
         if p.comment:
             item["comment"] = p.comment
+        tol = (getattr(document, "tolerances", {}) or {}).get(name)
+        if tol:
+            item["tolerance"] = tol
+            try:
+                from ..core import tolerance as tollib
+                item["limits"] = [round(v, 6) for v in
+                                  tollib.limits(p.value, tol)]
+            except Exception:                           # noqa: BLE001
+                pass
         if p.error:
             item["error"] = p.error
+            from ..core.params import explain
+            scope = {k: v for k, v in document.parameter_scope().items()
+                     if k != name} if hasattr(document, "parameter_scope") \
+                else {}
+            try:
+                item["why"] = explain(p.expression, scope, document.params,
+                                      name)
+            except Exception:                           # noqa: BLE001
+                pass
         out.append(item)
+    # model parameters with a tolerance: the dimensions a drawing tolerances
+    for name, tol in sorted((getattr(document, "tolerances", {}) or {})
+                            .items()):
+        if name in document.params:
+            continue
+        try:
+            lo, hi = document.tolerance_limits(name)
+            out.append({"name": name, "model": True, "tolerance": tol,
+                        "limits": [round(lo, 6), round(hi, 6)]})
+        except Exception:                               # noqa: BLE001
+            pass
     return out
 
 
@@ -485,6 +514,15 @@ def properties(ws: Workspace, doc: str = "",
             for name, spec in (parameters or {}).items():
                 expr, comment = (spec.get("expression"), spec.get("comment")) \
                     if isinstance(spec, dict) else (spec, None)
+                tol = spec.get("tolerance") if isinstance(spec, dict) \
+                    else None
+                if tol is not None and expr is None and comment is None:
+                    # a tolerance alone: on a user or a model parameter
+                    try:
+                        d.set_tolerance(name, str(tol))
+                    except ValueError as exc:
+                        raise BridgeError("BAD_VALUE", str(exc))
+                    continue
                 if expr is not None:
                     # the same storage rule as build: nothing an inch part
                     # keeps can be read in the wrong unit
@@ -502,6 +540,12 @@ def properties(ws: Workspace, doc: str = "",
                 else:
                     raise BridgeError("BAD_VALUE", "%s needs an expression"
                                       % name)
+                if tol is not None:
+                    d.params.evaluate_all()
+                    try:
+                        d.set_tolerance(name, str(tol))
+                    except ValueError as exc:
+                        raise BridgeError("BAD_VALUE", str(exc))
             for name in (remove or []):
                 if name in d.params:
                     d.params.remove(name)

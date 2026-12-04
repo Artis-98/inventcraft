@@ -32,6 +32,63 @@ class DocumentView:
         return getattr(self._document, "units", "mm") or "mm"
 
 
+
+class NameCompleter(QtCore.QObject):
+    """Names offered as you type in an expression: the parameter, function
+    or constant the word under the cursor could be, picked with Enter or a
+    click, and only that word replaced (Qt's own completer takes the whole
+    field)."""
+
+    def __init__(self, edit: QtWidgets.QLineEdit, names) -> None:
+        super().__init__(edit)
+        self.edit = edit
+        self.names = names              # a callable: the names in scope
+        self.model = QtCore.QStringListModel(self)
+        self.completer = QtWidgets.QCompleter(self.model, self)
+        self.completer.setWidget(edit)
+        self.completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.completer.setCompletionMode(
+            QtWidgets.QCompleter.PopupCompletion)
+        self.completer.activated.connect(self.insert)
+        edit.textEdited.connect(self._typed)
+
+    def _word(self):
+        text, at = self.edit.text(), self.edit.cursorPosition()
+        start = at
+        while start > 0 and (text[start - 1].isalnum()
+                             or text[start - 1] == "_"):
+            start -= 1
+        return start, text[start:at]
+
+    def _typed(self, _text: str) -> None:
+        from ..core.params import completions
+        start, word = self._word()
+        if not word or word[0].isdigit():
+            self.completer.popup().hide()
+            return
+        try:
+            offered = completions(word, list(self.names() or []))
+        except Exception:                               # noqa: BLE001
+            offered = []
+        offered = [n for n in offered if n != word]
+        if not offered:
+            self.completer.popup().hide()
+            return
+        self.model.setStringList(offered)
+        self.completer.setCompletionPrefix("")
+        rect = self.edit.cursorRect()
+        rect.setWidth(max(160, self.completer.popup().sizeHintForColumn(0)
+                          + 24))
+        self.completer.complete(rect)
+
+    def insert(self, name: str) -> None:
+        start, word = self._word()
+        text, at = self.edit.text(), self.edit.cursorPosition()
+        self.edit.setText(text[:start] + name + text[at:])
+        self.edit.setCursorPosition(start + len(name))
+        self.edit.textEdited.emit(self.edit.text())
+
+
 class ExpressionEdit(QtWidgets.QWidget):
     """A text field holding a parametric expression, with a live readout.
 
@@ -57,6 +114,10 @@ class ExpressionEdit(QtWidgets.QWidget):
         self.edit = QtWidgets.QLineEdit(str(value))
         self.edit.setMinimumWidth(96)
         layout.addWidget(self.edit, 1)
+        # the parameters' names offered as they are typed
+        self.completer = NameCompleter(
+            self.edit, lambda: list(self.params.scope())
+            if self.params is not None else [])
 
         self.readout = QtWidgets.QLabel("")
         self.readout.setProperty("hint", True)

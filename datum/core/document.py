@@ -591,6 +591,8 @@ class Document:
         # {"name", "min": [x, y, z], "max": [x, y, z]} in the part's own
         # coordinates (asmtools.keepout_clashes)
         self.keepouts: List[Dict[str, Any]] = []
+        # tolerances by parameter name, user or model: "±0.1", "H7"
+        self.tolerances: Dict[str, str] = {}
         # which face is Front, and where Home is: Inventor keeps both in
         # the document, so a part opens the way it was set up
         self.view = ViewSetup()
@@ -1066,8 +1068,36 @@ class Document:
 
     def rename_parameter(self, old: str, new: str) -> None:
         modelparams.rename(self, old, new)
+        if old in self.tolerances:
+            self.tolerances[new] = self.tolerances.pop(old)
         self.params.evaluate_all()
         self.modified = True
+
+    def set_tolerance(self, name: str, text: str) -> None:
+        """A parameter's tolerance: "±0.1", "+0.2/-0.1", "H7"; "" none.
+        Checked against its value, so a class it has no number for is
+        refused here, not on a drawing later."""
+        from . import tolerance
+        text = str(text or "").strip()
+        if not text:
+            self.tolerances.pop(name, None)
+            self.modified = True
+            return
+        value = self.parameter_scope().get(name)
+        if value is None:
+            raise ValueError("there is no parameter called %r" % name)
+        tolerance.parse(text, abs(value) or 1.0)
+        self.tolerances[name] = text
+        self.modified = True
+
+    def tolerance_limits(self, name: str):
+        """A parameter's smallest and largest size, its tolerance on its
+        value; both the value when it has none."""
+        from . import tolerance
+        value = self.parameter_scope().get(name)
+        if value is None:
+            raise ValueError("there is no parameter called %r" % name)
+        return tolerance.limits(value, self.tolerances.get(name, ""))
 
     def remove_feature(self, feature_id: int) -> None:
         index = self.index_of(feature_id)
@@ -1322,6 +1352,14 @@ class Document:
         ctx.code_allowed = document_trusted(self)
         ctx.base_dir = (os.path.dirname(os.path.abspath(self.path))
                         if self.path else "")
+        try:
+            from .materials import library as _materials
+            offset = getattr(_materials().material(self.material),
+                             "hole_offset", 0.0)
+            if offset:
+                ctx.print_allowance = float(offset)
+        except Exception:                               # noqa: BLE001
+            pass
         if self.sheet_metal is not None:
             from .params import ExpressionError, evaluate
             try:
@@ -1981,6 +2019,8 @@ class Document:
                if self.ports else {}),
             **({"keepouts": [dict(k) for k in self.keepouts]}
                if self.keepouts else {}),
+            **({"tolerances": dict(self.tolerances)}
+               if self.tolerances else {}),
             **({"requirements": self.requirements.to_list()}
                if self.requirements else {}),
         }
@@ -2038,6 +2078,8 @@ class Document:
         from .ports import Port
         self.ports = [Port.from_dict(p) for p in data.get("ports") or []]
         self.keepouts = [dict(k) for k in data.get("keepouts") or []]
+        self.tolerances = {str(k): str(v) for k, v in
+                           (data.get("tolerances") or {}).items()}
         self.features = []
         for entry in data.get("features", []):
             try:

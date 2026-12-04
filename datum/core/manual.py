@@ -227,6 +227,7 @@ def build(doc, assembly_path: str, view_name: str, library=None,
         # the box's corners can draw smaller than the outline really does
         # (a lifted sub-assembly drew 10% taller and ran into the header):
         # fit what is drawn, with room left for the arrows
+        drawn = None
         try:
             drawn = hlr.project(shape, direction, up, hidden=False,
                                 tangents=False, fast=True)
@@ -283,5 +284,131 @@ def build(doc, assembly_path: str, view_name: str, library=None,
                 _note(doc, sheet, v, "%dx" % count, cx - cell / 2 + 3.0,
                       box_top - header + 9.0, COUNT_SIZE if cell >= 24
                       else COUNT_SIZE * 0.8, bold=True)
+        # the tools this step takes, and how they are used (#136)
+        tools = []
+        for path, _count in going.values():
+            t = tool_for(path)
+            if t and t not in tools:
+                tools.append(t)
+        if tools:
+            _note(doc, sheet, main, "  ".join(tools), MARGIN, MARGIN + 4.0,
+                  4.0, bold=True, box=(min(width - 2 * MARGIN,
+                                           12.0 + 3.0 * sum(map(len, tools))),
+                                       9.0), frame=True)
+        # a close-up of the small hardware going on, in a corner (#136)
+        try:
+            _inset(doc, sheet, main, assembly, view, step, scale, drawn,
+                   direction, up, library, width)
+        except Exception:
+            pass
     doc.modified = True
     return made
+
+
+# the tool a part is put in with, from what the library made it as
+def tool_for(path: str) -> str:
+    """"Hex key 4 mm ↻" for a socket head screw, "Spanner 8 mm ↻" for a
+    hex bolt or nut, "Screwdriver ↻" for a slotted or cross one; empty for
+    a part that is not a fastener."""
+    try:
+        from . import standard_parts as sp
+        spec = sp.spec_of(path)
+        if not spec or not spec.get("family"):
+            return ""
+        fam = sp.family(spec["family"])
+        dims = fam.row(spec["size"])
+    except Exception:
+        return ""
+    turn = " \u21bb"
+    if fam.kind in ("socket_head", "set_screw", "button", "shoulder") or (
+            fam.drive == "hex" and "s" in dims):
+        return "Hex key %g mm%s" % (dims.get("s", 0), turn)
+    if fam.kind in ("hex_bolt", "nut", "lock_nut", "cap_nut", "square_bolt",
+                    "square_nut"):
+        return "Spanner %g mm%s" % (dims.get("s", 0), turn)
+    if fam.drive == "torx":
+        return "Torx key%s" % turn
+    if fam.drive in ("cross", "slot"):
+        return "Screwdriver%s" % turn
+    return ""
+
+
+def _inset(doc, sheet, main, assembly, view, step, scale, drawn,
+           direction, up, library, width) -> None:
+    """A detail of the main picture round the first small part going on
+    in this step, three times bigger, in the bottom right corner."""
+    if drawn is None:
+        return
+    frame = hlr.camera(direction, up)
+    sizes = explode.sizes(assembly)
+    centres = explode.centres(assembly)
+    moved = view.transforms(step)
+    for oid in view.in_step(step):
+        o = assembly.occurrence(oid)
+        path = assembly.component_path(o) if o is not None else ""
+        if not path:
+            continue
+        shape = library.shape(path)
+        if shape is None or not _is_hardware(path,
+                                             kernel.bounding_box(shape)):
+            continue
+        c = centres.get(oid)
+        if c is None:
+            continue
+        m = moved.get(oid)
+        if m is not None:
+            c = tuple(float(v) for v in (m[:3, :3] @ list(c) + m[:3, 3]))
+        x, y = hlr.to_paper(c, frame, drawn.centre)
+        r = max(6.0, sizes.get(oid, 10.0) * scale * 1.2)
+        zoom = min(4.0, max(2.0, 18.0 / r))
+        inset_r = r * zoom
+        v = View(kind=dwg.DETAIL, parent=main.id, x=width - MARGIN - inset_r,
+                 y=MARGIN + inset_r + 12.0, scale=scale * zoom,
+                 label_visible=False, tangents=False)
+        v.centre = [x * scale, y * scale]
+        v.radius = r
+        v.letter = ""
+        v.ref = main.ref
+        doc.add_view(sheet, v)
+        return
+
+
+def overlaps(doc, sheets=None):
+    """Where a drawing's pages crowd: two views' pictures over each other,
+    or a note over a view; [(sheet name, what, what)].  Details over
+    their own parent are meant (that is what an inset is)."""
+    out = []
+    for sheet in sheets or doc.sheets:
+        boxes = []
+        for v in sheet.views:
+            p = getattr(v, "projection", None)
+            if p is None:
+                continue
+            b = p.box
+            boxes.append(("view %s" % (v.name or v.id), v,
+                          (v.x + b[0], v.y + b[1], v.x + b[2], v.y + b[3])))
+        for i, (na, va, a) in enumerate(boxes):
+            for nb, vb, b in boxes[i + 1:]:
+                if va.parent == vb.id or vb.parent == va.id:
+                    continue
+                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] \
+                        and b[1] < a[3]:
+                    w = min(a[2], b[2]) - max(a[0], b[0])
+                    h = min(a[3], b[3]) - max(a[1], b[1])
+                    if w > 1.0 and h > 1.0:
+                        out.append((sheet.name, na, nb))
+        for note in sheet.annotations:
+            box = getattr(note, "box", None)
+            if not box or not note.points:
+                continue
+            x, y = note.points[0][:2]
+            v = sheet.view(note.view)
+            ox, oy = (v.x, v.y) if v is not None else (0.0, 0.0)
+            nb = (ox + x, oy + y - box[1], ox + x + box[0], oy + y)
+            for na, va, a in boxes:
+                if va.id == note.view:
+                    continue
+                if a[0] < nb[2] and nb[0] < a[2] and a[1] < nb[3] \
+                        and nb[1] < a[3]:
+                    out.append((sheet.name, "a framed note", na))
+    return out

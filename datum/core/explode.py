@@ -224,6 +224,42 @@ class ExplodedView:
                                           for p in path]))
         return out
 
+    def turns_of(self, centres: Dict[int, Sequence[float]],
+                 sizes: Dict[int, float], step: Optional[int] = None,
+                 sweep: float = 270.0
+                 ) -> List[Tuple[int, int, List[Tuple[float, float, float]]]]:
+        """(component, step, arc) for each turn to show: a proper arc
+        round the turn's axis, beside the part, the way it turns, for an
+        arrow along it.  A screw turning on its own axis gets one too:
+        its trail, the path of its middle, is a point."""
+        out = []
+        for move in self._applied(step):
+            if move.kind != TURN or not move.trail:
+                continue
+            if step is not None and step > 0 and move.step != step:
+                continue
+            axis = np.array(_unit(move.direction), float)
+            origin = np.array(move.origin, float)
+            way = 1.0 if move.distance >= 0 else -1.0
+            for oid in move.occurrences:
+                if oid not in centres:
+                    continue
+                c = np.array(centres[oid], float)
+                foot = origin + axis * float(np.dot(c - origin, axis))
+                r = max(0.6 * float(sizes.get(oid, 10.0)), 3.0)
+                ref = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 \
+                    else np.array([0.0, 1.0, 0.0])
+                u = ref - axis * float(np.dot(ref, axis))
+                u /= np.linalg.norm(u)
+                v = np.cross(axis, u)
+                pts = []
+                for k in range(0, 37):
+                    a = math.radians(way * sweep * k / 36)
+                    p = foot + r * (math.cos(a) * u + math.sin(a) * v)
+                    pts.append(tuple(map(float, p)))
+                out.append((oid, move.step, pts))
+        return out
+
     # ----------------------------------------------------------- editing
 
     def add(self, move: Move) -> Move:
@@ -498,3 +534,46 @@ def auto_explode(document, name: str = "", spacing: float = 1.0
                       carry=descendants(i), direction=direction,
                       distance=round(distance, 1)))
     return view
+
+
+def suggest_steps(document, view: "ExplodedView", rounds: int = 6
+                  ) -> List[str]:
+    """The steps put in an order the parts can really go in: the
+    assembly order check (asmcheck.order) is run over the steps as they
+    are, and a part that is in the way of a later one is moved to the
+    step after it, until nothing blocks or ``rounds`` are spent.  Returns
+    what was moved, in words."""
+    from . import asmcheck
+    said: List[str] = []
+    names = {o.id: o.label for o in document.active()}
+    by_name = {v: k for k, v in names.items()}
+    for _round in range(rounds):
+        order = sorted((o.id for o in document.active()
+                        if o.shape is not None),
+                       key=lambda i: (view.step_of(i), i))
+        report = asmcheck.order(document, order)
+        blocked = [f for f in report.findings if f.level == "fault"]
+        if not blocked:
+            break
+        changed = False
+        for f in blocked:
+            if len(f.components) < 2:
+                continue
+            stuck = by_name.get(f.components[0])
+            if stuck is None:
+                continue
+            later = view.step_of(stuck) + 1
+            for name in f.components[1:]:
+                blocker = by_name.get(name)
+                if blocker is None or view.step_of(blocker) == 0:
+                    continue        # the base stays where it is
+                if view.step_of(blocker) >= later:
+                    continue
+                for move in view.moves:
+                    if blocker in move.occurrences:
+                        move.step = max(move.step, later)
+                        changed = True
+                said.append("%s goes on after %s" % (name, names[stuck]))
+        if not changed:
+            break
+    return said

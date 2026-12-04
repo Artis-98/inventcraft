@@ -1143,3 +1143,125 @@ class RuleSet:
                     if rule.enabled]
         finally:
             _automatic = was
+
+
+# ------------------------------------------------------------ the debugger
+
+
+@dataclass
+class Step:
+    line: int
+    text: str
+    values: Dict[str, str]
+    changed: List[str]
+    log: List[str]
+
+
+@dataclass
+class DebugRun:
+    rule: str
+    steps: List["Step"]
+    result: "RuleResult"
+    stopped: str = ""             # why it stopped early, if it did
+
+    def lines(self) -> List[str]:
+        out = []
+        for i, s in enumerate(self.steps, 1):
+            vals = ", ".join("%s=%s" % kv for kv in list(
+                s.values.items())[:6])
+            out.append("%3d  line %d  %s%s" % (i, s.line, s.text.strip(),
+                                               ("   [" + vals + "]")
+                                               if vals else ""))
+        if self.stopped:
+            out.append(self.stopped)
+        if not self.result.ok:
+            out.append("line %d: %s" % (self.result.line, self.result.error))
+        return out
+
+
+def _shown(value: Any) -> Optional[str]:
+    if isinstance(value, bool) or isinstance(value, (int, float, str)):
+        text = repr(value)
+        return text if len(text) <= 60 else text[:57] + "..."
+    if isinstance(value, (list, tuple)) and len(value) <= 8 and all(
+            isinstance(v, (int, float, str, bool)) for v in value):
+        return repr(value)
+    return None
+
+
+def debug(rule: Rule, document, limit: int = 2000,
+          keep: bool = False) -> DebugRun:
+    """Run a rule a line at a time: every line it runs, the rule's own
+    variables as they stand there, what it has set and logged so far.
+    The document is put back as it was afterwards unless ``keep``; a rule
+    that runs more than ``limit`` lines (a loop that never ends) is
+    stopped there."""
+    import json
+    import sys
+
+    before = document.snapshot() if not keep and hasattr(
+        document, "snapshot") else None
+    filename = "<%s>" % rule.name
+    source = rule.source.splitlines()
+    steps: List[Step] = []
+    holder: Dict[str, Any] = {}
+    stop = {"why": ""}
+
+    class _Stop(Exception):
+        pass
+
+    def tracer(frame, event, arg):
+        if frame.f_code.co_filename != filename:
+            return None
+        if event == "line":
+            if len(steps) >= limit:
+                stop["why"] = ("Stopped after %d lines: a loop that does "
+                               "not end?" % limit)
+                raise _Stop()
+            scope = holder.get("scope", {})
+            values = {}
+            for k, v in frame.f_locals.items():
+                if k.startswith("_") or k in scope.get("_names", ()):
+                    continue
+                shown = _shown(v)
+                if shown is not None:
+                    values[k] = shown
+            n = frame.f_lineno
+            steps.append(Step(n, source[n - 1] if 0 < n <= len(source)
+                              else "", values,
+                              list(scope.get("_changes", [])),
+                              list(scope.get("_log_lines", []))))
+        return tracer
+
+    original_env = environment
+
+    def watched(doc):
+        scope = original_env(doc)
+        scope["_names"] = set(scope)
+        holder["scope"] = scope
+        return scope
+
+    g = globals()
+    g["environment"] = watched
+    old = sys.gettrace()
+    sys.settrace(tracer)
+    try:
+        result = run(rule, document)
+    except _Stop:
+        result = RuleResult(rule=rule.name)
+        result.ok = False
+        result.error = stop["why"]
+        result.line = steps[-1].line if steps else 0
+    finally:
+        sys.settrace(old)
+        g["environment"] = original_env
+        if before is not None:
+            try:
+                document.load_dict(json.loads(before))
+                if hasattr(document, "rebuild"):
+                    document.rebuild()
+            except Exception:                               # noqa: BLE001
+                pass
+    if "_Stop" in (result.error or ""):
+        result.error = stop["why"]
+    return DebugRun(rule.name, steps, result, stop["why"])

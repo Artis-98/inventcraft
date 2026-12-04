@@ -800,9 +800,10 @@ class SheetCanvas(QtWidgets.QWidget):
         freely."""
         if note.kind in (dwg.ALIGNED, dwg.ANGULAR):
             return []
+        rows = self._row_snap(sheet, note)
         here = self._label_on_sheet(sheet, note)
         if here is None:
-            return []
+            return rows
         reach = self.ALIGN_PIXELS / max(self.layout().scale, 1e-9)
         best_x = best_y = None
         for other in sheet.annotations:
@@ -823,7 +824,7 @@ class SheetCanvas(QtWidgets.QWidget):
         if best_y is not None:
             shift[1] = best_y[1][1] - here[1]
         if shift == [0.0, 0.0] and best_x is None and best_y is None:
-            return []
+            return rows
         note.offset = [note.offset[0] + shift[0],
                        note.offset[1] + shift[1]] + list(note.offset[2:])
         now = self._label_on_sheet(sheet, note) or here
@@ -832,7 +833,27 @@ class SheetCanvas(QtWidgets.QWidget):
             guides.append((best_x[1], (best_x[1][0], now[1])))
         if best_y is not None:
             guides.append((best_y[1], (now[0], best_y[1][1])))
-        return guides
+        return rows + guides
+
+    def _row_snap(self, sheet: Sheet, note) -> List:
+        """A linear dimension's line pulled onto ISO 129's rows round its
+        view: 10 mm off the outline, then every 7 mm.  The guide along
+        the row, on the sheet."""
+        view = sheet.view(note.view)
+        projection = getattr(view, "projection", None) if view else None
+        if projection is None or note.kind != dwg.LINEAR:
+            return []
+        reach = 1.5 * self.ALIGN_PIXELS / max(self.layout().scale, 1e-9) \
+            / 6.0
+        found = dwg.row_snap(note, projection.box, 1.0,
+                             max(reach, 0.8))
+        if found is None:
+            return []
+        (sx, sy), (ga, gb) = found
+        note.offset = [note.offset[0] + sx, note.offset[1] + sy] \
+            + list(note.offset[2:])
+        return [((view.x + ga[0], view.y + ga[1]),
+                 (view.x + gb[0], view.y + gb[1]))]
 
     def _paint_guides(self, painter: QtGui.QPainter) -> None:
         guides = getattr(self, "_guides", None)

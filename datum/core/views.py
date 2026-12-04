@@ -451,6 +451,22 @@ def _mm(value: float) -> str:
     return text or "0"
 
 
+def fastener_callout(diameter: float, slack: float = 0.02) -> str:
+    """What screw a hole of this size is for, as a callout's tail: an
+    ISO 273 clearance hole or an ISO tap drill, to within ``slack``.  A
+    printed hole opened up by a material's offset still reads as its
+    screw's.  Empty for a hole that is for no screw."""
+    from .generators import CLEARANCE, SIZES, TAP_DRILL
+    for size in SIZES:
+        if abs(TAP_DRILL[size] - diameter) <= slack:
+            return ", %s tap drill" % size
+    # the ISO 273 sizes as they are: a printed hole's own allowance is
+    # not guessed at, or a plain 6 mm hole reads as a 5.8 mm M5 one
+    found = [size for size in SIZES
+             if any(abs(c - diameter) <= slack for c in CLEARANCE[size])]
+    return ", %s clearance" % found[0] if len(found) == 1 else ""
+
+
 def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
                centres_out=None):
     """Inventor's Hole Notes for one view, read off the model: every hole
@@ -521,6 +537,7 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             bore = wider[-1]
             text += "  CBORE %s%s DEPTH %s" % ("\u00d8", _mm(2 * bore[2]),
                                                _mm(bore[4] - bore[3]))
+        text += fastener_callout(2 * r)
         centre = hlr.to_paper(loc, frame, middle)
         widest = max(b[2] for b in group)
         at = (centre[0] * scale + widest * scale * 0.7071,
@@ -1266,7 +1283,16 @@ class Generator:
             document.rebuild(os.path.dirname(os.path.abspath(path)))
         step = origin.step or None
         shape = explode.exploded_shape(document, chosen, step)
-        marks = chosen.trails_of(explode.centres(document), step)
+        centres = explode.centres(document)
+        marks = chosen.trails_of(centres, step)
+        try:
+            turns = chosen.turns_of(centres, explode.sizes(document), step)
+        except Exception:
+            turns = []
+        # a turn rides with the trails, marked as one: (oid, step, arc,
+        # "turn")
+        marks = list(marks) + [(oid, st, arc, "turn")
+                               for oid, st, arc in turns]
         held[key] = (shape, marks, step)
         self._marks_now = marks
         return shape
@@ -1333,7 +1359,28 @@ class Generator:
             x, y = hlr.to_paper(p, frame, projection.centre)
             return (x * scale, y * scale)
 
-        for _oid, _step, path in marks:
+        for mark in marks:
+            if len(mark) > 3 and mark[3] == "turn":
+                # a turn: an arc round its axis, its head where it ends,
+                # the way the part turns (#138)
+                if not (step and getattr(origin, "arrows", True)):
+                    continue
+                points = [paper(p) for p in mark[2]]
+                projection.lines.append(hlr.Polyline(points[:-1],
+                                                     hlr.ARROW))
+                a, b = points[-3], points[-1]
+                span = math.dist(a, b) or 1.0
+                ux, uy = (b[0] - a[0]) / span, (b[1] - a[1]) / span
+                size = 2.6
+                base = (b[0] - ux * size, b[1] - uy * size)
+                left = (base[0] - uy * size * 0.45,
+                        base[1] + ux * size * 0.45)
+                right = (base[0] + uy * size * 0.45,
+                         base[1] - ux * size * 0.45)
+                projection.lines.append(hlr.Polyline(
+                    [b, left, right, b], hlr.ARROWHEAD))
+                continue
+            _oid, _step, path = mark[:3]
             points = [paper(p) for p in path]
             projection.lines.append(hlr.Polyline(points, hlr.TRAIL))
             if not (step and getattr(origin, "arrows", True)):
