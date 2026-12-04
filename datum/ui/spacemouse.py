@@ -29,12 +29,28 @@ they cannot fight, and whichever is talking drives the camera.
 
 from __future__ import annotations
 
+import atexit
 import struct
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore
+
+#: hidapi is not safe to list devices on one thread while another reads
+#: or opens one: with a puck plugged in, the background scan crashed the
+#: process. Every hidapi call holds this; the poll skips a tick rather
+#: than wait for a scan.
+_HID_LOCK = threading.Lock()
+
+#: Scans still listing HID devices. Python tearing itself down while one
+#: is inside hidapi crashes the process on the way out, so exit waits.
+_SCANS: "set[threading.Thread]" = set()
+
+
+def _wait_for_scans() -> None:
+    for scan in list(_SCANS):
+        scan.join(timeout=3.0)
 
 VENDOR_IDS = (0x256F, 0x046D)          # 3Dconnexion, and older Logitech units
 MULTI_AXIS_USAGE_PAGE = 0x01
@@ -64,7 +80,8 @@ def find_devices() -> List[Dict[str, Any]]:
 
     out = []
     try:
-        entries = hid.enumerate()
+        with _HID_LOCK:
+            entries = hid.enumerate()
     except Exception:
         return []
 
@@ -366,14 +383,31 @@ class SpaceMouse(QtCore.QObject):
             except RuntimeError:
                 pass            # the application closed while it looked
 
-        threading.Thread(target=work, name="spacemouse-scan",
-                         daemon=True).start()
+        def run() -> None:
+            try:
+                work()
+            finally:
+                _SCANS.discard(threading.current_thread())
+
+        scan = threading.Thread(target=run, name="spacemouse-scan",
+                                daemon=True)
+        _SCANS.add(scan)
+        # exit hooks run newest first; comtypes adds one that shuts COM
+        # down, and a scan still listing devices after that crashes. Put
+        # the wait back on top each time.
+        atexit.unregister(_wait_for_scans)
+        atexit.register(_wait_for_scans)
+        scan.start()
 
     def _open_entries(self, entries) -> None:
         """Open whatever was found that is not open already."""
         self._scanning = False
         if not entries:
             return
+        with _HID_LOCK:
+            self._open_locked(entries)
+
+    def _open_locked(self, entries) -> None:
 
         import hid
 
@@ -416,6 +450,10 @@ class SpaceMouse(QtCore.QObject):
             self.disconnected.emit()
 
     def _close_all(self) -> None:
+        with _HID_LOCK:
+            self._close_all_locked()
+
+    def _close_all_locked(self) -> None:
         had = bool(self.interfaces)
         for interface in list(self.interfaces):
             try:
@@ -509,6 +547,14 @@ class SpaceMouse(QtCore.QObject):
         The cap is generous because the point is to leave nothing behind; a
         queue that is only partly emptied each poll still grows.
         """
+        if not _HID_LOCK.acquire(blocking=False):
+            return False        # a scan is listing devices; next tick
+        try:
+            return self._drain_locked(consume)
+        finally:
+            _HID_LOCK.release()
+
+    def _drain_locked(self, consume: bool) -> bool:
         got = False
         for interface in list(self.interfaces):
             for _ in range(64):

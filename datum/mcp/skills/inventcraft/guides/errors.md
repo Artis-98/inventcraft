@@ -38,6 +38,7 @@ passed `keep_partial`.
 | `BAD_ORDER` | A move would put a feature before something it uses. | Move it later, or move what it uses first. |
 | `BAD_PAIRING` | That constraint kind does not apply to those two kinds of geometry (say, insert on two flat faces). | The message says what a and b are and which kinds take them. |
 | `BAD_PATH` | A path is relative or has the wrong extension. | Use an absolute path. |
+| `BAD_PRINT` | inspect's print check was given a printer or an up direction it does not know. | The error lists the printers; up is +Z -Z +X -X +Y or -Y. |
 | `BAD_QUERY` | A face or edge query has an unknown key or value. | The message lists the keys it takes. |
 | `BAD_REF` | A reference does not parse or names nothing. | ic://schema/ref has the grammar; find_geometry() hands out @F/@E/@V handles; in one build use "$id" of an op. |
 | `BAD_REQUIREMENT` | A requirement is malformed. | See the requirements() tool description, or ic://guide/requirements. |

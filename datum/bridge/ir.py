@@ -44,6 +44,49 @@ DESCRIPTIONS = {
             "pitch, turns, height, taper, left_hand), or a flat spiral "
             "(method spiral: pitch is how far it moves out each turn).",
     "primitive": "A box, cylinder, sphere, cone or torus.",
+    "shaft": "A turned shaft along an origin axis from its steps: "
+             "sections [{\"d\": 10, \"length\": 20}, {\"bearing\": "
+             "\"6001\", \"fit\": 0, \"count\": 1}, ...], a bearing step "
+             "taking its bore and width; chamfer on both ends, an optional "
+             "bore through the middle. A section may add \"flat\": depth (a D "
+             "flat its full length), \"keyway\": [width, depth], or "
+             "\"groove\": [width, depth, at] (a circlip groove, at from "
+             "the section's start, its far end by default).",
+    "thread": "A thread on round faces (refs), shaft or hole: pitch, "
+              "diameter (its nominal size, from the face if 0), "
+              "left_hand. Cosmetic unless modelled: true, which cuts it "
+              "for real to print; profile iso (60 degrees) or printable "
+              "(45 degree flanks), clearance opens it (0.2 to 0.4).",
+    "bed_split": "Cut a part too big for `printer` (Bambu A1 mini, "
+                 "Bambu A1, Kobra 3 Max) into pieces that fit, `up` the "
+                 "way it prints; connector pins puts pin holes at each "
+                 "cut and the pins as bodies (pin_diameter, pin_depth, "
+                 "clearance).",
+    "lightening": "Windows through a plate (refs: one flat face): "
+                  "pattern square or triangle, cell, web, margin round "
+                  "the edge and holes, corner radius, depth 0 = through. "
+                  "Webs under 0.8 mm are refused.",
+    "boss": "Screw posts at a sketch's points: outer, hole, height, "
+            "hole_depth (0 = all), ribs gussets with rib_thickness and "
+            "rib_length; flip builds the other way.",
+    "snap_fit": "Cantilever hooks at a sketch's points: length, "
+                "thickness, width, hook (how far the catch sticks out), "
+                "angle (0 catches toward the sketch's X).",
+    "grill": "Vent slots through a sketch region: slot, web, margin, "
+             "angle; pattern staggered (with length) is a living hinge "
+             "through a thin plate.",
+    "lip": "Lip and groove on a shelled case's rim (refs: the rim face): "
+           "kind lip or groove, height, clearance.",
+    "hinge": "A print-in-place hinge along X from origin: length, "
+             "knuckles (odd), diameter, pin, leaf, thickness, clearance; "
+             "two new bodies that turn on each other.",
+    "coupon": "A calibration coupon, a body of its own: kind hole or "
+              "peg, nominal, start (off nominal), step, count; each "
+              "labelled with its offset.",
+    "teardrop": "Round holes lying on their side made printable: a 45 "
+                "degree point over each for the print's `up` (+Z, -Y ...); "
+                "every such hole unless faces are picked in refs; truncate "
+                "stops the point level with the hole's top.",
     "fillet": "Rounded edges.",
     "chamfer": "Bevelled edges.",
     "shell": "The solid hollowed to a wall thickness, open where faces "
@@ -55,7 +98,17 @@ NOTES = {
     "operation": "join | cut | intersect | new",
     "extent": "distance | symmetric | through_all | asymmetric | to_plane "
               "| to_next | from_to",
-    "hole_type": "simple | counterbore | countersink",
+    "hole_type": "simple | counterbore | countersink | bearing (a seat "
+                 "for `bearing`, e.g. \"6805\", sized from its table; "
+                 "`bearing_count` side by side, `fit` added to its outside "
+                 "diameter, `lead_in` a chamfer at its mouth; through "
+                 "leaves a shoulder on the outer ring) | clearance | "
+                 "tapped | forming | insert | nut (sized from `size`, "
+                 "e.g. \"M3\": `screw_fit` close/normal/loose, `process` "
+                 "print adds 0.2 to clearance and nut pockets; insert is "
+                 "a heat set insert pocket, nut a hex pocket, both over a "
+                 "clearance bore) ; `bridge_layer` (e.g. 0.2) leaves one "
+                 "layer across the bore under a counterbore, insert or nut",
     "mode": "depends on the type; see the type's own docs",
     "normal": "for a workplane of mode placed: the way it faces",
     "xdir": "for a workplane of mode placed: the way its X runs",
@@ -139,7 +192,7 @@ def kinds(type_name: str) -> Dict[str, str]:
                     next(f.type for f in dataclasses.fields(cls)
                          if f.name == name))):
             out[name] = "shaperef"
-        elif name in FEATURE_LISTS:
+        elif name in FEATURE_LISTS and type_name != "shaft":
             out[name] = "features"
         elif name.endswith("_id") and isinstance(attr, int):
             out[name] = "feature"

@@ -2266,6 +2266,45 @@ class SketchEditor(QtCore.QObject):
         self._touch()
         return True
 
+    def conflict_fix(self):
+        """What one click would do about a conflict: ``(cid, "driven")``
+        for the newest conflicting dimension, else ``(cid, "delete")`` for
+        the newest conflicting constraint; None with nothing in conflict.
+        The newest, since that is nearly always the one just added."""
+        s = self.sketch
+        if s is None or not s.conflicting:
+            return None
+        found = [cid for cid in s.conflicting if cid in s.constraints]
+        if not found:
+            return None
+        dims = [cid for cid in found if s.constraints[cid].is_dimension
+                and s.constraints[cid].driving]
+        if dims:
+            return max(dims), "driven"
+        return max(found), "delete"
+
+    def conflict_fix_text(self) -> str:
+        fix = self.conflict_fix()
+        if fix is None:
+            return ""
+        c = self.sketch.constraints[fix[0]]
+        if fix[1] == "driven":
+            return "Make %s driven" % (c.name or "the dimension")
+        return "Remove the %s constraint" % c.kind.replace("_", " ")
+
+    def fix_conflict(self) -> bool:
+        """Do the one-click fix; True when the sketch no longer conflicts."""
+        fix = self.conflict_fix()
+        if fix is None:
+            return False
+        cid, how = fix
+        if how == "driven":
+            self.set_driven(cid, True)
+        else:
+            self.delete_constraint(cid)
+        self.solve()
+        return not self.sketch.conflicting
+
     def delete_constraint(self, cid: int) -> bool:
         """Drop one constraint, leaving the geometry it held alone."""
         if self.sketch is None or cid not in self.sketch.constraints:

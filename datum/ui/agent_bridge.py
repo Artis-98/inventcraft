@@ -1034,7 +1034,9 @@ class AgentBridge(QtCore.QObject):
         return out
 
     def _op_new_document(self, type: str = "part", units: str = "mm",
-                         name: str = "") -> Dict[str, Any]:
+                         name: str = "", up: str = "Z") -> Dict[str, Any]:
+        if str(up).upper() not in ("Z", "Y"):
+            raise BridgeError("BAD_VALUE", "up is \"Z\" or \"Y\", not %r" % up)
         if type not in ("part", "assembly"):
             raise BridgeError("NOT_YET", "new %s documents come in a later "
                               "phase; parts and assemblies are supported "
@@ -1049,12 +1051,15 @@ class AgentBridge(QtCore.QObject):
         document.units = ucore.known(units)
         if name:
             document.properties["Title"] = name
+        if str(up).upper() == "Y":
+            from ..core.project import view_for_up
+            document.view = view_for_up("Y")
         self.window._adopt(document, fileformat.ASSEMBLY
                            if type == "assembly" else fileformat.PART)
         self.workspace.sync()
         entry = self.workspace.entries[self.workspace.active]
         return {"doc": entry.handle, "revision": entry.revision,
-                "units": ops._units(entry)}
+                "units": ops._units(entry), "up": str(up).upper()}
 
     def _op_drawing_create(self, source: Any = "", size: str = "A3",
                            orientation: str = "landscape",

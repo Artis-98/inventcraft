@@ -162,7 +162,7 @@ menu = QtWidgets.QMenu()
 win.viewport.selected_components = lambda: [first.id]
 ui.context_menu(menu)
 labels = [a.text() for a in menu.actions() if a.text()]
-for wanted in ("Grounded", "Visible", "Suppressed", "Open Part", "Delete"):
+for wanted in ("Grounded", "Visible", "Suppressed", "Open in New Tab", "Delete"):
     check("it offers %s" % wanted, wanted in labels, labels)
 
 
@@ -270,7 +270,7 @@ win.viewport.menu_component = lambda: first.id     # but the cursor is there
 menu = QtWidgets.QMenu()
 ui.context_menu(menu)
 labels = [a.text() for a in menu.actions() if a.text()]
-for wanted in ("Grounded", "Visible", "Suppressed", "Open Part", "Delete"):
+for wanted in ("Grounded", "Visible", "Suppressed", "Open in New Tab", "Delete"):
     check("with nothing selected it still offers %s" % wanted,
           wanted in labels, labels)
 
@@ -279,7 +279,7 @@ win.viewport.menu_component = lambda: None
 menu = QtWidgets.QMenu()
 ui.context_menu(menu)
 labels = [a.text() for a in menu.actions() if a.text()]
-check("no component entries", "Open Part" not in labels, labels)
+check("no component entries", "Open in New Tab" not in labels, labels)
 check("but Place Component is still there",
       "Place Component..." in labels, labels)
 

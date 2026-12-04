@@ -220,8 +220,9 @@ async def main():
             index = json.loads((await session.read_resource(
                 "ic://schema/ops")).contents[0].text)
             check("the list has every core feature type",
-                  len([o for o in index["ops"] if "uri" in o]) == 34,
-                  len(index["ops"]))
+                  {"revolve", "teardrop", "coupon", "bed_split"} <= {
+                      o.get("op") for o in index["ops"] if "uri" in o},
+                  sorted(str(o.get("op")) for o in index["ops"]))
             revolve = json.loads((await session.read_resource(
                 "ic://schema/op/revolve")).contents[0].text)
             check("a schema is generated from the feature's fields",

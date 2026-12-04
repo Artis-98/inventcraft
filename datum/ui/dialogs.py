@@ -23,6 +23,7 @@ from ..core.features import (
     OPERATIONS, ChamferFeature, ExtrudeFeature, Feature, FilletFeature,
     HoleFeature, ImportFeature, LoftFeature, MirrorFeature, MoveFeature,
     PatternFeature, PrimitiveFeature, RevolveFeature, ShellFeature,
+    ShaftFeature, TeardropFeature,
     SketchFeature, SweepFeature, WorkPlaneFeature, CodeFeature,
     AXIS_PREFIX, WorkAxisFeature, CoilFeature, COIL_METHODS,
     SplitFeature, CombineFeature, EmbossFeature, SheetFaceFeature,
@@ -31,6 +32,11 @@ from ..core.features import (
     FrameMemberFeature, ThreadFeature,
 )
 from ..core.naming import RefSet
+from ..core.printfeatures import (
+    BedSplitFeature, BossFeature, CouponFeature, GrillFeature,
+    HingeFeature,
+    LighteningFeature, LipFeature, SnapFitFeature,
+)
 from . import icons
 from .theme import C
 from .widgets import ExpressionEdit, FormRows, SegmentedControl, SelectionField
@@ -335,6 +341,8 @@ class FeatureDialog(QtWidgets.QDialog):
                 w.toggled.connect(lambda _=False: self.preview())
             elif isinstance(w, QtWidgets.QLineEdit):
                 w.textChanged.connect(lambda _="": self.preview())
+            elif isinstance(w, QtWidgets.QSpinBox):
+                w.valueChanged.connect(lambda _=0: self.preview())
 
     def _preview_soon(self) -> None:
         if self._updating or self._closed:
@@ -987,6 +995,12 @@ class ExtrudeDialog(FeatureDialog):
         self.taper2 = self.expression(self.feature.taper2, "deg")
         self.taper2.setToolTip("The other way's own taper")
         self.form.add("Taper B", self.taper2)
+        self.fit = self.expression(self.feature.fit)
+        self.fit.setToolTip(
+            "A fitting clearance: a cut's profile grows by it, a join's "
+            "shrinks, so a tab and its slot drawn to the same sketch fit "
+            "together. 0.1 to 0.3 for a print, 0 for drawn size")
+        self.form.add("Fit", self.fit)
 
         self.extent.currentIndexChanged.connect(
             lambda _=0: self._sync_enabled())
@@ -1074,6 +1088,7 @@ class ExtrudeDialog(FeatureDialog):
         self.distance2.set_text(self.feature.distance2)
         self.taper.set_text(self.feature.taper)
         self.taper2.set_text(self.feature.taper2)
+        self.fit.set_text(self.feature.fit)
         self.to_end.set_value(self.feature.to_plane, self.feature.to_ref)
         self.from_end.set_value(self.feature.from_plane,
                                 self.feature.from_ref)
@@ -1108,6 +1123,7 @@ class ExtrudeDialog(FeatureDialog):
         self.feature.extend_face = self.extend_face.isChecked()
         self.feature.taper = self.taper.text()
         self.feature.taper2 = self.taper2.text()
+        self.feature.fit = self.fit.text()
         thin = self.thin.isChecked()
         matching = (self.match.isChecked() and bool(self._open_sketch)
                     and not thin)
@@ -1574,8 +1590,57 @@ class HoleDialog(FeatureDialog):
         self.kind.addItem("Simple", "simple")
         self.kind.addItem("Counterbore", "counterbore")
         self.kind.addItem("Countersink", "countersink")
+        self.kind.addItem("Bearing seat", "bearing")
+        from ..core import holes
+        for key, label in holes.SCREW_TYPES.items():
+            self.kind.addItem(label, key)
         self.bind(self.kind)
         self.form.add("Type", self.kind)
+
+        self.size = QtWidgets.QComboBox()
+        self.size.setEditable(True)
+        for name in holes.sizes():
+            self.size.addItem(name, name)
+        self.bind(self.size)
+        self.form.add("Screw", self.size)
+        self.screw_fit = QtWidgets.QComboBox()
+        for key in holes.FITS:
+            self.screw_fit.addItem(key.capitalize(), key)
+        self.screw_fit.setToolTip("Clearance by ISO 273: close, normal or "
+                                  "loose")
+        self.bind(self.screw_fit)
+        self.form.add("Fit", self.screw_fit)
+        self.process = QtWidgets.QComboBox()
+        self.process.addItem("Printed", "print")
+        self.process.addItem("Machined", "machine")
+        self.process.setToolTip(
+            "A printed hole comes out smaller than drawn, so printed "
+            "clearance holes and nut pockets are drawn %.1f mm larger"
+            % holes.PRINT_ALLOWANCE)
+        self.bind(self.process)
+        self.form.add("Made by", self.process)
+
+        from ..core import bearings
+        self.bearing = QtWidgets.QComboBox()
+        self.bearing.setEditable(True)
+        for name, (d, od, w) in bearings.TABLE.items():
+            self.bearing.addItem("%s   %g x %g x %g" % (name, d, od, w), name)
+        self.bind(self.bearing)
+        self.form.add("Bearing", self.bearing)
+        self.bearing_count = QtWidgets.QSpinBox()
+        self.bearing_count.setRange(1, 4)
+        self.bearing_count.setToolTip("Bearings side by side in the seat")
+        self.bind(self.bearing_count)
+        self.form.add("Side by side", self.bearing_count)
+        self.fit = self.expression(self.feature.fit)
+        self.fit.setToolTip("Added to the bearing's outside diameter: 0.1 "
+                            "to 0.2 for a printed part, a little under 0 "
+                            "for a press fit in metal")
+        self.form.add("Fit", self.fit)
+        self.lead_in = self.expression(self.feature.lead_in)
+        self.lead_in.setToolTip("A chamfer at the seat's mouth, so the "
+                                "bearing finds its way in; 0 for none")
+        self.form.add("Lead-in", self.lead_in)
 
         self.diameter = self.expression(self.feature.diameter)
         self.form.add("Diameter", self.diameter)
@@ -1596,6 +1661,14 @@ class HoleDialog(FeatureDialog):
         self.cs_angle = self.expression(self.feature.cs_angle, "deg")
         self.form.add("C'sink angle", self.cs_angle)
 
+        self.bridge_layer = self.expression(self.feature.bridge_layer)
+        self.bridge_layer.setToolTip(
+            "Printing with the counterbore, insert or nut on the bed: one "
+            "layer left across the bore, so the floor above it prints as "
+            "a bridge. Drill it through afterwards. 0 for none, a layer "
+            "height (0.2) for one")
+        self.form.add("Bridge layer", self.bridge_layer)
+
         self.flip = QtWidgets.QCheckBox("Flip drill direction")
         self.bind(self.flip)
         self.form.add("", self.flip)
@@ -1604,8 +1677,25 @@ class HoleDialog(FeatureDialog):
         self.through.toggled.connect(self._sync_enabled)
 
     def _sync_enabled(self):
+        from ..core import holes
         kind = self.kind.currentData()
-        self.depth.setEnabled(not self.through.isChecked())
+        seat = kind == "bearing"
+        screw = kind in holes.SCREW_TYPES
+        for widget in (self.bearing, self.bearing_count, self.fit,
+                       self.lead_in):
+            widget.setEnabled(seat)
+        self.size.setEnabled(screw)
+        self.screw_fit.setEnabled(kind in ("clearance", "insert", "nut"))
+        self.process.setEnabled(screw)
+        self.bridge_layer.setEnabled(kind in ("counterbore", "insert",
+                                              "nut"))
+        self.diameter.setEnabled(not seat and not screw)
+        self.depth.setEnabled(not self.through.isChecked() and not seat)
+        if seat or screw:
+            self.cb_diameter.setEnabled(False)
+            self.cb_depth.setEnabled(False)
+            self.cs_angle.setEnabled(False)
+            return
         self.cb_diameter.setEnabled(kind != "simple")
         self.cb_depth.setEnabled(kind == "counterbore")
         self.cs_angle.setEnabled(kind == "countersink")
@@ -1740,10 +1830,39 @@ class HoleDialog(FeatureDialog):
         self.cb_depth.set_text(self.feature.cb_depth)
         self.cs_angle.set_text(self.feature.cs_angle)
         self.flip.setChecked(self.feature.flip)
+        pos = self.bearing.findData(self.feature.bearing)
+        if pos >= 0:
+            self.bearing.setCurrentIndex(pos)
+        else:
+            self.bearing.setEditText(self.feature.bearing)
+        self.bearing_count.setValue(max(1, self.feature.bearing_count))
+        self.fit.set_text(self.feature.fit)
+        self.lead_in.set_text(self.feature.lead_in)
+        pos = self.size.findData(self.feature.size)
+        if pos >= 0:
+            self.size.setCurrentIndex(pos)
+        else:
+            self.size.setEditText(self.feature.size)
+        self.screw_fit.setCurrentIndex(max(0, self.screw_fit.findData(
+            self.feature.screw_fit)))
+        self.process.setCurrentIndex(max(0, self.process.findData(
+            self.feature.process)))
+        self.bridge_layer.set_text(self.feature.bridge_layer)
         self._sync_enabled()
+
+    def _bearing_name(self) -> str:
+        text = self.bearing.currentText().strip()
+        data = self.bearing.currentData()
+        if data and text == self.bearing.itemText(self.bearing.currentIndex()):
+            return str(data)
+        return text.split()[0] if text else "608"
 
     def store(self):
         self.feature.sketch_id = int(self.sketch.currentData() or 0)
+        self.feature.bearing = self._bearing_name()
+        self.feature.bearing_count = self.bearing_count.value()
+        self.feature.fit = self.fit.text()
+        self.feature.lead_in = self.lead_in.text()
         self.feature.points = list(self._chosen)
         self.feature.solids = self.picked_solids()
         self.feature.hole_type = self.kind.currentData()
@@ -1754,6 +1873,345 @@ class HoleDialog(FeatureDialog):
         self.feature.cb_depth = self.cb_depth.text()
         self.feature.cs_angle = self.cs_angle.text()
         self.feature.flip = self.flip.isChecked()
+        self.feature.size = self.size.currentText().strip() or "M3"
+        self.feature.screw_fit = self.screw_fit.currentData() or "normal"
+        self.feature.process = self.process.currentData() or "print"
+        self.feature.bridge_layer = self.bridge_layer.text()
+
+
+class TeardropDialog(FeatureDialog):
+    """Teardrop: holes lying on their side get a 45 degree point, so they
+    print without a sagging top.  No faces picked: every one there is."""
+
+    UPS = (("+Z", "Z up"), ("-Z", "Z down"), ("+X", "X up"),
+           ("-X", "X down"), ("+Y", "Y up"), ("-Y", "Y down"))
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        super().__init__(host, feature, "Teardrop", "hole", is_new,
+                         snapshot)
+
+    def build(self):
+        self.picker = SelectionField("Select holes (none: all of them)")
+        self.picker.pick_toggled.connect(self._toggle_pick)
+        self.picker.cleared.connect(self._clear)
+        self.form.add("Holes", self.picker)
+        self.up = QtWidgets.QComboBox()
+        for key, label in self.UPS:
+            self.up.addItem(label, key)
+        self.up.setToolTip("Which way of the part points up on the "
+                           "printer")
+        self.bind(self.up)
+        self.form.add("Printed", self.up)
+        self.truncate = QtWidgets.QCheckBox("Flat top")
+        self.truncate.setToolTip("Stop the point level with the top of the "
+                                 "hole: a short bridge instead of a tip")
+        self.bind(self.truncate)
+        self.form.add("", self.truncate)
+        self.smallest = self.expression(self.feature.smallest)
+        self.smallest.setToolTip("Holes smaller across than this bridge "
+                                 "well enough and are left round")
+        self.form.add("Smallest", self.smallest)
+        self.solids_row()
+
+    def _toggle_pick(self, on: bool) -> None:
+        self.host.set_pick_mode("face" if on else None)
+
+    def wants_selection(self):
+        return "face" if self.picker.picking else None
+
+    def _clear(self) -> None:
+        from ..core.naming import RefSet
+        self.feature.refs = RefSet()
+        self.picker.set_count(0, "face")
+        self.host.viewport.clear_selection()
+        self.preview()
+
+    def on_selection(self) -> None:
+        from ..core.naming import RefSet
+        if not self.picker.picking or getattr(self, "_in_selection", False):
+            return
+        picked = self.host.viewport.selected_faces()
+        base = self.host.pick_shape()
+        if not picked or base is None:
+            return
+        self._in_selection = True
+        try:
+            fresh = RefSet()
+            fresh.capture_from(base, "face", picked)
+            for ref in fresh:
+                match = next((e for e in self.feature.refs
+                              if e.same_as(ref)), None)
+                if match is not None:
+                    self.feature.refs.refs.remove(match)
+                else:
+                    self.feature.refs.add(ref)
+            self.picker.set_count(len(self.feature.refs), "face")
+            self.host.viewport.clear_selection()
+        finally:
+            self._in_selection = False
+        self.preview()
+
+    def load(self):
+        self.up.setCurrentIndex(max(0, self.up.findData(self.feature.up)))
+        self.truncate.setChecked(self.feature.truncate)
+        self.smallest.set_text(self.feature.smallest)
+        self.picker.set_count(len(self.feature.refs), "face")
+
+    def store(self):
+        self.feature.up = self.up.currentData() or "+Z"
+        self.feature.truncate = self.truncate.isChecked()
+        self.feature.smallest = self.smallest.text()
+        self.feature.solids = self.picked_solids()
+
+
+class FieldsDialog(FeatureDialog):
+    """A dialog made from a list of fields, for the 3D print features:
+    each row (attribute, label, kind, choices, tooltip), kind one of
+    "expr", "deg", "int", "bool", "choice", "sketch" or "face" (a picker
+    for one flat face)."""
+
+    TITLE = "Feature"
+    ICON = "extrude"
+    FIELDS: Tuple = ()
+    NOTE = ""
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        super().__init__(host, feature, self.TITLE, self.ICON, is_new,
+                         snapshot)
+
+    def build(self):
+        self.widgets = {}
+        self.picker = None
+        if self.NOTE:
+            note = QtWidgets.QLabel(self.NOTE)
+            note.setProperty("hint", True)
+            note.setWordWrap(True)
+            self.form.add("", note)
+        for attr, label, kind, choices, tip in self.FIELDS:
+            value = getattr(self.feature, attr)
+            if kind in ("expr", "deg"):
+                w = self.expression(str(value), "deg" if kind == "deg"
+                                    else "mm")
+            elif kind == "int":
+                w = QtWidgets.QSpinBox()
+                w.setRange(*(choices or (0, 99)))
+                self.bind(w)
+            elif kind == "bool":
+                w = QtWidgets.QCheckBox(label)
+                self.bind(w)
+                label = ""
+            elif kind == "choice":
+                w = QtWidgets.QComboBox()
+                for data, text in choices:
+                    w.addItem(text, data)
+                self.bind(w)
+            elif kind == "sketch":
+                w = self.sketch_combo(int(value or 0))
+            elif kind == "face":
+                w = SelectionField("Select a flat face")
+                w.pick_toggled.connect(
+                    lambda on: self.host.set_pick_mode("face" if on
+                                                       else None))
+                w.cleared.connect(self._clear_face)
+                self.picker = w
+                QtCore.QTimer.singleShot(
+                    0, lambda f=w: f.set_picking(True))
+            else:
+                raise ValueError(kind)
+            if tip:
+                w.setToolTip(tip)
+            self.widgets[attr] = (w, kind)
+            self.form.add(label, w)
+
+    def wants_selection(self):
+        return "face" if self.picker is not None and self.picker.picking \
+            else None
+
+    def _clear_face(self):
+        self.feature.refs = RefSet()
+        self.picker.set_count(0, "face")
+        self.host.viewport.clear_selection()
+        self.preview()
+
+    def on_selection(self):
+        if self.picker is None or not self.picker.picking \
+                or self._in_selection:
+            return
+        picked = self.host.viewport.selected_faces()
+        base = self.host.pick_shape()
+        if not picked or base is None:
+            return
+        self._in_selection = True
+        try:
+            fresh = RefSet()
+            fresh.capture_from(base, "face", picked[-1:])
+            self.feature.refs = fresh
+            self.picker.set_count(len(fresh), "face")
+            self.host.viewport.clear_selection()
+        finally:
+            self._in_selection = False
+        self.preview()
+
+    def load(self):
+        for attr, (w, kind) in self.widgets.items():
+            value = getattr(self.feature, attr)
+            if kind in ("expr", "deg"):
+                w.set_text(str(value))
+            elif kind == "int":
+                w.setValue(int(value))
+            elif kind == "bool":
+                w.setChecked(bool(value))
+            elif kind == "choice":
+                w.setCurrentIndex(max(0, w.findData(value)))
+            elif kind == "sketch":
+                w.setCurrentIndex(max(0, w.findData(int(value or 0))))
+            elif kind == "face":
+                w.set_count(len(self.feature.refs), "face")
+
+    def store(self):
+        for attr, (w, kind) in self.widgets.items():
+            if kind in ("expr", "deg"):
+                setattr(self.feature, attr, w.text())
+            elif kind == "int":
+                setattr(self.feature, attr, w.value())
+            elif kind == "bool":
+                setattr(self.feature, attr, w.isChecked())
+            elif kind == "choice":
+                setattr(self.feature, attr, w.currentData())
+            elif kind == "sketch":
+                setattr(self.feature, attr, int(w.currentData() or 0))
+
+
+_PRINTERS = (("Bambu A1 mini", "Bambu A1 mini"), ("Bambu A1", "Bambu A1"),
+             ("Anycubic Kobra 3 Max", "Kobra 3 Max"))
+_UPS = (("+Z", "Z up"), ("-Z", "Z down"), ("+X", "X up"), ("-X", "X down"),
+        ("+Y", "Y up"), ("-Y", "Y down"))
+
+
+class BedSplitDialog(FieldsDialog):
+    TITLE, ICON = "Split for Bed", "split"
+    NOTE = ("Cuts the part into pieces that fit the printer, with holes "
+            "for pins at each cut and the pins as bodies to print.")
+    FIELDS = (
+        ("printer", "Printer", "choice", _PRINTERS, ""),
+        ("up", "Printed", "choice", _UPS, "Which way is up on the bed"),
+        ("connector", "Join with", "choice",
+         (("pins", "Pins"), ("none", "Nothing")), ""),
+        ("pin_diameter", "Pin diameter", "expr", None, ""),
+        ("pin_depth", "Pin depth", "expr", None, "Into each piece"),
+        ("clearance", "Clearance", "expr", None,
+         "Added to the pin holes so the printed pins go in"),
+    )
+
+
+class LighteningDialog(FieldsDialog):
+    TITLE, ICON = "Lightening", "hole"
+    NOTE = ("Windows through a plate, inside a margin round its edge and "
+            "every hole; webs under two lines are refused.")
+    FIELDS = (
+        ("refs", "Face", "face", None, "The face the windows go through"),
+        ("pattern", "Pattern", "choice",
+         (("square", "Squares"), ("triangle", "Triangles")), ""),
+        ("cell", "Window", "expr", None, "How big each window is"),
+        ("web", "Web", "expr", None, "Material left between windows"),
+        ("margin", "Margin", "expr", None,
+         "Kept round the edge and every hole"),
+        ("corner", "Corner radius", "expr", None, ""),
+        ("depth", "Depth", "expr", None, "0 cuts through"),
+    )
+
+
+class BossDialog(FieldsDialog):
+    TITLE, ICON = "Boss", "extrude"
+    NOTE = "Screw posts at the sketch's points, with gussets round them."
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("outer", "Outside", "expr", None, ""),
+        ("hole", "Hole", "expr", None,
+         "2.6 takes an M3 forming its own thread; 4.0 an M3 heat insert"),
+        ("height", "Height", "expr", None, ""),
+        ("hole_depth", "Hole depth", "expr", None, "0: the whole height"),
+        ("ribs", "Gussets", "int", (0, 8), ""),
+        ("rib_thickness", "Gusset", "expr", None, ""),
+        ("rib_length", "Gusset reach", "expr", None, ""),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class SnapFitDialog(FieldsDialog):
+    TITLE, ICON = "Snap Fit", "extrude"
+    NOTE = "Cantilever hooks at the sketch's points."
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("length", "Length", "expr", None, ""),
+        ("thickness", "Thickness", "expr", None,
+         "1.2 to 2 for PLA or PETG; thicker is stiffer and breaks sooner"),
+        ("width", "Width", "expr", None, ""),
+        ("hook", "Hook", "expr", None, "How far the catch sticks out"),
+        ("angle", "Facing", "deg", None, "0 catches toward the sketch's X"),
+        ("flip", "Other way", "bool", None, ""),
+    )
+
+
+class GrillDialog(FieldsDialog):
+    TITLE, ICON = "Grill", "pattern"
+    NOTE = ("Slots through the sketch's region. Staggered slots through "
+            "a thin plate make a living hinge.")
+    FIELDS = (
+        ("sketch_id", "Sketch", "sketch", None, ""),
+        ("pattern", "Pattern", "choice",
+         (("slots", "Slots"), ("staggered", "Staggered (living hinge)")),
+         ""),
+        ("slot", "Slot", "expr", None, ""),
+        ("web", "Web", "expr", None, ""),
+        ("margin", "Margin", "expr", None, ""),
+        ("angle", "Angle", "deg", None, ""),
+        ("length", "Slot length", "expr", None, "For staggered slots"),
+    )
+
+
+class LipDialog(FieldsDialog):
+    TITLE, ICON = "Lip", "shell"
+    NOTE = ("Pick the rim of a shelled case: a lip on one half, the "
+            "groove on the other.")
+    FIELDS = (
+        ("refs", "Rim", "face", None, ""),
+        ("kind", "Make", "choice", (("lip", "Lip"), ("groove", "Groove")),
+         ""),
+        ("height", "Height", "expr", None, ""),
+        ("clearance", "Clearance", "expr", None, ""),
+    )
+
+
+class HingeDialog(FieldsDialog):
+    TITLE, ICON = "Hinge", "revolve"
+    NOTE = ("A hinge that prints assembled, along X: two leaves, "
+            "the pin free in every other knuckle.")
+    FIELDS = (
+        ("length", "Length", "expr", None, ""),
+        ("knuckles", "Knuckles", "int", (3, 15), "Odd: both ends on one "
+         "leaf"),
+        ("diameter", "Knuckle", "expr", None, ""),
+        ("pin", "Pin", "expr", None, ""),
+        ("leaf", "Leaf width", "expr", None, ""),
+        ("thickness", "Leaf thickness", "expr", None, ""),
+        ("clearance", "Clearance", "expr", None,
+         "Round the pin and between the knuckles: 0.3 to 0.5 prints free"),
+    )
+
+
+class CouponDialog(FieldsDialog):
+    TITLE, ICON = "Calibration Coupon", "hole"
+    NOTE = ("A strip of holes or pegs round a nominal size, each "
+            "labelled; print it and the one that fits is your fit.")
+    FIELDS = (
+        ("kind", "Of", "choice", (("hole", "Holes"), ("peg", "Pegs")), ""),
+        ("nominal", "Nominal", "expr", None, ""),
+        ("start", "From", "expr", None, "Off nominal, the first one"),
+        ("step", "Step", "expr", None, ""),
+        ("count", "How many", "int", (2, 20), ""),
+        ("thickness", "Thickness", "expr", None, ""),
+    )
 
 
 class EdgeOpDialog(FeatureDialog):
@@ -1998,10 +2456,39 @@ class ShellDialog(FeatureDialog):
         self.thickness = self.expression(self.feature.thickness)
         self.form.add("Wall", self.thickness)
 
+        self.form.add_separator()
+        self.unique_picker = SelectionField("Select faces")
+        self.unique_picker.pick_toggled.connect(self._unique_toggled)
+        self.unique_picker.cleared.connect(self._clear_unique)
+        self.unique_picker.setToolTip(
+            "Faces whose wall is its own thickness: a thicker floor, a "
+            "thinner rim")
+        self.form.add("Unique faces", self.unique_picker)
+        self.unique_thickness = self.expression(self.feature.unique_thickness)
+        self.form.add("Their wall", self.unique_thickness)
+        self.picker.pick_toggled.connect(self._open_toggled)
+
         QtCore.QTimer.singleShot(0, lambda: self.picker.set_picking(True))
 
+    def _open_toggled(self, on):
+        if on and self.unique_picker.picking:
+            self.unique_picker.set_picking(False)
+
+    def _unique_toggled(self, on):
+        if on and self.picker.picking:
+            self.picker.set_picking(False)
+        self.host.set_pick_mode("face" if on or self.picker.picking
+                                else None)
+
     def wants_selection(self):
-        return "face" if self.picker.picking else None
+        return "face" if (self.picker.picking
+                          or self.unique_picker.picking) else None
+
+    def _clear_unique(self):
+        self.feature.unique_refs = RefSet()
+        self.unique_picker.set_count(0, "face")
+        self.host.viewport.clear_selection()
+        self.preview()
 
     def _clear(self):
         self.feature.refs = RefSet()
@@ -2011,8 +2498,11 @@ class ShellDialog(FeatureDialog):
 
     def on_selection(self):
         # additive, for the same reason as the fillet/chamfer picker
-        if not self.picker.picking or self._in_selection:
+        unique = self.unique_picker.picking
+        if not (self.picker.picking or unique) or self._in_selection:
             return
+        target = self.feature.unique_refs if unique else self.feature.refs
+        field_ = self.unique_picker if unique else self.picker
         picked = self.host.viewport.selected_faces()
         if not picked:
             return
@@ -2026,14 +2516,14 @@ class ShellDialog(FeatureDialog):
             fresh = RefSet()
             fresh.capture_from(base, "face", picked)
             for ref in fresh:
-                match = next((e for e in self.feature.refs
+                match = next((e for e in target
                               if e.same_as(ref)), None)
                 if match is not None:
-                    self.feature.refs.refs.remove(match)
+                    target.refs.remove(match)
                 else:
-                    self.feature.refs.add(ref)
+                    target.add(ref)
 
-            self.picker.set_count(len(self.feature.refs), "face")
+            field_.set_count(len(target), "face")
             self.host.viewport.clear_selection()
         finally:
             self._in_selection = False
@@ -2042,9 +2532,12 @@ class ShellDialog(FeatureDialog):
     def load(self):
         self.picker.set_count(len(self.feature.refs), "face")
         self.thickness.set_text(self.feature.thickness)
+        self.unique_picker.set_count(len(self.feature.unique_refs), "face")
+        self.unique_thickness.set_text(self.feature.unique_thickness)
 
     def store(self):
         self.feature.thickness = self.thickness.text()
+        self.feature.unique_thickness = self.unique_thickness.text()
 
 
 class ThreadDialog(FeatureDialog):
@@ -2055,6 +2548,11 @@ class ThreadDialog(FeatureDialog):
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Thread", "thread", is_new, snapshot)
+
+    def _sync_modelled(self) -> None:
+        on = self.modelled.isChecked()
+        self.profile.setEnabled(on)
+        self.clearance.setEnabled(on)
 
     def build(self):
         from ..core import threads
@@ -2098,6 +2596,26 @@ class ThreadDialog(FeatureDialog):
         self.form.add("Length", self.length)
         self.offset = self.expression(self.feature.offset)
         self.form.add("Offset", self.offset)
+
+        self.form.add_separator()
+        self.modelled = QtWidgets.QCheckBox("Modelled, to print")
+        self.modelled.setToolTip("Cut the thread for real instead of "
+                                 "drawing it: a bolt or nut that prints")
+        self.bind(self.modelled)
+        self.form.add("", self.modelled)
+        self.profile = QtWidgets.QComboBox()
+        self.profile.addItem("ISO 60 degrees", "iso")
+        self.profile.addItem("Printable 90 degrees", "printable")
+        self.profile.setToolTip("Printable: flanks at 45 degrees, so the "
+                                "thread prints standing up without "
+                                "sagging, and a little shallower")
+        self.bind(self.profile)
+        self.form.add("Profile", self.profile)
+        self.clearance = self.expression(self.feature.clearance)
+        self.clearance.setToolTip("Opens the thread up so a printed bolt "
+                                  "and nut go together: 0.2 to 0.4")
+        self.form.add("Clearance", self.clearance)
+        self.modelled.toggled.connect(self._sync_modelled)
 
         self.standard.currentIndexChanged.connect(lambda _i: self._sizes())
         self.size.currentIndexChanged.connect(lambda _i: self._size_chosen())
@@ -2207,6 +2725,11 @@ class ThreadDialog(FeatureDialog):
         self.length.setEnabled(not f.full_length)
         self.length.set_text(f.length)
         self.offset.set_text(f.offset)
+        self.modelled.setChecked(f.modelled)
+        self.profile.setCurrentIndex(max(0, self.profile.findData(
+            f.profile)))
+        self.clearance.set_text(f.clearance)
+        self._sync_modelled()
 
     def store(self):
         f = self.feature
@@ -2222,6 +2745,9 @@ class ThreadDialog(FeatureDialog):
         f.full_length = self.full.isChecked()
         f.length = self.length.text()
         f.offset = self.offset.text()
+        f.modelled = self.modelled.isChecked()
+        f.profile = self.profile.currentData() or "iso"
+        f.clearance = self.clearance.text()
 
 
 class AxisField(QtWidgets.QWidget):
@@ -3095,6 +3621,137 @@ class PrimitiveDialog(FeatureDialog):
         self.feature.origin = (self.ox.text(), self.oy.text(), self.oz.text())
         self.feature.centred = self.centred.isChecked()
         self.feature.name = self.feature.name
+
+
+class ShaftDialog(FeatureDialog):
+    """A turned shaft as a table of steps: a bearing's name fills in its
+    bore and width, or a diameter and length typed by hand."""
+
+    COLUMNS = (("bearing", "Bearing"), ("d", "Diameter"),
+               ("length", "Length"), ("flat", "Flat"),
+               ("keyway", "Keyway"), ("groove", "Groove"))
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        super().__init__(host, feature, "Shaft", "revolve", is_new, snapshot)
+
+    def build(self):
+        self.axis = QtWidgets.QComboBox()
+        for key in ("X", "Y", "Z"):
+            self.axis.addItem(key + " axis", key)
+        self.bind(self.axis)
+        self.form.add("Along", self.axis)
+
+        self.boolean_row()
+        self.form.add_separator()
+
+        self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
+        self.table.setHorizontalHeaderLabels([c[1] for c in self.COLUMNS])
+        self.table.horizontalHeader().setSectionResizeMode(
+            QtWidgets.QHeaderView.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setMinimumHeight(150)
+        self.table.setToolTip(
+            "One row a step, from the start of the shaft. A bearing's name "
+            "(608, 6805, LM8UU) gives its bore and width; leave the length "
+            "empty to take the bearing's own.\nFlat: its depth. Keyway: "
+            "width x depth. Groove (circlip): width x depth, or width x "
+            "depth x where from the step's start.")
+        self.table.itemChanged.connect(lambda _=None: self._preview_soon())
+        self.form.add("Steps", self.table)
+
+        buttons = QtWidgets.QHBoxLayout()
+        add = QtWidgets.QPushButton("Add Step")
+        add.clicked.connect(self._add_row)
+        remove = QtWidgets.QPushButton("Remove Step")
+        remove.clicked.connect(self._remove_row)
+        buttons.addWidget(add)
+        buttons.addWidget(remove)
+        holder = QtWidgets.QWidget()
+        holder.setLayout(buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        self.form.add("", holder)
+
+        self.form.add_separator()
+        self.chamfer = self.expression(self.feature.chamfer)
+        self.form.add("End chamfer", self.chamfer)
+        self.bore = self.expression(self.feature.bore)
+        self.bore.setToolTip("A hole through the middle, 0 for none")
+        self.form.add("Bore", self.bore)
+        self.form.add_separator()
+        self.ox = self.expression(self.feature.origin[0])
+        self.form.add("Start X", self.ox)
+        self.oy = self.expression(self.feature.origin[1])
+        self.form.add("Start Y", self.oy)
+        self.oz = self.expression(self.feature.origin[2])
+        self.form.add("Start Z", self.oz)
+
+    def _add_row(self, section=None):
+        section = section or {"d": "10", "length": "10"}
+        row = self.table.rowCount()
+        self.table.blockSignals(True)
+        self.table.insertRow(row)
+        for col, (key, _label) in enumerate(self.COLUMNS):
+            value = section.get(key, "") or ""
+            if isinstance(value, (list, tuple)):
+                value = " x ".join(str(v) for v in value)
+            self.table.setItem(row, col, QtWidgets.QTableWidgetItem(
+                str(value)))
+        self.table.blockSignals(False)
+        if section is not None:
+            self._preview_soon()
+
+    def _remove_row(self):
+        row = self.table.currentRow()
+        if row < 0:
+            row = self.table.rowCount() - 1
+        if row >= 0 and self.table.rowCount() > 1:
+            self.table.removeRow(row)
+            self.preview()
+
+    def sections(self):
+        out = []
+        for row in range(self.table.rowCount()):
+            cell = [(self.table.item(row, c).text().strip()
+                     if self.table.item(row, c) else "")
+                    for c in range(len(self.COLUMNS))]
+            if cell[0]:
+                sec = {"bearing": cell[0]}
+                if cell[2]:
+                    sec["length"] = cell[2]
+            else:
+                sec = {"d": cell[1] or "10", "length": cell[2] or "10"}
+            if cell[3] and cell[3] != "0":
+                sec["flat"] = cell[3]
+            for col, key in ((4, "keyway"), (5, "groove")):
+                parts = [p.strip() for p in cell[col].lower().replace(
+                    "*", "x").split("x") if p.strip()]
+                if len(parts) >= 2:
+                    sec[key] = parts[:3 if key == "groove" else 2]
+            out.append(sec)
+        return out
+
+    def load(self):
+        self.axis.setCurrentIndex(max(0, self.axis.findData(
+            str(self.feature.axis).upper())))
+        self.load_boolean()
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        self.table.blockSignals(False)
+        for section in self.feature.sections:
+            self._add_row(dict(section))
+        self.chamfer.set_text(self.feature.chamfer)
+        self.bore.set_text(self.feature.bore)
+        self.ox.set_text(self.feature.origin[0])
+        self.oy.set_text(self.feature.origin[1])
+        self.oz.set_text(self.feature.origin[2])
+
+    def store(self):
+        self.feature.axis = self.axis.currentData()
+        self.store_boolean()
+        self.feature.sections = self.sections()
+        self.feature.chamfer = self.chamfer.text()
+        self.feature.bore = self.bore.text()
+        self.feature.origin = (self.ox.text(), self.oy.text(), self.oz.text())
 
 
 class WorkPlaneDialog(FeatureDialog):
@@ -4071,6 +4728,16 @@ DIALOGS = {
     PatternFeature: PatternDialog,
     MirrorFeature: MirrorDialog,
     PrimitiveFeature: PrimitiveDialog,
+    ShaftFeature: ShaftDialog,
+    TeardropFeature: TeardropDialog,
+    BedSplitFeature: BedSplitDialog,
+    LighteningFeature: LighteningDialog,
+    BossFeature: BossDialog,
+    SnapFitFeature: SnapFitDialog,
+    GrillFeature: GrillDialog,
+    LipFeature: LipDialog,
+    HingeFeature: HingeDialog,
+    CouponFeature: CouponDialog,
     WorkPlaneFeature: WorkPlaneDialog,
     WorkAxisFeature: WorkAxisDialog,
     MoveFeature: MoveDialog,
@@ -4262,6 +4929,9 @@ class SketchTextDialog(QtWidgets.QDialog):
         self.text = QtWidgets.QPlainTextEdit(self)
         self.text.setPlainText(current.get("text", ""))
         self.text.setMinimumSize(360, 110)
+        self.text.setToolTip(
+            "Parameters in braces are filled in and follow changes: "
+            "\"W {width} mm\", \"{width*2}\". Write {{ for a brace.")
         if properties:
             # a title block's text, as Inventor's Format Text there: Type,
             # Property, and Add puts it where the cursor is

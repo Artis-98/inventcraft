@@ -87,6 +87,10 @@ KINDS: Dict[str, Tuple[str, str]] = {
                "value of the wrong shape.",
                "The error lists the fields the op takes; the op's schema "
                "is ic://schema/op/{type}."),
+    "BAD_PRINT": ("inspect's print check was given a printer or an up "
+                  "direction it does not know.",
+                  "The error lists the printers; up is +Z -Z +X -X +Y "
+                  "or -Y."),
     "UNKNOWN_OP": ("There is no op of that type.",
                    "ic://schema/ops lists them."),
     "BAD_REF": ("A reference does not parse or names nothing.",

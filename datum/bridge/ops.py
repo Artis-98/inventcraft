@@ -285,10 +285,10 @@ def export(ws: Workspace, path: str, doc: str = "",
     _refuse_app_file(path, app_open, "exporting onto it")
     ext = os.path.splitext(path)[1].lower()
     if ext not in (".step", ".stp", ".stl", ".iges", ".igs", ".brep",
-                   ".urdf"):
+                   ".urdf", ".3mf"):
         raise BridgeError("BAD_FORMAT", "cannot export %r" % ext,
-                          ["Formats: .step .stl .iges .brep, and .urdf for "
-                           "an assembly"])
+                          ["Formats: .step .stl .3mf .iges .brep, and .urdf "
+                           "for an assembly"])
     if os.path.exists(path) and not overwrite:
         raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
                           ["Pass overwrite: true only if the user asked."])
@@ -306,7 +306,18 @@ def export(ws: Workspace, path: str, doc: str = "",
     shape = shape_of(entry)
     if shape is None:
         raise BridgeError("NO_BODY", "there is nothing to export")
-    fileio.write_shape(shape, path)
+    coloured = getattr(entry.document, "coloured_bodies", None)
+    if ext == ".3mf":
+        from ..core import exportall, kernel, threemf
+        parts = exportall._parts(entry.document)
+        x0, y0, z0 = kernel.bounding_box(shape)[:3]
+        threemf.write(path, [(n, kernel.translate(b, (-x0, -y0, -z0)), c)
+                             for n, b, c in parts])
+    elif ext in (".step", ".stp") and coloured is not None:
+        # a part's solids by name, each in its colour
+        fileio.write_step_parts(coloured(), path)
+    else:
+        fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}
 
 
@@ -535,7 +546,8 @@ EXPECT_KEYS = {"bbox", "volume", "mass_g", "solids", "faces", "valid",
 
 @op
 def inspect(ws: Workspace, doc: str = "",
-            expected: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+            expected: Optional[Dict[str, Any]] = None, printer: str = "",
+            up: str = "+Z", filament: str = "PLA") -> Dict[str, Any]:
     entry = ws.get(doc)
     shape = shape_of(entry)
     m = metrics(shape)
@@ -553,9 +565,33 @@ def inspect(ws: Workspace, doc: str = "",
         out["material"] = entry.document.material
         out["centre_of_mass"] = [round(c, 4) for c in mp.get("centre", ())]
         out["rebuild"] = _report(entry.document)
+    if printer and shape is not None:
+        out["print"] = _print_check(shape, printer, up, filament)
     if expected:
         out["verdict"] = _verdict(out, expected)
     return out
+
+
+def _print_check(shape, printer: str, up: str, filament: str
+                 ) -> Dict[str, Any]:
+    from ..core import printing
+    try:
+        rep = printing.check(shape, printer, up)
+        est = printing.estimate(shape, printer, up, filament, report=rep)
+        ways = printing.suggest(shape, printer)
+    except (KeyError, ValueError) as exc:
+        raise BridgeError("BAD_PRINT", "cannot check for %r: %s"
+                          % (printer, exc),
+                          ["Printers: %s" % ", ".join(printing.PRINTERS),
+                           "up: +Z -Z +X -X +Y -Y"])
+    return {"printer": rep.printer, "up": up,
+            "fits": rep.fits is not None,
+            "findings": [{"kind": f.kind, "ok": f.ok, "text": f.text}
+                         for f in rep.findings],
+            "estimate": {"minutes": round(est.minutes, 1),
+                         "grams": round(est.grams, 1),
+                         "metres": round(est.metres, 2)},
+            "best_up": ways[0].up, "best_up_why": ways[0].reasons}
 
 
 def _verdict(found: Dict[str, Any], expected: Dict[str, Any]

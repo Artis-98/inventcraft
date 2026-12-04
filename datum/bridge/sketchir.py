@@ -49,7 +49,7 @@ KINDS = tuple(CONSTRAINT_KINDS) + ("length", "diameter_about")
 ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
                  "polygon", "spline", "ellipse", "slot", "arc_slot",
                  "sector", "rounded_rect", "keyhole", "fill", "curve",
-                 "spiral", "dxf")
+                 "spiral", "dxf", "svg")
 
 
 class SketchBuilder:
@@ -535,6 +535,13 @@ class SketchBuilder:
                      [[round(x, 6), round(y, 6)] for x, y in pts],
                      construction, key)
 
+    def _svg(self, ent, g, construction, key) -> None:
+        """An SVG's outlines into the sketch: {"file": absolute path, "at":
+        [x, y]}; paths, rects, circles, ellipses and polygons in
+        millimetres from the file's units, Y up, circular arcs true and
+        curves as splines, ends joined. Text must be paths."""
+        self._dxf(ent, g, construction, key)
+
     def _dxf(self, ent, g, construction, key) -> None:
         """A DXF's geometry into the sketch: {"file": absolute path, "at":
         [x, y]}; lines, arcs, circles, polylines and splines as drawn, in
@@ -546,7 +553,15 @@ class SketchBuilder:
         if not os.path.isabs(path) or not os.path.isfile(path):
             raise BridgeError("NOT_FOUND", "dxf needs an absolute path to "
                               "a file that is there, not %r" % path)
-        drawing = dxfprofile.read(path)
+        if path.lower().endswith(".svg"):
+            from ..core import svgprofile
+            try:
+                drawing = svgprofile.read(path)
+            except Exception as exc:  # noqa: BLE001
+                raise BridgeError("BAD_FILE", "%s is not an SVG that reads: "
+                                  "%s" % (os.path.basename(path), exc))
+        else:
+            drawing = dxfprofile.read(path)
         if not drawing.count:
             raise BridgeError("BAD_FILE", "%s has no lines, arcs or circles "
                               "in it" % os.path.basename(path))

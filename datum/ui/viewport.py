@@ -723,8 +723,16 @@ class Viewport(QtWidgets.QWidget):
         assert ctx is not None
 
         look = self._look_key(appearance)
+        # solids with a colour of their own (a multi-material part): asked
+        # of whoever owns the document, as (solid, "#rrggbb") pairs
+        source = getattr(self, "body_colour_source", None)
+        self._paint = list(source() or []) if source is not None else []
+        if self._paint:
+            look = (look, tuple(c for _b, c in self._paint))
         if (self.has_model and shape is not None
-                and kernel.same_shape(shape, self._model_shape)):
+                and kernel.same_shape(shape, self._model_shape)
+                and (not self._paint and not getattr(
+                    self, "_model_painted", False))):
             # Most commands do not touch the solid: a sketch, a plane, a
             # rename, a parameter nothing uses. Drawing it again anyway
             # cost seconds on a big import for a picture that had not
@@ -752,6 +760,7 @@ class Viewport(QtWidgets.QWidget):
             return
 
         self._clear_model()
+        self._model_painted = bool(self._paint)
         if shape is not None and not shape.IsNull():
             meshed = mesh.mesh(shape)
             if pieces is not None:
@@ -772,6 +781,19 @@ class Viewport(QtWidgets.QWidget):
             self.fit_all()
         self.redraw()
 
+    def _paint_in(self, shape) -> list:
+        """The coloured solids that are part of ``shape``."""
+        paint = getattr(self, "_paint", None)
+        if not paint:
+            return []
+        from OCP.TopAbs import TopAbs_SOLID
+        from OCP.TopExp import TopExp
+        from OCP.TopTools import TopTools_IndexedMapOfShape
+        held = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(shape, TopAbs_SOLID, held)
+        return [(b, c) for b, c in paint
+                if b is not None and held.Contains(b)]
+
     def _show(self, ais, mode: Optional[int] = None) -> None:
         """Put a body on screen, drawn as it will be seen, nothing selectable.
 
@@ -791,8 +813,11 @@ class Viewport(QtWidgets.QWidget):
     def _model_piece(self, shape: TopoDS_Shape, appearance,
                      meshed: bool) -> AIS_Shape:
         """The model, or one piece of it, dressed to be drawn."""
-        ais = AIS_Shape(shape)
+        paint = self._paint_in(shape)
+        ais = AIS_ColoredShape(shape) if paint else AIS_Shape(shape)
         self.apply_appearance(ais, appearance)
+        for solid, colour in paint:
+            ais.SetCustomColor(solid, _col(colour))
         drawer = ais.Attributes()
         drawer.SetFaceBoundaryDraw(True)
         _hide_seams(drawer)

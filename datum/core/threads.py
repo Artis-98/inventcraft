@@ -253,3 +253,154 @@ def marks_in_file(path: str) -> List[Mark]:
                 and not f.get("suppressed"):
             out += [Mark.from_list(m) for m in f.get("marks", [])]
     return out
+
+
+# ---------------------------------------------------------- modelled threads
+#
+# A thread you can print: the groove cut for real, a helical sweep of the
+# space between the teeth.  "iso" is the 60 degree metric form; "printable"
+# a 90 degree one, its flanks at 45 degrees so neither overhangs past what
+# a printer bridges, and less deep, which is stronger in plastic.  The
+# clearance widens the groove on both flanks and deepens it, so a printed
+# bolt goes into a printed nut.
+
+PROFILES = ("iso", "printable")
+
+
+def groove(mark: Mark, major: float, profile: str = "iso",
+           clearance: float = 0.0):
+    """The groove's section, as (radius, along) points round it, measured
+    from the mark's origin: inner radius first.  ``major`` is the thread's
+    nominal diameter."""
+    p = mark.pitch
+    if profile == "printable":
+        depth = 0.38 * p
+        narrow = 0.10 * p
+        wide = narrow + 2.0 * depth            # 45 degree flanks
+    else:
+        # the basic ISO form: 5/8 of the sharp V deep, a quarter pitch
+        # flat at the root, an eighth at the crest
+        depth = 0.625 * 0.8660254 * p
+        narrow = 0.25 * p
+        wide = narrow + 2.0 * depth * math.tan(math.radians(30.0))
+    c = max(0.0, clearance)
+    # a crest of at least a tenth of the pitch is always left between
+    # turns: grooves that touch are a solid that cuts itself
+    most = 0.9 * p
+    if mark.internal:
+        # the space between a nut's teeth: wide at the hole's wall, out
+        # to the major diameter and a little past it for clearance
+        r_out = major / 2.0 + c / 2.0
+        r_in = min(mark.radius, r_out - depth) - 0.05
+        inner_w, outer_w = min(wide + c, most), min(narrow + c, most)
+    else:
+        r_in = major / 2.0 - depth - c / 2.0
+        r_out = max(mark.radius, major / 2.0) + 0.05
+        inner_w, outer_w = min(narrow + c, most), min(wide + c, most)
+    return [(r_in, -inner_w / 2.0), (r_out, -outer_w / 2.0),
+            (r_out, outer_w / 2.0), (r_in, inner_w / 2.0)]
+
+
+def modelled(mark: Mark, major: float, profile: str = "iso",
+             clearance: float = 0.0):
+    """The groove as a solid, swept round the mark's length: cut it from
+    the part to make the thread."""
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
+                                    BRepBuilderAPI_MakePolygon,
+                                    BRepBuilderAPI_MakeWire)
+    from OCP.BRepLib import BRepLib
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+    from OCP.Geom import Geom_CylindricalSurface
+    from OCP.Geom2d import Geom2d_Line
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d
+
+    if mark.pitch <= 0 or mark.length <= 0:
+        raise ValueError("a thread needs a pitch and a length")
+    section = groove(mark, major, profile, clearance)
+    o, d = mark.origin, _unit(mark.axis)
+    side = _unit(_cross(d, (0.0, 0.0, 1.0)) if abs(d[2]) < 0.9
+                 else _cross(d, (1.0, 0.0, 0.0)))
+    r_spine = section[0][0]
+    # the groove runs from half a pitch before the start to half after
+    # the end, so the thread is whole over the face
+    z0 = -mark.pitch / 2.0
+    turns = (mark.length + mark.pitch) / mark.pitch
+    ax3 = gp_Ax3(gp_Pnt(*o), gp_Dir(*d), gp_Dir(*side))
+    surface = Geom_CylindricalSurface(ax3, r_spine)
+    hand = -1.0 if mark.left_hand else 1.0
+    line = Geom2d_Line(gp_Pnt2d(0.0, z0),
+                       gp_Dir2d(hand * 2.0 * math.pi, mark.pitch))
+    length = turns * math.hypot(2.0 * math.pi, mark.pitch)
+    edge = BRepBuilderAPI_MakeEdge(line, surface, 0.0, length).Edge()
+    BRepLib.BuildCurves3d_s(edge, 1e-6)
+    # the spine as a curve in space only: an edge that still lies on its
+    # cylinder hands the sweep's faces a surface the cut then cannot
+    # intersect, and the cut takes everything or nothing
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    span = BRepAdaptor_Curve(edge)
+    curve = BRep_Tool.Curve_s(edge, span.FirstParameter(),
+                              span.LastParameter())
+    spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(
+        curve, span.FirstParameter(), span.LastParameter()).Edge()).Wire()
+
+    poly = BRepBuilderAPI_MakePolygon()
+    for r, z in section:
+        z = z + z0
+        poly.Add(gp_Pnt(*(o[i] + side[i] * r + d[i] * z for i in range(3))))
+    poly.Close()
+    sweep = BRepOffsetAPI_MakePipeShell(spine)
+    sweep.SetMode(gp_Dir(*d))                # binormal along the axis
+    sweep.Add(poly.Wire(), False, False)
+    sweep.Build()
+    if not sweep.IsDone():
+        raise ValueError("the thread's sweep did not build")
+    sweep.MakeSolid()
+    from OCP.BRepLib import BRepLib as _Lib
+    from OCP.TopoDS import TopoDS
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    found = TopExp_Explorer(sweep.Shape(), TopAbs_SOLID)
+    if not found.More():
+        raise ValueError("the thread's sweep did not close")
+    solid = TopoDS.Solid_s(found.Current())
+    # a sweep closes its solid either way out; a cut wants it outward
+    _Lib.OrientClosedSolid_s(solid)
+    return solid
+
+
+def cutter(mark: Mark, major: float, profile: str = "iso",
+           clearance: float = 0.0):
+    """What to cut from the part for a modelled thread on ``mark``.
+
+    The groove is swept a pitch past both ends and then trimmed to the
+    thread's own length by a plain cylinder: a cut straight across the
+    part's own end edges leaves the boolean unsure which side is which,
+    while ends flush with the part's faces it handles every time.  A
+    thread that stops at a shoulder stops there cleanly too.
+    """
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from . import kernel
+    d = _unit(mark.axis)
+    longer = Mark(tuple(mark.origin[i] - d[i] * mark.pitch for i in range(3)),
+                  d, mark.radius, mark.length + 2.0 * mark.pitch,
+                  mark.pitch, mark.internal, mark.left_hand)
+    groove_solid = modelled(longer, major, profile, clearance)
+    reach = max(p[0] for p in groove(mark, major, profile, clearance)) + 1.0
+    zone = kernel.cylinder(reach, mark.length, mark.origin, d)
+    trim = BRepAlgoAPI_Common(groove_solid, zone)
+    trim.Build()
+    if not trim.IsDone():
+        raise ValueError("the thread could not be trimmed to its length")
+    return trim.Shape()
+
+
+def major_for(mark: Mark, diameter: float = 0.0) -> float:
+    """The thread's nominal diameter: as given, else from the face: a
+    shaft's own diameter, a tapped hole's drill grown to the thread over
+    it."""
+    if diameter > 0:
+        return diameter
+    if mark.internal:
+        return 2.0 * mark.radius + 1.0825 * mark.pitch
+    return 2.0 * mark.radius

@@ -454,8 +454,9 @@ async def save_document(ctx: Context, doc: str = "", path: str = "",
 async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False,
                  attach: bool = False) -> Any:
-    """Export the solid to STEP, STL, IGES or BREP, chosen by the
-    extension of the absolute path; an assembly also to .urdf (a robot for
+    """Export the solid to STEP, STL, 3MF, IGES or BREP, chosen by the
+    extension of the absolute path (STEP and 3MF keep each solid's name
+    and colour); an assembly also to .urdf (a robot for
     ROS and Gazebo: a link per component with its mesh, mass and inertia,
     meshes in a folder beside it). attach=true also sends the file back in
     the answer (up to 8 MB), for a client on another machine that cannot
@@ -474,7 +475,8 @@ async def export(ctx: Context, path: str, doc: str = "",
 # a path on this one, so the file itself comes back, up to this
 MAX_ATTACH = 8 * 1024 * 1024
 MIME_BY_EXT = {".step": "model/step", ".stp": "model/step",
-               ".stl": "model/stl", ".iges": "model/iges",
+               ".stl": "model/stl", ".3mf": "model/3mf",
+               ".iges": "model/iges",
                ".igs": "model/iges", ".brep": "application/octet-stream",
                ".urdf": "application/xml", ".pdf": "application/pdf",
                ".dxf": "image/vnd.dxf", ".dwg": "image/vnd.dwg",
@@ -622,7 +624,8 @@ def self_check(doc: str = "") -> Any:
 
 
 @server.tool(annotations=READ)
-def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None
+def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
+            printer: str = "", up: str = "+Z", filament: str = "PLA"
             ) -> Any:
     """Measure the model: bounding box, volume (mm³), mass (g) for its
     material, centre of mass, solid/face/edge counts, and whether the
@@ -631,8 +634,14 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None
     expected checks it and gives a pass/fail verdict per item. Checkable:
     bbox [x, y, z] (compared sorted, so orientation does not matter),
     volume, mass_g, solids, faces, valid, and tolerance (relative, default
-    0.01). Anything else is refused rather than silently passed."""
-    return _call("inspect", doc=doc or None, expected=expected)
+    0.01). Anything else is refused rather than silently passed.
+
+    printer ("Bambu A1 mini", "Bambu A1", "Kobra 3 Max") adds a print
+    check for that printer with ``up`` (+Z, -Y ...) pointing up: bed fit,
+    overhangs, bridges, thin walls, holes on their side, time and grams,
+    and the best way up with why."""
+    return _call("inspect", doc=doc or None, expected=expected,
+                 printer=printer, up=up, filament=filament)
 
 
 @server.tool(annotations=READ)

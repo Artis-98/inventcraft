@@ -746,6 +746,34 @@ class Sketch:
     def remove_image(self, iid: int) -> None:
         self.images.pop(iid, None)
 
+    def shown_text(self, tid: int) -> str:
+        """A text as it reads on the part: each ``{expression}`` in it
+        replaced by its value from the parameters (``W {w} mm``, ``{w*2}``),
+        whole numbers without a decimal point; ``{{`` for a brace itself.
+        One that does not evaluate is left as written."""
+        record = self.texts.get(tid)
+        if record is None:
+            return ""
+        text = record.text
+        if "{" not in text:
+            return text
+        from . import params as _params
+        import re as _re
+        scope = getattr(self, "text_scope", {}) or {}
+
+        def fill(match):
+            expr = match.group(1)
+            try:
+                value = _params.evaluate(expr, scope)
+            except Exception:
+                return match.group(0)
+            if abs(value - round(value)) < 1e-9:
+                return "%d" % round(value)
+            return ("%.3f" % value).rstrip("0").rstrip(".")
+        text = text.replace("{{", "\x00").replace("}}", "\x01")
+        text = _re.sub(r"\{([^{}]+)\}", fill, text)
+        return text.replace("\x00", "{").replace("\x01", "}")
+
     def text_of_point(self, pid: int) -> Optional[int]:
         for text in self.texts.values():
             if text.point == pid:
@@ -1289,6 +1317,8 @@ class Sketch:
         when the system converged.
         """
         self._read_driven()
+        # kept for texts written with {expressions} in them
+        self.text_scope = dict(scope or {})
         converged = self._solve_once(scope, anchors, max_iter)
         # a driven dimension another one is written in terms of reads the
         # solved sketch, and that one then has to follow it; a few rounds

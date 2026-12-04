@@ -1640,7 +1640,7 @@ def text_faces(sketch: Sketch, tid: int) -> List[TopoDS_Face]:
     record = sketch.texts.get(tid)
     if record is None or record.point not in sketch.points:
         return []
-    outline = _text_outline(record.text, record.font, record.size,
+    outline = _text_outline(sketch.shown_text(tid) if hasattr(sketch, "shown_text") else record.text, record.font, record.size,
                             record.bold, record.italic)
     if outline is None:
         return []
@@ -1675,7 +1675,7 @@ def text_box(sketch: Sketch, tid: int
     record = sketch.texts.get(tid)
     if record is None or record.point not in sketch.points:
         return None
-    outline = _text_outline(record.text, record.font, record.size,
+    outline = _text_outline(sketch.shown_text(tid) if hasattr(sketch, "shown_text") else record.text, record.font, record.size,
                             record.bold, record.italic)
     if outline is None:
         x0, y0, x1, y1 = 0.0, 0.0, record.size * 2.0, record.size * 0.7
@@ -3282,6 +3282,44 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
                           % distance)
     done, healed = check_h(mk.Shape(), "Chamfer")
     return done, algo_history(mk).then(healed)
+
+
+def shell_unique(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
+                 thickness: float, unique: Sequence[TopoDS_Face],
+                 unique_thickness: float) -> TopoDS_Shape:
+    """A shell whose ``unique`` faces get a wall of their own (Inventor's
+    unique face thickness: a thicker floor, a thinner lid seat)."""
+    from OCP.BRepOffset import BRepOffset_MakeOffset
+    if not unique:
+        return shell(shape, open_faces, thickness)
+    if thickness <= 0 or unique_thickness <= 0:
+        raise KernelError("shell thicknesses must be positive")
+    before = volume(shape)
+    last_error = ""
+    for tolerance, intersect, join in (
+            (1e-4, False, GeomAbs_JoinType.GeomAbs_Arc),
+            (1e-3, True, GeomAbs_JoinType.GeomAbs_Arc),
+            (1e-4, True, GeomAbs_JoinType.GeomAbs_Intersection)):
+        try:
+            mk = BRepOffset_MakeOffset()
+            mk.Initialize(shape, -thickness, tolerance,
+                          BRepOffset_Mode.BRepOffset_Skin, intersect, False,
+                          join, False, False)
+            for f in open_faces:
+                mk.AddFace(f)
+            for f in unique:
+                mk.SetOffsetOnFace(f, -unique_thickness)
+            mk.MakeThickSolid()
+            if not mk.IsDone():
+                continue
+            result = mk.Shape()
+            if is_valid(result) and explore(result, TopAbs_SOLID)                     and 0 < volume(result) < before * (1 - 1e-6):
+                return check(result, "Shell")
+        except Exception as exc:
+            last_error = str(exc)
+    raise KernelError(
+        "shell with a unique face thickness failed%s; try it without, or a "
+        "thinner wall" % (": %s" % last_error if last_error else ""))
 
 
 def shell(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],

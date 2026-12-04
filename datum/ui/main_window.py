@@ -26,6 +26,7 @@ from ..core.features import (
     ImportFeature, LoftFeature, MirrorFeature, MoveFeature, PatternFeature,
     DirectEditFeature, DeleteBodyFeature,
     PrimitiveFeature, RevolveFeature, ShellFeature, SketchFeature,
+    ShaftFeature, TeardropFeature,
     SweepFeature, WorkPlaneFeature, plane_from_face, CodeFeature,
     CoilFeature,
     WorkAxisFeature, SplitFeature, CombineFeature, EmbossFeature,
@@ -355,6 +356,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._profile_regions: List[Dict[str, Any]] = []
 
         self.viewport = Viewport(self)
+        self.viewport.body_colour_source = self._body_paint
         self.editor = SketchEditor(self.viewport, self)
         # the puck's settings as they were last left, not the defaults
         # every time the application starts
@@ -592,6 +594,10 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: self.new_primitive("cylinder"))
         panel.add_small("sphere", "Sphere").clicked.connect(
             lambda: self.new_primitive("sphere"))
+        panel.add_small("revolve", "Shaft",
+                        "A turned shaft from its steps, sized from "
+                        "bearings by name").clicked.connect(
+            lambda: self.new_feature(ShaftFeature))
 
         panel = model.add_panel("Modify")
         panel.add_big("hole", "Hole", "Place holes at sketch circle centres (H)"
@@ -728,7 +734,8 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("import_dxf", "Import DXF",
                         "Bring the lines, arcs, circles and text of a DXF "
                         "into this sketch, as Inventor's Insert ACAD: a "
-                        "title block drawn in AutoCAD, say"
+                        "title block drawn in AutoCAD, say; or the outlines "
+                        "of an SVG drawn in Inkscape"
                         ).clicked.connect(self.import_sketch_dxf)
         panel.add_small("insert_image", "Insert Image",
                         "Put a picture on the sketch to trace over: a photo, "
@@ -1272,6 +1279,48 @@ class MainWindow(QtWidgets.QMainWindow):
                       "simulated one), jog it and run a program"
                       ).clicked.connect(self.show_machine)
 
+        panel = manage.add_panel("3D Print")
+        panel.add_big("print", "Print\nCheck",
+                      "Fit, overhangs, bridges, thin walls, which way up, "
+                      "time and filament; plates as 3MF, and a batch over "
+                      "all three printers").clicked.connect(
+            self.show_print_check)
+        panel.add_small("hole", "Teardrop",
+                        "Holes lying on their side get a 45 degree point, "
+                        "so they print without a sagging top"
+                        ).clicked.connect(
+            lambda: self.new_feature(TeardropFeature))
+        panel.add_small("material", "Body Colours",
+                        "A colour per solid: a multi-material print's "
+                        "filaments, and the colours the STEP and 3MF carry"
+                        ).clicked.connect(self.show_body_colours)
+        panel.add_small("export", "Export All",
+                        "STEP, STL, 3MF, a plate's DXF and the parts list "
+                        "into one folder, at once").clicked.connect(
+            self.show_export_all)
+
+        from ..core import printfeatures as pf
+        panel = manage.add_panel("Printed Parts")
+        for icon, label, tip, cls in (
+                ("split", "Split for Bed", "Cut a part too big for the "
+                 "printer into pieces that fit, with pins", pf.BedSplitFeature),
+                ("hole", "Lightening", "Windows through a plate, with a "
+                 "minimum web", pf.LighteningFeature),
+                ("extrude", "Boss", "Screw posts with gussets at a "
+                 "sketch's points", pf.BossFeature),
+                ("extrude", "Snap Fit", "Cantilever hooks at a sketch's "
+                 "points", pf.SnapFitFeature),
+                ("pattern", "Grill", "Vent slots, or a living hinge",
+                 pf.GrillFeature),
+                ("shell", "Lip", "Lip and groove round a case's rim",
+                 pf.LipFeature),
+                ("revolve", "Hinge", "A hinge that prints assembled",
+                 pf.HingeFeature),
+                ("hole", "Coupon", "A calibration coupon: holes or pegs "
+                 "round a size, labelled, to find a fit", pf.CouponFeature)):
+            panel.add_small(icon, label, tip).clicked.connect(
+                lambda _c=False, k=cls: self.new_print_feature(k))
+
         panel = manage.add_panel("Options")
         panel.add_big("preferences", "Application\nOptions",
                       "Yours, on this computer: who you are, the "
@@ -1751,6 +1800,14 @@ class MainWindow(QtWidgets.QMainWindow):
             "Geometry still free is drawn in this colour; add dimensions\n"
             "or constraints until it reads Fully constrained.")
         bar.addPermanentWidget(self.status_sketch)
+        # a conflict's one-click way out, shown only while there is one
+        self.status_fix = QtWidgets.QToolButton()
+        self.status_fix.setObjectName("sketchFix")
+        self.status_fix.setText("Fix")
+        self.status_fix.setAutoRaise(True)
+        self.status_fix.clicked.connect(self.fix_sketch_conflict)
+        self.status_fix.hide()
+        bar.addPermanentWidget(self.status_fix)
 
         self.status_update = QtWidgets.QLabel("")
         self.status_update.setStyleSheet("color: %s; padding-right: 12px;"
@@ -4285,6 +4342,74 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.tabifyDockWidget(mill, dock)
         return window
 
+    def _body_paint(self):
+        """Solids with a colour of their own, for the viewport."""
+        if self.in_assembly or self.in_cam or self.in_drawing:
+            return []
+        document = self.active_document
+        own = getattr(document, "body_colours", None)
+        if not own:
+            return []
+        return [(b.shape, own[b.name]) for b in document.bodies
+                if b.name in own and b.valid]
+
+    def redisplay_body_colours(self) -> None:
+        document = self.active_document
+        self.viewport.set_shape(document.shape, keep_camera=True,
+                                appearance=document.material_appearance)
+        self._update_title()
+
+    def new_print_feature(self, cls):
+        """A printed-part feature, on the newest sketch when it takes one."""
+        if not self.in_part:
+            return None
+        preset = {}
+        if hasattr(cls, "sketch_id"):
+            sketches = self.document.sketch_features()
+            if not sketches:
+                QtWidgets.QMessageBox.information(
+                    self, cls.name, "This feature needs a sketch with "
+                    "points or a region. Create one first.")
+                return None
+            preset["sketch_id"] = sketches[-1].id
+        elif cls.type_name not in ("hinge", "coupon") \
+                and self.document.shape is None:
+            QtWidgets.QMessageBox.information(
+                self, cls.name, "There is no body yet. Create one first.")
+            return None
+        self.new_feature(cls, **preset)
+        return self._active_dialog
+
+    def show_print_check(self):
+        from .print_ui import PrintDialog
+        if getattr(self.active_document, "shape", None) is None:
+            self.status_message.setText("There is no body to print.")
+            return None
+        dialog = PrintDialog(self)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dialog.show()
+        self._print_dialog = dialog
+        return dialog
+
+    def show_body_colours(self):
+        from .print_ui import BodyColoursDialog
+        if self.in_assembly or not getattr(self.active_document, "bodies",
+                                           None):
+            self.status_message.setText("Body colours are for a part's "
+                                        "solids.")
+            return None
+        dialog = BodyColoursDialog(self)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dialog.show()
+        return dialog
+
+    def show_export_all(self):
+        from .print_ui import ExportAllDialog
+        dialog = ExportAllDialog(self)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dialog.show()
+        return dialog
+
     def show_machine(self) -> None:
         """The Machine panel, for jogging or running a program."""
         self.machine_panel()
@@ -5417,6 +5542,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.drawing_ui.finish_drawing_sketch()
             self.ribbon.set_hint("")
             self.status_sketch.setText("")
+            self.status_fix.hide()
             return
         # the sketch's own edits become the part's undo steps, one each, so
         # after Finish Sketch Ctrl+Z goes back through them one at a time
@@ -5437,6 +5563,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.set_clip("slice", None)
         self.ribbon.set_hint("")
         self.status_sketch.setText("")
+        self.status_fix.hide()
         self.status_message.setStyleSheet("")
         self.status_message.setText("Sketch finished.")
         self.rebuild()
@@ -6003,9 +6130,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.properties_window.show()
         self.properties_window.raise_()
 
+    def fix_sketch_conflict(self) -> None:
+        if self.editor.active and self.editor.fix_conflict():
+            self.viewport.redraw()
+
     def _show_sketch_status(self, text: str) -> None:
         """The sketch's degrees of freedom, in the colours its lines take."""
         state = self.editor.status_state() if text else ""
+        fix = self.editor.conflict_fix_text() if state == "conflict" else ""
+        self.status_fix.setVisible(bool(fix))
+        if fix:
+            self.status_fix.setText(fix)
+            self.status_fix.setToolTip(
+                "The newest of the conflicting constraints, made driven if "
+                "it is a dimension, or removed. Ctrl+Z puts it back.")
         self.status_sketch.setText(text)
         self.status_sketch.setProperty("state", state)
         colour = {"full": C.sketch_line, "free": C.sketch_free,
@@ -7457,9 +7595,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if not path:
             path, _ = QtWidgets.QFileDialog.getOpenFileName(
                 self, "Import DXF", self.project_folder(),
-                "DXF (*.dxf);;All files (*)")
+                "Drawings (*.dxf *.svg);;DXF (*.dxf);;SVG (*.svg);;"
+                "All files (*)")
         if not path:
             return 0
+        if path.lower().endswith(".svg"):
+            return self._import_sketch_svg(path)
         try:
             found = dxfread.read(path)
         except OSError as exc:
@@ -7497,6 +7638,27 @@ class MainWindow(QtWidgets.QMainWindow):
             % (shapes, len(found["texts"]),
                "" if scale == 1.0 else ", %g mm a drawing unit" % scale))
         return shapes + len(found["texts"])
+
+    def _import_sketch_svg(self, path: str) -> int:
+        """An SVG's outlines into the sketch: lines, true arcs and circles,
+        curves as splines, in millimetres from the file's own units."""
+        from ..core import dxfprofile, svgprofile
+        try:
+            drawing = svgprofile.read(path)
+        except (OSError, ValueError, SyntaxError) as exc:
+            QtWidgets.QMessageBox.warning(self, "Import SVG", str(exc))
+            return 0
+        if not drawing.count:
+            self.status_message.setText(
+                "Nothing to import: the SVG has no outlines (text has to "
+                "be converted to paths first).")
+            return 0
+        self.editor.begin_change()
+        dxfprofile.into_sketch(self.editor.sketch, drawing)
+        self.editor._touch()
+        self.status_message.setText("Imported %d shape(s) from the SVG."
+                                    % drawing.count)
+        return drawing.count
 
     def export_sketch_dxf(self) -> None:
         from ..core import dxf

@@ -62,13 +62,14 @@ PRIMITIVE_LABELS = {
 # on a hole that is simple today and counterbored tomorrow.
 EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "workplane": ("offset", "angle"),
-    "extrude": ("distance", "taper"),
+    "extrude": ("distance", "taper", "fit"),
     "revolve": ("angle",),
-    "hole": ("diameter", "depth", "cb_diameter", "cb_depth", "cs_angle"),
+    "hole": ("diameter", "depth", "cb_diameter", "cb_depth", "cs_angle",
+             "fit", "lead_in", "bridge_layer"),
     "primitive": ("a", "b", "c"),
     "fillet": ("radius",),
     "chamfer": ("distance",),
-    "shell": ("thickness",),
+    "shell": ("thickness", "unique_thickness"),
     "pattern": ("count1", "spacing1", "count2", "spacing2", "angle"),
     "move": ("dx", "dy", "dz", "rx", "ry", "rz"),
 }
@@ -100,10 +101,20 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
             out.append(("distance", "Distance", LENGTH))
         if feature.extent == "distance":
             out.append(("taper", "Taper", ANGLE))
+        if getattr(feature, "fit", "0") not in ("0", ""):
+            out.append(("fit", "Fit", LENGTH))
         return out
     if kind == "revolve":
         return [("angle", "Angle", ANGLE)]
     if kind == "hole":
+        if feature.hole_type == "bearing":
+            return [("fit", "Fit", LENGTH), ("lead_in", "Lead-in", LENGTH)]
+        if feature.hole_type in ("clearance", "tapped", "forming",
+                                 "insert", "nut"):
+            out = [] if feature.through else [("depth", "Depth", LENGTH)]
+            if getattr(feature, "bridge_layer", "0") not in ("0", ""):
+                out.append(("bridge_layer", "Bridge layer", LENGTH))
+            return out
         out = [("diameter", "Diameter", LENGTH)]
         if not feature.through:
             out.append(("depth", "Depth", LENGTH))
@@ -123,7 +134,10 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
     if kind == "chamfer":
         return [("distance", "Distance", LENGTH)]
     if kind == "shell":
-        return [("thickness", "Thickness", LENGTH)]
+        out = [("thickness", "Thickness", LENGTH)]
+        if len(feature.unique_refs):
+            out.append(("unique_thickness", "Unique thickness", LENGTH))
+        return out
     if kind == "pattern":
         if feature.mode == "rectangular":
             return [("count1", "Count", COUNT), ("spacing1", "Spacing", LENGTH),

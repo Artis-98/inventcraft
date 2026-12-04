@@ -39,7 +39,8 @@ def check(name, cond, extra=""):
 
 print("the Place button")
 button = win.place_button
-check("has both variants", button.keys == ["place", "library"], button.keys)
+check("has its variants", button.keys == ["place", "origin", "library"],
+      button.keys)
 check("is a plain button, not a tool that stays down",
       not button.isCheckable())
 check("reads Place Component", "Place" in button.text(), button.text())

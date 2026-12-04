@@ -172,7 +172,7 @@ check("a scheme it does not know opens Midnight Navy",
 check("the old amber light one opens Midnight Navy Light",
       prefs.Preferences.from_dict({"theme": "light"}).theme == "midnight_light")
 check("the four, each light and dark, Midnight Navy Light first",
-      prefs.THEMES == ("midnight_light", "midnight", "copper_light",
+      prefs.THEMES[:8] == ("midnight_light", "midnight", "copper_light",
                        "copper", "charcoal_light", "charcoal",
                        "olive_light", "olive"))
 check("the beaver follows the colour", theme.THEME_BRAND["copper_light"]

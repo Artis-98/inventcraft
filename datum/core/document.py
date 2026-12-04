@@ -580,6 +580,10 @@ class Document:
         # means when they pick a material and nothing else.  Setting it is
         # an override, and it changes not one gram.
         self.appearance = ""
+        # a colour of its own per solid, by body name ("#c0392b"): a
+        # multi-material print's filaments, and the colours a STEP or 3MF
+        # carries out
+        self.body_colours: Dict[str, str] = {}
         # which face is Front, and where Home is: Inventor keeps both in
         # the document, so a part opens the way it was set up
         self.view = ViewSetup()
@@ -1785,6 +1789,18 @@ class Document:
     def density(self, value: float) -> None:
         self._density_override = max(0.0, float(value))
 
+    def colour_of(self, body: str) -> str:
+        """A solid's colour: its own, else the part's appearance."""
+        return (self.body_colours.get(body)
+                or self.material_appearance.colour)
+
+    def coloured_bodies(self):
+        """(name, shape, colour) for every visible solid, for the coloured
+        exports."""
+        hidden = getattr(self, "hidden_bodies", set())
+        return [(b.name, b.shape, self.colour_of(b.name))
+                for b in self.bodies if b.valid and b.name not in hidden]
+
     @property
     def material_appearance(self):
         """The appearance this document should be drawn with."""
@@ -1923,6 +1939,7 @@ class Document:
             "rules": self.rules.to_list(),
             "material": self.material,
             "appearance": self.appearance,
+            "body_colours": dict(self.body_colours),
             # written so a file still weighs the right thing on a machine
             # whose library does not have this material
             "density": self.density,
@@ -1967,6 +1984,8 @@ class Document:
         self.requirements.load(data.get("requirements"))
         self.material = data.get("material", "Generic")
         self.appearance = str(data.get("appearance", ""))
+        self.body_colours = {str(k): str(v) for k, v in
+                             (data.get("body_colours") or {}).items()}
         self._density_override = None
         stored = data.get("density")
         known = materials.library().materials.get(self.material)

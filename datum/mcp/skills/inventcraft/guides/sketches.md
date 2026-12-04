@@ -15,7 +15,7 @@ dimensions, so a parameter change later moves the geometry.
  {"op":"extrude","sketch":"$s1","distance":8}]
 ```
 
-Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `ellipse` `slot` `arc_slot` `sector` `rounded_rect` `keyhole` `fill` `curve` `spiral` `dxf`. Their parts are named after them: `r.top` `r.left`
+Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `ellipse` `slot` `arc_slot` `sector` `rounded_rect` `keyhole` `fill` `curve` `spiral` `dxf` `svg`. Their parts are named after them: `r.top` `r.left`
 `r.bl` `r.tr`, `c.center`, `l.start` `l.end`, `p.s0` (a polyline side)
 `p.p0` (its points); `origin` is the sketch origin. rect, circle,
 polygon and point are fully dimensioned on their own. Lines and
@@ -68,9 +68,8 @@ and work planes when positions must not move.
 | `length` | length takes a line. |
 | `diameter_about` |  |
 
-A dimension that repeats what is already fixed is made driven, and the
-build says so. An impossible one fails as `OVER_CONSTRAINED`, naming the
-constraints that disagree.
+A dimension repeating what is already fixed is made driven, and the build
+says so; an impossible one fails as `OVER_CONSTRAINED`, naming the rest.
 
 ## Checking a sketch
 

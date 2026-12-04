@@ -242,9 +242,8 @@ and work planes when positions must not move.
 |---|---|
 %s
 
-A dimension that repeats what is already fixed is made driven, and the
-build says so. An impossible one fails as `OVER_CONSTRAINED`, naming the
-constraints that disagree.
+A dimension repeating what is already fixed is made driven, and the build
+says so; an impossible one fails as `OVER_CONSTRAINED`, naming the rest.
 
 ## Checking a sketch
 

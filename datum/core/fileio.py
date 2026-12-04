@@ -214,6 +214,92 @@ def write_step(shape: TopoDS_Shape, path: str,
         raise KernelError("could not write STEP file")
 
 
+def write_step_parts(parts, path: str, schema: str = "AP214IS") -> None:
+    """A STEP of (name, shape, colour) parts that keeps each one's name and
+    colour, as a coloured multi-body part or an assembly's parts open in
+    another CAD program or slicer looking as they did here."""
+    from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
+    from OCP.STEPCAFControl import STEPCAFControl_Writer
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TDocStd import TDocStd_Document
+    from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
+
+    doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+    colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+    for name, shape, colour in parts:
+        label = shapes.AddShape(shape, False)
+        TDataStd_Name.Set_s(label, TCollection_ExtendedString(str(name)))
+        if colour:
+            c = str(colour).lstrip("#")
+            if len(c) == 3:
+                c = "".join(ch * 2 for ch in c)
+            r, g, b = (int(c[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+            colours.SetColor(label, Quantity_Color(
+                r, g, b, Quantity_TypeOfColor.Quantity_TOC_sRGB),
+                XCAFDoc_ColorType.XCAFDoc_ColorSurf)
+    Interface_Static.SetCVal_s("write.step.schema", schema)
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
+    writer = STEPCAFControl_Writer()
+    writer.SetColorMode(True)
+    writer.SetNameMode(True)
+    if not writer.Transfer(doc, STEPControl_AsIs):
+        raise KernelError("STEP transfer failed")
+    if writer.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise KernelError("could not write STEP file")
+
+
+def step_colours(path: str):
+    """The (name, colour) of each top shape in a STEP, read back through
+    XCAF: for checking that the colours went out."""
+    from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
+    from OCP.STEPCAFControl import STEPCAFControl_Reader
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDF import TDF_Label, TDF_LabelSequence
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TDocStd import TDocStd_Document
+    from OCP.XCAFDoc import (XCAFDoc_ColorTool, XCAFDoc_ColorType,
+                             XCAFDoc_DocumentTool)
+
+    doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+    reader = STEPCAFControl_Reader()
+    reader.SetColorMode(True)
+    reader.SetNameMode(True)
+    if reader.ReadFile(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise KernelError("could not read STEP file")
+    reader.Transfer(doc)
+    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+    labels = TDF_LabelSequence()
+    shapes.GetFreeShapes(labels)
+    out = []
+
+    def visit(label):
+        name = ""
+        attr = TDataStd_Name()
+        if label.FindAttribute(TDataStd_Name.GetID_s(), attr):
+            name = attr.Get().ToExtString()
+        c = Quantity_Color()
+        hexa = ""
+        for kind in (XCAFDoc_ColorType.XCAFDoc_ColorSurf,
+                     XCAFDoc_ColorType.XCAFDoc_ColorGen):
+            if XCAFDoc_ColorTool.GetColor_s(label, kind, c):
+                r, g, b = c.Values(Quantity_TypeOfColor.Quantity_TOC_sRGB)
+                hexa = "#%02x%02x%02x" % tuple(
+                    int(round(v * 255)) for v in (r, g, b))
+                break
+        out.append((name, hexa))
+        kids = TDF_LabelSequence()
+        shapes.GetComponents_s(label, kids, False)
+        for i in range(1, kids.Length() + 1):
+            target = TDF_Label()
+            if shapes.GetReferredShape_s(kids.Value(i), target):
+                visit(target)
+    for i in range(1, labels.Length() + 1):
+        visit(labels.Value(i))
+    return out
+
+
 def write_iges(shape: TopoDS_Shape, path: str) -> None:
     IGESControl_Controller.Init_s()
     writer = IGESControl_Writer("MM", 0)

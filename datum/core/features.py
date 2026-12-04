@@ -1398,6 +1398,10 @@ class ExtrudeFeature(Feature):
     thin: bool = False
     thickness: str = "2"
     thin_side: str = "one"
+    # a fitting clearance: a pocket's profile grown by it, a pad's shrunk,
+    # so a tab drawn to the same sketch as its slot goes in (0.1 to 0.3
+    # for a print, 0 for drawn size)
+    fit: str = "0"
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -1412,6 +1416,7 @@ class ExtrudeFeature(Feature):
         else:
             profile, plane = resolve_profile(ctx, self.profiles, self.name,
                                             self.sketch_id)
+            profile = self._fitted(ctx, profile)
         normal = plane.normal
         taper = ctx.evaluate(self.taper, "%s taper" % self.name)
         sign = -1.0 if self.reversed else 1.0
@@ -1426,6 +1431,21 @@ class ExtrudeFeature(Feature):
         ctx.apply(tool, self.operation, self.id, name=self.body_name,
                   targets=self.solids,
                   tool_tags=self._roles(ctx, tool, plane, sign))
+
+    def _fitted(self, ctx: BuildContext, profile):
+        """The profile grown by the fit for a pocket, shrunk for a pad."""
+        fit = ctx.evaluate(self.fit, "%s fit" % self.name)
+        if abs(fit) < 1e-9:
+            return profile
+        grow = fit if self.operation == CUT else -fit
+        out = []
+        for face in kernel.faces(profile):
+            moved = kernel._offset_face(face, grow)
+            if moved is None:
+                raise FeatureError("%s: a fit of %g leaves nothing of the "
+                                   "profile" % (self.name, fit))
+            out.append(moved)
+        return out[0] if len(out) == 1 else kernel.compound(out)
 
     def _roles(self, ctx: BuildContext, tool: TopoDS_Shape,
                plane: SketchPlane, sign: float):
@@ -1881,6 +1901,7 @@ class ExtrudeFeature(Feature):
             "match_flip": self.match_flip,
             **({"thin": True, "thickness": self.thickness,
                 "thin_side": self.thin_side} if self.thin else {}),
+            **({"fit": self.fit} if self.fit not in ("0", "") else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -1904,6 +1925,7 @@ class ExtrudeFeature(Feature):
         self.thin = bool(data.get("thin", False))
         self.thickness = str(data.get("thickness", "2"))
         self.thin_side = str(data.get("thin_side", "one"))
+        self.fit = str(data.get("fit", "0"))
 
 
 def _through_all_reach(shape: Optional[TopoDS_Shape], plane: SketchPlane) -> float:
@@ -2473,7 +2495,25 @@ class HoleFeature(Feature):
     diameter: str = "5"
     depth: str = "10"
     through: bool = True
-    hole_type: str = "simple"      # simple / counterbore / countersink
+    # simple / counterbore / countersink / bearing, or sized from a screw:
+    # clearance / tapped / forming / insert / nut (see holes.SCREW_TYPES)
+    hole_type: str = "simple"
+    # a screw hole: its size, the clearance fit (close, normal, loose), and
+    # whether it is printed (holes a little larger) or machined
+    size: str = "M3"
+    screw_fit: str = "normal"
+    process: str = "print"
+    # one layer left across the bore under a counterbore, insert or nut,
+    # so the floor above prints as a bridge; drilled through afterwards
+    bridge_layer: str = "0"
+    # a bearing seat: the bearing by name ("6805", "608ZZ"), how many sit
+    # side by side, and the fit added to its outside diameter (a printed
+    # part wants 0.1 to 0.2, a press fit in metal a little under 0)
+    bearing: str = "608"
+    bearing_count: int = 1
+    fit: str = "0"
+    # a chamfer at the seat's mouth, so the bearing finds its way in
+    lead_in: str = "0.5"
     cb_diameter: str = "10"
     cb_depth: str = "4"
     cs_angle: str = "90"
@@ -2505,7 +2545,16 @@ class HoleFeature(Feature):
             raise FeatureError("%s: place points or circles in the sketch to "
                                "mark hole centres" % self.name)
 
-        dia = ctx.evaluate(self.diameter, "%s diameter" % self.name)
+        seat = self._seat(ctx) if self.hole_type == "bearing" else None
+        screw = self._screw() if self.hole_type in _SCREW_TYPES else None
+        if screw is not None:
+            dia = screw["diameter"]
+        elif seat is not None:
+            # through: the shoulder bore stops on the outer ring; blind: the
+            # pocket is the seat itself
+            dia = seat[2] if self.through else seat[0]
+        else:
+            dia = ctx.evaluate(self.diameter, "%s diameter" % self.name)
         if dia <= 0:
             raise FeatureError("%s: diameter must be positive" % self.name)
 
@@ -2517,7 +2566,7 @@ class HoleFeature(Feature):
             depth = reach * 2.0
             back = reach
         else:
-            depth = ctx.evaluate(self.depth, "%s depth" % self.name)
+            depth = seat[1] if seat is not None else                 ctx.evaluate(self.depth, "%s depth" % self.name)
             if depth <= 0:
                 raise FeatureError("%s: depth must be positive" % self.name)
             back = 0.0
@@ -2532,7 +2581,24 @@ class HoleFeature(Feature):
             # The head recess overlaps the shaft, so it has to be fused into
             # one solid - a compound of overlapping tools cuts unreliably.
             head = None
-            if self.hole_type == "counterbore":
+            if seat is not None and self.through:
+                head = kernel.cylinder(seat[0] / 2.0, seat[1], base, drill)
+            if seat is not None:
+                lead = ctx.evaluate(self.lead_in, "%s lead-in" % self.name)
+                if lead > 0:
+                    r = seat[0] / 2.0
+                    mouth = kernel.cone(r + lead, r, lead, base, drill)
+                    head = mouth if head is None else kernel.boolean(
+                        head, mouth, "join")
+            elif screw is not None and "head_diameter" in screw:
+                hd = screw["head_diameter"]
+                if screw.get("hex"):
+                    head = _hex_prism(plane, c, hd, screw["head_depth"],
+                                      drill)
+                else:
+                    head = kernel.cylinder(hd / 2.0, screw["head_depth"],
+                                           base, drill)
+            elif self.hole_type == "counterbore":
                 cbd = ctx.evaluate(self.cb_diameter, "%s c'bore diameter" % self.name)
                 cbz = ctx.evaluate(self.cb_depth, "%s c'bore depth" % self.name)
                 if cbd > dia and cbz > 0:
@@ -2546,6 +2612,14 @@ class HoleFeature(Feature):
                                        base, drill)
             if head is not None:
                 tool = kernel.boolean(tool, head, "join")
+                layer = ctx.evaluate(self.bridge_layer,
+                                     "%s bridge layer" % self.name)
+                floor = self._head_depth(ctx, screw)
+                if layer > 0 and floor > 0:
+                    # the bore is left closed for one layer under the head
+                    at = tuple(base[i] + drill[i] * floor for i in range(3))
+                    tool = kernel.boolean(tool, kernel.cylinder(
+                        dia / 2.0 + 0.01, layer, at, drill), "cut")
             tools.append(tool)
             if provenance.ENABLED:
                 try:
@@ -2572,8 +2646,51 @@ class HoleFeature(Feature):
                        if any(_overlaps(b.shape, t) for t in tools)]
         ctx.apply(combined, "cut", self.id, targets=targets, tool_tags=tags)
 
+    def _seat(self, ctx: BuildContext):
+        """A bearing seat's (diameter, depth, shoulder diameter)."""
+        from . import bearings
+        found = bearings.find(self.bearing)
+        if found is None:
+            raise FeatureError(
+                "%s: no bearing called %r; try 608, 6805 or LM8UU"
+                % (self.name, self.bearing))
+        fit = ctx.evaluate(self.fit, "%s fit" % self.name)
+        count = max(1, int(self.bearing_count))
+        return (found.outside + fit, found.width * count, found.outer_land)
+
+    def _screw(self) -> Dict[str, float]:
+        from . import holes
+        try:
+            return holes.sized(self.hole_type, self.size, self.screw_fit,
+                               self.process)
+        except KeyError:
+            raise FeatureError("%s: no screw size %r; try %s"
+                               % (self.name, self.size,
+                                  ", ".join(holes.sizes()[:5])))
+
+    def _head_depth(self, ctx: BuildContext, screw) -> float:
+        """How deep the head recess goes, 0 for none."""
+        if screw is not None:
+            return screw.get("head_depth", 0.0)
+        if self.hole_type == "counterbore":
+            return ctx.evaluate(self.cb_depth, "%s c'bore depth" % self.name)
+        return 0.0
+
     def _head_radius(self, ctx: BuildContext) -> float:
         """The radius of the counterbore or countersink, 0 for neither."""
+        if self.hole_type in _SCREW_TYPES:
+            try:
+                screw = self._screw()
+            except FeatureError:
+                return 0.0
+            if screw.get("hex"):
+                return 0.0          # flats, not a round face
+            return screw.get("head_diameter", 0.0) / 2.0
+        if self.hole_type == "bearing" and self.through:
+            try:
+                return self._seat(ctx)[0] / 2.0
+            except FeatureError:
+                return 0.0
         if self.hole_type not in ("counterbore", "countersink"):
             return 0.0
         try:
@@ -2583,6 +2700,16 @@ class HoleFeature(Feature):
 
     def summary(self) -> str:
         depth = "through" if self.through else self.depth
+        if self.hole_type in _SCREW_TYPES:
+            from . import holes
+            return "%s: %s %s, %s%s" % (
+                self.name, holes.SCREW_TYPES[self.hole_type].lower(),
+                self.size, depth, ", printed" if self.process == "print"
+                else "")
+        if self.hole_type == "bearing":
+            return "%s: seat for %s%s" % (
+                self.name, "%d x " % self.bearing_count
+                if self.bearing_count > 1 else "", self.bearing)
         return "%s: %s dia %s, %s" % (self.name, self.diameter, depth,
                                       self.hole_type)
 
@@ -2593,6 +2720,10 @@ class HoleFeature(Feature):
             "hole_type": self.hole_type, "cb_diameter": self.cb_diameter,
             "cb_depth": self.cb_depth, "cs_angle": self.cs_angle,
             "flip": self.flip, "points": list(self.points),
+            "bearing": self.bearing, "bearing_count": self.bearing_count,
+            "fit": self.fit, "lead_in": self.lead_in,
+            "size": self.size, "screw_fit": self.screw_fit,
+            "process": self.process, "bridge_layer": self.bridge_layer,
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -2606,6 +2737,38 @@ class HoleFeature(Feature):
         self.cs_angle = str(data.get("cs_angle", "90"))
         self.flip = bool(data.get("flip", False))
         self.points = [int(p) for p in data.get("points") or []]
+        self.bearing = str(data.get("bearing", "608"))
+        self.bearing_count = int(data.get("bearing_count", 1) or 1)
+        self.fit = str(data.get("fit", "0"))
+        self.lead_in = str(data.get("lead_in", "0.5"))
+        self.size = str(data.get("size", "M3"))
+        self.screw_fit = str(data.get("screw_fit", "normal"))
+        self.process = str(data.get("process", "print"))
+        self.bridge_layer = str(data.get("bridge_layer", "0"))
+
+
+_SCREW_TYPES = ("clearance", "tapped", "forming", "insert", "nut")
+
+
+def _prism(points, direction, length: float) -> TopoDS_Shape:
+    """A closed polygon of 3D points pushed ``length`` along a direction."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    poly = kernel.MakePolygon()
+    for p in points:
+        poly.Add(kernel.pnt(p))
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    return kernel.extrude(face, direction, length)
+
+
+def _hex_prism(plane, centre, across_flats: float, depth: float,
+               drill) -> TopoDS_Shape:
+    """A hex nut's pocket at a sketch point, flats along the sketch's X."""
+    r = across_flats / math.sqrt(3.0)
+    pts = [plane.to_3d(centre.x + r * math.cos(math.radians(60 * k)),
+                       centre.y + r * math.sin(math.radians(60 * k)))
+           for k in range(6)]
+    return _prism(pts, drill, depth)
 
 
 def _hole_roles(tool: TopoDS_Shape, fid: int, pid: int, radius: float,
@@ -2726,6 +2889,194 @@ class PrimitiveFeature(Feature):
         self.body_name = str(data.get("body_name", ""))
         self.centred = bool(data.get("centred", False))
         self.origin = tuple(str(v) for v in data.get("origin", ("0", "0", "0")))
+
+
+@dataclass
+class ShaftFeature(Feature):
+    """A turned shaft from its steps: each section a diameter and a length,
+    or a bearing by name (its bore, its width), along an origin axis, with
+    the two ends chamfered and an optional bore through the middle. One
+    revolved profile, so the steps are one solid and stay editable as a
+    list."""
+
+    type_name: str = "shaft"
+    icon: str = "revolve"
+    name: str = "Shaft"
+    axis: str = "Z"
+    origin: Tuple[str, str, str] = ("0", "0", "0")
+    # [{"d": "20", "length": "30"}, {"bearing": "6004"}, ...]
+    sections: List[Dict[str, Any]] = field(default_factory=lambda: [
+        {"d": "10", "length": "20"}, {"bearing": "6000"},
+        {"d": "14", "length": "6"}])
+    chamfer: str = "0.5"
+    bore: str = "0"
+    operation: str = JOIN
+    body_name: str = ""
+
+    def _cuts(self, ctx: BuildContext, steps, o, axis, side):
+        """The flats, keyways and circlip grooves the sections ask for, as
+        solids to cut from the turned shaft."""
+        third = (axis[1] * side[2] - axis[2] * side[1],
+                 axis[2] * side[0] - axis[0] * side[2],
+                 axis[0] * side[1] - axis[1] * side[0])
+
+        def at(a, b, c):
+            return tuple(o[k] + axis[k] * a + side[k] * b + third[k] * c
+                         for k in range(3))
+
+        def block(a0, a1, b0, b1, c0, c1):
+            poly = kernel.MakePolygon()
+            for a, b in ((a0, b0), (a1, b0), (a1, b1), (a0, b1)):
+                poly.Add(kernel.pnt(at(a, b, c0)))
+            poly.Close()
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+            face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+            return kernel.extrude(face, third, c1 - c0)
+
+        cuts = []
+        z = 0.0
+        for i, (sec, (d, length)) in enumerate(zip(self.sections, steps)):
+            what = "%s section %d" % (self.name, i + 1)
+            r = d / 2.0
+            ev = lambda v, w: ctx.evaluate(str(v), "%s %s" % (what, w))  # noqa
+            if sec.get("flat") not in (None, "", 0, "0"):
+                depth = ev(sec["flat"], "flat")
+                if 0 < depth < d:
+                    cuts.append(block(z, z + length, r - depth, r + 1.0,
+                                      -r - 1.0, r + 1.0))
+            key = sec.get("keyway")
+            if key:
+                width, depth = ev(key[0], "keyway width"), \
+                    ev(key[1], "keyway depth")
+                margin = min(2.0, length / 4.0)
+                if width > 0 and 0 < depth < r:
+                    cuts.append(block(z + margin, z + length - margin,
+                                      r - depth, r + 1.0,
+                                      -width / 2.0, width / 2.0))
+            groove = sec.get("groove")
+            if groove:
+                width, depth = ev(groove[0], "groove width"), \
+                    ev(groove[1], "groove depth")
+                where = ev(groove[2], "groove position") \
+                    if len(groove) > 2 else length - width
+                if width > 0 and 0 < depth < r and 0 <= where <= length:
+                    start = at(z + where, 0.0, 0.0)
+                    ring = kernel.boolean(
+                        kernel.cylinder(r + 1.0, width, start, axis),
+                        kernel.cylinder(r - depth, width, start, axis), "cut")
+                    cuts.append(ring)
+            z += length
+        return cuts
+
+    def steps(self, ctx: BuildContext) -> List[Tuple[float, float]]:
+        """(diameter, length) of each section, in order."""
+        from . import bearings
+        out = []
+        for i, sec in enumerate(self.sections):
+            what = "%s section %d" % (self.name, i + 1)
+            if sec.get("bearing"):
+                found = bearings.find(sec["bearing"])
+                if found is None:
+                    raise FeatureError("%s: no bearing called %r"
+                                       % (what, sec["bearing"]))
+                fit = ctx.evaluate(str(sec.get("fit", "0")), what + " fit")
+                count = max(1, int(sec.get("count", 1) or 1))
+                d = found.bore + fit
+                length = ctx.evaluate(str(sec["length"]), what + " length")                     if sec.get("length") not in (None, "")                     else found.width * count
+            else:
+                d = ctx.evaluate(str(sec.get("d", "10")), what + " diameter")
+                length = ctx.evaluate(str(sec.get("length", "10")),
+                                      what + " length")
+            if d <= 0 or length <= 0:
+                raise FeatureError("%s: diameter and length must be "
+                                   "positive" % what)
+            out.append((d, length))
+        if not out:
+            raise FeatureError("%s: give it at least one section" % self.name)
+        return out
+
+    def build(self, ctx: BuildContext) -> None:
+        steps = self.steps(ctx)
+        o = tuple(ctx.evaluate(v, "%s origin" % self.name)
+                  for v in self.origin)
+        axis = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}.get(
+            str(self.axis).upper())
+        if axis is None:
+            raise FeatureError("%s: the axis is X, Y or Z" % self.name)
+        side = (0, 0, 1) if axis[2] == 0 else (1, 0, 0)
+        rb = ctx.evaluate(self.bore, "%s bore" % self.name) / 2.0
+        if rb < 0 or rb >= min(d for d, _ in steps) / 2.0:
+            raise FeatureError("%s: the bore must be smaller than the "
+                               "thinnest section" % self.name)
+        c = max(0.0, ctx.evaluate(self.chamfer, "%s chamfer" % self.name))
+        total = sum(length for _, length in steps)
+        first, last = steps[0][0] / 2.0, steps[-1][0] / 2.0
+        c = min(c, 0.45 * (first - rb), 0.45 * (last - rb),
+                0.45 * steps[0][1], 0.45 * steps[-1][1])
+        pts = [(0.0, rb)]
+        pts += [(0.0, first - c), (c, first)] if c > 1e-6 else [(0.0, first)]
+        z = 0.0
+        for i, (d, length) in enumerate(steps):
+            r = d / 2.0
+            if i:
+                pts.append((z, r))
+            z += length
+            if i < len(steps) - 1:
+                pts.append((z, r))
+        pts += [(total - c, last), (total, last - c)] if c > 1e-6             else [(total, last)]
+        pts.append((total, rb))
+        clean = []
+        for p in pts:
+            if not clean or abs(p[0] - clean[-1][0]) + abs(
+                    p[1] - clean[-1][1]) > 1e-9:
+                clean.append(p)
+
+        def at(zr):
+            return tuple(o[k] + axis[k] * zr[0] + side[k] * zr[1]
+                         for k in range(3))
+        poly = kernel.MakePolygon()
+        for p in clean:
+            poly.Add(kernel.pnt(at(p)))
+        poly.Close()
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+        tool = kernel.revolve(face, o, axis, 360.0)
+        for cut in self._cuts(ctx, steps, o, axis, side):
+            tool = kernel.boolean(tool, cut, "cut")
+        ctx.apply(tool, self.operation, self.id, name=self.body_name,
+                  targets=self.solids)
+
+    def summary(self) -> str:
+        parts = []
+        for sec in self.sections:
+            if sec.get("bearing"):
+                text = str(sec["bearing"])
+            else:
+                text = "%s x %s" % (sec.get("d"), sec.get("length"))
+            extras = [k for k in ("flat", "keyway", "groove") if sec.get(k)]
+            parts.append(text + (" (%s)" % ", ".join(extras)
+                                 if extras else ""))
+        return "%s: %s" % (self.name, ", ".join(parts))
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"axis": self.axis, "origin": list(self.origin),
+                "sections": [dict(s) for s in self.sections],
+                "chamfer": self.chamfer, "bore": self.bore,
+                "operation": self.operation, "body_name": self.body_name}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.axis = str(data.get("axis", "Z"))
+        self.origin = tuple(str(v) for v in data.get("origin",
+                                                     ("0", "0", "0")))
+        self.sections = [
+            {k: (str(v) if k in ("d", "length", "fit", "flat")
+                 else [str(x) for x in v] if k in ("keyway", "groove")
+                 else v) for k, v in dict(s).items()}
+            for s in data.get("sections") or []]
+        self.chamfer = str(data.get("chamfer", "0.5"))
+        self.bore = str(data.get("bore", "0"))
+        self.operation = data.get("operation", JOIN)
+        self.body_name = str(data.get("body_name", ""))
 
 
 @dataclass
@@ -3035,6 +3386,9 @@ class ShellFeature(Feature):
     name: str = "Shell"
     thickness: str = "2"
     refs: RefSet = field(default_factory=RefSet)
+    # faces with a wall of their own (a thicker floor), and that wall
+    unique_refs: RefSet = field(default_factory=RefSet)
+    unique_thickness: str = "4"
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
@@ -3043,24 +3397,43 @@ class ShellFeature(Feature):
         if lost:
             ctx.log.append("%s: %d face(s) could not be found"
                            % (self.name, len(lost)))
+        unique, lost = self.unique_refs.resolve_all(body)             if len(self.unique_refs) else ([], [])
+        if lost:
+            ctx.log.append("%s: %d face(s) of unique thickness could not "
+                           "be found" % (self.name, len(lost)))
         try:
             owner = ctx.require_body(self.name,
                                      targets[0] if targets else None)
-            owner.shape = kernel.shell(
-                owner.shape, [TopoDS.Face_s(f) for f in targets], t)
+            if unique:
+                t2 = ctx.evaluate(self.unique_thickness,
+                                  "%s unique thickness" % self.name)
+                owner.shape = kernel.shell_unique(
+                    owner.shape, [TopoDS.Face_s(f) for f in targets], t,
+                    [TopoDS.Face_s(f) for f in unique], t2)
+            else:
+                owner.shape = kernel.shell(
+                    owner.shape, [TopoDS.Face_s(f) for f in targets], t)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
     def summary(self) -> str:
-        return "%s: %s wall, %d open face(s)" % (self.name, self.thickness,
-                                                 len(self.refs))
+        extra = ""
+        if len(self.unique_refs):
+            extra = ", %d face(s) at %s" % (len(self.unique_refs),
+                                           self.unique_thickness)
+        return "%s: %s wall, %d open face(s)%s" % (
+            self.name, self.thickness, len(self.refs), extra)
 
     def field_dict(self) -> Dict[str, Any]:
-        return {"thickness": self.thickness, "refs": self.refs.to_list()}
+        return {"thickness": self.thickness, "refs": self.refs.to_list(),
+                "unique_refs": self.unique_refs.to_list(),
+                "unique_thickness": self.unique_thickness}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.thickness = str(data.get("thickness", "2"))
         self.refs = RefSet.from_list(data.get("refs", []))
+        self.unique_refs = RefSet.from_list(data.get("unique_refs", []))
+        self.unique_thickness = str(data.get("unique_thickness", "4"))
 
 
 def replay_edge_op(ctx: BuildContext, entry, move: Callable,
@@ -4685,6 +5058,13 @@ class ThreadFeature(Feature):
     length: str = "10"
     offset: str = "0"
     marks: List[List[float]] = field(default_factory=list)
+    # Modelled: the thread cut for real, to print; "iso" the 60 degree
+    # form, "printable" a 90 degree one whose flanks never overhang past
+    # 45 degrees; the clearance opens it up so a printed bolt and nut go
+    # together (0.2 to 0.4 for a print)
+    modelled: bool = False
+    profile: str = "iso"
+    clearance: str = "0"
 
     def build(self, ctx: BuildContext) -> None:
         from . import threads
@@ -4706,6 +5086,29 @@ class ThreadFeature(Feature):
                                    % self.name)
             marks.append(m.to_list())
         self.marks = marks
+        if self.modelled:
+            self._cut_threads(ctx, [threads.Mark.from_list(m)
+                                    for m in marks])
+
+    def _cut_threads(self, ctx: BuildContext, marks) -> None:
+        from . import threads
+        if self.profile not in threads.PROFILES:
+            raise FeatureError("%s: the profile is %s" % (
+                self.name, " or ".join(threads.PROFILES)))
+        clearance = ctx.evaluate(self.clearance, "%s clearance" % self.name)
+        tools = []
+        for mark in marks:
+            if mark.pitch <= 0:
+                raise FeatureError("%s: a modelled thread needs a pitch"
+                                   % self.name)
+            major = threads.major_for(mark, self.diameter)
+            try:
+                tools.append(threads.cutter(mark, major, self.profile,
+                                            clearance))
+            except (ValueError, KernelError) as exc:
+                raise FeatureError("%s: %s" % (self.name, exc))
+        tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
+        ctx.apply(tool, "cut", self.id, targets=self.solids)
 
     def summary(self) -> str:
         hand = " LH" if self.left_hand else ""
@@ -4717,7 +5120,9 @@ class ThreadFeature(Feature):
                 "pitch": self.pitch, "left_hand": self.left_hand,
                 "full_length": self.full_length, "length": self.length,
                 "offset": self.offset,
-                "marks": [list(m) for m in self.marks]}
+                "marks": [list(m) for m in self.marks],
+                **({"modelled": True, "profile": self.profile,
+                    "clearance": self.clearance} if self.modelled else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.refs = RefSet.from_list(data.get("refs", []))
@@ -4730,6 +5135,88 @@ class ThreadFeature(Feature):
         self.length = str(data.get("length", "10"))
         self.offset = str(data.get("offset", "0"))
         self.marks = [[float(c) for c in m] for m in data.get("marks", [])]
+        self.modelled = bool(data.get("modelled", False))
+        self.profile = str(data.get("profile", "iso"))
+        self.clearance = str(data.get("clearance", "0"))
+
+
+@dataclass
+class TeardropFeature(Feature):
+    """Round holes lying on their side made printable: a 45 degree point
+    over each, so the top of the hole prints as two slopes instead of a
+    sagging ceiling.  With no faces picked it finds every hole whose axis
+    lies flat for the print's up direction; ``truncate`` stops the point
+    level with the top of the hole, a short flat bridge in place of the
+    tip, for a hole that a screw must still centre in.
+    """
+
+    type_name: str = "teardrop"
+    icon: str = "hole"
+    name: str = "Teardrop"
+    refs: "RefSet" = field(default_factory=lambda: RefSet())
+    up: str = "+Z"
+    truncate: bool = False
+    smallest: str = "2"
+
+    def build(self, ctx: BuildContext) -> None:
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from . import printing
+        body = ctx.require_shape(self.name)
+        try:
+            upv = printing.up_vector(self.up)
+        except ValueError as exc:
+            raise FeatureError("%s: %s" % (self.name, exc))
+        smallest = ctx.evaluate(self.smallest, "%s smallest" % self.name)
+        found = printing.sideways_holes(body, self.up, smallest)
+        if len(self.refs):
+            picked, _lost = self.refs.resolve_all(body)
+            found = [h for h in found if any(h[0].IsSame(f) for f in picked)]
+        if not found:
+            raise FeatureError("%s: no round hole lies on its side for "
+                               "%s up" % (self.name, self.up))
+        tools, seen = [], set()
+        k = math.sqrt(0.5)
+        for face, _centre, d, r in found:
+            surface = BRepAdaptor_Surface(face)
+            cyl = surface.Cylinder()
+            loc = cyl.Location()
+            o = [loc.X(), loc.Y(), loc.Z()]
+            v0, v1 = surface.FirstVParameter(), surface.LastVParameter()
+            start = [o[i] + d[i] * v0 for i in range(3)]
+            key = tuple(round(c, 3) for c in start) + (
+                round(r, 3), round(v1 - v0, 3))
+            if key in seen:
+                continue            # the other half of a split cylinder
+            seen.add(key)
+            w = [d[1] * upv[2] - d[2] * upv[1], d[2] * upv[0] - d[0] * upv[2],
+                 d[0] * upv[1] - d[1] * upv[0]]
+
+            def at(a, b):
+                return tuple(start[i] + r * (a * upv[i] + b * w[i])
+                             for i in range(3))
+            if self.truncate:
+                t = math.sqrt(2.0) - 1.0
+                ring = [at(0, 0), at(k, k), at(1, t), at(1, -t), at(k, -k)]
+            else:
+                ring = [at(0, 0), at(k, k), at(math.sqrt(2.0), 0),
+                        at(k, -k)]
+            tools.append(_prism(ring, d, v1 - v0))
+        tool = kernel.compound(tools) if len(tools) > 1 else tools[0]
+        ctx.apply(tool, "cut", self.id, targets=self.solids)
+
+    def summary(self) -> str:
+        return "%s: holes on their side, %s up%s" % (
+            self.name, self.up, ", flat topped" if self.truncate else "")
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"refs": self.refs.to_list(), "up": self.up,
+                "truncate": self.truncate, "smallest": self.smallest}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.refs = RefSet.from_list(data.get("refs", []))
+        self.up = str(data.get("up", "+Z"))
+        self.truncate = bool(data.get("truncate", False))
+        self.smallest = str(data.get("smallest", "2"))
 
 
 FEATURE_TYPES: Dict[str, type] = {
@@ -4737,12 +5224,16 @@ FEATURE_TYPES: Dict[str, type] = {
         SketchFeature, WorkPlaneFeature, WorkAxisFeature,
         ExtrudeFeature, RevolveFeature,
         SweepFeature, LoftFeature, HoleFeature, PrimitiveFeature,
-        CoilFeature, ImportFeature, FilletFeature, ChamferFeature, ShellFeature,
+        ShaftFeature, CoilFeature, ImportFeature, FilletFeature, ChamferFeature, ShellFeature,
         MirrorFeature, PatternFeature, MoveFeature, CodeFeature,
         SplitFeature, EmbossFeature, SheetFaceFeature, FlangeFeature,
         HemFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature,
         FrameMemberFeature, FrameEndsFeature, CombineFeature,
         PipeRunFeature, PipeFittingFeature, ThreadFeature,
-        DirectEditFeature, DeleteBodyFeature,
+        DirectEditFeature, DeleteBodyFeature, TeardropFeature,
     )
 }
+
+# the 3D print features live in their own module, which builds on this one
+from .printfeatures import PRINT_FEATURES  # noqa: E402
+FEATURE_TYPES.update({cls.type_name: cls for cls in PRINT_FEATURES})
