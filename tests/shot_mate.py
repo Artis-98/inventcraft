@@ -7,14 +7,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.core.constraints3d import FLUSH, MATE                   # noqa: E402
-from datum.ui import icons                                         # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core.constraints3d import FLUSH, MATE                   # noqa: E402
+from inventcraft.ui import icons                                         # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "examples", "plywood-tote")
@@ -82,14 +82,14 @@ def stub_pick(pairs):
 
 
 def go():
-    from datum.core import kernel
+    from inventcraft.core import kernel
 
     # a fresh assembly with two of the tote's panels, unconstrained
     win.new_assembly(prompt=False)
     settle(400)
     doc = win.assembly
     for stem in ("Base", "Side Panel"):
-        doc.place(os.path.join(SRC, stem + ".pdat"), stem)
+        doc.place(os.path.join(SRC, stem + ".icpart"), stem)
     doc.occurrences[1].placement.position = [40.0, 240.0, 90.0]
     doc.occurrences[1].placement.rotation = [0.9, 0.35, 0.2]
     doc.occurrences[1].grounded = False

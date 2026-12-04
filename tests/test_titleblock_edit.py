@@ -9,7 +9,7 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets                                   # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
 
 FAILS = []
 
@@ -29,7 +29,7 @@ check("a name that is no property stays as typed",
       dwg.fill_properties("a <b> c", values) == "a <b> c")
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-from datum.ui.titleblock_ui import TitleBlockDialog, block_rect  # noqa: E402
+from inventcraft.ui.titleblock_ui import TitleBlockDialog, block_rect  # noqa: E402
 
 doc = dwg.DrawingDocument()
 one = doc.add_sheet("A3")

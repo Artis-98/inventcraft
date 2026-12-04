@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
@@ -30,20 +30,20 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface  # noqa: E402
 from OCP.GeomAbs import GeomAbs_SurfaceType                        # noqa: E402
 from OCP.TopoDS import TopoDS                                      # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     CUT, ExtrudeFeature, FilletFeature, PatternFeature, PrimitiveFeature,
     ProfileSelection, SketchFeature,
 )
-from datum.core.naming import RefSet                               # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
-from datum.ui import frame                                         # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import C, stylesheet                           # noqa: E402
+from inventcraft.core.naming import RefSet                               # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
+from inventcraft.ui import frame                                         # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import C, stylesheet                           # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_batch17_")
+WORK = tempfile.mkdtemp(prefix="ic_batch17_")
 
 
 def check(name, cond, extra=""):
@@ -353,7 +353,7 @@ check("into one sound solid", kernel.is_valid(part.shape))
 print("the quick access row is the title bar")
 
 ribbon = win.ribbon
-check("the DATUM mark leads the row", ribbon.logo.pixmap() is not None)
+check("the InventCraft mark leads the row", ribbon.logo.pixmap() is not None)
 check("the program and the document in the row",
       ribbon.document_label.text().startswith("InventCraft"),
       ribbon.document_label.text())

@@ -13,11 +13,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from datum.core.document import Document
-from datum.core.features import ContourFlangeFeature, FlangeFeature, PipeRunFeature
-from datum.core import kernel
-from datum.core.sheetmetal import unfold
-from datum.core.piping import route
+from inventcraft.core.document import Document
+from inventcraft.core.features import ContourFlangeFeature, FlangeFeature, PipeRunFeature
+from inventcraft.core import kernel
+from inventcraft.core.sheetmetal import unfold
+from inventcraft.core.piping import route
 from OCP.BRepCheck import BRepCheck_Analyzer
 from .common import OUT, PARTS
 from .interference import recipes, world
@@ -49,7 +49,7 @@ def main():
             try:
                 t = doc.sheet_metal.thickness if doc.sheet_metal else None
                 flat = unfold(doc.shape, 0.44, thickness=float(t) if t else None)
-                from datum.core.dxf import face_to_dxf
+                from inventcraft.core.dxf import face_to_dxf
                 face_to_dxf(max(kernel.faces(flat.solid), key=kernel.face_area),
                             str(flats / (file.stem + ' flat.dxf')))
                 w, h = flat.extents()

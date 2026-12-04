@@ -12,13 +12,13 @@ import shutil
 import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault('DATUM_CONFIG_DIR', str(ROOT / 'build/walking-qa/config'))
-os.environ.setdefault('DATUM_DOCUMENTS', str(ROOT / 'build/walking-qa/documents'))
-os.environ.setdefault('DATUM_SETTINGS_ORG', 'WalkingExcavatorBuild')
+os.environ.setdefault('INVENTCRAFT_CONFIG_DIR', str(ROOT / 'build/walking-qa/config'))
+os.environ.setdefault('INVENTCRAFT_DOCUMENTS', str(ROOT / 'build/walking-qa/documents'))
+os.environ.setdefault('INVENTCRAFT_SETTINGS_ORG', 'WalkingExcavatorBuild')
 from examples.walking_excavator.common import Library, OUT, PARTS, ALONG_Y
 from examples.walking_excavator import motion as M, controls
-from datum.core.assembly import AssemblyDocument
-from datum.core.constraints3d import Placement
+from inventcraft.core.assembly import AssemblyDocument
+from inventcraft.core.constraints3d import Placement
 
 SUBS = OUT / 'subassemblies'
 ANGLE_WORDS = ('angle', 'curl', 'steer', 'spread', 'lift', 'slew', 'spin', 'tilt',
@@ -135,7 +135,7 @@ def subassembly(name, items):
 def cab_frame(upper_path, info):
     """Insert Frame on the cab skeleton: RHS pillars and rails, a bent
     roof rail and its posts."""
-    from datum.core import frames
+    from inventcraft.core import frames
     ass = AssemblyDocument.load(upper_path)
     skel = next(o for o in ass.occurrences if o.ref.label == 'Cab frame skeleton')
     sketches = info['sketches']
@@ -163,7 +163,7 @@ def cab_frame(upper_path, info):
         print('frame:', made)
     # members come out in their material's own finish; the cab's frame is
     # painted, the rail is bright steel
-    from datum.core.document import Document
+    from inventcraft.core.document import Document
     from examples.walking_excavator.common import DARK, CHROME
     for part in Path(doc.path).parent.glob('*.icpart'):
         member = Document.load(str(part))

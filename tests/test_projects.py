@@ -9,12 +9,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import fileformat                                  # noqa: E402
-from datum.core.project import (                                   # noqa: E402
+from inventcraft.core import fileformat                                  # noqa: E402
+from inventcraft.core.project import (                                   # noqa: E402
     DictStore, Project, ProjectError, ProjectManager, documents_folder,
 )
 
@@ -29,8 +29,8 @@ def check(name, cond, extra=""):
         FAILS.append(name)
 
 
-HOME = tempfile.mkdtemp(prefix="datum_proj_home_")
-WORK = tempfile.mkdtemp(prefix="datum_proj_work_")
+HOME = tempfile.mkdtemp(prefix="ic_proj_home_")
+WORK = tempfile.mkdtemp(prefix="ic_proj_work_")
 
 
 # ==========================================================================
@@ -140,8 +140,8 @@ except ProjectError:
 # ==========================================================================
 print("the window, and the application it drives")
 
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.projects import ProjectsDialog                       # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.projects import ProjectsDialog                       # noqa: E402
 
 win = MainWindow()
 win.resize(1200, 800)

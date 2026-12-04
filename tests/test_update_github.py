@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import update                                     # noqa: E402
+from inventcraft.core import update                                     # noqa: E402
 
 FAILS = []
 
@@ -63,7 +63,7 @@ except update.UpdateError as exc:
 
 print("a test feed is asked alone")
 asked.clear()
-other = "https://api.iiteg.com/datum-test/"
+other = "https://api.iiteg.com/inventcraft-test/"
 release = update.check(other, fetcher=serving(other), platform="win32")
 check("only that one", asked == [other], asked)
 

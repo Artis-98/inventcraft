@@ -54,7 +54,7 @@ loads (see [Guidance for the agent](#guidance-for-the-agent)).
 **Claude Code.** Register the server once:
 
 ```bash
-claude mcp add inventcraft -- <checkout>/.venv/bin/python -m datum.mcp
+claude mcp add inventcraft -- <checkout>/.venv/bin/python -m inventcraft.mcp
 ```
 
 On Windows the interpreter is `<checkout>\.venv\Scripts\python.exe`. Or copy
@@ -79,7 +79,7 @@ unsaved documents in that host are lost.
 ## Check it works
 
 ```bash
-python -m datum.mcp --selftest
+python -m inventcraft.mcp --selftest
 InventCraft.exe --mcp --selftest
 ```
 
@@ -104,14 +104,14 @@ Off by default. To let an agent edit what is open in InventCraft:
 
 1. In InventCraft: Preferences > AI > tick **Allow agents**. A status-bar
    label says "Agents: allowed". The app writes `bridge.json` (a secret
-   and the pipe's name) to its config folder, `%APPDATA%\IITEG\DATUM`;
+   and the pipe's name) to its config folder, `%APPDATA%\IITEG\InventCraft`;
    only your user can read it, and it is deleted when you untick the box
    or close the app. Each time it is switched on the secret is new.
 2. Run the server as usual. It finds the file and pairs by itself. The
    `status` tool then shows `gui_host.connected`, and the app's documents
    have handles `g1`, `g2`... (headless ones `d1`...).
 
-`--host auto|headless|gui` (an argument of `python -m datum.mcp`) says
+`--host auto|headless|gui` (an argument of `python -m inventcraft.mcp`) says
 where NEW documents are made: `auto` in the app when it is connected,
 else headless; `gui` only in the app (an error if it is not there);
 `headless` never in the app. A document that is open in the app is
@@ -339,17 +339,17 @@ Every prompt teaches the same loop: parameters and requirements first,
 parameter to prove the model is parametric.
 
 **Claude Code skill.** The same guidance ships as a skill,
-`datum/mcp/skills/inventcraft/` (`SKILL.md` and the guides in
+`inventcraft/mcp/skills/inventcraft/` (`SKILL.md` and the guides in
 `guides/`). Install it into a project or for your user:
 
 ```powershell
-C:\InventCraft\.venv\Scripts\python.exe -m datum.mcp install-skill          # .\.claude\skills\inventcraft
-C:\InventCraft\.venv\Scripts\python.exe -m datum.mcp install-skill --user   # ~\.claude\skills\inventcraft
+C:\InventCraft\.venv\Scripts\python.exe -m inventcraft.mcp install-skill          # .\.claude\skills\inventcraft
+C:\InventCraft\.venv\Scripts\python.exe -m inventcraft.mcp install-skill --user   # ~\.claude\skills\inventcraft
 ```
 
 `--dest DIR` installs elsewhere, `--force` replaces an installed copy.
 The skill is generated from the guides and prompts
-(`python -m datum.mcp write-skill`), and a test fails if the shipped copy
+(`python -m inventcraft.mcp write-skill`), and a test fails if the shipped copy
 is out of date.
 
 ## Evaluate and optimise
@@ -423,7 +423,7 @@ report lists those faces). See `ic://guide/import`.
   stored pick had to be followed by position because its roles no longer
   named a face. Bodies of more than 2500 faces (imports) carry no
   provenance. A role nothing can resolve fails as `NO_PROVENANCE`.
-  Provenance costs about 12 % on a cold rebuild; set the environment variable `DATUM_NO_PROVENANCE=1` to switch it off (refs then use definitions and fingerprints), or `DATUM_PROVENANCE_FACES=N` to change the 2500-face limit.
+  Provenance costs about 12 % on a cold rebuild; set the environment variable `INVENTCRAFT_NO_PROVENANCE=1` to switch it off (refs then use definitions and fingerprints), or `INVENTCRAFT_PROVENANCE_FACES=N` to change the 2500-face limit.
 - **Assemblies hold files.** `place_component` places a part *as last
   saved*: save it first (an unsaved part is refused) and save it again
   after changing it; `assembly_check` rebuilds from the files. A face of a
@@ -498,7 +498,7 @@ saves and places; the test allows `{TMP}` as a folder the server may use).
 `test_mcp_guides.py` checks that every guide and prompt renders and names
 only real tools, that the JSON examples in the guides build, that every
 error kind is documented, and that the shipped skill is current (after
-changing a guide run `python -m datum.mcp write-skill`).
+changing a guide run `python -m inventcraft.mcp write-skill`).
 
 ## Benchmarking agents (Tier 2)
 
@@ -555,7 +555,7 @@ stdio is the transport for local clients. For a client that can only speak
 HTTP:
 
 ```bash
-python -m datum.mcp --transport streamable-http --port 8000
+python -m inventcraft.mcp --transport streamable-http --port 8000
 ```
 
 serves `http://127.0.0.1:8000/mcp`, on this machine only. `--bind` changes

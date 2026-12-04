@@ -8,13 +8,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.core import kernel                                   # noqa: E402
-from datum.core.document import Document                        # noqa: E402
-from datum.core.features import (                               # noqa: E402
+from inventcraft.core import kernel                                   # noqa: E402
+from inventcraft.core.document import Document                        # noqa: E402
+from inventcraft.core.features import (                               # noqa: E402
     CUT, INTERSECT, JOIN, NEW_BODY, CombineFeature, PrimitiveFeature)
 
 FAILS = []
@@ -62,7 +62,7 @@ doc.rebuild()
 path = os.path.join(tempfile.mkdtemp(), "two.icpart")
 doc.save(path)
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-from datum.ui.main_window import MainWindow                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                     # noqa: E402
 
 win = MainWindow()
 win.show()

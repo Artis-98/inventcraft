@@ -13,17 +13,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     AXIS_PREFIX, ExtrudeFeature, RevolveFeature, WorkAxisFeature,
     WorkPlaneFeature,
 )
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
 
@@ -126,12 +126,12 @@ check("revolving about it builds a ring", win.document.last_report.ok
 
 print()
 print("Pattern offers it too")
-from datum.core.features import PatternFeature  # noqa: E402
+from inventcraft.core.features import PatternFeature  # noqa: E402
 
 win.new_feature(PatternFeature, mode="circular")
 pump()
 dialog = win._active_dialog
-from datum.core.features import WorkAxisFeature  # noqa: E402
+from inventcraft.core.features import WorkAxisFeature  # noqa: E402
 made = next(f for f in win.document.features
             if isinstance(f, WorkAxisFeature))
 for label, field in (("rotation axis", dialog.axis),

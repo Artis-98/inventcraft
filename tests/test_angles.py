@@ -15,12 +15,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                     # noqa: E402
 
-from datum.core import kernel                                     # noqa: E402
-from datum.core.sketch import Constraint, Sketch, SketchPlane     # noqa: E402
+from inventcraft.core import kernel                                     # noqa: E402
+from inventcraft.core.sketch import Constraint, Sketch, SketchPlane     # noqa: E402
 
 FAILS = []
 
@@ -77,7 +77,7 @@ check("a turned angle is held by the solver",
 
 print("placing the dimension picks the corner")
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-from datum.ui.main_window import MainWindow                       # noqa: E402
+from inventcraft.ui.main_window import MainWindow                       # noqa: E402
 
 win = MainWindow()
 editor = win.editor
@@ -104,7 +104,7 @@ for angle in (89.0, 91.0, 60.0, 135.0):
 editor.sketch = None
 
 print("Measure")
-from datum.ui.measure import angle_detail                         # noqa: E402
+from inventcraft.ui.measure import angle_detail                         # noqa: E402
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge            # noqa: E402
 from OCP.gp import gp_Pnt                                         # noqa: E402
 
@@ -128,7 +128,7 @@ faces = kernel.faces(block)
 
 
 def face_with(normal):
-    from datum.core.constraints3d import frame_from_shape
+    from inventcraft.core.constraints3d import frame_from_shape
     return next(f for f in faces
                 if all(near(frame_from_shape(f).direction[i], normal[i])
                        for i in range(3)))
@@ -141,11 +141,11 @@ check("a box's top and side meet at 90",
 check("its top and bottom face opposite ways, 180",
       near(angle_detail(top, bottom)[0], 180.0))
 from OCP.TopAbs import TopAbs_EDGE                               # noqa: E402
-from datum.ui.measure import _shared_edge                         # noqa: E402
+from inventcraft.ui.measure import _shared_edge                         # noqa: E402
 ridge = _shared_edge(top, side)
 from OCP.TopoDS import TopoDS                                 # noqa: E402
 cut = kernel.chamfer(block, [TopoDS.Edge_s(ridge)], 10.0)
-from datum.core.constraints3d import frame_from_shape             # noqa: E402
+from inventcraft.core.constraints3d import frame_from_shape             # noqa: E402
 chamfer = next(f for f in kernel.faces(cut)
                if frame_from_shape(f) is not None
                and near(frame_from_shape(f).direction[0], math.sqrt(0.5),

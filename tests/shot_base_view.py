@@ -10,14 +10,14 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(OUT, exist_ok=True)
-WORK = tempfile.mkdtemp(prefix="datum_shot_base_")
+WORK = tempfile.mkdtemp(prefix="ic_shot_base_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PART = os.path.join(ROOT, "examples", "excavator", "Boom.pdat")
+PART = os.path.join(ROOT, "examples", "excavator", "Boom.icpart")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
@@ -52,7 +52,7 @@ win.open_path(PART)
 pump(10)
 win.new_drawing(prompt=False)
 pump()
-win.drawing.path = os.path.join(WORK, "Boom.ddat")
+win.drawing.path = os.path.join(WORK, "Boom.icdraw")
 win.save_document()
 pump()
 

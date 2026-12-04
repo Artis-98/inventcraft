@@ -23,8 +23,8 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_GTransform    # noqa: E402
 from OCP.BRepCheck import BRepCheck_Analyzer                # noqa: E402
 from OCP.gp import gp_GTrsf, gp_Mat, gp_Pnt, gp_XYZ         # noqa: E402
 
-from datum.core import kernel                               # noqa: E402
-from datum.core.sketch import Entity, Sketch, SketchPlane   # noqa: E402
+from inventcraft.core import kernel                               # noqa: E402
+from inventcraft.core.sketch import Entity, Sketch, SketchPlane   # noqa: E402
 
 FAILS = []
 

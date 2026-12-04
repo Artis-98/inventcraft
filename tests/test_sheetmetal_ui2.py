@@ -11,24 +11,24 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                   # noqa: E402
 
-from datum.core import fileio, kernel, sheetmetal as sm            # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import fileio, kernel, sheetmetal as sm            # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     ContourFlangeFeature, CornerSeamFeature, FlangeFeature, FoldFeature,
     HemFeature, ImportFeature, SheetFaceFeature,
 )
-from datum.ui import sheetmetal_ui                                 # noqa: E402
-from datum.ui.main_window import TAB_FLAT, TAB_SHEET, MainWindow   # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui import sheetmetal_ui                                 # noqa: E402
+from inventcraft.ui.main_window import TAB_FLAT, TAB_SHEET, MainWindow   # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_sheet_ui2_")
-SHOTS = os.environ.get("DATUM_SHOTS", "")
+WORK = tempfile.mkdtemp(prefix="ic_sheet_ui2_")
+SHOTS = os.environ.get("INVENTCRAFT_SHOTS", "")
 T = 2.0
 
 
@@ -159,8 +159,8 @@ if SHOTS:
 check("the default is the open trapezoid", dialog.style.value() == "trapezoid")
 
 print("a pattern of your own, from a sketch")
-from datum.core.features import SketchFeature                     # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane                 # noqa: E402
+from inventcraft.core.features import SketchFeature                     # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane                 # noqa: E402
 pattern = SketchFeature(name="My pattern")
 pattern.sketch = Sketch(SketchPlane(), "My pattern")
 pattern.sketch.add_line((0.0, 0.0), (8.0, 0.0))

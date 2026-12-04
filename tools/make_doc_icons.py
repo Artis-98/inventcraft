@@ -2,9 +2,9 @@
 
     python tools/make_doc_icons.py
 
-Each comes from its SVG in datum/ui/assets/icons (doc_part, doc_assembly,
+Each comes from its SVG in inventcraft/ui/assets/icons (doc_part, doc_assembly,
 doc_cam, doc_drawing), drawn in the light scheme's tones, into
-datum/ui/assets/filetypes/<kind>.ico at every size Explorer asks for.  The
+inventcraft/ui/assets/filetypes/<kind>.ico at every size Explorer asks for.  The
 installer points each file type's DefaultIcon at them, so a .icpart, an
 .icasm, an .iccam and an .icdraw each show their own picture.
 """
@@ -21,12 +21,12 @@ sys.path.insert(0, ROOT)
 from PySide6 import QtCore, QtGui, QtWidgets          # noqa: E402
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
-OUT = os.path.join(ROOT, "datum", "ui", "assets", "filetypes")
+OUT = os.path.join(ROOT, "inventcraft", "ui", "assets", "filetypes")
 KINDS = ("part", "assembly", "cam", "drawing")
 
 
 def png_bytes(name: str, size: int) -> bytes:
-    from datum.ui import icons
+    from inventcraft.ui import icons
 
     pixmap = icons.pixmap(name, size, 1.0)
     data = QtCore.QByteArray()
@@ -53,7 +53,7 @@ def write_ico(name: str, path: str) -> str:
 
 def main() -> int:
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from datum.ui import icons
+    from inventcraft.ui import icons
     icons.use_theme("light")
     os.makedirs(OUT, exist_ok=True)
     for kind in KINDS:

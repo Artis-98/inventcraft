@@ -15,17 +15,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import frames, kernel                             # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import frames, kernel                             # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     ExtrudeFeature, FrameEndsFeature, FrameMemberFeature, HoleFeature,
     SketchFeature)
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_frames_")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+WORK = tempfile.mkdtemp(prefix="ic_frames_")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 
 def check(name, cond, extra=""):

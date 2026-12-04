@@ -12,18 +12,18 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-WORK = tempfile.mkdtemp(prefix="datum_arcs_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_NO_WORKERS"] = "1"
+WORK = tempfile.mkdtemp(prefix="ic_arcs_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from PySide6 import QtGui, QtWidgets                            # noqa: E402
 
-from datum.core import fileformat, hlr, kernel, projcache, views  # noqa
-from datum.core import workers                                  # noqa: E402
-from datum.core.document import Document                        # noqa: E402
-from datum.core.drawing import BASE, DrawingDocument, View      # noqa: E402
-from datum.core.features import CUT, PrimitiveFeature           # noqa: E402
-from datum.ui import drawingexport, sheetpaint                  # noqa: E402
+from inventcraft.core import fileformat, hlr, kernel, projcache, views  # noqa
+from inventcraft.core import workers                                  # noqa: E402
+from inventcraft.core.document import Document                        # noqa: E402
+from inventcraft.core.drawing import BASE, DrawingDocument, View      # noqa: E402
+from inventcraft.core.features import CUT, PrimitiveFeature           # noqa: E402
+from inventcraft.ui import drawingexport, sheetpaint                  # noqa: E402
 
 workers.ENABLED = False
 FAILS = []
@@ -49,7 +49,7 @@ PLATE = part.save(os.path.join(WORK, "Plate"))
 print("kept through hidden line removal")
 shape = kernel.read_any(PLATE) if hasattr(kernel, "read_any") else None
 doc = DrawingDocument()
-doc.path = os.path.join(WORK, "a.ddat")
+doc.path = os.path.join(WORK, "a.icdraw")
 sheet = doc.add_sheet("A4")
 view = View(kind=BASE, orientation="top", scale=2.0, x=105, y=150,
             display="visible")

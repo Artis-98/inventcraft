@@ -15,12 +15,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-pairs-tests"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-pairs-tests"
 
 from PySide6 import QtCore, QtWidgets                          # noqa: E402
 
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.theme import stylesheet                          # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                          # noqa: E402
 
 FAILS = []
 
@@ -247,8 +247,8 @@ check("nothing was silently created",
 # ==========================================================================
 print("Project Geometry takes the edges you point at, not the whole body")
 
-from datum.core import kernel                                  # noqa: E402
-from datum.core.features import PrimitiveFeature               # noqa: E402
+from inventcraft.core import kernel                                  # noqa: E402
+from inventcraft.core.features import PrimitiveFeature               # noqa: E402
 from OCP.TopAbs import TopAbs_EDGE                             # noqa: E402
 
 win.new_document()
@@ -393,7 +393,7 @@ check("the same entity ids are still the projection",
 print("and it all survives the file")
 import tempfile                                                # noqa: E402
 saved = doc.save(os.path.join(tempfile.mkdtemp(), "proj.icpart"))
-from datum.core.document import Document                       # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
 again = Document.load(saved)
 again.rebuild()
 back = [f.sketch for f in again.features if hasattr(f, "sketch")][0]

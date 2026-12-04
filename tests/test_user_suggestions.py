@@ -16,22 +16,22 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORK = tempfile.mkdtemp(prefix="datum_suggestions_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_DOCUMENTS"] = os.path.join(WORK, "Documents")
-os.environ["DATUM_NO_RESULT_CACHE"] = "1"
+WORK = tempfile.mkdtemp(prefix="ic_suggestions_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_DOCUMENTS"] = os.path.join(WORK, "Documents")
+os.environ["INVENTCRAFT_NO_RESULT_CACHE"] = "1"
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.core import drawing as dwg  # noqa: E402
-from datum.core import kernel  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import (CoilFeature, ExtrudeFeature,  # noqa: E402
+from inventcraft.core import drawing as dwg  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import (CoilFeature, ExtrudeFeature,  # noqa: E402
                                  SketchFeature)
-from datum.core.project import Project  # noqa: E402
-from datum.ui import feedback  # noqa: E402
+from inventcraft.core.project import Project  # noqa: E402
+from inventcraft.ui import feedback  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -71,7 +71,7 @@ check("and the other side's own", dwg.weld_other(both)
       == ("v_butt", "3", "100"))
 check("without its own, the other side is the arrow side's",
       dwg.weld_other("fillet|a4||both") == ("fillet", "a4", ""))
-from datum.ui.drawing_tools import SymbolDialog  # noqa: E402
+from inventcraft.ui.drawing_tools import SymbolDialog  # noqa: E402
 note = dwg.Annotation(kind=dwg.WELD, view=0, points=[[0, 0]],
                       offset=[10, 10], text=both)
 dialog = SymbolDialog(None, dwg.WELD, note=note)
@@ -90,7 +90,7 @@ view = dwg.View(kind=dwg.BASE, orientation="top", scale=1.0, x=100, y=100)
 drawing.add_view(sheet, view)
 for text in (old, both):
     drawing.notes = getattr(drawing, "notes", [])
-from datum.ui import sheetpaint  # noqa: E402
+from inventcraft.ui import sheetpaint  # noqa: E402
 image = QtGui.QImage(800, 600, QtGui.QImage.Format_ARGB32)
 for text in (old, both):
     image.fill(0xffffffff)
@@ -112,7 +112,7 @@ for text in (old, both):
 
 
 print("the Styles Editor")
-from datum.ui.drawing_ui import StylesEditorDialog  # noqa: E402
+from inventcraft.ui.drawing_ui import StylesEditorDialog  # noqa: E402
 styled = dwg.DrawingDocument()
 styled.add_sheet("A4")
 editor_box = StylesEditorDialog(None, styled)
@@ -198,7 +198,7 @@ def coil_part(**fields):
     doc = Document()
     sketch = SketchFeature(name="Profile")
     sketch.sketch.plane = __import__(
-        "datum.core.features", fromlist=["STANDARD_PLANES"]
+        "inventcraft.core.features", fromlist=["STANDARD_PLANES"]
     ).STANDARD_PLANES["XZ"]
     sketch.sketch.add_circle((10, 0), 1.5)
     doc.add_feature(sketch)
@@ -243,7 +243,7 @@ check("a pitch of 0 is an error, not a crash",
       bool(doc.last_report.errors))
 
 print("a picture in a sketch")
-from datum.core.sketch import Sketch, SketchImage  # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchImage  # noqa: E402
 picture = SketchImage(1, "abc", x=10, y=5, width=40, height=20, angle=90)
 corners = [tuple(round(c, 6) for c in p) for p in picture.corners()]
 check("its corners, turned a quarter",
@@ -259,7 +259,7 @@ check("kept by the sketch", back.images[iid].to_dict()
 check("and a sketch without one writes no images",
       "images" not in Sketch().to_dict())
 
-from datum.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
 win = MainWindow()
 win.resize(1200, 800)
 win.show()

@@ -16,8 +16,7 @@ tar -xzf InventCraft-*-linux-x86_64.tar.gz
 
 That copies InventCraft to `~/.local/share/InventCraft`, puts it on your
 applications menu with its icon, makes it the program that opens
-`.icpart`, `.icasm`, `.icdraw` and `.iccam` files (and DATUM's `.pdat`,
-`.adat`, `.ddat` and `.cdat`), and adds an `inventcraft` command to
+`.icpart`, `.icasm`, `.icdraw` and `.iccam` files, and adds an `inventcraft` command to
 `~/.local/bin`. Nothing needs root, and nothing outside your home folder
 is touched.
 
@@ -75,7 +74,7 @@ AppImage is not offered updates, since it cannot replace itself.
 
 * **SpaceMouse** support needs read access to the device. 3Dconnexion's
   own udev rule, or one granting your user the hidraw device, does that.
-* Documents go in `~/Documents/InventCraft` (or `~/Documents/DATUM`, if
+* Documents go in `~/Documents/InventCraft` (or `~/Documents/InventCraft`, if
   you already have that folder) and settings under `~/.config`.
 
 ## If the 3D view will not start
@@ -92,4 +91,4 @@ glxinfo -B
 It should name your graphics card. Please open an issue with what it
 prints, your graphics card and driver, and the output of
 `echo $XDG_SESSION_TYPE $QT_QPA_PLATFORM`. To try another Qt platform
-anyway, set `DATUM_QT_PLATFORM` before starting it.
+anyway, set `INVENTCRAFT_QT_PLATFORM` before starting it.

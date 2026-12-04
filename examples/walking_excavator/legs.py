@@ -12,7 +12,7 @@ from . import motion as M
 from .common import (Library, xy, xz, yz, ALONG_Y, ALONG_X, rotation,
                      NAVY, GOLD, DARK, STEEL, RUBBER, BRONZE, circle)
 from .beam import Beam, boss, pin
-from datum.core.features import ExtrudeFeature, CUT
+from inventcraft.core.features import ExtrudeFeature, CUT
 
 L = M.LEG_LENGTH
 P = M.HIP_REACH
@@ -34,7 +34,7 @@ def holes(lib, doc, name, plane, centres, r, depth, start_inside=True):
     """Cut a set of round holes through a plate in one sketch."""
     sk = lib.sketch(doc, name + ' sketch', plane, holes=[(c, r) for c in centres])
     doc.rebuild()
-    from datum.core.features import BuildContext, collect_regions
+    from inventcraft.core.features import BuildContext, collect_regions
     ctx = BuildContext(doc.params.scope())
     ctx.sketches = dict(doc.all_sketches())
     f = ExtrudeFeature()
@@ -262,7 +262,7 @@ def wheel(lib, h=1):
     lib.extrude(doc, 'Wheel nut', hexagon, 18, xy(D + 12), holes=[((0, 0), 10)])
     nut = lib.save(doc, 'Wheel nut M20')
     from .common import compose
-    from datum.core.constraints3d import Placement
+    from inventcraft.core.constraints3d import Placement
     base = Placement([L, h * WY, 0], list(axis))
     for k, (x, y) in enumerate(studs):
         a = k * PI / 6 + PI / 12
@@ -279,7 +279,7 @@ def wheel(lib, h=1):
              (488, -110), (480, -176), (462, -206), (428, -214), (378, -200), (335, -168)]
     lib.lathe(doc, 'Tyre carcass', sc(outer + inner))
     # few, big, round lugs: a fat chevron bar each side, staggered
-    from datum.core.sketch import SketchPlane
+    from inventcraft.core.sketch import SketchPlane
     top = SketchPlane((R, 0, 0), (-1, 0, 0), (0, 1, 0), 'Tread tangent plane')
     n = 16
     pitch = 2 * PI * R / n

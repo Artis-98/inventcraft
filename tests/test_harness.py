@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
@@ -162,7 +162,7 @@ check("restoring gives back the harness, not the blocking original",
 print("the real application never blocks either")
 
 harness.reset()
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 win = MainWindow()
 win.show()

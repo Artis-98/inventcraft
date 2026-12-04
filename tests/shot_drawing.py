@@ -8,20 +8,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-shots"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-shots"
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.core import fileformat, kernel                          # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.drawing import (                                   # noqa: E402
+from inventcraft.core import fileformat, kernel                          # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.drawing import (                                   # noqa: E402
     Annotation, BASE, DETAIL, DrawingDocument, LINEAR, PROJECTED, SECTION,
     View, WITH_HIDDEN, three_view_layout,
 )
-from datum.ui import icons                                         # noqa: E402
-from datum.ui.drawing_ui import TemplateDialog                     # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui import icons                                         # noqa: E402
+from inventcraft.ui.drawing_ui import TemplateDialog                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "examples", "plywood-tote")
@@ -60,8 +60,8 @@ def shot(name, extra=None):
 
 
 def go():
-    work = tempfile.mkdtemp(prefix="datum_shot_drawing_")
-    part = os.path.join(SRC, "Base.pdat")
+    work = tempfile.mkdtemp(prefix="ic_shot_drawing_")
+    part = os.path.join(SRC, "Base.icpart")
 
     dialog = TemplateDialog(win, win.project_folder())
     dialog.move(win.mapToGlobal(QtCore.QPoint(520, 240)))
@@ -73,7 +73,7 @@ def go():
     win.new_drawing(prompt=False)
     settle(400)
     doc = win.drawing
-    doc.path = os.path.join(work, "Base.ddat")
+    doc.path = os.path.join(work, "Base.icdraw")
     doc.properties.update({"Title": "TOTE BASE", "Author": "aa",
                            "Company": "IITEG", "Revision": "A"})
     sheet = doc.active()

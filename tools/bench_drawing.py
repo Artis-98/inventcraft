@@ -12,12 +12,12 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-WORK = tempfile.mkdtemp(prefix="datum_bench_")
-os.environ.setdefault("DATUM_CONFIG_DIR", os.path.join(WORK, "cfg"))
-os.environ.pop("DATUM_NO_WORKERS", None)
+WORK = tempfile.mkdtemp(prefix="ic_bench_")
+os.environ.setdefault("INVENTCRAFT_CONFIG_DIR", os.path.join(WORK, "cfg"))
+os.environ.pop("INVENTCRAFT_NO_WORKERS", None)
 
-from datum.core import fileformat, views, workers               # noqa: E402
-from datum.core.drawing import (BASE, DETAIL, PROJECTED,        # noqa: E402
+from inventcraft.core import fileformat, views, workers               # noqa: E402
+from inventcraft.core.drawing import (BASE, DETAIL, PROJECTED,        # noqa: E402
                                 WITH_HIDDEN, DrawingDocument, View)
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -87,7 +87,7 @@ for v in s.views:
 # -- painting the sheet, as the canvas does on every repaint
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtGui, QtWidgets                            # noqa: E402
-from datum.ui import sheetpaint                                 # noqa: E402
+from inventcraft.ui import sheetpaint                                 # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 image = QtGui.QImage(1800, 1100, QtGui.QImage.Format_ARGB32_Premultiplied)
@@ -106,7 +106,7 @@ timed("paint sheet (again)", paint_once)
 image.save(os.path.join(WORK, "bench.png"))
 print("  picture:", os.path.join(WORK, "bench.png"))
 
-from datum.ui import drawingexport                              # noqa: E402
+from inventcraft.ui import drawingexport                              # noqa: E402
 pdf = os.path.join(WORK, "bench.pdf")
 timed("export PDF", lambda: drawingexport.to_pdf(doc, pdf))
 print("  PDF size %.1f MB" % (os.path.getsize(pdf) / 1e6))

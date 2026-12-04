@@ -17,25 +17,25 @@ import harness  # noqa: E402,F401
 
 
 # keep the test run out of the real recent-files list
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import fileformat, kernel                          # noqa: E402
-from datum.core.assembly import AssemblyDocument                   # noqa: E402
-from datum.core.cam import CamDocument                             # noqa: E402
-from datum.core.constraints3d import MATE                          # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import fileformat, kernel                          # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                   # noqa: E402
+from inventcraft.core.cam import CamDocument                             # noqa: E402
+from inventcraft.core.constraints3d import MATE                          # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     ExtrudeFeature, HoleFeature, PrimitiveFeature, SketchFeature,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
-from datum.ui import doctabs                                       # noqa: E402
-from datum.ui.main_window import MainWindow, TAB_ASSEMBLE, TAB_MODEL  # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
+from inventcraft.ui import doctabs                                       # noqa: E402
+from inventcraft.ui.main_window import MainWindow, TAB_ASSEMBLE, TAB_MODEL  # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_docs_")
+WORK = tempfile.mkdtemp(prefix="ic_docs_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

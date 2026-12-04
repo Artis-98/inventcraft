@@ -17,7 +17,7 @@ Control is **MyPlasm CNC** by Proma Elektronika.
 - Its built in CAM (MyMiniCAM) caps tip size at **5 mm**, so it can offset by
   at most 2.5 mm. That is not enough for a 6 mm cutter, which needs 3 mm.
 
-## What that means for DATUM
+## What that means for InventCraft
 
 **Export DXF, not G-code.** MyPlasm wants 2D paths and does its own depth
 stepping, so the postprocessor stays trivial. No feeds, no speeds, no Z moves.
@@ -49,4 +49,4 @@ which matters on a 300 mm circle.
 
 `C:\Users\aa\Downloads\CLAUDE\cnc-calibration\` holds a machine calibration
 test pattern with the offset applied by hand, plus the generator script. Useful
-as a correctness check: DATUM's CAM output for the same input should match it.
+as a correctness check: InventCraft's CAM output for the same input should match it.

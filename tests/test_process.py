@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 
-from datum.core import process  # noqa: E402
+from inventcraft.core import process  # noqa: E402
 
 
 def box(x, y, z):
@@ -73,8 +73,8 @@ class ProcessTest(unittest.TestCase):
     def test_bom_column(self):
         from PySide6 import QtWidgets
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-        from datum.core import bom
-        from datum.ui import bom_ui
+        from inventcraft.core import bom
+        from inventcraft.ui import bom_ui
         self.assertIn(bom_ui.PROCESS, bom_ui.DEFAULT)
 
         class Assembly:
@@ -106,7 +106,7 @@ class ProcessTest(unittest.TestCase):
     def test_write_material(self):
         import shutil
         import tempfile
-        from datum.core import bom, fileformat, materials
+        from inventcraft.core import bom, fileformat, materials
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         work = tempfile.mkdtemp()
         path = os.path.join(work, "Gusset.icpart")

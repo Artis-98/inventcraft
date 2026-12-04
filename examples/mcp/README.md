@@ -5,7 +5,7 @@ with your checkout. On Windows use `.venv\Scripts\python.exe` and backslash-esca
 paths. Claude Code can also register it directly:
 
 ```bash
-claude mcp add inventcraft -- /path/to/inventcraft/.venv/bin/python -m datum.mcp
+claude mcp add inventcraft -- /path/to/inventcraft/.venv/bin/python -m inventcraft.mcp
 ```
 
 - `mcp.json`: Claude Code (`.mcp.json`), Claude Desktop, Cursor, any `mcpServers` client.

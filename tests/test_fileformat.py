@@ -1,4 +1,4 @@
-"""The DATUM container: archives, manifests, versions, migration, links."""
+"""The InventCraft container: archives, manifests, versions, migration, links."""
 import json
 import os
 import sys
@@ -11,20 +11,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-from datum import APP_NAME  # noqa: E402
-from datum.core import fileformat, kernel  # noqa: E402
-from datum.core.assembly import (  # noqa: E402
+from inventcraft import APP_NAME  # noqa: E402
+from inventcraft.core import fileformat, kernel  # noqa: E402
+from inventcraft.core.assembly import (  # noqa: E402
     AssemblyDocument, DrawingDocument, open_any,
 )
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import ExtrudeFeature, SketchFeature  # noqa: E402
-from datum.core.fileformat import (  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import ExtrudeFeature, SketchFeature  # noqa: E402
+from inventcraft.core.fileformat import (  # noqa: E402
     FileFormatError, UnsupportedVersionError,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_fmt_")
+WORK = tempfile.mkdtemp(prefix="ic_fmt_")
 
 
 def check(name, cond, extra=""):
@@ -107,8 +107,8 @@ with zipfile.ZipFile(path) as archive:
 print("the manifest carries what it must")
 for key in ("format", "version", "type", "units", "created", "modified"):
     check("manifest has %s" % key, key in manifest, sorted(manifest))
-check("the format marker inside stays DATUM, so every version reads it",
-      manifest["format"] == "DATUM", manifest["format"])
+check("the format marker inside says InventCraft",
+      manifest["format"] == "InventCraft", manifest["format"])
 check("version is an integer", isinstance(manifest["version"], int))
 check("version starts at 1", manifest["version"] == 1, manifest["version"])
 check("type is part", manifest["type"] == "part")
@@ -188,7 +188,7 @@ print("a newer schema is refused, not half-read")
 future = os.path.join(WORK, "future.icpart")
 with zipfile.ZipFile(future, "w") as archive:
     archive.writestr("manifest.json", json.dumps({
-        "format": "DATUM", "version": fileformat.SCHEMA_VERSION + 5,
+        "format": "InventCraft", "version": fileformat.SCHEMA_VERSION + 5,
         "type": "part", "units": "mm", "created": "x", "modified": "x"}))
     archive.writestr("geometry.json", json.dumps({"features": []}))
 try:
@@ -209,7 +209,7 @@ except FileFormatError as exc:
           str(exc))
 
 # ==========================================================================
-print("the pre-DATUM FORGE files are no longer read")
+print("the pre-InventCraft FORGE files are no longer read")
 legacy = os.path.join(WORK, "old.forge")
 legacy_doc = make_part(80.0, 30.0, 5.0)
 with open(legacy, "w", encoding="utf-8") as handle:
@@ -225,7 +225,7 @@ except FileFormatError:
 check("and FORGE is gone from the module",
       not hasattr(fileformat, "LEGACY_EXTENSION"))
 
-print("migration has no step below the first DATUM schema")
+print("migration has no step below the first InventCraft schema")
 check("schema 1 needs nothing done",
       fileformat.migrate({"features": []}, 1, "part") == {"features": []})
 try:

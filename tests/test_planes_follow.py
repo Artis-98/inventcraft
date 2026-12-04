@@ -16,17 +16,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.core.document import Document                         # noqa: E402
-from datum.core.features import (                                # noqa: E402
+from inventcraft.core.document import Document                         # noqa: E402
+from inventcraft.core.features import (                                # noqa: E402
     SketchFeature, WorkPlaneFeature)
-from datum.core.sketch import Sketch, SketchPlane                # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane                # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_planes_")
+WORK = tempfile.mkdtemp(prefix="ic_planes_")
 
 
 def check(name, cond, extra=""):
@@ -170,7 +170,7 @@ check("planes from picks keep what they were made from through a save",
       == [(f.mode, f.refs) for f in made])
 
 print("in the window")
-from datum.ui.main_window import MainWindow                      # noqa: E402
+from inventcraft.ui.main_window import MainWindow                      # noqa: E402
 
 app = QtWidgets.QApplication(sys.argv)
 win = MainWindow()
@@ -246,7 +246,7 @@ check("Redefine makes the same plane from new picks, its name kept",
       (front.mode, win.document.planes["Front"].normal))
 
 print("a Select button lights up while it takes the picks")
-from datum.ui.widgets import SelectionField                      # noqa: E402
+from inventcraft.ui.widgets import SelectionField                      # noqa: E402
 
 field = SelectionField("Select features")
 field.set_picking(True)
@@ -256,9 +256,9 @@ check("lit while on, plain when off", "background" in lit
       and "background" not in field.button.styleSheet(), lit)
 
 print("a part edited in place")
-from datum.core.assembly import AssemblyDocument                 # noqa: E402
-from datum.core.features import ExtrudeFeature, MirrorFeature     # noqa: E402
-from datum.ui.assembly_browser import ROLE_ID, ROLE_KIND          # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                 # noqa: E402
+from inventcraft.core.features import ExtrudeFeature, MirrorFeature     # noqa: E402
+from inventcraft.ui.assembly_browser import ROLE_ID, ROLE_KIND          # noqa: E402
 
 block = Document()
 outline = SketchFeature(name="Outline")
@@ -316,7 +316,7 @@ check("a sketch made in it shows in the tree straight away",
       any(n.startswith("Sketch") for n in names), names)
 
 print("Split along a work plane")
-from datum.core.features import SplitFeature                     # noqa: E402
+from inventcraft.core.features import SplitFeature                     # noqa: E402
 
 win.finish_in_place()
 settle(400)
@@ -345,8 +345,8 @@ check("and the planes it offered go when it closes",
       not getattr(win.viewport, "_plane_picker", None))
 
 print("Split Solid takes the one solid picked")
-from datum.core.features import NEW_BODY, PrimitiveFeature         # noqa: E402
-from datum.core import kernel                                      # noqa: E402
+from inventcraft.core.features import NEW_BODY, PrimitiveFeature         # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
 
 two = Document()
 for x, name in ((0, "Left"), (100, "Right")):
@@ -357,7 +357,7 @@ for x, name in ((0, "Left"), (100, "Right")):
     box.operation, box.body_name = NEW_BODY, name
     two.add_feature(box)
 two.rebuild()
-two_path = os.path.join(WORK, "two.pdat")
+two_path = os.path.join(WORK, "two.icpart")
 two.save(two_path)
 win.open_path(two_path)
 settle(900)

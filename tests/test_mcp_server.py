@@ -56,9 +56,9 @@ def payload(result):
     return {}
 
 
-TMP = tempfile.mkdtemp(prefix="datum_replay_").replace("\\", "/")
+TMP = tempfile.mkdtemp(prefix="ic_replay_").replace("\\", "/")
 # the replays save here, outside the project folder: allow it (see
-# datum/mcp/safety.py; the servers the tests start inherit the variable)
+# inventcraft/mcp/safety.py; the servers the tests start inherit the variable)
 os.environ["INVENTCRAFT_ALLOW_DIRS"] = TMP
 
 
@@ -102,11 +102,11 @@ async def replay(session, path):
 
 async def main():
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "datum.mcp", "--code-ask", "no"], cwd=ROOT,
+        command=sys.executable, args=["-m", "inventcraft.mcp", "--code-ask", "no"], cwd=ROOT,
         env=dict(os.environ, PYTHONPATH=ROOT,
                  # never the real app's pairing: a test must not reach the
                  # InventCraft the user has open
-                 DATUM_CONFIG_DIR=tempfile.mkdtemp(prefix="datum_cfg_")))
+                 INVENTCRAFT_CONFIG_DIR=tempfile.mkdtemp(prefix="ic_cfg_")))
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             info = await session.initialize()
@@ -397,10 +397,10 @@ async def main():
 async def replays():
     """Every recorded session, on a server with every tool group on."""
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "datum.mcp", "--tools", "all", "--code-ask", "no"],
+        command=sys.executable, args=["-m", "inventcraft.mcp", "--tools", "all", "--code-ask", "no"],
         cwd=ROOT, env=dict(os.environ, PYTHONPATH=ROOT,
-                           DATUM_CONFIG_DIR=tempfile.mkdtemp(
-                               prefix="datum_cfg_")))
+                           INVENTCRAFT_CONFIG_DIR=tempfile.mkdtemp(
+                               prefix="ic_cfg_")))
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -441,11 +441,11 @@ async def replays():
 async def tools_flag():
     """--tools turns a group off (and unknown groups are refused)."""
     print("--tools")
-    cfg = tempfile.mkdtemp(prefix="datum_cfg_")
+    cfg = tempfile.mkdtemp(prefix="ic_cfg_")
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "datum.mcp", "--tools", "default,-assembly"], cwd=ROOT,
-        env=dict(os.environ, PYTHONPATH=ROOT, DATUM_CONFIG_DIR=cfg))
+        args=["-m", "inventcraft.mcp", "--tools", "default,-assembly"], cwd=ROOT,
+        env=dict(os.environ, PYTHONPATH=ROOT, INVENTCRAFT_CONFIG_DIR=cfg))
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -470,24 +470,24 @@ async def tools_flag():
                   r.is_error and payload(r).get("kind") == "WRONG_TYPE",
                   texts(r)[:1])
     import subprocess
-    bad = subprocess.run([sys.executable, "-m", "datum.mcp", "--tools",
+    bad = subprocess.run([sys.executable, "-m", "inventcraft.mcp", "--tools",
                           "nosuch"], cwd=ROOT, capture_output=True,
                          text=True, env=dict(os.environ, PYTHONPATH=ROOT,
-                                             DATUM_CONFIG_DIR=cfg),
+                                             INVENTCRAFT_CONFIG_DIR=cfg),
                          timeout=60)
     check("an unknown tool group is refused", bad.returncode != 0
           and "nosuch" in bad.stderr, bad.stderr[-200:])
 
 
 async def safety():
-    """Roots, allowed folders, confirmation, budgets (datum/mcp/safety.py,
+    """Roots, allowed folders, confirmation, budgets (inventcraft/mcp/safety.py,
     plan section 10), and the HTTP transport's address."""
     from mcp.types import (ElicitResult, ErrorData, ListRootsResult, Root)
     print("safety")
-    cfg = tempfile.mkdtemp(prefix="datum_cfg_")
+    cfg = tempfile.mkdtemp(prefix="ic_cfg_")
     ok_dir = tempfile.mkdtemp(prefix="ic_safe_ok_").replace("\\", "/")
     root_dir = tempfile.mkdtemp(prefix="ic_safe_root_").replace("\\", "/")
-    env = dict(os.environ, PYTHONPATH=ROOT, DATUM_CONFIG_DIR=cfg)
+    env = dict(os.environ, PYTHONPATH=ROOT, INVENTCRAFT_CONFIG_DIR=cfg)
     env.pop("INVENTCRAFT_ALLOW_DIRS", None)
     plate = [{"op": "sketch", "id": "s", "plane": "XY", "entities": [
         {"rect": {"center": [0, 0], "size": [40, 30]}, "id": "r"}]},
@@ -495,7 +495,7 @@ async def safety():
 
     def params(*extra):
         return StdioServerParameters(
-            command=sys.executable, args=["-m", "datum.mcp"] + list(extra),
+            command=sys.executable, args=["-m", "inventcraft.mcp"] + list(extra),
             cwd=ROOT, env=env)
 
     # 1. no roots from the client: the project folder, and --allow-dir
@@ -665,7 +665,7 @@ async def safety():
 
     # 5. --selftest: a host, a tiny build, inspect, render, save
     import subprocess
-    done = subprocess.run([sys.executable, "-m", "datum.mcp", "--selftest"],
+    done = subprocess.run([sys.executable, "-m", "inventcraft.mcp", "--selftest"],
                           cwd=ROOT, env=env, capture_output=True,
                           text=True, encoding="utf-8", errors="replace",
                           timeout=240)
@@ -683,7 +683,7 @@ async def http_smoke(env):
     port = sock.getsockname()[1]
     sock.close()
     proc = subprocess.Popen(
-        [sys.executable, "-m", "datum.mcp", "--transport",
+        [sys.executable, "-m", "inventcraft.mcp", "--transport",
          "streamable-http", "--port", str(port)], cwd=ROOT, env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

@@ -21,16 +21,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 WORK = tempfile.mkdtemp(prefix="ic_batch8_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "config")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "config")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
-from datum.core import (bom, cables, content, framework, frames,  # noqa: E402
+from inventcraft.core import (bom, cables, content, framework, frames,  # noqa: E402
                         gcode, kernel, piping, punches, sheetrules)
-from datum.core.assembly import AssemblyDocument  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import (ExtrudeFeature, HoleFeature,  # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import (ExtrudeFeature, HoleFeature,  # noqa: E402
                                  SketchFeature)
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa
 
 FAILS = []
 
@@ -64,7 +64,7 @@ check("and keeps a brake once one is bought",
       sheetrules.load_shop().brake_length == 1250.0)
 
 print("57, 105: the check and the bend table")
-from datum.core import sheetmetal  # noqa: E402
+from inventcraft.core import sheetmetal  # noqa: E402
 sm = Document()
 sm.material = "Aluminium 6061-T6"
 try:
@@ -174,8 +174,8 @@ check("Punch cuts its shape through at every point", plate.last_report.ok
 
 # ==========================================================================
 print("107: PEM hardware")
-from datum.core import fastener_parts  # noqa: E402
-from datum.core import stdlib  # noqa: E402
+from inventcraft.core import fastener_parts  # noqa: E402
+from inventcraft.core import stdlib  # noqa: E402
 fams = {f.id: f for f in stdlib.fasteners()} \
     if hasattr(stdlib, "fasteners") else {}
 pem_ids = [k for k in fams if k.startswith("pem-")]
@@ -372,7 +372,7 @@ check("a Pi's two keep-outs are connector ports", len(conns) == 2,
 usb = next(p for p in conns if "USB" in p.name)
 check("its USB faces out of its edge", usb.direction == (1.0, 0.0, 0.0)
       and near(usb.origin[0], 87.0))
-from datum.core import ports as portlib  # noqa: E402
+from inventcraft.core import ports as portlib  # noqa: E402
 check("a connector mates a connector",
       portlib.MATES["connector"] == ("connector",))
 path = cables.path_between(usb.origin, usb.direction, (0, 0, 50),
@@ -413,7 +413,7 @@ h.sketch_id, h.diameter, h.depth, h.through = c.id, "12", "12", True
 part.add_feature(h)
 part.rebuild()
 pp = part.save(os.path.join(WORK, "Plate"))
-from datum.core.cam import CamDocument  # noqa: E402
+from inventcraft.core.cam import CamDocument  # noqa: E402
 cam = CamDocument()
 cam.path = os.path.join(WORK, "Nest.iccam")
 cam.sheet_width, cam.sheet_height = "1000", "600"
@@ -459,7 +459,7 @@ check("off the table is caught, and the torch left on",
 
 # ==========================================================================
 print("the agent's side")
-from datum.bridge import assembly5_ops as a5  # noqa: E402
+from inventcraft.bridge import assembly5_ops as a5  # noqa: E402
 got = a5._calc({"calc": "sheet_rules", "material": "Stainless"})
 check("sheet rules", got["k_factor"] == 0.45)
 check("processes and punches", a5._calc({"calc": "processes"})["processes"]

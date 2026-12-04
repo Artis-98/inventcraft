@@ -34,23 +34,23 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.bridge import pairing  # noqa: E402
-from datum.bridge.client import RemoteError  # noqa: E402
-from datum.bridge.gui_client import GuiClient, GuiUnavailable, _Pipe  # noqa: E402
-from datum.core import prefs as core_prefs  # noqa: E402
-from datum.core import rules  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import PrimitiveFeature  # noqa: E402
-from datum.ui import agent_bridge  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.bridge import pairing  # noqa: E402
+from inventcraft.bridge.client import RemoteError  # noqa: E402
+from inventcraft.bridge.gui_client import GuiClient, GuiUnavailable, _Pipe  # noqa: E402
+from inventcraft.core import prefs as core_prefs  # noqa: E402
+from inventcraft.core import rules  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import PrimitiveFeature  # noqa: E402
+from inventcraft.ui import agent_bridge  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_gui_host_")
+WORK = tempfile.mkdtemp(prefix="ic_gui_host_")
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
 app.setStyleSheet(stylesheet())
@@ -763,7 +763,7 @@ sel0 = rpc(client, "get_selection")
 check("with nothing selected it says so", sel0["empty"] is True
       and sel0["doc"] == sel_doc, sel0)
 
-from datum.core import kernel as _kernel  # noqa: E402
+from inventcraft.core import kernel as _kernel  # noqa: E402
 
 
 def edge_at(x, y, z, shape):

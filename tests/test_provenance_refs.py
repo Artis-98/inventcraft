@@ -28,13 +28,13 @@ sys.path.insert(0, HERE)
 
 import harness  # noqa: E402,F401
 
-from datum.bridge.host import InProcessHost  # noqa: E402
-from datum.bridge.refs import Resolver, facts  # noqa: E402
-from datum.core import kernel, provenance  # noqa: E402
-from datum.core.naming import ShapeRef  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.bridge.refs import Resolver, facts  # noqa: E402
+from inventcraft.core import kernel, provenance  # noqa: E402
+from inventcraft.core.naming import ShapeRef  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_prov_")
+WORK = tempfile.mkdtemp(prefix="ic_prov_")
 
 
 def check(name, cond, extra=""):

@@ -12,9 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.bridge import codepolicy  # noqa: E402
-from datum.bridge.host import InProcessHost  # noqa: E402
-from datum.core import rules as core_rules  # noqa: E402
+from inventcraft.bridge import codepolicy  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.core import rules as core_rules  # noqa: E402
 
 FAILS = []
 
@@ -54,12 +54,12 @@ async def through_a_client():
     from mcp.types import ElicitResult
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cfg = tempfile.mkdtemp(prefix="ic-ask-")
-    env = dict(os.environ, PYTHONPATH=root, DATUM_CONFIG_DIR=cfg)
+    env = dict(os.environ, PYTHONPATH=root, INVENTCRAFT_CONFIG_DIR=cfg)
     for key in (codepolicy.ENV, codepolicy.ASK_ENV, codepolicy.SESSION_ENV,
                 codepolicy.ALLOWED_ENV):
         env.pop(key, None)
     params = StdioServerParameters(command=sys.executable,
-                                   args=["-m", "datum.mcp"], cwd=root,
+                                   args=["-m", "inventcraft.mcp"], cwd=root,
                                    env=env)
 
     def data(result):
@@ -287,7 +287,7 @@ os.environ.pop(codepolicy.ENV, None)
 
 print("the server's side")
 try:
-    from datum.mcp import server
+    from inventcraft.mcp import server
 except ImportError as exc:        # the mcp SDK is an optional dependency
     print("  SKIP  the mcp SDK is not installed: %s" % exc)
     server = None

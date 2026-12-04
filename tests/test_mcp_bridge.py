@@ -1,4 +1,4 @@
-"""The bridge ops an agent drives InventCraft through (datum/bridge).
+"""The bridge ops an agent drives InventCraft through (inventcraft/bridge).
 
 Run in this process, with no host and no MCP: what is tested here is
 what the ops do to a document. test_mcp_server.py tests the same through
@@ -14,12 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.bridge.errors import BridgeError  # noqa: E402
-from datum.bridge.host import InProcessHost  # noqa: E402
-from datum.core.document import Document  # noqa: E402
+from inventcraft.bridge.errors import BridgeError  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_bridge_")
+WORK = tempfile.mkdtemp(prefix="ic_bridge_")
 
 
 def check(name, cond, extra=""):
@@ -146,7 +146,7 @@ check("an unknown view is refused",
       raises("BAD_VIEW", host.call, "render_view", {"view": "sideways"}))
 
 print("files")
-path = os.path.join(WORK, "plate.pdat")
+path = os.path.join(WORK, "first plate.icpart")
 host.call("save_document", {"path": path})
 check("saves", os.path.exists(path))
 other = InProcessHost()
@@ -163,15 +163,15 @@ check("and still works after reopening",
       and abs(other.call("inspect")["bbox"][1] - 90) < 1e-6)
 check("saving over another file needs overwrite",
       raises("WOULD_OVERWRITE", other.call, "save_document",
-             {"path": os.path.join(WORK, "x.pdat")})
-      if open(os.path.join(WORK, "x.pdat"), "w").close() is None else False)
+             {"path": os.path.join(WORK, "x.icpart")})
+      if open(os.path.join(WORK, "x.icpart"), "w").close() is None else False)
 step = os.path.join(WORK, "plate.step")
 host.call("export", {"path": step})
 check("exports STEP", os.path.getsize(step) > 1000)
 check("export will not overwrite unasked",
       raises("WOULD_OVERWRITE", host.call, "export", {"path": step}))
 check("relative paths are refused",
-      raises("BAD_PATH", host.call, "save_document", {"path": "rel.pdat"}))
+      raises("BAD_PATH", host.call, "save_document", {"path": "rel.icpart"}))
 
 print("units")
 inch = InProcessHost()
@@ -189,8 +189,8 @@ check("and says its document units",
 # ================================================================ phase 1
 
 print("schemas")
-from datum.bridge import ir  # noqa: E402
-from datum.core.features import FEATURE_TYPES  # noqa: E402
+from inventcraft.bridge import ir  # noqa: E402
+from inventcraft.core.features import FEATURE_TYPES  # noqa: E402
 
 idx = InProcessHost().call("op_schema")["ops"]
 check("every core feature type has an op",
@@ -409,7 +409,7 @@ check("a dry-run delete says what would go",
       len(ef.call("model_tree")["features"]) == 3, r)
 
 print("read_ir")
-from datum.core.document import Document as _Doc  # noqa: E402
+from inventcraft.core.document import Document as _Doc  # noqa: E402
 rt = InProcessHost()
 rt.call("new_document")
 rt.call("build", {"ops": PLATE})
@@ -540,7 +540,7 @@ check("the same ops build the same part in an inch document",
       and i_in["bbox"] == results["mm"][1]["bbox"],
       (i_in["volume"], results["mm"][1]["volume"]))
 doc_in = h_in.workspace.get().document
-from datum.bridge.build import mm_explicit  # noqa: E402
+from inventcraft.bridge.build import mm_explicit  # noqa: E402
 
 
 def _stored(doc):
@@ -585,7 +585,7 @@ check("and switching the part to mm changes nothing",
 
 # ---------------------------------------------------------------- phase 1b
 
-from datum.core import rules as core_rules  # noqa: E402
+from inventcraft.core import rules as core_rules  # noqa: E402
 
 print("references")
 hr = InProcessHost()
@@ -825,7 +825,7 @@ two = InProcessHost()
 two.call("new_document")
 two.call("build", {"ops": BLOCK[:5]})
 doc2 = two.workspace.get().document
-from datum.core.features import CodeFeature  # noqa: E402
+from inventcraft.core.features import CodeFeature  # noqa: E402
 a_src = "body = box(5, 5, 5).move(60, 0, 0)"
 b_src = "body = box(5, 5, 5).move(-70, 0, 0)"
 for name, src in (("A", a_src), ("B", b_src)):
@@ -1036,8 +1036,8 @@ check("and no app listed means no check", sh.call("save_document", {
     "path": out, "overwrite": True})["path"].endswith("held.icpart"))
 
 print("phase 3b: a pick named by what made it")
-from datum.bridge import selection  # noqa: E402
-from datum.core import kernel  # noqa: E402
+from inventcraft.bridge import selection  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
 
 pk = InProcessHost()
 pk.call("new_document")
@@ -2123,8 +2123,8 @@ print("evaluate and optimise")
 import json as _json  # noqa: E402
 import threading  # noqa: E402
 
-from datum.bridge import explore_ops  # noqa: E402
-from datum.core import workers as _workers  # noqa: E402
+from inventcraft.bridge import explore_ops  # noqa: E402
+from inventcraft.core import workers as _workers  # noqa: E402
 
 EV = InProcessHost()
 EV.call("new_document")
@@ -2290,7 +2290,7 @@ check("a stale revision stops an apply", raises(
 explore_ops.shutdown_private()
 
 # ---- a real headless host: progress, and Stop between variants
-from datum.bridge.client import HostClient  # noqa: E402
+from inventcraft.bridge.client import HostClient  # noqa: E402
 
 hc = HostClient()
 try:

@@ -14,10 +14,10 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ["DATUM_FULL_REBUILD"] = "1"
-os.environ.setdefault("DATUM_NO_WORKERS", "1")
+os.environ["INVENTCRAFT_FULL_REBUILD"] = "1"
+os.environ.setdefault("INVENTCRAFT_NO_WORKERS", "1")
 
-from datum.core.document import Document                      # noqa: E402
+from inventcraft.core.document import Document                      # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 paths = []

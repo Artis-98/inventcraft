@@ -12,8 +12,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_mesh_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+WORK = tempfile.mkdtemp(prefix="ic_mesh_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 
 from OCP.BRep import BRep_Tool                                 # noqa: E402
 from OCP.BRepMesh import BRepMesh_IncrementalMesh              # noqa: E402
@@ -24,11 +24,11 @@ from OCP.TopExp import TopExp_Explorer                         # noqa: E402
 from OCP.TopLoc import TopLoc_Location                         # noqa: E402
 from OCP.gp import gp_Trsf, gp_Vec                             # noqa: E402
 
-from datum.core import bodycache, geometry, kernel, mesh       # noqa: E402
-from datum.core.document import Document                       # noqa: E402
-from datum.core.features import CodeFeature, NEW_BODY          # noqa: E402
-from datum.core.naming import RefSet, ShapeRef                 # noqa: E402
-from datum.core.parts import PartLibrary                       # noqa: E402
+from inventcraft.core import bodycache, geometry, kernel, mesh       # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
+from inventcraft.core.features import CodeFeature, NEW_BODY          # noqa: E402
+from inventcraft.core.naming import RefSet, ShapeRef                 # noqa: E402
+from inventcraft.core.parts import PartLibrary                       # noqa: E402
 
 FAILS = []
 
@@ -150,7 +150,7 @@ doc.add_feature(feature)
 doc.rules.trusted = True
 doc.rebuild()
 doc.save(part_path)
-from datum.core import rules                                    # noqa: E402
+from inventcraft.core import rules                                    # noqa: E402
 rules.trust_path(part_path)
 
 library = PartLibrary()
@@ -212,7 +212,7 @@ check("the same body is the same body, compound or not",
 print()
 print("an imported file is read once")
 
-from datum.core import fileio                                    # noqa: E402
+from inventcraft.core import fileio                                    # noqa: E402
 
 step = os.path.join(WORK, "posts.step")
 fileio.write_shape(geometry.cylinder(5, 30).repeat(3, x=20).shape, step)

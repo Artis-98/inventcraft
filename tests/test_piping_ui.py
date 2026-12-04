@@ -3,7 +3,7 @@
 Insert Pipe is Insert Frame set to copper tube: no orientation to set, a
 bend radius and insulation instead.  The picked lines become pipes, the
 green preview shows them bent, and the Cut List lists them with their
-totals and saves them as CSV.  Set DATUM_SHOTS to a folder for pictures.
+totals and saves them as CSV.  Set INVENTCRAFT_SHOTS to a folder for pictures.
 """
 import os
 import sys
@@ -15,17 +15,17 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets                             # noqa: E402
 
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import SketchFeature                     # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane                 # noqa: E402
-from datum.ui.main_window import MainWindow                       # noqa: E402
-from datum.ui.theme import stylesheet                             # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import SketchFeature                     # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane                 # noqa: E402
+from inventcraft.ui.main_window import MainWindow                       # noqa: E402
+from inventcraft.ui.theme import stylesheet                             # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_piping_ui_")
-SHOTS = os.environ.get("DATUM_SHOTS", "")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+WORK = tempfile.mkdtemp(prefix="ic_piping_ui_")
+SHOTS = os.environ.get("INVENTCRAFT_SHOTS", "")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 
 def check(name, cond, extra=""):
@@ -206,9 +206,9 @@ settle(200)
 mode.panel.cancel.click()
 settle(300)
 kinds = sorted(c.kind for c in __import__(
-    "datum.core.pipe_corners", fromlist=["x"]).corners(
-    __import__("datum.ui.frames_ui", fromlist=["x"]).load_frame(
-        win.assembly, __import__("datum.ui.frames_ui", fromlist=["x"])
+    "inventcraft.core.pipe_corners", fromlist=["x"]).corners(
+    __import__("inventcraft.ui.frames_ui", fromlist=["x"]).load_frame(
+        win.assembly, __import__("inventcraft.ui.frames_ui", fromlist=["x"])
         .frame_ids(win.assembly)[0])))
 check("the cross puts every corner back as it was, and closes",
       not mode.active and mode.panel is None and kinds == ["bend"] * 3,

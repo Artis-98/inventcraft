@@ -10,26 +10,26 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
-WORK = tempfile.mkdtemp(prefix="datum_frames_ui_")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
+WORK = tempfile.mkdtemp(prefix="ic_frames_ui_")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.core import frames, kernel                             # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import frames, kernel                             # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     ExtrudeFeature, HoleFeature, SketchFeature)
-from datum.core.sketch import (                                   # noqa: E402
+from inventcraft.core.sketch import (                                   # noqa: E402
     STANDARD_PLANES, Sketch, SketchPlane)
-from datum.ui import frames_ui                                    # noqa: E402
-from datum.ui.assembly_browser import ROLE_ID, ROLE_KIND          # noqa: E402
-from datum.ui.main_window import TAB_DESIGN, MainWindow           # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui import frames_ui                                    # noqa: E402
+from inventcraft.ui.assembly_browser import ROLE_ID, ROLE_KIND          # noqa: E402
+from inventcraft.ui.main_window import TAB_DESIGN, MainWindow           # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-SHOTS = os.environ.get("DATUM_SHOTS", "")
+SHOTS = os.environ.get("INVENTCRAFT_SHOTS", "")
 
 
 def check(name, cond, extra=""):

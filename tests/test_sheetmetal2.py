@@ -17,18 +17,18 @@ import harness  # noqa: E402,F401
 
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                   # noqa: E402
 
-from datum.core import fileio, kernel, sheetmetal as sm            # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import fileio, kernel, sheetmetal as sm            # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     ContourFlangeFeature, CornerSeamFeature, FlangeFeature, FoldFeature,
     HemFeature, ImportFeature, SheetFaceFeature, SketchFeature,
 )
-from datum.core.naming import RefSet                              # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa: E402
+from inventcraft.core.naming import RefSet                              # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa: E402
 
 FAILS = []
 T, R, K = 2.0, 2.0, 0.44
-WORK = tempfile.mkdtemp(prefix="datum_sheet2_")
+WORK = tempfile.mkdtemp(prefix="ic_sheet2_")
 
 
 def check(name, cond, extra=""):
@@ -210,7 +210,7 @@ for name, body in bodies.items():
 print("a bent part drawn as an ordinary part, with real arcs")
 
 import math                                                        # noqa: E402
-from datum.core.features import ExtrudeFeature                    # noqa: E402
+from inventcraft.core.features import ExtrudeFeature                    # noqa: E402
 
 
 def drawn_l(inner_centre=(4.0, 4.0), inner_radius=2.0):

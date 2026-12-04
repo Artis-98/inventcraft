@@ -13,12 +13,12 @@ import harness  # noqa: E402,F401
 import faulthandler  # noqa: E402
 faulthandler.dump_traceback_later(240, exit=True)
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.ui import browser as browser_mod                        # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui import browser as browser_mod                        # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -103,7 +103,7 @@ it = QtWidgets.QTreeWidgetItemIterator(tree)
 while it.value():
     last = it.value()
     it += 1
-from datum.ui import assembly_browser as ab                        # noqa: E402
+from inventcraft.ui import assembly_browser as ab                        # noqa: E402
 tree.light_row(last.data(0, ab.ROLE_KIND), last.data(0, ab.ROLE_ID))
 pump()
 check("a row far down is lit without the tree scrolling to it",

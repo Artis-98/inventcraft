@@ -16,12 +16,12 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.core.constraints3d import MATE                      # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.core.constraints3d import MATE                      # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
 
 FAILS = []
 
@@ -65,7 +65,7 @@ check("only those", len(vp._plane_display) == 1
       and len(vp._axis_display) == 1,
       (list(vp._plane_display), list(vp._axis_display)))
 ais = vp._plane_display[plane_key]
-from datum.core import kernel                                   # noqa: E402
+from inventcraft.core import kernel                                   # noqa: E402
 centre = kernel.shape_centre(ais.Shape())
 origin = occs[0].placement.apply_point((0.0, 0.0, 0.0))
 check("where the part sits", max(abs(centre[k] - origin[k])

@@ -1,8 +1,7 @@
-"""0.3.0: DATUM becomes InventCraft, light by default, and Linux updates.
+"""The name, light by default, and Linux updates.
 
-The name changes on screen and on new files; everything a 0.2.x copy left
-behind keeps working: its settings, its .pdat and the rest, its file
-associations and shortcuts, and the update that brings it here.  The light
+InventCraft everywhere: on screen, in files, settings, the registry and
+the update feed, and only the InventCraft file endings open.  The light
 scheme is the default and the dark one is a choice, each with its own
 colours.  A Linux copy takes its update as one archive whose hash is in
 the signed feed, and puts it in place itself.
@@ -22,18 +21,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtGui, QtWidgets                               # noqa: E402
 
-import datum                                                       # noqa: E402
-from datum.core import fileformat, prefs, project, shellreg, swap  # noqa: E402
-from datum.core import update                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.ui import icons, theme                                  # noqa: E402
+import inventcraft                                                       # noqa: E402
+from inventcraft.core import fileformat, prefs, project, swap  # noqa: E402
+from inventcraft.core import update                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.ui import icons, theme                                  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_batch18_")
+WORK = tempfile.mkdtemp(prefix="ic_batch18_")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOTE = os.path.join(REPO, "examples", "plywood-tote")
 
@@ -53,67 +52,67 @@ def read(rel):
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 # ---------------------------------------------------------------- the name
-print("the name, and what keeps the old one")
-check("shown as InventCraft", datum.APP_NAME == "InventCraft")
-check("stored as DATUM", datum.LEGACY_NAME == "DATUM")
-check("the preferences folder is the one 0.2.x used",
-      prefs.APP_FOLDER == "DATUM")
-check("the format marker inside every file is unchanged",
-      fileformat.FORMAT == "DATUM")
-check("the update feed has not moved", "/datum/" in update.DEFAULT_FEED)
-check("the taskbar identity has not moved",
-      '"IITEG.DATUM"' in read("datum/app.py"))
+print("the name")
+check("InventCraft is the name", inventcraft.APP_NAME == "InventCraft")
+check("and no old one is kept", not hasattr(inventcraft, "LEGACY_NAME"))
+check("the preferences folder is InventCraft's",
+      prefs.APP_FOLDER == "InventCraft")
+check("new files say InventCraft inside", fileformat.FORMAT == "InventCraft")
+check("the update feed is InventCraft's", "/datum/" not in
+      update.DEFAULT_FEED and "inventcraft" in update.DEFAULT_FEED.lower())
+check("the taskbar identity is InventCraft's",
+      '"IITEG.InventCraft"' in read("inventcraft/app.py"))
 
 # --------------------------------------------------------------- endings
 print("file endings")
-check("new endings", [fileformat.EXTENSIONS[k] for k in (
+check("the endings", [fileformat.EXTENSIONS[k] for k in (
     fileformat.PART, fileformat.ASSEMBLY, fileformat.DRAWING,
     fileformat.CAM)] == [".icpart", ".icasm", ".icdraw", ".iccam"])
-check("a legacy part is a part", fileformat.is_part("a/Base.pdat")
-      and fileformat.is_part("a/Base.icpart")
-      and not fileformat.is_part("a/Tote.adat"))
-check("a legacy assembly is an assembly",
-      fileformat.is_assembly("Tote.adat") and fileformat.is_assembly("T.icasm"))
-check("a new name gets the new ending",
+check("only those are documents", fileformat.is_part("a/Base.icpart")
+      and not fileformat.is_part("a/Base.pdat")
+      and not fileformat.is_assembly("Tote.adat"))
+check("a new name gets the ending",
       fileformat.ensure_extension("x/Bracket", fileformat.PART)
       == "x/Bracket.icpart")
-check("a legacy ending of the right type is kept",
-      fileformat.ensure_extension("x/Bracket.pdat", fileformat.PART)
-      == "x/Bracket.pdat")
 check("an ending of the wrong type is replaced",
-      fileformat.ensure_extension("x/Bracket.adat", fileformat.PART)
+      fileformat.ensure_extension("x/Bracket.icasm", fileformat.PART)
       == "x/Bracket.icpart")
-check("the open dialog offers both",
+check("the open dialog offers InventCraft's endings only",
       "*.icpart" in fileformat.open_filter()
-      and "*.pdat" in fileformat.open_filter())
-check("a project file is .icproj, and .dproj still opens",
-      project.EXTENSION == ".icproj" and project.LEGACY_EXTENSION == ".dproj")
+      and ".pdat" not in fileformat.open_filter())
+check("a project file is .icproj, nothing else",
+      project.EXTENSION == ".icproj"
+      and not hasattr(project, "LEGACY_EXTENSION"))
 home = os.path.join(WORK, "home")
 os.makedirs(home)
-check("a fresh machine keeps documents under InventCraft",
+check("documents go under InventCraft",
       project.documents_folder(home).endswith("InventCraft"))
-os.makedirs(os.path.join(home, "DATUM"))
-check("one that had DATUM keeps using it",
-      project.documents_folder(home).endswith("DATUM"))
 
-# -------------------------------------------------------- legacy documents
-print("documents from DATUM")
-base = Document.load(os.path.join(TOTE, "Base.pdat"))
-check("a .pdat opens and builds", base.shape is not None
+# -------------------------------------------------------------- documents
+print("documents")
+base = Document.load(os.path.join(TOTE, "Base.icpart"))
+check("an example part opens and builds", base.shape is not None
       and not base.shape.IsNull())
-copy = os.path.join(WORK, "Base.pdat")
-shutil.copy2(os.path.join(TOTE, "Base.pdat"), copy)
-reopened = Document.load(copy)
-written = reopened.save(copy)
-check("saving it keeps .pdat, so assemblies still find it",
-      written == copy and os.path.exists(copy), written)
 fresh = Document()
 saved = fresh.save(os.path.join(WORK, "New Part"))
 check("a new part is written as .icpart", saved.endswith(".icpart"), saved)
 check("and reads back", Document.load(saved) is not None)
-with open(os.path.join(TOTE, "Tote.adat"), "rb") as handle:
-    check("a DATUM assembly is still a DATUM archive",
-          handle.read(2) == b"PK")
+import zipfile  # noqa: E402
+with zipfile.ZipFile(saved) as z:
+    marker = json.loads(z.read("manifest.json"))["format"]
+check("saying InventCraft inside", marker == "InventCraft", marker)
+# one written before the marker changed is still somebody's work
+old = os.path.join(WORK, "Older.icpart")
+with zipfile.ZipFile(saved) as zin, zipfile.ZipFile(old, "w") as zout:
+    for item in zin.infolist():
+        data = zin.read(item.filename)
+        if item.filename == "manifest.json":
+            m = json.loads(data)
+            m["format"] = "DATUM"
+            data = json.dumps(m).encode()
+        zout.writestr(item, data)
+check("a file saved before the marker changed still opens",
+      Document.load(old) is not None)
 
 # ----------------------------------------------------------------- themes
 print("colour schemes")
@@ -133,7 +132,7 @@ check("a constrained sketch line is dark ink on it",
       QtGui.QColor(theme.C.sketch_line).lightness() < 60)
 
 theme.set_theme("dark")
-check("dark is DATUM's as it was", theme.C.window == "#1e2124"
+check("dark is InventCraft's as it was", theme.C.window == "#1e2124"
       and theme.C.accent == "#c2ccd8"
       and theme.C.bg_top == (0.0545, 0.0648, 0.0844))
 check("what a scheme shipped with follows it",
@@ -225,7 +224,7 @@ check("the window buttons follow", icons.window_glyph_colour() == "#2b3540")
 
 # ------------------------------------------------------------ preferences
 print("the Preferences window")
-from datum.ui.prefs_ui import PreferencesDialog                     # noqa: E402
+from inventcraft.ui.prefs_ui import PreferencesDialog                     # noqa: E402
 
 prefs.reset()
 theme.set_theme("light")
@@ -252,84 +251,6 @@ dialog.theme_combo.setCurrentIndex(dialog.theme_combo.findData("midnight"))
 dialog.reset_colours()
 dialog.deleteLater()
 prefs.reset()
-
-# ------------------------------------------------------- Windows' side of it
-print("file types and shortcuts after an in-app update")
-if sys.platform == "win32":
-    import winreg
-
-    TEST_BASE = r"Software\IITEG-tests\Classes"
-
-    def set_default(ending, value):
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
-                              "%s\\%s" % (TEST_BASE, ending)) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
-
-    def get_default(ending):
-        return shellreg._read_default(winreg, TEST_BASE, ending)
-
-    def wipe(path):
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
-                names = []
-                i = 0
-                while True:
-                    try:
-                        names.append(winreg.EnumKey(key, i))
-                    except OSError:
-                        break
-                    i += 1
-            for name in names:
-                wipe(path + "\\" + name)
-            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
-        except OSError:
-            pass
-
-    wipe(r"Software\IITEG-tests\Classes")
-    set_default(".pdat", "IITEG.DATUM.Part")
-    set_default(".ddat", "IITEG.DATUM.Drawing")
-    set_default(".icdraw", "SomethingElse.Drawing")
-    set_default(".adat", "SomeOtherProgram.Assembly")
-    done = shellreg.adopt_new_endings(TEST_BASE)
-    check("an associated ending brings its new one along",
-          get_default(".icpart") == "IITEG.DATUM.Part", done)
-    check("one somebody else owns is left alone",
-          get_default(".icasm") == "", get_default(".icasm"))
-    check("and so is a new ending already pointing somewhere",
-          get_default(".icdraw") == "SomethingElse.Drawing")
-    check("one never associated stays unassociated",
-          get_default(".iccam") == "")
-    check("a second run does nothing", shellreg.adopt_new_endings(
-        TEST_BASE) == [])
-    wipe(r"Software\IITEG-tests\Classes")
-else:
-    print("  (registry checks are Windows only)")
-
-
-def fake_link(path, target):
-    with open(path, "wb") as handle:
-        handle.write(b"\x4c\x00\x00\x00" + b"\x00" * 60
-                     + target.encode("utf-16-le") + b"\x00\x00")
-
-
-links = os.path.join(WORK, "links")
-os.makedirs(os.path.join(links, "DATUM"))
-ours = os.path.join(links, "DATUM", "DATUM.lnk")
-fake_link(ours, r"C:\Users\x\AppData\Local\Programs\DATUM\DATUM.exe")
-other = os.path.join(links, "Other.lnk")
-fake_link(other, r"C:\Tools\datum-viewer.exe")
-check("our shortcut is recognised", shellreg.is_our_shortcut(ours))
-check("somebody else's is not", not shellreg.is_our_shortcut(other))
-moved = shellreg.rename_shortcuts([
-    (ours, os.path.join(links, "InventCraft", "InventCraft.lnk")),
-    (other, os.path.join(links, "Renamed.lnk")),
-])
-check("ours is renamed InventCraft",
-      os.path.exists(os.path.join(links, "InventCraft", "InventCraft.lnk"))
-      and not os.path.exists(ours), moved)
-check("the empty DATUM folder goes with it",
-      not os.path.exists(os.path.join(links, "DATUM")))
-check("the other is left where it was", os.path.exists(other))
 
 # --------------------------------------------------------- the Linux update
 print("Linux: one archive, trusted through the signed feed")
@@ -447,7 +368,7 @@ update.clear_staging(install)
 with open(os.path.join(install, "InventCraft"), "wb") as handle:
     handle.write(b"older again")
 update.download_package(release, install, fetcher=serve)
-from datum import app as entry                                     # noqa: E402
+from inventcraft import app as entry                                     # noqa: E402
 
 code = entry.main(["InventCraft", "--finish-update", install,
                    str(gone.pid), "stay"])
@@ -457,24 +378,23 @@ with open(os.path.join(install, "InventCraft"), "rb") as handle:
 
 # ---------------------------------------------------------- the packaging
 print("the build, the installer and the Linux archive")
-spec = read("tools/datum.spec")
+spec = read("tools/inventcraft.spec")
 check("the Windows build is InventCraft.exe, with the beaver",
       'name="InventCraft"' in spec and "inventcraft.ico" in spec
-      and '"datum/ui/brand"' in spec)
+      and '"inventcraft/ui/brand"' in spec)
 check("the Linux build carries the beaver too",
-      '"datum/ui/brand"' in read("tools/datum_linux.spec"))
+      '"inventcraft/ui/brand"' in read("tools/inventcraft_linux.spec"))
 release_py = read("tools/release.py")
-check("every release carries DATUM.exe as well",
-      'LEGACY_EXE_NAME = "DATUM.exe"' in release_py
-      and "shutil.copy2(built, os.path.join(DIST, LEGACY_EXE_NAME))"
-      in release_py)
+check("a release carries InventCraft.exe and no other name",
+      'EXE_NAME = "InventCraft.exe"' in release_py
+      and "LEGACY_EXE_NAME" not in release_py)
 iss = read("tools/installer.iss")
-check("the installer keeps DATUM's AppId, so it installs over it",
+check("the installer keeps its AppId, so it installs over an older copy",
       "{{8C4E2F6A-9D1B-4E57-B3A2-7F0C5D8E1A94}" in iss)
 check("and opens both sets of endings", all(
     ending in iss for ending in (".icpart", ".icasm", ".icdraw", ".iccam",
-                                 ".pdat", ".adat", ".ddat", ".cdat")))
-check("and clears DATUM's old shortcuts", r"{autodesktop}\DATUM.lnk" in iss)
+                                 ".icpart", ".icasm", ".icdraw", ".iccam")))
+check("and clears InventCraft's old shortcuts", r"{autodesktop}\InventCraft.lnk" in iss)
 workflow = read(".github/workflows/linux.yml")
 check("the Linux archive is no longer a preview",
       "InventCraft-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}.tar.gz"
@@ -486,7 +406,7 @@ script = read("tools/linux/install.sh")
 check("the install script registers every ending", all(
     "*" + ending in script for ending in (
         ".icpart", ".icasm", ".icdraw", ".iccam",
-        ".pdat", ".adat", ".ddat", ".cdat")))
+        ".icpart", ".icasm", ".icdraw", ".iccam")))
 check("and is plain LF, as a shell wants it", "\r\n" not in open(
     os.path.join(REPO, "tools", "linux", "install.sh"), "rb").read()
     .decode("utf-8"))

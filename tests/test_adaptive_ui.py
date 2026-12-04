@@ -14,24 +14,24 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve  # noqa: E402
 from OCP.GeomAbs import GeomAbs_Circle  # noqa: E402
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.assembly import AssemblyDocument  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import (  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import (  # noqa: E402
     ExtrudeFeature, PrimitiveFeature, SketchFeature,
 )
-from datum.core.sketch import Sketch, SketchPlane  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_adaptive_ui_")
+WORK = tempfile.mkdtemp(prefix="ic_adaptive_ui_")
 
 
 def check(name, cond, extra=""):
@@ -191,7 +191,7 @@ win.finish_in_place()
 pump()
 
 print("the tree marks the cover adaptive")
-from datum.ui.assembly_browser import ROLE_ADAPTIVE, ROLE_ID  # noqa: E402
+from inventcraft.ui.assembly_browser import ROLE_ADAPTIVE, ROLE_ID  # noqa: E402
 tree = win.assembly_ui.browser
 marked = {}
 stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]

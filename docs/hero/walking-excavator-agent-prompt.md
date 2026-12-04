@@ -19,14 +19,14 @@ This is a manufacturing-detailed CAD demonstration. Record unverified structural
 These existing sources are starting points. Verify their current interfaces before calling them.
 
 - examples/build_excavator.py, examples/excavator/README.md, tests/test_excavator.py, and tests/shot_excavator.py demonstrate native documents, appearances, pins, barrel/rod placement, and pose-derived attachment coordinates. Reuse the approach and correct its simplifications.
-- datum/core/document.py, features.py, sketch.py, and kernel.py provide the part and sketch feature model. Prefer named native sketches and features for manufactured components.
-- datum/core/assembly.py and constraints3d.py provide placements, references, and assembly solving.
-- datum/core/features.py contains SheetFaceFeature, FlangeFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature, PipeRunFeature, PipeFittingFeature, and ThreadFeature.
-- datum/core/sheetmetal.py provides thickness, inside bend radius, K-factor, and flat-pattern support.
-- datum/core/frames.py, piping.py, piping_parts.py, piping_fittings.py, and pipe_corners.py provide skeleton-driven piping, stock sizes, bend routing, fittings, and pipe cut lists. PipeRunFeature retains its route points, outside diameter, wall, and bend radius.
-- datum/core/materials.py provides separate material and appearance libraries, including Glass, Clear and polished steel. Check actual entries before choosing them.
-- datum/ui/render_ui.py and viewport.py::render_image provide native rendering, transparency, shadows, reflections, and output up to 3840×2160.
-- The beaver identity reference is datum/ui/brand/inventcraft-512.png. Inspect it. The older datum-mark.svg is a different mark.
+- inventcraft/core/document.py, features.py, sketch.py, and kernel.py provide the part and sketch feature model. Prefer named native sketches and features for manufactured components.
+- inventcraft/core/assembly.py and constraints3d.py provide placements, references, and assembly solving.
+- inventcraft/core/features.py contains SheetFaceFeature, FlangeFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature, PipeRunFeature, PipeFittingFeature, and ThreadFeature.
+- inventcraft/core/sheetmetal.py provides thickness, inside bend radius, K-factor, and flat-pattern support.
+- inventcraft/core/frames.py, piping.py, piping_parts.py, piping_fittings.py, and pipe_corners.py provide skeleton-driven piping, stock sizes, bend routing, fittings, and pipe cut lists. PipeRunFeature retains its route points, outside diameter, wall, and bend radius.
+- inventcraft/core/materials.py provides separate material and appearance libraries, including Glass, Clear and polished steel. Check actual entries before choosing them.
+- inventcraft/ui/render_ui.py and viewport.py::render_image provide native rendering, transparency, shadows, reflections, and output up to 3840×2160.
+- The beaver identity reference is inventcraft/ui/brand/inventcraft-512.png. Inspect it. The older datum-mark.svg is a different mark.
 
 Use the application's real feature and document paths so files open, rebuild, edit, save, close, and reopen in InventCraft. Reuse existing helpers where they preserve the requested behavior. Limit application changes to specific gaps discovered during the build, and explain necessary changes.
 

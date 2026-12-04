@@ -12,14 +12,14 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ["DATUM_FULL_REBUILD"] = "1"
-os.environ.setdefault("DATUM_NO_WORKERS", "1")
+os.environ["INVENTCRAFT_FULL_REBUILD"] = "1"
+os.environ.setdefault("INVENTCRAFT_NO_WORKERS", "1")
 
-from datum.core import kernel                                     # noqa
-from datum.core.document import Document                          # noqa
-from datum.core.features import (CUT, NEW_BODY, FilletFeature,    # noqa
+from inventcraft.core import kernel                                     # noqa
+from inventcraft.core.document import Document                          # noqa
+from inventcraft.core.features import (CUT, NEW_BODY, FilletFeature,    # noqa
                                  PatternFeature, PrimitiveFeature)
-from datum.core.naming import RefSet                              # noqa
+from inventcraft.core.naming import RefSet                              # noqa
 
 
 def heavy() -> Document:

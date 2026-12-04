@@ -16,15 +16,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.core import kernel, modelparams, rules                 # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import kernel, modelparams, rules                 # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     ExtrudeFeature, FilletFeature, SketchFeature,
 )
-from datum.core.params import ExpressionError                     # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch             # noqa: E402
+from inventcraft.core.params import ExpressionError                     # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch             # noqa: E402
 
 FAILS = []
 
@@ -220,7 +220,7 @@ print()
 print("they survive a save, and rules can drive them")
 
 ex.param_comments["distance"] = "plate thickness"
-path = os.path.join(tempfile.mkdtemp(prefix="datum_mparams_"), "p.icpart")
+path = os.path.join(tempfile.mkdtemp(prefix="ic_mparams_"), "p.icpart")
 doc.save(path)
 again = Document.load(path)
 again_ex = next(f for f in again.features if f.type_name == "extrude")
@@ -245,10 +245,10 @@ print("the table")
 
 from PySide6 import QtWidgets                                     # noqa: E402
 
-from datum.ui.panels import (                                     # noqa: E402
+from inventcraft.ui.panels import (                                     # noqa: E402
     EXPRESSION, NAME, VALUE, ParametersDialog,
 )
-from datum.ui.theme import stylesheet                             # noqa: E402
+from inventcraft.ui.theme import stylesheet                             # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 app.setStyleSheet(stylesheet())

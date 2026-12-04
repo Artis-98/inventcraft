@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-tests"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-tests"
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
@@ -34,7 +34,7 @@ def settle(ms):
 
 
 app = QtWidgets.QApplication(sys.argv)
-from datum.ui import export_dialog as ed  # noqa: E402
+from inventcraft.ui import export_dialog as ed  # noqa: E402
 
 print("sheet ranges")
 check("1-3, 5 of six", ed.parse_range("1-3, 5", 6) == [0, 1, 2, 4])
@@ -71,9 +71,9 @@ check("Save As offers the drawing's own type first",
       and not native.options_button.isEnabled())
 
 print("writing a drawing")
-from datum.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
-work = tempfile.mkdtemp(prefix="datum_export_")
+work = tempfile.mkdtemp(prefix="ic_export_")
 cart = os.path.join(work, "cart")
 shutil.copytree(os.path.join(ROOT, "examples", "weld-cart"), cart)
 drawing = next((f for f in os.listdir(cart) if f.endswith(".icdraw")), None)
@@ -81,9 +81,9 @@ win = MainWindow()
 win.resize(1300, 850)
 win.show()
 if drawing is None:
-    from datum.core import views
-    from datum.core.drawing import BASE, DrawingDocument, View
-    from datum.core import fileformat
+    from inventcraft.core import views
+    from inventcraft.core.drawing import BASE, DrawingDocument, View
+    from inventcraft.core import fileformat
     dd = DrawingDocument()
     dd.path = os.path.join(cart, "Cart.icdraw")
     for n in range(3):

@@ -10,15 +10,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-from datum.core import fileio, kernel  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import (  # noqa: E402
+from inventcraft.core import fileio, kernel  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import (  # noqa: E402
     ChamferFeature, ExtrudeFeature, FilletFeature, HoleFeature, MirrorFeature,
     PatternFeature, PrimitiveFeature, RevolveFeature, ShellFeature,
     SketchFeature,
 )
-from datum.core.naming import RefSet, ShapeRef  # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
+from inventcraft.core.naming import RefSet, ShapeRef  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
 
 FAILS = []
 

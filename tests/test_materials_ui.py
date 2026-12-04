@@ -7,21 +7,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-matui-tests"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-matui-tests"
 
 from PySide6 import QtWidgets                                  # noqa: E402
 
-from datum.core import materials                               # noqa: E402
-from datum.core.features import PrimitiveFeature               # noqa: E402
-from datum.core.materials import Appearance, Material          # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.materials_ui import (                            # noqa: E402
+from inventcraft.core import materials                               # noqa: E402
+from inventcraft.core.features import PrimitiveFeature               # noqa: E402
+from inventcraft.core.materials import Appearance, Material          # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.materials_ui import (                            # noqa: E402
     MaterialBrowser, MaterialEditor, swatch,
 )
-from datum.ui.theme import stylesheet                          # noqa: E402
+from inventcraft.ui.theme import stylesheet                          # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_matui_")
+WORK = tempfile.mkdtemp(prefix="ic_matui_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

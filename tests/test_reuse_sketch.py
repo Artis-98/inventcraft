@@ -21,8 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel, modelparams  # noqa: E402
-from datum.core.document import Document  # noqa: E402
+from inventcraft.core import kernel, modelparams  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
 

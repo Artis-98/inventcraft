@@ -8,7 +8,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 from PySide6 import QtWidgets  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -16,11 +16,11 @@ for kind in ("information", "warning", "critical", "question"):
     setattr(QtWidgets.QMessageBox, kind, staticmethod(
         lambda *a, **k: QtWidgets.QMessageBox.Ok))
 
-from datum.core import features as F  # noqa: E402
-from datum.core import kernel  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.sketch import SketchPlane, Sketch  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.core import features as F  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.sketch import SketchPlane, Sketch  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
 
 def pump(n=6):
@@ -152,8 +152,8 @@ def simple(cls, **preset):
     return go
 
 
-from datum.core.printjoints import KnurlFeature, DecalFeature  # noqa
-from datum.core.punches import PunchFeature  # noqa: E402
+from inventcraft.core.printjoints import KnurlFeature, DecalFeature  # noqa
+from inventcraft.core.punches import PunchFeature  # noqa: E402
 
 measure("Hole", simple(F.HoleFeature))
 measure("Fillet", with_edges(F.FilletFeature))

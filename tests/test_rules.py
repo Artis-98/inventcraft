@@ -9,15 +9,15 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_rules_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+WORK = tempfile.mkdtemp(prefix="ic_rules_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 
-from datum.core import kernel, rules                          # noqa: E402
-from datum.core.assembly import AssemblyDocument              # noqa: E402
-from datum.core.cam import CamDocument                        # noqa: E402
-from datum.core.document import Document                      # noqa: E402
-from datum.core.drawing import DrawingDocument                # noqa: E402
-from datum.core.features import PrimitiveFeature              # noqa: E402
+from inventcraft.core import kernel, rules                          # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument              # noqa: E402
+from inventcraft.core.cam import CamDocument                        # noqa: E402
+from inventcraft.core.document import Document                      # noqa: E402
+from inventcraft.core.drawing import DrawingDocument                # noqa: E402
+from inventcraft.core.features import PrimitiveFeature              # noqa: E402
 
 FAILS = []
 

@@ -1,6 +1,6 @@
 # Plywood tote
 
-A slot-together carry tote in 12 mm plywood, built end to end in DATUM:
+A slot-together carry tote in 12 mm plywood, built end to end in InventCraft:
 three parts, one assembly, one CAM sheet, one DXF.
 
     ../build_tote.py        builds everything in this folder

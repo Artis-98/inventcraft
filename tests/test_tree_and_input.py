@@ -10,15 +10,15 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.features import ExtrudeFeature, HoleFeature, SketchFeature  # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
-from datum.ui import spacemouse  # noqa: E402
-from datum.ui.browser import ROLE_ID, ROLE_INDEX, ROLE_KIND, ROLE_SHARED  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.panels import SpaceMouseDialog  # noqa: E402
-from datum.ui.spacemouse import SpaceMouse, SpaceMouseSettings  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.features import ExtrudeFeature, HoleFeature, SketchFeature  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
+from inventcraft.ui import spacemouse  # noqa: E402
+from inventcraft.ui.browser import ROLE_ID, ROLE_INDEX, ROLE_KIND, ROLE_SHARED  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.panels import SpaceMouseDialog  # noqa: E402
+from inventcraft.ui.spacemouse import SpaceMouse, SpaceMouseSettings  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)
@@ -193,7 +193,7 @@ check("a top-level row reports its document index",
 
 print("save / load keeps the shared flag")
 import tempfile
-from datum.core.document import Document
+from inventcraft.core.document import Document
 
 path = os.path.join(tempfile.mkdtemp(prefix="forge_share_"), "p.icpart")
 win.toggle_share(profile.id)
@@ -252,7 +252,7 @@ sensor.sensor = _Fake((0.5, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0))
 check("sliding right is Tx", sensor.read() == [0.5, 0, 0, 0, 0, 0],
       sensor.read())
 
-# COM says X right, Y up, Z towards you; DATUM wants right, away, up
+# COM says X right, Y up, Z towards you; InventCraft wants right, away, up
 sensor.sensor = _Fake((0.0, 0.0, -0.8), (0.0, 0.0, 0.0, 0.0))
 check("pushing away is a positive Ty", sensor.read()[1] > 0, sensor.read())
 sensor.sensor = _Fake((0.0, 0.7, 0.0), (0.0, 0.0, 0.0, 0.0))
@@ -321,7 +321,7 @@ backlog = [[2] + list(_struct.pack("<3h", 0, 0, 300)) for _ in range(40)]
 queued = _Queued(backlog)
 rig = SpaceMouse(SpaceMouseSettings())
 rig.interfaces = [spacemouse.Interface(path=b"x", label="raw", device=queued)]
-# a lift over COM, which is DATUM's tz; the backlog is all twist, which is
+# a lift over COM, which is InventCraft's tz; the backlog is all twist, which is
 # rz, so whichever one comes out says which backend was believed
 rig.tdx.sensor = _Fake((0.0, 0.5, 0.0), (0, 0, 0, 0))
 

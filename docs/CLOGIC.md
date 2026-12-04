@@ -1,6 +1,6 @@
 # cLogic
 
-cLogic is DATUM's answer to iLogic: Python that lives inside a document
+cLogic is InventCraft's answer to iLogic: Python that lives inside a document
 and drives it. There are two kinds of script, and they do different jobs.
 
 | | a **rule** | a **code feature** |
@@ -23,7 +23,7 @@ box above the list to find something. In the editor, a dot or
 it, and a script that fails has its line lit up in red.
 
 The fastest way to learn it is to open `examples/railing/Stair
-Railing.pdat`, allow it, and read its two code features and two rules.
+Railing.icpart`, allow it, and read its two code features and two rules.
 
 ## Your first rule
 
@@ -258,7 +258,7 @@ so one solid can be the template for a hundred copies.
 
 ### The staircase
 
-`examples/railing/Stair Railing.pdat` is a part that is almost all code.
+`examples/railing/Stair Railing.icpart` is a part that is almost all code.
 Its parameters are steps, rise, going, width, tread, rail_height,
 baluster_gap and sides. Two code features build it:
 

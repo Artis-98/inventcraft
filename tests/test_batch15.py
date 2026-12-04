@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
@@ -36,17 +36,17 @@ from OCP.GeomAbs import GeomAbs_CurveType                          # noqa: E402
 from OCP.Graphic3d import Graphic3d_ZLayerId_Default               # noqa: E402
 from OCP.TopoDS import TopoDS                                      # noqa: E402
 
-from datum.core import fileformat, kernel, prefs                   # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import fileformat, kernel, prefs                   # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     NEW_BODY, OPERATION_LABELS, ExtrudeFeature, plane_from_face,
     reversed_plane,
 )
-from datum.core.sketch import STANDARD_PLANES                      # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.panels import SpaceMouseDialog                       # noqa: E402
-from datum.ui.sheet_canvas import SheetCanvas                      # noqa: E402
-from datum.ui.spacemouse import SpaceMouseSettings                 # noqa: E402
-from datum.ui.theme import C, stylesheet                           # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES                      # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.panels import SpaceMouseDialog                       # noqa: E402
+from inventcraft.ui.sheet_canvas import SheetCanvas                      # noqa: E402
+from inventcraft.ui.spacemouse import SpaceMouseSettings                 # noqa: E402
+from inventcraft.ui.theme import C, stylesheet                           # noqa: E402
 
 FAILS = []
 
@@ -237,7 +237,7 @@ planes = {"XY": STANDARD_PLANES["XY"]}
 vp.hide_planes()
 vp.fit_all()
 pump()
-folder = tempfile.mkdtemp(prefix="datum_planes_")
+folder = tempfile.mkdtemp(prefix="ic_planes_")
 bare = os.path.join(folder, "bare.png")
 vp.grab_image(bare)
 vp.show_planes(planes, 45.0)

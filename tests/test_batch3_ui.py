@@ -10,13 +10,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.features import HoleFeature, ShaftFeature         # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.features import HoleFeature, ShaftFeature         # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -110,14 +110,14 @@ hole = [f for f in win.document.features if f.type_name == "hole"]
 check("it stored the bearing", hole and hole[0].hole_type == "bearing"
       and hole[0].bearing == "608", [(f.hole_type, f.bearing)
                                      for f in hole])
-from datum.core import bearings                                    # noqa: E402
+from inventcraft.core import bearings                                    # noqa: E402
 b = bearings.find("608")
 want = 72000 - math.pi / 4 * (22 ** 2 * 7 + b.outer_land ** 2 * 13)
 check("the seat is cut", abs(volume() - want) < 2.0, (volume(), want))
 
 print("a shell with a thicker floor")
-from datum.core.features import ShellFeature                      # noqa: E402
-from datum.core.naming import RefSet                                # noqa: E402
+from inventcraft.core.features import ShellFeature                      # noqa: E402
+from inventcraft.core.naming import RefSet                                # noqa: E402
 win.new_document(prompt=False)
 pump()
 win.new_primitive("box")

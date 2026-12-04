@@ -15,10 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from datum.core.assembly import AssemblyDocument
-from datum.core.document import Document
-from datum.core.constraints3d import Placement
-from datum.core import kernel
+from inventcraft.core.assembly import AssemblyDocument
+from inventcraft.core.document import Document
+from inventcraft.core.constraints3d import Placement
+from inventcraft.core import kernel
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -60,7 +60,7 @@ def flatten(path, placement=None, prefix=''):
 
 def _mul(a, b):
     import numpy as np
-    from datum.core.constraints3d import rotation_vector
+    from inventcraft.core.constraints3d import rotation_vector
     xyz = a.matrix() @ np.asarray(b.position) + np.asarray(a.position)
     return Placement(list(xyz), list(rotation_vector(a.matrix() @ b.matrix())))
 

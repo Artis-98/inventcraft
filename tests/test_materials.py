@@ -14,15 +14,15 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import materials                               # noqa: E402
-from datum.core.document import Document                       # noqa: E402
-from datum.core.features import PrimitiveFeature               # noqa: E402
-from datum.core.materials import (                             # noqa: E402
+from inventcraft.core import materials                               # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
+from inventcraft.core.features import PrimitiveFeature               # noqa: E402
+from inventcraft.core.materials import (                             # noqa: E402
     Appearance, Material, MaterialLibrary,
 )
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_materials_")
+WORK = tempfile.mkdtemp(prefix="ic_materials_")
 
 
 def check(name, cond, extra=""):

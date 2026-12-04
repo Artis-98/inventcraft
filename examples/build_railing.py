@@ -16,7 +16,7 @@ So the part is two code features and a rule:
 
     python examples/build_railing.py
 
-writes examples/railing/Stair Railing.pdat.
+writes examples/railing/Stair Railing.icpart.
 """
 
 import os
@@ -25,11 +25,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from datum.core import rules                                # noqa: E402
-from datum.core.document import Document                    # noqa: E402
-from datum.core.features import CodeFeature, NEW_BODY       # noqa: E402
+from inventcraft.core import rules                                # noqa: E402
+from inventcraft.core.document import Document                    # noqa: E402
+from inventcraft.core.features import CodeFeature, NEW_BODY       # noqa: E402
 
-OUT = os.path.join(HERE, "railing", "Stair Railing.pdat")
+OUT = os.path.join(HERE, "railing", "Stair Railing.icpart")
 
 PARAMS = [
     ("steps", "12", "how many treads"),
@@ -155,7 +155,7 @@ def build() -> Document:
         except Exception:
             pass
     doc.properties["Title"] = "Stair Railing"
-    doc.properties["PartNumber"] = "DATUM-EX-STAIR"
+    doc.properties["PartNumber"] = "InventCraft-EX-STAIR"
     doc.material = "Steel, Mild"
 
     for name, source, body in (("Stair", STAIR, "Stair"),

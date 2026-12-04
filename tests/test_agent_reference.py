@@ -18,9 +18,9 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.bridge.host import InProcessHost                       # noqa: E402
+from inventcraft.bridge.host import InProcessHost                       # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_agent_ref_")

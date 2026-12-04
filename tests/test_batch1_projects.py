@@ -16,10 +16,10 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.bridge.host import InProcessHost                       # noqa: E402
-from datum.core import (compare, fileformat, history, kernel,     # noqa: E402
+from inventcraft.bridge.host import InProcessHost                       # noqa: E402
+from inventcraft.core import (compare, fileformat, history, kernel,     # noqa: E402
                         packandgo, project, templates)
 
 FAILS = []
@@ -161,18 +161,18 @@ check("an edge of a box: the four round its face",
 print("8 settings per version")
 import json as _json                                              # noqa: E402
 
-import datum                                                      # noqa: E402
-from datum.core import prefs                                      # noqa: E402
+import inventcraft                                                      # noqa: E402
+from inventcraft.core import prefs                                      # noqa: E402
 
 cfg = os.path.join(WORK, "cfg")
 os.makedirs(cfg)
-os.environ["DATUM_CONFIG_DIR"] = cfg
-running = datum.__version__
+os.environ["INVENTCRAFT_CONFIG_DIR"] = cfg
+running = inventcraft.__version__
 try:
     shared = os.path.join(cfg, "preferences.json")
     with open(shared, "w") as fh:
         _json.dump({"name": "Old", "units": "in"}, fh)
-    datum.__version__ = "0.6.0"
+    inventcraft.__version__ = "0.6.0"
     newer = prefs.load()
     check("a newer version reads what the older one wrote",
           newer.name == "Old" and newer.units == "in")
@@ -180,7 +180,7 @@ try:
           os.path.exists(os.path.join(cfg, "preferences-0.5.json")))
     newer.name = "New"
     newer.save()
-    datum.__version__ = "0.5.5"
+    inventcraft.__version__ = "0.5.5"
     older = prefs.load()
     check("going back, the older one finds its own settings",
           older.name == "Old", older.name)
@@ -189,13 +189,13 @@ try:
         check("and never writes over the newer one's",
               _json.load(fh)["name"] == "New")
 finally:
-    datum.__version__ = running
-    os.environ.pop("DATUM_CONFIG_DIR", None)
+    inventcraft.__version__ = running
+    os.environ.pop("INVENTCRAFT_CONFIG_DIR", None)
 
 # ==========================================================================
 print("160 an assembly as a URDF robot")
-from datum.core import urdf                                       # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core import urdf                                       # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
 
 cart_doc = AssemblyDocument.load(asm)
 cart_doc.rebuild(os.path.dirname(asm))
@@ -217,7 +217,7 @@ check("every link weighs something", all(m > 0 for m in masses), masses[:4])
 
 # ==========================================================================
 print("161 a KiCad board")
-from datum.core import kicad                                      # noqa: E402
+from inventcraft.core import kicad                                      # noqa: E402
 
 pcb = os.path.join(WORK, "board.kicad_pcb")
 with open(pcb, "w") as fh:
@@ -262,13 +262,13 @@ check("the can and the shaft stay, the winding inside goes",
 
 # ==========================================================================
 print("163 who made a STEP file, and standing it up")
-from datum.core import stepimport                                 # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import ImportFeature                     # noqa: E402
+from inventcraft.core import stepimport                                 # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import ImportFeature                     # noqa: E402
 
 tall = os.path.join(WORK, "tall.step")
 fileio_path = tall
-from datum.core import fileio                                     # noqa: E402
+from inventcraft.core import fileio                                     # noqa: E402
 
 fileio.write_shape(BRepPrimAPI_MakeBox(10, 50, 20).Shape(), tall)
 with open(tall, encoding="latin-1") as fh:

@@ -13,23 +13,23 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.assembly import AssemblyDocument                   # noqa: E402
-from datum.core.assembly_params import (                           # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                   # noqa: E402
+from inventcraft.core.assembly_params import (                           # noqa: E402
     AssemblyParameters, load_unbuilt,
 )
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import PrimitiveFeature                   # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.panels import EXPRESSION, ParametersDialog           # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.panels import EXPRESSION, ParametersDialog           # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_asm_params_ui_")
+WORK = tempfile.mkdtemp(prefix="ic_asm_params_ui_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

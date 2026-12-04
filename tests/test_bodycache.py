@@ -10,14 +10,14 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_bodycache_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+WORK = tempfile.mkdtemp(prefix="ic_bodycache_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 
-from datum.core import bodycache, fileformat, kernel            # noqa: E402
-from datum.core.assembly import AssemblyDocument                # noqa: E402
-from datum.core.document import Document                        # noqa: E402
-from datum.core.features import ImportFeature, PrimitiveFeature  # noqa: E402
-from datum.core.parts import PartLibrary                        # noqa: E402
+from inventcraft.core import bodycache, fileformat, kernel            # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                # noqa: E402
+from inventcraft.core.document import Document                        # noqa: E402
+from inventcraft.core.features import ImportFeature, PrimitiveFeature  # noqa: E402
+from inventcraft.core.parts import PartLibrary                        # noqa: E402
 
 FAILS = []
 
@@ -77,7 +77,7 @@ check("and not the old one",
 print()
 print("a part that imports a file is keyed on that file too")
 
-from datum.core import fileio                                   # noqa
+from inventcraft.core import fileio                                   # noqa
 source = os.path.join(WORK, "somewhere.brep")
 fileio.write_shape(kernel.box(5, 5, 5), source)
 imported = Document()

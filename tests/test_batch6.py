@@ -15,12 +15,12 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import (asmcheck, asmtools, content, generators as g,  # noqa
+from inventcraft.core import (asmcheck, asmtools, content, generators as g,  # noqa
                         inspection as ins, kernel)
-from datum.core.assembly import (AssemblyConstraint, AssemblyDocument,  # noqa
+from inventcraft.core.assembly import (AssemblyConstraint, AssemblyDocument,  # noqa
                                  Attachment)
-from datum.core.constraints3d import MATE, PLANE, Frame  # noqa: E402
-from datum.core.document import Document  # noqa: E402
+from inventcraft.core.constraints3d import MATE, PLANE, Frame  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch6_")
@@ -163,7 +163,7 @@ pt = b.place(plate("Lid", 40, 40, 4, [((20, 20), 5.5)], "PLA"))
 b.rebuild()
 asmtools.connect(b, pt.id, "Bore 5.5.2", pb.id, "Bore 4.2.1")
 b.rebuild()
-from datum.core import standard_parts as sp                     # noqa: E402
+from inventcraft.core import standard_parts as sp                     # noqa: E402
 screw = b.place(sp.write_part(sp.spec("iso-4762", "M5", 8), WORK))
 b.rebuild()
 asmtools.connect(b, screw.id, "Shaft 5.1", pt.id, "Bore 5.5.1")
@@ -239,7 +239,7 @@ h.rebuild()
 rep = asmcheck.thermal(h)
 check("PLA on a stepper", any("PLA" in f.text and "PETG" in f.text
                               for f in rep.findings), rep.lines())
-from datum.core import asmcheck as _ac                             # noqa: E402
+from inventcraft.core import asmcheck as _ac                             # noqa: E402
 check("PETG there is fine", _ac._softens("PETG") > 65.0)
 
 # ==========================================================================
@@ -297,7 +297,7 @@ check("bolts in shear", near(bs["stress"], 5000 / (2 * 14.2)))
 
 # ==========================================================================
 print("the agent's side")
-from datum.bridge.host import InProcessHost                       # noqa: E402
+from inventcraft.bridge.host import InProcessHost                       # noqa: E402
 
 host = InProcessHost()
 got = host.call("assembly_tool", {"action": "calc", "calc": "bearing_life",
@@ -330,7 +330,7 @@ check("a gear pair placed", len(got.get("placed", [])) == 2, got)
 
 # ==========================================================================
 print("bearings past a 10 mm bore, from BOLTS")
-from datum.core import bearings as _b, libsearch                  # noqa: E402
+from inventcraft.core import bearings as _b, libsearch                  # noqa: E402
 check("a 6305 in the library", _b.find("6305") is not None
       and _b.find("6305").outside == 62.0)
 check("a shielded one by its name", _b.find("16005-2Z") is not None)
@@ -341,9 +341,9 @@ check("a thin one rates less than a wide one", g.rating_estimate(
     25, 47, 8)[0] < g.rating_estimate(25, 47, 12)[0])
 
 print("batch 4's print joints")
-from datum.core import printjoints as pj, printfeatures as pf     # noqa: E402
-from datum.core.sketch import Sketch                              # noqa: E402
-from datum.core.features import SketchFeature                     # noqa: E402
+from inventcraft.core import printjoints as pj, printfeatures as pf     # noqa: E402
+from inventcraft.core.sketch import Sketch                              # noqa: E402
+from inventcraft.core.features import SketchFeature                     # noqa: E402
 
 
 def joint(cls, draw, **kw):

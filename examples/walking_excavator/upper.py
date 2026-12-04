@@ -15,7 +15,7 @@ from .common import (Library, xy, xz, yz, ALONG_Y, ALONG_X, rotation, NAVY, GOLD
                      STEEL, RUBBER, CHROME, GLASS, circle)
 from .beam import pin
 from .legs import ring, holes
-from datum.core.features import CUT
+from inventcraft.core.features import CUT
 
 DECK = 30.0
 # cab: outer faces of its 80 x 80 tubes
@@ -114,9 +114,9 @@ def bodywork(lib):
 def cab_skeleton(lib):
     """The cab frame's layout: one sketch per side, lines on the tubes'
     centres, rails ending at the pillars' faces (butt joints)."""
-    from datum.core.document import Document
-    from datum.core.features import SketchFeature
-    from datum.core.sketch import Sketch
+    from inventcraft.core.document import Document
+    from inventcraft.core.features import SketchFeature
+    from inventcraft.core.sketch import Sketch
     doc = lib.doc(STEEL)
     x0, x1, y0, y1 = CAB_X0 + H, CAB_X1 - H, CAB_Y0 + H, CAB_Y1 - H
     z0, z1 = CAB_Z0 + H, CAB_Z1 - H
@@ -158,7 +158,7 @@ def _pane(lib, name, plane, rect, inset=14, t=8.0):
     """A glazed opening: the pane and the rubber seal round it.  ``rect``
     is the opening between the tubes' faces, in the plane's coordinates."""
     from .common import _rounded
-    from datum.core.features import ExtrudeFeature, collect_regions
+    from inventcraft.core.features import ExtrudeFeature, collect_regions
     (u0, v0), (u1, v1) = rect
     inner = [(u0 + inset, v0 + inset), (u1 - inset, v0 + inset), (u1 - inset, v1 - inset),
              (u0 + inset, v1 - inset)]
@@ -180,7 +180,7 @@ def _pane(lib, name, plane, rect, inset=14, t=8.0):
 
 
 def _ctx(doc):
-    from datum.core.features import BuildContext
+    from inventcraft.core.features import BuildContext
     ctx = BuildContext(doc.params.scope())
     ctx.sketches = dict(doc.all_sketches())
     return ctx

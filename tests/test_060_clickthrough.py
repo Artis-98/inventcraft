@@ -18,11 +18,11 @@ import harness  # noqa: E402,F401
 import faulthandler  # noqa: E402
 faulthandler.dump_traceback_later(900, exit=True)
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 SAID = []
@@ -45,7 +45,7 @@ QtWidgets.QMenu.exec = lambda self, *a, **k: None
 for kind in ("getOpenFileName", "getSaveFileName", "getExistingDirectory"):
     setattr(QtWidgets.QFileDialog, kind, staticmethod(
         lambda *a, **k: ("", "") if "Directory" not in kind else ""))
-from datum.ui import browser as _browser                          # noqa: E402
+from inventcraft.ui import browser as _browser                          # noqa: E402
 _browser.show_menu = lambda menu, at: None
 
 

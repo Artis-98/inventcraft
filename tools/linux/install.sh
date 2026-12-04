@@ -85,7 +85,7 @@ if [ ! -x "$TARGET/InventCraft" ]; then
 fi
 
 # the beaver, at each size a desktop asks for
-BRAND=$(find "$TARGET" -type d -path "*datum/ui/brand" 2>/dev/null | head -n 1)
+BRAND=$(find "$TARGET" -type d -path "*inventcraft/ui/brand" 2>/dev/null | head -n 1)
 if [ -n "$BRAND" ]; then
     for size in 16 24 32 48 64 128 256 512; do
         if [ -f "$BRAND/inventcraft-$size.png" ]; then
@@ -97,7 +97,7 @@ if [ -n "$BRAND" ]; then
 fi
 
 # each file type its own icon, as Windows shows them (FreeCAD #17727)
-TYPES=$(find "$TARGET" -type d -path "*datum/ui/assets/filetypes" 2>/dev/null | head -n 1)
+TYPES=$(find "$TARGET" -type d -path "*inventcraft/ui/assets/filetypes" 2>/dev/null | head -n 1)
 if [ -n "$TYPES" ]; then
     for kind in part assembly drawing cam; do
         for size in 16 32 48 64 128 256; do
@@ -110,7 +110,7 @@ if [ -n "$TYPES" ]; then
     done
 fi
 
-# the file types, the new endings and DATUM's old ones both
+# the file types, the new endings and InventCraft's old ones both
 mkdir -p "$MIME/packages"
 cat > "$MIME/packages/inventcraft.xml" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -120,33 +120,33 @@ cat > "$MIME/packages/inventcraft.xml" <<'XML'
     <icon name="application-x-inventcraft-part"/>
     <sub-class-of type="application/zip"/>
     <glob pattern="*.icpart"/>
-    <glob pattern="*.pdat"/>
+    <glob pattern="*.icpart"/>
   </mime-type>
   <mime-type type="application/x-inventcraft-assembly">
     <comment>InventCraft assembly</comment>
     <icon name="application-x-inventcraft-assembly"/>
     <sub-class-of type="application/zip"/>
     <glob pattern="*.icasm"/>
-    <glob pattern="*.adat"/>
+    <glob pattern="*.icasm"/>
   </mime-type>
   <mime-type type="application/x-inventcraft-drawing">
     <comment>InventCraft drawing</comment>
     <icon name="application-x-inventcraft-drawing"/>
     <sub-class-of type="application/zip"/>
     <glob pattern="*.icdraw"/>
-    <glob pattern="*.ddat"/>
+    <glob pattern="*.icdraw"/>
   </mime-type>
   <mime-type type="application/x-inventcraft-cam">
     <comment>InventCraft CAM sheet</comment>
     <icon name="application-x-inventcraft-cam"/>
     <sub-class-of type="application/zip"/>
     <glob pattern="*.iccam"/>
-    <glob pattern="*.cdat"/>
+    <glob pattern="*.iccam"/>
   </mime-type>
 </mime-info>
 XML
 
-# The menu entry.  StartupWMClass is DATUM because the window still
+# The menu entry.  StartupWMClass is InventCraft because the window still
 # carries the program's old name as its class, the name its settings are
 # kept under, and the desktop matches the window to this entry by it.
 mkdir -p "$APPS"
@@ -161,7 +161,7 @@ Icon=inventcraft
 Terminal=false
 Categories=Graphics;Engineering;3DGraphics;
 MimeType=$TYPES
-StartupWMClass=DATUM
+StartupWMClass=InventCraft
 DESKTOP
 
 # and a command, for a terminal

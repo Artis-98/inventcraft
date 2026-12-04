@@ -8,16 +8,16 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["DATUM_NO_WORKERS"] = "1"
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface                    # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (CUT, JOIN, NEW_BODY,              # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (CUT, JOIN, NEW_BODY,              # noqa: E402
                                  DeleteBodyFeature, DirectEditFeature,
                                  PrimitiveFeature)
-from datum.core.naming import RefSet                               # noqa: E402
+from inventcraft.core.naming import RefSet                               # noqa: E402
 
 FAILS = []
 

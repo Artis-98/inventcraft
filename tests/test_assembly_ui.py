@@ -17,25 +17,25 @@ import harness  # noqa: E402,F401
 
 
 # keep the test run out of the real recent-files list
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
 from OCP.TopLoc import TopLoc_Location                             # noqa: E402
 
-from datum.core import constraints3d, fileformat, kernel           # noqa: E402
-from datum.core.assembly import AssemblyDocument                   # noqa: E402
-from datum.core.constraints3d import FLUSH, INSERT, MATE           # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import PrimitiveFeature                   # noqa: E402
-from datum.ui.assembly_ui import ConstraintDialog, PlacementDialog  # noqa: E402
-from datum.ui.main_window import (                                 # noqa: E402
+from inventcraft.core import constraints3d, fileformat, kernel           # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                   # noqa: E402
+from inventcraft.core.constraints3d import FLUSH, INSERT, MATE           # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.ui.assembly_ui import ConstraintDialog, PlacementDialog  # noqa: E402
+from inventcraft.ui.main_window import (                                 # noqa: E402
     ASSEMBLY_TABS, TAB_ASSEMBLE, TAB_MODEL, MainWindow,
 )
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_asmui_")
+WORK = tempfile.mkdtemp(prefix="ic_asmui_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
@@ -317,7 +317,7 @@ check("it goes back to picking components, not faces",
       win.viewport.selection_mode)
 def _constraint_rows(item):
     # a part's own Origin folder hangs under it too, since 0.5.3
-    from datum.ui import assembly_browser as AB
+    from inventcraft.ui import assembly_browser as AB
     return sum(1 for i in range(item.childCount())
                if item.child(i).data(0, AB.ROLE_KIND) == "constraint")
 

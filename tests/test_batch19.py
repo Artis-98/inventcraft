@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 from PySide6.QtTest import QTest                                   # noqa: E402
@@ -27,20 +27,20 @@ from PySide6.QtTest import QTest                                   # noqa: E402
 from OCP.gp import gp_Trsf, gp_Vec                                 # noqa: E402
 from OCP.TopLoc import TopLoc_Location                             # noqa: E402
 
-from datum.core import constraints3d, kernel                       # noqa: E402
-from datum.core.assembly import (AssemblyConstraint, AssemblyDocument,  # noqa: E402
+from inventcraft.core import constraints3d, kernel                       # noqa: E402
+from inventcraft.core.assembly import (AssemblyConstraint, AssemblyDocument,  # noqa: E402
                                  Occurrence)
-from datum.core.constraints3d import MATE, Placement               # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (CUT, ExtrudeFeature,              # noqa: E402
+from inventcraft.core.constraints3d import MATE, Placement               # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (CUT, ExtrudeFeature,              # noqa: E402
                                  PatternFeature, SketchFeature)
-from datum.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
-from datum.ui import frame                                         # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
+from inventcraft.ui import frame                                         # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_batch19_")
+WORK = tempfile.mkdtemp(prefix="ic_batch19_")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOTE = os.path.join(REPO, "examples", "plywood-tote")
 
@@ -114,7 +114,7 @@ else:
 # ------------------------------------------------------------------ #259
 print("dLogic is icLogic")
 shown = []
-for root, _dirs, names in os.walk(os.path.join(REPO, "datum")):
+for root, _dirs, names in os.walk(os.path.join(REPO, "inventcraft")):
     for name in names:
         if name.endswith(".py"):
             with open(os.path.join(root, name), encoding="utf-8-sig") as f:
@@ -212,7 +212,7 @@ gear.rollback_index = None
 
 # ------------------------------------------------------- assemblies, #244 on
 print("relationships: delete, picks, solving")
-win.open_path(os.path.join(TOTE, "Tote.adat"))
+win.open_path(os.path.join(TOTE, "Tote.icasm"))
 pump(1500)
 asm = win.assembly
 ui = win.assembly_ui
@@ -246,7 +246,7 @@ ui.rebuild()
 pump(300)
 undo_depth = len(asm._undo)
 
-from datum.ui.assembly_browser import ROLE_KIND                    # noqa: E402
+from inventcraft.ui.assembly_browser import ROLE_KIND                    # noqa: E402
 
 browser = ui.browser
 browser.clearSelection()

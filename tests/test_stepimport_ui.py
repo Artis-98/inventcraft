@@ -6,9 +6,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_stepimport_ui_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_DOCUMENTS"] = os.path.join(WORK, "Documents")
+WORK = tempfile.mkdtemp(prefix="ic_stepimport_ui_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_DOCUMENTS"] = os.path.join(WORK, "Documents")
 
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402
@@ -25,9 +25,9 @@ from OCP.TDocStd import TDocStd_Document  # noqa: E402
 from OCP.TopLoc import TopLoc_Location  # noqa: E402
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool  # noqa: E402
 
-from datum.core import fileio, geometry  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import fileio, geometry  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)

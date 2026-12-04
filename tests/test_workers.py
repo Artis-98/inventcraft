@@ -12,17 +12,17 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_workers_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ.pop("DATUM_NO_WORKERS", None)
-os.environ["DATUM_WORKERS"] = "3"
+WORK = tempfile.mkdtemp(prefix="ic_workers_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ.pop("INVENTCRAFT_NO_WORKERS", None)
+os.environ["INVENTCRAFT_WORKERS"] = "3"
 
-from datum.core import bodycache, kernel, workers         # noqa: E402
-from datum.core.assembly import AssemblyDocument          # noqa: E402
-from datum.core.parts import PartLibrary, leaf_parts      # noqa: E402
+from inventcraft.core import bodycache, kernel, workers         # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument          # noqa: E402
+from inventcraft.core.parts import PartLibrary, leaf_parts      # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXCAVATOR = os.path.join(ROOT, "examples", "excavator", "Excavator.adat")
+EXCAVATOR = os.path.join(ROOT, "examples", "excavator", "Excavator.icasm")
 FAILS = []
 
 
@@ -65,12 +65,12 @@ check("  and left them in the cache",
 
 parallel = AssemblyDocument.load(EXCAVATOR)
 parallel.rebuild()
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg-serial")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg-serial")
 workers.ENABLED = False
 serial = AssemblyDocument.load(EXCAVATOR)
 serial.rebuild()
 workers.ENABLED = True
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 vp, cp = kernel.volume_and_centre(parallel.shape)
 vs, cs = kernel.volume_and_centre(serial.shape)
 check("the assembly is the same whether its parts were built here or there",
@@ -80,7 +80,7 @@ check("the assembly is the same whether its parts were built here or there",
 
 print()
 print("a big body measured on every core")
-from datum.core import geometry  # noqa: E402
+from inventcraft.core import geometry  # noqa: E402
 
 rows = geometry.box(10, 10, 10).repeat(8, x=30).repeat(5, y=30).shape
 pieces, todo = kernel.unmeasured(rows)

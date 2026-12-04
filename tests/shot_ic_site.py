@@ -24,14 +24,14 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--one":
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import harness  # noqa: F401
     from PySide6 import QtCore, QtGui, QtWidgets
-    from datum.core import prefs as user_prefs
-    from datum.ui import icons, theme
+    from inventcraft.core import prefs as user_prefs
+    from inventcraft.ui import icons, theme
     # as the application starts: the scheme goes on before anything is built
     theme.set_theme(user_prefs.prefs().theme)
     icons.use_theme(theme.current_theme())
     theme.apply_colours()
-    from datum.ui.main_window import MainWindow
-    from datum.ui.theme import stylesheet
+    from inventcraft.ui.main_window import MainWindow
+    from inventcraft.ui.theme import stylesheet
 
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -87,15 +87,15 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--one":
     def go():
         if which == "start":
             # the examples as the recent files, not whatever tests left
-            from datum.core import fileformat
+            from inventcraft.core import fileformat
             page = win.start_page
             page._clear_recent()
             here = os.path.join(ROOT, "examples")
             for relative, kind in (
                     ("walking-excavator/Walking Excavator.icasm", fileformat.ASSEMBLY),
-                    ("railing/Stair Railing.pdat", fileformat.PART),
-                    ("plywood-tote/Tote Nest.cdat", fileformat.CAM),
-                    ("drawings/Side Panel.ddat", fileformat.DRAWING),
+                    ("railing/Stair Railing.icpart", fileformat.PART),
+                    ("plywood-tote/Tote Nest.iccam", fileformat.CAM),
+                    ("drawings/Side Panel.icdraw", fileformat.DRAWING),
                     ("weld-cart/Welding Cart.icasm", fileformat.ASSEMBLY),
                     ("weld-cart/Bottle Tray.icpart", fileformat.PART),
                     ("weld-cart/MIG Welder.icpart", fileformat.PART),
@@ -105,9 +105,9 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--one":
             win.show_start_page()
             settle(900)
         elif which == "extrude":
-            from datum.core.document import Document
-            from datum.core.features import SketchFeature
-            from datum.core.sketch import Sketch, SketchPlane
+            from inventcraft.core.document import Document
+            from inventcraft.core.features import SketchFeature
+            from inventcraft.core.sketch import Sketch, SketchPlane
             part = Document()
             drawn = SketchFeature(name="Two Regions")
             drawn.sketch = Sketch(SketchPlane((0, 0, 0), (0, 0, 1),
@@ -125,7 +125,7 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--one":
             settle(300)
             win.viewport.fit_all()
             settle(300)
-            from datum.core.features import ExtrudeFeature
+            from inventcraft.core.features import ExtrudeFeature
             win.new_feature(ExtrudeFeature)
             settle(800)
             win.viewport.fit_all()
@@ -134,7 +134,7 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--one":
             win.activateWindow()
             settle(500)
         else:
-            from datum.core import rules
+            from inventcraft.core import rules
             win.open_path(os.path.join(SAMPLES, "Walking Excavator.icasm"))
             settle(4000)
             rules.trust_document(win.assembly)
@@ -177,7 +177,7 @@ def main():
         with open(os.path.join(config, "preferences.json"), "w",
                   encoding="utf-8") as handle:
             json.dump(settings, handle)
-        env = dict(os.environ, DATUM_CONFIG_DIR=config)
+        env = dict(os.environ, INVENTCRAFT_CONFIG_DIR=config)
         subprocess.run([sys.executable, os.path.abspath(__file__), "--one",
                         which, os.path.join(out, name)], env=env,
                        timeout=600)

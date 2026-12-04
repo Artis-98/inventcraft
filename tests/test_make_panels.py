@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-tests"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-tests"
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
@@ -42,7 +42,7 @@ from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: E402
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox  # noqa: E402
 from OCP.TopAbs import TopAbs_EDGE  # noqa: E402
 
-from datum.core import features, kernel, sheetmetal  # noqa: E402
+from inventcraft.core import features, kernel, sheetmetal  # noqa: E402
 
 plate = BRepPrimAPI_MakeBox(100, 80, 2).Shape()
 edges = []
@@ -84,8 +84,8 @@ check("Corner Defaults are kept in the file",
       back.relief == "tear" and back.miter_gap == "1.5")
 
 print("the weld dialog (#437)")
-from datum.core import drawing as dwg  # noqa: E402
-from datum.ui.drawing_tools import SymbolDialog  # noqa: E402
+from inventcraft.core import drawing as dwg  # noqa: E402
+from inventcraft.ui.drawing_tools import SymbolDialog  # noqa: E402
 
 for kind in (dwg.WELD, dwg.DATUM_ID):
     try:
@@ -99,8 +99,8 @@ for kind in (dwg.WELD, dwg.DATUM_ID):
     dialog.close()
 
 print("centre lines picked (#436)")
-from datum.core.drawing import Annotation, View  # noqa: E402
-from datum.ui import drawpick  # noqa: E402
+from inventcraft.core.drawing import Annotation, View  # noqa: E402
+from inventcraft.ui import drawpick  # noqa: E402
 
 
 class _Sheet:
@@ -111,7 +111,7 @@ class _Sheet:
 
 sheet = _Sheet()
 view = View(id=1, x=100.0, y=100.0)
-from datum.core import hlr  # noqa: E402
+from inventcraft.core import hlr  # noqa: E402
 
 view.projection = hlr.Projection(lines=[], box=(-50, -50, 50, 50))
 sheet.views.append(view)
@@ -130,9 +130,9 @@ check("a centre mark's centre is a point",
       mark is not None and mark.kind == drawpick.POINT, mark)
 
 print("3D Milling and the Machine panel")
-from datum.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
-work = tempfile.mkdtemp(prefix="datum_make_")
+work = tempfile.mkdtemp(prefix="ic_make_")
 cart = os.path.join(work, "cart")
 shutil.copytree(os.path.join(ROOT, "examples", "weld-cart"), cart)
 win = MainWindow()
@@ -173,7 +173,7 @@ check("the Machine panel opens with the program",
       mw.program and win._machine_dock.isVisible())
 sim = [n for n, c in enumerate(mw.connections) if c.link == "simulator"]
 if not sim:
-    from datum.core import machine
+    from inventcraft.core import machine
     mw.connections.append(machine.Connection("Simulated machine", "grbl",
                                              "simulator"))
     mw._fill_chooser()

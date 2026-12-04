@@ -1,4 +1,4 @@
-"""Write tools/datum.ico from the mark DATUM draws for itself.
+"""Write tools/inventcraft.ico from the mark InventCraft draws for itself.
 
 The application has no image assets: every icon is drawn at runtime from
 code.  Windows, though, wants a real .ico file for the executable, the
@@ -21,11 +21,11 @@ sys.path.insert(0, ROOT)
 from PySide6 import QtCore, QtGui, QtWidgets          # noqa: E402
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
-OUT = os.path.join(ROOT, "tools", "datum.ico")
+OUT = os.path.join(ROOT, "tools", "inventcraft.ico")
 
 
 def png_bytes(size: int) -> bytes:
-    from datum.ui import icons
+    from inventcraft.ui import icons
 
     pixmap = QtGui.QPixmap(size, size)
     pixmap.fill(QtCore.Qt.transparent)

@@ -8,12 +8,9 @@
 ; normal user account.  Per user, InventCraft can replace its own files
 ; quietly, which is the whole point of the update channel.
 ;
-; InventCraft was called DATUM until 0.3.0.  The AppId is the one DATUM
-; had, so this installs over an existing DATUM, into the folder it is
-; already in, and replaces it in the list of installed programs rather
-; than appearing next to it.  DATUM.exe is shipped as well as
-; InventCraft.exe, the same program under its old name, because a copy
-; updating itself from 0.2.x restarts DATUM.exe when it is done.
+; The AppId never changes, so a new version installs over an older one,
+; into the folder it is already in, and replaces it in the list of
+; installed programs rather than appearing next to it.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -66,7 +63,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; \
     GroupDescription: "Shortcuts:"
 Name: "associate"; Description: \
-    "Open InventCraft files (.icpart, .icasm, .icdraw, .iccam, and DATUM's .pdat, .adat, .ddat, .cdat) with {#MyAppName}"; \
+    "Open InventCraft files (.icpart, .icasm, .icdraw, .iccam) with {#MyAppName}"; \
     GroupDescription: "File types:"
 
 [Files]
@@ -74,12 +71,10 @@ Source: "{#Root}\dist\InventCraft\*"; DestDir: "{app}"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
-; DATUM's own shortcuts, which would otherwise stay on the Start menu and
-; the desktop under the old name
-Type: files; Name: "{autoprograms}\DATUM\DATUM.lnk"
-Type: dirifempty; Name: "{autoprograms}\DATUM"
-Type: files; Name: "{autoprograms}\DATUM.lnk"
-Type: files; Name: "{autodesktop}\DATUM.lnk"
+; anything left on the Start menu by the program's earliest versions
+Type: filesandordirs; Name: "{autoprograms}\DATUM"
+Type: files; Name: "{autoprograms}\InventCraft.lnk"
+Type: files; Name: "{autodesktop}\InventCraft.lnk"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -88,76 +83,77 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; \
 
 [Registry]
 ; Per user associations, matching the per user install.  HKA resolves to
-; HKCU here because PrivilegesRequired is lowest.  The ProgIDs keep DATUM's
-; names, so a file DATUM associated is simply pointed at InventCraft.
+; HKCU here because PrivilegesRequired is lowest.
+;
+; First, what the program's earliest versions registered under their old
+; name goes: their file types, endings and settings.  Nothing in them is
+; anybody's work; the work is in the documents.
+Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Part"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Assembly"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Cam"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Drawing"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\.icpart"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\.icasm"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\.iccam"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\.icdraw"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\.icproj"; Flags: deletekey
+Root: HKA; Subkey: "Software\IITEG\DATUM"; Flags: deletekey
 Root: HKA; Subkey: "Software\Classes\.icpart"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Part"; \
+    ValueName: ""; ValueData: "IITEG.InventCraft.Part"; \
     Flags: uninsdeletevalue; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\.icasm"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Assembly"; \
+    ValueName: ""; ValueData: "IITEG.InventCraft.Assembly"; \
     Flags: uninsdeletevalue; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\.iccam"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Cam"; \
+    ValueName: ""; ValueData: "IITEG.InventCraft.Cam"; \
     Flags: uninsdeletevalue; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\.icdraw"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Drawing"; \
-    Flags: uninsdeletevalue; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\.pdat"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Part"; \
-    Flags: uninsdeletevalue; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\.adat"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Assembly"; \
-    Flags: uninsdeletevalue; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\.cdat"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Cam"; \
-    Flags: uninsdeletevalue; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\.ddat"; ValueType: string; \
-    ValueName: ""; ValueData: "IITEG.DATUM.Drawing"; \
+    ValueName: ""; ValueData: "IITEG.InventCraft.Drawing"; \
     Flags: uninsdeletevalue; Tasks: associate
 
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Part"; ValueType: string; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Part"; ValueType: string; \
     ValueName: ""; ValueData: "InventCraft Part"; Flags: uninsdeletekey; \
     Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Assembly"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Assembly"; \
     ValueType: string; ValueName: ""; ValueData: "InventCraft Assembly"; \
     Flags: uninsdeletekey; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Cam"; ValueType: string; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Cam"; ValueType: string; \
     ValueName: ""; ValueData: "InventCraft CAM Sheet"; Flags: uninsdeletekey; \
     Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Drawing"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Drawing"; \
     ValueType: string; ValueName: ""; ValueData: "InventCraft Drawing"; \
     Flags: uninsdeletekey; Tasks: associate
 
 ; each kind of document its own picture (tools/make_doc_icons.py)
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Part\DefaultIcon"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Part\DefaultIcon"; \
     ValueType: string; ValueName: ""; \
-    ValueData: """{app}\_internal\datum\ui\assets\filetypes\part.ico"""; \
+    ValueData: """{app}\_internal\inventcraft\ui\assets\filetypes\part.ico"""; \
     Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Assembly\DefaultIcon"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Assembly\DefaultIcon"; \
     ValueType: string; ValueName: ""; \
-    ValueData: """{app}\_internal\datum\ui\assets\filetypes\assembly.ico"""; \
+    ValueData: """{app}\_internal\inventcraft\ui\assets\filetypes\assembly.ico"""; \
     Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Cam\DefaultIcon"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Cam\DefaultIcon"; \
     ValueType: string; ValueName: ""; \
-    ValueData: """{app}\_internal\datum\ui\assets\filetypes\cam.ico"""; \
+    ValueData: """{app}\_internal\inventcraft\ui\assets\filetypes\cam.ico"""; \
     Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Drawing\DefaultIcon"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Drawing\DefaultIcon"; \
     ValueType: string; ValueName: ""; \
-    ValueData: """{app}\_internal\datum\ui\assets\filetypes\drawing.ico"""; \
+    ValueData: """{app}\_internal\inventcraft\ui\assets\filetypes\drawing.ico"""; \
     Tasks: associate
 
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Part\shell\open\command"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Part\shell\open\command"; \
     ValueType: string; ValueName: ""; \
     ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associate
 Root: HKA; \
-    Subkey: "Software\Classes\IITEG.DATUM.Assembly\shell\open\command"; \
+    Subkey: "Software\Classes\IITEG.InventCraft.Assembly\shell\open\command"; \
     ValueType: string; ValueName: ""; \
     ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\IITEG.DATUM.Cam\shell\open\command"; \
+Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Cam\shell\open\command"; \
     ValueType: string; ValueName: ""; \
     ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associate
 Root: HKA; \
-    Subkey: "Software\Classes\IITEG.DATUM.Drawing\shell\open\command"; \
+    Subkey: "Software\Classes\IITEG.InventCraft.Drawing\shell\open\command"; \
     ValueType: string; ValueName: ""; \
     ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associate
 

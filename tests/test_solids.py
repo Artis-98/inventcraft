@@ -15,11 +15,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     CUT, INTERSECT, JOIN, NEW_BODY, PatternFeature, PrimitiveFeature,
 )
 
@@ -153,7 +153,7 @@ check("a solid that is gone is an error",
       not report.ok and "Gone" in (row.error or ""), row.error)
 row.bodies = ["Lug"]
 
-path = os.path.join(tempfile.mkdtemp(prefix="datum_solids_"), "s.icpart")
+path = os.path.join(tempfile.mkdtemp(prefix="ic_solids_"), "s.icpart")
 doc.save(path)
 again = Document.load(path)
 pattern = next(f for f in again.features if f.type_name == "pattern")
@@ -166,8 +166,8 @@ print("in the dialogs")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

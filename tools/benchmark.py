@@ -22,11 +22,11 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-bench")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-bench")
 # settings and the body cache in a folder of the run's own: the cold start
 # empties the cache, and it must never be anybody's real one
 _RUN = tempfile.mkdtemp(prefix="ic_bench_cfg_")
-os.environ["DATUM_CONFIG_DIR"] = _RUN
+os.environ["INVENTCRAFT_CONFIG_DIR"] = _RUN
 
 
 def _cart(work):
@@ -37,8 +37,8 @@ def _cart(work):
 
 
 def open_assembly(work):
-    from datum.core import bodycache
-    from datum.core.assembly import AssemblyDocument
+    from inventcraft.core import bodycache
+    from inventcraft.core.assembly import AssemblyDocument
     shutil.rmtree(bodycache.folder(), ignore_errors=True)
     path = _cart(work)
     doc = AssemblyDocument.load(path)
@@ -47,7 +47,7 @@ def open_assembly(work):
 
 
 def reopen_assembly(work):
-    from datum.core.assembly import AssemblyDocument
+    from inventcraft.core.assembly import AssemblyDocument
     path = _cart(work)
     doc = AssemblyDocument.load(path)
     doc.rebuild(os.path.dirname(path))
@@ -55,7 +55,7 @@ def reopen_assembly(work):
 
 
 def many_features(work):
-    from datum.bridge.host import InProcessHost
+    from inventcraft.bridge.host import InProcessHost
     h = InProcessHost()
     d = h.call("new_document")["doc"]
     ops = [{"op": "sketch", "name": "Base", "plane": "XY", "entities": [
@@ -73,7 +73,7 @@ def many_features(work):
 
 
 def drawing(work):
-    from datum.bridge.host import InProcessHost
+    from inventcraft.bridge.host import InProcessHost
     h = InProcessHost()
     path = os.path.join(work, "cart", "Caster Plate.icpart")
     d = h.call("open_document", {"path": path})["doc"]
@@ -89,8 +89,8 @@ def drawing(work):
 
 
 def step_export(work):
-    from datum.core import fileio
-    from datum.core.assembly import AssemblyDocument
+    from inventcraft.core import fileio
+    from inventcraft.core.assembly import AssemblyDocument
     path = _cart(work)
     doc = AssemblyDocument.load(path)
     doc.rebuild(os.path.dirname(path))
@@ -111,7 +111,7 @@ def main() -> int:
     parser.add_argument("--md", default="")
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
-    from datum import __version__
+    from inventcraft import __version__
     work = tempfile.mkdtemp(prefix="ic_bench_")
     rows = []
     for name, task in TASKS:

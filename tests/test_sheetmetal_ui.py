@@ -10,19 +10,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import kernel, sheetmetal as sm                   # noqa: E402
-from datum.core.features import FlangeFeature, SheetFaceFeature   # noqa: E402
-from datum.core.naming import RefSet                              # noqa: E402
-from datum.ui.main_window import TAB_SHEET, MainWindow            # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core import kernel, sheetmetal as sm                   # noqa: E402
+from inventcraft.core.features import FlangeFeature, SheetFaceFeature   # noqa: E402
+from inventcraft.core.naming import RefSet                              # noqa: E402
+from inventcraft.ui.main_window import TAB_SHEET, MainWindow            # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_sheet_ui_")
-SHOTS = os.environ.get("DATUM_SHOTS", "")
+WORK = tempfile.mkdtemp(prefix="ic_sheet_ui_")
+SHOTS = os.environ.get("INVENTCRAFT_SHOTS", "")
 
 
 def check(name, cond, extra=""):
@@ -78,7 +78,7 @@ check("and the Sheet Metal tab shown",
       if hasattr(win.ribbon, "current_tab") else True)
 
 print("Sheet Metal Defaults")
-from datum.ui.sheetmetal_ui import SheetMetalDefaultsDialog       # noqa: E402
+from inventcraft.ui.sheetmetal_ui import SheetMetalDefaultsDialog       # noqa: E402
 dialog = SheetMetalDefaultsDialog(doc, win)
 check("a K-factor out of range is refused",
       not dialog.apply("2", "Thickness", "1.5") and dialog.error.text())

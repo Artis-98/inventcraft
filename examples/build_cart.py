@@ -19,7 +19,7 @@ The caster is modelled here at the size and mounting of McMaster-Carr's
 2370T42 (4" swivel with brake).  The maker's own STEP file may be used but
 not passed on, so it is not in the repository; with it in weld-cart/vendor/,
 ``--vendor`` builds the cart with the real caster instead, which is how the
-website's pictures are made.  DATUM_CART_OUT builds somewhere else than
+website's pictures are made.  INVENTCRAFT_CART_OUT builds somewhere else than
 weld-cart/, so that build need not overwrite the sample.
 
 Everything goes through the same core API the buttons call, so every file
@@ -40,21 +40,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from datum.core import frames, kernel, sheetmetal
-from datum.core.assembly import AssemblyConstraint, AssemblyDocument
-from datum.core.cam import CamDocument
-from datum.core.constraints3d import (
+from inventcraft.core import frames, kernel, sheetmetal
+from inventcraft.core.assembly import AssemblyConstraint, AssemblyDocument
+from inventcraft.core.cam import CamDocument
+from inventcraft.core.constraints3d import (
     FLUSH, INSERT, MATE, PARALLEL, Placement, frame_from_shape,
     rotation_vector)
-from datum.core.document import Document
-from datum.core.features import (
+from inventcraft.core.document import Document
+from inventcraft.core.features import (
     CUT, JOIN, NEW_BODY, BuildContext, ExtrudeFeature, FlangeFeature,
     HemFeature, ImportFeature, PrimitiveFeature, RevolveFeature,
     SheetFaceFeature, SketchFeature, collect_regions)
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.environ.get("DATUM_CART_OUT") or os.path.join(HERE, "weld-cart")
+OUT = os.environ.get("INVENTCRAFT_CART_OUT") or os.path.join(HERE, "weld-cart")
 VENDOR_CASTER = os.path.join(HERE, "weld-cart", "vendor",
                              "2370T42 Cart-King Caster.step")
 USE_VENDOR = "--vendor" in sys.argv

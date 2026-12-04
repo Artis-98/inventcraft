@@ -19,12 +19,35 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_incremental_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+# Run on its own, it deals the sample parts out to shards side by side, one
+# process each, as many as there are cores up to six: every part through
+# every kind of edit is some 3000 rebuilds, an hour on one core.
+if "INVENTCRAFT_SHARD" not in os.environ:
+    import subprocess
+    n = max(1, min(6, os.cpu_count() or 1))
+    runs = []
+    for i in range(n):
+        env = dict(os.environ, INVENTCRAFT_SHARD="%d/%d" % (i, n))
+        runs.append(subprocess.Popen(
+            [sys.executable, "-u", os.path.abspath(__file__)], env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            errors="replace"))
+    failed = 0
+    for i, run in enumerate(runs):
+        out, _ = run.communicate()
+        print("--- shard %d of %d" % (i + 1, n))
+        print(out)
+        failed += run.returncode != 0
+    print("FAILED: %d shard(s)" % failed if failed else "all passed")
+    sys.stdout.flush()
+    os._exit(1 if failed else 0)
 
-from datum.core import document as document_module, kernel, rules  # noqa
-from datum.core.document import Document                           # noqa
-from datum.core.features import PrimitiveFeature                   # noqa
+WORK = tempfile.mkdtemp(prefix="ic_incremental_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+
+from inventcraft.core import document as document_module, kernel, rules  # noqa
+from inventcraft.core.document import Document                           # noqa
+from inventcraft.core.features import PrimitiveFeature                   # noqa
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAILS = []
@@ -76,12 +99,12 @@ def counted(doc):
     return calls
 
 
-parts = sorted(glob.glob(os.path.join(ROOT, "examples", "**", "*.pdat"),
+parts = sorted(glob.glob(os.path.join(ROOT, "examples", "**", "*.icpart"),
                          recursive=True))
-# DATUM_SHARD=i/n takes every n-th part, the biggest files dealt out first
+# INVENTCRAFT_SHARD=i/n takes every n-th part, the biggest files dealt out first
 # so the shares come out about even; shard 0 also does the second half
 SHARD, SHARDS = (int(v) for v in
-                 os.environ.get("DATUM_SHARD", "0/1").split("/"))
+                 os.environ.get("INVENTCRAFT_SHARD", "0/1").split("/"))
 parts = sorted(parts, key=os.path.getsize, reverse=True)[SHARD::SHARDS]
 for path in parts:
     rules.trust_path(path)

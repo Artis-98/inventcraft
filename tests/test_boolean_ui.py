@@ -11,21 +11,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     CUT, INTERSECT, JOIN, NEW_BODY, ExtrudeFeature, SketchFeature,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
-from datum.ui.dialogs import OP_OPTIONS                            # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
+from inventcraft.ui.dialogs import OP_OPTIONS                            # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_bool_")
+WORK = tempfile.mkdtemp(prefix="ic_bool_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

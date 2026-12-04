@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import beams  # noqa: E402
+from inventcraft.core import beams  # noqa: E402
 
 FAILS = []
 
@@ -117,7 +117,7 @@ check("the second, the stiff way: %.2f Hz" % f2,
       r.frequencies)
 
 print("a square tube's section from its face")
-from datum.core import frames  # noqa: E402
+from inventcraft.core import frames  # noqa: E402
 face = frames.square_tube(40.0, 4.0, 0.0)
 s = beams.section_of_face(face, kind="square_tube",
                           dims={"b": 40.0, "t": 4.0})

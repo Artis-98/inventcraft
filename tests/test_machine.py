@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 
-from datum.core import machine  # noqa: E402
+from inventcraft.core import machine  # noqa: E402
 
 PROGRAM = """(a square, 20 mm)
 G21 G90

@@ -13,15 +13,15 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_units_")
-os.environ["DATUM_CONFIG_DIR"] = WORK
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+WORK = tempfile.mkdtemp(prefix="ic_units_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = WORK
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel, prefs                               # noqa: E402
-from datum.core import units as u                                  # noqa: E402
-from datum.core.params import evaluate                             # noqa: E402
+from inventcraft.core import kernel, prefs                               # noqa: E402
+from inventcraft.core import units as u                                  # noqa: E402
+from inventcraft.core.params import evaluate                             # noqa: E402
 
 FAILS = []
 
@@ -73,11 +73,11 @@ print("in the window")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core.features import ExtrudeFeature                     # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.panels import EXPRESSION, UNIT, VALUE, ParametersDialog  # noqa
-from datum.ui.prefs_ui import PreferencesDialog                    # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core.features import ExtrudeFeature                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.panels import EXPRESSION, UNIT, VALUE, ParametersDialog  # noqa
+from inventcraft.ui.prefs_ui import PreferencesDialog                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
@@ -192,7 +192,7 @@ print("changing the units moves nothing")
 win.set_document_units("mm")
 check("the document is in millimetres now", win.document.units == "mm"
       and win.status_units.text() == "mm")
-from datum.ui.panels import ParametersDialog as _Table  # noqa: E402
+from inventcraft.ui.panels import ParametersDialog as _Table  # noqa: E402
 again = _Table(win.document, win)
 row = again.row_of(c.name)
 check("the dimension is the same length, read in mm",

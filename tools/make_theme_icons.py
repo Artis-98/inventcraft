@@ -1,6 +1,6 @@
 """Write the beaver tile in each colour scheme's colour, from the navy one.
 
-The navy tiles in datum/ui/brand are the drawn originals. Each other
+The navy tiles in inventcraft/ui/brand are the drawn originals. Each other
 colour is the same picture with only the navy moved: a pixel is shifted by
 as much of the change as it has of the navy's colour in it, so the flat
 background becomes the new colour exactly, the black and white engraving
@@ -8,7 +8,7 @@ is left alone, and the soft edges between them blend as before.
 
     python tools/make_theme_icons.py
 
-writes datum/ui/brand/<colour>/inventcraft-<size>.png for every size.
+writes inventcraft/ui/brand/<colour>/inventcraft-<size>.png for every size.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import os
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BRAND = os.path.join(ROOT, "datum", "ui", "brand")
+BRAND = os.path.join(ROOT, "inventcraft", "ui", "brand")
 NAVY = (0x26, 0x3A, 0x64)
 COLOURS = {
     "copper": (0xA8, 0x56, 0x3C),

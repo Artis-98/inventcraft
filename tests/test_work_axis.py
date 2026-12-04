@@ -13,14 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel                                     # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import kernel                                     # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     AXIS_PREFIX, ExtrudeFeature, PrimitiveFeature, RevolveFeature,
     SketchFeature, WorkAxisFeature, WorkPlaneFeature,
 )
-from datum.core.naming import RefSet                              # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch             # noqa: E402
+from inventcraft.core.naming import RefSet                              # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch             # noqa: E402
 
 FAILS = []
 
@@ -110,7 +110,7 @@ check("a round face gives its centre line", report.ok
       and on_line((0, 0, 0), doc.axes["Rod Axis"]) < 1e-6,
       report.message)
 
-path = os.path.join(tempfile.mkdtemp(prefix="datum_axis_"), "axes.icpart")
+path = os.path.join(tempfile.mkdtemp(prefix="ic_axis_"), "axes.icpart")
 doc.save(path)
 again = Document.load(path)
 again.rebuild()
@@ -227,7 +227,7 @@ check("a plane alongside the extrude is refused",
 print()
 print("patterns and mirror about work features")
 
-from datum.core.features import MirrorFeature, PatternFeature  # noqa: E402
+from inventcraft.core.features import MirrorFeature, PatternFeature  # noqa: E402
 
 doc = Document()
 base = PrimitiveFeature(name="Plate")

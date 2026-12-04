@@ -9,8 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-from datum.core.params import ParameterTable, evaluate  # noqa: E402
-from datum.core.sketch import Sketch  # noqa: E402
+from inventcraft.core.params import ParameterTable, evaluate  # noqa: E402
+from inventcraft.core.sketch import Sketch  # noqa: E402
 
 FAILS = []
 

@@ -11,11 +11,11 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui import theme  # noqa: E402
-from datum.ui.theme import C, stylesheet  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui import theme  # noqa: E402
+from inventcraft.ui.theme import C, stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)

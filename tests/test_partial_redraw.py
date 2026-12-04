@@ -12,14 +12,14 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["DATUM_NO_WORKERS"] = "1"
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from OCP.BRep import BRep_Builder                                # noqa: E402
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                  # noqa: E402
 from OCP.TopoDS import TopoDS_Compound                           # noqa: E402
 from OCP.gp import gp_Pnt                                        # noqa: E402
 
-from datum.core import hlr, partial                              # noqa: E402
+from inventcraft.core import hlr, partial                              # noqa: E402
 
 FAILS = []
 
@@ -130,11 +130,11 @@ check("the pieces outside", outside == [[(0.0, 0.0), (2.0, 0.0)],
 
 print("through the drawing")
 import tempfile                                                  # noqa: E402
-from datum.core import fileformat, projcache, views, workers      # noqa: E402
-from datum.core.drawing import (BASE, WITH_HIDDEN,                # noqa: E402
+from inventcraft.core import fileformat, projcache, views, workers      # noqa: E402
+from inventcraft.core.drawing import (BASE, WITH_HIDDEN,                # noqa: E402
                                 DrawingDocument, View)
 workers.ENABLED = False
-WORK = tempfile.mkdtemp(prefix="datum_mend_")
+WORK = tempfile.mkdtemp(prefix="ic_mend_")
 MODEL = os.path.join(WORK, "Blocks.iam")
 open(MODEL, "w").close()
 gen = views.Generator()
@@ -142,7 +142,7 @@ bodies = {"now": old_shape}
 gen.library.shape = lambda path, *a, **k: bodies["now"]
 gen.library.peek = lambda path: bodies["now"]
 doc = DrawingDocument()
-doc.path = os.path.join(WORK, "d.ddat")
+doc.path = os.path.join(WORK, "d.icdraw")
 sheet = doc.add_sheet("A3")
 view = View(kind=BASE, orientation="front", scale=1.0, x=200, y=150,
             display=WITH_HIDDEN)
@@ -157,7 +157,7 @@ real_project = hlr.project
 
 def spy(shape, *a, **k):
     from OCP.TopAbs import TopAbs_SOLID
-    from datum.core import kernel
+    from inventcraft.core import kernel
     seen.append(len(list(kernel.explore(shape, TopAbs_SOLID))))
     return real_project(shape, *a, **k)
 

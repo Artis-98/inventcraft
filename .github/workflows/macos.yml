@@ -46,7 +46,7 @@ jobs:
       - name: Version
         id: version
         run: |
-          version=$(python -c "import datum; print(datum.__version__)")
+          version=$(python -c "import inventcraft; print(inventcraft.__version__)")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "InventCraft $version for macOS"
 
@@ -76,8 +76,8 @@ jobs:
 
       - name: Build
         env:
-          DATUM_VERSION: ${{ steps.version.outputs.version }}
-        run: pyinstaller --noconfirm --distpath dist --workpath build/macos tools/datum_macos.spec
+          INVENTCRAFT_VERSION: ${{ steps.version.outputs.version }}
+        run: pyinstaller --noconfirm --distpath dist --workpath build/macos tools/inventcraft_macos.spec
 
       - name: Self test
         run: |

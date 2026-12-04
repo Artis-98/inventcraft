@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.ui import spacemouse                                    # noqa: E402
+from inventcraft.ui import spacemouse                                    # noqa: E402
 
 SECONDS = float(sys.argv[1]) if len(sys.argv) > 1 else 20.0
 
@@ -129,7 +129,7 @@ def main() -> int:
     if not counts:
         print("  open, but nothing arrived at all.")
         if live:
-            print("  that is expected here - 3DxWare has the puck, and DATUM")
+            print("  that is expected here - 3DxWare has the puck, and InventCraft")
             print("  reads it through the COM interface above.")
             return 0
         print("  either the puck was never moved, or 3DxWare has taken it")

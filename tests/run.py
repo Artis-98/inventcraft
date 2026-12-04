@@ -10,7 +10,7 @@ machine, and the wall time is spent three ways:
 * The longest suite.  Nothing finishes before it does, so the suites go
   in longest first, by how long each took last time, and a suite that
   declares ``# shards: N`` near its top is run as N processes, each given
-  ``DATUM_SHARD=i/N`` to take its own share of the work.
+  ``INVENTCRAFT_SHARD=i/N`` to take its own share of the work.
 * Waiting for a slot.  Suites with no window are only arithmetic and run
   many at a time; window suites race each other for the screen and the
   clock, so fewer of those run together.
@@ -28,7 +28,7 @@ machine, and the wall time is spent three ways:
     python tests\run.py --core-j 8   at most eight windowless ones
 
 ``--changed`` reads ``build/test-impact.json``, written by ``--map``: for
-every function in ``datum/``, the suites that ran it.  A changed line picks:
+every function in ``inventcraft/``, the suites that ran it.  A changed line picks:
 
 * inside a function the map knows, the suites that ran that function;
 * inside a new method, or in a class's own lines, the suites that ran
@@ -150,14 +150,14 @@ def run(label, path, shard, prefix=(), extra_env=None):
     """
     env = dict(os.environ)
     own = re.sub(r"\W+", "-", label).strip("-")
-    scratch = tempfile.mkdtemp(prefix="datum_suite_")
-    env["DATUM_SETTINGS_ORG"] = TEST_ORG + own
-    env["DATUM_CONFIG_DIR"] = os.path.join(scratch, "config")
-    env["DATUM_DOCUMENTS"] = os.path.join(scratch, "documents")
-    os.makedirs(env["DATUM_CONFIG_DIR"])
-    os.makedirs(env["DATUM_DOCUMENTS"])
+    scratch = tempfile.mkdtemp(prefix="ic_suite_")
+    env["INVENTCRAFT_SETTINGS_ORG"] = TEST_ORG + own
+    env["INVENTCRAFT_CONFIG_DIR"] = os.path.join(scratch, "config")
+    env["INVENTCRAFT_DOCUMENTS"] = os.path.join(scratch, "documents")
+    os.makedirs(env["INVENTCRAFT_CONFIG_DIR"])
+    os.makedirs(env["INVENTCRAFT_DOCUMENTS"])
     if shard:
-        env["DATUM_SHARD"] = shard
+        env["INVENTCRAFT_SHARD"] = shard
     if extra_env:
         env.update(extra_env)
     started = time.time()
@@ -231,8 +231,8 @@ def run_all(jobs, gui_workers, core_workers, timings, coverage_dir=None):
         # in-process, so the geometry a worker would build is counted too
         data = os.path.join(coverage_dir, re.sub(r"\W+", "_", label))
         prefix = ("-m", "coverage", "run", "--data-file=" + data,
-                  "--include=" + os.path.join(ROOT, "datum", "*"))
-        return run(label, path, shard, prefix, {"DATUM_NO_WORKERS": "1"})
+                  "--include=" + os.path.join(ROOT, "inventcraft", "*"))
+        return run(label, path, shard, prefix, {"INVENTCRAFT_NO_WORKERS": "1"})
 
     with ThreadPoolExecutor(max_workers=max(1, gui_workers)) as gui_pool, \
             ThreadPoolExecutor(max_workers=max(1, core_workers)) as core_pool:
@@ -366,7 +366,7 @@ def select_changed(all_suites):
             chosen.add(base)
             reasons.append("%s changed" % base)
             continue
-        if not (rel.startswith("datum/") and rel.endswith(".py")):
+        if not (rel.startswith("inventcraft/") and rel.endswith(".py")):
             continue
         if impact is None:
             module = os.path.splitext(base)[0]
@@ -439,7 +439,7 @@ def build_map(results, coverage_dir):
         data.read()
         for measured in data.measured_files():
             rel = os.path.relpath(measured, ROOT).replace("\\", "/")
-            if not rel.startswith("datum/"):
+            if not rel.startswith("inventcraft/"):
                 continue
             if rel not in tops:
                 tops[rel] = _functions(measured)
@@ -505,7 +505,7 @@ def main(argv):
           % (len(chosen), len(jobs), gui_workers, core_workers))
 
     timings = load_timings()
-    coverage_dir = (tempfile.mkdtemp(prefix="datum_map_")
+    coverage_dir = (tempfile.mkdtemp(prefix="ic_map_")
                     if "--map" in flags else None)
     started = time.time()
     results = run_all(jobs, gui_workers, core_workers, timings, coverage_dir)

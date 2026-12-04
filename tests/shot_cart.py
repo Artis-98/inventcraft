@@ -16,14 +16,14 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets                   # noqa: E402
 
-from datum.ui import icons                                     # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.theme import stylesheet                          # noqa: E402
+from inventcraft.ui import icons                                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                          # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CART = os.environ.get("DATUM_CART_OUT") or os.path.join(ROOT, "examples",
+CART = os.environ.get("INVENTCRAFT_CART_OUT") or os.path.join(ROOT, "examples",
                                                      "weld-cart")
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "site", "img")
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "build", "ic-img")
 WHICH = set(sys.argv[2:]) or {"assembly", "frame", "sheetmetal", "part",
                               "cam"}
 os.makedirs(OUT, exist_ok=True)
@@ -115,8 +115,8 @@ def go():
     if "frame" in WHICH:
         # the frame on its own, its members in the tree, and Change Frame
         # on the top four showing them a size up in green
-        from datum.core import frames
-        from datum.ui import frames_ui
+        from inventcraft.core import frames
+        from inventcraft.ui import frames_ui
         path = os.path.join(CART, "Welding Cart", "Frame0001",
                             "Frame0001.icasm")
         win.open_path(path)

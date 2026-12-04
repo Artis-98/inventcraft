@@ -16,13 +16,13 @@ import harness  # noqa: E402,F401
 
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                   # noqa: E402
 
-from datum.core import kernel, sheetmetal as sm                   # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import kernel, sheetmetal as sm                   # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     FlangeFeature, SheetFaceFeature, SketchFeature,
 )
-from datum.core.naming import RefSet                              # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane                 # noqa: E402
+from inventcraft.core.naming import RefSet                              # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane                 # noqa: E402
 
 FAILS = []
 T, R, K = 2.0, 2.0, 0.44
@@ -334,7 +334,7 @@ sk = SketchFeature(name="Sketch1")
 sk.sketch = Sketch(SketchPlane(), "Sketch1")
 sk.sketch.add_rectangle((0.0, 0.0), (50.0, 40.0))
 plain.add_feature(sk)
-from datum.core.features import ExtrudeFeature                    # noqa: E402
+from inventcraft.core.features import ExtrudeFeature                    # noqa: E402
 ex = ExtrudeFeature()
 ex.sketch_id = sk.id
 ex.distance = "1.5"

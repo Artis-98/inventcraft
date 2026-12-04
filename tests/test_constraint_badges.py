@@ -16,13 +16,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.sketcher import CONSTRAINT_BADGES                    # noqa: E402
-from datum.ui.theme import C, stylesheet                           # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.sketcher import CONSTRAINT_BADGES                    # noqa: E402
+from inventcraft.ui.theme import C, stylesheet                           # noqa: E402
 
 FAILS = []
 
@@ -288,7 +288,7 @@ check("though the dimension label is still there, as it should be",
 # ==========================================================================
 print("every constraint kind has a glyph")
 
-from datum.core.sketch import CONSTRAINT_KINDS, DIMENSION_KINDS    # noqa: E402
+from inventcraft.core.sketch import CONSTRAINT_KINDS, DIMENSION_KINDS    # noqa: E402
 
 # a dimension shows its number, not a glyph
 dimension_kinds = set(DIMENSION_KINDS)

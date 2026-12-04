@@ -10,14 +10,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core import prefs as core_prefs                         # noqa: E402
-from datum.ui import ribbon, theme                                 # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core import prefs as core_prefs                         # noqa: E402
+from inventcraft.ui import ribbon, theme                                 # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -77,7 +77,7 @@ check("keeps the kernel's words for a report",
 
 # ==========================================================================
 print("167 search in Application Options")
-from datum.ui.prefs_ui import PreferencesDialog                    # noqa: E402
+from inventcraft.ui.prefs_ui import PreferencesDialog                    # noqa: E402
 
 dialog = PreferencesDialog()
 dialog.show()

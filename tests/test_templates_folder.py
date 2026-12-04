@@ -7,12 +7,12 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 import tempfile                                                    # noqa: E402
-os.environ["DATUM_TEMPLATES_DIR"] = tempfile.mkdtemp(prefix="datum_tpl_")
+os.environ["INVENTCRAFT_TEMPLATES_DIR"] = tempfile.mkdtemp(prefix="ic_tpl_")
 
-from datum.core import drawing as dwg, fileformat, prefs, templates  # noqa
-from datum.core.document import Document                        # noqa: E402
+from inventcraft.core import drawing as dwg, fileformat, prefs, templates  # noqa
+from inventcraft.core.document import Document                        # noqa: E402
 
 FAILS = []
 

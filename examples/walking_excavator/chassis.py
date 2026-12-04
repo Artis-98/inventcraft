@@ -14,7 +14,7 @@ from .common import (Library, xy, xz, yz, ALONG_Y, rotation, NAVY, GOLD, DARK,
                      STEEL, BRONZE, circle)
 from .beam import pin
 from .legs import ring, holes
-from datum.core.features import CUT
+from inventcraft.core.features import CUT
 
 CX, CY, C = 760.0, 420.0, 260.0
 WALL, BEND = 12.0, 30.0

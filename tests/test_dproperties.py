@@ -10,19 +10,19 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_dprops_")
-os.environ["DATUM_CONFIG_DIR"] = WORK
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-dprops-tests"
+WORK = tempfile.mkdtemp(prefix="ic_dprops_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = WORK
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-dprops-tests"
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets                                  # noqa: E402
 
-from datum.core import bom                                     # noqa: E402
-from datum.core.assembly import AssemblyDocument               # noqa: E402
-from datum.core.document import Document                       # noqa: E402
-from datum.core.views import model_properties                  # noqa: E402
-from datum.ui.panels import DocumentProperties                 # noqa: E402
+from inventcraft.core import bom                                     # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument               # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
+from inventcraft.core.views import model_properties                  # noqa: E402
+from inventcraft.ui.panels import DocumentProperties                 # noqa: E402
 
 FAILS = []
 

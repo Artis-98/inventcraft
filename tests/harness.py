@@ -165,25 +165,25 @@ def install() -> None:
     import os
     import tempfile
 
-    os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+    os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
     # The window's tests run everything in their own process, as they
     # always have, so what they check is the model and not the timing of
     # other processes. The workers have tests of their own.
-    os.environ.setdefault("DATUM_NO_WORKERS", "1")
+    os.environ.setdefault("INVENTCRAFT_NO_WORKERS", "1")
     # the standard templates go to a folder of the run's own, never into
     # the Documents of whoever runs the tests
     import tempfile as _tempfile
-    os.environ.setdefault("DATUM_TEMPLATES_DIR", os.path.join(
-        _tempfile.gettempdir(), "datum-test-templates"))
-    os.environ.setdefault("DATUM_DOCUMENTS",
-                          tempfile.mkdtemp(prefix="datum_documents_"))
+    os.environ.setdefault("INVENTCRAFT_TEMPLATES_DIR", os.path.join(
+        _tempfile.gettempdir(), "ic-test-templates"))
+    os.environ.setdefault("INVENTCRAFT_DOCUMENTS",
+                          tempfile.mkdtemp(prefix="ic_documents_"))
     # and out of the real configuration: preferences, trusted folders, the
     # body cache, and beside them the deploy login and the release key.
     # Read from the real folder, a test inherited whatever the person had
     # chosen, and default units of inches turned six suites' millimetres
     # into failures.
-    os.environ.setdefault("DATUM_CONFIG_DIR",
-                          tempfile.mkdtemp(prefix="datum_config_"))
+    os.environ.setdefault("INVENTCRAFT_CONFIG_DIR",
+                          tempfile.mkdtemp(prefix="ic_config_"))
 
     box = QtWidgets.QMessageBox
     for kind in KINDS:
@@ -236,15 +236,15 @@ def shot_theme() -> None:
     """Screenshots in the colour scheme the program ships with.
 
     The module starts in the old light scheme, which is what every picture
-    came out in while nothing chose one.  DATUM_SHOT_THEME names one (or
+    came out in while nothing chose one.  INVENTCRAFT_SHOT_THEME names one (or
     "default" for the shipped default); set before the window is built,
     as the application does at start.
     """
     import os
-    name = os.environ.get("DATUM_SHOT_THEME")
+    name = os.environ.get("INVENTCRAFT_SHOT_THEME")
     if not name:
         return
-    from datum.ui import icons, theme
+    from inventcraft.ui import icons, theme
     theme.set_theme(theme.DEFAULT_THEME if name == "default" else name)
     icons.use_theme(theme.current_theme())
     theme.apply_colours()
@@ -268,7 +268,7 @@ _real_exit = os._exit
 def _exit_after_scans(code=0):
     try:
         import sys as _sys
-        scanner = _sys.modules.get("datum.ui.spacemouse")
+        scanner = _sys.modules.get("inventcraft.ui.spacemouse")
         if scanner is not None:
             scanner._wait_for_scans()
     except Exception:                                   # noqa: BLE001

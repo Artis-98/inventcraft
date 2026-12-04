@@ -10,14 +10,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                    # noqa: E402
 
-from datum.core import kernel                                   # noqa: E402
-from datum.core.document import Document                        # noqa: E402
-from datum.core.features import RevolveFeature, SketchFeature   # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane               # noqa: E402
+from inventcraft.core import kernel                                   # noqa: E402
+from inventcraft.core.document import Document                        # noqa: E402
+from inventcraft.core.features import RevolveFeature, SketchFeature   # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane               # noqa: E402
 
 FAILS = []
 
@@ -50,7 +50,7 @@ doc.rebuild()
 path = os.path.join(tempfile.mkdtemp(), "ring.icpart")
 doc.save(path)
 
-from datum.ui.main_window import MainWindow                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                     # noqa: E402
 
 win = MainWindow()
 win.resize(1300, 850)

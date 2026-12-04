@@ -12,19 +12,19 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_orbit_")
-os.environ["DATUM_CONFIG_DIR"] = WORK
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+WORK = tempfile.mkdtemp(prefix="ic_orbit_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = WORK
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 from PySide6.QtTest import QTest                                   # noqa: E402
 
-from datum.core import prefs                                       # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.prefs_ui import PreferencesDialog                    # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core import prefs                                       # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.prefs_ui import PreferencesDialog                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
 

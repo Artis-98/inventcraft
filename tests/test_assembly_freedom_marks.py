@@ -18,15 +18,15 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.ui import assembly_browser                           # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui import assembly_browser                           # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_marks_")
+WORK = tempfile.mkdtemp(prefix="ic_marks_")
 
 
 def check(name, cond, extra=""):

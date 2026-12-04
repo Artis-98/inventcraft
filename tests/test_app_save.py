@@ -13,19 +13,19 @@ import harness  # noqa: E402,F401
 
 
 # keep the test run out of the real recent-files list
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum import APP_NAME  # noqa: E402
-from datum.core import fileformat  # noqa: E402
-from datum.core.assembly import AssemblyDocument  # noqa: E402
-from datum.core.features import ExtrudeFeature  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft import APP_NAME  # noqa: E402
+from inventcraft.core import fileformat  # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
+from inventcraft.core.features import ExtrudeFeature  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_app_")
+WORK = tempfile.mkdtemp(prefix="ic_app_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
@@ -96,8 +96,8 @@ check("the stored preview is a real 256px image",
       not stored_image.isNull() and stored_image.width() == 256,
       stored_image.width())
 check("manifest says part", manifest["type"] == "part")
-check("the manifest keeps the DATUM format marker, so old and new "
-      "versions read each other", manifest["format"] == "DATUM")
+check("the manifest keeps the InventCraft format marker, so old and new "
+      "versions read each other", manifest["format"] == "InventCraft")
 
 print("reopening it through the app")
 win.new_document(prompt=False)
@@ -110,7 +110,7 @@ print("the app refuses what it should")
 future = os.path.join(WORK, "future.icpart")
 with zipfile.ZipFile(future, "w") as archive:
     archive.writestr("manifest.json", json.dumps({
-        "format": "DATUM", "version": fileformat.SCHEMA_VERSION + 3,
+        "format": "InventCraft", "version": fileformat.SCHEMA_VERSION + 3,
         "type": "part", "units": "mm", "created": "x", "modified": "x"}))
     archive.writestr("geometry.json", "{}")
 

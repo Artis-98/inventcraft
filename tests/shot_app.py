@@ -17,9 +17,9 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.ui import icons  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.ui import icons  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "."
 SCRIPT = sys.argv[2] if len(sys.argv) > 2 else "tour"
@@ -143,7 +143,7 @@ def s_finish_sketch():
 
 @step
 def s_extrude():
-    from datum.core.features import ExtrudeFeature
+    from inventcraft.core.features import ExtrudeFeature
     win.new_feature(ExtrudeFeature)
     win.select_all_profiles()
     dlg = win._active_dialog
@@ -158,9 +158,9 @@ def s_extrude():
 
 @step
 def s_fillet():
-    from datum.core import kernel
-    from datum.core.features import FilletFeature
-    from datum.core.naming import RefSet
+    from inventcraft.core import kernel
+    from inventcraft.core.features import FilletFeature
+    from inventcraft.core.naming import RefSet
 
     win.new_feature(FilletFeature)
     dlg = win._active_dialog
@@ -188,9 +188,9 @@ def s_params():
 
 @step
 def s_shell():
-    from datum.core import kernel
-    from datum.core.features import ShellFeature
-    from datum.core.naming import RefSet
+    from inventcraft.core import kernel
+    from inventcraft.core.features import ShellFeature
+    from inventcraft.core.naming import RefSet
 
     win.new_feature(ShellFeature)
     dlg = win._active_dialog
@@ -210,8 +210,8 @@ def s_shell():
 
 @step
 def s_holes():
-    from datum.core.features import HoleFeature, SketchFeature
-    from datum.core.sketch import STANDARD_PLANES, Sketch
+    from inventcraft.core.features import HoleFeature, SketchFeature
+    from inventcraft.core.sketch import STANDARD_PLANES, Sketch
 
     feature = SketchFeature()
     feature.sketch = Sketch(STANDARD_PLANES["XY"], "Mount Holes")
@@ -243,7 +243,7 @@ def s_pattern_tab():
 
 @step
 def s_params_dialog():
-    from datum.ui.panels import ParametersDialog
+    from inventcraft.ui.panels import ParametersDialog
     dlg = ParametersDialog(win.document, win)
     dlg.show()
     app.processEvents()
@@ -259,7 +259,7 @@ def s_save():
     print("saved:", os.path.basename(path),
           os.path.getsize(path), "bytes")
     step_path = os.path.join(OUT_DIR, "demo_part.step")
-    from datum.core import fileio
+    from inventcraft.core import fileio
     fileio.write_step(win.document.shape, step_path)
     print("exported STEP:", os.path.getsize(step_path), "bytes")
     print("REPORT:", win.document.last_report.message)

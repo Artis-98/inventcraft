@@ -11,13 +11,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from datum.ui.library_dialog import LibraryDialog  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.ui.library_dialog import LibraryDialog  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 
@@ -78,9 +78,9 @@ win._place_chosen("library")
 check("Place Component from inside it hands over", calls == ["file"], calls)
 
 print("the library, browsed like folders")
-from datum.core import frames, kernel                          # noqa: E402
-from datum.core import standard_parts as sp                     # noqa: E402
-from datum.ui.library_dialog import (ROLE_FAMILY, ROLE_FILE,    # noqa: E402
+from inventcraft.core import frames, kernel                          # noqa: E402
+from inventcraft.core import standard_parts as sp                     # noqa: E402
+from inventcraft.ui.library_dialog import (ROLE_FAMILY, ROLE_FILE,    # noqa: E402
                                      ROLE_PATH, StandardPartDialog)
 dialog = LibraryDialog()
 
@@ -179,7 +179,7 @@ check("a washer has no length to ask", washer.length is None)
 
 print("placed in an assembly")
 import tempfile                                                 # noqa: E402
-WORK = tempfile.mkdtemp(prefix="datum_library_")
+WORK = tempfile.mkdtemp(prefix="ic_library_")
 del win.assembly_ui.place_component
 win.new_assembly(prompt=False)
 app.processEvents()
@@ -237,10 +237,10 @@ check("undo gives the M8 back", back is not None and win.assembly
       .component_path(back) == path)
 
 print("your own folders")
-from datum.core import fileio, prefs                            # noqa: E402
-from datum.core.document import Document                        # noqa: E402
-from datum.core.features import PrimitiveFeature                # noqa: E402
-OWN = tempfile.mkdtemp(prefix="datum_own_library_")
+from inventcraft.core import fileio, prefs                            # noqa: E402
+from inventcraft.core.document import Document                        # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                # noqa: E402
+OWN = tempfile.mkdtemp(prefix="ic_own_library_")
 os.makedirs(os.path.join(OWN, "M8"))
 fileio.write_step(kernel.cylinder(4.0, 35.0),
                   os.path.join(OWN, "M8", "bolt M8x35.step"))

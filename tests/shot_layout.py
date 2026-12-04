@@ -11,11 +11,11 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.features import FilletFeature  # noqa: E402
-from datum.ui import icons  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.features import FilletFeature  # noqa: E402
+from inventcraft.ui import icons  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(OUT, exist_ok=True)
@@ -107,7 +107,7 @@ def s_pick_xy():
     win.editor._on_move(40, 25, QtCore.Qt.NoModifier)
     win.editor._on_click(40, 25, QtCore.Qt.NoModifier)
     win.finish_sketch()
-    from datum.core.features import ExtrudeFeature
+    from inventcraft.core.features import ExtrudeFeature
     win.new_feature(ExtrudeFeature)
     win.select_all_profiles()
     win._active_dialog.distance.set_text("18")

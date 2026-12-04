@@ -10,16 +10,16 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-WORK = tempfile.mkdtemp(prefix="datum_layer_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_NO_WORKERS"] = "1"
+WORK = tempfile.mkdtemp(prefix="ic_layer_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from PySide6 import QtCore, QtGui, QtWidgets                    # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.core import hlr                                      # noqa: E402
-from datum.core.drawing import BASE, DrawingDocument, View      # noqa: E402
-from datum.ui import sheet_canvas, sheetpaint                   # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.core import hlr                                      # noqa: E402
+from inventcraft.core.drawing import BASE, DrawingDocument, View      # noqa: E402
+from inventcraft.ui import sheet_canvas, sheetpaint                   # noqa: E402
 
 FAILS = []
 

@@ -29,8 +29,8 @@ it. It looks like this:
       "user": "deploy@iiteg.com",
       "password": "...",
       "targets": {
-        "api":   "/api.iiteg.com/datum",
-        "site":  "/datum.iiteg.com",
+        "api":   "/api.iiteg.com/inventcraft",
+        "ic":    "/ic.iiteg.com",
         "print": "/print.iiteg.com",
         "admin": "/admin.iiteg.com"
       }
@@ -43,7 +43,7 @@ cPanel login. An FTP user can only move files, so it cannot touch DNS,
 mail, databases or backups, and revoking it costs one click.
 
 The password can be left out of the file and given as
-DATUM_DEPLOY_PASSWORD instead.
+INVENTCRAFT_DEPLOY_PASSWORD instead.
 """
 
 from __future__ import annotations
@@ -62,10 +62,9 @@ from typing import Dict, List, Optional, Tuple
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from datum.core import prefs, update                           # noqa: E402
+from inventcraft.core import prefs, update                           # noqa: E402
 
 RELEASE = os.path.join(ROOT, "release")
-SITE = os.path.join(ROOT, "site")
 CONFIG = prefs.config_path("deploy.json")
 
 
@@ -110,7 +109,7 @@ def settings(target: str) -> Dict[str, str]:
         fail("%s has no target called %r.  It knows: %s"
              % (CONFIG, target, ", ".join(known) or "none"))
     if not where.get("password"):
-        where["password"] = os.environ.get("DATUM_DEPLOY_PASSWORD", "")
+        where["password"] = os.environ.get("INVENTCRAFT_DEPLOY_PASSWORD", "")
     for key in ("host", "user", "password"):
         if not where.get(key):
             fail("the settings for %r are missing %r" % (target, key))
@@ -401,39 +400,6 @@ def stamp_css(site: str) -> int:
     return changed
 
 
-def do_site() -> int:
-    """Upload the website: every file under site/, bar the zip."""
-    stamped = stamp_css(SITE)
-    if stamped:
-        say("pointed %d page(s) at the current style.css" % stamped)
-    pairs = []
-    for base, _dirs, files in os.walk(SITE):
-        for name in sorted(files):
-            if name.endswith(".zip"):
-                continue
-            local = os.path.join(base, name)
-            relative = os.path.relpath(local, SITE).replace(os.sep, "/")
-            pairs.append((local, relative))
-    say("%d file(s) to consider" % len(pairs))
-
-    where = settings("site")
-    link = Link(where)
-    failed = 0
-    try:
-        say("connected to %s as %s, TLS on" % (where["host"], where["user"]))
-        # Every file, every time. Skipping files already the right size
-        # is for resuming a big payload; the site is a few hundred kB of
-        # text, where a version bump from 0.2.4 to 0.2.5 changes nothing
-        # but digits and so nothing about the size, and the front page
-        # was quietly left advertising the old version.
-        sent, skipped, failed = upload_set(link, pairs, force=True)
-        say("done: %d sent, %d already there, %d failed"
-            % (sent, skipped, failed))
-    finally:
-        link.close()
-    return 1 if failed else 0
-
-
 def do_prune(keep: int, confirmed: bool) -> int:
     """Delete old version folders, keeping the newest few.
 
@@ -628,7 +594,7 @@ def do_check(expect: str = "") -> int:
         try:
             request = urllib.request.Request(
                 url, method="HEAD",
-                headers={"User-Agent": "DATUM-deploy-check"})
+                headers={"User-Agent": "InventCraft-deploy-check"})
             with urllib.request.urlopen(request, timeout=60) as response:
                 return "%s bytes" % response.headers.get("Content-Length")
         except Exception:
@@ -730,7 +696,7 @@ def do_check_files(expect: str = "") -> int:
         # comes back 404 from a server that is holding them perfectly well
         request = urllib.request.Request(
             base + urllib.parse.quote(name), method="HEAD",
-            headers={"User-Agent": "DATUM-deploy-check"})
+            headers={"User-Agent": "InventCraft-deploy-check"})
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 return name, entry, served_ok(
@@ -756,7 +722,7 @@ def do_check_files(expect: str = "") -> int:
         try:
             request = urllib.request.Request(
                 url, method="HEAD",
-                headers={"User-Agent": "DATUM-deploy-check"})
+                headers={"User-Agent": "InventCraft-deploy-check"})
             with urllib.request.urlopen(request, timeout=30) as response:
                 return "%s bytes" % response.headers.get("Content-Length")
         except Exception:
@@ -795,7 +761,6 @@ def main() -> int:
     one.add_argument("--force", action="store_true",
                      help="re-send every file, not only the missing ones")
 
-    sub.add_parser("site", help="upload the website")
 
     two = sub.add_parser("check", help="verify what is published")
     two.add_argument("version", nargs="?", default="")
@@ -832,8 +797,6 @@ def main() -> int:
     started = time.time()
     if args.what == "release":
         code = do_release(args.version, args.force)
-    elif args.what == "site":
-        code = do_site()
     elif args.what == "prune":
         code = do_prune(args.keep, args.yes)
     elif args.what == "push":

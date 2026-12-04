@@ -12,13 +12,13 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.core import rules  # noqa: E402
-from datum.ui import icons, rules_ui  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import rules  # noqa: E402
+from inventcraft.ui import icons, rules_ui  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 SAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
-    __file__))), "examples", "railing", "Stair Railing.pdat")
+    __file__))), "examples", "railing", "Stair Railing.icpart")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(OUT, exist_ok=True)
 

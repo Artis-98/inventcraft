@@ -12,8 +12,8 @@ import math
 import numpy as np
 
 from .common import (Library, xz, yz, ALONG_Y, NAVY, DARK, STEEL, BRONZE)
-from datum.core.features import SheetFaceFeature, ExtrudeFeature
-from datum.core.sheetmetal import SheetMetalDefaults
+from inventcraft.core.features import SheetFaceFeature, ExtrudeFeature
+from inventcraft.core.sheetmetal import SheetMetalDefaults
 
 
 def tangent(c, r, q, up):
@@ -127,8 +127,8 @@ class Beam:
         lib = self.lib
         doc = lib.doc(self.color)
         doc.sheet_metal = SheetMetalDefaults(str(self.t_web), str(1.5 * self.t_web), '0.44')
-        from datum.core.features import SketchFeature
-        from datum.core.sketch import Sketch
+        from inventcraft.core.features import SketchFeature
+        from inventcraft.core.sketch import Sketch
         sk = SketchFeature()
         sk.name = self.name + ' web outline'
         sk.sketch = Sketch(xz(self.width / 2), sk.name)

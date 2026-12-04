@@ -14,9 +14,9 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.ui import icons                                         # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui import icons                                         # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "examples", "excavator")
@@ -95,7 +95,7 @@ def frame(centre, span, view=None):
 
 
 def go():
-    win.open_assembly(os.path.join(SRC, "Excavator.adat"))
+    win.open_assembly(os.path.join(SRC, "Excavator.icasm"))
     settle(1200)
     win.assembly_ui.browser.expandAll()
     for view, plain in (("iso", "assembly"), ("front", None),
@@ -110,7 +110,7 @@ def go():
     shot("undercarriage_detail", "undercarriage")
 
     for stem in ("Bucket", "Boom", "Rubber Track", "Ram Barrel"):
-        win.open_path(os.path.join(SRC, stem + ".pdat"))
+        win.open_path(os.path.join(SRC, stem + ".icpart"))
         settle(500)
         win.browser.expandAll()
         look("iso")

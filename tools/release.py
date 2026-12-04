@@ -20,7 +20,7 @@ signs the feed again.  The archive stays on GitHub; the hash in the signed
 feed is what makes it trusted, so the signing key never goes near CI.  Nothing is uploaded and nothing is tagged until
 the build has actually succeeded.
 
-The private signing key is read from DATUM_SIGNING_KEY (a path) or from
+The private signing key is read from INVENTCRAFT_SIGNING_KEY (a path) or from
 release/signing-key.pem, and never goes near the repository.  Make one
 with:
 
@@ -41,24 +41,18 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from datum.core import update                                  # noqa: E402
+from inventcraft.core import update                                  # noqa: E402
 
 RELEASE = os.path.join(ROOT, "release")
 DIST = os.path.join(ROOT, "dist", "InventCraft")
 EXE_NAME = "InventCraft.exe"
-# The program was DATUM until 0.3.0, and a copy updating itself from then
-# restarts DATUM.exe once the new files are in.  So every release carries
-# the executable twice, under both names: it is the same program, and
-# PyInstaller's one-folder executable runs from any name beside its
-# _internal folder.
-LEGACY_EXE_NAME = "DATUM.exe"
-INIT = os.path.join(ROOT, "datum", "__init__.py")
+INIT = os.path.join(ROOT, "inventcraft", "__init__.py")
 # Deliberately NOT inside release/.  That folder is what gets copied to
 # the server, and a private signing key that goes up with it lets anybody
 # sign an update that every installed copy will accept and install without
 # asking.  It lives with the user's own files instead, and the old place
 # is still read so an existing key keeps working - loudly.
-from datum.core import prefs                                   # noqa: E402
+from inventcraft.core import prefs                                   # noqa: E402
 
 KEY = prefs.config_path("signing-key.pem")
 LEGACY_KEY = os.path.join(RELEASE, "signing-key.pem")
@@ -166,14 +160,14 @@ def make_key() -> None:
     print("\nPrivate key written to %s" % KEY)
     print("It is gitignored.  Back it up somewhere safe and offline: lose")
     print("it and you cannot publish another update anybody will accept.\n")
-    print("Now put the public half into datum/core/update.py:\n")
+    print("Now put the public half into inventcraft/core/update.py:\n")
     print('    PUBLIC_KEY_HEX = "%s"\n' % public_hex)
 
 
 def load_key():
     from cryptography.hazmat.primitives import serialization
 
-    path = os.environ.get("DATUM_SIGNING_KEY") or KEY
+    path = os.environ.get("INVENTCRAFT_SIGNING_KEY") or KEY
     if not os.path.exists(path) and os.path.exists(LEGACY_KEY):
         path = LEGACY_KEY
         say("WARNING: the signing key is inside release/, which is the "
@@ -210,19 +204,18 @@ def build(version: str) -> None:
     say("building (this takes a few minutes)")
     write_version_info(version)
     shutil.rmtree(DIST, ignore_errors=True)
-    environment = dict(os.environ, DATUM_VERSION=version)
+    environment = dict(os.environ, INVENTCRAFT_VERSION=version)
     result = subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm",
          "--distpath", os.path.join(ROOT, "dist"),
          "--workpath", os.path.join(ROOT, "build", "work"),
-         os.path.join("tools", "datum.spec")],
+         os.path.join("tools", "inventcraft.spec")],
         cwd=ROOT, env=environment)
     if result.returncode != 0:
         fail("the build failed")
     built = os.path.join(DIST, EXE_NAME)
     if not os.path.exists(built):
         fail("the build produced no %s" % EXE_NAME)
-    shutil.copy2(built, os.path.join(DIST, LEGACY_EXE_NAME))
 
 
 def smoke_test() -> None:
@@ -431,10 +424,10 @@ def add_linux(version: str, key, notes: str = "") -> None:
     print("""
 Done.  The feed now offers %s to Linux.
 
-Upload only these two, to https://api.iiteg.com/datum/:
+Upload only these two, to https://api.iiteg.com/inventcraft/:
 
-    release/latest.json      ->  /datum/latest.json
-    release/latest.json.sig  ->  /datum/latest.json.sig
+    release/latest.json      ->  /inventcraft/latest.json
+    release/latest.json.sig  ->  /inventcraft/latest.json.sig
 """ % version)
 
 
@@ -487,7 +480,7 @@ def main() -> int:
         if update.signing_enabled():
             fail("but this build checks signatures, so an unsigned release "
                  "would be refused by every installed copy.  Set "
-                 "DATUM_SIGNING_KEY or run --make-key.")
+                 "INVENTCRAFT_SIGNING_KEY or run --make-key.")
 
     print("\nInventCraft %s  (from %s)\n" % (version, current_version()))
     if version != current_version():
@@ -517,7 +510,7 @@ Put the installer and the Windows archive on the GitHub release v%s:
     release/%s/InventCraft-%s-setup.exe
     release/%s/InventCraft-%s-windows-x64.tar.xz
 
-then the rest to https://api.iiteg.com/datum/ with deploy.py release,
+then the rest to https://api.iiteg.com/inventcraft/ with deploy.py release,
 which sends the files the manifest lists FIRST and the feed last.  A copy
 that reads the feed before the files are there will try to update and
 fail.

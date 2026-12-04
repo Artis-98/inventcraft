@@ -23,11 +23,11 @@ import traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from datum.core import (asmcheck, asmtools, content, generators as g,  # noqa
+from inventcraft.core import (asmcheck, asmtools, content, generators as g,  # noqa
                         inspection as ins, kernel, printjoints as pj,
                         printfeatures as pf)
-from datum.core.assembly import AssemblyDocument  # noqa: E402
-from datum.core.document import Document  # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 QUICK = "--quick" in sys.argv
 RESULTS = []
@@ -202,8 +202,8 @@ for size, clear, tap in (("M3", 3.4, 2.5), ("M4", 4.5, 3.3),
 
 # --------------------------- every new feature saved, opened and rebuilt
 print("print features saved and opened again")
-from datum.core.features import SketchFeature  # noqa: E402
-from datum.core.sketch import Sketch  # noqa: E402
+from inventcraft.core.features import SketchFeature  # noqa: E402
+from inventcraft.core.sketch import Sketch  # noqa: E402
 
 
 def round_trip(cls, draw, **kw):

@@ -15,16 +15,16 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_ahead_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ.pop("DATUM_NO_WORKERS", None)
-os.environ["DATUM_WORKERS"] = "3"
+WORK = tempfile.mkdtemp(prefix="ic_ahead_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ.pop("INVENTCRAFT_NO_WORKERS", None)
+os.environ["INVENTCRAFT_WORKERS"] = "3"
 
-from datum.core import ahead as ahead_module                 # noqa: E402
-from datum.core import document as core_document             # noqa: E402
-from datum.core import fileio, geometry, kernel, workers  # noqa
-from datum.core.document import Document                     # noqa: E402
-from datum.core.features import ImportFeature, PrimitiveFeature  # noqa
+from inventcraft.core import ahead as ahead_module                 # noqa: E402
+from inventcraft.core import document as core_document             # noqa: E402
+from inventcraft.core import fileio, geometry, kernel, workers  # noqa
+from inventcraft.core.document import Document                     # noqa: E402
+from inventcraft.core.features import ImportFeature, PrimitiveFeature  # noqa
 
 FAILS = []
 
@@ -130,7 +130,7 @@ after = kernel.pieces(own.shape)
 check("  the rest are the very blocks the window built itself",
       sum(1 for p in after if any(p.IsEqual(q) for q in before)) == 11)
 check("  and the model is right", volume(own) == local(own))
-from datum.core import mesh  # noqa: E402
+from inventcraft.core import mesh  # noqa: E402
 new = [p for p in after if not any(p.IsEqual(q) for q in before)]
 check("  the block that came back came meshed, ready to draw",
       len(new) == 1 and mesh.is_meshed(new[0], mesh.deflection(own.shape)))

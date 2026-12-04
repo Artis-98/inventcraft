@@ -9,11 +9,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum import __version__                                  # noqa: E402
-from datum.core import swap, update                            # noqa: E402
+from inventcraft import __version__                                  # noqa: E402
+from inventcraft.core import swap, update                            # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_update_")
+WORK = tempfile.mkdtemp(prefix="ic_update_")
 
 
 def check(name, cond, extra=""):
@@ -64,16 +64,16 @@ check("because nothing here is frozen", not update.frozen())
 print("a manifest is every file, hashed")
 
 old = os.path.join(WORK, "install")
-write(old, "DATUM.exe", "pretend binary v1")
-write(old, "_internal/datum/core/hlr.py", "print('hlr v1')")
-write(old, "_internal/datum/ui/theme.py", "print('theme v1')")
+write(old, "InventCraft.exe", "pretend binary v1")
+write(old, "_internal/inventcraft/core/hlr.py", "print('hlr v1')")
+write(old, "_internal/inventcraft/ui/theme.py", "print('theme v1')")
 write(old, "_internal/Qt6Core.dll", "a large unchanging thing")
 
 manifest = update.manifest_of(old)
 check("it found every file", len(manifest["files"]) == 4,
       sorted(manifest["files"]))
 check("paths are relative with forward slashes",
-      "_internal/datum/core/hlr.py" in manifest["files"],
+      "_internal/inventcraft/core/hlr.py" in manifest["files"],
       sorted(manifest["files"]))
 check("each one has a hash",
       all(len(e["sha256"]) == 64 for e in manifest["files"].values()))
@@ -81,8 +81,8 @@ check("and a size",
       all(e["size"] > 0 for e in manifest["files"].values()))
 
 print("hashing the same bytes twice gives the same answer")
-check("stable", update.file_hash(os.path.join(old, "DATUM.exe"))
-      == update.file_hash(os.path.join(old, "DATUM.exe")))
+check("stable", update.file_hash(os.path.join(old, "InventCraft.exe"))
+      == update.file_hash(os.path.join(old, "InventCraft.exe")))
 check("a file that is not there hashes to nothing, it does not throw",
       update.file_hash(os.path.join(old, "nope.dll")) == "")
 
@@ -91,12 +91,12 @@ check("a file that is not there hashes to nothing, it does not throw",
 print("a plan downloads only what changed")
 
 new = os.path.join(WORK, "build")
-write(new, "DATUM.exe", "pretend binary v2")                # changed
-write(new, "_internal/datum/core/hlr.py", "print('hlr v2')")  # changed
-write(new, "_internal/datum/ui/theme.py", "print('theme v1')")  # same
+write(new, "InventCraft.exe", "pretend binary v2")                # changed
+write(new, "_internal/inventcraft/core/hlr.py", "print('hlr v2')")  # changed
+write(new, "_internal/inventcraft/ui/theme.py", "print('theme v1')")  # same
 write(new, "_internal/Qt6Core.dll", "a large unchanging thing")  # same
-write(new, "_internal/datum/core/bom.py", "print('new file')")  # added
-# _internal/datum/ui/theme.py stays, nothing is dropped yet
+write(new, "_internal/inventcraft/core/bom.py", "print('new file')")  # added
+# _internal/inventcraft/ui/theme.py stays, nothing is dropped yet
 
 new_manifest = update.manifest_of(new)
 new_manifest["version"] = "0.2.1"
@@ -105,9 +105,9 @@ plan = update.plan_for(new_manifest, old)
 check("the two unchanged files are left alone", plan.unchanged == 2,
       plan.unchanged)
 check("the changed and added ones are fetched",
-      sorted(plan.download) == ["DATUM.exe",
-                                "_internal/datum/core/bom.py",
-                                "_internal/datum/core/hlr.py"],
+      sorted(plan.download) == ["InventCraft.exe",
+                                "_internal/inventcraft/core/bom.py",
+                                "_internal/inventcraft/core/hlr.py"],
       sorted(plan.download))
 check("Qt is not in the download", "_internal/Qt6Core.dll"
       not in plan.download)
@@ -119,10 +119,10 @@ check("and it is not empty", not plan.empty)
 
 print("a file the release dropped is deleted, not left behind")
 shrunk = update.manifest_of(new)
-del shrunk["files"]["_internal/datum/ui/theme.py"]
+del shrunk["files"]["_internal/inventcraft/ui/theme.py"]
 gone = update.plan_for(shrunk, old)
 check("it is listed for deletion",
-      gone.delete == ["_internal/datum/ui/theme.py"], gone.delete)
+      gone.delete == ["_internal/inventcraft/ui/theme.py"], gone.delete)
 
 print("the uninstaller is never deleted, however old the manifest is")
 write(old, "unins000.exe", "the uninstaller Inno left behind")
@@ -131,7 +131,7 @@ kept = update.plan_for(shrunk, old)
 check("neither is marked for deletion",
       not any("unins" in p for p in kept.delete), kept.delete)
 check("but a genuinely dropped file still is",
-      kept.delete == ["_internal/datum/ui/theme.py"], kept.delete)
+      kept.delete == ["_internal/inventcraft/ui/theme.py"], kept.delete)
 os.remove(os.path.join(old, "unins000.exe"))
 os.remove(os.path.join(old, "unins000.dat"))
 
@@ -189,14 +189,14 @@ check("it holds exactly what was asked for",
              if p != update.PLAN_FILE) == sorted(plan.download),
       sorted(update.manifest_of(staging)["files"]))
 check("the installation has not been touched yet",
-      open(os.path.join(old, "DATUM.exe"), encoding="utf-8").read()
+      open(os.path.join(old, "InventCraft.exe"), encoding="utf-8").read()
       == "pretend binary v1")
 check("and the plan was written down", update.pending(old) == "0.2.1",
       update.pending(old))
 
 print("a file that arrives corrupted takes the whole update down with it")
 bad = dict(served)
-bad["https://example.invalid/0.2.1/DATUM.exe"] = b"tampered"
+bad["https://example.invalid/0.2.1/InventCraft.exe"] = b"tampered"
 try:
     update.download(update.plan_for(new_manifest, old, "0.2.1"), release,
                     fetcher=lambda u: bad.get(u) or serve(u))
@@ -221,7 +221,7 @@ check("with no staging left", not os.path.isdir(update.staging_dir(old)))
 print("plain http is refused outright")
 
 try:
-    update.fetch("http://api.iiteg.com/datum/latest.json")
+    update.fetch("http://api.iiteg.com/inventcraft/latest.json")
     check("it refuses", False, "http was accepted")
 except update.UpdateError as exc:
     check("it refuses", "refusing" in str(exc), exc)
@@ -236,7 +236,7 @@ feed = json.dumps({"version": "9.3.0", "released": "2026-10-01",
                    "manifest": "9.3.0/manifest.json",
                    "minimum": "0.2.0"}).encode("utf-8")
 # the Windows feed: a Linux copy reads its own entry, see test_batch18
-found = update.check("https://example.invalid/datum/",
+found = update.check("https://example.invalid/inventcraft/",
                      fetcher=lambda base, name: feed, platform="win32")
 check("the version came through", found.version == "9.3.0", found.version)
 check("it is newer than this build", found.newer)
@@ -244,7 +244,7 @@ check("the notes came through", "Hatching" in found.notes)
 check("and it does not demand a reinstall", not found.needs_reinstall)
 
 print("a jump too far to patch asks for the installer instead")
-far = update.check("https://example.invalid/datum/",
+far = update.check("https://example.invalid/inventcraft/",
                    fetcher=lambda b, n: json.dumps(
                        {"version": "2.0.0", "minimum": "1.5.0"}).encode(),
                    platform="win32")
@@ -303,7 +303,7 @@ except ImportError:
 # ==========================================================================
 print("the swap script says what it is going to do")
 
-script = swap.script_for(r"C:\App", r"C:\App\.staging", r"C:\App\DATUM.exe",
+script = swap.script_for(r"C:\App", r"C:\App\.staging", r"C:\App\InventCraft.exe",
                          4321, ["_internal/old.pyd"])
 check("it waits for the process to go", '"PID eq 4321"' in script, script[:200])
 check("it deletes what the release dropped",
@@ -314,14 +314,14 @@ check("it moves staging over the installation",
       "/MOVE" in script and r"C:\App\.staging" in script)
 check("it checks robocopy really worked",
       "if errorlevel 8 goto failed" in script)
-check("it starts DATUM again", r'start "" "C:\App\DATUM.exe"' in script)
+check("it starts InventCraft again", r'start "" "C:\App\InventCraft.exe"' in script)
 check("and it deletes itself",
       'del "%~f0"' in script)
 check("it is CRLF, the way a batch file has to be",
       "\r\n" in script and "\n" not in script.replace("\r\n", ""))
 
 print("and it can be told not to relaunch")
-quiet = swap.script_for(r"C:\App", r"C:\App\.staging", r"C:\App\DATUM.exe",
+quiet = swap.script_for(r"C:\App", r"C:\App\.staging", r"C:\App\InventCraft.exe",
                         1, [], relaunch=False)
 check("no start line", 'start ""' not in quiet)
 
@@ -332,21 +332,21 @@ print("the swap really does swap, run for real on a fake installation")
 if os.name == "nt":
     live = os.path.join(WORK, "live")
     shutil.rmtree(live, ignore_errors=True)
-    write(live, "DATUM.exe", "v1")
+    write(live, "InventCraft.exe", "v1")
     write(live, "_internal/keep.dll", "unchanged")
     write(live, "_internal/stale.pyd", "should be deleted")
     stage = update.staging_dir(live)
-    write(stage, "DATUM.exe", "v2")
+    write(stage, "InventCraft.exe", "v2")
     write(stage, "_internal/new.py", "brand new")
     with open(os.path.join(stage, update.PLAN_FILE), "w",
               encoding="utf-8") as handle:
         json.dump({"version": "0.2.1", "download": [],
                    "delete": ["_internal/stale.pyd"]}, handle)
-    # the new DATUM.exe the same size and time as the old one: robocopy
+    # the new InventCraft.exe the same size and time as the old one: robocopy
     # took them for the same file, skipped it and, moving, deleted the
     # staged one, so the update left the old program in place
-    held = os.stat(os.path.join(live, "DATUM.exe"))
-    os.utime(os.path.join(stage, "DATUM.exe"),
+    held = os.stat(os.path.join(live, "InventCraft.exe"))
+    os.utime(os.path.join(stage, "InventCraft.exe"),
              (held.st_atime, held.st_mtime))
 
     # pid 1 is not a real Windows process, so the script proceeds at once
@@ -369,8 +369,8 @@ if os.name == "nt":
         except OSError:
             return None
 
-    check("the changed file was replaced", read("DATUM.exe") == "v2",
-          read("DATUM.exe"))
+    check("the changed file was replaced", read("InventCraft.exe") == "v2",
+          read("InventCraft.exe"))
     check("the new file arrived", read("_internal/new.py") == "brand new",
           read("_internal/new.py"))
     check("the unchanged file was left alone",

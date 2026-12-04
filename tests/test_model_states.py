@@ -13,11 +13,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel                                     # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import PrimitiveFeature                  # noqa: E402
-from datum.core.modelstates import PRIMARY                        # noqa: E402
+from inventcraft.core import kernel                                     # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                  # noqa: E402
+from inventcraft.core.modelstates import PRIMARY                        # noqa: E402
 
 FAILS = []
 
@@ -82,7 +82,7 @@ check("a feature added in a state is in every state",
 
 print()
 print("saving, and placing a state")
-path = os.path.join(tempfile.mkdtemp(prefix="datum_states_"), "bolt.icpart")
+path = os.path.join(tempfile.mkdtemp(prefix="ic_states_"), "bolt.icpart")
 doc.rebuild()
 doc.save(path)
 again = Document.load(path)

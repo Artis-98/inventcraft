@@ -18,15 +18,15 @@ import harness  # noqa: E402,F401
 
 import numpy as np  # noqa: E402
 
-from datum.core import beams, frame_analysis, frames  # noqa: E402
-from datum.core.assembly import AssemblyDocument  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import SketchFeature  # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa: E402
+from inventcraft.core import beams, frame_analysis, frames  # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import SketchFeature  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_frame_analysis_")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+WORK = tempfile.mkdtemp(prefix="ic_frame_analysis_")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 
 def check(name, cond, extra=""):
@@ -137,10 +137,10 @@ check("more sway", pinned.error or pinned.max_deflection
                                blown.max_deflection))
 
 print("in the window")
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 from PySide6 import QtWidgets  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 app.setStyleSheet(stylesheet())

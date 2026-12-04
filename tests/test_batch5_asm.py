@@ -16,12 +16,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import (asmtools, bom, content, fileformat, kernel,  # noqa
+from inventcraft.core import (asmtools, bom, content, fileformat, kernel,  # noqa
                         libsearch, ports, standard_parts as sp)
-from datum.core.assembly import (AssemblyConstraint, AssemblyDocument,  # noqa
+from inventcraft.core.assembly import (AssemblyConstraint, AssemblyDocument,  # noqa
                                  Attachment)
-from datum.core.constraints3d import MATE, PLANE, Frame          # noqa: E402
-from datum.core.document import Document                          # noqa: E402
+from inventcraft.core.constraints3d import MATE, PLANE, Frame          # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch5_")
@@ -454,7 +454,7 @@ check("and a purchase list by vendor", buy[1][:3] == ["Misumi",
 
 # ==========================================================================
 print("the agent's side")
-from datum.bridge.host import InProcessHost                       # noqa: E402
+from inventcraft.bridge.host import InProcessHost                       # noqa: E402
 
 h = InProcessHost()
 got = h.call("library_search", {"text": "NEMA 17 motor"})

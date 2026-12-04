@@ -16,9 +16,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import (content, kernel, paramcsv, params,  # noqa: E402
+from inventcraft.core import (content, kernel, paramcsv, params,  # noqa: E402
                         tolerance as tol)
-from datum.core.document import Document  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch7_")
@@ -103,9 +103,9 @@ check("names offered as typed", params.completions(
     params.completions("si", []))
 
 print("60: driven dimensions in expressions")
-from datum.core.features import SketchFeature                     # noqa: E402
-from datum.core.sketch import Sketch                              # noqa: E402
-from datum.core import modelparams                                 # noqa: E402
+from inventcraft.core.features import SketchFeature                     # noqa: E402
+from inventcraft.core.sketch import Sketch                              # noqa: E402
+from inventcraft.core import modelparams                                 # noqa: E402
 dd = Document()
 sk = Sketch(content._xy(0), "S")
 sk.add_line((0, 0), (37.5, 0))
@@ -135,7 +135,7 @@ check("read back: changed and added", "width" in rep.changed
       rep.lines())
 
 print("63: print materials")
-from datum.core import materials, holes                            # noqa: E402
+from inventcraft.core import materials, holes                            # noqa: E402
 m = materials.library().material("PETG")
 check("PETG has a hole offset and where it softens", m.hole_offset > 0
       and m.softens >= 70)
@@ -147,7 +147,7 @@ check("a hole opened by the material's offset", near(
     5.8, 1e-9))
 
 print("65: the rule debugger")
-from datum.core import rules                                       # noqa: E402
+from inventcraft.core import rules                                       # noqa: E402
 rd = plate()
 rd.params.add("n", "3")
 rd.params.add("w", "40")
@@ -163,7 +163,7 @@ check("a loop that never ends is stopped", not run.result.ok
       and "loop" in run.result.error)
 
 print("66: the Design Assistant")
-from datum.core import designassist as da                           # noqa
+from inventcraft.core import designassist as da                           # noqa
 ex = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))), "examples", "walking-excavator")
 web = next(os.path.join(dp, f) for dp, _d, fs in os.walk(ex) for f in fs
@@ -178,7 +178,7 @@ check("inside a part, what reads a parameter",
 
 print("67: drawing standards")
 os.environ["APPDATA"] = WORK
-from datum.core import drawstd                                     # noqa
+from inventcraft.core import drawstd                                     # noqa
 check("ANSI's lines and letters", near(drawstd.load("ANSI")["visible"]
                                        .line_width, 0.6)
       and near(drawstd.load("ANSI")["text"].text_height, 3.0))
@@ -188,14 +188,14 @@ drawstd.save("Workshop", mine, "ISO")
 check("a standard of my own", "Workshop" in drawstd.names()
       and near(drawstd.load("Workshop")["text"].text_height, 5.0))
 drawstd.set_default("Workshop")
-from datum.core import drawing as dwg                              # noqa
+from inventcraft.core import drawing as dwg                              # noqa
 newdoc = dwg.DrawingDocument()
 check("new drawings start with it", drawstd.apply_default(newdoc)
       and near(newdoc.styles["text"].text_height, 5.0))
 drawstd.set_default("")
 
 print("127: GD&T and a fit's deviations")
-from datum.core import gdt                                          # noqa
+from inventcraft.core import gdt                                          # noqa
 size = dwg.Annotation(id=1, kind=dwg.LINEAR, view=1,
                       points=[[0, 0], [20, 0]], tolerance="fit", fit="H7")
 check("H7 on 20 reads its deviations", "(+0.021/0)" in size.caption(),
@@ -225,7 +225,7 @@ row = dwg.Annotation(kind=dwg.LINEAR, points=[[0, 0], [40, 0]],
 got = dwg.row_snap(row, (0, 0, 40, 20))
 check("a dimension pulled onto the 10 mm row", got is not None
       and near(got[0][1], 0.6, 1e-9))
-from datum.core import views as viewgen                             # noqa
+from inventcraft.core import views as viewgen                             # noqa
 b = kernel.box(60, 30, 10)
 for x, dia in ((10, 5.5), (25, 5.5), (40, 4.2)):
     b = kernel.boolean(b, kernel.cylinder(dia / 2, 10, (x, 15, 0)), "cut")
@@ -235,7 +235,7 @@ check("hole notes say what screw", any("M5 clearance" in n and "2x" in n
       and any("M5 tap drill" in n for n in notes), notes)
 
 print("132: automatic dimensions")
-from datum.core import autodim                                      # noqa
+from inventcraft.core import autodim                                      # noqa
 made = autodim.plan((0, 0, 60, 30), [((10, 15), "2x A"), ((25, 15), "2x A"),
                                      ((40, 15), "B")])
 kinds = [n.kind for n in made]
@@ -244,7 +244,7 @@ check("overall sizes, ordinates and a note a size", kinds.count(
     and kinds.count(dwg.LEADER) == 2, kinds)
 
 print("134: the datasheet")
-from datum.core import datasheet                                    # noqa
+from inventcraft.core import datasheet                                    # noqa
 sheet_doc = plate()
 sheet_doc.properties["Part Number"] = "IC-100"
 sheet_doc.params.add("width", "40", comment="the plate")
@@ -254,7 +254,7 @@ check("it says what it is", "IC-100" in html and "the plate" in html
       and "±0.2" in html and "Mass" in html)
 
 print("136, 138: turns and steps")
-from datum.core import explode                                      # noqa
+from inventcraft.core import explode                                      # noqa
 ev = explode.ExplodedView("E")
 ev.add(explode.Move(step=1, occurrences=[1], kind=explode.TURN,
                     direction=[0, 0, 1], distance=90.0,
@@ -264,15 +264,15 @@ check("a screw turning on its own axis gets an arc", len(arcs) == 1
       and len(arcs[0][2]) > 20)
 r = [math.hypot(p[0], p[1]) for p in arcs[0][2]]
 check("round its axis", max(r) - min(r) < 1e-6)
-from datum.core import manual                                       # noqa
-from datum.core import standard_parts as sp                         # noqa
+from inventcraft.core import manual                                       # noqa
+from inventcraft.core import standard_parts as sp                         # noqa
 screw = sp.write_part(sp.spec("iso-4762", "M5", 16), WORK)
 check("a socket head screw takes a hex key",
       manual.tool_for(screw).startswith("Hex key 4"), manual.tool_for(screw))
 check("a plate takes no tool", manual.tool_for(path) == "")
 
 print("the agent's side")
-from datum.bridge.host import InProcessHost                         # noqa
+from inventcraft.bridge.host import InProcessHost                         # noqa
 h = InProcessHost()
 got = h.call("assembly_tool", {"action": "calc", "calc": "fit",
                                "fit": "H7/g6", "size": 25})

@@ -12,8 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6 import QtWidgets                                     # noqa: E402
 
-from datum.core import fileformat, views                          # noqa: E402
-from datum.core.drawing import (                                  # noqa: E402
+from inventcraft.core import fileformat, views                          # noqa: E402
+from inventcraft.core.drawing import (                                  # noqa: E402
     BASE, DETAIL, DIAMETER, DrawingDocument, LINEAR, PROJECTED, SECTION,
     Annotation, View, WITH_HIDDEN,
 )
@@ -22,11 +22,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "drawings")
 os.makedirs(OUT, exist_ok=True)
 
-PART = os.path.join(HERE, "plywood-tote", "Side Panel.pdat")
+PART = os.path.join(HERE, "plywood-tote", "Side Panel.icpart")
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
-from datum.ui import drawingexport                                # noqa: E402
+from inventcraft.ui import drawingexport                                # noqa: E402
 
 
 def reference(path: str, base_dir: str) -> fileformat.ComponentRef:
@@ -44,14 +44,14 @@ doc.properties.update({
     "Company": "IITEG",
     "Revision": "A",
 })
-doc.path = os.path.join(OUT, "Side Panel.ddat")
+doc.path = os.path.join(OUT, "Side Panel.icdraw")
 sheet = doc.add_sheet("A3")
 
 # ---- the views -----------------------------------------------------------
 # the panel is 300 x 100 x 12, and three views of it plus an isometric have
 # to share an A3 with the title block; let the scale follow from that
-from datum.core import kernel                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
 model = Document.load(PART)
 model.rebuild()
 mx0, my0, mz0, mx1, my1, mz1 = kernel.bounding_box(model.shape)
@@ -59,7 +59,7 @@ span_x, span_y, span_z = mx1 - mx0, my1 - my0, mz1 - mz0
 
 border = doc.borders[sheet.border].frame(*sheet.extent())
 block = doc.title_blocks[sheet.title_block]
-from datum.core.drawing import three_view_layout                   # noqa: E402
+from inventcraft.core.drawing import three_view_layout                   # noqa: E402
 plan = three_view_layout(border, (span_x, span_y, span_z),
                          reserve=(block.width, block.height))
 scale = plan["scale"]

@@ -1,5 +1,5 @@
 """Every icon on one picture, as the app draws it now: drawn ones, files
-dropped into datum/ui/assets/icons, and the borrowed ones still waiting.
+dropped into inventcraft/ui/assets/icons, and the borrowed ones still waiting.
 
     python tools/icon_sheet.py [out.png] [--theme dark]
 
@@ -21,7 +21,7 @@ def main() -> int:
     out = args[0] if args else os.path.join(HERE, "docs", "icons",
                                             "current-icons.png")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from datum.ui import icons
+    from inventcraft.ui import icons
     if theme:
         icons.use_theme(theme)
     names = sorted(set(icons.PAINTERS) | set(icons.BORROWED))

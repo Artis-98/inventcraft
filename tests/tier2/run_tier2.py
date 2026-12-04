@@ -14,7 +14,7 @@ How a run goes:
 
 1. A scenario (``scenarios/*.json``) is a request in plain words and a
    verdict. The agent is ``claude -p`` (Claude Code, headless) with only
-   this server (``--strict-mcp-config``, ``python -m datum.mcp``) and the
+   this server (``--strict-mcp-config``, ``python -m inventcraft.mcp``) and the
    MCP resource readers as tools, started in an empty folder, so nothing
    of this repository or of the user's settings steers it. It is told to
    save the part to a path in that folder; nothing else is added to the
@@ -132,8 +132,8 @@ def server_params(tools: str = "", allow: str = ""
                   ) -> StdioServerParameters:
     """The server a judge (or fixture builder) talks to: the scenario's
     tool groups, and the folder its files are in allowed (the server only
-    touches the project folder and what it is told, datum/mcp/safety.py)."""
-    args = ["-m", "datum.mcp", "--code-ask", "no"] + (["--tools", tools] if tools else [])
+    touches the project folder and what it is told, inventcraft/mcp/safety.py)."""
+    args = ["-m", "inventcraft.mcp", "--code-ask", "no"] + (["--tools", tools] if tools else [])
     env = dict(os.environ, PYTHONPATH=ROOT)
     if allow:
         env["INVENTCRAFT_ALLOW_DIRS"] = allow
@@ -506,7 +506,7 @@ def mcp_config(folder: str, tools: str = "") -> str:
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"mcpServers": {SERVER: {
             "command": sys.executable,
-            "args": ["-m", "datum.mcp", "--code-ask", "no"] + (["--tools", tools] if tools
+            "args": ["-m", "inventcraft.mcp", "--code-ask", "no"] + (["--tools", tools] if tools
                                            else []),
             "cwd": ROOT, "env": {"PYTHONPATH": ROOT,
                                  # the agent saves in its scratch folder
@@ -523,7 +523,7 @@ def run_agent(sc: Dict[str, Any], work: str, model: str, budget: float,
     asyncio.run(make_fixtures(sc, own))
     config = mcp_config(work, sc.get("tools", ""))
     if skill:
-        from datum.mcp import skills
+        from inventcraft.mcp import skills
         skills.install(dest=os.path.join(work, ".claude", "skills"),
                        force=True)
     cmd = [claude_exe(), "-p", prompt,

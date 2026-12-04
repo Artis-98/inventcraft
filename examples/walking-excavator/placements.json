@@ -1,7 +1,7 @@
 [
  {
   "name": "Chassis top plate",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis top plate 20mm.icpart",
+  "part": "parts/Chassis top plate 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -16,7 +16,7 @@
  },
  {
   "name": "Chassis bottom plate",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis bottom plate 20mm.icpart",
+  "part": "parts/Chassis bottom plate 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -31,7 +31,7 @@
  },
  {
   "name": "Chassis front wall",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis front wall 12mm bent.icpart",
+  "part": "parts/Chassis front wall 12mm bent.icpart",
   "pos": [
    0.0,
    0.0,
@@ -46,7 +46,7 @@
  },
  {
   "name": "Chassis rear wall",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis rear wall 12mm bent.icpart",
+  "part": "parts/Chassis rear wall 12mm bent.icpart",
   "pos": [
    0.0,
    0.0,
@@ -61,7 +61,7 @@
  },
  {
   "name": "Spread base lug FL upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -76,7 +76,7 @@
  },
  {
   "name": "Spread base lug FL lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    120.0,
@@ -91,7 +91,7 @@
  },
  {
   "name": "Spread base pin FL",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Spread ram pin.icpart",
+  "part": "parts/Spread ram pin.icpart",
   "pos": [
    800.0,
    60.0,
@@ -106,7 +106,7 @@
  },
  {
   "name": "Spread base lug FR upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    -120.0,
@@ -121,7 +121,7 @@
  },
  {
   "name": "Spread base lug FR lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -136,7 +136,7 @@
  },
  {
   "name": "Spread base pin FR",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Spread ram pin.icpart",
+  "part": "parts/Spread ram pin.icpart",
   "pos": [
    800.0,
    -60.0,
@@ -151,7 +151,7 @@
  },
  {
   "name": "Spread base lug RL upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    120.0,
@@ -166,7 +166,7 @@
  },
  {
   "name": "Spread base lug RL lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -181,7 +181,7 @@
  },
  {
   "name": "Spread base pin RL",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Spread ram pin.icpart",
+  "part": "parts/Spread ram pin.icpart",
   "pos": [
    -800.0,
    60.0,
@@ -196,7 +196,7 @@
  },
  {
   "name": "Spread base lug RR upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -211,7 +211,7 @@
  },
  {
   "name": "Spread base lug RR lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Chassis spread ram lug 18mm.icpart",
+  "part": "parts/Chassis spread ram lug 18mm.icpart",
   "pos": [
    0.0,
    -120.0,
@@ -226,7 +226,7 @@
  },
  {
   "name": "Spread base pin RR",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Spread ram pin.icpart",
+  "part": "parts/Spread ram pin.icpart",
   "pos": [
    -800.0,
    -60.0,
@@ -241,7 +241,7 @@
  },
  {
   "name": "Hip swivel pin FL",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip swivel pin.icpart",
+  "part": "parts/Hip swivel pin.icpart",
   "pos": [
    820.0,
    480.0,
@@ -256,7 +256,7 @@
  },
  {
   "name": "Hip swivel pin FR",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip swivel pin.icpart",
+  "part": "parts/Hip swivel pin.icpart",
   "pos": [
    820.0,
    -480.0,
@@ -271,7 +271,7 @@
  },
  {
   "name": "Hip swivel pin RL",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip swivel pin.icpart",
+  "part": "parts/Hip swivel pin.icpart",
   "pos": [
    -820.0,
    480.0,
@@ -286,7 +286,7 @@
  },
  {
   "name": "Hip swivel pin RR",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip swivel pin.icpart",
+  "part": "parts/Hip swivel pin.icpart",
   "pos": [
    -820.0,
    -480.0,
@@ -301,7 +301,7 @@
  },
  {
   "name": "Slew pedestal",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew pedestal tube 25mm.icpart",
+  "part": "parts/Slew pedestal tube 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -316,7 +316,7 @@
  },
  {
   "name": "Pedestal flange",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew pedestal flange 20mm.icpart",
+  "part": "parts/Slew pedestal flange 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -331,7 +331,7 @@
  },
  {
   "name": "Slew bearing outer race",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bearing outer race.icpart",
+  "part": "parts/Slew bearing outer race.icpart",
   "pos": [
    0.0,
    0.0,
@@ -346,7 +346,7 @@
  },
  {
   "name": "Slew bolt 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    485.0,
    0.0,
@@ -361,7 +361,7 @@
  },
  {
   "name": "Slew bolt 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    468.4740257501981,
    125.52723687472256,
@@ -376,7 +376,7 @@
  },
  {
   "name": "Slew bolt 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    420.0223208354528,
    242.49999999999997,
@@ -391,7 +391,7 @@
  },
  {
   "name": "Slew bolt 4",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    342.9467888754756,
    342.9467888754756,
@@ -406,7 +406,7 @@
  },
  {
   "name": "Slew bolt 5",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    242.50000000000006,
    420.0223208354527,
@@ -421,7 +421,7 @@
  },
  {
   "name": "Slew bolt 6",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    125.52723687472256,
    468.4740257501981,
@@ -436,7 +436,7 @@
  },
  {
   "name": "Slew bolt 7",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    2.969768487932332e-14,
    485.0,
@@ -451,7 +451,7 @@
  },
  {
   "name": "Slew bolt 8",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -125.5272368747225,
    468.4740257501981,
@@ -466,7 +466,7 @@
  },
  {
   "name": "Slew bolt 9",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -242.4999999999999,
    420.0223208354528,
@@ -481,7 +481,7 @@
  },
  {
   "name": "Slew bolt 10",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -342.94678887547553,
    342.9467888754756,
@@ -496,7 +496,7 @@
  },
  {
   "name": "Slew bolt 11",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -420.0223208354528,
    242.49999999999997,
@@ -511,7 +511,7 @@
  },
  {
   "name": "Slew bolt 12",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -468.47402575019805,
    125.52723687472269,
@@ -526,7 +526,7 @@
  },
  {
   "name": "Slew bolt 13",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -485.0,
    5.939536975864664e-14,
@@ -541,7 +541,7 @@
  },
  {
   "name": "Slew bolt 14",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -468.4740257501981,
    -125.52723687472259,
@@ -556,7 +556,7 @@
  },
  {
   "name": "Slew bolt 15",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -420.02232083545283,
    -242.49999999999986,
@@ -571,7 +571,7 @@
  },
  {
   "name": "Slew bolt 16",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -342.94678887547576,
    -342.94678887547536,
@@ -586,7 +586,7 @@
  },
  {
   "name": "Slew bolt 17",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -242.50000000000023,
    -420.02232083545266,
@@ -601,7 +601,7 @@
  },
  {
   "name": "Slew bolt 18",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -125.5272368747225,
    -468.4740257501981,
@@ -616,7 +616,7 @@
  },
  {
   "name": "Slew bolt 19",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    -8.909305463796993e-14,
    -485.0,
@@ -631,7 +631,7 @@
  },
  {
   "name": "Slew bolt 20",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    125.52723687472235,
    -468.47402575019817,
@@ -646,7 +646,7 @@
  },
  {
   "name": "Slew bolt 21",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    242.50000000000006,
    -420.0223208354527,
@@ -661,7 +661,7 @@
  },
  {
   "name": "Slew bolt 22",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    342.9467888754755,
    -342.94678887547565,
@@ -676,7 +676,7 @@
  },
  {
   "name": "Slew bolt 23",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    420.0223208354526,
    -242.50000000000023,
@@ -691,7 +691,7 @@
  },
  {
   "name": "Slew bolt 24",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bolt M20.icpart",
+  "part": "parts/Slew bolt M20.icpart",
   "pos": [
    468.474025750198,
    -125.52723687472296,
@@ -706,7 +706,7 @@
  },
  {
   "name": "Hydraulic rotary union",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hydraulic rotary union.icpart",
+  "part": "parts/Hydraulic rotary union.icpart",
   "pos": [
    0.0,
    0.0,
@@ -721,7 +721,7 @@
  },
  {
   "name": "Leg circuit manifold",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg circuit manifold.icpart",
+  "part": "parts/Leg circuit manifold.icpart",
   "pos": [
    0.0,
    0.0,
@@ -736,7 +736,7 @@
  },
  {
   "name": "Hip swivel tube",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip swivel tube.icpart",
+  "part": "parts/Hip swivel tube.icpart",
   "pos": [
    0.0,
    0.0,
@@ -751,7 +751,7 @@
  },
  {
   "name": "Hip top plate",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip bracket top plate 25mm.icpart",
+  "part": "parts/Hip bracket top plate 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -766,7 +766,7 @@
  },
  {
   "name": "Hip bottom plate",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip bracket bottom plate 25mm.icpart",
+  "part": "parts/Hip bracket bottom plate 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -781,7 +781,7 @@
  },
  {
   "name": "Hip cheek L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip bracket cheek 25mm.icpart",
+  "part": "parts/Hip bracket cheek 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -796,7 +796,7 @@
  },
  {
   "name": "Hip cheek R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hip bracket cheek 25mm.icpart",
+  "part": "parts/Hip bracket cheek 25mm.icpart",
   "pos": [
    0.0,
    -269.0,
@@ -811,7 +811,7 @@
  },
  {
   "name": "Hip link pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link pin.icpart",
+  "part": "parts/Leg link pin.icpart",
   "pos": [
    471.0,
    0.0,
@@ -826,7 +826,7 @@
  },
  {
   "name": "Swivel thrust washer top",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Swivel thrust washer.icpart",
+  "part": "parts/Swivel thrust washer.icpart",
   "pos": [
    0.0,
    0.0,
@@ -841,7 +841,7 @@
  },
  {
   "name": "Swivel thrust washer bottom",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Swivel thrust washer.icpart",
+  "part": "parts/Swivel thrust washer.icpart",
   "pos": [
    0.0,
    0.0,
@@ -856,7 +856,7 @@
  },
  {
   "name": "Leg web L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg 14mm web.icpart",
+  "part": "parts/Leg 14mm web.icpart",
   "pos": [
    0.0,
    0.0,
@@ -871,7 +871,7 @@
  },
  {
   "name": "Leg web R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg 14mm web.icpart",
+  "part": "parts/Leg 14mm web.icpart",
   "pos": [
    0.0,
    -226.0,
@@ -886,7 +886,7 @@
  },
  {
   "name": "Leg top cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg top cap 14mm.icpart",
+  "part": "parts/Leg top cap 14mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -901,7 +901,7 @@
  },
  {
   "name": "Leg bottom cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg bottom cap 14mm.icpart",
+  "part": "parts/Leg bottom cap 14mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -916,7 +916,7 @@
  },
  {
   "name": "Leg root boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg root boss.icpart",
+  "part": "parts/Leg root boss.icpart",
   "pos": [
    0.0,
    0.0,
@@ -931,7 +931,7 @@
  },
  {
   "name": "Leg tip boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg tip boss.icpart",
+  "part": "parts/Leg tip boss.icpart",
   "pos": [
    1500.0,
    0.0,
@@ -946,7 +946,7 @@
  },
  {
   "name": "Leg link web L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link 10mm web.icpart",
+  "part": "parts/Leg link 10mm web.icpart",
   "pos": [
    0.0,
    0.0,
@@ -961,7 +961,7 @@
  },
  {
   "name": "Leg link web R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link 10mm web.icpart",
+  "part": "parts/Leg link 10mm web.icpart",
   "pos": [
    0.0,
    -230.0,
@@ -976,7 +976,7 @@
  },
  {
   "name": "Leg link top cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link top cap 10mm.icpart",
+  "part": "parts/Leg link top cap 10mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -991,7 +991,7 @@
  },
  {
   "name": "Leg link bottom cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link bottom cap 10mm.icpart",
+  "part": "parts/Leg link bottom cap 10mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1006,7 +1006,7 @@
  },
  {
   "name": "Leg link root boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link root boss.icpart",
+  "part": "parts/Leg link root boss.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1021,7 +1021,7 @@
  },
  {
   "name": "Leg link tip boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link tip boss.icpart",
+  "part": "parts/Leg link tip boss.icpart",
   "pos": [
    1500.0,
    0.0,
@@ -1036,7 +1036,7 @@
  },
  {
   "name": "Leg lift ram base lug L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram base lug 18mm.icpart",
+  "part": "parts/Leg lift ram base lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1051,7 +1051,7 @@
  },
  {
   "name": "Leg lift ram base lug R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram base lug 18mm.icpart",
+  "part": "parts/Leg lift ram base lug 18mm.icpart",
   "pos": [
    0.0,
    -82.0,
@@ -1066,7 +1066,7 @@
  },
  {
   "name": "Leg lift ram base pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Lift ram pin.icpart",
+  "part": "parts/Lift ram pin.icpart",
   "pos": [
    100.0,
    0.0,
@@ -1081,7 +1081,7 @@
  },
  {
   "name": "Leg lift ram rod lug L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram rod lug 18mm.icpart",
+  "part": "parts/Leg lift ram rod lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1096,7 +1096,7 @@
  },
  {
   "name": "Leg lift ram rod lug R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram rod lug 18mm.icpart",
+  "part": "parts/Leg lift ram rod lug 18mm.icpart",
   "pos": [
    0.0,
    -82.0,
@@ -1111,7 +1111,7 @@
  },
  {
   "name": "Leg lift ram rod pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Lift ram pin.icpart",
+  "part": "parts/Lift ram pin.icpart",
   "pos": [
    1350.0,
    0.0,
@@ -1126,7 +1126,7 @@
  },
  {
   "name": "Carrier cheek L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier cheek 25mm.icpart",
+  "part": "parts/Carrier cheek 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1141,7 +1141,7 @@
  },
  {
   "name": "Carrier cheek R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier cheek 25mm.icpart",
+  "part": "parts/Carrier cheek 25mm.icpart",
   "pos": [
    0.0,
    -269.0,
@@ -1156,7 +1156,7 @@
  },
  {
   "name": "Carrier link pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link pin.icpart",
+  "part": "parts/Leg link pin.icpart",
   "pos": [
    1711.0,
    0.0,
@@ -1171,7 +1171,7 @@
  },
  {
   "name": "Carrier upright",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier upright 30mm.icpart",
+  "part": "parts/Carrier upright 30mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1186,7 +1186,7 @@
  },
  {
   "name": "Kingpin arm upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier kingpin arm 40mm.icpart",
+  "part": "parts/Carrier kingpin arm 40mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1201,7 +1201,7 @@
  },
  {
   "name": "Kingpin arm lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier kingpin arm 40mm.icpart",
+  "part": "parts/Carrier kingpin arm 40mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1216,7 +1216,7 @@
  },
  {
   "name": "Steering ram lug upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier steering ram lug 12mm.icpart",
+  "part": "parts/Carrier steering ram lug 12mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1231,7 +1231,7 @@
  },
  {
   "name": "Steering ram lug lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier steering ram lug 12mm.icpart",
+  "part": "parts/Carrier steering ram lug 12mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1246,7 +1246,7 @@
  },
  {
   "name": "Steering ram base pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram pin.icpart",
+  "part": "parts/Steering ram pin.icpart",
   "pos": [
    1620.0,
    207.0,
@@ -1261,7 +1261,7 @@
  },
  {
   "name": "Carrier distal pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg distal pin.icpart",
+  "part": "parts/Leg distal pin.icpart",
   "pos": [
    1500.0,
    15.0,
@@ -1276,7 +1276,7 @@
  },
  {
   "name": "Steering knuckle",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering knuckle.icpart",
+  "part": "parts/Steering knuckle.icpart",
   "pos": [
    1500.0,
    510.0,
@@ -1291,7 +1291,7 @@
  },
  {
   "name": "Kingpin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering kingpin.icpart",
+  "part": "parts/Steering kingpin.icpart",
   "pos": [
    1500.0,
    510.0,
@@ -1306,7 +1306,7 @@
  },
  {
   "name": "Steering arm upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering arm 12mm.icpart",
+  "part": "parts/Steering arm 12mm.icpart",
   "pos": [
    1500.0,
    510.0,
@@ -1321,7 +1321,7 @@
  },
  {
   "name": "Steering arm lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering arm 12mm.icpart",
+  "part": "parts/Steering arm 12mm.icpart",
   "pos": [
    1500.0,
    510.0,
@@ -1336,7 +1336,7 @@
  },
  {
   "name": "Steering ram rod pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram pin.icpart",
+  "part": "parts/Steering ram pin.icpart",
   "pos": [
    1620.0,
    510.0,
@@ -1351,7 +1351,7 @@
  },
  {
   "name": "Hydraulic hub motor",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hydraulic hub motor housing.icpart",
+  "part": "parts/Hydraulic hub motor housing.icpart",
   "pos": [
    1500.0,
    640.0,
@@ -1366,7 +1366,7 @@
  },
  {
   "name": "Wheel spindle",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel spindle.icpart",
+  "part": "parts/Wheel spindle.icpart",
   "pos": [
    1500.0,
    640.0,
@@ -1381,7 +1381,7 @@
  },
  {
   "name": "Spindle nut",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel spindle nut.icpart",
+  "part": "parts/Wheel spindle nut.icpart",
   "pos": [
    1500.0,
    640.0,
@@ -1396,7 +1396,7 @@
  },
  {
   "name": "Wheel rim",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel rim 30in dished.icpart",
+  "part": "parts/Wheel rim 30in dished.icpart",
   "pos": [
    1500.0,
    640.0,
@@ -1411,7 +1411,7 @@
  },
  {
   "name": "Wheel hub",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel hub.icpart",
+  "part": "parts/Wheel hub.icpart",
   "pos": [
    1500.0,
    640.0,
@@ -1426,7 +1426,7 @@
  },
  {
   "name": "Wheel stud 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1675.7985003846104,
    640.0,
@@ -1441,7 +1441,7 @@
  },
  {
   "name": "Wheel nut 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1675.7985003846104,
    640.0,
@@ -1456,7 +1456,7 @@
  },
  {
   "name": "Wheel stud 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1628.6934341759516,
    640.0,
@@ -1471,7 +1471,7 @@
  },
  {
   "name": "Wheel nut 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1628.6934341759516,
    640.0,
@@ -1486,7 +1486,7 @@
  },
  {
   "name": "Wheel stud 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1547.1050662086589,
    640.0,
@@ -1501,7 +1501,7 @@
  },
  {
   "name": "Wheel nut 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1547.1050662086589,
    640.0,
@@ -1516,7 +1516,7 @@
  },
  {
   "name": "Wheel stud 4",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1452.8949337913411,
    640.0,
@@ -1531,7 +1531,7 @@
  },
  {
   "name": "Wheel nut 4",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1452.8949337913411,
    640.0,
@@ -1546,7 +1546,7 @@
  },
  {
   "name": "Wheel stud 5",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1371.3065658240484,
    640.0,
@@ -1561,7 +1561,7 @@
  },
  {
   "name": "Wheel nut 5",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1371.3065658240484,
    640.0,
@@ -1576,7 +1576,7 @@
  },
  {
   "name": "Wheel stud 6",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1324.2014996153896,
    640.0,
@@ -1591,7 +1591,7 @@
  },
  {
   "name": "Wheel nut 6",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1324.2014996153896,
    640.0,
@@ -1606,7 +1606,7 @@
  },
  {
   "name": "Wheel stud 7",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1324.2014996153896,
    640.0,
@@ -1621,7 +1621,7 @@
  },
  {
   "name": "Wheel nut 7",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1324.2014996153896,
    640.0,
@@ -1636,7 +1636,7 @@
  },
  {
   "name": "Wheel stud 8",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1371.3065658240484,
    640.0,
@@ -1651,7 +1651,7 @@
  },
  {
   "name": "Wheel nut 8",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1371.3065658240484,
    640.0,
@@ -1666,7 +1666,7 @@
  },
  {
   "name": "Wheel stud 9",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1452.8949337913411,
    640.0,
@@ -1681,7 +1681,7 @@
  },
  {
   "name": "Wheel nut 9",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1452.8949337913411,
    640.0,
@@ -1696,7 +1696,7 @@
  },
  {
   "name": "Wheel stud 10",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1547.1050662086586,
    640.0,
@@ -1711,7 +1711,7 @@
  },
  {
   "name": "Wheel nut 10",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1547.1050662086586,
    640.0,
@@ -1726,7 +1726,7 @@
  },
  {
   "name": "Wheel stud 11",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1628.6934341759516,
    640.0,
@@ -1741,7 +1741,7 @@
  },
  {
   "name": "Wheel nut 11",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1628.6934341759516,
    640.0,
@@ -1756,7 +1756,7 @@
  },
  {
   "name": "Wheel stud 12",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1675.7985003846104,
    640.0,
@@ -1771,7 +1771,7 @@
  },
  {
   "name": "Wheel nut 12",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1675.7985003846104,
    640.0,
@@ -1786,7 +1786,7 @@
  },
  {
   "name": "Tyre",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Tyre 1400x650 balloon.icpart",
+  "part": "parts/Tyre 1400x650 balloon.icpart",
   "pos": [
    1500.0,
    640.0,
@@ -1801,7 +1801,7 @@
  },
  {
   "name": "Carrier cheek L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier cheek 25mm.icpart",
+  "part": "parts/Carrier cheek 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1816,7 +1816,7 @@
  },
  {
   "name": "Carrier cheek R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier cheek 25mm.icpart",
+  "part": "parts/Carrier cheek 25mm.icpart",
   "pos": [
    0.0,
    -269.0,
@@ -1831,7 +1831,7 @@
  },
  {
   "name": "Carrier link pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg link pin.icpart",
+  "part": "parts/Leg link pin.icpart",
   "pos": [
    1711.0,
    0.0,
@@ -1846,7 +1846,7 @@
  },
  {
   "name": "Carrier upright",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier upright 30mm RH.icpart",
+  "part": "parts/Carrier upright 30mm RH.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1861,7 +1861,7 @@
  },
  {
   "name": "Kingpin arm upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier kingpin arm 40mm RH.icpart",
+  "part": "parts/Carrier kingpin arm 40mm RH.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1876,7 +1876,7 @@
  },
  {
   "name": "Kingpin arm lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier kingpin arm 40mm RH.icpart",
+  "part": "parts/Carrier kingpin arm 40mm RH.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1891,7 +1891,7 @@
  },
  {
   "name": "Steering ram lug upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier steering ram lug 12mm RH.icpart",
+  "part": "parts/Carrier steering ram lug 12mm RH.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1906,7 +1906,7 @@
  },
  {
   "name": "Steering ram lug lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Carrier steering ram lug 12mm RH.icpart",
+  "part": "parts/Carrier steering ram lug 12mm RH.icpart",
   "pos": [
    0.0,
    0.0,
@@ -1921,7 +1921,7 @@
  },
  {
   "name": "Steering ram base pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram pin.icpart",
+  "part": "parts/Steering ram pin.icpart",
   "pos": [
    1620.0,
    -207.0,
@@ -1936,7 +1936,7 @@
  },
  {
   "name": "Carrier distal pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg distal pin.icpart",
+  "part": "parts/Leg distal pin.icpart",
   "pos": [
    1500.0,
    -15.0,
@@ -1951,7 +1951,7 @@
  },
  {
   "name": "Steering knuckle",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering knuckle RH.icpart",
+  "part": "parts/Steering knuckle RH.icpart",
   "pos": [
    1500.0,
    -510.0,
@@ -1966,7 +1966,7 @@
  },
  {
   "name": "Kingpin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering kingpin.icpart",
+  "part": "parts/Steering kingpin.icpart",
   "pos": [
    1500.0,
    -510.0,
@@ -1981,7 +1981,7 @@
  },
  {
   "name": "Steering arm upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering arm 12mm.icpart",
+  "part": "parts/Steering arm 12mm.icpart",
   "pos": [
    1500.0,
    -510.0,
@@ -1996,7 +1996,7 @@
  },
  {
   "name": "Steering arm lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering arm 12mm.icpart",
+  "part": "parts/Steering arm 12mm.icpart",
   "pos": [
    1500.0,
    -510.0,
@@ -2011,7 +2011,7 @@
  },
  {
   "name": "Steering ram rod pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram pin.icpart",
+  "part": "parts/Steering ram pin.icpart",
   "pos": [
    1620.0,
    -510.0,
@@ -2026,7 +2026,7 @@
  },
  {
   "name": "Hydraulic hub motor",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hydraulic hub motor housing.icpart",
+  "part": "parts/Hydraulic hub motor housing.icpart",
   "pos": [
    1500.0,
    -640.0,
@@ -2041,7 +2041,7 @@
  },
  {
   "name": "Wheel spindle",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel spindle.icpart",
+  "part": "parts/Wheel spindle.icpart",
   "pos": [
    1500.0,
    -640.0,
@@ -2056,7 +2056,7 @@
  },
  {
   "name": "Spindle nut",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel spindle nut.icpart",
+  "part": "parts/Wheel spindle nut.icpart",
   "pos": [
    1500.0,
    -640.0,
@@ -2071,7 +2071,7 @@
  },
  {
   "name": "Wheel rim",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel rim 30in dished.icpart",
+  "part": "parts/Wheel rim 30in dished.icpart",
   "pos": [
    1500.0,
    -640.0,
@@ -2086,7 +2086,7 @@
  },
  {
   "name": "Wheel hub",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel hub.icpart",
+  "part": "parts/Wheel hub.icpart",
   "pos": [
    1500.0,
    -640.0,
@@ -2101,7 +2101,7 @@
  },
  {
   "name": "Wheel stud 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1675.7985003846104,
    -640.0,
@@ -2116,7 +2116,7 @@
  },
  {
   "name": "Wheel nut 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1675.7985003846104,
    -640.0,
@@ -2131,7 +2131,7 @@
  },
  {
   "name": "Wheel stud 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1628.6934341759516,
    -640.0,
@@ -2146,7 +2146,7 @@
  },
  {
   "name": "Wheel nut 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1628.6934341759516,
    -640.0,
@@ -2161,7 +2161,7 @@
  },
  {
   "name": "Wheel stud 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1547.1050662086589,
    -640.0,
@@ -2176,7 +2176,7 @@
  },
  {
   "name": "Wheel nut 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1547.1050662086589,
    -640.0,
@@ -2191,7 +2191,7 @@
  },
  {
   "name": "Wheel stud 4",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1452.8949337913411,
    -640.0,
@@ -2206,7 +2206,7 @@
  },
  {
   "name": "Wheel nut 4",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1452.8949337913411,
    -640.0,
@@ -2221,7 +2221,7 @@
  },
  {
   "name": "Wheel stud 5",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1371.3065658240484,
    -640.0,
@@ -2236,7 +2236,7 @@
  },
  {
   "name": "Wheel nut 5",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1371.3065658240484,
    -640.0,
@@ -2251,7 +2251,7 @@
  },
  {
   "name": "Wheel stud 6",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1324.2014996153896,
    -640.0,
@@ -2266,7 +2266,7 @@
  },
  {
   "name": "Wheel nut 6",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1324.2014996153896,
    -640.0,
@@ -2281,7 +2281,7 @@
  },
  {
   "name": "Wheel stud 7",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1324.2014996153896,
    -640.0,
@@ -2296,7 +2296,7 @@
  },
  {
   "name": "Wheel nut 7",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1324.2014996153896,
    -640.0,
@@ -2311,7 +2311,7 @@
  },
  {
   "name": "Wheel stud 8",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1371.3065658240484,
    -640.0,
@@ -2326,7 +2326,7 @@
  },
  {
   "name": "Wheel nut 8",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1371.3065658240484,
    -640.0,
@@ -2341,7 +2341,7 @@
  },
  {
   "name": "Wheel stud 9",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1452.8949337913411,
    -640.0,
@@ -2356,7 +2356,7 @@
  },
  {
   "name": "Wheel nut 9",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1452.8949337913411,
    -640.0,
@@ -2371,7 +2371,7 @@
  },
  {
   "name": "Wheel stud 10",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1547.1050662086586,
    -640.0,
@@ -2386,7 +2386,7 @@
  },
  {
   "name": "Wheel nut 10",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1547.1050662086586,
    -640.0,
@@ -2401,7 +2401,7 @@
  },
  {
   "name": "Wheel stud 11",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1628.6934341759516,
    -640.0,
@@ -2416,7 +2416,7 @@
  },
  {
   "name": "Wheel nut 11",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1628.6934341759516,
    -640.0,
@@ -2431,7 +2431,7 @@
  },
  {
   "name": "Wheel stud 12",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel stud M20.icpart",
+  "part": "parts/Wheel stud M20.icpart",
   "pos": [
    1675.7985003846104,
    -640.0,
@@ -2446,7 +2446,7 @@
  },
  {
   "name": "Wheel nut 12",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wheel nut M20.icpart",
+  "part": "parts/Wheel nut M20.icpart",
   "pos": [
    1675.7985003846104,
    -640.0,
@@ -2461,7 +2461,7 @@
  },
  {
   "name": "Tyre",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Tyre 1400x650 balloon.icpart",
+  "part": "parts/Tyre 1400x650 balloon.icpart",
   "pos": [
    1500.0,
    -640.0,
@@ -2476,7 +2476,7 @@
  },
  {
   "name": "Boom web L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom 14mm web.icpart",
+  "part": "parts/Boom 14mm web.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2491,7 +2491,7 @@
  },
  {
   "name": "Boom web R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom 14mm web.icpart",
+  "part": "parts/Boom 14mm web.icpart",
   "pos": [
    0.0,
    -286.0,
@@ -2506,7 +2506,7 @@
  },
  {
   "name": "Boom top cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom top cap 12mm.icpart",
+  "part": "parts/Boom top cap 12mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2521,7 +2521,7 @@
  },
  {
   "name": "Boom bottom cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom bottom cap 12mm.icpart",
+  "part": "parts/Boom bottom cap 12mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2536,7 +2536,7 @@
  },
  {
   "name": "Boom tip closure",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom tip closure plate.icpart",
+  "part": "parts/Boom tip closure plate.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2551,7 +2551,7 @@
  },
  {
   "name": "Boom foot boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom foot boss.icpart",
+  "part": "parts/Boom foot boss.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2566,7 +2566,7 @@
  },
  {
   "name": "Boom tip ring L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom tip boss ring.icpart",
+  "part": "parts/Boom tip boss ring.icpart",
   "pos": [
    2600.0,
    162.5,
@@ -2581,7 +2581,7 @@
  },
  {
   "name": "Boom tip ring R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom tip boss ring.icpart",
+  "part": "parts/Boom tip boss ring.icpart",
   "pos": [
    2600.0,
    -162.5,
@@ -2596,7 +2596,7 @@
  },
  {
   "name": "Boom dipper pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom dipper pin.icpart",
+  "part": "parts/Boom dipper pin.icpart",
   "pos": [
    2600.0,
    0.0,
@@ -2611,7 +2611,7 @@
  },
  {
   "name": "Boom lift ram lug L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom lift ram lug 18mm.icpart",
+  "part": "parts/Boom lift ram lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2626,7 +2626,7 @@
  },
  {
   "name": "Boom lift ram lug R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom lift ram lug 18mm.icpart",
+  "part": "parts/Boom lift ram lug 18mm.icpart",
   "pos": [
    0.0,
    -92.0,
@@ -2641,7 +2641,7 @@
  },
  {
   "name": "Boom lift ram rod pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram pin.icpart",
+  "part": "parts/Boom ram pin.icpart",
   "pos": [
    1250.0,
    0.0,
@@ -2656,7 +2656,7 @@
  },
  {
   "name": "Boom dipper ram lug L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom dipper ram lug 18mm.icpart",
+  "part": "parts/Boom dipper ram lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2671,7 +2671,7 @@
  },
  {
   "name": "Boom dipper ram lug R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom dipper ram lug 18mm.icpart",
+  "part": "parts/Boom dipper ram lug 18mm.icpart",
   "pos": [
    0.0,
    -92.0,
@@ -2686,7 +2686,7 @@
  },
  {
   "name": "Boom dipper ram base pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram pin.icpart",
+  "part": "parts/Boom ram pin.icpart",
   "pos": [
    1350.0,
    0.0,
@@ -2701,7 +2701,7 @@
  },
  {
   "name": "Boom hardline L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline L.icpart",
+  "part": "parts/Boom hardline L.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2716,7 +2716,7 @@
  },
  {
   "name": "Boom hardline saddle 560 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline saddle 560.icpart",
+  "part": "parts/Boom hardline saddle 560.icpart",
   "pos": [
    0.0,
    100.0,
@@ -2731,7 +2731,7 @@
  },
  {
   "name": "Boom hardline saddle 1000 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline saddle 1000.icpart",
+  "part": "parts/Boom hardline saddle 1000.icpart",
   "pos": [
    0.0,
    100.0,
@@ -2746,7 +2746,7 @@
  },
  {
   "name": "Boom hardline saddle 1900 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline saddle 1900.icpart",
+  "part": "parts/Boom hardline saddle 1900.icpart",
   "pos": [
    0.0,
    100.0,
@@ -2761,7 +2761,7 @@
  },
  {
   "name": "Boom hardline R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline R.icpart",
+  "part": "parts/Boom hardline R.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2776,7 +2776,7 @@
  },
  {
   "name": "Boom hardline saddle 560 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline saddle 560.icpart",
+  "part": "parts/Boom hardline saddle 560.icpart",
   "pos": [
    0.0,
    -100.0,
@@ -2791,7 +2791,7 @@
  },
  {
   "name": "Boom hardline saddle 1000 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline saddle 1000.icpart",
+  "part": "parts/Boom hardline saddle 1000.icpart",
   "pos": [
    0.0,
    -100.0,
@@ -2806,7 +2806,7 @@
  },
  {
   "name": "Boom hardline saddle 1900 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom hardline saddle 1900.icpart",
+  "part": "parts/Boom hardline saddle 1900.icpart",
   "pos": [
    0.0,
    -100.0,
@@ -2821,7 +2821,7 @@
  },
  {
   "name": "Dipper web L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper 12mm web.icpart",
+  "part": "parts/Dipper 12mm web.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2836,7 +2836,7 @@
  },
  {
   "name": "Dipper web R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper 12mm web.icpart",
+  "part": "parts/Dipper 12mm web.icpart",
   "pos": [
    0.0,
    -208.0,
@@ -2851,7 +2851,7 @@
  },
  {
   "name": "Dipper top cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper top cap 10mm.icpart",
+  "part": "parts/Dipper top cap 10mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2866,7 +2866,7 @@
  },
  {
   "name": "Dipper bottom cap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper bottom cap 10mm.icpart",
+  "part": "parts/Dipper bottom cap 10mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2881,7 +2881,7 @@
  },
  {
   "name": "Dipper heel closure",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper heel closure plate.icpart",
+  "part": "parts/Dipper heel closure plate.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2896,7 +2896,7 @@
  },
  {
   "name": "Dipper tip closure",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper tip closure plate.icpart",
+  "part": "parts/Dipper tip closure plate.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2911,7 +2911,7 @@
  },
  {
   "name": "Dipper root boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper root boss.icpart",
+  "part": "parts/Dipper root boss.icpart",
   "pos": [
    0.0,
    0.0,
@@ -2926,7 +2926,7 @@
  },
  {
   "name": "Dipper idler boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper idler boss.icpart",
+  "part": "parts/Dipper idler boss.icpart",
   "pos": [
    1430.0,
    0.0,
@@ -2941,7 +2941,7 @@
  },
  {
   "name": "Dipper idler pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Idler pin.icpart",
+  "part": "parts/Idler pin.icpart",
   "pos": [
    1430.0,
    0.0,
@@ -2956,7 +2956,7 @@
  },
  {
   "name": "Dipper attachment pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Attachment pin.icpart",
+  "part": "parts/Attachment pin.icpart",
   "pos": [
    1700.0,
    0.0,
@@ -2971,7 +2971,7 @@
  },
  {
   "name": "Dipper heel pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper heel pin.icpart",
+  "part": "parts/Dipper heel pin.icpart",
   "pos": [
    -330.0,
    0.0,
@@ -2986,7 +2986,7 @@
  },
  {
   "name": "Dipper heel spacer L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper heel spacer.icpart",
+  "part": "parts/Dipper heel spacer.icpart",
   "pos": [
    -330.0,
    37.0,
@@ -3001,7 +3001,7 @@
  },
  {
   "name": "Dipper heel spacer R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper heel spacer.icpart",
+  "part": "parts/Dipper heel spacer.icpart",
   "pos": [
    -330.0,
    -97.0,
@@ -3016,7 +3016,7 @@
  },
  {
   "name": "Dipper bucket ram lug L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper bucket ram lug 16mm.icpart",
+  "part": "parts/Dipper bucket ram lug 16mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3031,7 +3031,7 @@
  },
  {
   "name": "Dipper bucket ram lug R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper bucket ram lug 16mm.icpart",
+  "part": "parts/Dipper bucket ram lug 16mm.icpart",
   "pos": [
    0.0,
    -80.0,
@@ -3046,7 +3046,7 @@
  },
  {
   "name": "Dipper bucket ram base pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket ram pin.icpart",
+  "part": "parts/Bucket ram pin.icpart",
   "pos": [
    520.0,
    0.0,
@@ -3061,7 +3061,7 @@
  },
  {
   "name": "Coupler side plate L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Coupler side plate 20mm.icpart",
+  "part": "parts/Coupler side plate 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3076,7 +3076,7 @@
  },
  {
   "name": "Coupler side plate R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Coupler side plate 20mm.icpart",
+  "part": "parts/Coupler side plate 20mm.icpart",
   "pos": [
    0.0,
    -172.0,
@@ -3091,7 +3091,7 @@
  },
  {
   "name": "Coupler pin bush",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Coupler pin bush.icpart",
+  "part": "parts/Coupler pin bush.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3106,7 +3106,7 @@
  },
  {
   "name": "Coupler ear boss",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Coupler ear boss.icpart",
+  "part": "parts/Coupler ear boss.icpart",
   "pos": [
    60.0,
    0.0,
@@ -3121,7 +3121,7 @@
  },
  {
   "name": "Coupler web",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Coupler web 16mm.icpart",
+  "part": "parts/Coupler web 16mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3136,7 +3136,7 @@
  },
  {
   "name": "Helical rotary tilt actuator",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Tiltrotator rotary tilt actuator.icpart",
+  "part": "parts/Tiltrotator rotary tilt actuator.icpart",
   "pos": [
    300.0,
    0.0,
@@ -3151,7 +3151,7 @@
  },
  {
   "name": "Tilt yoke upper",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Tilt yoke plate 30mm.icpart",
+  "part": "parts/Tilt yoke plate 30mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3166,7 +3166,7 @@
  },
  {
   "name": "Tilt yoke lower",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Tilt yoke plate 30mm.icpart",
+  "part": "parts/Tilt yoke plate 30mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3181,7 +3181,7 @@
  },
  {
   "name": "Rotator mount plate",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Rotator mount plate 30mm.icpart",
+  "part": "parts/Rotator mount plate 30mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3196,7 +3196,7 @@
  },
  {
   "name": "Rotator housing",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Tiltrotator rotator housing.icpart",
+  "part": "parts/Tiltrotator rotator housing.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3211,7 +3211,7 @@
  },
  {
   "name": "Rotator drive motor",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Rotator hydraulic motor.icpart",
+  "part": "parts/Rotator hydraulic motor.icpart",
   "pos": [
    240.0,
    0.0,
@@ -3226,7 +3226,7 @@
  },
  {
   "name": "Rotator output flange",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Rotator output flange.icpart",
+  "part": "parts/Rotator output flange.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3241,7 +3241,7 @@
  },
  {
   "name": "Quick coupler plate",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Quick coupler plate 25mm.icpart",
+  "part": "parts/Quick coupler plate 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3256,7 +3256,7 @@
  },
  {
   "name": "Quick coupler hook L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Quick coupler hook 20mm.icpart",
+  "part": "parts/Quick coupler hook 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3271,7 +3271,7 @@
  },
  {
   "name": "Quick coupler hook R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Quick coupler hook 20mm.icpart",
+  "part": "parts/Quick coupler hook 20mm.icpart",
   "pos": [
    0.0,
    -348.0,
@@ -3286,7 +3286,7 @@
  },
  {
   "name": "Bucket wrap",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket wrap plate 12mm rolled.icpart",
+  "part": "parts/Bucket wrap plate 12mm rolled.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3301,7 +3301,7 @@
  },
  {
   "name": "Bucket side L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket side plate 20mm.icpart",
+  "part": "parts/Bucket side plate 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3316,7 +3316,7 @@
  },
  {
   "name": "Bucket side R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket side plate 20mm.icpart",
+  "part": "parts/Bucket side plate 20mm.icpart",
   "pos": [
    0.0,
    -780.0,
@@ -3331,7 +3331,7 @@
  },
  {
   "name": "Bucket lip bar",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket lip bar 45x60.icpart",
+  "part": "parts/Bucket lip bar 45x60.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3346,7 +3346,7 @@
  },
  {
   "name": "Bucket mouth rim L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket mouth rim 25mm.icpart",
+  "part": "parts/Bucket mouth rim 25mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3361,7 +3361,7 @@
  },
  {
   "name": "Bucket mouth rim R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket mouth rim 25mm.icpart",
+  "part": "parts/Bucket mouth rim 25mm.icpart",
   "pos": [
    0.0,
    -825.0,
@@ -3376,7 +3376,7 @@
  },
  {
   "name": "Bucket side cutter L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket side cutter 20mm.icpart",
+  "part": "parts/Bucket side cutter 20mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3391,7 +3391,7 @@
  },
  {
   "name": "Bucket side cutter R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket side cutter 20mm.icpart",
+  "part": "parts/Bucket side cutter 20mm.icpart",
   "pos": [
    0.0,
    -870.0,
@@ -3406,7 +3406,7 @@
  },
  {
   "name": "Side cutter bolt 1 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    1124.3029202335042,
    445.0,
@@ -3421,7 +3421,7 @@
  },
  {
   "name": "Side cutter bolt 1 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    1124.3029202335042,
    -445.0,
@@ -3436,7 +3436,7 @@
  },
  {
   "name": "Side cutter bolt 2 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    1023.6991649153553,
    445.0,
@@ -3451,7 +3451,7 @@
  },
  {
   "name": "Side cutter bolt 2 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    1023.6991649153553,
    -445.0,
@@ -3466,7 +3466,7 @@
  },
  {
   "name": "Side cutter bolt 3 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    923.0954095972064,
    445.0,
@@ -3481,7 +3481,7 @@
  },
  {
   "name": "Side cutter bolt 3 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    923.0954095972064,
    -445.0,
@@ -3496,7 +3496,7 @@
  },
  {
   "name": "Side cutter bolt 4 L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    1057.295966320303,
    445.0,
@@ -3511,7 +3511,7 @@
  },
  {
   "name": "Side cutter bolt 4 R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Side cutter bolt M20.icpart",
+  "part": "parts/Side cutter bolt M20.icpart",
   "pos": [
    1057.295966320303,
    -445.0,
@@ -3526,7 +3526,7 @@
  },
  {
   "name": "Bucket cutting edge",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket cutting edge 40mm bevelled.icpart",
+  "part": "parts/Bucket cutting edge 40mm bevelled.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3541,7 +3541,7 @@
  },
  {
   "name": "Bucket tooth 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket tooth.icpart",
+  "part": "parts/Bucket tooth.icpart",
   "pos": [
    0.0,
    -300.0,
@@ -3556,7 +3556,7 @@
  },
  {
   "name": "Bucket tooth 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket tooth.icpart",
+  "part": "parts/Bucket tooth.icpart",
   "pos": [
    0.0,
    -150.0,
@@ -3571,7 +3571,7 @@
  },
  {
   "name": "Bucket tooth 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket tooth.icpart",
+  "part": "parts/Bucket tooth.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3586,7 +3586,7 @@
  },
  {
   "name": "Bucket tooth 4",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket tooth.icpart",
+  "part": "parts/Bucket tooth.icpart",
   "pos": [
    0.0,
    150.0,
@@ -3601,7 +3601,7 @@
  },
  {
   "name": "Bucket tooth 5",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket tooth.icpart",
+  "part": "parts/Bucket tooth.icpart",
   "pos": [
    0.0,
    300.0,
@@ -3616,7 +3616,7 @@
  },
  {
   "name": "Bucket wear strip 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket wear strip.icpart",
+  "part": "parts/Bucket wear strip.icpart",
   "pos": [
    0.0,
    -250.0,
@@ -3631,7 +3631,7 @@
  },
  {
   "name": "Bucket wear strip 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket wear strip.icpart",
+  "part": "parts/Bucket wear strip.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3646,7 +3646,7 @@
  },
  {
   "name": "Bucket wear strip 3",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket wear strip.icpart",
+  "part": "parts/Bucket wear strip.icpart",
   "pos": [
    0.0,
    250.0,
@@ -3661,7 +3661,7 @@
  },
  {
   "name": "Bucket hitch bracket L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket hitch bracket 22mm.icpart",
+  "part": "parts/Bucket hitch bracket 22mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3676,7 +3676,7 @@
  },
  {
   "name": "Bucket hitch bracket R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket hitch bracket 22mm.icpart",
+  "part": "parts/Bucket hitch bracket 22mm.icpart",
   "pos": [
    0.0,
    -302.0,
@@ -3691,7 +3691,7 @@
  },
  {
   "name": "Bucket hitch pin 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket hitch pin.icpart",
+  "part": "parts/Bucket hitch pin.icpart",
   "pos": [
    400.0,
    0.0,
@@ -3706,7 +3706,7 @@
  },
  {
   "name": "Bucket hitch pin 2",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket hitch pin.icpart",
+  "part": "parts/Bucket hitch pin.icpart",
   "pos": [
    400.0,
    0.0,
@@ -3721,7 +3721,7 @@
  },
  {
   "name": "Upper deck",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Upper deck plate 30mm.icpart",
+  "part": "parts/Upper deck plate 30mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3736,7 +3736,7 @@
  },
  {
   "name": "Slew bearing inner race",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Slew bearing inner race.icpart",
+  "part": "parts/Slew bearing inner race.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3751,7 +3751,7 @@
  },
  {
   "name": "Boom foot tower L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom foot tower 30mm.icpart",
+  "part": "parts/Boom foot tower 30mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3766,7 +3766,7 @@
  },
  {
   "name": "Boom foot tower R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom foot tower 30mm.icpart",
+  "part": "parts/Boom foot tower 30mm.icpart",
   "pos": [
    0.0,
    -334.0,
@@ -3781,7 +3781,7 @@
  },
  {
   "name": "Boom foot pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom foot pin.icpart",
+  "part": "parts/Boom foot pin.icpart",
   "pos": [
    650.0,
    -300.0,
@@ -3796,7 +3796,7 @@
  },
  {
   "name": "Boom ram base lug L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram base lug 18mm.icpart",
+  "part": "parts/Boom ram base lug 18mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3811,7 +3811,7 @@
  },
  {
   "name": "Boom ram base lug R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram base lug 18mm.icpart",
+  "part": "parts/Boom ram base lug 18mm.icpart",
   "pos": [
    0.0,
    -92.0,
@@ -3826,7 +3826,7 @@
  },
  {
   "name": "Boom ram base pin",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram pin.icpart",
+  "part": "parts/Boom ram pin.icpart",
   "pos": [
    1000.0,
    -300.0,
@@ -3841,7 +3841,7 @@
  },
  {
   "name": "Counterweight",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Counterweight casting.icpart",
+  "part": "parts/Counterweight casting.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3856,7 +3856,7 @@
  },
  {
   "name": "Engine hood",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Engine hood 3mm bent.icpart",
+  "part": "parts/Engine hood 3mm bent.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3871,7 +3871,7 @@
  },
  {
   "name": "Hood front closure",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hood front closure 3mm.icpart",
+  "part": "parts/Hood front closure 3mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3886,7 +3886,7 @@
  },
  {
   "name": "Radiator cowl",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Radiator cowl 3mm bent.icpart",
+  "part": "parts/Radiator cowl 3mm bent.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3901,7 +3901,7 @@
  },
  {
   "name": "Radiator grille",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Radiator grille 3mm.icpart",
+  "part": "parts/Radiator grille 3mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3916,7 +3916,7 @@
  },
  {
   "name": "Exhaust stack",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Exhaust stack.icpart",
+  "part": "parts/Exhaust stack.icpart",
   "pos": [
    -640.0,
    -760.0,
@@ -3931,7 +3931,7 @@
  },
  {
   "name": "Power pack",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Engine power pack envelope.icpart",
+  "part": "parts/Engine power pack envelope.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3946,7 +3946,7 @@
  },
  {
   "name": "Hydraulic tank filler",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Hydraulic tank filler cap.icpart",
+  "part": "parts/Hydraulic tank filler cap.icpart",
   "pos": [
    -300.0,
    -500.0,
@@ -3961,7 +3961,7 @@
  },
  {
   "name": "Cab frame skeleton",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab frame skeleton.icpart",
+  "part": "parts/Cab frame skeleton.icpart",
   "pos": [
    0.0,
    0.0,
@@ -3976,7 +3976,7 @@
  },
  {
   "name": "Cab mount -510 150",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rubber mount.icpart",
+  "part": "parts/Cab rubber mount.icpart",
   "pos": [
    -510.0,
    150.0,
@@ -3991,7 +3991,7 @@
  },
  {
   "name": "Cab mount -510 960",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rubber mount.icpart",
+  "part": "parts/Cab rubber mount.icpart",
   "pos": [
    -510.0,
    960.0,
@@ -4006,7 +4006,7 @@
  },
  {
   "name": "Cab mount 760 150",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rubber mount.icpart",
+  "part": "parts/Cab rubber mount.icpart",
   "pos": [
    760.0,
    150.0,
@@ -4021,7 +4021,7 @@
  },
  {
   "name": "Cab mount 760 960",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rubber mount.icpart",
+  "part": "parts/Cab rubber mount.icpart",
   "pos": [
    760.0,
    960.0,
@@ -4036,7 +4036,7 @@
  },
  {
   "name": "Cab left rear glass",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab left rear glass 8mm.icpart",
+  "part": "parts/Cab left rear glass 8mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4051,7 +4051,7 @@
  },
  {
   "name": "Cab left rear glass seal",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab left rear glass seal.icpart",
+  "part": "parts/Cab left rear glass seal.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4066,7 +4066,7 @@
  },
  {
   "name": "Cab door glass",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab door glass 8mm.icpart",
+  "part": "parts/Cab door glass 8mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4081,7 +4081,7 @@
  },
  {
   "name": "Cab door glass seal",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab door glass seal.icpart",
+  "part": "parts/Cab door glass seal.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4096,7 +4096,7 @@
  },
  {
   "name": "Cab right glass",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab right glass 8mm.icpart",
+  "part": "parts/Cab right glass 8mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4111,7 +4111,7 @@
  },
  {
   "name": "Cab right glass seal",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab right glass seal.icpart",
+  "part": "parts/Cab right glass seal.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4126,7 +4126,7 @@
  },
  {
   "name": "Cab windscreen",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab windscreen 8mm.icpart",
+  "part": "parts/Cab windscreen 8mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4141,7 +4141,7 @@
  },
  {
   "name": "Cab windscreen seal",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab windscreen seal.icpart",
+  "part": "parts/Cab windscreen seal.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4156,7 +4156,7 @@
  },
  {
   "name": "Cab rear glass",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rear glass 8mm.icpart",
+  "part": "parts/Cab rear glass 8mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4171,7 +4171,7 @@
  },
  {
   "name": "Cab rear glass seal",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rear glass seal.icpart",
+  "part": "parts/Cab rear glass seal.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4186,7 +4186,7 @@
  },
  {
   "name": "Cab left rear panel",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab left rear panel 4mm.icpart",
+  "part": "parts/Cab left rear panel 4mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4201,7 +4201,7 @@
  },
  {
   "name": "Cab right lower panel",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab right lower panel 4mm.icpart",
+  "part": "parts/Cab right lower panel 4mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4216,7 +4216,7 @@
  },
  {
   "name": "Cab rear lower panel",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab rear lower panel 4mm.icpart",
+  "part": "parts/Cab rear lower panel 4mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4231,7 +4231,7 @@
  },
  {
   "name": "Cab floor",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab floor plate 8mm.icpart",
+  "part": "parts/Cab floor plate 8mm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4246,7 +4246,7 @@
  },
  {
   "name": "Cab roof",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab roof 4mm flanged.icpart",
+  "part": "parts/Cab roof 4mm flanged.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4261,7 +4261,7 @@
  },
  {
   "name": "Seat base",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Operator seat base.icpart",
+  "part": "parts/Operator seat base.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4276,7 +4276,7 @@
  },
  {
   "name": "Seat",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Operator seat.icpart",
+  "part": "parts/Operator seat.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4291,7 +4291,7 @@
  },
  {
   "name": "Console L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Seat console L.icpart",
+  "part": "parts/Seat console L.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4306,7 +4306,7 @@
  },
  {
   "name": "Joystick L",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Joystick grip.icpart",
+  "part": "parts/Joystick grip.icpart",
   "pos": [
    20.0,
    855.0,
@@ -4321,7 +4321,7 @@
  },
  {
   "name": "Console R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Seat console R.icpart",
+  "part": "parts/Seat console R.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4336,7 +4336,7 @@
  },
  {
   "name": "Joystick R",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Joystick grip.icpart",
+  "part": "parts/Joystick grip.icpart",
   "pos": [
    20.0,
    255.0,
@@ -4351,7 +4351,7 @@
  },
  {
   "name": "Dash column",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab dash column.icpart",
+  "part": "parts/Cab dash column.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4366,7 +4366,7 @@
  },
  {
   "name": "Dash display",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Cab display.icpart",
+  "part": "parts/Cab display.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4381,7 +4381,7 @@
  },
  {
   "name": "Pedal 1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Travel pedal.icpart",
+  "part": "parts/Travel pedal.icpart",
   "pos": [
    0.0,
    725.0,
@@ -4396,7 +4396,7 @@
  },
  {
   "name": "Pedal -1",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Travel pedal.icpart",
+  "part": "parts/Travel pedal.icpart",
   "pos": [
    0.0,
    385.0,
@@ -4411,7 +4411,7 @@
  },
  {
   "name": "Wiper spindle",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wiper spindle housing.icpart",
+  "part": "parts/Wiper spindle housing.icpart",
   "pos": [
    764.0,
    555.0,
@@ -4426,7 +4426,7 @@
  },
  {
   "name": "Wiper arm",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wiper arm.icpart",
+  "part": "parts/Wiper arm.icpart",
   "pos": [
    790.0,
    555.0,
@@ -4441,7 +4441,7 @@
  },
  {
   "name": "Wiper blade",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Wiper blade.icpart",
+  "part": "parts/Wiper blade.icpart",
   "pos": [
    772.0,
    555.0,
@@ -4456,7 +4456,7 @@
  },
  {
   "name": "Mirror",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Mirror head.icpart",
+  "part": "parts/Mirror head.icpart",
   "pos": [
    920.0,
    1270.0,
@@ -4471,7 +4471,7 @@
  },
  {
   "name": "Mirror arm",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Mirror arm.icpart",
+  "part": "parts/Mirror arm.icpart",
   "pos": [
    0.0,
    0.0,
@@ -4486,7 +4486,7 @@
  },
  {
   "name": "Work lamp 230",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\LED work lamp.icpart",
+  "part": "parts/LED work lamp.icpart",
   "pos": [
    640.0,
    230.0,
@@ -4501,7 +4501,7 @@
  },
  {
   "name": "Work lamp 880",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\LED work lamp.icpart",
+  "part": "parts/LED work lamp.icpart",
   "pos": [
    640.0,
    880.0,
@@ -4516,7 +4516,7 @@
  },
  {
   "name": "Door hinge 260",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Door hinge knuckle.icpart",
+  "part": "parts/Door hinge knuckle.icpart",
   "pos": [
    38.0,
    1018.0,
@@ -4531,7 +4531,7 @@
  },
  {
   "name": "Door hinge 1450",
-  "part": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Door hinge knuckle.icpart",
+  "part": "parts/Door hinge knuckle.icpart",
   "pos": [
    38.0,
    1018.0,

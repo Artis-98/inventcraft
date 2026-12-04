@@ -1,7 +1,7 @@
 """Coincident, tried every way somebody actually reaches for it.
 
 Inventor's Coincident does two jobs: it merges two points, and it drops a
-point onto a curve. DATUM keeps those as two constraint kinds internally,
+point onto a curve. InventCraft keeps those as two constraint kinds internally,
 which is fine, but the button has to cover both or half of what people ask
 of it silently does nothing. That is what this is here to stop happening
 again.
@@ -15,13 +15,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-coincident-tests"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-coincident-tests"
 
 from PySide6 import QtCore, QtWidgets                          # noqa: E402
 
-from datum.core.sketch import Sketch                           # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.theme import stylesheet                          # noqa: E402
+from inventcraft.core.sketch import Sketch                           # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                          # noqa: E402
 
 FAILS = []
 

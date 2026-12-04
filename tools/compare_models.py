@@ -46,7 +46,7 @@ def _parts(paths: List[str]) -> List[str]:
 
 
 def _measure_one(path: str) -> Dict[str, Any]:
-    os.environ["DATUM_NO_BODY_CACHE"] = "1"
+    os.environ["INVENTCRAFT_NO_BODY_CACHE"] = "1"
     sys.path.insert(0, ROOT)
     from OCP.BRepBndLib import BRepBndLib
     from OCP.BRepGProp import BRepGProp
@@ -56,7 +56,7 @@ def _measure_one(path: str) -> Dict[str, Any]:
                             TopAbs_VERTEX)
     from OCP.TopExp import TopExp
     from OCP.TopTools import TopTools_IndexedMapOfShape
-    from datum.core.document import Document
+    from inventcraft.core.document import Document
 
     def count(shape, kind) -> int:
         found = TopTools_IndexedMapOfShape()
@@ -143,9 +143,9 @@ def toggle(paths: List[str]) -> int:
                                                              "on.json")
     for target, flag in ((off, "1"), (on, "")):
         env = dict(os.environ)
-        env.pop("DATUM_NO_PROVENANCE", None)
+        env.pop("INVENTCRAFT_NO_PROVENANCE", None)
         if flag:
-            env["DATUM_NO_PROVENANCE"] = flag
+            env["INVENTCRAFT_NO_PROVENANCE"] = flag
         subprocess.run([sys.executable, os.path.abspath(__file__), "measure",
                         target] + list(paths), env=env, check=True)
     return diff(off, on)

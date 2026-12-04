@@ -3,7 +3,7 @@
 The file used here is made on the spot with OpenCASCADE's own assembly
 writer, so it has everything a real export has: named products, a part
 used several times, a sub-assembly placed twice, rotations and colours.
-Opened, the assembly DATUM writes must be the same machine: the same
+Opened, the assembly InventCraft writes must be the same machine: the same
 volume, every solid where it was, each part once however often it is
 used, and the folder still good after it has been moved.
 """
@@ -15,8 +15,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_stepimport_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+WORK = tempfile.mkdtemp(prefix="ic_stepimport_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec, gp_Ax2  # noqa
 from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor        # noqa
@@ -28,9 +28,9 @@ from OCP.TDocStd import TDocStd_Document                             # noqa
 from OCP.TopLoc import TopLoc_Location                               # noqa
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool       # noqa
 
-from datum.core import fileformat, fileio, geometry, kernel, stepimport  # noqa
-from datum.core.assembly import AssemblyDocument                     # noqa
-from datum.core.document import Document                             # noqa
+from inventcraft.core import fileformat, fileio, geometry, kernel, stepimport  # noqa
+from inventcraft.core.assembly import AssemblyDocument                     # noqa
+from inventcraft.core.document import Document                             # noqa
 
 FAILS = []
 
@@ -172,7 +172,7 @@ check("moved somewhere else it still opens whole",
 
 
 print()
-print("a mirrored placement, which a DATUM placement cannot hold")
+print("a mirrored placement, which a InventCraft placement cannot hold")
 
 left = stepimport.Product(key=1, name="Handle",
                          shape=geometry.box(50, 10, 10).move(10).shape)

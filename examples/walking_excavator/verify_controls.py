@@ -14,8 +14,8 @@ import time
 from . import render, motion as M
 from .common import OUT
 from .controls import control_sets
-from datum.core import rules
-from datum.ui.rules_ui import FormDialog
+from inventcraft.core import rules
+from inventcraft.ui.rules_ui import FormDialog
 from PySide6 import QtCore, QtWidgets
 
 

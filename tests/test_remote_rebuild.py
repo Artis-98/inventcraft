@@ -14,23 +14,23 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_remote_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_DOCUMENTS"] = os.path.join(WORK, "Documents")
+WORK = tempfile.mkdtemp(prefix="ic_remote_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_DOCUMENTS"] = os.path.join(WORK, "Documents")
 # workers on, which the harness otherwise switches off for window tests
-os.environ["DATUM_NO_WORKERS"] = ""
-os.environ["DATUM_WORKERS"] = "2"
+os.environ["INVENTCRAFT_NO_WORKERS"] = ""
+os.environ["INVENTCRAFT_WORKERS"] = "2"
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.core import document as core_document  # noqa: E402
-from datum.core import kernel, rules, workers  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.ui import rules_ui  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import document as core_document  # noqa: E402
+from inventcraft.core import kernel, rules, workers  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.ui import rules_ui  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)
@@ -61,7 +61,7 @@ def local_volume(changes):
 
 
 sample = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
-    __file__))), "examples", "railing", "Stair Railing.pdat")
+    __file__))), "examples", "railing", "Stair Railing.icpart")
 stair = os.path.join(WORK, "Stair Railing.icpart")
 shutil.copy(sample, stair)
 rules.trust_path(stair)

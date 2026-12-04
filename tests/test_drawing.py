@@ -10,23 +10,23 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.core import drawing as dwg                              # noqa: E402
-from datum.core import fileformat, hlr, kernel, templates          # noqa: E402
-from datum.core import views as viewgen                            # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.drawing import (                                   # noqa: E402
+from inventcraft.core import drawing as dwg                              # noqa: E402
+from inventcraft.core import fileformat, hlr, kernel, templates          # noqa: E402
+from inventcraft.core import views as viewgen                            # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.drawing import (                                   # noqa: E402
     Annotation, BASE, DETAIL, DIAMETER, DrawingDocument, LINEAR, PROJECTED,
     SECTION, View, WITH_HIDDEN,
 )
-from datum.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)
-WORK = tempfile.mkdtemp(prefix="datum_drawing_")
+WORK = tempfile.mkdtemp(prefix="ic_drawing_")
 
 
 def check(name, cond, extra=""):
@@ -497,7 +497,7 @@ check("Update redraws it", near(base2.projection.width, 80.0),
 check("and it is no longer out of date", not report.stale, report.message)
 
 print("a model that has gone is reported, not crashed over")
-gone_folder = tempfile.mkdtemp(prefix="datum_drawing_gone_")
+gone_folder = tempfile.mkdtemp(prefix="ic_drawing_gone_")
 doomed = make_part("doomed", [("box", 20, 20, 20, "new")])
 doc3, sheet3, base3 = drawing_of(part=doomed)
 viewgen.Generator().rebuild(doc3)
@@ -531,7 +531,7 @@ check("but not the path, so it is untitled", started.path == "")
 check("and not the template's own views",
       not any(s.views for s in started.sheets))
 
-project = tempfile.mkdtemp(prefix="datum_drawing_project_")
+project = tempfile.mkdtemp(prefix="ic_drawing_project_")
 started.properties["Company"] = "IITEG"
 started.path = os.path.join(project, "some.icdraw")
 started.save()
@@ -547,7 +547,7 @@ check("and saving it did not move the drawing",
 # ==========================================================================
 print("output: PDF, SVG, DXF and a picture")
 
-from datum.ui import drawingexport                                 # noqa: E402
+from inventcraft.ui import drawingexport                                 # noqa: E402
 
 doc, sheet, base = drawing_of()
 doc.properties["Title"] = "OUTPUT TEST"
@@ -592,9 +592,9 @@ check("the second page grew the file",
 # ==========================================================================
 print("a parts list counts what an assembly is made of")
 
-from datum.core import bom                                        # noqa: E402
-from datum.core.assembly import AssemblyDocument, Occurrence      # noqa: E402
-from datum.core.drawing import BALLOON, PartsList                 # noqa: E402
+from inventcraft.core import bom                                        # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument, Occurrence      # noqa: E402
+from inventcraft.core.drawing import BALLOON, PartsList                 # noqa: E402
 
 PLATE = make_part("plate", [("box", 40, 40, 5, "new")])
 PIN = make_part("pin", [("cylinder", 4, 30, 0, "new")])

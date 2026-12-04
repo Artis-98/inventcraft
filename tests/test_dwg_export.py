@@ -23,12 +23,12 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets                                    # noqa: E402
 
-from datum.core import drawing as dwg_doc                       # noqa: E402
-from datum.core import dwgwrite, dxf                            # noqa: E402
-from datum.ui import export_dialog                              # noqa: E402
+from inventcraft.core import drawing as dwg_doc                       # noqa: E402
+from inventcraft.core import dwgwrite, dxf                            # noqa: E402
+from inventcraft.ui import export_dialog                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_dwg_")
+WORK = tempfile.mkdtemp(prefix="ic_dwg_")
 
 
 def check(name, cond, extra=""):

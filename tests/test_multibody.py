@@ -11,14 +11,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     CUT, INTERSECT, JOIN, NEW_BODY, OPERATIONS, OPERATION_LABELS,
     ExtrudeFeature, FilletFeature, PrimitiveFeature, SketchFeature,
 )
-from datum.core.naming import RefSet                               # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
+from inventcraft.core.naming import RefSet                               # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
 
 FAILED = []
 
@@ -30,7 +30,7 @@ def check(label, ok, extra=""):
         FAILED.append(label)
 
 
-WORK = tempfile.mkdtemp(prefix="datum-mb-")
+WORK = tempfile.mkdtemp(prefix="ic-mb-")
 
 
 def block(doc, x, y, z, dx=60, dy=40, dz=20, op=JOIN, name=""):

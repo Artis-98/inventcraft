@@ -15,11 +15,11 @@ import harness  # noqa: E402,F401
 import faulthandler  # noqa: E402
 faulthandler.dump_traceback_later(900, exit=True)
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 WORK = tempfile.mkdtemp(prefix="ic_batch8ui_")
 os.environ["APPDATA"] = WORK
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "config")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "config")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 from PySide6 import QtWidgets                                     # noqa: E402
 
@@ -35,15 +35,15 @@ QtWidgets.QFileDialog.getSaveFileName = staticmethod(
     lambda *a, **k: (SAVE_AS.pop(0) if SAVE_AS else "", ""))
 QtWidgets.QDialog.exec = lambda self: QtWidgets.QDialog.Accepted
 
-from datum.core import drawing as dwg, frames, gcode, punches  # noqa: E402
-from datum.core import sheetmetal as sm                          # noqa: E402
-from datum.core.assembly import AssemblyDocument                 # noqa: E402
-from datum.core.document import Document                         # noqa: E402
-from datum.core.features import (ContourFlangeFeature,           # noqa: E402
+from inventcraft.core import drawing as dwg, frames, gcode, punches  # noqa: E402
+from inventcraft.core import sheetmetal as sm                          # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                 # noqa: E402
+from inventcraft.core.document import Document                         # noqa: E402
+from inventcraft.core.features import (ContourFlangeFeature,           # noqa: E402
                                  SketchFeature)
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa
-from datum.ui import manufacture_ui as mu                        # noqa: E402
-from datum.ui.main_window import MainWindow, TAB_SHEET           # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa
+from inventcraft.ui import manufacture_ui as mu                        # noqa: E402
+from inventcraft.ui.main_window import MainWindow, TAB_SHEET           # noqa: E402
 
 
 def check(name, cond, extra=""):
@@ -106,7 +106,7 @@ table.close()
 dialog = mu.shop(win)
 dialog.edits["brake_length"].setValue(1000.0)
 dialog.accept()
-from datum.core import sheetrules  # noqa: E402
+from inventcraft.core import sheetrules  # noqa: E402
 check("Shop keeps the press brake", sheetrules.load_shop().brake_length
       == 1000.0)
 lib = mu.punch_library(win)
@@ -142,7 +142,7 @@ w.setCurrentIndex(w.findData("Round 10"))
 pump()
 dlg.commit()
 pump()
-from datum.core.punches import PunchFeature  # noqa: E402
+from inventcraft.core.punches import PunchFeature  # noqa: E402
 made = [f for f in win.document.features if isinstance(f, PunchFeature)]
 check("and cuts the punch", made and made[0].tool == "Round 10"
       and win.document.last_report.ok)
@@ -216,7 +216,7 @@ check("Line Number sets every picked member's",
                      frames.open_frame(frame_doc.path).frame.members))
 
 print("Weld Symbols and Bend Table on a drawing")
-from datum.core import manual  # noqa: E402
+from inventcraft.core import manual  # noqa: E402
 draw = dwg.DrawingDocument()
 draw.path = os.path.join(WORK, "Frame.icdraw")
 sheet = draw.add_sheet("A3", dwg.LANDSCAPE)
@@ -256,7 +256,7 @@ o = SketchFeature()
 o.sketch = Sketch(STANDARD_PLANES["XY"], "O")
 o.sketch.add_rectangle((0, 0), (120, 80))
 plate.add_feature(o)
-from datum.core.features import ExtrudeFeature  # noqa: E402
+from inventcraft.core.features import ExtrudeFeature  # noqa: E402
 e = ExtrudeFeature()
 e.distance = "3"
 e.profiles.add(o.id, (60, 40))
@@ -267,7 +267,7 @@ cam.sheet_width, cam.sheet_height = "1000", "600"
 win.cam_ui.rebuild()
 cam.auto_arrange()
 win.cam_ui.rebuild()
-from datum.ui.cam_ui import SheetDialog  # noqa: E402
+from inventcraft.ui.cam_ui import SheetDialog  # noqa: E402
 sd = SheetDialog(win.cam_ui)
 sd.process.setCurrentIndex(sd.process.findData("Plasma, 1 to 3 mm steel"))
 pump()

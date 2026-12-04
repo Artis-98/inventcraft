@@ -1,4 +1,4 @@
-"""Provenance: which feature made which face (datum/core/provenance.py).
+"""Provenance: which feature made which face (inventcraft/core/provenance.py).
 
 Four things are checked, in this order:
 
@@ -35,14 +35,14 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface  # noqa
 from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType  # noqa: E402
 from OCP.TopoDS import TopoDS  # noqa: E402
 
-from datum.core import kernel, provenance  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import FilletFeature  # noqa: E402
-from datum.core.naming import RefSet, ShapeRef  # noqa: E402
+from inventcraft.core import kernel, provenance  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import FilletFeature  # noqa: E402
+from inventcraft.core.naming import RefSet, ShapeRef  # noqa: E402
 
 FAST = "--fast" in sys.argv
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_prov_")
+WORK = tempfile.mkdtemp(prefix="ic_prov_")
 
 
 def check(name, cond, extra=""):
@@ -244,7 +244,7 @@ check("the shape is the one extrude makes",
 
 print("a body travels")
 before = role_table(doc)
-from datum.core import bodycache, prefs  # noqa: E402
+from inventcraft.core import bodycache, prefs  # noqa: E402
 bodycache.FOLDER = os.path.join(WORK, "bodies")
 prefs.config_path = lambda *p: os.path.join(WORK, *p)
 shape = doc.shape
@@ -264,7 +264,7 @@ check("and still knows its roles, by index",
 check("naming the same kinds of face",
       sorted(signature(loaded).values()) == sorted(signature(shape).values()))
 
-from datum.core import worker  # noqa: E402
+from inventcraft.core import worker  # noqa: E402
 request = {"key": "k1", "path": "", "data": doc.to_dict(),
            "trusted": False, "rollback": None, "have": [], "prime": False}
 result = worker._rebuild("k1", "", request["data"], False)
@@ -339,7 +339,7 @@ if not FAST:
     with open(os.path.join(HERE, "data", "example_parts.json"),
               encoding="utf-8") as handle:
         want = json.load(handle)
-    os.environ["DATUM_NO_BODY_CACHE"] = "1"
+    os.environ["INVENTCRAFT_NO_BODY_CACHE"] = "1"
     bad = []
     for rel, w in sorted(want.items()):
         got = compare_models._measure_one(os.path.join(REPO, rel))

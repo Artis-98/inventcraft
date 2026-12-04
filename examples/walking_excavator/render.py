@@ -19,18 +19,18 @@ import traceback
 
 ROOT=Path(__file__).resolve().parents[2]
 QA=ROOT/'build/walking-qa'
-os.environ['DATUM_CONFIG_DIR']=str(QA/'render-settings')
-os.environ['DATUM_DOCUMENTS']=str(QA/'documents')
-os.environ['DATUM_SETTINGS_ORG']='InventCraftWalkingExcavatorRender'
+os.environ['INVENTCRAFT_CONFIG_DIR']=str(QA/'render-settings')
+os.environ['INVENTCRAFT_DOCUMENTS']=str(QA/'documents')
+os.environ['INVENTCRAFT_SETTINGS_ORG']='InventCraftWalkingExcavatorRender'
 QA.mkdir(parents=True,exist_ok=True)
-Path(os.environ['DATUM_CONFIG_DIR']).mkdir(parents=True,exist_ok=True)
-Path(os.environ['DATUM_DOCUMENTS']).mkdir(parents=True,exist_ok=True)
+Path(os.environ['INVENTCRAFT_CONFIG_DIR']).mkdir(parents=True,exist_ok=True)
+Path(os.environ['INVENTCRAFT_DOCUMENTS']).mkdir(parents=True,exist_ok=True)
 sys.path.insert(0,str(ROOT))
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from datum.core import kernel
-from datum.ui import icons, theme
-from datum.ui.main_window import MainWindow
+from inventcraft.core import kernel
+from inventcraft.ui import icons, theme
+from inventcraft.ui.main_window import MainWindow
 
 
 def pump(app,seconds=.25):

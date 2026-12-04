@@ -12,16 +12,16 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORK = tempfile.mkdtemp(prefix="datum_looks_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_NO_RESULT_CACHE"] = "1"
-os.environ.pop("DATUM_NO_WORKERS", None)
-os.environ["DATUM_WORKERS"] = "4"
+WORK = tempfile.mkdtemp(prefix="ic_looks_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_NO_RESULT_CACHE"] = "1"
+os.environ.pop("INVENTCRAFT_NO_WORKERS", None)
+os.environ["INVENTCRAFT_WORKERS"] = "4"
 
-from datum.core import document as docmod        # noqa: E402
-from datum.core import kernel, workers           # noqa: E402
-from datum.core.document import Document         # noqa: E402
-from datum.core.features import MoveFeature, SketchFeature  # noqa: E402
+from inventcraft.core import document as docmod        # noqa: E402
+from inventcraft.core import kernel, workers           # noqa: E402
+from inventcraft.core.document import Document         # noqa: E402
+from inventcraft.core.features import MoveFeature, SketchFeature  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from quick_looks_parts import plates  # noqa: E402

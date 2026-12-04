@@ -5,9 +5,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import drawing as dwg, hlr, sheetmetal         # noqa: E402
-from datum.core.document import Document                       # noqa: E402
-from datum.core.views import Generator                     # noqa: E402
+from inventcraft.core import drawing as dwg, hlr, sheetmetal         # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
+from inventcraft.core.views import Generator                     # noqa: E402
 
 FAILS = []
 

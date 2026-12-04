@@ -1,7 +1,7 @@
 # Third-party notices
 
-The MIT licence in `LICENSE` covers DATUM's own source. A built and
-installed DATUM also ships the libraries below, each unmodified, and each
+The MIT licence in `LICENSE` covers InventCraft's own source. A built and
+installed InventCraft also ships the libraries below, each unmodified, and each
 under its own terms.
 
 | Library | Used for | Licence |
@@ -12,18 +12,18 @@ under its own terms.
 | **NumPy** | The least-squares solver behind sketches and assembly constraints | BSD 3-clause |
 | **cryptography** | Verifying that an update really came from IITEG | Apache-2.0 / BSD 3-clause |
 | **mcp** (Model Context Protocol SDK) | Optional: the MCP server that lets AI agents drive InventCraft | MIT |
-| **Python** | The runtime DATUM is written in | PSF |
+| **Python** | The runtime InventCraft is written in | PSF |
 
 ## On the LGPL libraries
 
 Qt and OpenCASCADE are LGPL, which asks that anybody who receives a binary
 can replace those libraries with their own build.
 
-A DATUM installation is one folder, and every one of these arrives as its
-own file inside it rather than being linked into `DATUM.exe`:
+A InventCraft installation is one folder, and every one of these arrives as its
+own file inside it rather than being linked into `InventCraft.exe`:
 
 ```
-DATUM.exe
+InventCraft.exe
 _internal/
     PySide6/            Qt
     cadquery_ocp.libs/  OpenCASCADE
@@ -40,10 +40,10 @@ have it from us, write to <ic@iiteg.com>.
 
 ## The standard parts library
 
-The fastener, bearing and profile tables in `datum/stdlib` are not
-DATUM's own code and are not under its MIT licence. Each file names its
-source and licence; `datum/stdlib/README.md` lists them, and the full
-texts are in `datum/stdlib/LICENSES/`.
+The fastener, bearing and profile tables in `inventcraft/stdlib` are not
+InventCraft's own code and are not under its MIT licence. Each file names its
+source and licence; `inventcraft/stdlib/README.md` lists them, and the full
+texts are in `inventcraft/stdlib/LICENSES/`.
 
 | Source | What came from it | Licence |
 | --- | --- | --- |
@@ -58,5 +58,5 @@ commercial CAD program's library.
 ## Trademarks
 
 Autodesk, Inventor, SolidWorks and Windows belong to their respective
-owners and are referred to only to describe what DATUM is like. DATUM is
+owners and are referred to only to describe what InventCraft is like. InventCraft is
 not affiliated with, endorsed by, or derived from any of them.

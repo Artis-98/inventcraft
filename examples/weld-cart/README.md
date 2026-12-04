@@ -40,5 +40,5 @@ is never committed) and run
 That is how the pictures on the website are made, into a folder of their
 own so this one is left as it is:
 
-    DATUM_CART_OUT=<somewhere> python examples/build_cart.py --vendor
-    DATUM_CART_OUT=<somewhere> python tests/shot_cart.py
+    INVENTCRAFT_CART_OUT=<somewhere> python examples/build_cart.py --vendor
+    INVENTCRAFT_CART_OUT=<somewhere> python tests/shot_cart.py

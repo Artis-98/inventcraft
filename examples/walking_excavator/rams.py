@@ -62,5 +62,5 @@ def ram(lib, name, closed, stroke, bore, rod, eye_r, pin, eye_w, barrel=DARK, ba
 
 def _side_plane(depth):
     """A plane facing -Y inside the barrel wall, for a port boss."""
-    from datum.core.sketch import SketchPlane
+    from inventcraft.core.sketch import SketchPlane
     return SketchPlane((0, -depth, 0), (0, -1, 0), (1, 0, 0), 'port side')

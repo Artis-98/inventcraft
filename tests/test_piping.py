@@ -15,15 +15,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import frames, kernel, piping                    # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import PipeRunFeature, SketchFeature     # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane                 # noqa: E402
+from inventcraft.core import frames, kernel, piping                    # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import PipeRunFeature, SketchFeature     # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane                 # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_piping_")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+WORK = tempfile.mkdtemp(prefix="ic_piping_")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 
 def check(name, cond, extra=""):
@@ -196,7 +196,7 @@ check("a pipe's part is known as the Frame Generator's",
       frames.is_member_part(os.path.join(folder, bent.part)))
 
 print("a run from one sketch into another")
-from datum.core.sketch import STANDARD_PLANES                     # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES                     # noqa: E402
 riser = Document()
 floor = SketchFeature(name="Floor")
 floor.sketch = Sketch(SketchPlane((0.0, 0.0, 300.0), (0.0, 0.0, 1.0)),
@@ -265,7 +265,7 @@ folder3 = os.path.dirname(frame3.path)
 check("and an elbow goes in at each corner between them",
       sorted(f["part"] for f in frame3.frame.fittings)
       == ["Elbow 90 15.icpart"] * 2, frame3.frame.fittings)
-from datum.core import piping_fittings                            # noqa: E402
+from inventcraft.core import piping_fittings                            # noqa: E402
 sock = piping_fittings.socket(15.0)
 floor_pipe = next(m for m in frame3.frame.members if m.sketch == fid)
 fp = Document.load(os.path.join(folder3, floor_pipe.part))
@@ -371,7 +371,7 @@ shop.rebuild()
 check("and the whole lot builds in the assembly", shop.shape is not None)
 
 print("each corner a bend or an elbow, switched one by one")
-from datum.core import pipe_corners                               # noqa: E402
+from inventcraft.core import pipe_corners                               # noqa: E402
 # the riser run from before, merged: one pipe, two bends
 c = pipe_corners.corners(frame2)
 check("a merged run's two corners are bends, either can be an elbow",

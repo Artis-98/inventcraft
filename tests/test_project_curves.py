@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["DATUM_NO_WORKERS"] = "1"
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge           # noqa: E402
 from OCP.GC import GC_MakeArcOfCircle                            # noqa: E402
@@ -21,9 +21,9 @@ from OCP.GeomConvert import GeomConvert                          # noqa: E402
 from OCP.TColgp import TColgp_Array1OfPnt                        # noqa: E402
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt               # noqa: E402
 
-from datum.core import kernel                                    # noqa: E402
-from datum.core.features import cast_onto                        # noqa: E402
-from datum.core.sketch import STANDARD_PLANES, Sketch            # noqa: E402
+from inventcraft.core import kernel                                    # noqa: E402
+from inventcraft.core.features import cast_onto                        # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch            # noqa: E402
 
 FAILS = []
 XY = STANDARD_PLANES["XY"]

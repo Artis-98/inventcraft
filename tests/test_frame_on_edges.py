@@ -14,18 +14,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import frames, kernel                              # noqa: E402
-from datum.core.assembly import AssemblyDocument                   # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import PrimitiveFeature                   # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import frames, kernel                              # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                   # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_frame_edges_")
+WORK = tempfile.mkdtemp(prefix="ic_frame_edges_")
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 win = MainWindow()
 win.resize(1300, 850)

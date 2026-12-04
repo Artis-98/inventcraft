@@ -11,12 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import hlr, viewsetup                             # noqa: E402
-from datum.core import views as viewgen                           # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import PrimitiveFeature                  # noqa: E402
-from datum.core.viewsetup import ViewSetup                        # noqa: E402
+from inventcraft.core import hlr, viewsetup                             # noqa: E402
+from inventcraft.core import views as viewgen                           # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                  # noqa: E402
+from inventcraft.core.viewsetup import ViewSetup                        # noqa: E402
 
 FAILS = []
 
@@ -82,7 +82,7 @@ check("and Reset puts the stock ones back", setup2.is_default())
 
 print("a part modelled at an odd angle, drawn square once Front is set")
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf                # noqa: E402
-from datum.core import kernel                                     # noqa: E402
+from inventcraft.core import kernel                                     # noqa: E402
 
 slab = kernel.rotate(kernel.box(60, 20, 40), (0, 0, 0), (1, 2, 3), 37.0)
 spin = gp_Trsf()
@@ -137,13 +137,13 @@ twin = AssemblyDocument()
 twin.load_dict(assembly.to_dict())
 check("an assembly keeps its own too", same(twin.view.front, (0, 1, 0)))
 
-folder = tempfile.mkdtemp(prefix="datum_viewsetup_")
-path = os.path.join(folder, "Turned.pdat")
+folder = tempfile.mkdtemp(prefix="ic_viewsetup_")
+path = os.path.join(folder, "Turned.icpart")
 doc.save(path)
 read = viewsetup.of_file(path)
 check("read back from the saved part", same(read.front, (1, 0, 0)), read)
 check("a file that is not there has the stock setup",
-      viewsetup.of_file(os.path.join(folder, "missing.pdat")).is_default())
+      viewsetup.of_file(os.path.join(folder, "missing.icpart")).is_default())
 
 print("a drawing's views follow it")
 front_look = read.orientation("front")[0]
@@ -154,7 +154,7 @@ check("where the stock names would have called it Right",
 
 from PySide6 import QtWidgets                                     # noqa: E402
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-from datum.ui.sheetcube import OrientationCube                    # noqa: E402
+from inventcraft.ui.sheetcube import OrientationCube                    # noqa: E402
 
 cube = OrientationCube()
 cube.set_setup(read)

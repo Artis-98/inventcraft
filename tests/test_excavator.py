@@ -14,9 +14,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import kernel                                  # noqa: E402
-from datum.core.assembly import open_any                       # noqa: E402
-from datum.core.materials import library                       # noqa: E402
+from inventcraft.core import kernel                                  # noqa: E402
+from inventcraft.core.assembly import open_any                       # noqa: E402
+from inventcraft.core.materials import library                       # noqa: E402
 
 FAILS = []
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -32,7 +32,7 @@ def check(name, cond, extra=""):
 
 print("the assembly")
 
-asm = open_any(os.path.join(SRC, "Excavator.adat"))
+asm = open_any(os.path.join(SRC, "Excavator.icasm"))
 report = asm.rebuild()
 check("it rebuilds without error", report.ok and not report.errors,
       report.message)
@@ -46,11 +46,11 @@ counts = collections.Counter(os.path.basename(o.ref.path)
                              for o in asm.occurrences)
 check("26 unique parts", len(counts) == 26, len(counts))
 check("the long pin does the five main pivots",
-      counts.get("Pivot Pin.pdat") == 5, counts.get("Pivot Pin.pdat"))
+      counts.get("Pivot Pin.icpart") == 5, counts.get("Pivot Pin.icpart"))
 check("and the short one the six ram eyes",
-      counts.get("Ram Pin.pdat") == 6, counts.get("Ram Pin.pdat"))
-check("the bucket has its five teeth", counts.get("Bucket Tooth.pdat") == 5,
-      counts.get("Bucket Tooth.pdat"))
+      counts.get("Ram Pin.icpart") == 6, counts.get("Ram Pin.icpart"))
+check("the bucket has its five teeth", counts.get("Bucket Tooth.icpart") == 5,
+      counts.get("Bucket Tooth.icpart"))
 
 box = kernel.bounding_box(asm.shape)
 length, height = box[3] - box[0], box[5] - box[2]
@@ -78,7 +78,7 @@ if bucket is not None and len(links) == 2:
     # number anybody typed: read it back off the part.  It is a 160 wide
     # slot with a round end at each hole, so the holes are that much
     # shorter than the plate.
-    plate = open_any(os.path.join(SRC, "Bucket Link.pdat"))
+    plate = open_any(os.path.join(SRC, "Bucket Link.icpart"))
     plate.rebuild()
     pbox = kernel.bounding_box(plate.shape)
     centres = (pbox[3] - pbox[0]) - 160.0
@@ -119,11 +119,11 @@ print("the paint is still on")
 
 lib = library()
 wanted = {
-    "Boom.pdat": "Paint, Machine Yellow",
-    "Rubber Track.pdat": "Rubber, Black",
-    "Cab Glazing.pdat": "Glass, Clear",
-    "Ram Rod.pdat": "Steel, Polished",
-    "Counterweight.pdat": "Paint, Machine Charcoal",
+    "Boom.icpart": "Paint, Machine Yellow",
+    "Rubber Track.icpart": "Rubber, Black",
+    "Cab Glazing.icpart": "Glass, Clear",
+    "Ram Rod.icpart": "Steel, Polished",
+    "Counterweight.icpart": "Paint, Machine Charcoal",
 }
 for name, appearance in sorted(wanted.items()):
     doc = open_any(os.path.join(SRC, name))
@@ -132,12 +132,12 @@ for name, appearance in sorted(wanted.items()):
     check("  and %s is a real appearance" % appearance,
           appearance in lib.appearances)
 
-glazing = open_any(os.path.join(SRC, "Cab Glazing.pdat"))
+glazing = open_any(os.path.join(SRC, "Cab Glazing.icpart"))
 check("the glass is see-through",
       glazing.material_appearance.opacity < 0.5,
       glazing.material_appearance.opacity)
 
-track = open_any(os.path.join(SRC, "Rubber Track.pdat"))
+track = open_any(os.path.join(SRC, "Rubber Track.icpart"))
 check("and rubber is not steel", abs(track.density - 1.15) < 0.01,
       track.density)
 

@@ -14,17 +14,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                    # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.ui import sheetpaint                                 # noqa: E402
-from datum.ui.main_window import MainWindow                     # noqa: E402
-from datum.ui.titleblock_ui import block_rect                   # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.ui import sheetpaint                                 # noqa: E402
+from inventcraft.ui.main_window import MainWindow                     # noqa: E402
+from inventcraft.ui.titleblock_ui import block_rect                   # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_dimages_")
+WORK = tempfile.mkdtemp(prefix="ic_dimages_")
 
 
 def check(name, cond, extra=""):

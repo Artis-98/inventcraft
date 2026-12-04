@@ -13,17 +13,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-asmtools-tests"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-asmtools-tests"
 
 from PySide6 import QtWidgets                                  # noqa: E402
 
-from datum.core.document import Document                       # noqa: E402
-from datum.core.features import PrimitiveFeature               # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.theme import stylesheet                          # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
+from inventcraft.core.features import PrimitiveFeature               # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                          # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_asmtools_")
+WORK = tempfile.mkdtemp(prefix="ic_asmtools_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
@@ -69,8 +69,8 @@ doc.path = os.path.join(WORK, "rig.icasm")
 ui = win.assembly_ui
 
 # two components, placed straight onto the document
-from datum.core.assembly import Occurrence                     # noqa: E402
-from datum.core import fileformat                              # noqa: E402
+from inventcraft.core.assembly import Occurrence                     # noqa: E402
+from inventcraft.core import fileformat                              # noqa: E402
 
 for source in (BLOCK, PLATE):
     o = Occurrence(id=doc.new_id(),
@@ -118,8 +118,8 @@ check("a grounded one is not", not ui.freely_movable(first.id))
 first.grounded = False
 
 print("so does a constraint naming it")
-from datum.core.assembly import Attachment, AssemblyConstraint  # noqa: E402
-from datum.core import constraints3d                            # noqa: E402
+from inventcraft.core.assembly import Attachment, AssemblyConstraint  # noqa: E402
+from inventcraft.core import constraints3d                            # noqa: E402
 
 c = AssemblyConstraint(id=doc.new_id(), kind=constraints3d.MATE,
                        a=Attachment(occurrence=first.id),
@@ -287,7 +287,7 @@ check("but Place Component is still there",
 # ==========================================================================
 print("a component wears its own appearance, not a palette colour")
 
-from datum.core import materials                                # noqa: E402
+from inventcraft.core import materials                                # noqa: E402
 
 items = []
 real_set = win.viewport.set_components
@@ -354,8 +354,8 @@ check("what was picked is put back after the redraw",
 # ==========================================================================
 print("editing a part in place")
 
-from datum.core import kernel                                  # noqa: E402
-from datum.core.assembly import in_frame_of                    # noqa: E402
+from inventcraft.core import kernel                                  # noqa: E402
+from inventcraft.core.assembly import in_frame_of                    # noqa: E402
 
 ui.rebuild()
 pump(6)
@@ -410,7 +410,7 @@ check("and the assembly is built from the edited part",
 # ==========================================================================
 print("the tree keeps the assembly while a part inside it is edited")
 
-from datum.ui.assembly_browser import ROLE_KIND, ROLE_ID, ROLE_OWNER  # noqa
+from inventcraft.ui.assembly_browser import ROLE_KIND, ROLE_ID, ROLE_OWNER  # noqa
 
 # step back in: the section above ended by returning to the assembly
 first = win.assembly.occurrences[0]
@@ -467,8 +467,8 @@ check("Return puts the tree back to the Assembly view",
 # ==========================================================================
 print("and down through a sub-assembly, one level at a time")
 
-from datum.core.assembly import AssemblyDocument                # noqa: E402
-from datum.core.constraints3d import Placement                 # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                # noqa: E402
+from inventcraft.core.constraints3d import Placement                 # noqa: E402
 
 inner = AssemblyDocument()
 # base_dir follows the path, so the path comes first
@@ -543,7 +543,7 @@ print()
 print("stepping into a part keeps the view where it was")
 
 from OCP.gp import gp_Pnt                                       # noqa: E402
-from datum.core.document import Document as _Part             # noqa: E402
+from inventcraft.core.document import Document as _Part             # noqa: E402
 
 plate_part = _Part.load(PLATE)
 plate_part.rebuild()

@@ -25,7 +25,7 @@ from mcp import ClientSession                               # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 
 FAILS = []
-TMP = tempfile.mkdtemp(prefix="datum_authoring_").replace(chr(92), "/")
+TMP = tempfile.mkdtemp(prefix="ic_authoring_").replace(chr(92), "/")
 
 
 def check(name, cond, extra=""):
@@ -200,7 +200,7 @@ async def project(call):
     check("safe_mode holds in build_project too",
           r.is_error and "subprocess" in text(r)
           and not os.path.exists(TMP + "/S.icpart"), text(r)[:300])
-    from datum.mcp import server
+    from inventcraft.mcp import server
     hints = {t.name: t.annotations for t in await server.server.list_tools()}
     check("build_project says it runs code, as run_script does",
           hints["build_project"] == hints["run_script"])
@@ -231,8 +231,8 @@ async def project(call):
 
 
 def resumed():
-    from datum.bridge import ops, assembly_ops  # noqa: F401 (ops first)
-    from datum.core.assembly import AssemblyDocument
+    from inventcraft.bridge import ops, assembly_ops  # noqa: F401 (ops first)
+    from inventcraft.core.assembly import AssemblyDocument
     d = AssemblyDocument.load(TMP + "/demo.icasm")
     d.rebuild()
     first = assembly_ops.find_interference(d, budget=-1.0)
@@ -249,10 +249,10 @@ def resumed():
 async def main():
     env = dict(os.environ, PYTHONPATH=ROOT, INVENTCRAFT_ALLOW_DIRS=TMP,
                # never the real app's pairing
-               INVENTCRAFT_AGENT_DIR=tempfile.mkdtemp(prefix="datum_pair_"))
+               INVENTCRAFT_AGENT_DIR=tempfile.mkdtemp(prefix="ic_pair_"))
     params = StdioServerParameters(
         command=sys.executable, cwd=ROOT, env=env,
-        args=["-m", "datum.mcp", "--host", "headless", "--code-ask", "no"])
+        args=["-m", "inventcraft.mcp", "--host", "headless", "--code-ask", "no"])
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()

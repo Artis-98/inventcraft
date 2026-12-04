@@ -16,16 +16,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtTest, QtWidgets                   # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.ui import drawing_tools                              # noqa: E402
-from datum.ui.main_window import MainWindow                     # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.ui import drawing_tools                              # noqa: E402
+from inventcraft.ui.main_window import MainWindow                     # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_viewtools_")
+WORK = tempfile.mkdtemp(prefix="ic_viewtools_")
 
 
 def check(name, cond, extra=""):
@@ -190,7 +190,7 @@ check("an aligned one goes where it is dragged too",
 
 print("the browser")
 ui.browser.refresh()
-from datum.ui.drawing_browser import ROLE_KIND                   # noqa: E402
+from inventcraft.ui.drawing_browser import ROLE_KIND                   # noqa: E402
 kinds = []
 stack = [ui.browser.topLevelItem(i)
          for i in range(ui.browser.topLevelItemCount())]

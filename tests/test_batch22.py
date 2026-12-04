@@ -12,16 +12,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_batch22_")
-SHOTS = os.environ.get("DATUM_SHOTS", "")
+WORK = tempfile.mkdtemp(prefix="ic_batch22_")
+SHOTS = os.environ.get("INVENTCRAFT_SHOTS", "")
 
 
 def check(name, cond, extra=""):
@@ -231,8 +231,8 @@ else:
 # ==========================================================================
 print("#12: Text in a sketch, through the window")
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.features import EmbossFeature                      # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.features import EmbossFeature                      # noqa: E402
 NONE = QtCore.Qt.NoModifier
 
 win.new_document(prompt=False)
@@ -437,8 +437,8 @@ check("Ctrl+Z takes it off", not win.document.named_entities,
 # ==========================================================================
 print("renaming a solid breaks nothing that uses it (board #80)")
 
-from datum.core.features import NEW_BODY, PrimitiveFeature        # noqa: E402
-from datum.core.document import Document                          # noqa: E402
+from inventcraft.core.features import NEW_BODY, PrimitiveFeature        # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
 
 win.new_document(prompt=False)
 pump()

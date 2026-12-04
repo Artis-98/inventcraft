@@ -1,8 +1,8 @@
 {
  "leg": {
-  "barrel": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram barrel.icpart",
-  "gland": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram gland.icpart",
-  "rod": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg lift ram rod.icpart",
+  "barrel": "parts/Leg lift ram barrel.icpart",
+  "gland": "parts/Leg lift ram gland.icpart",
+  "rod": "parts/Leg lift ram rod.icpart",
   "closed": 970,
   "stroke": 561,
   "min_span": 970,
@@ -17,9 +17,9 @@
   ]
  },
  "spread": {
-  "barrel": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg spread ram barrel.icpart",
-  "gland": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg spread ram gland.icpart",
-  "rod": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Leg spread ram rod.icpart",
+  "barrel": "parts/Leg spread ram barrel.icpart",
+  "gland": "parts/Leg spread ram gland.icpart",
+  "rod": "parts/Leg spread ram rod.icpart",
   "closed": 464,
   "stroke": 144,
   "min_span": 464,
@@ -34,9 +34,9 @@
   ]
  },
  "steer": {
-  "barrel": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram barrel.icpart",
-  "gland": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram gland.icpart",
-  "rod": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Steering ram rod.icpart",
+  "barrel": "parts/Steering ram barrel.icpart",
+  "gland": "parts/Steering ram gland.icpart",
+  "rod": "parts/Steering ram rod.icpart",
   "closed": 265,
   "stroke": 75,
   "min_span": 265,
@@ -51,9 +51,9 @@
   ]
  },
  "boom": {
-  "barrel": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram barrel.icpart",
-  "gland": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram gland.icpart",
-  "rod": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Boom ram rod.icpart",
+  "barrel": "parts/Boom ram barrel.icpart",
+  "gland": "parts/Boom ram gland.icpart",
+  "rod": "parts/Boom ram rod.icpart",
   "closed": 986,
   "stroke": 425,
   "min_span": 986,
@@ -68,9 +68,9 @@
   ]
  },
  "dipper": {
-  "barrel": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper ram barrel.icpart",
-  "gland": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper ram gland.icpart",
-  "rod": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Dipper ram rod.icpart",
+  "barrel": "parts/Dipper ram barrel.icpart",
+  "gland": "parts/Dipper ram gland.icpart",
+  "rod": "parts/Dipper ram rod.icpart",
   "closed": 1146,
   "stroke": 538,
   "min_span": 1146,
@@ -85,9 +85,9 @@
   ]
  },
  "bucket": {
-  "barrel": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket ram barrel.icpart",
-  "gland": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket ram gland.icpart",
-  "rod": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\parts\\Bucket ram rod.icpart",
+  "barrel": "parts/Bucket ram barrel.icpart",
+  "gland": "parts/Bucket ram gland.icpart",
+  "rod": "parts/Bucket ram rod.icpart",
   "closed": 835,
   "stroke": 402,
   "min_span": 835,

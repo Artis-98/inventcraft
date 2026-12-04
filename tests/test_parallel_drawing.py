@@ -12,13 +12,13 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_pdraw_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ.pop("DATUM_NO_WORKERS", None)
-os.environ["DATUM_WORKERS"] = "4"
+WORK = tempfile.mkdtemp(prefix="ic_pdraw_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ.pop("INVENTCRAFT_NO_WORKERS", None)
+os.environ["INVENTCRAFT_WORKERS"] = "4"
 
-from datum.core import fileformat, views, workers                # noqa: E402
-from datum.core.drawing import (BASE, DETAIL, PROJECTED,         # noqa: E402
+from inventcraft.core import fileformat, views, workers                # noqa: E402
+from inventcraft.core.drawing import (BASE, DETAIL, PROJECTED,         # noqa: E402
                                 WITH_HIDDEN, DrawingDocument, View)
 
 
@@ -29,7 +29,7 @@ def reference(path, base_dir):
         label=os.path.splitext(os.path.basename(path))[0])
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODEL = os.path.join(ROOT, "examples", "excavator", "Excavator.adat")
+MODEL = os.path.join(ROOT, "examples", "excavator", "Excavator.icasm")
 FAILS = []
 
 
@@ -42,7 +42,7 @@ def check(name, cond, extra=""):
 
 def sheet_of_views():
     doc = DrawingDocument()
-    doc.path = os.path.join(WORK, "Excavator.ddat")
+    doc.path = os.path.join(WORK, "Excavator.icdraw")
     sheet = doc.add_sheet("A2")
     base = View(kind=BASE, orientation="front", scale=0.05, x=150, y=250,
                 display=WITH_HIDDEN, name="Front")

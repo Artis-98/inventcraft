@@ -13,10 +13,10 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-WORK = tempfile.mkdtemp(prefix="datum_results_")
-os.environ["DATUM_NO_WORKERS"] = "1"
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_CACHE_DIR"] = os.path.join(WORK, "cache")
+WORK = tempfile.mkdtemp(prefix="ic_results_")
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_CACHE_DIR"] = os.path.join(WORK, "cache")
 
 FAILS = []
 
@@ -31,9 +31,9 @@ def check(name, cond, extra=""):
 MAKE = r'''
 import os, sys, json
 sys.path.insert(0, %(root)r)
-from datum.core import kernel
-from datum.core.document import Document
-from datum.core.features import (CUT, PatternFeature, PrimitiveFeature,
+from inventcraft.core import kernel
+from inventcraft.core.document import Document
+from inventcraft.core.features import (CUT, PatternFeature, PrimitiveFeature,
                                  SketchFeature)
 doc = Document()
 doc.params.add("w", "400")
@@ -55,9 +55,9 @@ print(json.dumps({"volume": kernel.volume(doc.shape)}))
 OPEN = r'''
 import os, sys, json, time
 sys.path.insert(0, %(root)r)
-from datum.core import kernel
-from datum.core import document as docmod
-from datum.core.document import Document
+from inventcraft.core import kernel
+from inventcraft.core import document as docmod
+from inventcraft.core.document import Document
 built = []
 real = docmod.Document._rebuild_here
 doc = Document.load(%(path)r, build=False)
@@ -109,9 +109,9 @@ check("builds again, to the new size",
       (edited.get("edited_volume"), made["volume"]))
 
 print("switched off")
-os.environ["DATUM_NO_RESULT_CACHE"] = "1"
+os.environ["INVENTCRAFT_NO_RESULT_CACHE"] = "1"
 plain = run(OPEN)
-del os.environ["DATUM_NO_RESULT_CACHE"]
+del os.environ["INVENTCRAFT_NO_RESULT_CACHE"]
 check("builds everything", len(plain.get("built", [])) == 4,
       plain.get("built"))
 check("to the same solid", abs(plain.get("volume", 0) - made["volume"])

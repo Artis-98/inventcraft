@@ -12,28 +12,28 @@ import harness  # noqa: E402,F401
 
 
 # keep the test run out of the real recent-files list
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import fileformat, kernel, sheet                   # noqa: E402
-from datum.core.cam import CamDocument                             # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import fileformat, kernel, sheet                   # noqa: E402
+from inventcraft.core.cam import CamDocument                             # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     ExtrudeFeature, HoleFeature, PrimitiveFeature, SketchFeature,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
-from datum.core.toolpath import INSIDE, OUTSIDE                    # noqa: E402
-from datum.ui.cam_ui import (                                      # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
+from inventcraft.core.toolpath import INSIDE, OUTSIDE                    # noqa: E402
+from inventcraft.ui.cam_ui import (                                      # noqa: E402
     CutFaceDialog, PartPlacementDialog, SheetDialog,
 )
-from datum.ui.main_window import (                                 # noqa: E402
+from inventcraft.ui.main_window import (                                 # noqa: E402
     CAM_TABS, TAB_CAM, TAB_MODEL, MainWindow,
 )
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_camui_")
+WORK = tempfile.mkdtemp(prefix="ic_camui_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

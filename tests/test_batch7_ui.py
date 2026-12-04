@@ -16,7 +16,7 @@ import harness  # noqa: E402,F401
 import faulthandler  # noqa: E402
 faulthandler.dump_traceback_later(600, exit=True)
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                     # noqa: E402
 
@@ -31,9 +31,9 @@ for kind in ("information", "warning", "critical", "question"):
         lambda parent, title, text, *a, **k: SAID.append(text) or
         QtWidgets.QMessageBox.Ok))
 
-from datum.core import drawing as dwg                              # noqa: E402
-from datum.core.features import CUT, PrimitiveFeature              # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import drawing as dwg                              # noqa: E402
+from inventcraft.core.features import CUT, PrimitiveFeature              # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 
 def check(name, cond, extra=""):
@@ -77,7 +77,7 @@ win.save_document()
 pump()
 
 print("59, 61, 62: the Parameters window")
-from datum.ui.panels import ParametersDialog, TOLERANCE, EXPRESSION  # noqa
+from inventcraft.ui.panels import ParametersDialog, TOLERANCE, EXPRESSION  # noqa
 dlg = ParametersDialog(doc, win)
 row = dlg.row_of("width")
 dlg.table.item(row, TOLERANCE).setText("±0.2")
@@ -102,7 +102,7 @@ dlg.table.setCurrentCell(row, EXPRESSION)
 pump()
 check("a broken row says why", "did you mean width" in
       dlg.message.text(), dlg.message.text())
-from datum.ui.widgets import NameCompleter                         # noqa: E402
+from inventcraft.ui.widgets import NameCompleter                         # noqa: E402
 edit = QtWidgets.QLineEdit()
 completer = NameCompleter(edit, lambda: ["width", "wall", "gap"])
 edit.setText("wi")
@@ -120,7 +120,7 @@ win.save_document()
 dlg.close()
 
 print("64: appearances")
-from datum.ui.materials_ui import MaterialBrowser                  # noqa: E402
+from inventcraft.ui.materials_ui import MaterialBrowser                  # noqa: E402
 browser = MaterialBrowser(win, appearance=True)
 check("a grid of balls", browser.list.viewMode() ==
       QtWidgets.QListView.IconMode and browser.list.count() >= 45,
@@ -131,8 +131,8 @@ check("its detail", "metal" in browser.detail.text(), browser.detail.text())
 browser.close()
 
 print("65: the rule debugger")
-from datum.core import rules as core_rules                         # noqa: E402
-from datum.ui.rules_ui import RuleEditor                           # noqa: E402
+from inventcraft.core import rules as core_rules                         # noqa: E402
+from inventcraft.ui.rules_ui import RuleEditor                           # noqa: E402
 editor = RuleEditor(core_rules.Rule(name="R", source=(
     "total = 0\nfor i in range(3):\n    total += i\nparams.width = 80 + "
     "total")), doc, win)
@@ -150,7 +150,7 @@ ex = os.path.join(WORK, "excavator")
 shutil.copytree(os.path.join(ROOT, "examples", "walking-excavator"), ex)
 web = next(os.path.join(dp, f) for dp, _d, fs in os.walk(ex) for f in fs
            if f == "Boom 14mm web.icpart")
-from datum.ui.assistant_ui import DesignAssistant                  # noqa: E402
+from inventcraft.ui.assistant_ui import DesignAssistant                  # noqa: E402
 assistant = DesignAssistant(win, web)
 assistant.folder.setText(ex)
 found = assistant.search()
@@ -167,7 +167,7 @@ pdf = win.write_datasheet(os.path.join(WORK, "Plate datasheet.pdf"))
 check("a PDF datasheet", pdf and os.path.getsize(pdf) > 2000)
 
 print("140: render presets")
-from datum.ui.render_ui import RenderDialog                        # noqa: E402
+from inventcraft.ui.render_ui import RenderDialog                        # noqa: E402
 render = RenderDialog(win.viewport, win)
 render.show()
 pump()
@@ -196,7 +196,7 @@ session.dialog.place_requested.emit()
 pump(40)
 sheet = win.drawing.active()
 view = sheet.views[0]
-from datum.core import hlr                                          # noqa: E402
+from inventcraft.core import hlr                                          # noqa: E402
 view.direction = list(hlr.ORIENTATIONS["top"][0])
 view.up = list(hlr.ORIENTATIONS["top"][1])
 view.projection = None
@@ -213,9 +213,9 @@ check("the note names the screw", any("M5 clearance" in (n.text or "")
       [n.text for n in made if n.kind == dwg.LEADER])
 
 print("127: a dimension's tolerance from the model")
-doc_part = __import__("datum.core.document", fromlist=["Document"])
+doc_part = __import__("inventcraft.core.document", fromlist=["Document"])
 dim = next(n for n in made if n.kind == dwg.LINEAR)
-from datum.ui.drawing_ui import DimensionDialog                    # noqa: E402
+from inventcraft.ui.drawing_ui import DimensionDialog                    # noqa: E402
 box = DimensionDialog(win, win.drawing, sheet, dim)
 got = box.from_model()
 check("found on the model", got is not None and got[0] == "width"
@@ -228,7 +228,7 @@ check("GD&T check runs", report is not None)
 check("layout check runs", isinstance(ui.check_layout(), list))
 
 print("67: the Styles Editor's standards")
-from datum.ui.drawing_ui import StylesEditorDialog                 # noqa: E402
+from inventcraft.ui.drawing_ui import StylesEditorDialog                 # noqa: E402
 styles = StylesEditorDialog(win, win.drawing)
 styles.standard.setCurrentText("ANSI")
 styles.use_standard()

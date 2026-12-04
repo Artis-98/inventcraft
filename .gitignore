@@ -12,7 +12,7 @@ release/
 *.manifest
 
 # Signing keys.  The private key never goes in the repo, ever: it is the
-# one thing that decides whether an update DATUM installs is really yours.
+# one thing that decides whether an update InventCraft installs is really yours.
 *.pem
 *.key
 signing-key*

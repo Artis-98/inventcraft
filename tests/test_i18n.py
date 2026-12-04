@@ -8,12 +8,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.core import prefs                                    # noqa: E402
-from datum.ui import i18n                                       # noqa: E402
+from inventcraft.core import prefs                                    # noqa: E402
+from inventcraft.ui import i18n                                       # noqa: E402
 
 FAILS = []
 
@@ -110,7 +110,7 @@ print("the preference")
 p = prefs.Preferences.from_dict({"language": "de"})
 check("kept", p.language == "de" and p.to_dict()["language"] == "de")
 check("English when none", prefs.Preferences.from_dict({}).language == "en")
-from datum.ui import prefs_ui                                    # noqa: E402
+from inventcraft.ui import prefs_ui                                    # noqa: E402
 prefs.prefs().language = "de"
 dialog = prefs_ui.PreferencesDialog()
 check("Preferences offers it, on German",
@@ -155,7 +155,7 @@ check("Polish puts the number where it reads",
       .startswith("Zrzutowano krawędzie: 4."))
 
 print("a long caption on a big ribbon button")
-from datum.ui import ribbon                                      # noqa: E402
+from inventcraft.ui import ribbon                                      # noqa: E402
 button = ribbon.RibbonButton("extrude", "Extrude")
 button.setText("Wyciągnięcie proste")
 check("goes onto two lines", button.text() == "Wyciągnięcie\nproste",

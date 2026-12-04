@@ -1,4 +1,4 @@
-"""The standard parts library in datum/stdlib.
+"""The standard parts library in inventcraft/stdlib.
 
 Every file says where its numbers came from and under which licence;
 every profile size builds and the common European ones have the areas
@@ -16,13 +16,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import frames, kernel, stdlib  # noqa: E402
-from datum.core import standard_parts as sp  # noqa: E402
-from datum.core.document import Document  # noqa: E402
+from inventcraft.core import frames, kernel, stdlib  # noqa: E402
+from inventcraft.core import standard_parts as sp  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_stdlib_")
-os.environ["DATUM_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
+WORK = tempfile.mkdtemp(prefix="ic_stdlib_")
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = os.path.join(WORK, "profiles")
 
 
 def check(name, cond, extra=""):
@@ -166,8 +166,8 @@ check("standards are grouped by the body that issues them",
 
 from PySide6 import QtWidgets  # noqa: E402
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-from datum.core import prefs  # noqa: E402
-from datum.ui.library_dialog import LibraryDialog, library_tree  # noqa: E402
+from inventcraft.core import prefs  # noqa: E402
+from inventcraft.ui.library_dialog import LibraryDialog, library_tree  # noqa: E402
 
 saved = list(prefs.prefs().hidden_standards)
 try:

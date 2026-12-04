@@ -13,18 +13,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.core import kernel, oldversions, prefs                  # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import ExtrudeFeature                     # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core import kernel, oldversions, prefs                  # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import ExtrudeFeature                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_batch20_")
+WORK = tempfile.mkdtemp(prefix="ic_batch20_")
 
 
 def check(name, cond, extra=""):
@@ -131,7 +131,7 @@ check("the setting round trips", prefs.Preferences.from_dict(
       and prefs.Preferences.from_dict({}).old_versions == 1
       and prefs.Preferences.from_dict({"old_versions": "x"}).old_versions
       == 1)
-from datum.ui.prefs_ui import PreferencesDialog                     # noqa: E402
+from inventcraft.ui.prefs_ui import PreferencesDialog                     # noqa: E402
 
 dialog = PreferencesDialog()
 check("and Preferences offers it", dialog.versions_spin.value() == 1
@@ -223,7 +223,7 @@ check("and the arrow goes with the dialog",
 # ==========================================================================
 print("#126 keyboard shortcuts of your own")
 
-from datum.ui import shortcuts                                      # noqa: E402
+from inventcraft.ui import shortcuts                                      # noqa: E402
 
 keys = {c: a.shortcut().toString() for c, a in win._shortcut_actions.items()}
 check("every command in the table has its key on",
@@ -350,9 +350,9 @@ check("closing puts the picking back as it was",
 # ==========================================================================
 print("#190 Split: faces, or a solid in two, along a plane or a face")
 
-from datum.core.features import SplitFeature, WorkPlaneFeature     # noqa: E402
-from datum.core.naming import RefSet                               # noqa: E402
-from datum.ui import icons                                         # noqa: E402
+from inventcraft.core.features import SplitFeature, WorkPlaneFeature     # noqa: E402
+from inventcraft.core.naming import RefSet                               # noqa: E402
+from inventcraft.ui import icons                                         # noqa: E402
 
 check("it has its icons", all(not icons.icon(n, 24).isNull()
                               for n in ("split", "split_faces",
@@ -427,10 +427,10 @@ check("and builds the same from the file",
 # ==========================================================================
 print("#195 solids are picked, by a face or in the tree")
 
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     CUT, JOIN, NEW_BODY, MirrorFeature, PatternFeature, PrimitiveFeature,
 )
-from datum.ui.widgets import SelectionField                        # noqa: E402
+from inventcraft.ui.widgets import SelectionField                        # noqa: E402
 
 
 def block(doc, x, y, z, dx, dy, dz, op=JOIN, name=""):
@@ -526,7 +526,7 @@ check("three pegs along it", near(kernel.volume(win.document.shape),
 
 
 def along_y(edge):
-    from datum.core.features import axis_from_shape
+    from inventcraft.core.features import axis_from_shape
     axis = axis_from_shape(edge)
     return (axis is not None and axis.name == "edge"
             and abs(abs(axis.direction[1]) - 1.0) < 1e-9)
@@ -833,7 +833,7 @@ look, _up = looking()
 check("Fit to View looks the same way, fitted",
       along(look, (0, 0, -1)) and abs(vp.camera_state()[3] - top_camera[3])
       > 1e-6, (look, vp.camera_state()[3]))
-path = os.path.join(WORK, "homed.pdat")
+path = os.path.join(WORK, "homed.icpart")
 win.document.save(path)
 again = Document()
 again.load_dict(json.loads(json.dumps(win.document.to_dict())))
@@ -845,7 +845,7 @@ check("Reset Home: the isometric again", win.document.view.home is None
       and along(look, (-1, 1, -1)), look)
 vp.set_view("front")
 # a copy, since the part itself is open already and only gets its tab back
-fresh = os.path.join(WORK, "homed copy.pdat")
+fresh = os.path.join(WORK, "homed copy.icpart")
 __import__("shutil").copyfile(path, fresh)
 win.open_path(fresh)
 pump()
@@ -923,8 +923,8 @@ check("and the cube's FRONT faces the way it looked from",
 print("Normal To an odd face, then Front, draws it square")
 import math                                                    # noqa: E402
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf               # noqa: E402
-from datum.core import hlr                                     # noqa: E402
-from datum.core.features import plane_from_face                # noqa: E402
+from inventcraft.core import hlr                                     # noqa: E402
+from inventcraft.core.features import plane_from_face                # noqa: E402
 
 slab = kernel.rotate(kernel.box(60, 20, 40), (0, 0, 0), (1, 2, 3), 37.0)
 spin = gp_Trsf()

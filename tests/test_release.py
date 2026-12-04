@@ -18,10 +18,10 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import swap, update                            # noqa: E402
+from inventcraft.core import swap, update                            # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_release_")
+WORK = tempfile.mkdtemp(prefix="ic_release_")
 
 
 def check(name, cond, extra=""):
@@ -52,19 +52,19 @@ print("a release is laid out the way the updater expects to find it")
 
 # what a build produced
 build_0 = os.path.join(WORK, "build-0.2.0")
-write(build_0, "DATUM.exe", "binary v0.2.0")
+write(build_0, "InventCraft.exe", "binary v0.2.0")
 write(build_0, "_internal/Qt6Core.dll", "qt, very large, rarely changes")
 write(build_0, "_internal/vtk.libs/vtkCommonCore.dll", "vtk, never changes")
-write(build_0, "_internal/datum/core/hlr.py", "hlr v1")
-write(build_0, "_internal/datum/ui/theme.py", "theme v1")
-write(build_0, "_internal/datum/templates/ISO A3.icdraw", "a template")
+write(build_0, "_internal/inventcraft/core/hlr.py", "hlr v1")
+write(build_0, "_internal/inventcraft/ui/theme.py", "theme v1")
+write(build_0, "_internal/inventcraft/templates/ISO A3.icdraw", "a template")
 
 build_1 = os.path.join(WORK, "build-0.2.1")
 shutil.copytree(build_0, build_1)
-write(build_1, "DATUM.exe", "binary v0.2.1")
-write(build_1, "_internal/datum/core/hlr.py", "hlr v2, now with hatching")
-write(build_1, "_internal/datum/core/bom.py", "bom, brand new")
-os.remove(os.path.join(build_1, "_internal", "datum", "ui", "theme.py"))
+write(build_1, "InventCraft.exe", "binary v0.2.1")
+write(build_1, "_internal/inventcraft/core/hlr.py", "hlr v2, now with hatching")
+write(build_1, "_internal/inventcraft/core/bom.py", "bom, brand new")
+os.remove(os.path.join(build_1, "_internal", "inventcraft", "ui", "theme.py"))
 
 
 def publish(build, version, server, notes=""):
@@ -99,14 +99,14 @@ check("the feed is at the root", os.path.exists(
 check("each version has its own folder with a manifest",
       os.path.exists(os.path.join(server, "0.2.1", "manifest.json")))
 check("and the files sit beside it, at their own paths",
-      os.path.exists(os.path.join(server, "0.2.1", "_internal", "datum",
+      os.path.exists(os.path.join(server, "0.2.1", "_internal", "inventcraft",
                                   "core", "bom.py")))
 
 
 # ==========================================================================
 print("the updater reads that layout without being told anything extra")
 
-BASE = "https://downloads.invalid/datum/"
+BASE = "https://downloads.invalid/inventcraft/"
 
 
 def serve(url):
@@ -144,23 +144,23 @@ shutil.copytree(build_0, installed)
 
 plan = update.plan_for(manifest, installed, release.version)
 check("the two changed files and the new one are fetched",
-      sorted(plan.download) == ["DATUM.exe",
-                                "_internal/datum/core/bom.py",
-                                "_internal/datum/core/hlr.py"],
+      sorted(plan.download) == ["InventCraft.exe",
+                                "_internal/inventcraft/core/bom.py",
+                                "_internal/inventcraft/core/hlr.py"],
       sorted(plan.download))
 check("Qt is not re-downloaded",
       "_internal/Qt6Core.dll" not in plan.download)
 check("nor is VTK, which is most of the install",
       "_internal/vtk.libs/vtkCommonCore.dll" not in plan.download)
 check("the dropped module is marked for deletion",
-      plan.delete == ["_internal/datum/ui/theme.py"], plan.delete)
+      plan.delete == ["_internal/inventcraft/ui/theme.py"], plan.delete)
 check("and the rest is left alone", plan.unchanged == 3, plan.unchanged)
 
 staged = update.download(plan, release, fetcher=serve)
 check("everything landed in staging", os.path.isdir(staged))
 check("and the installation is still untouched",
-      read(installed, "DATUM.exe") == "binary v0.2.0",
-      read(installed, "DATUM.exe"))
+      read(installed, "InventCraft.exe") == "binary v0.2.0",
+      read(installed, "InventCraft.exe"))
 check("with the update recorded as pending",
       update.pending(installed) == "0.2.1", update.pending(installed))
 
@@ -182,15 +182,15 @@ if os.name == "nt":
         time.sleep(0.2)
 
     check("the executable is the new one",
-          read(installed, "DATUM.exe") == "binary v0.2.1",
-          read(installed, "DATUM.exe"))
+          read(installed, "InventCraft.exe") == "binary v0.2.1",
+          read(installed, "InventCraft.exe"))
     check("the changed module is the new one",
-          read(installed, "_internal/datum/core/hlr.py")
+          read(installed, "_internal/inventcraft/core/hlr.py")
           == "hlr v2, now with hatching")
     check("the new module arrived",
-          read(installed, "_internal/datum/core/bom.py") == "bom, brand new")
+          read(installed, "_internal/inventcraft/core/bom.py") == "bom, brand new")
     check("the dropped module is gone",
-          read(installed, "_internal/datum/ui/theme.py") is None)
+          read(installed, "_internal/inventcraft/ui/theme.py") is None)
     check("Qt was never touched",
           read(installed, "_internal/Qt6Core.dll")
           == "qt, very large, rarely changes")
@@ -198,7 +198,7 @@ if os.name == "nt":
           read(installed, "_internal/vtk.libs/vtkCommonCore.dll")
           == "vtk, never changes")
     check("the template survived",
-          read(installed, "_internal/datum/templates/ISO A3.icdraw")
+          read(installed, "_internal/inventcraft/templates/ISO A3.icdraw")
           == "a template")
 
     print("and afterwards the installation is byte for byte the new build")
@@ -305,23 +305,23 @@ if os.name == "nt":
     # The script was always right. What was wrong was how it got started:
     # CREATE_NO_WINDOW together with DETACHED_PROCESS, which Windows
     # treats as mutually exclusive, so cmd never ran it. The update
-    # prepared, DATUM closed to let it work, a console blinked, and
+    # prepared, InventCraft closed to let it work, a console blinked, and
     # nothing at all was replaced. Testing script_for could never catch
     # that, so this drives swap.apply itself.
     live = os.path.join(WORK, "launch")
     stage = update.staging_dir(live)
     os.makedirs(os.path.join(live, "_internal"), exist_ok=True)
     os.makedirs(stage, exist_ok=True)
-    write(live, "DATUM.exe", "old")
+    write(live, "InventCraft.exe", "old")
     write(live, "_internal/gone.pyd", "drop me")
-    write(stage, "DATUM.exe", "new")
+    write(stage, "InventCraft.exe", "new")
     with open(os.path.join(stage, update.PLAN_FILE), "w",
               encoding="utf-8") as handle:
         json.dump({"version": "9.9.9", "delete": ["_internal/gone.pyd"]},
                   handle)
 
     # A process that is alive when the helper starts and goes away a
-    # moment later, which is what DATUM does. The waiting is the part
+    # moment later, which is what InventCraft does. The waiting is the part
     # that broke: with no console the helper could not tell whether the
     # process was still there, ran out of tries and gave up without
     # touching anything. A test handed a pid that was already gone would
@@ -342,7 +342,7 @@ if os.name == "nt":
     check("the helper actually ran", not os.path.isdir(stage),
           "staging is still there, so nothing was applied")
     check("and replaced the executable",
-          read(live, "DATUM.exe") == "new", read(live, "DATUM.exe"))
+          read(live, "InventCraft.exe") == "new", read(live, "InventCraft.exe"))
     check("and dropped what the release dropped",
           read(live, "_internal/gone.pyd") is None)
 else:

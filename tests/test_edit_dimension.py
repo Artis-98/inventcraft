@@ -12,8 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtWidgets                                   # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.core.drawing import BASE, DrawingDocument, View      # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.core.drawing import BASE, DrawingDocument, View      # noqa: E402
 
 FAILS = []
 
@@ -64,7 +64,7 @@ check("a plain one writes none of it", "tolerance" not in note().to_dict()
 
 print("the dialog")
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-from datum.ui.drawing_ui import DimensionDialog                 # noqa: E402
+from inventcraft.ui.drawing_ui import DimensionDialog                 # noqa: E402
 doc = DrawingDocument()
 sheet = doc.add_sheet("A3")
 view = View(kind=BASE, orientation="front", scale=1.0, x=100, y=100)

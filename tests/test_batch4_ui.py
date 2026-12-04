@@ -12,13 +12,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.core import kernel, threemf                             # noqa: E402
-from datum.core.features import HoleFeature, TeardropFeature      # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import kernel, threemf                             # noqa: E402
+from inventcraft.core.features import HoleFeature, TeardropFeature      # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch4ui_")
@@ -159,7 +159,7 @@ names = sorted(os.path.basename(p) for p in done.get("written", []))
 check("STEP, STL, 3MF and the parts list in one go", len(names) == 4
       and any(n.endswith(".3mf") for n in names), names)
 step = [p for p in done["written"] if p.endswith(".step")]
-from datum.core import fileio                                      # noqa: E402
+from inventcraft.core import fileio                                      # noqa: E402
 cols = [c for _n, c in fileio.step_colours(step[0])] if step else []
 check("the STEP carries the blue", "#2266dd" in cols, cols)
 dlg.close()
@@ -168,7 +168,7 @@ print("printed part features from the ribbon's dialogs")
 win.new_document(prompt=False)
 pump()
 dlg = win.new_print_feature(
-    __import__("datum.core.printfeatures", fromlist=["x"]).HingeFeature)
+    __import__("inventcraft.core.printfeatures", fromlist=["x"]).HingeFeature)
 check("Hinge opens its dialog", type(dlg).__name__ == "HingeDialog",
       type(dlg).__name__)
 dlg.widgets["knuckles"][0].setValue(7)
@@ -189,11 +189,11 @@ dlg.b.set_text("60")
 dlg.c.set_text("3")
 dlg.commit()
 pump()
-from datum.core import printfeatures                             # noqa: E402
+from inventcraft.core import printfeatures                             # noqa: E402
 dlg = win.new_print_feature(printfeatures.LighteningFeature)
 check("Lightening opens with its face picker armed",
       type(dlg).__name__ == "LighteningDialog" and dlg.picker is not None)
-from datum.core.naming import RefSet                               # noqa: E402
+from inventcraft.core.naming import RefSet                               # noqa: E402
 plate = [b for b in win.document.bodies if b.valid][-1].shape
 top = max((f for f in kernel.faces(plate)
            if (kernel.face_normal(f) or (0, 0, 0))[2] > 0.99),

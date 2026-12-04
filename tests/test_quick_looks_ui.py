@@ -12,22 +12,22 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_looks_ui_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_DOCUMENTS"] = os.path.join(WORK, "Documents")
-os.environ["DATUM_NO_RESULT_CACHE"] = "1"
+WORK = tempfile.mkdtemp(prefix="ic_looks_ui_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_DOCUMENTS"] = os.path.join(WORK, "Documents")
+os.environ["INVENTCRAFT_NO_RESULT_CACHE"] = "1"
 # workers on, which the harness otherwise switches off for window tests
-os.environ["DATUM_NO_WORKERS"] = ""
-os.environ["DATUM_WORKERS"] = "4"
+os.environ["INVENTCRAFT_NO_WORKERS"] = ""
+os.environ["INVENTCRAFT_WORKERS"] = "4"
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets  # noqa: E402
 
-from datum.core import document as docmod  # noqa: E402
-from datum.core import kernel, workers  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import document as docmod  # noqa: E402
+from inventcraft.core import kernel, workers  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from quick_looks_parts import plates  # noqa: E402

@@ -14,10 +14,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import frames, kernel, sheetmetal              # noqa: E402
-from datum.core.assembly import open_any                       # noqa: E402
-from datum.core.cam import CamDocument                         # noqa: E402
-from datum.core.document import Document                       # noqa: E402
+from inventcraft.core import frames, kernel, sheetmetal              # noqa: E402
+from inventcraft.core.assembly import open_any                       # noqa: E402
+from inventcraft.core.cam import CamDocument                         # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
 
 FAILS = []
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

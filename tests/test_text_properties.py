@@ -8,12 +8,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["DATUM_NO_WORKERS"] = "1"
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import PrimitiveFeature, SketchFeature    # noqa: E402
-from datum.core.sketch import SketchPlane                          # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import PrimitiveFeature, SketchFeature    # noqa: E402
+from inventcraft.core.sketch import SketchPlane                          # noqa: E402
 
 FAILS = []
 

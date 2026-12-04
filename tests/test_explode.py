@@ -11,8 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(
 
 import numpy as np  # noqa: E402
 
-from datum.core import explode  # noqa: E402
-from datum.core.explode import ExplodedView, Move  # noqa: E402
+from inventcraft.core import explode  # noqa: E402
+from inventcraft.core.explode import ExplodedView, Move  # noqa: E402
 
 
 class ExplodeTest(unittest.TestCase):
@@ -122,7 +122,7 @@ class ExplodeTest(unittest.TestCase):
         self.assertAlmostEqual(loose[0], math.sqrt(0.5))
 
     def test_on_an_assembly(self):
-        from datum.core import assembly
+        from inventcraft.core import assembly
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         doc = assembly.AssemblyDocument.load(os.path.join(
             root, "examples", "weld-cart", "Welding Cart.icasm"))

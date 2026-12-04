@@ -13,20 +13,20 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_sketch_side_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_DOCUMENTS"] = os.path.join(WORK, "Documents")
+WORK = tempfile.mkdtemp(prefix="ic_sketch_side_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_DOCUMENTS"] = os.path.join(WORK, "Documents")
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets  # noqa: E402
 from OCP.TopAbs import TopAbs_REVERSED  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.features import (PrimitiveFeature, SketchFeature,  # noqa
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.features import (PrimitiveFeature, SketchFeature,  # noqa
                                  plane_from_face)
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)

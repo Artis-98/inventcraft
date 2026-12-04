@@ -11,17 +11,17 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORK = tempfile.mkdtemp(prefix="datum_dthread_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_NO_WORKERS"] = "1"
+WORK = tempfile.mkdtemp(prefix="ic_dthread_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
-from datum.core import fileformat, hlr, kernel, threads, views, workers  # noqa
-from datum.core.document import Document                           # noqa
-from datum.core.drawing import (BASE, WITH_HIDDEN, DrawingDocument,  # noqa
+from inventcraft.core import fileformat, hlr, kernel, threads, views, workers  # noqa
+from inventcraft.core.document import Document                           # noqa
+from inventcraft.core.drawing import (BASE, WITH_HIDDEN, DrawingDocument,  # noqa
                                 View)
-from datum.core.features import (CUT, PrimitiveFeature,           # noqa
+from inventcraft.core.features import (CUT, PrimitiveFeature,           # noqa
                                  ThreadFeature)
-from datum.core.naming import RefSet                               # noqa
+from inventcraft.core.naming import RefSet                               # noqa
 
 workers.ENABLED = False
 FAILS = []
@@ -47,7 +47,7 @@ def round_face(shape, radius):
 
 def drawn(path, orientation, display=WITH_HIDDEN, direction=None, up=None):
     doc = DrawingDocument()
-    doc.path = os.path.join(WORK, "t.ddat")
+    doc.path = os.path.join(WORK, "t.icdraw")
     sheet = doc.add_sheet("A3")
     view = View(kind=BASE, orientation=orientation, scale=2.0, x=150,
                 y=150, display=display)

@@ -18,10 +18,10 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.bridge.host import InProcessHost                       # noqa: E402
-from datum.core import bearings                                    # noqa: E402
+from inventcraft.bridge.host import InProcessHost                       # noqa: E402
+from inventcraft.core import bearings                                    # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch3_")
@@ -220,7 +220,7 @@ with open(svg, "w") as handle:
         '20 0 A 20 20 0 0 1 -20 0 Z"/></g>'
         '<path d="M 0 150 C 20 120 60 120 80 150 L 80 180 L 0 180 Z"/>'
         '<text x="5" y="5">left out</text></svg>')
-from datum.core import svgprofile                                  # noqa: E402
+from inventcraft.core import svgprofile                                  # noqa: E402
 drawing = svgprofile.read(svg)
 check("rounded corners and the circle stay true arcs",
       len(drawing.arcs) == 6 and not drawing.circles, drawing.arcs)
@@ -243,7 +243,7 @@ check("100 mm wide over a 200 unit viewBox: the areas in millimetres",
       near(v, want, 2.0), (v, want, r))
 
 print("expressions in sketch text")
-from datum.core.sketch import Sketch                               # noqa: E402
+from inventcraft.core.sketch import Sketch                               # noqa: E402
 sk = Sketch()
 tid = sk.add_text(0, 0, "W {w} mm, {w/3}, {{w}}, {nope}")
 sk.solve({"w": 40})

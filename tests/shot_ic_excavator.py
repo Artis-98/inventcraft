@@ -20,10 +20,10 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets                   # noqa: E402
 
-from datum.core import rules                                   # noqa: E402
-from datum.ui import icons                                     # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.theme import stylesheet                          # noqa: E402
+from inventcraft.core import rules                                   # noqa: E402
+from inventcraft.ui import icons                                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                          # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, "examples", "walking-excavator")
@@ -122,7 +122,7 @@ def inplace():
 
 
 def bom():
-    from datum.ui import bom_ui
+    from inventcraft.ui import bom_ui
     open_machine()
     aim((-0.95, -0.75, -0.42), 0.82, (-330, 0))
     dialog = bom_ui.BomDialog(win, win.assembly, win.session, win.assembly.library)
@@ -136,7 +136,7 @@ def bom():
 
 
 def iclogic():
-    from datum.ui.rules_ui import FormDialog
+    from inventcraft.ui.rules_ui import FormDialog
     open_machine()
     aim((-0.95, -0.75, -0.42), 0.82, (-260, 0))
     ass = win.assembly

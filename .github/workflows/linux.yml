@@ -112,7 +112,7 @@ jobs:
       - name: Version
         id: version
         run: |
-          version=$(python -c "import datum; print(datum.__version__)")
+          version=$(python -c "import inventcraft; print(inventcraft.__version__)")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "InventCraft $version"
 
@@ -126,7 +126,7 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1600x1000x24" python tests/run.py -j 2
 
       - name: Build
-        run: pyinstaller --noconfirm --distpath dist --workpath build/linux tools/datum_linux.spec
+        run: pyinstaller --noconfirm --distpath dist --workpath build/linux tools/inventcraft_linux.spec
 
       - name: Self test
         run: |
@@ -177,24 +177,6 @@ jobs:
               libX11 libxcb > /dev/null
             /dist/InventCraft/InventCraft --checkupdate | tee /tmp/u.txt
             grep -q PASS /tmp/u.txt'
-
-      - name: The published build, on Arch (for information)
-        if: ${{ github.event_name == 'workflow_dispatch' && matrix.arch == 'x86_64' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.2.7 -p "*linux*" -D old || exit 0
-          mkdir -p oldbuild && tar -xzf old/*.tar.gz -C oldbuild
-          docker run --rm -v "$PWD/oldbuild:/old" -v "$PWD/examples:/examples" archlinux:latest bash -c '
-            pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth mesa \
-              libglvnd libxkbcommon-x11 xcb-util-cursor xcb-util-wm \
-              xcb-util-image xcb-util-keysyms xcb-util-renderutil libxi libsm \
-              fontconfig ttf-dejavu dbus > /dev/null
-            cd /tmp
-            LIBGL_DEBUG=verbose timeout 40 xvfb-run -a -s "-screen 0 1600x1000x24" \
-              /old/DATUM/DATUM /examples/excavator/Bucket.pdat > /tmp/old.txt 2>&1
-            grep -iE "GL rendering|MESA|libstdc|GLIBCXX|failed to load|Error" /tmp/old.txt | grep -v Fontconfig | head -30'
 
       - name: Desktop install script
         run: |

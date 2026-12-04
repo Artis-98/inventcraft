@@ -12,9 +12,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtGui, QtWidgets                            # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.core.drawing import BASE, DrawingDocument, View      # noqa: E402
-from datum.ui import sheetpaint                                 # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.core.drawing import BASE, DrawingDocument, View      # noqa: E402
+from inventcraft.ui import sheetpaint                                 # noqa: E402
 
 FAILS = []
 

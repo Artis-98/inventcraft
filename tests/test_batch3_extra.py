@@ -11,9 +11,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import (MoveFeature, PrimitiveFeature,  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import (MoveFeature, PrimitiveFeature,  # noqa: E402
                                  RefSet)
 
 FAILS = []
@@ -66,7 +66,7 @@ check("an old Move Body says nothing of it",
       "origin" not in MoveFeature().field_dict())
 
 print("41: a honeycomb lattice region")
-from datum.core.printfeatures import LighteningFeature  # noqa: E402
+from inventcraft.core.printfeatures import LighteningFeature  # noqa: E402
 doc = box(100, 60, 4)
 top = max(kernel.faces(doc.shape), key=lambda f: kernel.bounding_box(f)[2])
 lf = LighteningFeature(pattern="hex", cell="10", web="2", margin="4",
@@ -84,7 +84,7 @@ lf2.load_fields(lf.field_dict())
 check("the pattern is kept", lf2.pattern == "hex")
 
 print("41: knurl")
-from datum.core.printjoints import KnurlFeature  # noqa: E402
+from inventcraft.core.printjoints import KnurlFeature  # noqa: E402
 
 
 def knurled(pattern, pitch="1.5", r="10", h="30"):
@@ -155,7 +155,7 @@ doc.add_feature(p)
 cross = PrimitiveFeature()
 cross.kind, cross.a, cross.b, cross.c = "box", "20", "1.5", "1.5"
 cross.origin = ["-10", "-0.75", "4.25"]
-from datum.core.features import CUT  # noqa: E402
+from inventcraft.core.features import CUT  # noqa: E402
 cross.operation = CUT
 doc.add_feature(cross)
 doc.rebuild()
@@ -171,9 +171,9 @@ check("a hole through the knurled skin stays a hole (the slow way taken)",
                                                           holed))
 
 print("41: decal")
-from datum.core.printjoints import DecalFeature  # noqa: E402
+from inventcraft.core.printjoints import DecalFeature  # noqa: E402
 ICON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
-    __file__))), "datum", "ui", "assets", "icons", "punch.png")
+    __file__))), "inventcraft", "ui", "assets", "icons", "punch.png")
 doc = box(60, 40, 5)
 v0 = kernel.volume(doc.shape)
 top = max(kernel.faces(doc.shape), key=lambda f: kernel.bounding_box(f)[2])
@@ -215,8 +215,8 @@ import subprocess  # noqa: E402
 for first in ("printjoints", "punches", "printfeatures", "features"):
     out = subprocess.run(
         [sys.executable, "-c",
-         "import datum.core.%s\n"
-         "from datum.core import features as f, printfeatures as pf\n"
+         "import inventcraft.core.%s\n"
+         "from inventcraft.core import features as f, printfeatures as pf\n"
          "print(all(t in f.FEATURE_TYPES for t in ('knurl','punch',"
          "'tab_slot','decal')), len(pf.PRINT_FEATURES) == len(set("
          "pf.PRINT_FEATURES)))" % first],

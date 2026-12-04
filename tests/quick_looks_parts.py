@@ -4,9 +4,9 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.GeomAbs import GeomAbs_Circle
 from OCP.TopoDS import TopoDS
 
-from datum.core import kernel
-from datum.core.document import Document
-from datum.core.features import (CUT, JOIN, NEW_BODY, FilletFeature,
+from inventcraft.core import kernel
+from inventcraft.core.document import Document
+from inventcraft.core.features import (CUT, JOIN, NEW_BODY, FilletFeature,
                                  PatternFeature, PrimitiveFeature)
 
 

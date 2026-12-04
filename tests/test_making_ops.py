@@ -1,4 +1,4 @@
-"""The making ops an agent drives (datum/bridge/make_ops.py): exploded
+"""The making ops an agent drives (inventcraft/bridge/make_ops.py): exploded
 views, how parts are made, 3D milling; and an exploded drawing with steps
 made through the drawing ops, as an assembly manual would be.
 
@@ -13,13 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.bridge.errors import BridgeError  # noqa: E402
-from datum.bridge.host import InProcessHost  # noqa: E402
-from datum.core import explode, fileformat  # noqa: E402
+from inventcraft.bridge.errors import BridgeError  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.core import explode, fileformat  # noqa: E402
 
 FAILS = []
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORK = os.path.join(tempfile.mkdtemp(prefix="datum_making_"), "cart")
+WORK = os.path.join(tempfile.mkdtemp(prefix="ic_making_"), "cart")
 shutil.copytree(os.path.join(ROOT, "examples", "weld-cart"), WORK)
 CART = os.path.join(WORK, "Welding Cart.icasm")
 
@@ -105,7 +105,7 @@ print("an assembly manual")
 dwg = host.call("drawing_create", {"source": CART,
                                    "path": os.path.join(WORK, "Manual.icdraw")}
                 )["doc"] if "drawing_create" in __import__(
-    "datum.bridge.ops", fromlist=["OPS"]).OPS else None
+    "inventcraft.bridge.ops", fromlist=["OPS"]).OPS else None
 if dwg is not None:
     r = host.call("drawing_base_view", {"doc": dwg, "orientation": "iso",
                                         "display": "visible",
@@ -121,8 +121,8 @@ if dwg is not None:
     png = os.path.join(WORK, "manual.png")
     host.call("drawing_export", {"doc": dwg, "path": png})
     check("the sheet exports", os.path.exists(png))
-    from datum.core.drawing import DrawingDocument
-    from datum.core import views as viewgen
+    from inventcraft.core.drawing import DrawingDocument
+    from inventcraft.core import views as viewgen
     d = host.workspace.get(dwg).document if hasattr(host, "workspace") \
         else None
     if d is not None:
@@ -142,7 +142,7 @@ check("written as a drawing and a PDF", os.path.exists(r["path"])
       and os.path.exists(pdf) and os.path.getsize(pdf) > 10000)
 check("not over an existing one",
       raises("WOULD_OVERWRITE", host.call, "manual", {"doc": cart}))
-from datum.core.drawing import DrawingDocument  # noqa: E402
+from inventcraft.core.drawing import DrawingDocument  # noqa: E402
 book = DrawingDocument.load(r["path"])
 step1 = [s for s in book.sheets if s.name == "Step 1"][0]
 check("a step page has no border or title block, a step number and a box",

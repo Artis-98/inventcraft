@@ -20,10 +20,10 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.bridge.host import InProcessHost                       # noqa: E402
-from datum.core import holes, kernel                              # noqa: E402
+from inventcraft.bridge.host import InProcessHost                       # noqa: E402
+from inventcraft.core import holes, kernel                              # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch4_")
@@ -136,7 +136,7 @@ v3, r = volume_of(SIDE + [{"op": "teardrop", "up": "+X"}])
 check("standing on its end there is nothing to do", v3 is None
       and "on its side" in str(r), r)
 
-from datum.core import printing, threemf, fileio, exportall  # noqa: E402
+from inventcraft.core import printing, threemf, fileio, exportall  # noqa: E402
 
 print("the print check")
 cube = kernel.box(20, 20, 20)

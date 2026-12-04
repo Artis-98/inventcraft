@@ -14,19 +14,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.core import kernel                                   # noqa: E402
-from datum.core.features import ExtrudeFeature, SketchFeature   # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane               # noqa: E402
-from datum.ui import drawing_tools, drawpick                    # noqa: E402
-from datum.ui.main_window import MainWindow                     # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.core import kernel                                   # noqa: E402
+from inventcraft.core.features import ExtrudeFeature, SketchFeature   # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane               # noqa: E402
+from inventcraft.ui import drawing_tools, drawpick                    # noqa: E402
+from inventcraft.ui.main_window import MainWindow                     # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_auxiliary_")
+WORK = tempfile.mkdtemp(prefix="ic_auxiliary_")
 SLOPE = math.hypot(30, 30)
 
 
@@ -109,7 +109,7 @@ def lengths(v):
 slope = [i for i in drawpick.items(view) if i.kind == drawpick.LINE
          and abs(math.dist(i.a, i.b) / scale - SLOPE) < 0.05]
 if not slope:
-    from datum.core import hlr
+    from inventcraft.core import hlr
     for name in ("front", "back", "right", "left"):
         view.direction = list(hlr.ORIENTATIONS[name][0])
         view.up = list(hlr.ORIENTATIONS[name][1])

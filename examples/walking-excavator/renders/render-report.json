@@ -1,5 +1,5 @@
 {
-  "assembly": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\Walking Excavator.icasm",
+  "assembly": "../Walking Excavator.icasm",
   "renderer": "InventCraft / OpenCascade",
   "requested_width": 3840,
   "requested_height": 2160,
@@ -14,7 +14,7 @@
   "images": [
     {
       "name": "hero",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\hero.png",
+      "file": "./hero.png",
       "camera": [
         [
           12910.415934658318,
@@ -45,7 +45,7 @@
     },
     {
       "name": "overview",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\overview.png",
+      "file": "./overview.png",
       "camera": [
         [
           -8513.429871242044,
@@ -76,7 +76,7 @@
     },
     {
       "name": "side",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\side.png",
+      "file": "./side.png",
       "camera": [
         [
           1139.4889261903522,
@@ -107,7 +107,7 @@
     },
     {
       "name": "cab-frame-glass",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\cab-frame-glass.png",
+      "file": "./cab-frame-glass.png",
       "camera": [
         [
           10535.342543214629,
@@ -138,7 +138,7 @@
     },
     {
       "name": "leg-and-wheel",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\leg-and-wheel.png",
+      "file": "./leg-and-wheel.png",
       "camera": [
         [
           6583.449588115892,
@@ -169,7 +169,7 @@
     },
     {
       "name": "boom-hydraulics",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\boom-hydraulics.png",
+      "file": "./boom-hydraulics.png",
       "camera": [
         [
           4899.552452123955,
@@ -200,7 +200,7 @@
     },
     {
       "name": "tiltrotator-bucket",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\tiltrotator-bucket.png",
+      "file": "./tiltrotator-bucket.png",
       "camera": [
         [
           11443.308720644702,
@@ -231,7 +231,7 @@
     },
     {
       "name": "chassis-hips",
-      "file": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\chassis-hips.png",
+      "file": "./chassis-hips.png",
       "camera": [
         [
           7320.531768355249,

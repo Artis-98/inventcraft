@@ -11,15 +11,15 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["DATUM_NO_WORKERS"] = "1"
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from OCP.BRep import BRep_Builder                                # noqa: E402
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                  # noqa: E402
 from OCP.TopoDS import TopoDS_Compound                           # noqa: E402
 from OCP.gp import gp_Pnt                                        # noqa: E402
 
-from datum.core import drawing as dwg                            # noqa: E402
-from datum.core import hlr, projcache, views                     # noqa: E402
+from inventcraft.core import drawing as dwg                            # noqa: E402
+from inventcraft.core import hlr, projcache, views                     # noqa: E402
 
 FAILS = []
 

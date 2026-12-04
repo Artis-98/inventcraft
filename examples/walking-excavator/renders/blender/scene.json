@@ -1,5 +1,5 @@
 {
- "obj": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\renders\\blender\\excavator.obj",
+ "obj": "./excavator.obj",
  "materials": [
   "c1d1f22",
   "c2b3036",

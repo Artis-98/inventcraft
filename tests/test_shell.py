@@ -15,7 +15,7 @@ from OCP.BRepPrimAPI import (                                  # noqa: E402
     BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder)
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt                      # noqa: E402
 
-from datum.core import kernel                                  # noqa: E402
+from inventcraft.core import kernel                                  # noqa: E402
 
 FAILS = []
 

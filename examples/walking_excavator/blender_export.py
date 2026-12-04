@@ -20,8 +20,8 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRep import BRep_Tool
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopAbs import TopAbs_REVERSED
-from datum.core.document import Document
-from datum.core import kernel
+from inventcraft.core.document import Document
+from inventcraft.core import kernel
 from . import interference as I
 from .common import OUT
 

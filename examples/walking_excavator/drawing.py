@@ -14,14 +14,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from PySide6 import QtWidgets
 
-from datum.core import fileformat, views, kernel
-from datum.core.assembly import AssemblyDocument
-from datum.core.drawing import (BASE, PROJECTED, BALLOON, LINEAR, WELD, NOTE, DrawingDocument,
+from inventcraft.core import fileformat, views, kernel
+from inventcraft.core.assembly import AssemblyDocument
+from inventcraft.core.drawing import (BASE, PROJECTED, BALLOON, LINEAR, WELD, NOTE, DrawingDocument,
                                 Annotation, View, PartsList, WITH_HIDDEN, three_view_layout)
 from .common import OUT
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-from datum.ui import drawingexport  # noqa: E402
+from inventcraft.ui import drawingexport  # noqa: E402
 
 DEST = OUT / 'drawings'
 MODEL = OUT / 'subassemblies' / 'Boom.icasm'
@@ -147,7 +147,7 @@ def main():
     dim(base, foot, v(dx, dz), 'y', bx[0] - 10)
     dim(base, foot, v(M.BOOM_KNEE[0], 520), 'y', bx[0] - 20)
     # the pin bores
-    from datum.core.drawing import DIAMETER
+    from inventcraft.core.drawing import DIAMETER
     for X, r, ang in ((0.0, 60.3, 45.0), (BL, 55.3, 135.0)):
         a = math.radians(ang)
         doc.add_annotation(sheet, Annotation(kind=DIAMETER, view=base.id,

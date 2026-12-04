@@ -4,8 +4,8 @@ A parametric, history-based solid modeller with an Inventor-style interface,
 built on the OpenCASCADE kernel. Sketch with a constraint solver, model
 solids on a feature tree you can go back into, assemble, draw, and cut.
 
-InventCraft was called DATUM until 0.3.0. Everything DATUM made still
-opens, its settings carry over, and a DATUM install updates itself into
+InventCraft was called InventCraft until 0.3.0. Everything InventCraft made still
+opens, its settings carry over, and a InventCraft install updates itself into
 InventCraft.
 
 [**Download for Windows and Linux**](https://ic.iiteg.com) &nbsp;·&nbsp;
@@ -29,13 +29,13 @@ every joint. See [its README](examples/walking-excavator/README.md).
 ## Running it from source
 
 ```bash
-datum.bat
+InventCraft.bat
 ```
 
 or directly:
 
 ```bash
-.venv\Scripts\python.exe datum.py
+.venv\Scripts\python.exe inventcraft.py
 ```
 
 ## Use it from an AI agent (MCP)
@@ -47,7 +47,7 @@ tree as ordinary features you can open and edit.
 
 ```bash
 pip install mcp
-python -m datum.mcp --selftest
+python -m inventcraft.mcp --selftest
 ```
 
 Setup, safety model and the tool list: [docs/MCP.md](docs/MCP.md).
@@ -200,17 +200,12 @@ Setup, safety model and the tool list: [docs/MCP.md](docs/MCP.md).
 
 InventCraft documents are ZIP archives, one ending per kind of document:
 
-| Extension | Type | DATUM's ending, still opened |
-| --- | --- | --- |
-| `.icpart` | Part | `.pdat` |
-| `.icasm` | Assembly | `.adat` |
-| `.iccam` | CAM sheet | `.cdat` |
-| `.icdraw` | Drawing | `.ddat` |
-
-The format inside did not change with the name, so a DATUM file is simply
-an InventCraft file with an older ending. Saving one keeps its ending, so
-an assembly or a drawing that refers to it by name still finds it; new
-documents get the new endings.
+| Extension | Type |
+| --- | --- |
+| `.icpart` | Part |
+| `.icasm` | Assembly |
+| `.iccam` | CAM sheet |
+| `.icdraw` | Drawing |
 
 Each archive holds:
 
@@ -224,7 +219,7 @@ Because it is a plain ZIP with a real PNG inside, the OS and any file browser
 can show the preview without understanding the model.
 
 Reading always starts with the manifest. A file that does not declare the
-format, which keeps the name DATUM inside every file, is rejected by name; one written by a **newer** schema is refused
+format, which keeps the name InventCraft inside every file, is rejected by name; one written by a **newer** schema is refused
 outright rather than half-parsed. Older schemas — including the previous
 `.forge` files — migrate forward on open, and the status bar says so.
 
@@ -422,7 +417,7 @@ defaults are Inventor's where Inventor has one.
 ## How it is put together
 
 ```
-datum/
+inventcraft/
   core/
     params.py     named parameters, safe expression evaluation
     sketch.py     2D geometry, constraints, the solver
@@ -546,13 +541,12 @@ project switches the place everything happens - and the recent list with
 it, so two jobs never leave their files interleaved in one directory.
 
 A fresh install has a project already: **Default**, in `Documents/InventCraft`
-(or `Documents/DATUM`, where DATUM already made one).
+(or `Documents/InventCraft`, where InventCraft already made one).
 Nothing has to be set up before the first part can be saved.
 
 **File -> Projects...**, or the project name on the home page, opens the
 list. *New Project...* asks for a folder and a name and writes an `.icproj`
-there; *Add Existing...* picks up an `.icproj`, or DATUM's `.dproj`, that
-came with a folder from
+there; *Add Existing...* picks up an `.icproj` that came with a folder from
 somewhere else. The active project cannot be removed from the list, because
 that would leave nowhere to save.
 
@@ -686,12 +680,12 @@ python tools/release.py 0.2.1 --notes "Hatched sections and parts lists."
 That bumps `__version__`, runs the tests, builds, starts the built copy to
 check it really works, writes and signs the manifest and the feed, builds
 the installer, and tags the commit. Nothing is published if any of it
-fails. Then copy `release/` to `https://api.iiteg.com/datum/`, keeping the
+fails. Then copy `release/` to `https://api.iiteg.com/inventcraft/`, keeping the
 layout.
 
 The build is `InventCraft.exe`, and every release carries a copy of it
-named `DATUM.exe` as well. A DATUM install that updates itself restarts
-`DATUM.exe` when the new files are in, and its shortcuts and file types
+named `InventCraft.exe` as well. A InventCraft install that updates itself restarts
+`InventCraft.exe` when the new files are in, and its shortcuts and file types
 point there; both names are the same program.
 
 The Linux build is made by GitHub when the tag is pushed
@@ -717,12 +711,12 @@ them the build looks perfectly fine and dies on first import with `DLL
 load failed`. `OCP/__init__.py` also calls `os.add_dll_directory` on
 `vtk.libs` and `cadquery_ocp.libs` by name, so those folders have to keep
 their names. PyInstaller cannot work any of this out, because the
-dependency is a link and not an import, which is why `tools/datum.spec`
+dependency is a link and not an import, which is why `tools/inventcraft.spec`
 collects them by hand and why `release.py` starts the build before it will
 publish it.
 
 **Installing is per user**, into `%LOCALAPPDATA%\Programs\InventCraft`
-(or wherever DATUM was, which the installer finds and installs over). A
+(or wherever InventCraft was, which the installer finds and installs over). A
 Program Files install would need an administrator prompt to update, which
 an application cannot raise for itself, so silent updates would be
 impossible.
@@ -744,7 +738,7 @@ InventCraft offers it again next time, which is safe because everything in there
 was checked before it was written.
 
 **Signing.** `tools/release.py --make-key` makes an Ed25519 key; the
-public half goes in `datum/core/update.py` and the private half never goes
+public half goes in `inventcraft/core/update.py` and the private half never goes
 near the repository. HTTPS proves you are talking to api.iiteg.com but not
 that what it is serving came from IITEG, and an update is code that then
 runs as the user. Until the key is set, `signing_enabled()` reports false

@@ -15,19 +15,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 # the harness turns the workers off for tests; this is about them
-os.environ["DATUM_NO_WORKERS"] = ""
+os.environ["INVENTCRAFT_NO_WORKERS"] = ""
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 from PySide6 import QtCore, QtWidgets                            # noqa: E402
 
-from datum.core import hlr                                       # noqa: E402
-from datum.ui.main_window import MainWindow                      # noqa: E402
+from inventcraft.core import hlr                                       # noqa: E402
+from inventcraft.ui.main_window import MainWindow                      # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 MODEL = os.path.abspath(args[0] if args else os.path.join(
     ROOT, "examples", "walking-excavator", "Walking Excavator.icasm"))
-OUT = tempfile.mkdtemp(prefix="datum_place_")
+OUT = tempfile.mkdtemp(prefix="ic_place_")
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 win = MainWindow()

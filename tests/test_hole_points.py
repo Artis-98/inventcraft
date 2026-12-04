@@ -9,18 +9,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                    # noqa: E402
 
-from datum.core import kernel                                   # noqa: E402
-from datum.core.document import Document                        # noqa: E402
-from datum.core.features import (                               # noqa: E402
+from inventcraft.core import kernel                                   # noqa: E402
+from inventcraft.core.document import Document                        # noqa: E402
+from inventcraft.core.features import (                               # noqa: E402
     NEW_BODY, HoleFeature, PrimitiveFeature, SketchFeature, hole_centres)
-from datum.core.sketch import Sketch, SketchPlane               # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane               # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_hole_")
+WORK = tempfile.mkdtemp(prefix="ic_hole_")
 
 
 def check(name, cond, extra=""):
@@ -75,13 +75,13 @@ doc.rebuild()
 check("only through the solids it is told", abs(kernel.volume(doc.shape) - (
     full - 2 * 3.14159265 * 4 * 10)) < 1, kernel.volume(doc.shape))
 hole.solids = []
-path = os.path.join(WORK, "holes.pdat")
+path = os.path.join(WORK, "holes.icpart")
 doc.remove_feature(hole.id)
 doc.rebuild()
 doc.save(path)
 
 print("in the dialog")
-from datum.ui.main_window import MainWindow                     # noqa: E402
+from inventcraft.ui.main_window import MainWindow                     # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 

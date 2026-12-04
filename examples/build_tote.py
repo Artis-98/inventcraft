@@ -1,6 +1,6 @@
 """Build a slot-together plywood tote: parts, assembly and CAM nest.
 
-Everything here goes through DATUM's own API - the same code the buttons
+Everything here goes through InventCraft's own API - the same code the buttons
 call - so the result is a real set of documents you can open, edit and cut.
 
 The tote is five pieces of 12 mm ply from three unique parts: two ends with
@@ -22,15 +22,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from datum.core import constraints3d, kernel
-from datum.core.assembly import AssemblyDocument
-from datum.core.cam import CamDocument
-from datum.core.constraints3d import Placement
-from datum.core.document import Document
-from datum.core.features import (
+from inventcraft.core import constraints3d, kernel
+from inventcraft.core.assembly import AssemblyDocument
+from inventcraft.core.cam import CamDocument
+from inventcraft.core.constraints3d import Placement
+from inventcraft.core.document import Document
+from inventcraft.core.features import (
     NEW_BODY, CUT, ExtrudeFeature, SketchFeature, collect_regions, BuildContext,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "plywood-tote")
@@ -213,7 +213,7 @@ print()
 print("assembly")
 
 asm = AssemblyDocument()
-asm.path = os.path.join(OUT, "Tote.adat")
+asm.path = os.path.join(OUT, "Tote.icasm")
 
 # where each part's own X, Y and Z end up in the tote
 UPRIGHT = rotation((0, 1, 0), (0, 0, 1), (1, 0, 0))   # ends stand across
@@ -249,7 +249,7 @@ print()
 print("CAM")
 
 nest = CamDocument()
-nest.path = os.path.join(OUT, "Tote Nest.cdat")
+nest.path = os.path.join(OUT, "Tote Nest.iccam")
 nest.sheet_width, nest.sheet_height = "1220", "610"
 nest.sheet_thickness = str(T)
 nest.tool_diameter = "6"

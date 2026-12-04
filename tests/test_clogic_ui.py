@@ -13,19 +13,19 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_clogic_ui_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+WORK = tempfile.mkdtemp(prefix="ic_clogic_ui_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from datum.core import geometry, rules  # noqa: E402
-from datum.core.features import CodeFeature  # noqa: E402
-from datum.ui import rules_ui  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import geometry, rules  # noqa: E402
+from inventcraft.core.features import CodeFeature  # noqa: E402
+from inventcraft.ui import rules_ui  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)
@@ -51,7 +51,7 @@ def pump(n=4):
 
 
 SAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
-    __file__))), "examples", "railing", "Stair Railing.pdat")
+    __file__))), "examples", "railing", "Stair Railing.icpart")
 
 
 print("a file with code in it says so when it opens")

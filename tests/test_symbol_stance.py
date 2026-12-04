@@ -14,14 +14,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtGui, QtWidgets                            # noqa: E402
 
-from datum.core import drawing as dwg                           # noqa: E402
-from datum.core import hlr                                      # noqa: E402
-from datum.core.drawing import BASE, DrawingDocument, View      # noqa: E402
-from datum.ui import sheetpaint                                 # noqa: E402
-from datum.ui.drawing_tools import SymbolDialog                 # noqa: E402
+from inventcraft.core import drawing as dwg                           # noqa: E402
+from inventcraft.core import hlr                                      # noqa: E402
+from inventcraft.core.drawing import BASE, DrawingDocument, View      # noqa: E402
+from inventcraft.ui import sheetpaint                                 # noqa: E402
+from inventcraft.ui.drawing_tools import SymbolDialog                 # noqa: E402
 
 FAILS = []
-OUT = tempfile.mkdtemp(prefix="datum_stance_")
+OUT = tempfile.mkdtemp(prefix="ic_stance_")
 
 
 def check(name, cond, extra=""):

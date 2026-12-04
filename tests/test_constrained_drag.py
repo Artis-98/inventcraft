@@ -10,10 +10,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_drag_")
+WORK = tempfile.mkdtemp(prefix="ic_drag_")
 
 
 def check(name, cond, extra=""):
@@ -128,7 +128,7 @@ print("in the window")
 from PySide6 import QtWidgets  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-from datum.ui.assembly_ui import AssemblyController  # noqa: E402
+from inventcraft.ui.assembly_ui import AssemblyController  # noqa: E402
 
 
 class _Host:

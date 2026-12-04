@@ -22,23 +22,23 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
 from OCP.Graphic3d import Graphic3d_ZLayerId_Topmost               # noqa: E402
 
-from datum.core import kernel, prefs                               # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.features import (                                  # noqa: E402
+from inventcraft.core import kernel, prefs                               # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.features import (                                  # noqa: E402
     NEW_BODY, ExtrudeFeature, PrimitiveFeature,
 )
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.prefs_ui import PreferencesDialog                    # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.prefs_ui import PreferencesDialog                    # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_batch16_")
+WORK = tempfile.mkdtemp(prefix="ic_batch16_")
 
 
 def check(name, cond, extra=""):

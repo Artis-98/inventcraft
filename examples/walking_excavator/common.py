@@ -11,15 +11,15 @@ import sys
 import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from datum.core.document import Document
-from datum.core.features import (BuildContext, ExtrudeFeature, PrimitiveFeature,
+from inventcraft.core.document import Document
+from inventcraft.core.features import (BuildContext, ExtrudeFeature, PrimitiveFeature,
                                  SketchFeature, PipeRunFeature, SheetFaceFeature,
                                  RevolveFeature, ContourFlangeFeature, FlangeFeature,
                                  PatternFeature, NEW_BODY, JOIN, CUT, collect_regions)
-from datum.core.sketch import Sketch, SketchPlane, STANDARD_PLANES
-from datum.core.constraints3d import Placement, rotation_vector
-from datum.core.sheetmetal import SheetMetalDefaults
-from datum.core import kernel
+from inventcraft.core.sketch import Sketch, SketchPlane, STANDARD_PLANES
+from inventcraft.core.constraints3d import Placement, rotation_vector
+from inventcraft.core.sheetmetal import SheetMetalDefaults
+from inventcraft.core import kernel
 
 # appearances: plain colours, as a painted machine is
 # machine yellow on the structure, signal orange on what moves it,

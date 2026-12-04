@@ -15,15 +15,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel                                     # noqa: E402
-from datum.core.adaptive import in_target_frame                   # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import (                                 # noqa: E402
+from inventcraft.core import kernel                                     # noqa: E402
+from inventcraft.core.adaptive import in_target_frame                   # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import (                                 # noqa: E402
     ExtrudeFeature, PrimitiveFeature, SketchFeature, cast_onto,
 )
-from datum.core.naming import RefSet                              # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane                 # noqa: E402
+from inventcraft.core.naming import RefSet                              # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane                 # noqa: E402
 
 FAILS = []
 
@@ -35,7 +35,7 @@ def check(name, cond, extra=""):
         FAILS.append(name)
 
 
-WORK = tempfile.mkdtemp(prefix="datum_adaptive_")
+WORK = tempfile.mkdtemp(prefix="ic_adaptive_")
 
 
 def plate_with_hole(radius):

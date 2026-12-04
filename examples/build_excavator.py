@@ -7,7 +7,7 @@ plate, castings, glass, rubber and polished rod, where every part is a
 separate file with its own material, and where the boom actually reaches
 where the linkage says it does.
 
-Everything goes through DATUM's own API, the same calls the buttons make,
+Everything goes through InventCraft's own API, the same calls the buttons make,
 so the result is a set of documents you can open, edit and take apart.
 
 How it is laid out
@@ -37,15 +37,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from datum.core import kernel
-from datum.core.assembly import AssemblyDocument
-from datum.core.constraints3d import Placement, rotation_vector
-from datum.core.document import Document
-from datum.core.features import (
+from inventcraft.core import kernel
+from inventcraft.core.assembly import AssemblyDocument
+from inventcraft.core.constraints3d import Placement, rotation_vector
+from inventcraft.core.document import Document
+from inventcraft.core.features import (
     NEW_BODY, CUT, JOIN, BuildContext, ExtrudeFeature, HoleFeature,
     PrimitiveFeature, RevolveFeature, SketchFeature, collect_regions,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "excavator")
@@ -797,7 +797,7 @@ print()
 print("assembly")
 
 asm = AssemblyDocument()
-asm.path = os.path.join(OUT, "Excavator.adat")
+asm.path = os.path.join(OUT, "Excavator.icasm")
 placed_count = [0]
 
 

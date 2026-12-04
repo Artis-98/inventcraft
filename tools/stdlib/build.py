@@ -4,11 +4,11 @@
     python tools/stdlib/build.py --bolts <BOLTS data/bearings.blt>
     python tools/stdlib/build.py --pem <FastenersWB FsData/PEMFasteners.csv>
 
-Writes one CSV per family into ``datum/stdlib``: the fasteners, the
+Writes one CSV per family into ``inventcraft/stdlib``: the fasteners, the
 bearings and the steel profiles.  Every file says where its numbers came
 from and under which licence, so the folder can be given away on its own.
 
-The sources, each at a pinned commit (see datum/stdlib/README.md):
+The sources, each at a pinned commit (see inventcraft/stdlib/README.md):
 
 * FreeCAD Fasteners Workbench, LGPL-2.1-or-later: bolts, screws, nuts,
   washers, pins, retaining rings;
@@ -35,7 +35,7 @@ from typing import Dict, List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
-OUT = os.path.join(ROOT, "datum", "stdlib")
+OUT = os.path.join(ROOT, "inventcraft", "stdlib")
 
 FSWB = "FreeCAD Fasteners Workbench"
 FSWB_LICENCE = "LGPL-2.1-or-later"

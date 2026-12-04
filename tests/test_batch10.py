@@ -13,16 +13,16 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.features import (  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.features import (  # noqa: E402
     ExtrudeFeature, ProfileSelection, SketchFeature,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_b10_")
+WORK = tempfile.mkdtemp(prefix="ic_b10_")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")
@@ -352,7 +352,7 @@ check("picking turned off", not win.viewport.profile_picking)
 
 print("the selection survives save and reload")
 path = win.document.save(os.path.join(WORK, "profiles.icpart"))
-from datum.core.document import Document
+from inventcraft.core.document import Document
 
 reloaded = Document.load(path)
 check("volume preserved",

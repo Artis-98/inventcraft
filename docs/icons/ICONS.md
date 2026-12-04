@@ -6,7 +6,7 @@ be made so it drops straight in. The picture of how they look now is
 
 ## Putting them in
 
-1. Save each icon as `<name>.svg` in `datum/ui/assets/icons/`, the name
+1. Save each icon as `<name>.svg` in `inventcraft/ui/assets/icons/`, the name
    exactly as in the lists below. Nothing else changes: no code, no list
    to edit.
 2. Check them all at once:
@@ -16,7 +16,7 @@ be made so it drops straight in. The picture of how they look now is
    is still borrowing. Run it again with `--theme dark` (and an output
    name) to see they hold up on the dark scheme, which swaps the colours.
 3. Look at them in the app: close InventCraft and start it from
-   `datum.bat`, which runs this folder's code.
+   `InventCraft.bat`, which runs this folder's code.
 4. Commit the SVG files. The build already packs the whole `assets`
    folder, so they ship in the next release with nothing more to do.
 
@@ -26,7 +26,7 @@ one cannot break the window.
 ## How a replacement is made
 
 **File.** One SVG per icon, named exactly as the list below
-(`extrude.svg`, `c3d_mate.svg`), put in `datum/ui/assets/icons/`. The app
+(`extrude.svg`, `c3d_mate.svg`), put in `inventcraft/ui/assets/icons/`. The app
 picks a file up in place of the drawn icon by itself; delete the file and the
 old one is back. No rebuild of anything else.
 
@@ -252,7 +252,7 @@ meaning, own drawing.
 
 These buttons and menu items have a name of their own already, but show
 another tool's picture until a file of that name is put in
-`datum/ui/assets/icons/`. Same rules as above. "Draw" is the brief for the
+`inventcraft/ui/assets/icons/`. Same rules as above. "Draw" is the brief for the
 image model; "Now shows" is what it borrows until then.
 
 ### Drawings

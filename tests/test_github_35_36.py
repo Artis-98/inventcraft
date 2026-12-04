@@ -17,17 +17,17 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                           # noqa: E402
 
-from datum.core import fileformat                               # noqa: E402
-from datum.core.project import DictStore, Project, ProjectManager  # noqa: E402
-from datum.ui import assembly_browser, projects                 # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.core import fileformat                               # noqa: E402
+from inventcraft.core.project import DictStore, Project, ProjectManager  # noqa: E402
+from inventcraft.ui import assembly_browser, projects                 # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_gh3536_")
+WORK = tempfile.mkdtemp(prefix="ic_gh3536_")
 
 
 def check(name, cond, extra=""):
@@ -81,7 +81,7 @@ os.makedirs(legacy)
 open(os.path.join(legacy, "plate.icpart"), "w").write("x")
 gone = os.path.join(WORK, "OldPlace", "Legacy")
 open(os.path.join(legacy, "Legacy.icproj"), "w", encoding="utf-8").write(
-    json.dumps({"datum_project": 1, "name": "Legacy",
+    json.dumps({"ic_project": 1, "name": "Legacy",
                 "recent": [{"path": os.path.join(gone, "plate.icpart")}]}))
 loaded = Project.load(os.path.join(legacy, "Legacy.icproj"))
 check("is mended by the end of the old path",

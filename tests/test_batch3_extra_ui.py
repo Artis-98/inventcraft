@@ -12,9 +12,9 @@ import harness  # noqa: E402,F401
 import faulthandler  # noqa: E402
 faulthandler.dump_traceback_later(600, exit=True)
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 WORK = tempfile.mkdtemp(prefix="ic_b3x_ui_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "config")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "config")
 
 from PySide6 import QtWidgets                                     # noqa: E402
 
@@ -24,12 +24,12 @@ for kind in ("information", "warning", "critical", "question"):
     setattr(QtWidgets.QMessageBox, kind, staticmethod(
         lambda *a, **k: QtWidgets.QMessageBox.Ok))
 
-from datum.core import kernel                                      # noqa: E402
-from datum.core.features import (LoftFeature, MoveFeature,        # noqa: E402
+from inventcraft.core import kernel                                      # noqa: E402
+from inventcraft.core.features import (LoftFeature, MoveFeature,        # noqa: E402
                                  SketchFeature, SweepFeature)
-from datum.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa
-from datum.ui import browser as br                                  # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch, SketchPlane  # noqa
+from inventcraft.ui import browser as br                                  # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 
 def check(name, cond, extra=""):

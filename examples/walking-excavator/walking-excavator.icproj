@@ -9,17 +9,17 @@
       "opened": "2026-11-24T07:46:09+00:00"
     },
     {
-      "path": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\Walking Excavator.icasm",
+      "path": "./Walking Excavator.icasm",
       "type": "assembly",
       "opened": "2026-11-23T15:11:10+00:00"
     },
     {
-      "path": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\21313.icdraw",
+      "path": "./21313.icdraw",
       "type": "drawing",
       "opened": "2026-11-22T20:32:04+00:00"
     },
     {
-      "path": "C:\\Users\\aa\\Downloads\\CLAUDE\\datum\\examples\\walking-excavator\\versions.icpart",
+      "path": "./versions.icpart",
       "type": "part",
       "opened": "2026-11-22T20:02:09+00:00"
     }

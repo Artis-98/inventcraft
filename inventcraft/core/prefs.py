@@ -1,0 +1,412 @@
+"""Who is using this, and how they want it to look.
+
+Two unrelated-looking things live in one file for one reason: both belong
+to the person, not to the document.  A part carries the name of whoever
+designed it because that is a fact about the part; the colour of the
+background is a fact about the person looking at it, and it has no
+business being saved into a file somebody else will open.
+
+So this is the user's own corner: a small JSON file next to their own
+materials, outside the installation, which an update replaces wholesale
+and must never touch.
+
+It deliberately holds no credentials.  Nothing here talks to a server, and
+a store of secrets with nothing to unlock is a liability rather than a
+feature.  If something ever does need one, it goes in the operating
+system's keyring, not in a plain file beside the preferences.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+APP_FOLDER = "InventCraft"
+ORG_FOLDER = "IITEG"
+FILE_NAME = "preferences.json"
+
+# the appearance keys the Display page is allowed to set, which is a short
+# list on purpose: these are the ones somebody actually wants to change
+COLOUR_KEYS = (
+    "bg_top", "bg_bottom",
+    "sketch_line", "sketch_free", "sketch_construction",
+)
+
+
+# how the view orbits under the mouse: freely about any axis, or as a
+# turntable that spins about Z and keeps Z pointing up the screen
+ORBIT_FREE = "free"
+ORBIT_TURNTABLE = "turntable"
+ORBITS = (ORBIT_FREE, ORBIT_TURNTABLE)
+
+# the colour schemes, by the names ui.theme knows them by: the logo's four,
+# Midnight Navy the default
+THEME_MIDNIGHT = "midnight"
+THEME_COPPER = "copper"
+THEME_CHARCOAL = "charcoal"
+THEME_OLIVE = "olive"
+# each also in a super light version, "<name>_light"
+THEMES = (THEME_MIDNIGHT + "_light", THEME_MIDNIGHT,
+          THEME_COPPER + "_light", THEME_COPPER,
+          THEME_CHARCOAL + "_light", THEME_CHARCOAL,
+          THEME_OLIVE + "_light", THEME_OLIVE)
+# each colour also following the system: its light version while Windows
+# (or the desktop) is light, its dark one while it is dark
+SYSTEM_SUFFIX = "_system"
+THEMES = THEMES + tuple(t + SYSTEM_SUFFIX for t in (
+    THEME_MIDNIGHT, THEME_COPPER, THEME_CHARCOAL, THEME_OLIVE))
+# Midnight Navy Light, for everybody who has not chosen otherwise
+DEFAULT_THEME = THEME_MIDNIGHT + "_light"
+# the two schemes before 0.3.8, and where a file that chose one goes now:
+# the amber light one was only ever the default, the dark one is Charcoal
+THEME_LIGHT = "light"
+THEME_DARK = "dark"
+FORMER_THEMES = {THEME_LIGHT: DEFAULT_THEME, THEME_DARK: THEME_CHARCOAL}
+THEMES_VERSION = 2
+
+# Which mouse button turns the view and which slides it; the wheel always
+# zooms.  "shift_middle" is the wheel held down with Shift, Inventor's
+# orbit.  A left button drag that navigates still leaves a plain click
+# selecting, and the selection box moves to Shift and the left button.
+MOUSE_LEFT = "left"
+MOUSE_MIDDLE = "middle"
+MOUSE_SHIFT_MIDDLE = "shift_middle"
+MOUSE_RIGHT = "right"
+ORBIT_BUTTONS = (MOUSE_RIGHT, MOUSE_SHIFT_MIDDLE, MOUSE_MIDDLE, MOUSE_LEFT)
+PAN_BUTTONS = (MOUSE_MIDDLE, MOUSE_LEFT, MOUSE_RIGHT)
+# the ready-made sets: (name, orbit, pan)
+MOUSE_SCHEMES = (
+    ("InventCraft", MOUSE_RIGHT, MOUSE_MIDDLE),
+    ("Inventor", MOUSE_SHIFT_MIDDLE, MOUSE_MIDDLE),
+    ("Pan with the left button", MOUSE_RIGHT, MOUSE_LEFT),
+)
+
+
+def config_dir() -> str:
+    """Where this machine keeps the user's own InventCraft files.
+
+    Honours ``INVENTCRAFT_CONFIG_DIR`` so a test run cannot disturb the
+    preferences of whoever is actually working in the application.
+    """
+    forced = os.environ.get("INVENTCRAFT_CONFIG_DIR")
+    if forced:
+        return forced
+    base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME")
+    if base:
+        return os.path.join(base, ORG_FOLDER, APP_FOLDER)
+    return os.path.join(os.path.expanduser("~"), ".config", APP_FOLDER.lower())
+
+
+def config_path(name: str = FILE_NAME) -> str:
+    return os.path.join(config_dir(), name)
+
+
+@dataclass
+class Preferences:
+    """Everything the application remembers about its user."""
+
+    # who they are.  Stamped onto new documents, and read by a title block.
+    name: str = ""
+    initials: str = ""
+    company: str = ""
+    # which colour scheme, and the colours they have changed in each:
+    # theme colour name -> "#rrggbb".  Kept apart, so a dark backdrop
+    # chosen for the dark scheme does not end up behind the light one.
+    theme: str = DEFAULT_THEME
+    colours: Dict[str, str] = field(default_factory=dict)        # dark
+    light_colours: Dict[str, str] = field(default_factory=dict)
+    # the other schemes' colours, by scheme
+    theme_colours: Dict[str, Dict[str, str]] = field(default_factory=dict)
+    # folders whose documents may run their icLogic without asking.  Kept
+    # here, on this machine, because a file must never vouch for itself.
+    trusted_folders: List[str] = field(default_factory=list)
+    orbit: str = ORBIT_FREE
+    # what a new part or assembly is drawn in
+    units: str = "mm"
+    # the SpaceMouse's speeds, deadzone and axis directions, as its
+    # settings window last left them
+    spacemouse: Dict[str, Any] = field(default_factory=dict)
+    # the mouse: which button orbits, which pans, and which way the wheel
+    # zooms
+    mouse_orbit: str = MOUSE_RIGHT
+    mouse_pan: str = MOUSE_MIDDLE
+    zoom_reversed: bool = False
+    # how many of the files a save replaces are kept in OldVersions beside
+    # it, as Inventor's setting is: 0 none, a negative number every one
+    old_versions: int = 1
+    # keyboard shortcuts somebody changed: command -> keys ("" for none);
+    # see ui.shortcuts for the commands and their defaults
+    shortcuts: Dict[str, str] = field(default_factory=dict)
+    # Inventor's Templates folder (Application Options, File): one place
+    # for every new part, assembly and drawing's templates, a shared
+    # drive's folder so the whole company starts from the same title block
+    templates_folder: str = ""
+    # the window's language, a code with a table in ui/assets/lang
+    language: str = "en"
+    # your own folders in Place from Library: parts, assemblies and STEP
+    # files, browsed there like the standard ones
+    library_folders: List[str] = field(default_factory=list)
+    # the standards bodies the library's Standards filter hides: ISO, DIN
+    hidden_standards: List[str] = field(default_factory=list)
+    # whether AI agents may drive the open documents through the MCP bridge
+    # (ui/agent_bridge.py). Off until the person turns it on, and it is a
+    # fact about this person, so it is never written into a document.
+    allow_agents: bool = False
+    # Sketch (Application Options): which constraints drawing adds on its
+    # own, each its own switch (FreeCAD #21761), and whether editing a
+    # sketch swings the view square onto it (FreeCAD #12895)
+    sketch_auto: Dict[str, bool] = field(default_factory=dict)
+    sketch_look_at: bool = True
+
+    def auto(self, kind: str) -> bool:
+        """Whether drawing adds this kind of constraint by itself:
+        "hv", "coincident", "midpoint" or "on_curve"."""
+        return bool(self.sketch_auto.get(kind, True))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"name": self.name, "initials": self.initials,
+                "company": self.company, "theme": self.theme,
+                "colours": dict(self.colours),
+                "light_colours": dict(self.light_colours),
+                "theme_colours": {k: dict(v) for k, v in
+                                  self.theme_colours.items()},
+                "themes_version": THEMES_VERSION,
+                "trusted_folders": list(self.trusted_folders),
+                "orbit": self.orbit, "units": self.units,
+                "spacemouse": dict(self.spacemouse),
+                "mouse_orbit": self.mouse_orbit,
+                "mouse_pan": self.mouse_pan,
+                "zoom_reversed": self.zoom_reversed,
+                "old_versions": self.old_versions,
+                "shortcuts": dict(self.shortcuts),
+                "templates_folder": self.templates_folder,
+                "language": self.language,
+                "library_folders": list(self.library_folders),
+                "hidden_standards": list(self.hidden_standards),
+                "allow_agents": self.allow_agents,
+                "sketch_auto": dict(self.sketch_auto),
+                "sketch_look_at": self.sketch_look_at}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Preferences":
+        colours = data.get("colours") or {}
+        light = data.get("light_colours") or {}
+        others = data.get("theme_colours")
+        others = others if isinstance(others, dict) else {}
+        theme = str(data.get("theme") or "")
+        theme = FORMER_THEMES.get(theme, theme)
+        if theme not in THEMES:
+            theme = DEFAULT_THEME
+        return cls(
+            name=str(data.get("name", "")),
+            initials=str(data.get("initials", "")),
+            company=str(data.get("company", "")),
+            theme=theme,
+            theme_colours={
+                str(name): {str(k): str(v) for k, v in values.items()
+                            if k in COLOUR_KEYS and _is_colour(v)}
+                for name, values in others.items()
+                if name in THEMES and isinstance(values, dict)},
+            colours={str(k): str(v) for k, v in colours.items()
+                     if k in COLOUR_KEYS and _is_colour(v)},
+            light_colours={str(k): str(v) for k, v in light.items()
+                           if k in COLOUR_KEYS and _is_colour(v)},
+            trusted_folders=[str(f) for f in
+                             data.get("trusted_folders", []) or [] if f],
+            orbit=(str(data.get("orbit")) if data.get("orbit") in ORBITS
+                   else ORBIT_FREE),
+            units=_units(data.get("units")),
+            spacemouse=(dict(data.get("spacemouse"))
+                        if isinstance(data.get("spacemouse"), dict) else {}),
+            mouse_orbit=(str(data.get("mouse_orbit"))
+                         if data.get("mouse_orbit") in ORBIT_BUTTONS
+                         else MOUSE_RIGHT),
+            mouse_pan=(str(data.get("mouse_pan"))
+                       if data.get("mouse_pan") in PAN_BUTTONS
+                       and data.get("mouse_pan") != data.get("mouse_orbit")
+                       else MOUSE_MIDDLE),
+            zoom_reversed=bool(data.get("zoom_reversed", False)),
+            templates_folder=str(data.get("templates_folder") or ""),
+            language=str(data.get("language") or "en"),
+            library_folders=[str(f) for f in
+                             data.get("library_folders") or [] if f]
+            if isinstance(data.get("library_folders"), list) else [],
+            hidden_standards=[str(f) for f in
+                              data.get("hidden_standards") or [] if f]
+            if isinstance(data.get("hidden_standards"), list) else [],
+            allow_agents=data.get("allow_agents") is True,
+            sketch_auto={str(k): bool(v) for k, v in
+                         (data.get("sketch_auto") or {}).items()
+                         if k in ("hv", "coincident", "midpoint",
+                                  "on_curve")},
+            sketch_look_at=data.get("sketch_look_at") is not False,
+            old_versions=_count(data.get("old_versions"), 1),
+            shortcuts={str(k): str(v) for k, v in
+                       (data.get("shortcuts") or {}).items()
+                       if isinstance(v, str)}
+            if isinstance(data.get("shortcuts"), dict) else {})
+
+    def colours_for(self, theme: str) -> Dict[str, str]:
+        """The colours changed in one scheme."""
+        # Charcoal is the dark scheme's successor, so it has its colours
+        if theme == THEME_LIGHT:
+            return self.light_colours
+        if theme in (THEME_DARK, THEME_CHARCOAL):
+            return self.colours
+        return self.theme_colours.get(theme, {})
+
+    def set_colours_for(self, theme: str, colours: Dict[str, str]) -> None:
+        if theme == THEME_LIGHT:
+            self.light_colours = dict(colours)
+        elif theme in (THEME_DARK, THEME_CHARCOAL):
+            self.colours = dict(colours)
+        else:
+            self.theme_colours[theme] = dict(colours)
+
+    def stamp(self, properties: Dict[str, str],
+              key: str = "Designer") -> Dict[str, str]:
+        """Fill in the fields a new document should already know.
+
+        Only the blank ones: a document that says who drew it is stating a
+        fact, and opening it on somebody else's machine does not change
+        who that was.
+        """
+        if self.name and not properties.get(key):
+            properties[key] = self.name
+        if self.company and not properties.get("Company"):
+            properties["Company"] = self.company
+        return properties
+
+    def save(self, path: str = "") -> str:
+        target = path or _writable_path()
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        data = self.to_dict()
+        data["written_by"] = _running_version()
+        with open(target, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+        return target
+
+
+def _units(value: Any) -> str:
+    from .units import LENGTHS
+    return str(value) if value in LENGTHS else "mm"
+
+
+def _count(value: Any, default: int) -> int:
+    try:
+        return max(-1, min(999, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _is_colour(value: Any) -> bool:
+    text = str(value)
+    return (len(text) == 7 and text.startswith("#")
+            and all(c in "0123456789abcdefABCDEF" for c in text[1:]))
+
+
+# --------------------------------------------------------------------------
+# settings per version (FreeCAD #16926): one file shared by every version,
+# with a copy kept per version so running an older one beside a newer one
+# never breaks either
+# --------------------------------------------------------------------------
+
+
+def _running_version() -> str:
+    try:
+        from .. import __version__
+        return str(__version__)
+    except Exception:
+        return "0"
+
+
+def _release(text: str) -> tuple:
+    """"0.5.5" as (0, 5): settings change between releases, not patches."""
+    parts = []
+    for piece in str(text or "0").split(".")[:2]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits or 0))
+    return tuple(parts + [0] * (2 - len(parts)))
+
+
+def version_copy_path(release: tuple) -> str:
+    """Where one release keeps its own copy of the preferences."""
+    return config_path("preferences-%d.%d.json" % release)
+
+
+def _written_by(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return str(json.load(handle).get("written_by") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _writable_path() -> str:
+    """The file this version saves to: the shared one, unless a newer
+    version has written it, in which case this version's own copy."""
+    shared = config_path()
+    mine = _release(_running_version())
+    if (os.path.exists(shared)
+            and _release(_written_by(shared)) > mine):
+        return version_copy_path(mine)
+    return shared
+
+
+def _keep_older_copy(shared: str) -> None:
+    """A newer version opening settings an older one wrote first keeps
+    them as the older version's own copy, so going back finds them."""
+    written = _written_by(shared) or "0.5"
+    older = _release(written)
+    if older >= _release(_running_version()):
+        return
+    copy = version_copy_path(older)
+    if not os.path.exists(copy):
+        try:
+            import shutil
+            shutil.copyfile(shared, copy)
+        except OSError:
+            pass
+
+
+def load(path: str = "") -> Preferences:
+    """Read the file, or hand back the defaults if there is not one yet."""
+    target = path
+    if not target:
+        shared = config_path()
+        target = _writable_path()
+        if target == shared and os.path.exists(shared):
+            _keep_older_copy(shared)
+        elif not os.path.exists(target):
+            # an older version with no copy of its own yet starts from what
+            # the newer one wrote, and saves to its own copy from then on
+            target = shared
+    if not os.path.exists(target):
+        return Preferences()
+    try:
+        with open(target, encoding="utf-8") as handle:
+            return Preferences.from_dict(json.load(handle))
+    except (OSError, ValueError):
+        # a corrupt preferences file is not worth refusing to start over
+        return Preferences()
+
+
+_PREFS: Optional[Preferences] = None
+
+
+def prefs() -> Preferences:
+    """The one set of preferences the application is running with."""
+    global _PREFS
+    if _PREFS is None:
+        _PREFS = load()
+    return _PREFS
+
+
+def reset() -> None:
+    """Forget them, so the next ask re-reads the file.  For tests, and for
+    the moment the Preferences window writes a new one."""
+    global _PREFS
+    _PREFS = None

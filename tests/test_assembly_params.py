@@ -15,16 +15,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from datum.core import kernel                                     # noqa: E402
-from datum.core.assembly import AssemblyDocument                  # noqa: E402
-from datum.core.assembly_params import (                          # noqa: E402
+from inventcraft.core import kernel                                     # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument                  # noqa: E402
+from inventcraft.core.assembly_params import (                          # noqa: E402
     AssemblyParameters, load_unbuilt, prefix_for, sanitise,
 )
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import PrimitiveFeature                  # noqa: E402
-from datum.core.params import ExpressionError                     # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                  # noqa: E402
+from inventcraft.core.params import ExpressionError                     # noqa: E402
 
 FAILS = []
 
@@ -40,7 +40,7 @@ def near(a, b, tol=1e-6):
     return abs(a - b) < tol
 
 
-WORK = tempfile.mkdtemp(prefix="datum_asm_params_")
+WORK = tempfile.mkdtemp(prefix="ic_asm_params_")
 
 
 def make_part(filename, number, size):

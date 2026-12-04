@@ -13,17 +13,17 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from datum.core import kernel  # noqa: E402
-from datum.core.features import (  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.features import (  # noqa: E402
     ChamferFeature, ExtrudeFeature, FilletFeature, HoleFeature, MirrorFeature,
     MoveFeature, PatternFeature, PrimitiveFeature, RevolveFeature,
     ShellFeature, SketchFeature, WorkPlaneFeature,
 )
-from datum.core.naming import RefSet  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.measure import MeasureDialog                   # noqa: E402
-from datum.ui.panels import ParametersDialog                 # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core.naming import RefSet  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.measure import MeasureDialog                   # noqa: E402
+from inventcraft.ui.panels import ParametersDialog                 # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)
@@ -298,7 +298,7 @@ pump()
 solid_volume = volume()
 
 feature = SketchFeature()
-from datum.core.sketch import STANDARD_PLANES, Sketch
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch
 feature.sketch = Sketch(STANDARD_PLANES["XY"], "Holes")
 feature.sketch.add_circle((30, 30), 4)
 win.document.add_feature(feature)
@@ -382,7 +382,7 @@ check("rename applied",
 win.browser.refresh()
 # consumed sketches nest under the feature that used them, so count every
 # row in the tree rather than only the top-level ones
-from datum.ui.browser import ROLE_ID as _ROLE_ID, ROLE_KIND as _ROLE_KIND
+from inventcraft.ui.browser import ROLE_ID as _ROLE_ID, ROLE_KIND as _ROLE_KIND
 
 listed = set()
 _it = QtWidgets.QTreeWidgetItemIterator(win.browser)
@@ -419,14 +419,14 @@ path = os.path.join(tmp, "part.icpart")
 path = win.document.save(path)
 check("saved", os.path.getsize(path) > 500)
 
-from datum.core.document import Document
+from inventcraft.core.document import Document
 reloaded = Document.load(path)
 check("reload keeps volume", abs(kernel.volume(reloaded.shape) - shelled) < 1.0,
       kernel.volume(reloaded.shape))
 check("reload keeps feature count",
       len(reloaded.features) == len(win.document.features))
 
-from datum.core import fileio
+from inventcraft.core import fileio
 for ext in (".step", ".stl", ".iges", ".brep"):
     out = os.path.join(tmp, "part" + ext)
     try:

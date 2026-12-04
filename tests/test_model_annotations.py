@@ -15,25 +15,25 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface  # noqa: E402
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Line  # noqa: E402
 from OCP.TopoDS import TopoDS  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
 
-from datum.core import annotations as notes  # noqa: E402
-from datum.core import kernel  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import (  # noqa: E402
+from inventcraft.core import annotations as notes  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import (  # noqa: E402
     HoleFeature, PrimitiveFeature, SketchFeature,
 )
-from datum.core.sketch import Sketch, SketchPlane  # noqa: E402
-from datum.ui.main_window import MainWindow, TAB_MODEL_ANNOTATE  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane  # noqa: E402
+from inventcraft.ui.main_window import MainWindow, TAB_MODEL_ANNOTATE  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_annotations_")
+WORK = tempfile.mkdtemp(prefix="ic_annotations_")
 
 
 def check(name, cond, extra=""):
@@ -160,7 +160,7 @@ win._on_escape()
 
 print("in the tree")
 root = win.browser.topLevelItem(0)
-from datum.ui.browser import ROLE_KIND  # noqa: E402
+from inventcraft.ui.browser import ROLE_KIND  # noqa: E402
 folder = next((root.child(i) for i in range(root.childCount())
                if root.child(i).data(0, ROLE_KIND) == "annotations"), None)
 check("an Annotations folder with four", folder is not None

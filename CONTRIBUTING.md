@@ -6,7 +6,7 @@ makes a real difference.
 
 ## What helps most
 
-- **Bug reports** with the steps to get there. A small `.pdat` that shows
+- **Bug reports** with the steps to get there. A small `.icpart` that shows
   the problem is worth more than any description of it.
 - **Inventor behaviour we got wrong.** The goal is for an Inventor user to
   feel at home, so "Inventor does X here and InventCraft does Y" is a perfectly
@@ -29,19 +29,19 @@ very welcome.
 ```bash
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install cadquery-ocp PySide6 numpy
-.venv\Scripts\python.exe datum.py
+.venv\Scripts\python.exe inventcraft.py
 ```
 
 `hidapi` and `comtypes` are optional and only needed for a SpaceMouse.
 
 The README's [How it is put together](README.md#how-it-is-put-together)
-section maps every module. In short, `datum/core` is the model and never
-imports Qt, and `datum/ui` is the window around it.
+section maps every module. In short, `inventcraft/core` is the model and never
+imports Qt, and `inventcraft/ui` is the window around it.
 
 ## The MCP server
 
-`datum/mcp` is the server and `datum/bridge` the layer it drives. Install the
-`mcp` SDK, run `python -m datum.mcp --selftest`, and run the `mcp` suites with
+`inventcraft/mcp` is the server and `inventcraft/bridge` the layer it drives. Install the
+`mcp` SDK, run `python -m inventcraft.mcp --selftest`, and run the `mcp` suites with
 `testsun.py mcp`. A new tool needs a test in `tests/test_mcp_server.py` and a
 line in `docs/MCP.md`. Agent-level scenarios live in `tests/tier2`.
 
@@ -88,7 +88,7 @@ A good test fails without your change. It is worth checking that once.
 ### Line endings and encodings
 
 `.gitattributes` stores every file exactly as it is, on purpose. Some files
-are CRLF, some are LF, and `datum/ui/main_window.py` is UTF-8 with a BOM.
+are CRLF, some are LF, and `inventcraft/ui/main_window.py` is UTF-8 with a BOM.
 Keep each file the way you found it. An editor that silently converts a
 file turns a one line change into a diff of the whole file, and we cannot
 review that. If your editor has an "EditorConfig" or "keep line endings"

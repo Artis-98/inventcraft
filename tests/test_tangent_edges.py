@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                 # noqa: E402
 
-from datum.core import hlr, kernel                              # noqa: E402
+from inventcraft.core import hlr, kernel                              # noqa: E402
 
 box = BRepPrimAPI_MakeBox(40, 30, 20).Shape()
 rounded = kernel.fillet(box, kernel.edges(box), 3)

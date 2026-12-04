@@ -9,8 +9,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import trim                                     # noqa: E402
-from datum.core.sketch import Sketch, SketchPlane               # noqa: E402
+from inventcraft.core import trim                                     # noqa: E402
+from inventcraft.core.sketch import Sketch, SketchPlane               # noqa: E402
 
 FAILS = []
 

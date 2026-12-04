@@ -16,7 +16,7 @@ import harness  # noqa: E402,F401
 from PySide6 import QtGui, QtWidgets  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-from datum.ui import icons  # noqa: E402
+from inventcraft.ui import icons  # noqa: E402
 
 FAILS = []
 

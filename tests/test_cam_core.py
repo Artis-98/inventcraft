@@ -12,15 +12,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-from datum.core import cam, dxf, fileformat, kernel, sheet, toolpath  # noqa: E402
-from datum.core.assembly import open_any                              # noqa: E402
-from datum.core.cam import CamDocument                                # noqa: E402
-from datum.core.document import Document                              # noqa: E402
-from datum.core.features import (                                     # noqa: E402
+from inventcraft.core import cam, dxf, fileformat, kernel, sheet, toolpath  # noqa: E402
+from inventcraft.core.assembly import open_any                              # noqa: E402
+from inventcraft.core.cam import CamDocument                                # noqa: E402
+from inventcraft.core.document import Document                              # noqa: E402
+from inventcraft.core.features import (                                     # noqa: E402
     ExtrudeFeature, HoleFeature, PrimitiveFeature, SketchFeature,
 )
-from datum.core.sketch import STANDARD_PLANES, Sketch                 # noqa: E402
-from datum.core.toolpath import INSIDE, OUTSIDE, Job, Sheet, Tool     # noqa: E402
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch                 # noqa: E402
+from inventcraft.core.toolpath import INSIDE, OUTSIDE, Job, Sheet, Tool     # noqa: E402
 
 FAILED = []
 
@@ -32,7 +32,7 @@ def check(label, ok, extra=""):
         FAILED.append(label)
 
 
-WORK = tempfile.mkdtemp(prefix="datum-cam-")
+WORK = tempfile.mkdtemp(prefix="ic-cam-")
 
 
 def plate_part(width=120.0, height=80.0, thickness=3.0, holes=((30, 40, 12),),

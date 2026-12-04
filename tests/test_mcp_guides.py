@@ -29,9 +29,9 @@ sys.path.insert(0, ROOT)
 
 import harness  # noqa: E402,F401
 
-from datum.bridge import errors  # noqa: E402
-from datum.bridge.host import InProcessHost  # noqa: E402
-from datum.mcp import guides, prompts, server, skills  # noqa: E402
+from inventcraft.bridge import errors  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.mcp import guides, prompts, server, skills  # noqa: E402
 
 FAILS = []
 
@@ -51,7 +51,7 @@ with open(os.path.join(_own, "tubes.json"), "w", encoding="utf-8") as _f:
     json.dump({"id": "my-tubes", "name": "My tubes", "standard": "",
                "category": "Tubes", "kind": "pipe", "columns": ["d", "t"],
                "rows": [["T1", 20, 2]]}, _f)
-os.environ["DATUM_PROFILE_LIBRARY"] = _own
+os.environ["INVENTCRAFT_PROFILE_LIBRARY"] = _own
 host = InProcessHost()
 facts = host.call("guide_facts")
 check("a profile family of the user's own is not in the guides",
@@ -158,8 +158,8 @@ host.call("close_document")
 
 print("errors")
 raised = set()
-for path in glob.glob(os.path.join(ROOT, "datum", "bridge", "*.py")) + \
-        glob.glob(os.path.join(ROOT, "datum", "mcp", "*.py")):
+for path in glob.glob(os.path.join(ROOT, "inventcraft", "bridge", "*.py")) + \
+        glob.glob(os.path.join(ROOT, "inventcraft", "mcp", "*.py")):
     src = open(path, encoding="utf-8").read()
     raised |= set(re.findall(r"BridgeError\(\s*\"([A-Z_]+)\"", src))
     raised |= set(re.findall(r"\"kind\": \"([A-Z_]+)\"", src))
@@ -175,14 +175,14 @@ shipped = skills.shipped()
 stale = sorted(k for k in set(generated) | set(shipped)
                if generated.get(k) != shipped.get(k))
 check("the shipped skill is what the generator writes "
-      "(python -m datum.mcp write-skill)", not stale, stale)
+      "(python -m inventcraft.mcp write-skill)", not stale, stale)
 check("the skill has frontmatter with a name and description",
       generated["SKILL.md"].startswith("---\nname: inventcraft\n"
                                        "description: "))
 links = re.findall(r"\]\((guides/[^)]+)\)", generated["SKILL.md"])
 check("every file the skill links to is in it",
       links and all(l in generated for l in links), links)
-dest = tempfile.mkdtemp(prefix="datum_skill_")
+dest = tempfile.mkdtemp(prefix="ic_skill_")
 where = skills.install(dest=dest)
 check("install-skill copies it", os.path.isfile(
     os.path.join(where, "SKILL.md")) and os.path.isfile(

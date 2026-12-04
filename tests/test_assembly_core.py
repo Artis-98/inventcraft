@@ -12,15 +12,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import harness  # noqa: E402,F401
 
 
-from datum.core import constraints3d, fileformat, kernel          # noqa: E402
-from datum.core.assembly import (                                 # noqa: E402
+from inventcraft.core import constraints3d, fileformat, kernel          # noqa: E402
+from inventcraft.core.assembly import (                                 # noqa: E402
     AssemblyConstraint, AssemblyDocument, Occurrence, open_any,
 )
-from datum.core.constraints3d import (                            # noqa: E402
+from inventcraft.core.constraints3d import (                            # noqa: E402
     FLUSH, INSERT, MATE, Placement, frame_from_shape,
 )
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
 
 FAILED = []
 
@@ -32,7 +32,7 @@ def check(label, ok, extra=""):
         FAILED.append(label)
 
 
-WORK = tempfile.mkdtemp(prefix="datum-asm-")
+WORK = tempfile.mkdtemp(prefix="ic-asm-")
 
 
 def make_part(kind, a, b, c, name):

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import numpy as np  # noqa: E402
 
-from datum.core import cam3d  # noqa: E402
+from inventcraft.core import cam3d  # noqa: E402
 
 
 def demo_part():

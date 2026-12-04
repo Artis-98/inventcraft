@@ -13,7 +13,7 @@ import os
 import sys
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "datum", "ui", "assets", "icons")
+    os.path.abspath(__file__)))), "inventcraft", "ui", "assets", "icons")
 
 LINE, ACCENT, SOLID, GREEN = "#2b3540", "#b9820f", "#7a8693", "#69c26b"
 C30, S30 = math.cos(math.radians(30)), 0.5

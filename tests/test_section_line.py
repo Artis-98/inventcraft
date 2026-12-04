@@ -17,17 +17,17 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.core import fileformat, hlr                             # noqa: E402
-from datum.core import views as viewgen                            # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.core.drawing import (                                   # noqa: E402
+from inventcraft.core import fileformat, hlr                             # noqa: E402
+from inventcraft.core import views as viewgen                            # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.core.drawing import (                                   # noqa: E402
     BASE, SECTION, DrawingDocument, View, WITH_HIDDEN,
 )
-from datum.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-WORK = tempfile.mkdtemp(prefix="datum_section_line_")
+WORK = tempfile.mkdtemp(prefix="ic_section_line_")
 
 
 def check(name, cond, extra=""):

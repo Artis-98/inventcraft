@@ -14,12 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import history  # noqa: E402
-from datum.core.document import Document  # noqa: E402
-from datum.core.features import PrimitiveFeature  # noqa: E402
+from inventcraft.core import history  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+from inventcraft.core.features import PrimitiveFeature  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_history_")
+WORK = tempfile.mkdtemp(prefix="ic_history_")
 
 
 def check(name, cond, extra=""):
@@ -124,10 +124,10 @@ check("the branch starts at 1", h.branches["from-one"] == 1
       and h.current == "from-one")
 
 print("in the window")
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 from PySide6 import QtWidgets  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 app.setStyleSheet(stylesheet())

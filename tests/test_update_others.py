@@ -8,7 +8,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.core import swap  # noqa: E402
+from inventcraft.core import swap  # noqa: E402
 
 FAILS = []
 
@@ -28,7 +28,7 @@ check("a window is not",
       not swap.is_agent_server('"C:\P\InventCraft.exe" part.icpart'))
 check("nor is a file that has mcp in its name",
       not swap.is_agent_server('"C:\P\InventCraft.exe" C:\mcp\a.icpart'))
-empty = tempfile.mkdtemp(prefix="datum_noinstall_")
+empty = tempfile.mkdtemp(prefix="ic_noinstall_")
 found = swap.others(empty)
 check("nothing runs from an empty folder", found == [], found)
 here = swap.others(os.path.dirname(sys.executable))

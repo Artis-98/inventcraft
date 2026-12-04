@@ -10,8 +10,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_mesh_ui_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+WORK = tempfile.mkdtemp(prefix="ic_mesh_ui_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
@@ -24,9 +24,9 @@ from OCP.TopLoc import TopLoc_Location  # noqa: E402
 from OCP.TopoDS import TopoDS  # noqa: E402
 from OCP.gp import gp_Trsf, gp_Vec  # noqa: E402
 
-from datum.core import geometry, mesh  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import geometry, mesh  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication(sys.argv)
@@ -85,7 +85,7 @@ pump(10)
 print("the first assembly of a session is drawn once")
 
 asm = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
-    __file__))), "examples", "excavator", "Excavator.adat")
+    __file__))), "examples", "excavator", "Excavator.icasm")
 check("the excavator opens", win.open_path(asm))
 pump(10)
 check("  and is drawn once, not twice", len(drawn) == 1, drawn)
@@ -132,7 +132,7 @@ drawn_once = win.viewport.model_ais
 win.viewport.set_shape(body, keep_camera=True)
 check("the same body handed over twice keeps the picture it has",
       win.viewport.model_ais is drawn_once)
-from datum.core import materials  # noqa: E402
+from inventcraft.core import materials  # noqa: E402
 steel = materials.library().appearance_for("Steel, Mild")
 win.viewport.set_shape(body, keep_camera=True, appearance=steel)
 check("a new material recolours it rather than drawing it again",
@@ -141,7 +141,7 @@ win.viewport.set_shape(None)
 
 win.new_document()
 pump()
-from datum.core.features import PrimitiveFeature  # noqa: E402
+from inventcraft.core.features import PrimitiveFeature  # noqa: E402
 block = PrimitiveFeature()
 block.kind = "box"
 block.a, block.b, block.c = "40", "30", "20"
@@ -161,8 +161,8 @@ check("drawing a sketch leaves the body on screen as it was",
 print()
 print("a body of many pieces is drawn a piece at a time")
 
-from datum.core import fileio  # noqa: E402
-from datum.core.features import ImportFeature  # noqa: E402
+from inventcraft.core import fileio  # noqa: E402
+from inventcraft.core.features import ImportFeature  # noqa: E402
 many = os.path.join(tempfile.mkdtemp(prefix="pieces_"), "twelve.brep")
 fileio.write_shape(geometry.box(10, 10, 10).repeat(12, x=30).shape, many)
 win.new_document()
@@ -224,7 +224,7 @@ check("taken off screen, nothing is left waiting",
 
 print()
 print("closing a document lets go of what was worked out about its shapes")
-from datum.core import kernel  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
 win.new_document()
 pump()
 brought = ImportFeature()

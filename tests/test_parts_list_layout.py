@@ -14,12 +14,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtGui, QtWidgets                            # noqa: E402
 
-from datum.core import bom                                      # noqa: E402
-from datum.core.drawing import DrawingDocument, PartsList       # noqa: E402
-from datum.ui import sheetpaint                                 # noqa: E402
+from inventcraft.core import bom                                      # noqa: E402
+from inventcraft.core.drawing import DrawingDocument, PartsList       # noqa: E402
+from inventcraft.ui import sheetpaint                                 # noqa: E402
 
 FAILS = []
-OUT = tempfile.mkdtemp(prefix="datum_plist_")
+OUT = tempfile.mkdtemp(prefix="ic_plist_")
 
 
 def check(name, cond, extra=""):

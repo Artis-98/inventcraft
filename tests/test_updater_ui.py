@@ -7,14 +7,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                          # noqa: E402
 
-from datum import __version__                                  # noqa: E402
-from datum.core import update                                  # noqa: E402
-from datum.ui.main_window import MainWindow                    # noqa: E402
-from datum.ui.updater import UpdateBanner                      # noqa: E402
+from inventcraft import __version__                                  # noqa: E402
+from inventcraft.core import update                                  # noqa: E402
+from inventcraft.ui.main_window import MainWindow                    # noqa: E402
+from inventcraft.ui.updater import UpdateBanner                      # noqa: E402
 
 FAILS = []
 
@@ -56,7 +56,7 @@ check("no What's New button", not quiet.notes_button.isVisible())
 # ==========================================================================
 print("while it works it shows progress instead of buttons")
 
-banner.working("Downloading DATUM 0.3.0", 2, 7)
+banner.working("Downloading InventCraft 0.3.0", 2, 7)
 check("it says what it is doing", "Downloading" in banner.message.text())
 check("the bar is the one reporting", banner.bar.value() == 2
       and banner.bar.maximum() == 7,
@@ -163,7 +163,7 @@ update.can_update, win.updater.check = held_can, held_check
 # ==========================================================================
 print("a staged update is announced on the next start")
 
-staged = tempfile.mkdtemp(prefix="datum_ui_update_")
+staged = tempfile.mkdtemp(prefix="ic_ui_update_")
 plan = update.Plan(version="9.9.9", target=staged)
 update.write_plan(plan)
 check("it is pending", update.pending(staged) == "9.9.9")

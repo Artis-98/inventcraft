@@ -11,21 +11,21 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-WORK = tempfile.mkdtemp(prefix="datum_prefs_")
-os.environ["DATUM_CONFIG_DIR"] = WORK
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-prefs-tests"
+WORK = tempfile.mkdtemp(prefix="ic_prefs_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = WORK
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-prefs-tests"
 
 import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets                                  # noqa: E402
 
-from datum.core import prefs                                   # noqa: E402
-from datum.core.assembly import AssemblyDocument               # noqa: E402
-from datum.core.document import Document                       # noqa: E402
-from datum.core.drawing import DrawingDocument                 # noqa: E402
-from datum.core.views import model_properties                  # noqa: E402
-from datum.ui import theme                                     # noqa: E402
-from datum.ui.prefs_ui import PreferencesDialog                # noqa: E402
+from inventcraft.core import prefs                                   # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument               # noqa: E402
+from inventcraft.core.document import Document                       # noqa: E402
+from inventcraft.core.drawing import DrawingDocument                 # noqa: E402
+from inventcraft.core.views import model_properties                  # noqa: E402
+from inventcraft.ui import theme                                     # noqa: E402
+from inventcraft.ui.prefs_ui import PreferencesDialog                # noqa: E402
 
 FAILS = []
 
@@ -127,7 +127,7 @@ check("and reads back as the same hex",
       theme.as_hex(theme.C.bg_top) == "#204080", theme.as_hex(theme.C.bg_top))
 
 theme.apply_colours({})
-check("taking them off restores what DATUM ships with",
+check("taking them off restores what InventCraft ships with",
       theme.C.sketch_free == theme.shipped("sketch_free")
       and theme.C.bg_top == theme.shipped("bg_top"), theme.C.bg_top)
 

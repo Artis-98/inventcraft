@@ -13,14 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtWidgets                                      # noqa: E402
 
-from datum.core import asmtools, content, fileformat, kernel       # noqa: E402
-from datum.core import standard_parts as sp                        # noqa: E402
-from datum.core.document import Document                           # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import asmtools, content, fileformat, kernel       # noqa: E402
+from inventcraft.core import standard_parts as sp                        # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_batch5ui_")
@@ -98,7 +98,7 @@ def pick(*ids):
 
 
 print("the library, searched by need")
-from datum.ui.library_dialog import LibraryDialog                  # noqa: E402
+from inventcraft.ui.library_dialog import LibraryDialog                  # noqa: E402
 dialog = LibraryDialog(win)
 hits = dialog.run_search("GT2 pulley 20 teeth 5 mm bore")
 check("hits listed in the window", dialog.view.count() == len(hits) > 0)
@@ -166,8 +166,8 @@ check("a mirrored part beside it", any(
 
 print("Limits, Drive and a Joint")
 lid = place(plate("Lid", 20, 20, 2))
-from datum.core.assembly import AssemblyConstraint, Attachment     # noqa: E402
-from datum.core.constraints3d import MATE, PLANE, Frame            # noqa: E402
+from inventcraft.core.assembly import AssemblyConstraint, Attachment     # noqa: E402
+from inventcraft.core.constraints3d import MATE, PLANE, Frame            # noqa: E402
 lift = AssemblyConstraint(
     id=doc.new_id(), kind=MATE, name="Lift",
     a=Attachment(occurrence=lid.id, kind="face",
@@ -272,7 +272,7 @@ shim.properties["Vendor"] = "Misumi"
 shim.properties["Vendor Part Number"] = "SHIM-20"
 shim.save(os.path.join(WORK, "Shim.icpart"))
 ui.rebuild()
-from datum.ui.bom_ui import BomDialog                               # noqa: E402
+from inventcraft.ui.bom_ui import BomDialog                               # noqa: E402
 bom_dialog = BomDialog(win, win.assembly, win.session,
                        getattr(win.assembly, "library", None))
 pump()
@@ -296,7 +296,7 @@ win.document.save(part_path)
 mine = os.path.join(WORK, "Mine")
 filed = win.add_to_library(mine, "Brackets", "corner bracket")
 check("filed in the library", filed and os.path.exists(filed))
-from datum.core import libsearch                                   # noqa: E402
+from inventcraft.core import libsearch                                   # noqa: E402
 check("and found by need", any(h.path == filed for h in libsearch.search(
     "corner bracket", own=[mine])))
 

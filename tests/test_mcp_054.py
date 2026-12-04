@@ -19,12 +19,12 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtGui, QtWidgets                           # noqa: E402
 
-from datum.bridge.errors import BridgeError                     # noqa: E402
-from datum.bridge.host import InProcessHost                     # noqa: E402
-from datum.mcp import server                                    # noqa: E402
+from inventcraft.bridge.errors import BridgeError                     # noqa: E402
+from inventcraft.bridge.host import InProcessHost                     # noqa: E402
+from inventcraft.mcp import server                                    # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_mcp054_")
+WORK = tempfile.mkdtemp(prefix="ic_mcp054_")
 
 
 def check(name, cond, extra=""):

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(
 
 import numpy as np  # noqa: E402
 
-from datum.core import cam3d  # noqa: E402
+from inventcraft.core import cam3d  # noqa: E402
 
 
 def part():

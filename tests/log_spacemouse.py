@@ -1,17 +1,17 @@
-r"""Record what the puck sends and what DATUM makes of it.
+r"""Record what the puck sends and what InventCraft makes of it.
 
 Run it, do the gesture that misbehaves, then stop:
 
     .venv\Scripts\python.exe tests\log_spacemouse.py
 
-It polls the same backend DATUM uses, at the same rate, and writes every
+It polls the same backend InventCraft uses, at the same rate, and writes every
 frame to spacemouse-log.txt next to this file: the raw numbers 3DxWare
-hands over, then each stage of DATUM's own processing.  At the end it
+hands over, then each stage of InventCraft's own processing.  At the end it
 prints the tail of each gesture and flags any frame where the output grew
 while the input was shrinking - which is exactly the "it kicks as I reach
 centre" complaint, in numbers.
 
-Nothing here reads DATUM's settings, so close DATUM first or the two will
+Nothing here reads InventCraft's settings, so close InventCraft first or the two will
 be polling the same sensor.
 """
 
@@ -22,8 +22,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datum.ui import spacemouse                                    # noqa: E402
-from datum.ui.spacemouse import SpaceMouse, SpaceMouseSettings     # noqa: E402
+from inventcraft.ui import spacemouse                                    # noqa: E402
+from inventcraft.ui.spacemouse import SpaceMouse, SpaceMouseSettings     # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "spacemouse-log.txt")
@@ -38,11 +38,11 @@ def main() -> int:
     sensor = spacemouse.TdxSensor()
     if not sensor.open():
         print("3DxWare's COM interface would not open.")
-        print("If DATUM is running, close it and try again.")
+        print("If InventCraft is running, close it and try again.")
         return 1
     print("connected: %s" % sensor.product)
 
-    # the same object DATUM uses, so the shaping and the release gate that
+    # the same object InventCraft uses, so the shaping and the release gate that
     # run here are the ones that run in the application
     mouse = SpaceMouse(SpaceMouseSettings())
 

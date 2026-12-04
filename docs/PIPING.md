@@ -41,7 +41,7 @@ the BOM, piping drawings.
 
 ## Built (2026-11-18, card #339)
 
-* **Sizes:** `datum/stdlib/profiles/en-12735-1-copper.csv` (metric
+* **Sizes:** `inventcraft/stdlib/profiles/en-12735-1-copper.csv` (metric
   stock sizes), `astm-b280-coil.csv` and `astm-b280-drawn.csv` (ACR
   inch). Kind `pipe`, columns d, t, r; r is a starting bend radius of
   3.5 x d, overridden per run.
@@ -61,8 +61,8 @@ the BOM, piping drawings.
   to CSV.
 * A leg too short for the bends at its ends is refused with the length
   it needs. End treatments skip pipes.
-* Code: `datum/core/piping.py` (runs, bends, solids, cut list),
-  `datum/core/piping_parts.py` (writing the parts); tests
+* Code: `inventcraft/core/piping.py` (runs, bends, solids, cut list),
+  `inventcraft/core/piping_parts.py` (writing the parts); tests
   `tests/test_piping.py`, `tests/test_piping_ui.py`.
 
 * Runs go through any of the skeleton's sketches: lines joined end to
@@ -77,7 +77,7 @@ Known limit: a pipe is picked in the view by its longest leg.
 ## Fittings and corners (2026-11-18, card #340)
 
 * **Automatic fittings** where separate pipes meet
-  (`datum/core/piping_fittings.py`): two at 90 or 45 degrees an elbow,
+  (`inventcraft/core/piping_fittings.py`): two at 90 or 45 degrees an elbow,
   two in line a coupling or a reducer, three (two in line, one square) a
   tee or reducing tee. Anything else is reported, not guessed.
 * Each pipe is cut back to its socket bottom, so Length and the cut list
@@ -85,14 +85,14 @@ Known limit: a pipe is picked in the view by its longest leg.
 * One part per fitting kind and size (`PipeFittingFeature`), placed as
   often as needed so the BOM counts them; kept on the frame as
   `FrameDefinition.fittings` ({key, part, occurrence}).
-* Sizes: `datum/stdlib/fittings/en-1254-1-solder.csv`. Socket depth L is
+* Sizes: `inventcraft/stdlib/fittings/en-1254-1-solder.csv`. Socket depth L is
   EN 1254-1's capillary length; wall, elbow radius, tee and coupling lay
   lengths are typical, to check against the maker. Sizes between table
   rows (ACR inch tube) are read off between them.
 * **Pipe Corners** (Pipe panel) turns piping mode on and off (Esc ends
   it): a small chip beside every switchable corner in the view, a bend or
   elbow icon and an arrow, its menu Bend or Elbow fitting
-  (`datum/ui/pipe_corners_ui.py`, `datum/core/pipe_corners.py`). The
+  (`inventcraft/ui/pipe_corners_ui.py`, `inventcraft/core/pipe_corners.py`). The
   chips are frameless tool windows kept over their corners, since Qt
   cannot paint on the OCCT view. Elbow splits the pipe there, Bend joins
   the two pipes again.

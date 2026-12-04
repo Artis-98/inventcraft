@@ -13,16 +13,16 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ.setdefault("DATUM_NO_RESULT_CACHE", "1")
+os.environ.setdefault("INVENTCRAFT_NO_RESULT_CACHE", "1")
 
 from OCP.GeomAbs import GeomAbs_Circle          # noqa: E402
 from OCP.BRepAdaptor import BRepAdaptor_Curve   # noqa: E402
 from OCP.TopoDS import TopoDS                   # noqa: E402
 
-from datum.core import kernel, workers           # noqa: E402
-from datum.core import document as docmod        # noqa: E402
-from datum.core.document import Document         # noqa: E402
-from datum.core.features import (CUT, NEW_BODY, FilletFeature,  # noqa: E402
+from inventcraft.core import kernel, workers           # noqa: E402
+from inventcraft.core import document as docmod        # noqa: E402
+from inventcraft.core.document import Document         # noqa: E402
+from inventcraft.core.features import (CUT, NEW_BODY, FilletFeature,  # noqa: E402
                                  PatternFeature, PrimitiveFeature)
 
 

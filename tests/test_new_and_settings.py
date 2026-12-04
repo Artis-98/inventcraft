@@ -13,18 +13,18 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORK = tempfile.mkdtemp(prefix="datum_newset_")
-os.environ["DATUM_TEMPLATES_DIR"] = os.path.join(WORK, "Templates")
+WORK = tempfile.mkdtemp(prefix="ic_newset_")
+os.environ["INVENTCRAFT_TEMPLATES_DIR"] = os.path.join(WORK, "Templates")
 
 import harness  # noqa: E402,F401
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
-from datum.core import fileformat, templates                       # noqa: E402
-from datum.ui import dialogs, docsettings_ui                       # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.core import fileformat, templates                       # noqa: E402
+from inventcraft.ui import dialogs, docsettings_ui                       # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)

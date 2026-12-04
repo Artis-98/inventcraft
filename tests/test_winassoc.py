@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.ui import winassoc  # noqa: E402
+from inventcraft.ui import winassoc  # noqa: E402
 
 FAILS = []
 
@@ -31,13 +31,13 @@ check("the four file icons ship with the program",
       all(os.path.exists(os.path.join(folder, ico))
           for _t, ico in winassoc.PROGIDS.values()))
 planned = dict(winassoc.plan(r"C:\Apps\InventCraft.exe", folder))
-check("a part is IITEG.DATUM.Part, the installer's ProgID",
-      planned[".icpart"] == "IITEG.DATUM.Part"
-      and planned[".pdat"] == "IITEG.DATUM.Part")
+check("a part is IITEG.InventCraft.Part, the installer's ProgID",
+      planned[".icpart"] == "IITEG.InventCraft.Part"
+      and planned[".icpart"] == "IITEG.InventCraft.Part")
 check("with the part icon",
-      planned["IITEG.DATUM.Part\\DefaultIcon"].endswith('part.ico"'))
+      planned["IITEG.InventCraft.Part\\DefaultIcon"].endswith('part.ico"'))
 check("and opens in InventCraft",
-      planned["IITEG.DATUM.Assembly\\shell\\open\\command"]
+      planned["IITEG.InventCraft.Assembly\\shell\\open\\command"]
       == '"C:\\Apps\\InventCraft.exe" "%1"')
 check("running from source registers nothing",
       winassoc.register_if_installed() == 0)
@@ -68,7 +68,7 @@ if sys.platform == "win32":
         n = winassoc.register(r"C:\Apps\InventCraft.exe", folder, base)
         check("the first run writes the file types", n > 10, n)
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                            base + r"\IITEG.DATUM.Drawing\DefaultIcon") as k:
+                            base + r"\IITEG.InventCraft.Drawing\DefaultIcon") as k:
             icon = winreg.QueryValueEx(k, "")[0]
         check("a drawing gets the drawing icon", icon.endswith('drawing.ico"'),
               icon)

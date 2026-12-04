@@ -1,0 +1,2939 @@
+"""The assembly workspace: placing components and constraining them.
+
+This is the counterpart to the part modeller's feature dialogs.  The same
+rules apply: dialogs are non-modal so the viewport stays live and geometry
+can be picked while one is open, every change rebuilds the real assembly
+rather than a preview of it, and Cancel restores the snapshot taken when the
+dialog opened.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import shutil
+from typing import Any, Dict, List, Optional, Sequence
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+from OCP.TopLoc import TopLoc_Location
+
+from ..core import constraints3d, fileformat, kernel
+from ..core.assembly import (
+    AssemblyConstraint, AssemblyDocument, AssemblyReport, Attachment,
+    Occurrence,
+)
+from ..core.constraints3d import (
+    ANGLE, FLIP_LABELS, FLUSH, PARALLEL, KIND_HINTS, KIND_LABELS, MATE, OFFSET_LABELS,
+    SOLUTION_HINTS, SOLUTIONS, TYPES, type_of,
+)
+from . import icons
+from .assembly_browser import AssemblyBrowser
+from .theme import C
+from .widgets import (
+    DocumentView, ExpressionEdit, FormRows, SegmentedControl, SelectionField,
+)
+
+# Assembly relationships get their own glyphs rather than borrowing the
+# sketch ones.  They used to borrow them, and somebody on r/AutodeskInventor
+# read the result exactly as it was drawn: "Insert looks like concentric
+# and Flush looks like parallel."  They were the concentric and parallel
+# icons.  These say what happens to two solids instead.
+KIND_ICONS = {
+    "mate": "c3d_mate",
+    "flush": "c3d_flush",
+    "angle": "c3d_angle",
+    "tangent": "c3d_tangent",
+    "insert": "c3d_insert",
+    "parallel": "c3d_parallel",
+}
+
+# how far apart newly placed components are set down, as a fraction of what
+# is already there - dropping everything on the origin just buries it
+PLACE_GAP = 20.0
+
+# first pick, then second.  Two colours rather than one because when the
+# arrows end up nose to nose there is otherwise no telling them apart.
+# the first pick blue and the second purple, on the part, on its arrow
+# and under its button in the dialog, the way Inventor tells them apart
+PICK_COLOURS = ("#3d8bff", "#b05cff")
+ARROW_COLOURS = PICK_COLOURS
+
+
+class ConstraintDialog(QtWidgets.QDialog):
+    """Inventor's Place Constraint: a kind, two picks, an offset."""
+
+    committed = QtCore.Signal(int)
+    cancelled = QtCore.Signal()
+
+    def __init__(self, controller: "AssemblyController",
+                 constraint: Optional[AssemblyConstraint] = None,
+                 kind: str = MATE, assemble: bool = False) -> None:
+        # Inventor's Assemble: no type to choose; two picks, the kind
+        # worked out from what they are, placed at once, and on to the
+        # next pair
+        self.assemble = assemble
+        super().__init__(controller.host)
+        self.controller = controller
+        self.host = controller.host
+        self.doc: AssemblyDocument = controller.document
+        self.is_new = constraint is None
+        self._snapshot = self.doc.snapshot()
+        self._closed = False
+        # handling a pick clears the viewport selection, which fires the
+        # selection signal straight back at us
+        self._in_selection = False
+        self._live = False              # is the constraint in the document?
+
+        self.constraint = constraint or AssemblyConstraint(kind=kind)
+        if constraint is not None:
+            self._live = True
+
+        self.setWindowTitle("Assemble" if assemble else "Place Constraint")
+        self.setWindowIcon(icons.icon("c_coincident", 24))
+        self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
+                            | QtCore.Qt.WindowCloseButtonHint)
+        self.setModal(False)
+        self.setMinimumWidth(360)
+
+        self._build()
+        self._load()
+        QtCore.QTimer.singleShot(0, lambda: self.arm(self.first))
+
+    # ------------------------------------------------------------- building
+
+    def _build(self) -> None:
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(9)
+
+        header = QtWidgets.QHBoxLayout()
+        badge = QtWidgets.QLabel()
+        badge.setPixmap(icons.pixmap("c3d_mate", 22,
+                                     self.devicePixelRatioF()))
+        header.addWidget(badge)
+        caption = QtWidgets.QLabel("Place Constraint")
+        caption.setStyleSheet("font-size: 13px; font-weight: 600;")
+        header.addWidget(caption)
+        header.addStretch(1)
+        root.addLayout(header)
+
+        self.form = FormRows()
+        root.addWidget(self.form)
+
+        self.kind = SegmentedControl(
+            [(k, KIND_ICONS[k], "%s - %s" % (KIND_LABELS[k], KIND_HINTS[k]))
+             for k in TYPES])
+        self.kind.changed.connect(self._kind_changed)
+        self.form.add("Type", self.kind)
+
+        # Flush is not a type of its own, it is the other answer to a mate,
+        # and putting it here rather than in the row above is what makes the
+        # arrows in the viewport mean something
+        self.solution = SegmentedControl(
+            [(s, KIND_ICONS[s], "%s - %s" % (KIND_LABELS[s],
+                                             SOLUTION_HINTS[s]))
+             for s in SOLUTIONS])
+        self.solution.changed.connect(self._solution_changed)
+        self.solution_row = self.form.add("Solution", self.solution)
+
+        self.first = SelectionField("First")
+        self.first.set_mark(PICK_COLOURS[0])
+        self.first.pick_toggled.connect(
+            lambda on: self.arm(self.first if on else None))
+        self.first.cleared.connect(lambda: self._clear(0))
+        self.form.add("", self.first)
+
+        self.second = SelectionField("Second")
+        self.second.set_mark(PICK_COLOURS[1])
+        self.second.pick_toggled.connect(
+            lambda on: self.arm(self.second if on else None))
+        self.second.cleared.connect(lambda: self._clear(1))
+        self.form.add("", self.second)
+
+        self.offset = ExpressionEdit("0", DocumentView(self.doc), "mm")
+        self.offset.changed.connect(self._changed)
+        self.offset_row = self.form.add("Offset", self.offset)
+
+        self.flip = QtWidgets.QCheckBox("Flip solution")
+        self.flip.toggled.connect(lambda _on: self._changed())
+        self.form.add("", self.flip)
+
+        self.status = QtWidgets.QLabel("")
+        self.status.setProperty("hint", True)
+        self.status.setWordWrap(True)
+        self.status.setMinimumHeight(30)
+        root.addWidget(self.status)
+        root.addStretch(1)
+
+        buttons = QtWidgets.QHBoxLayout()
+        self.apply_button = QtWidgets.QPushButton("Apply")
+        self.apply_button.setToolTip(
+            "Keep this constraint and start another of the same kind")
+        buttons.addWidget(self.apply_button)
+        buttons.addStretch(1)
+        self.ok_button = QtWidgets.QPushButton("OK")
+        self.ok_button.setProperty("primary", True)
+        self.ok_button.setDefault(True)
+        self.cancel_button = QtWidgets.QPushButton("Cancel")
+        buttons.addWidget(self.ok_button)
+        buttons.addWidget(self.cancel_button)
+        root.addLayout(buttons)
+
+        self.apply_button.clicked.connect(self.apply_and_continue)
+        self.ok_button.clicked.connect(self.commit)
+        self.cancel_button.clicked.connect(self.cancel)
+
+    def _load(self) -> None:
+        self.kind.set_value(type_of(self.constraint.kind))
+        self.solution.set_value(
+            self.constraint.kind if self.constraint.kind in SOLUTIONS else MATE)
+        self.offset.set_text(self.constraint.offset or "0")
+        self.flip.setChecked(self.constraint.flip)
+        self._sync_kind()
+        self._sync_fields()
+
+    # ---------------------------------------------------------- kind & state
+
+    def _kind_changed(self, chosen: str) -> None:
+        # changing away from Mate and back keeps whichever solution was last
+        # picked, the way any other remembered choice behaves
+        self.constraint.kind = (self.solution.value() if chosen == MATE
+                                else chosen)
+        self._sync_kind()
+        self._changed()
+
+    def _solution_changed(self, solution: str) -> None:
+        self.constraint.kind = solution
+        self._sync_kind()
+        self._changed()
+
+    def _sync_kind(self) -> None:
+        kind = self.constraint.kind
+        self.offset.unit = "deg" if kind == ANGLE else "mm"
+        self.offset._validate()
+        self.form.set_label(self.offset, OFFSET_LABELS.get(kind, "Offset"))
+
+        self.form.set_visible(self.solution, kind in SOLUTIONS)
+        # parallel holds a direction and nothing else, so it has no value
+        self.form.set_visible(self.offset, kind != PARALLEL)
+
+        labels = FLIP_LABELS.get(kind)
+        self.flip.setVisible(labels is not None)
+        if labels:
+            self.flip.setText("%s  (unticked: %s)" % (labels[1], labels[0]))
+        self._show_arrows()
+
+    def _sync_fields(self) -> None:
+        for field, attachment in ((self.first, self.constraint.a),
+                                  (self.second, self.constraint.b)):
+            if attachment and attachment.valid:
+                occurrence = self.doc.occurrence(attachment.occurrence)
+                field.count.setText("%s  %s" % (
+                    occurrence.label if occurrence else "?",
+                    attachment.frame.label))
+                field.count.setStyleSheet("color: %s;" % C.ok)
+            else:
+                field.set_count(0, "pick")
+        self._show_arrows()
+
+    @property
+    def complete(self) -> bool:
+        return bool(self.constraint.a and self.constraint.a.valid
+                    and self.constraint.b and self.constraint.b.valid)
+
+    # ----------------------------------------------------------- picking
+
+    def arm(self, field: Optional[SelectionField]) -> None:
+        self._armed = field
+        for candidate in (self.first, self.second):
+            candidate.button.blockSignals(True)
+            candidate.set_picking(candidate is field)
+            candidate.button.blockSignals(False)
+        self.controller.set_picking(field is not None)
+        if field is not None:
+            self.status.setStyleSheet("color: %s;" % C.text_dim)
+            self.status.setText("Click a face or an edge on a component. %s"
+                                % self._hint())
+
+    def _hint(self) -> str:
+        """What the current solution will do, said in terms of the arrows."""
+        kind = self.constraint.kind
+        if kind not in SOLUTIONS:
+            return KIND_HINTS.get(kind, "")
+        if self.constraint.a and self.constraint.a.valid:
+            return ("The blue arrow is which way the first face looks; "
+                    + ("the next face will be turned to meet it."
+                       if kind == MATE else
+                       "the next face will be turned the same way."))
+        return SOLUTION_HINTS[kind]
+
+    def on_selection(self) -> bool:
+        """A viewport pick while this dialog is open.  True if we used it."""
+        field = getattr(self, "_armed", None)
+        if field is None or self._in_selection or self._closed:
+            return False
+        # a placed part's origin plane or axis, shown and clicked in the
+        # view (GitHub #33): taken as the same pick from the tree is
+        plane = self.host.viewport.picked_plane()
+        if plane and plane.startswith("occ:"):
+            _tag, oid, what = plane.split(":", 2)
+            self._in_selection = True
+            try:
+                self.host.viewport.clear_selection()
+            finally:
+                self._in_selection = False
+            return self.take_origin(int(oid), what)
+        picked = self.host.viewport.selected_component_shapes()
+        if not picked:
+            return False
+
+        occurrence_id, shape = picked[0]
+        occurrence = self.doc.occurrence(occurrence_id)
+        if occurrence is None or occurrence.shape is None:
+            return False
+
+        kind = ("edge" if shape.ShapeType() == TopAbs_EDGE
+                else "face" if shape.ShapeType() == TopAbs_FACE else None)
+        if kind is None:
+            return False
+
+        # the picked sub-shape is drawn where the component sits; taking
+        # the placement off recovers the face exactly as the part stores
+        # it, which costs nothing because the placed body shares its
+        # geometry
+        local = occurrence.unplaced(shape)
+        attachment = self.doc.attach(occurrence, kind, local)
+
+        self._in_selection = True
+        try:
+            self.host.viewport.clear_selection()
+        finally:
+            self._in_selection = False
+
+        if attachment is None:
+            self.status.setStyleSheet("color: %s;" % C.warn)
+            self.status.setText(
+                "Nothing can be mated to that - pick a flat or round face, a "
+                "circular edge or a straight one.")
+            return True
+        return self._take(field, occurrence_id, attachment)
+
+    def take_origin(self, occurrence_id: int, what: str) -> bool:
+        """A placed part's origin plane (XY, XZ, YZ), axis (X, Y, Z) or
+        point, clicked in the tree, taken as a pick (GitHub #31): the same
+        geometry ``Part:1/origin.XY`` names to the assembly tools."""
+        field = getattr(self, "_armed", None)
+        if field is None or self._closed:
+            return False
+        occurrence = self.doc.occurrence(occurrence_id)
+        if occurrence is None:
+            return False
+        from ..core.sketch import STANDARD_PLANES
+        if what in ("XY", "XZ", "YZ"):
+            n = STANDARD_PLANES[what].normal
+            frame = constraints3d.Frame(
+                constraints3d.PLANE, (0.0, 0.0, 0.0),
+                tuple(float(c) for c in n), 0.0, "origin %s plane" % what)
+            kind = "face"
+        elif what in ("X", "Y", "Z"):
+            axis = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
+                    "Z": (0.0, 0.0, 1.0)}[what]
+            frame = constraints3d.Frame(constraints3d.AXIS, (0.0, 0.0, 0.0),
+                                        axis, 0.0, "origin %s axis" % what)
+            kind = "edge"
+        else:
+            frame = constraints3d.Frame(
+                constraints3d.POINT, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0,
+                "origin point")
+            kind = "face"
+        attachment = Attachment(occurrence=occurrence_id, kind=kind,
+                                ref=None, frame=frame,
+                                text="origin.%s" % what)
+        return self._take(field, occurrence_id, attachment)
+
+    def _take(self, field, occurrence_id: int, attachment) -> bool:
+        """One pick into the armed field: from the model or the tree."""
+        other = (self.constraint.b if field is self.first
+                 else self.constraint.a)
+        if (other and other.valid
+                and other.occurrence == occurrence_id):
+            # A constraint holds two components together, so a pick on the
+            # one the other pick is already on is taken as a better choice
+            # of face there: it replaces that pick, and the one still
+            # wanted stays armed.  Every click counts for something.
+            if field is self.first:
+                self.constraint.b = attachment
+            else:
+                self.constraint.a = attachment
+            self._sync_fields()
+            self.arm(field)
+            self.status.setStyleSheet("color: %s;" % C.text_dim)
+            self.status.setText(
+                "That face replaces the %s pick, on the same component. "
+                "Now pick a face on the other component."
+                % ("second" if field is self.first else "first"))
+            self._changed()
+            return True
+
+        if field is self.first:
+            self.constraint.a = attachment
+        else:
+            self.constraint.b = attachment
+        self._sync_fields()
+
+        if field is self.first and not (self.constraint.b
+                                        and self.constraint.b.valid):
+            self.arm(self.second)
+        else:
+            self.arm(None)
+        if self.assemble and self.complete:
+            self._infer_kind()
+        self._changed()
+        if (self.assemble and self.complete and self._live
+                and not self.constraint.error):
+            self.apply_and_continue()
+        return True
+
+    def _infer_kind(self) -> None:
+        """What two picks most likely mean, as Inventor's Assemble reads
+        them: two round edges an insert, otherwise faces mated."""
+        from ..core.constraints3d import INSERT, compatible
+        a, b = self.constraint.a.frame, self.constraint.b.frame
+        for kind in (INSERT, MATE, FLUSH):
+            if compatible(a, b, kind):
+                if kind in (MATE, FLUSH):
+                    self.kind.set_value(MATE)
+                    self.solution.set_value(kind)
+                else:
+                    self.kind.set_value(kind)
+                return
+
+    def _clear(self, which: int) -> None:
+        if which == 0:
+            self.constraint.a = Attachment()
+            self.arm(self.first)
+        else:
+            self.constraint.b = Attachment()
+            self.arm(self.second)
+        self._sync_fields()
+        self._changed()
+
+    # -------------------------------------------------- which way faces look
+
+    def _show_arrows(self) -> None:
+        """An arrow out of each picked face, along the way it looks.
+
+        With one face picked this already answers the question the Solution
+        buttons ask: mate turns the next face towards this arrow, flush
+        turns it the same way.  Both arrows then show what the solver is
+        about to do before OK is pressed.
+        """
+        if self._closed:
+            return
+        arrows = []
+        for index, attachment in enumerate((self.constraint.a,
+                                            self.constraint.b)):
+            if attachment and attachment.valid:
+                arrows.append((attachment, PICK_COLOURS[index]))
+        self.controller.show_arrows(arrows)
+
+    # ------------------------------------------------------------- applying
+
+    def _changed(self) -> None:
+        if self._closed:
+            return
+        # the Type row says Mate for both solutions, so the Solution row is
+        # what decides which of the two kinds this actually is
+        chosen = self.kind.value()
+        self.constraint.kind = (self.solution.value() if chosen == MATE
+                                else chosen)
+        self.constraint.offset = self.offset.text() or "0"
+        self.constraint.flip = self.flip.isChecked()
+
+        if not self.complete:
+            self.ok_button.setEnabled(False)
+            self.apply_button.setEnabled(False)
+            return
+
+        if not constraints3d.compatible(self.constraint.a.frame,
+                                        self.constraint.b.frame,
+                                        self.constraint.kind):
+            self.status.setStyleSheet("color: %s;" % C.error)
+            self.status.setText(constraints3d.describe(
+                self.constraint.kind, self.constraint.a.frame,
+                self.constraint.b.frame))
+            self.ok_button.setEnabled(False)
+            self.apply_button.setEnabled(False)
+            return
+
+        if not self._live:
+            self.doc.add_constraint(self.constraint)
+            self._live = True
+
+        report = self.controller.resolve()
+        self.ok_button.setEnabled(True)
+        self.apply_button.setEnabled(True)
+        if self.constraint.error:
+            self.status.setStyleSheet("color: %s;" % C.error)
+            self.status.setText(self.constraint.error)
+        else:
+            self.status.setStyleSheet("color: %s;" % C.ok)
+            self.status.setText("%s.  %s" % (
+                constraints3d.describe(self.constraint.kind,
+                                       self.constraint.a.frame,
+                                       self.constraint.b.frame),
+                report.solver))
+
+    def apply_and_continue(self) -> None:
+        """Keep this one and open a fresh constraint of the same kind."""
+        if not self.complete:
+            return
+        self._changed()
+        committed = self.constraint
+        # each constraint placed is a step of its own: Ctrl+Z after three
+        # Applies takes them back one at a time, not all three at once
+        self.doc.push_undo()
+        self._snapshot = self.doc.snapshot()
+        self.constraint = AssemblyConstraint(kind=committed.kind)
+        self._live = False
+        self.is_new = True
+        self.offset.set_text("0")
+        self._sync_fields()
+        self.arm(self.first)
+        self.controller.browser.refresh()
+        self.status.setStyleSheet("color: %s;" % C.ok)
+        self.status.setText("%s placed. Pick the next pair."
+                            % committed.name)
+
+    def commit(self) -> None:
+        if self.complete:
+            self._changed()
+        self._closed = True
+        self.committed.emit(self.constraint.id)
+        self.close()
+
+    def cancel(self) -> None:
+        self._closed = True
+        self.controller.restore(self._snapshot)
+        self.cancelled.emit()
+        self.close()
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if not self._closed:
+            self.cancel()
+            return
+        self.arm(None)
+        self.controller.clear_arrows()
+        self.controller.dialog_finished(self)
+        super().closeEvent(event)
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.key() == QtCore.Qt.Key_Escape:
+            self.cancel()
+            return
+        if (event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)
+                and self.ok_button.isEnabled()):
+            self.commit()
+            return
+        super().keyPressEvent(event)
+
+
+class PlacementDialog(QtWidgets.QDialog):
+    """Type a component's position and rotation in exactly."""
+
+    def __init__(self, controller: "AssemblyController",
+                 occurrence: Occurrence) -> None:
+        super().__init__(controller.host)
+        self.controller = controller
+        self.doc = controller.document
+        self.occurrence = occurrence
+        self._snapshot = self.doc.snapshot()
+        self._closed = False
+
+        self.setWindowTitle("Move Component")
+        self.setWindowIcon(icons.icon("move", 24))
+        self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
+                            | QtCore.Qt.WindowCloseButtonHint)
+        self.setModal(False)
+        self.setMinimumWidth(320)
+
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(9)
+
+        caption = QtWidgets.QLabel(occurrence.label)
+        caption.setStyleSheet("font-size: 13px; font-weight: 600;")
+        root.addWidget(caption)
+
+        form = FormRows()
+        root.addWidget(form)
+
+        position = occurrence.placement.position
+        rotation = [math.degrees(v) for v in occurrence.placement.rotation]
+        self.fields: List[ExpressionEdit] = []
+        for label, value, unit in (("X", position[0], "mm"),
+                                   ("Y", position[1], "mm"),
+                                   ("Z", position[2], "mm"),
+                                   ("Turn about X", rotation[0], "deg"),
+                                   ("Turn about Y", rotation[1], "deg"),
+                                   ("Turn about Z", rotation[2], "deg")):
+            edit = ExpressionEdit("%.4g" % value, DocumentView(self.doc),
+                                  unit)
+            edit.changed.connect(self._changed)
+            form.add(label, edit)
+            self.fields.append(edit)
+
+        self.note = QtWidgets.QLabel("")
+        self.note.setProperty("hint", True)
+        self.note.setWordWrap(True)
+        root.addWidget(self.note)
+        root.addStretch(1)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch(1)
+        ok = QtWidgets.QPushButton("OK")
+        ok.setProperty("primary", True)
+        ok.setDefault(True)
+        cancel = QtWidgets.QPushButton("Cancel")
+        buttons.addWidget(ok)
+        buttons.addWidget(cancel)
+        root.addLayout(buttons)
+        ok.clicked.connect(self.commit)
+        cancel.clicked.connect(self.cancel)
+
+        if occurrence.grounded:
+            self.note.setText(
+                "This component is grounded, so the solver will leave it "
+                "exactly where you put it.")
+
+    def _changed(self) -> None:
+        if self._closed:
+            return
+        values = [f.value() for f in self.fields]
+        self.occurrence.placement.position = values[0:3]
+        self.occurrence.placement.rotation = [math.radians(v)
+                                              for v in values[3:6]]
+        report = self.controller.resolve()
+        if not self.occurrence.grounded and report.dof:
+            self.note.setText(
+                "The solver may move it again - ground it to pin it down.")
+
+    def commit(self) -> None:
+        self._changed()
+        self._closed = True
+        self.close()
+
+    def cancel(self) -> None:
+        self._closed = True
+        self.controller.restore(self._snapshot)
+        self.close()
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if not self._closed:
+            self.cancel()
+            return
+        self.controller.dialog_finished(self)
+        super().closeEvent(event)
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.key() == QtCore.Qt.Key_Escape:
+            self.cancel()
+            return
+        super().keyPressEvent(event)
+
+
+# the clipboard format for components: their files and where they sat
+CLIP_MIME = "application/x-inventcraft-components"
+_PLACEABLE_EXTS = (".icpart", ".icasm",
+                   ".step", ".stp", ".iges", ".igs")
+
+
+def put_on_clipboard(entries: List[Dict[str, Any]]) -> None:
+    """Components on the system clipboard: our own format with their
+    placements, and the files themselves, so Explorer can paste them
+    too."""
+    data = QtCore.QMimeData()
+    data.setData(CLIP_MIME, json.dumps(entries).encode("utf-8"))
+    seen, urls = set(), []
+    for entry in entries:
+        key = os.path.normcase(entry["path"])
+        if key not in seen:
+            seen.add(key)
+            urls.append(QtCore.QUrl.fromLocalFile(entry["path"]))
+    data.setUrls(urls)
+    QtWidgets.QApplication.clipboard().setMimeData(data)
+
+
+def read_clipboard() -> List[Dict[str, Any]]:
+    """What can be pasted into an assembly: copied components, or part,
+    assembly and STEP files copied anywhere."""
+    data = QtWidgets.QApplication.clipboard().mimeData()
+    if data is None:
+        return []
+    if data.hasFormat(CLIP_MIME):
+        try:
+            entries = json.loads(bytes(data.data(CLIP_MIME)).decode("utf-8"))
+            return [e for e in entries if isinstance(e, dict) and e.get("path")]
+        except (ValueError, TypeError):
+            return []
+    out = []
+    for url in data.urls() if data.hasUrls() else []:
+        path = url.toLocalFile()
+        if path and os.path.splitext(path)[1].lower() in _PLACEABLE_EXTS:
+            out.append({"path": os.path.abspath(path)})
+    return out
+
+
+def _any_across(normal) -> tuple:
+    """A direction square to ``normal``, the world's X where it can be."""
+    import numpy as np
+    n = np.asarray(normal, dtype=float)
+    n = n / max(np.linalg.norm(n), 1e-12)
+    for guess in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)):
+        g = np.asarray(guess)
+        x = g - n * float(g @ n)
+        if np.linalg.norm(x) > 1e-6:
+            x = x / np.linalg.norm(x)
+            return (float(x[0]), float(x[1]), float(x[2]))
+    return (1.0, 0.0, 0.0)
+
+
+class CreateComponentDialog(QtWidgets.QDialog):
+    """Inventor's Create In-Place Component: the new part's name and the
+    folder it is saved in, beside the assembly unless told otherwise."""
+
+    def __init__(self, parent, doc) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Create Component")
+        self.setWindowIcon(icons.icon("create_part", 24))
+        self.setMinimumWidth(460)
+        form = QtWidgets.QFormLayout(self)
+        folder = os.path.dirname(os.path.abspath(doc.path))
+        n = 1
+        while os.path.exists(os.path.join(folder, "Part%d.icpart" % n)):
+            n += 1
+        self.name = QtWidgets.QLineEdit("Part%d" % n)
+        self.name.selectAll()
+        form.addRow("New component name", self.name)
+        row = QtWidgets.QHBoxLayout()
+        self.folder = QtWidgets.QLineEdit(folder)
+        browse = QtWidgets.QPushButton("...")
+        browse.setFixedWidth(32)
+        browse.clicked.connect(self._browse)
+        row.addWidget(self.folder, 1)
+        row.addWidget(browse)
+        form.addRow("New file location", row)
+        note = QtWidgets.QLabel(
+            "Then click a flat face of a part, or an origin plane: the new "
+            "part's first sketch goes on it, and the part stays flush to it.")
+        note.setWordWrap(True)
+        note.setProperty("hint", True)
+        form.addRow(note)
+        self.problem = QtWidgets.QLabel("")
+        self.problem.setStyleSheet("color: %s;" % C.warn)
+        form.addRow(self.problem)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def _browse(self) -> None:
+        chosen = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "New file location", self.folder.text())
+        if chosen:
+            self.folder.setText(chosen)
+
+    def path(self) -> str:
+        name = self.name.text().strip()
+        if not name.lower().endswith(".icpart"):
+            name += ".icpart"
+        return os.path.join(self.folder.text().strip(), name)
+
+    def _ok(self) -> None:
+        name = self.name.text().strip()
+        if not name or any(c in name for c in '\\/:*?"<>|'):
+            self.problem.setText("Give it a name a file can have.")
+            return
+        if os.path.exists(self.path()):
+            self.problem.setText("%s is there already: pick another name."
+                                 % os.path.basename(self.path()))
+            return
+        self.accept()
+
+
+class AssemblyController(QtCore.QObject):
+    """Everything the main window does while an assembly is open."""
+
+    def __init__(self, host) -> None:
+        super().__init__(host)
+        self.host = host
+        self.browser = AssemblyBrowser(host)
+        self.dialog: Optional[QtWidgets.QDialog] = None
+        self.tool: Optional[str] = None
+        # ghosted context from the levels above, while editing in place
+        self.ghosts: List[Dict[str, Any]] = []
+        self._drag_snapshot: Optional[str] = None
+        self._dragging: int = 0
+        # the components shown alone, for a look: nothing in the assembly
+        # changes, and nothing is solved or read again to do it
+        self._isolated: Optional[set] = None
+        # (attachment, colour) pairs drawn as normal arrows while a
+        # constraint is being placed
+        self._arrows: List[Any] = []
+        # which exploded view is shown, and which step of it
+        from .explode_ui import ExplodeState
+        self.explode = ExplodeState()
+        self._init_extras()
+        self._wire()
+
+    @property
+    def document(self) -> Optional[AssemblyDocument]:
+        return self.host.assembly
+
+    @property
+    def viewport(self):
+        return self.host.viewport
+
+    # ------------------------------------------------------------ wiring
+
+    def _init_extras(self) -> None:
+        """State for copy, paste and Save and Replace."""
+        self._clipboard: List[Any] = []
+        self._pending_replace = False
+        # Create Component waiting for the face or plane its first sketch
+        # goes on: the new part's path (GitHub #32)
+        self._pending_create: Optional[str] = None
+        from .asm5_ui import AssemblyTools
+        self.tools = AssemblyTools(self)
+
+    def _wire(self) -> None:
+        b = self.browser
+        b.occurrence_selected.connect(self._occurrence_selected)
+        b.occurrence_activated.connect(self.host.edit_in_place)
+        b.open_requested.connect(self.open_component)
+        b.occurrence_delete_requested.connect(self.delete_occurrence)
+        b.occurrence_rename_requested.connect(self.rename_occurrence)
+        b.ground_toggled.connect(self.toggle_ground)
+        b.adaptive_toggled.connect(self.toggle_adaptive)
+        b.visibility_toggled.connect(self.toggle_visibility)
+        b.suppress_toggled.connect(self.toggle_suppress)
+        b.isolate_requested.connect(self.isolate)
+        b.replace_requested.connect(self.replace_component)
+        b.change_size_requested.connect(self.change_size)
+        b.properties_requested.connect(self.component_properties)
+        b.action_requested.connect(
+            lambda what, item: self.tools.action(what, item))
+        b.copy_requested.connect(
+            lambda oid: self.copy_selected() if oid
+            else self.host.copy_document())
+        b.open_location_requested.connect(self.component_location)
+        b.constraint_activated.connect(self.edit_constraint)
+        b.constraint_selected.connect(self._constraint_selected)
+        b.constraint_delete_requested.connect(self.delete_constraint)
+        b.delete_requested.connect(self.delete_items)
+        b.constraint_suppress_toggled.connect(self.toggle_constraint_suppress)
+        b.plane_visibility_toggled.connect(self.toggle_plane)
+        b.place_requested.connect(self.place_component)
+        b.frame_action_requested.connect(
+            lambda what, oid, ids: self.host.frame_action(what, oid, ids))
+        b.hovered_changed.connect(self.show_hover)
+        b.origin_clicked.connect(self.origin_clicked)
+        b.origin_visibility_toggled.connect(self.toggle_origin)
+        b.item_clicked.connect(self._item_clicked)
+        b.plane_action_requested.connect(
+            lambda what, fid: self.host.plane_action(what, fid))
+        # the part edited in place: its solids and model states
+        b.body_visibility_requested.connect(
+            lambda what, name: self.host.set_body_visibility(what, name))
+        b.solid_rename_requested.connect(
+            lambda name, label: self.host.rename_solid(name, label))
+        b.model_state_requested.connect(
+            lambda what, name, new: self.host.model_state_action(
+                what, name, new))
+
+        v = self.viewport
+        v.component_drag_started.connect(self._drag_started)
+        v.component_drag_pointer.connect(self._drag_pointer)
+        v.component_drag_moved.connect(self._drag_moved)
+        v.component_drag_finished.connect(self._drag_finished)
+        # the viewport asks this before letting a drag start with no tool
+        v.component_freely_movable = self._free_drag_allowed
+
+    # ------------------------------------------------------------ rebuild
+
+    def rebuild(self, keep_camera: bool = True) -> AssemblyReport:
+        doc = self.document
+        if doc is None:
+            return AssemblyReport()
+        report = doc.rebuild()
+        self.show_components(keep_camera=keep_camera)
+        return self._reported(report)
+
+    def resolve(self) -> AssemblyReport:
+        """Solve again and move what moved, without reloading or redrawing.
+
+        A rebuild reads every part and draws every component afresh,
+        which is right when files changed and far too much when only a
+        relationship did: on an assembly of a few hundred parts each offset
+        tried took seconds.  This solves with the bodies already loaded and
+        shifts only the components whose place changed.  Whenever the
+        picture cannot simply be shifted into line - something not drawn
+        yet, or drawn that should not be - it does the full rebuild.
+        """
+        doc = self.document
+        if doc is None:
+            return AssemblyReport()
+        if self.explode.name:
+            # pulled apart: the pictures are not where the placements
+            # say, so they are drawn again rather than shifted
+            report = doc.resolve()
+            self.show_components(keep_camera=True)
+            return self._reported(report)
+        drawn = getattr(self, "_drawn", None)
+        if not drawn or set(drawn) != self._showable():
+            return self.rebuild()
+        report = doc.resolve()
+        if set(drawn) != self._showable():
+            return self.rebuild()
+        applied = self._applied
+        for occurrence in doc.occurrences:
+            if occurrence.id not in drawn:
+                continue
+            now = occurrence.placement
+            key = (tuple(now.position), tuple(now.rotation))
+            if applied.get(occurrence.id) == key:
+                continue
+            trsf = now.trsf().Multiplied(drawn[occurrence.id].trsf().Inverted())
+            if not self.viewport.move_component(occurrence.id, trsf):
+                return self.rebuild()
+            applied[occurrence.id] = key
+        self._draw_arrows()
+        self.draw_threads()
+        if getattr(self.browser, "shown_origins", None):
+            # a part's origin shown in the view goes where the part went
+            self.show_planes()
+        return self._reported(report)
+
+    def follow(self) -> AssemblyReport:
+        """Catch the picture up with a rule that moved components.
+
+        An icLogic form's slider runs the rule on every move, and the rule
+        usually only places things.  Drawing every component afresh for
+        that took most of a second on a few hundred parts; when every body
+        is the one already on screen, the pictures are shifted instead, as
+        a solve's are.  Anything else, a body that changed or a component
+        shown or hidden, gets the full rebuild.
+        """
+        doc = self.document
+        if doc is None:
+            return AssemblyReport()
+        if self.explode.name:
+            self.show_components(keep_camera=True)
+            return self._reported(getattr(doc, "last_report", None)
+                                  or AssemblyReport())
+        drawn = getattr(self, "_drawn", None)
+        shapes = getattr(self, "_drawn_shapes", None)
+        if not drawn or not shapes or set(drawn) != self._showable() or any(
+                doc.occurrence(oid) is None
+                or doc.occurrence(oid).shape is not shapes.get(oid)
+                for oid in drawn):
+            return self.rebuild()
+        applied = self._applied
+        for occurrence in doc.occurrences:
+            if occurrence.id not in drawn:
+                continue
+            now = occurrence.placement
+            key = (tuple(now.position), tuple(now.rotation))
+            if applied.get(occurrence.id) == key:
+                continue
+            trsf = now.trsf().Multiplied(drawn[occurrence.id].trsf().Inverted())
+            if not self.viewport.move_component(occurrence.id, trsf):
+                return self.rebuild()
+            applied[occurrence.id] = key
+        self._draw_arrows()
+        self.draw_threads()
+        if getattr(self.browser, "shown_origins", None):
+            # a part's origin shown in the view goes where the part went
+            self.show_planes()
+        return self._reported(getattr(doc, "last_report", None) or AssemblyReport())
+
+    def _showable(self):
+        """The components that should be on screen, by id."""
+        doc = self.document
+        return {o.id for o in doc.occurrences
+                if not o.suppressed and o.visible and o.shape is not None}
+
+    def restore(self, snapshot: str) -> AssemblyReport:
+        """Put the document back as a dialog found it, keeping the bodies.
+
+        Loading the snapshot makes every component afresh, without its
+        body; the bodies are the same files as a moment ago, so they are
+        handed back rather than read again.
+        """
+        doc = self.document
+        if doc is None:
+            return AssemblyReport()
+        bodies = {o.id: (o.ref.path, o.model_state, o.shape, o.error)
+                  for o in doc.occurrences}
+        doc.load_dict(json.loads(snapshot))
+        for occurrence in doc.occurrences:
+            kept = bodies.get(occurrence.id)
+            if kept and kept[0] == occurrence.ref.path \
+                    and kept[1] == occurrence.model_state:
+                occurrence.shape, occurrence.error = kept[2], kept[3]
+        return self.resolve()
+
+    def _reported(self, report: AssemblyReport) -> AssemblyReport:
+        """Say what the solve came to, in the tree and the status bar."""
+        doc = self.document
+        self.browser.refresh()
+        self.host.properties.update_from(doc)
+        self.host.update_title()
+
+        host = self.host
+        host.status_build.setText(report.message)
+        if report.missing or report.errors:
+            host.status_build.setStyleSheet("color: %s;" % C.error)
+        elif report.dof:
+            host.status_build.setStyleSheet("color: %s;" % C.warn)
+        else:
+            host.status_build.setStyleSheet("color: %s;" % C.text_dim)
+        return report
+
+    def show_components(self, keep_camera: bool = True) -> None:
+        doc = self.document
+        if doc is None:
+            return
+        # anything above this level, while it is being edited in place
+        ghosts = list(getattr(self, "ghosts", ()))
+        selected = set(self.browser.selected_occurrence_ids())
+        items: List[Dict[str, Any]] = []
+        for index, occurrence in enumerate(doc.occurrences):
+            if occurrence.suppressed or not occurrence.visible:
+                continue
+            if self._isolated and occurrence.id not in self._isolated:
+                continue
+            placed = occurrence.placed()
+            if placed is None:
+                continue
+            # Components used to be tinted from a rotating palette so they
+            # read apart.  That meant an assembly showed every part in a
+            # colour it is not, and setting a material on a part changed
+            # nothing where it actually matters.  Each one wears its own
+            # appearance now; telling them apart is what selection
+            # highlighting and the tree are for.
+            path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir \
+                else None
+            look = (doc.library.appearance(path)
+                    if path and os.path.exists(path) else None)
+            item = {
+                "id": occurrence.id,
+                "shape": placed,
+                "appearance": look,
+                "highlight": occurrence.id in selected,
+            }
+            if path and fileformat.is_assembly(path):
+                # a sub-assembly: each of its parts in its own colour
+                item["looks"] = doc.library.looks(path)
+            items.append(item)
+        # Anything the part workspace left lying about goes: a part's
+        # sketches are drawn as an overlay, and switching to an assembly
+        # never cleared them, so one would float in the middle of the
+        # assembly belonging to nothing.  The arrows below are put back
+        # after, because they live in the same overlay.
+        # what was picked has to survive the redraw, because the redraw
+        # rebuilds every AIS object and the selection lives on those
+        held = self.viewport.selected_components()
+
+        self.viewport.box_select_enabled = True
+        if (self.tool is None and self.dialog is None
+                and getattr(self.host, "measure_dialog", None) is None):
+            # an assembly picks whole components unless something has
+            # deliberately asked for faces; it used to rest in face mode
+            # until a tool had been used once, which is not the state it
+            # opens in
+            self.viewport.set_selection_mode("assembly")
+        self.viewport.clear_overlay()
+        self.viewport.set_shape(None, keep_camera=True)
+        from . import explode_ui
+        items = explode_ui.shown_items(self, items)
+        self.viewport.set_components(items + ghosts, keep_camera=keep_camera)
+        # where each was drawn, so a solve can shift the pictures into
+        # line rather than draw them all again; see resolve()
+        self._drawn = {item["id"]: doc.occurrence(item["id"]).placement.copy()
+                       for item in items}
+        self._applied = {oid: (tuple(p.position), tuple(p.rotation))
+                         for oid, p in self._drawn.items()}
+        # and with which body, so a rule that only moved things can be
+        # followed by shifting pictures; see follow()
+        self._drawn_shapes = {item["id"]: doc.occurrence(item["id"]).shape
+                              for item in items}
+        if held:
+            self.viewport.select_components(held)
+        self.show_planes()
+        self.draw_component_sketches()
+        # the components were just rebuilt underneath them, so the arrows
+        # have to be put back where the faces now are
+        self._draw_arrows()
+        self.draw_threads()
+        explode_ui.draw_trails(self)
+        if hasattr(self.host, "sync_explode_bar"):
+            self.host.sync_explode_bar()
+
+    def draw_threads(self) -> None:
+        """The cosmetic threads of every part placed here, read from the
+        part files (their Thread features keep where they go), each moved
+        to where its part sits; a frame's or other sub-assembly's parts
+        too, one level down."""
+        from ..core import threads
+        doc = self.document
+        if doc is None:
+            return
+        cache = getattr(self, "_thread_cache", None)
+        if cache is None:
+            cache = self._thread_cache = {}
+
+        def marks(path):
+            try:
+                stamp = os.path.getmtime(path)
+            except OSError:
+                return []
+            held = cache.get(path)
+            if held is None or held[0] != stamp:
+                held = (stamp, threads.marks_in_file(path))
+                cache[path] = held
+            return held[1]
+
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+        wires = []
+        subs = getattr(self, "_thread_subs", None)
+        if subs is None:
+            subs = self._thread_subs = {}
+
+        def inside(path):
+            """A sub-assembly's threaded parts and where they sit in it,
+            read once per change of its file: an icLogic slider redraws
+            these on every move, and reading each sub-assembly again every
+            time cost a tenth of a second on a machine of eighty of them."""
+            try:
+                stamp = os.path.getmtime(path)
+            except OSError:
+                return []
+            held = subs.get(path)
+            if held is None or held[0] != stamp:
+                found = []
+                try:
+                    from ..core.assembly import AssemblyDocument
+                    sub = AssemblyDocument.load(path)
+                except Exception:  # noqa: BLE001
+                    sub = None
+                for inner in (sub.occurrences if sub is not None else ()):
+                    if inner.suppressed or not inner.visible:
+                        continue
+                    ipath = inner.ref.resolve(sub.base_dir) \
+                        if sub.base_dir else None
+                    if ipath and os.path.exists(ipath) \
+                            and not fileformat.is_assembly(ipath) \
+                            and marks(ipath):
+                        found.append((ipath, inner.placement.trsf()))
+                held = (stamp, found)
+                subs[path] = held
+            return held[1]
+
+        def place(path, trsf):
+            for mark in marks(path):
+                for wire in threads.helix(mark):
+                    wires.append(BRepBuilderAPI_Transform(wire, trsf,
+                                                          True).Shape())
+
+        for occurrence in doc.occurrences:
+            if occurrence.suppressed or not occurrence.visible:
+                continue
+            path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir \
+                else None
+            if not path or not os.path.exists(path):
+                continue
+            trsf = occurrence.placement.trsf()
+            if fileformat.is_assembly(path):
+                for ipath, inner in inside(path):
+                    place(ipath, trsf.Multiplied(inner))
+            else:
+                place(path, trsf)
+        try:
+            self.viewport.set_cosmetic(wires)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _item_clicked(self, kind: str, key: str) -> None:
+        """A row of the part edited in place: to its feature window."""
+        if getattr(self.host, "in_place", None) and self.host.in_part:
+            self.host._tree_item_clicked(kind, key)
+
+    def show_hover(self, kind: str, item_id: int, owner: int = 0) -> None:
+        """Light up in the view what the pointer is over in the tree: a
+        component, or one member of a frame, so a long list of members
+        can be told apart without clicking each."""
+        vp = self.viewport
+        vp.remove_drawn(getattr(self, "_hover_drawn", []))
+        self._hover_drawn = []
+        doc = self.document
+        shape = None
+        if doc is not None and kind == "occurrence":
+            occurrence = doc.occurrence(item_id)
+            if occurrence is not None and occurrence.visible \
+                    and not occurrence.suppressed:
+                shape = occurrence.placed()
+        elif doc is not None and kind == "frame_member":
+            from .frames_ui import member_shapes
+            shape = member_shapes(doc, owner).get(item_id)
+        elif doc is not None and kind.startswith("origin:"):
+            # an origin's plane, axis or point, the assembly's or a part's,
+            # shown where it is for as long as the pointer is on its row
+            with vp.collecting() as drawn:
+                self._draw_origin(kind.split(":", 1)[1], item_id)
+            self._hover_drawn = drawn
+        if shape is not None and not shape.IsNull():
+            with vp.collecting() as drawn:
+                vp.draw_ghost(shape, C.highlight, 0.45)
+            self._hover_drawn = drawn
+        vp.redraw()
+
+    def _origin_size(self) -> float:
+        """How big an origin plane or axis is drawn: a share of the
+        assembly, so it reads at any scale."""
+        cached = getattr(self, "_origin_size_cache", None)
+        doc = self.document
+        key = (id(doc), len(doc.occurrences) if doc is not None else 0)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        lo, hi = [1e18] * 3, [-1e18] * 3
+        for occurrence in (doc.occurrences if doc is not None else []):
+            try:
+                placed = occurrence.placed()
+                if placed is None or placed.IsNull():
+                    continue
+                box = kernel.bounding_box(placed)
+            except Exception:
+                continue
+            lo = [min(lo[k], box[k]) for k in range(3)]
+            hi = [max(hi[k], box[k + 3]) for k in range(3)]
+        size = 50.0 if lo[0] > hi[0] else max(
+            10.0, 0.35 * math.dist(lo, hi))
+        self._origin_size_cache = (key, size)
+        return size
+
+    def _draw_origin(self, what: str, occurrence_id: int) -> None:
+        """Draw one origin plane, axis or point lit up: the assembly's own
+        (occurrence 0) or a placed part's, where the part sits."""
+        vp = self.viewport
+        doc = self.document
+        placement = None
+        if occurrence_id:
+            occurrence = doc.occurrence(occurrence_id)
+            if occurrence is None:
+                return
+            placement = occurrence.placement
+
+        def at(p):
+            return placement.apply_point(p) if placement else tuple(p)
+
+        def way(d):
+            return placement.apply_direction(d) if placement else tuple(d)
+
+        size = self._origin_size()
+        colour = C.highlight
+        planes = {"XY": ((1, 0, 0), (0, 1, 0)), "XZ": ((1, 0, 0), (0, 0, 1)),
+                  "YZ": ((0, 1, 0), (0, 0, 1))}
+        axes = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
+        o = at((0.0, 0.0, 0.0))
+        if what in planes:
+            u, v = (way(d) for d in planes[what])
+            h = size / 2.0
+            corners = [tuple(o[k] + su * h * u[k] + sv * h * v[k]
+                             for k in range(3))
+                       for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            vp.draw_fill(corners, colour, 0.7, preview=False)
+            for i in range(4):
+                vp.draw_edge(corners[i], corners[(i + 1) % 4], colour, 1.6)
+        elif what in axes:
+            d = way(axes[what])
+            vp.draw_edge(tuple(o[k] - d[k] * size / 2.0 for k in range(3)),
+                         tuple(o[k] + d[k] * size / 2.0 for k in range(3)),
+                         colour, 2.4)
+        elif what == "point":
+            vp.draw_point(o, colour, 6.0)
+
+    def view_hovered(self, shape, occurrence: int) -> None:
+        """The pointer over a part in the view: its row lit up in the tree
+        (GitHub #31)."""
+        self.browser.light_row("occurrence" if occurrence and occurrence > 0
+                               else "", occurrence)
+
+    def origin_clicked(self, occurrence_id: int, what: str) -> None:
+        """A placed part's origin plane, axis or point clicked in the tree:
+        into the constraint being made, if one is, as a face picked on the
+        model would go (GitHub #31)."""
+        dialog = getattr(self, "dialog", None)
+        if dialog is not None and hasattr(dialog, "take_origin"):
+            dialog.take_origin(occurrence_id, what)
+
+    # ------------------------------------------- the parts' sketches, placed
+
+    def _component_sketches(self):
+        """(occurrence, sketch id, sketch) for every sketch that shows in
+        a part placed here: what shows in the part shows here too, as it
+        does in Inventor, moved to where the part sits."""
+        doc = self.document
+        if doc is None:
+            return
+        host = self.host
+        for occurrence in doc.occurrences:
+            if occurrence.suppressed or not occurrence.visible:
+                continue
+            path = doc.component_path(occurrence)
+            if not path or fileformat.is_assembly(path):
+                continue
+            part = None
+            live = getattr(host, "_live_document", None)
+            if live is not None:
+                part = live(path)
+            if part is None and hasattr(host, "component_document"):
+                part = host.component_document(path)
+            if part is None or not hasattr(part, "visible_sketches"):
+                continue
+            sketches = part.all_sketches()
+            for feature in part.visible_sketches():
+                sketch = sketches.get(feature.id) or feature.sketch
+                if sketch is not None:
+                    yield occurrence, feature.id, sketch
+
+    def component_sketch_lines(self) -> Dict[Any, Any]:
+        """{(occurrence id, sketch id, line id): (start, end)} in the
+        assembly's coordinates: the lines a frame can be put on."""
+        out: Dict[Any, Any] = {}
+        for occurrence, sketch_id, sketch in self._component_sketches():
+            plane = sketch.plane
+            for eid, entity in sketch.entities.items():
+                if entity.kind != "line" or entity.construction:
+                    continue
+                a = sketch.points[entity.points[0]]
+                b = sketch.points[entity.points[1]]
+                out[(occurrence.id, sketch_id, eid)] = (
+                    occurrence.placement.apply_point(plane.to_3d(a.x, a.y)),
+                    occurrence.placement.apply_point(plane.to_3d(b.x, b.y)))
+        # and the straight edges of every part placed here: a frame or a
+        # pipe can be put along a block's edges, from corner to corner
+        from ..core import frames
+        for occurrence, part in self._component_parts():
+            for sid, (_plane, _name, lines) in frames.model_edges(
+                    part).items():
+                for lid, (a, b) in lines.items():
+                    out[(occurrence.id, sid, lid)] = (
+                        occurrence.placement.apply_point(a),
+                        occurrence.placement.apply_point(b))
+        return out
+
+    def _component_parts(self):
+        """(occurrence, part document) for every part shown here that is
+        not itself a frame's member or a pipe."""
+        from ..core import frames
+        doc = self.document
+        if doc is None:
+            return
+        host = self.host
+        for occurrence in doc.occurrences:
+            if occurrence.suppressed or not occurrence.visible:
+                continue
+            path = doc.component_path(occurrence)
+            if not path or fileformat.is_assembly(path):
+                continue
+            try:
+                if frames.is_member_part(path):
+                    continue
+            except Exception:
+                pass
+            part = None
+            live = getattr(host, "_live_document", None)
+            if live is not None:
+                part = live(path)
+            if part is None and hasattr(host, "component_document"):
+                part = host.component_document(path)
+            if part is not None and getattr(part, "shape", None) is not None:
+                yield occurrence, part
+
+    def draw_component_sketches(self) -> None:
+        """Into the overlay, so it goes with the assembly's pictures when
+        the window turns to something else."""
+        from OCP.BRep import BRep_Builder
+        from OCP.TopoDS import TopoDS_Compound
+        for occurrence, _sid, sketch in self._component_sketches():
+            builder = BRep_Builder()
+            compound = TopoDS_Compound()
+            builder.MakeCompound(compound)
+            count = 0
+            for eid, entity in sketch.entities.items():
+                if entity.kind == "point":
+                    continue
+                try:
+                    edge = kernel._sketch_edge(sketch, eid)
+                except Exception:
+                    edge = None
+                if edge is not None:
+                    builder.Add(compound, edge)
+                    count += 1
+            if count:
+                self.viewport.draw_shape(
+                    compound.Moved(occurrence.placement.location()),
+                    C.sketch_line, 1.6, fittable=True)
+        self.viewport.redraw()
+
+    # ------------------------------------------------- which way a face looks
+
+    def show_arrows(self, items: Sequence[Any]) -> None:
+        """Draw a normal arrow on each of ``(attachment, colour)``.
+
+        This is the thing that makes Mate and Flush legible before the
+        second pick: an arrow stands out of each chosen face along the way
+        it looks, so two arrows pointing at each other are about to mate and
+        two pointing the same way are about to go flush.
+        """
+        self._arrows = list(items)
+        self._draw_arrows()
+
+    def clear_arrows(self) -> None:
+        self._arrows = []
+        self.viewport.clear_preview()
+        self.viewport.redraw()
+
+    def _draw_arrows(self) -> None:
+        doc = self.document
+        self.viewport.clear_preview()
+        if doc is None or not self._arrows:
+            return
+        for attachment, colour in self._arrows:
+            # the face or edge itself lit up in its colour, so it is plain
+            # which is first and which is second
+            shape = doc.world_shape(attachment)
+            if shape is not None:
+                self.viewport.draw_tint(shape, colour)
+            frame = doc.world_frame(attachment)
+            if frame is None:
+                continue
+            self.viewport.draw_arrow(frame.origin, frame.direction, colour)
+        self.viewport.redraw()
+
+    def visible_planes(self) -> Dict[str, Any]:
+        from ..core.sketch import STANDARD_PLANES
+
+        return {key: plane for key, plane in STANDARD_PLANES.items()
+                if key not in self.browser.hidden_planes}
+
+    def _plane_size(self) -> float:
+        doc = self.document
+        if doc is None or doc.shape is None:
+            return 45.0
+        xmin, ymin, zmin, xmax, ymax, zmax = kernel.bounding_box(doc.shape)
+        return max(25.0, max(xmax - xmin, ymax - ymin, zmax - zmin) * 0.7)
+
+    def toggle_plane(self, key: str) -> None:
+        if key in self.browser.hidden_planes:
+            self.browser.hidden_planes.discard(key)
+        else:
+            self.browser.hidden_planes.add(key)
+        self.browser.refresh()
+        self.show_planes()
+
+    def show_planes(self) -> None:
+        """The assembly's own origin planes that are visible, and every
+        placed part's origin planes and axes made visible in the tree,
+        where each part now sits; all of them pickable (GitHub #33)."""
+        from ..core.sketch import STANDARD_PLANES, SketchPlane
+        planes = dict(self.visible_planes())
+        labels: Dict[str, str] = {}
+        axes: Dict[str, Any] = {}
+        doc = self.document
+        size = self._plane_size()
+        shown = getattr(self.browser, "shown_origins", set())
+        directions = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
+                      "Z": (0.0, 0.0, 1.0)}
+        for entry in sorted(shown):
+            oid, _sep, what = entry.partition(":")
+            occurrence = doc.occurrence(int(oid)) if doc else None
+            if occurrence is None or occurrence.suppressed \
+                    or not occurrence.visible:
+                continue
+            placement = occurrence.placement
+            key = "occ:%s:%s" % (oid, what)
+            labels[key] = "%s %s" % (occurrence.label, what)
+            o = placement.apply_point((0.0, 0.0, 0.0))
+            if what in STANDARD_PLANES:
+                base = STANDARD_PLANES[what]
+                planes[key] = SketchPlane(
+                    o, placement.apply_direction(base.normal),
+                    placement.apply_direction(base.xdir), key)
+            elif what in directions:
+                d = placement.apply_direction(directions[what])
+                h = size / 2.0
+                axes[key] = (tuple(o[k] - d[k] * h for k in range(3)),
+                             tuple(o[k] + d[k] * h for k in range(3)))
+        self.viewport.show_planes(planes, size, labels, axes)
+
+    def toggle_origin(self, occurrence_id: int, what: str) -> None:
+        """A part's origin plane or axis shown in the view or hidden; with
+        no ``what``, all six of them together."""
+        shown = self.browser.shown_origins
+        every = ("XY", "XZ", "YZ", "X", "Y", "Z")
+        keys = ["%d:%s" % (occurrence_id, w) for w in (
+            (what,) if what else every)]
+        if what:
+            on = keys[0] not in shown
+        else:
+            on = not any(k in shown for k in keys)
+        for key in keys:
+            (shown.add if on else shown.discard)(key)
+        self.browser.refresh()
+        self.show_planes()
+
+    # ------------------------------------------------------ placing parts
+
+    def place_component(self, at_origin: bool = False) -> None:
+        """Bring one or more files into the assembly. ``at_origin`` is
+        Inventor's Place Grounded at Origin: each one sits with its own
+        origin on the assembly's, grounded there (GitHub #34)."""
+        doc = self.document
+        if doc is None:
+            return
+        self.take_over()
+        start = doc.base_dir or self.host.project_folder()
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self.host, "Place Component", start,
+            "Parts and assemblies (%s);;%s;;%s;;All files (*)" % (
+                fileformat.patterns(fileformat.PART, fileformat.ASSEMBLY),
+                fileformat.type_filter(fileformat.PART),
+                fileformat.type_filter(fileformat.ASSEMBLY)))
+        if not paths:
+            return
+
+        target = os.path.normcase(os.path.abspath(doc.path)) if doc.path else ""
+        doc.push_undo()
+        arrivals: List[Occurrence] = []
+        for path in paths:
+            if target and os.path.normcase(os.path.abspath(path)) == target:
+                QtWidgets.QMessageBox.warning(
+                    self.host, "Place Component",
+                    "An assembly cannot place itself.")
+                continue
+            try:
+                fileformat.peek(path)
+            except fileformat.FileFormatError as exc:
+                QtWidgets.QMessageBox.warning(self.host, "Place Component",
+                                              str(exc))
+                continue
+            arrivals.append(doc.place(path))
+
+        if not arrivals:
+            return
+        # the bodies have to be loaded before anything can be set down beside
+        # anything else, so this first rebuild is what measures them
+        doc.rebuild()
+        if at_origin:
+            for occurrence in arrivals:
+                occurrence.placement = constraints3d.Placement()
+                occurrence.grounded = True
+        else:
+            self._spread(arrivals)
+        report = self.rebuild(keep_camera=False)
+
+        self.host.status_message.setStyleSheet("")
+        if at_origin:
+            said = "Placed %d component(s) on the origin, grounded." % len(
+                arrivals)
+        else:
+            said = "Placed %d component(s). %s" % (
+                len(arrivals),
+                "The first one is grounded; constrain the rest to it."
+                if len(doc.occurrences) == len(arrivals)
+                else "Use Constrain to tie them together.")
+        self.host.status_message.setText(said)
+        if report.missing:
+            QtWidgets.QMessageBox.warning(self.host, "Place Component",
+                                          report.message)
+
+    def _clear_group(self, arrivals: List[Occurrence]) -> None:
+        """Move pasted components along X together, just far enough not to
+        sit inside what is already there; left alone if they do not."""
+        doc = self.document
+
+        def box(occurrences):
+            out = None
+            for occurrence in occurrences:
+                placed = occurrence.placed() if occurrence.shape else None
+                if placed is None:
+                    continue
+                try:
+                    b = kernel.bounding_box(placed)
+                except Exception:
+                    continue
+                out = list(b) if out is None else [
+                    min(out[0], b[0]), min(out[1], b[1]), min(out[2], b[2]),
+                    max(out[3], b[3]), max(out[4], b[4]), max(out[5], b[5])]
+            return out
+
+        others = [o for o in doc.occurrences if o not in arrivals]
+        theirs, ours = box(others), box(arrivals)
+        if theirs is None or ours is None:
+            return
+        if any(ours[i] > theirs[i + 3] or ours[i + 3] < theirs[i]
+               for i in range(3)):
+            return
+        shift = theirs[3] + PLACE_GAP - ours[0]
+        for occurrence in arrivals:
+            occurrence.placement.position[0] += shift
+
+    def _spread(self, arrivals: List[Occurrence]) -> None:
+        """Set new components down in a row rather than inside each other.
+
+        Inventor drops a component where you click; there is no click here,
+        so the next free spot along X is the honest equivalent.  Anything
+        already constrained is left alone - the solver owns its position.
+        """
+        doc = self.document
+        if doc is None:
+            return
+        edge: Optional[float] = None
+        for occurrence in doc.occurrences:
+            if occurrence in arrivals or occurrence.shape is None:
+                continue
+            placed = occurrence.placed()
+            if placed is None:
+                continue
+            try:
+                xmax = kernel.bounding_box(placed)[3]
+            except Exception:
+                continue
+            edge = xmax if edge is None else max(edge, xmax)
+
+        for occurrence in arrivals:
+            if occurrence.shape is None:
+                continue
+            try:
+                xmin, _ymin, _zmin, xmax, _a, _b = kernel.bounding_box(
+                    occurrence.shape)
+            except Exception:
+                continue
+            if edge is None:
+                edge = xmax          # the first one stays on the origin
+                continue
+            shift = edge + PLACE_GAP - xmin
+            occurrence.placement.position = [shift, 0.0, 0.0]
+            edge = shift + xmax
+
+    # -------------------------------------------------- standard parts
+
+    def library_folder(self) -> str:
+        """Where standard parts from the library are written: a Library
+        folder beside the assembly, or in the project when it is not
+        saved; "" when there is neither."""
+        doc = self.document
+        base = (doc.base_dir if doc is not None else "") \
+            or self.host.project_folder()
+        return os.path.join(base, "Library") if base else ""
+
+    def place_standard(self, chosen) -> Optional[Occurrence]:
+        """A standard part from the library, written if it is new, placed."""
+        from ..core import standard_parts
+
+        doc = self.document
+        if doc is None:
+            return None
+        folder = self.library_folder()
+        if not folder:
+            QtWidgets.QMessageBox.information(
+                self.host, "Place from Library",
+                "Save the assembly first: its standard parts are kept in a "
+                "Library folder beside it.")
+            return None
+        self.take_over()
+        try:
+            path = standard_parts.write_part(chosen, folder)
+        except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self.host, "Place from Library",
+                                          "It could not be made: %s" % exc)
+            return None
+        doc.push_undo()
+        arrival = doc.place(path)
+        doc.rebuild()
+        self._spread([arrival])
+        self.rebuild(keep_camera=False)
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Placed %s. Right-click it for Change Size."
+            % standard_parts.description(chosen))
+        return arrival
+
+    def place_library_file(self, path: str) -> Optional[Occurrence]:
+        """A file from one of your own library folders: a part or an
+        assembly placed as it is, a STEP or IGES file as a part holding
+        its body, kept in the Library folder beside the assembly."""
+        from ..core import standard_parts
+
+        doc = self.document
+        if doc is None:
+            return None
+        foreign = os.path.splitext(path)[1].lower() in standard_parts.FOREIGN
+        folder = self.library_folder()
+        if foreign and not folder:
+            QtWidgets.QMessageBox.information(
+                self.host, "Place from Library",
+                "Save the assembly first: a STEP file is kept as a part in "
+                "a Library folder beside it.")
+            return None
+        if doc.path and os.path.normcase(os.path.abspath(path)) \
+                == os.path.normcase(os.path.abspath(doc.path)):
+            QtWidgets.QMessageBox.warning(self.host, "Place from Library",
+                                          "An assembly cannot place itself.")
+            return None
+        self.take_over()
+        try:
+            target = standard_parts.part_for_file(path, folder)
+        except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QMessageBox.warning(
+                self.host, "Place from Library",
+                "%s could not be brought in: %s" % (os.path.basename(path),
+                                                    exc))
+            return None
+        doc.push_undo()
+        arrival = doc.place(target)
+        doc.rebuild()
+        self._spread([arrival])
+        report = self.rebuild(keep_camera=False)
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Placed %s%s." % (os.path.basename(path),
+                              ", as a part" if foreign else ""))
+        if report.missing:
+            QtWidgets.QMessageBox.warning(self.host, "Place from Library",
+                                          report.message)
+        return arrival
+
+    def change_size(self, occurrence_id: int, chosen=None) -> bool:
+        """Inventor's Change Size: the library's size window again, on a
+        placed standard part, and the part swapped for the new size."""
+        from ..core import standard_parts
+        from .library_dialog import StandardPartDialog
+
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return False
+        current = standard_parts.spec_of(doc.component_path(occurrence))
+        if not current:
+            return False
+        if chosen is None:
+            try:
+                family = standard_parts.family(current["family"])
+            except KeyError:
+                QtWidgets.QMessageBox.warning(
+                    self.host, "Change Size",
+                    "Its family is no longer in the library.")
+                return False
+            dialog = StandardPartDialog(self.host, family, current["size"],
+                                        current.get("length", 0.0), "OK")
+            self._sizer = dialog
+            accepted = dialog.exec() == QtWidgets.QDialog.Accepted
+            self._sizer = None
+            if not accepted or not dialog.chosen:
+                return False
+            chosen = dialog.chosen
+        if chosen == current:
+            return False
+        folder = self.library_folder() or os.path.dirname(
+            doc.component_path(occurrence))
+        try:
+            path = standard_parts.write_part(chosen, folder)
+        except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self.host, "Change Size",
+                                          "It could not be made: %s" % exc)
+            return False
+        doc.push_undo()
+        base = doc.base_dir
+        occurrence.ref.path = (fileformat.relative_path(path, base) if base
+                               else path)
+        occurrence.ref.name = os.path.basename(path)
+        self.rebuild()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "%s is now %s." % (occurrence.label,
+                               standard_parts.description(chosen)))
+        return True
+
+    def replace_component(self, occurrence_id: int) -> None:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self.host, "Replace Component",
+            doc.base_dir or self.host.project_folder(),
+            "Parts and assemblies (%s);;All files (*)" % fileformat.patterns(
+                fileformat.PART, fileformat.ASSEMBLY))
+        if not path:
+            return
+        self.replace_with(occurrence_id, path)
+
+    def replace_with(self, occurrence_id: int, path: str):
+        """Another file in a component's place, its constraints kept where
+        the new part has the same face, edge or port (asmtools)."""
+        from ..core import asmtools
+
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return None
+        doc.push_undo()
+        old = occurrence.label
+        kept, lost = asmtools.replace_component(doc, occurrence_id, path)
+        report = self.rebuild()
+        self.host.status_message.setText(
+            "Replaced %s with %s: %d constraint end%s kept%s."
+            % (old, os.path.basename(path), kept, "" if kept == 1 else "s",
+               ", %d to pick again" % lost if lost else ""))
+        return report
+
+    # -------------------------------------------------------- constraints
+
+    def constrain(self, kind: str = MATE) -> None:
+        doc = self.document
+        if doc is None:
+            return
+        if len(doc.occurrences) < 2:
+            QtWidgets.QMessageBox.information(
+                self.host, "Constrain",
+                "A constraint holds two components together. Place at least "
+                "two first.")
+            return
+        self.take_over()
+        doc.push_undo()
+        self._open(ConstraintDialog(self, kind=kind))
+
+    def assemble(self) -> None:
+        """Inventor's Assemble: pick a face on the part to move, then where
+        it goes; the constraint is worked out and placed, and the next
+        pair can be picked straight away."""
+        doc = self.document
+        if doc is None:
+            return
+        if len(doc.occurrences) < 2:
+            QtWidgets.QMessageBox.information(
+                self.host, "Assemble",
+                "Assemble puts one component against another. Place at "
+                "least two first.")
+            return
+        self.take_over()
+        doc.push_undo()
+        self._open(ConstraintDialog(self, assemble=True))
+
+    def edit_constraint(self, constraint_id: int) -> None:
+        doc = self.document
+        constraint = doc.constraint(constraint_id) if doc else None
+        if constraint is None:
+            return
+        self.close_dialogs()
+        doc.push_undo()
+        self._open(ConstraintDialog(self, constraint=constraint))
+
+    def delete_constraint(self, constraint_id: int) -> None:
+        self.delete_items([], [constraint_id])
+
+    def delete_items(self, occurrence_ids, constraint_ids) -> None:
+        """Delete components and relationships together, as one undo step.
+
+        Whatever is selected goes, not the first of it: several
+        relationships picked in the tree and Delete pressed is a request
+        to remove all of them.
+        """
+        doc = self.document
+        if doc is None:
+            return
+        constraints = [doc.constraint(cid) for cid in constraint_ids]
+        constraints = [c for c in constraints if c is not None]
+        occurrence_ids = [oid for oid in occurrence_ids
+                          if doc.occurrence(oid) is not None]
+        if not constraints:
+            if occurrence_ids:
+                self.delete_occurrences(occurrence_ids)
+            return
+        if occurrence_ids:
+            # one step for both: the components' own report covers them,
+            # and the relationships go first so it does not count them twice
+            doc.push_undo()
+            for constraint in constraints:
+                doc.remove_constraint(constraint.id)
+            self.delete_occurrences(occurrence_ids, undo=False)
+            return
+        doc.push_undo()
+        for constraint in constraints:
+            doc.remove_constraint(constraint.id)
+        self.resolve()
+        self.host.status_message.setStyleSheet("")
+        if len(constraints) == 1:
+            self.host.status_message.setText(
+                "Deleted %s." % constraints[0].name)
+        else:
+            self.host.status_message.setText(
+                "Deleted %d relationships.  Ctrl+Z puts them back."
+                % len(constraints))
+
+    def toggle_constraint_suppress(self, constraint_id: int) -> None:
+        doc = self.document
+        constraint = doc.constraint(constraint_id) if doc else None
+        if constraint is None:
+            return
+        doc.push_undo()
+        constraint.suppressed = not constraint.suppressed
+        self.rebuild()
+
+    # -------------------------------------------------------- occurrences
+
+    def delete_occurrence(self, occurrence_id: int) -> None:
+        """Delete one component, and say what went with it.
+
+        No confirmation.  Deleting a component is a small, obvious, undoable
+        act, and a dialog in front of every one of them costs more than the
+        mistake it prevents.  What it took with it is reported afterwards
+        instead, which is the part worth knowing.
+        """
+        self.delete_occurrences([occurrence_id])
+
+    def delete_occurrences(self, occurrence_ids, undo: bool = True) -> None:
+        doc = self.document
+        if doc is None:
+            return
+        wanted = [oid for oid in occurrence_ids
+                  if doc.occurrence(oid) is not None]
+        if not wanted:
+            return
+
+        labels = [doc.occurrence(oid).label for oid in wanted]
+        lost = []
+        for oid in wanted:
+            for constraint in doc.constraints_on(oid):
+                if constraint.name not in lost:
+                    lost.append(constraint.name)
+
+        if undo:
+            doc.push_undo()
+        for oid in wanted:
+            doc.remove_occurrence(oid)
+        self.rebuild()
+
+        told = "Deleted %s." % (labels[0] if len(labels) == 1
+                                else "%d components" % len(labels))
+        if lost:
+            told += "  %d relationship(s) went with %s: %s" % (
+                len(lost), "it" if len(labels) == 1 else "them",
+                ", ".join(lost))
+        told += "  Ctrl+Z puts it back." if len(labels) == 1 \
+            else "  Ctrl+Z puts them back."
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(told)
+
+    def rename_occurrence(self, occurrence_id: int, name: str) -> None:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        doc.push_undo()
+        occurrence.name = name
+        doc.modified = True
+        self.browser.refresh()
+        self.host.update_title()
+
+    def toggle_ground(self, occurrence_id: int) -> None:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        doc.push_undo()
+        occurrence.grounded = not occurrence.grounded
+        report = self.resolve()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "%s is %s.  %s" % (occurrence.label,
+                               "grounded" if occurrence.grounded
+                               else "free to move",
+                               report.solver))
+
+    def toggle_adaptive(self, occurrence_id: int) -> None:
+        """Inventor's Adaptive: a component's sketches follow what they
+        were projected from, or, turned off, stay where they are."""
+        from ..core.adaptive import links_for
+
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        links = [link for link in links_for(doc, occurrence_id)
+                 if link.target == occurrence_id]
+        if not links:
+            return
+        doc.push_undo()
+        on = not any(link.adaptive for link in links)
+        for link in links:
+            link.adaptive = on
+        doc.modified = True
+        self.rebuild(keep_camera=True)
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "%s is %s." % (occurrence.label,
+                           "adaptive again: its sketches follow" if on
+                           else "no longer adaptive: its sketches stay put"))
+
+    def toggle_visibility(self, occurrence_id: int) -> None:
+        """Show or hide a component: a redraw, not a solve."""
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        occurrence.visible = not occurrence.visible
+        doc.modified = True
+        self._isolated = None
+        self.show_components()
+        self.browser.refresh()
+        self.host.update_title()
+
+    def isolate(self, occurrence_id: int = 0, ids=None) -> None:
+        """Show the picked components alone, or everything again: for a
+        look only, so it is instant and nothing is saved by it.  The
+        picked components are the ones selected when there are several,
+        else the one asked for."""
+        doc = self.document
+        if doc is None:
+            return
+        if ids is None:
+            chosen = set(self.selected_occurrences())
+            if occurrence_id and occurrence_id not in chosen:
+                chosen = {occurrence_id}
+        else:
+            chosen = set(ids)
+        restore = not chosen or self._isolated == chosen
+        self._isolated = None if restore else chosen
+        self.show_components()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Showing everything." if restore
+            else "Isolated %d - Isolate again, or Esc, to show everything."
+            % len(chosen))
+
+    def end_isolate(self) -> bool:
+        if not self._isolated:
+            return False
+        self.isolate(ids=())
+        return True
+
+    def toggle_suppress(self, occurrence_id: int) -> None:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        doc.push_undo()
+        occurrence.suppressed = not occurrence.suppressed
+        self.rebuild()
+
+    def _component_file(self, occurrence_id: int) -> str:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return ""
+        return doc.component_path(occurrence) or ""
+
+    def component_properties(self, occurrence_id: int) -> None:
+        """icProperties of the assembly (0), or of the file a component places.
+
+        A component's properties belong to its own file, so that file is
+        opened in its tab, where they can be edited and saved, with the
+        properties window up.
+        """
+        if not occurrence_id:
+            self.host.show_properties()
+            return
+        path = self._component_file(occurrence_id)
+        if path and self.host.open_path(path):
+            self.host.show_properties()
+
+    def component_location(self, occurrence_id: int) -> None:
+        doc = self.document
+        path = (getattr(doc, "path", "") if not occurrence_id
+                else self._component_file(occurrence_id))
+        self.host.open_file_location(path)
+
+    def open_component(self, occurrence_id: int) -> None:
+        """Edit the file a component places.
+
+        If it is already open in a tab this goes to that tab rather than
+        loading a second copy - which is the whole point of keeping every
+        document in one window.  If it is not open, it opens in a new tab.
+        """
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        path = doc.component_path(occurrence)
+        if path is None:
+            QtWidgets.QMessageBox.warning(
+                self.host, "Open Part",
+                "%s cannot be found at %s."
+                % (occurrence.label, occurrence.ref.path or "(no path)"))
+            return
+        already = self.host.session.by_path(path)
+        seen = self.host.viewport.camera_state()
+        self.host.open_path(path)
+        if already is None and seen is not None:
+            # a part opened fresh from here is seen from where it was seen
+            # in the assembly, carried into its own frame, not from a fit
+            # somewhere else; one already open keeps the view it had
+            self.host.viewport.restore_camera(self.host.viewport.carried(
+                seen, occurrence.placement.location().Inverted()
+                .Transformation()))
+        if already is None:
+            self.host.status_message.setStyleSheet("")
+            self.host.status_message.setText(
+                "Editing %s. Your changes show in the assembly when you "
+                "go back to it." % os.path.basename(path))
+
+    def _occurrence_selected(self, occurrence_id: int) -> None:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        self.host.status_message.setStyleSheet(
+            "color: %s;" % C.error if occurrence.error else "")
+        self.host.status_message.setText(occurrence.summary())
+        self.show_components(keep_camera=True)
+        # the material pickers aim at whatever component is selected, so
+        # they have to be told when that changes
+        self._sync_material_bar()
+
+    def _sync_material_bar(self) -> None:
+        bar = getattr(self.host, "material_bar", None)
+        if bar is not None:
+            bar.set_document(self.host._material_target())
+
+    def _constraint_selected(self, constraint_id: int) -> None:
+        doc = self.document
+        constraint = doc.constraint(constraint_id) if doc else None
+        if constraint is None:
+            return
+        self.host.status_message.setStyleSheet(
+            "color: %s;" % C.error if constraint.error else "")
+        self.host.status_message.setText("%s  -  %s" % (constraint.name,
+                                                        constraint.summary()))
+
+    # -------------------------------------------------- free move / rotate
+
+    def delete_selected(self) -> bool:
+        """The Delete key, in the view or in the tree.  True if it did."""
+        picked = self.selected_occurrences()
+        constraints = self.browser.selected_constraint_ids()
+        if not picked and not constraints:
+            return False
+        self.delete_items(picked, constraints)
+        return True
+
+    def begin_tool(self, mode: Optional[str]) -> None:
+        """Arm dragging components around by hand."""
+        self.close_dialogs()
+        self.tool = mode
+        self.viewport.begin_component_tool(mode)
+        self.viewport.set_selection_mode(
+            "solid" if mode and mode != "explode" else "assembly")
+        self.host.sync_assembly_tools()
+        if mode == "explode":
+            return
+        if mode is None:
+            self.host.status_message.setText("")
+            return
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Free %s: drag a component in the view. Grounded components and "
+            "constrained ones snap back when the solver runs. Esc to stop."
+            % ("rotate" if mode == "rotate" else "move"))
+
+    def _drag_started(self, occurrence_id: int) -> None:
+        doc = self.document
+        if doc is None:
+            return
+        self._drag_snapshot = doc.snapshot()
+        self._dragging = occurrence_id
+        occurrence = doc.occurrence(occurrence_id)
+        # where it was when the drag began, which is where its picture was
+        # drawn, and the middle it turns about, worked out once rather than
+        # on every move of the mouse
+        self._drag_from = (occurrence.placement.copy()
+                           if occurrence is not None else None)
+        placed = occurrence.placed() if occurrence is not None else None
+        self._drag_centre = (kernel.shape_centre(placed)
+                             if placed is not None else None)
+        self._drag_track = None
+        self._drag_pointer_at = None
+        if self.tool != "explode":
+            # it goes where its constraints let it while it is dragged
+            doc.begin_drag(occurrence_id)
+            if self.tool != "rotate":
+                self._drag_track = self._track_for(occurrence_id)
+
+    def _track_for(self, occurrence_id: int):
+        """What a constrained part may move along: ("plane", normal) when
+        it slides over a face, ("axis", direction) along an axis, or None
+        when it is free or held.  Found by asking its constraints where it
+        goes when pushed along each axis, the way it will be dragged."""
+        import numpy as np
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id)
+        if occurrence is None or not getattr(doc, "_drag_held", None):
+            return None
+        start = occurrence.placement.copy()
+        moves = []
+        for axis in np.eye(3):
+            doc.drag_to(occurrence_id, start.translated(tuple(axis * 10.0)))
+            moves.append(np.array(occurrence.placement.position)
+                         - np.array(start.position))
+            occurrence.placement = start.copy()
+        u, sv, vt = np.linalg.svd(np.array(moves))
+        rank = int(sum(sv > 0.5))
+        centre = np.array(self._drag_centre if self._drag_centre is not None
+                          else start.position, float)
+        press = getattr(self.viewport, "_component_press", None)
+        if press is None:
+            return None
+        if rank == 2:
+            normal = vt[2]
+            hit = self._ray_hit(press, "plane", normal, centre)
+            return ("plane", normal, centre, hit, start) if hit is not None \
+                else None
+        if rank == 1:
+            direction = vt[0]
+            hit = self._ray_hit(press, "axis", direction, centre)
+            return ("axis", direction, centre, hit, start) if hit is not None \
+                else None
+        return None
+
+    def _ray_hit(self, pos, kind, vector, centre):
+        """Where the cursor's ray meets the plane through ``centre`` square
+        to ``vector``, or comes nearest the axis through it along it."""
+        import numpy as np
+        ray = self.viewport.ray_at(pos.x(), pos.y())
+        if ray is None:
+            return None
+        o = np.array(ray[0], float)
+        d = np.array(ray[1], float)
+        d = d / max(np.linalg.norm(d), 1e-12)
+        n = np.array(vector, float)
+        n = n / max(np.linalg.norm(n), 1e-12)
+        if kind == "plane":
+            along = float(np.dot(d, n))
+            if abs(along) < 1e-3:
+                return None             # looking edge on at the plane
+            s = float(np.dot(centre - o, n)) / along
+            return o + d * s
+        # nearest point of the axis to the ray
+        w = o - centre
+        b = float(np.dot(n, d))
+        denom = 1.0 - b * b
+        if denom < 1e-6:
+            return None                 # looking straight down the axis
+        s = (float(np.dot(n, w)) - b * float(np.dot(d, w))) / denom
+        return centre + n * s
+
+    def _drag_pointer(self, x: int, y: int) -> None:
+        self._drag_pointer_at = QtCore.QPoint(x, y)
+
+    def _free_drag_allowed(self, occurrence_id: int) -> bool:
+        """What the viewport asks before dragging with no tool armed.
+
+        Never while Section View is being placed: a press there picks the
+        face to cut at, or moves the cut, and must not carry off a part.
+        """
+        if getattr(self.host, "section_busy", lambda: False)():
+            return False
+        return self.tool is None and self.freely_movable(occurrence_id)
+
+    def _drag_moved(self, delta) -> None:
+        if self.tool == "explode":
+            from . import explode_ui
+            explode_ui.tweak_moved(self, delta)
+            return
+        doc = self.document
+        occurrence = doc.occurrence(self._dragging) if doc else None
+        if occurrence is None:
+            return
+        if self.tool == "rotate":
+            centre = getattr(self, "_drag_centre", None)
+            if centre is None:
+                placed = occurrence.placed()
+                centre = (kernel.shape_centre(placed)
+                          if placed is not None else None)
+            wanted = occurrence.placement.rotated(delta, centre)
+        else:
+            wanted = occurrence.placement.translated(delta)
+            track = getattr(self, "_drag_track", None)
+            pointer = getattr(self, "_drag_pointer_at", None)
+            if track is not None and pointer is not None:
+                # under the cursor exactly, on the plane or axis it may
+                # move along, whatever angle it is looked at from
+                kind, vector, centre, hit0, start = track
+                hit = self._ray_hit(pointer, kind, vector, centre)
+                if hit is not None:
+                    wanted = start.translated(tuple(float(c) for c in
+                                                    hit - hit0))
+        # as near the cursor as its constraints allow: along the face it is
+        # mated to, round the axis it is inserted on (#29)
+        if not doc.drag_to(occurrence.id, wanted):
+            return
+        doc.modified = True
+        # Move the body only; a full solve on every mouse move would fight
+        # the drag, and the constraints are re-solved on release.  Only its
+        # picture moves, too: rebuilding every component's on each mouse
+        # move is what left a part crawling along behind the cursor in a
+        # decent size assembly.
+        # from where its picture was drawn, which after a solve has
+        # shifted it is no longer where the drag began
+        start = (getattr(self, "_drawn", None) or {}).get(occurrence.id) \
+            or getattr(self, "_drag_from", None)
+        if start is None or not self.viewport.move_component(
+                occurrence.id,
+                occurrence.placement.trsf().Multiplied(
+                    start.trsf().Inverted())):
+            self.show_components(keep_camera=True)
+        elif getattr(self, "_applied", None) is not None:
+            self._applied.pop(occurrence.id, None)
+
+    def _drag_finished(self) -> None:
+        if self.tool == "explode":
+            from . import explode_ui
+            explode_ui.tweak_finished(self)
+            return
+        doc = self.document
+        if doc is None or self._drag_snapshot is None:
+            return
+        doc.end_drag()
+        doc._undo.append(self._drag_snapshot)
+        del doc._undo[:-60]
+        doc._redo.clear()
+        self._drag_snapshot = None
+        self._drag_from = None
+        self._drag_centre = None
+        report = self.resolve()
+        self.host.status_message.setText(report.solver or report.message)
+
+    # --------------------------------------------------------- plumbing
+
+    def freely_movable(self, occurrence_id: int) -> bool:
+        """Whether this component can be dragged with no tool armed.
+
+        Anything not grounded can: a constrained one goes only where its
+        constraints let it, sliding over the face it is mated to or along
+        the axis it is on, the way Inventor drags (#29).  One with no
+        freedom left does not move at all, so it is not picked up.
+        """
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None or occurrence.grounded or occurrence.suppressed:
+            return False
+        held = any(not getattr(c, "suppressed", False)
+                   and occurrence_id in (c.a.occurrence, c.b.occurrence)
+                   for c in doc.constraints)
+        if not held:
+            return True
+        try:
+            return doc.freedom().dof.get(occurrence_id, 6) > 0
+        except Exception:
+            return True
+
+    # ------------------------------------------------- copy, paste, replace
+
+    def selected_occurrences(self) -> List[int]:
+        """What is picked, from the tree or from the view, either will do."""
+        return list(self.browser.selected_occurrence_ids()
+                    or self.viewport.selected_components())
+
+    def update_mass(self):
+        """Weigh every part in the assembly, each in its own material.
+
+        Parts open in a tab are weighed as they are there, saved or not;
+        the rest from their files.  The answer is kept on the assembly
+        until its shape changes, and icProperties shows it.
+        """
+        from ..core import bom
+        from ..core.document import measure_everywhere
+
+        doc = self.document
+        if doc is None or doc.shape is None:
+            return None
+        library = getattr(doc, "library", None)
+        total, parts, missing = 0.0, 0, 0
+        for row in bom.rows_for(doc, doc.base_dir or "", library,
+                                recurse=True):
+            live = self.host._live_document(row.path) if row.path else None
+            each = None
+            if live is not None and hasattr(live, "known_volume"):
+                each = (live.mass_properties() or {}).get("mass_g")
+            elif row.path:
+                each = bom.mass_grams(row.path, library)
+            parts += row.quantity
+            if each is None:
+                missing += row.quantity
+                continue
+            total += each * row.quantity
+        measure_everywhere(doc.shape)
+        props = kernel.geometry_properties(doc.shape)
+        props["mass_g"] = total
+        doc._mass_update = (doc.shape, props, parts, missing)
+        return props
+
+    def copy_selected(self) -> None:
+        """Put what is selected on the clipboard, for pasting here or in
+        another assembly."""
+        picked = self.selected_occurrences()
+        doc = self.document
+        if doc is None or not picked:
+            return
+        entries = []
+        for oid in picked:
+            occurrence = doc.occurrence(oid)
+            path = doc.component_path(occurrence) if occurrence else None
+            if not path:
+                continue
+            entries.append({
+                "path": os.path.abspath(path),
+                "label": occurrence.ref.label or "",
+                "name": occurrence.name,
+                "position": list(occurrence.placement.position),
+                "rotation": list(occurrence.placement.rotation),
+            })
+        if not entries:
+            return
+        put_on_clipboard(entries)
+        self._clipboard = entries
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Copied %d component(s)." % len(entries))
+
+    def paste(self) -> None:
+        """Place whatever was copied: components from this assembly or
+        another, a part copied from its own tab, or files copied in
+        Explorer.
+
+        Copied components keep where they were to one another.  The group
+        is moved along as one only when it would land inside something
+        already here, which is always so when pasting into the assembly
+        it came from: two bodies in the same place look like one body.
+        """
+        doc = self.document
+        entries = read_clipboard()
+        if doc is None or not entries:
+            return
+        own = os.path.normcase(os.path.abspath(doc.path)) if doc.path else ""
+        entries = [e for e in entries
+                   if os.path.normcase(e["path"]) != own
+                   and os.path.exists(e["path"])]
+        if not entries:
+            return
+        from ..core import standard_parts
+        foreign = [e for e in entries if os.path.splitext(e["path"])[1]
+                   .lower() in standard_parts.FOREIGN]
+        if foreign:
+            # a STEP file becomes a part of its own first, as Place does
+            for entry in foreign:
+                self.place_library_file(entry["path"])
+            entries = [e for e in entries if e not in foreign]
+            if not entries:
+                return
+        self.take_over()
+        doc.push_undo()
+        was_empty = not doc.occurrences
+        arrivals, placed = [], []
+        for entry in entries:
+            occurrence = doc.place(entry["path"], entry.get("label", ""))
+            occurrence.grounded = was_empty and not arrivals
+            if entry.get("position") is not None:
+                occurrence.placement.position = list(entry["position"])
+                occurrence.placement.rotation = list(
+                    entry.get("rotation") or [0.0, 0.0, 0.0])
+                placed.append(occurrence)
+            arrivals.append(occurrence)
+        # the bodies have to be loaded before anything can be set down
+        # beside anything else, so this first rebuild is what measures them
+        doc.rebuild()
+        if placed:
+            self._clear_group(placed)
+        loose = [o for o in arrivals if o not in placed]
+        if loose:
+            self._spread(loose)
+        doc.modified = True
+        self.rebuild()
+        self.browser.select_occurrences([o.id for o in arrivals])
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Pasted %d component(s)." % len(arrivals))
+
+    def save_and_replace(self, occurrence_id: Optional[int] = None) -> None:
+        """Save a component's file under a new name and point it at that.
+
+        Inventor's own command, and the reason it exists: you paste a
+        second copy of a part, then want that copy to become its own part
+        rather than another instance of the first.  Editing it otherwise
+        changes both.
+
+        Works in either order, like the constraint buttons: with something
+        selected it acts on it, and with nothing selected it waits for the
+        next pick.
+        """
+        doc = self.document
+        if doc is None:
+            return
+        if occurrence_id is None:
+            picked = self.selected_occurrences()
+            if not picked:
+                self.take_over()
+                self._pending_replace = True
+                self.viewport.set_selection_mode("assembly")
+                self.host.status_message.setStyleSheet("")
+                self.host.status_message.setText(
+                    "Save and Replace: click the component to save under a "
+                    "new name. Esc to cancel.")
+                return
+            occurrence_id = picked[0]
+
+        self._pending_replace = False
+        occurrence = doc.occurrence(occurrence_id)
+        if occurrence is None:
+            return
+        source = occurrence.ref.resolve(doc.base_dir) if doc.base_dir else None
+        if source is None or not os.path.exists(source):
+            self.host.status_message.setStyleSheet("color: %s;" % C.error)
+            self.host.status_message.setText(
+                "Cannot find %s to copy." % (occurrence.ref.name
+                                             or occurrence.ref.path))
+            return
+
+        stem, extension = os.path.splitext(os.path.basename(source))
+        suggested = os.path.join(os.path.dirname(source),
+                                 "%s Copy%s" % (stem, extension))
+        target, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self.host, "Save and Replace", suggested,
+            "Parts and assemblies (%s);;All files (*)" % fileformat.patterns(
+                fileformat.PART, fileformat.ASSEMBLY))
+        if not target:
+            return
+        if os.path.normcase(os.path.abspath(target)) == \
+                os.path.normcase(os.path.abspath(source)):
+            QtWidgets.QMessageBox.information(
+                self.host, "Save and Replace",
+                "That is the file it already uses. Pick a different name.")
+            return
+
+        try:
+            shutil.copy2(source, target)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self.host, "Save and Replace",
+                                          str(exc))
+            return
+
+        doc.push_undo()
+        base = doc.base_dir
+        occurrence.ref.path = (fileformat.relative_path(target, base)
+                               if base else target)
+        occurrence.ref.name = os.path.basename(target)
+        occurrence.ref.label = os.path.splitext(os.path.basename(target))[0]
+        occurrence.name = doc.unique_name(occurrence.ref.label)
+        doc.modified = True
+        doc.library.forget(source)
+        self.rebuild()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "%s now uses %s." % (occurrence.name, os.path.basename(target)))
+
+    def take_over(self) -> None:
+        """Start something new, and stop whatever was already running.
+
+        Free Move and the constraint dialog both want the viewport's
+        picking, and each command only ever cancelled the other half.
+        Opening Constrain with Free Move still armed left the dialog unable
+        to select anything, which reads as the constraint being broken
+        rather than as two tools fighting.
+        """
+        self.close_dialogs()
+        if self.tool is not None:
+            self.begin_tool(None)
+
+    def set_picking(self, on: bool) -> None:
+        # "assembly" is the resting mode with an assembly open, not a mode
+        # that only some commands turn on.  Dropping to "solid" made
+        # components unpickable, so a right-click could not tell which one
+        # it was over and the menu fell back to its generic entries with no
+        # Open Part, Suppress or Delete on it.
+        self.viewport.set_selection_mode("assembly")
+        if not on:
+            self.viewport.clear_selection()
+
+    def _open(self, dialog: QtWidgets.QDialog) -> None:
+        self.dialog = dialog
+        self.host.position_dialog(dialog)
+        dialog.show()
+        dialog.raise_()
+
+    def dialog_finished(self, dialog: QtWidgets.QDialog) -> None:
+        if self.dialog is dialog:
+            self.dialog = None
+        # back to picking whole components, which is what an assembly is
+        # for, rather than leaving it on faces because a dialog wanted them
+        self.viewport.set_selection_mode("assembly")
+        self.viewport.clear_selection()
+
+    def close_dialogs(self) -> None:
+        if self.dialog is not None:
+            dialog = self.dialog
+            self.dialog = None
+            dialog.close()
+
+    def on_selection(self) -> bool:
+        if self._pending_create and self._create_picked():
+            return True
+        if self._pending_replace:
+            picked = self.viewport.selected_components()
+            if picked:
+                self._pending_replace = False
+                self.save_and_replace(picked[0])
+                return True
+        if isinstance(self.dialog, ConstraintDialog):
+            if self.dialog.on_selection():
+                return True
+        picked = self.viewport.selected_components()
+        if picked:
+            self.browser.select_occurrences(picked[:1])
+            self._occurrence_selected(picked[0])
+        else:
+            self._sync_material_bar()
+        return False
+
+    def cancel_pending(self) -> bool:
+        """Drop a command that was waiting for a pick.  True if there was one."""
+        if self._pending_replace:
+            self._pending_replace = False
+            self.host.status_message.setText("")
+            return True
+        if self._pending_create:
+            self._pending_create = None
+            self.viewport.hide_plane_picker()
+            self.host.status_message.setText("Create Component cancelled.")
+            return True
+        return False
+
+    def on_escape(self) -> bool:
+        if self._pending_create:
+            return self.cancel_pending()
+        if self.dialog is not None:
+            getattr(self.dialog, "cancel", self.dialog.close)()
+            return True
+        if self.tool is not None:
+            self.begin_tool(None)
+            self.host.status_message.setText("Cancelled.")
+            return True
+        return self.end_isolate()
+
+    def frame_members_at_menu(self, picked: Sequence[int]):
+        """(frame, members) a right click in the view is about: the parts
+        picked in a frame open itself, or in an assembly the member of a
+        frame under the pointer, with any picked beside it in the tree."""
+        from . import frames_ui
+        doc = self.document
+        if doc is None:
+            return 0, []
+        if getattr(doc, "frame", None) is not None:
+            ids = [frames_ui.member_of_occurrence(doc, oid) for oid in picked]
+            ids = [i for i in ids if i]
+            return (frames_ui.SELF, ids) if ids else (0, [])
+        pos = getattr(self.viewport, "_menu_pos", None)
+        if pos is None or not picked \
+                or picked[0] not in frames_ui.frame_ids(doc):
+            return 0, []
+        fid, mid = frames_ui.member_at(self.host, pos.x(), pos.y(), picked[0])
+        if not mid:
+            return 0, []
+        owner, chosen = self.browser.selected_frame_members()
+        if owner == fid and mid in chosen:
+            return fid, chosen
+        return fid, [mid]
+
+    def context_menu(self, menu: QtWidgets.QMenu) -> None:
+        """Right-click in the viewport while an assembly is open."""
+        picked = self.viewport.selected_components()
+        if not picked:
+            # selecting the component redrew the assembly, which rebuilt
+            # every AIS object and threw the selection away; the cursor is
+            # still over the same part, so ask there instead
+            under = self.viewport.menu_component()
+            if under is not None:
+                picked = [under]
+        doc = self.document
+        frame_oid, member_ids = self.frame_members_at_menu(picked)
+        if member_ids:
+            # Inventor's: right click a member anywhere it shows, in the
+            # frame or the assembly it is placed in, and Change Frame
+            self.browser._frame_menu(menu, frame_oid, member_ids)
+            menu.addSeparator()
+        if picked and doc is not None:
+            occurrence = doc.occurrence(picked[0])
+            if occurrence is not None:
+                title = menu.addAction(icons.icon(occurrence.icon, 16),
+                                       occurrence.label)
+                title.setEnabled(False)
+                menu.addSeparator()
+                ground = menu.addAction("Grounded")
+                ground.setCheckable(True)
+                ground.setChecked(occurrence.grounded)
+                ground.triggered.connect(
+                    lambda: self.toggle_ground(occurrence.id))
+                move = menu.addAction(icons.icon("move", 16), "Move...")
+                move.triggered.connect(
+                    lambda: self.place_dialog(occurrence.id))
+                visible = menu.addAction("Visible")
+                visible.setCheckable(True)
+                visible.setChecked(occurrence.visible)
+                visible.triggered.connect(
+                    lambda: self.toggle_visibility(occurrence.id))
+                suppress = menu.addAction("Suppressed")
+                suppress.setCheckable(True)
+                suppress.setChecked(occurrence.suppressed)
+                suppress.triggered.connect(
+                    lambda: self.toggle_suppress(occurrence.id))
+                isolate = menu.addAction("Isolate")
+                isolate.triggered.connect(lambda: self.isolate(occurrence.id))
+                for what, label in (("fit", "Fit Automatically"),
+                                    ("place_patterned", "Place Patterned"),
+                                    ("stack", "Stack...")):
+                    menu.addAction(label).triggered.connect(
+                        lambda _c=False, w=what: self.tools.action(
+                            w, occurrence.id))
+                if str(occurrence.ref.path).lower().endswith(".icasm"):
+                    menu.addAction("Flexible...").triggered.connect(
+                        lambda: self.tools.action("flexible", occurrence.id))
+                here = menu.addAction(icons.icon("edit_in_place", 16),
+                                      "Edit in Place")
+                here.triggered.connect(
+                    lambda: self.host.edit_in_place(occurrence.id))
+                open_part = menu.addAction(icons.icon("open", 16),
+                                           "Open in New Tab")
+                open_part.triggered.connect(
+                    lambda: self.open_component(occurrence.id))
+                from ..core import standard_parts
+                if standard_parts.spec_of(doc.component_path(occurrence)):
+                    change = menu.addAction(icons.icon("change_size", 16),
+                                            "Change Size...")
+                    change.setToolTip("Its size, and its length, from the "
+                                      "library again")
+                    change.triggered.connect(
+                        lambda: self.change_size(occurrence.id))
+                delete = menu.addAction(icons.icon("delete", 16), "Delete")
+                delete.triggered.connect(
+                    lambda: self.delete_occurrence(occurrence.id))
+                menu.addSeparator()
+
+        place = menu.addAction(icons.icon("place", 16), "Place Component...")
+        place.triggered.connect(self.place_component)
+        library = menu.addAction(icons.icon("library", 16),
+                                 "Place from Library...")
+        library.triggered.connect(self.host.place_from_library)
+        constrain = menu.addAction(icons.icon("c3d_mate", 16),
+                                   "Constrain...")
+        constrain.setEnabled(doc is not None and len(doc.occurrences) >= 2)
+        constrain.triggered.connect(lambda: self.constrain(MATE))
+        menu.addSeparator()
+        menu.addAction(icons.icon("fit", 16), "Fit All").triggered.connect(
+            self.viewport.fit_all)
+        menu.addAction(icons.icon("iso", 16), "Home View").triggered.connect(
+            lambda: self.viewport.set_view("iso"))
+
+    # -------------------------------------------- Create Component (#32)
+
+    def create_component(self) -> None:
+        """Inventor's Create Component: a new part, named and saved beside
+        the assembly, then a click on a face of a part or an origin plane
+        for its first sketch. The part is placed there, flush to that face,
+        and opened in place with the sketch started, the rest of the
+        assembly round it to sketch against and project from."""
+        doc = self.document
+        if doc is None:
+            return
+        if not doc.path:
+            QtWidgets.QMessageBox.information(
+                self.host, "Create Component",
+                "Save the assembly first: the new part is saved in a "
+                "folder beside it.")
+            return
+        dialog = CreateComponentDialog(self.host, doc)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        self.take_over()
+        self.close_dialogs()
+        self._pending_create = dialog.path()
+        self.viewport.clear_selection()
+        self.viewport.set_selection_mode("assembly", force=True)
+        from ..core.sketch import STANDARD_PLANES
+        self.viewport.show_plane_picker(dict(STANDARD_PLANES),
+                                        self._plane_size())
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Create Component: click a flat face of a part, or one of the "
+            "assembly's origin planes, for %s's first sketch. Esc to cancel."
+            % os.path.splitext(os.path.basename(self._pending_create))[0])
+
+    def _create_picked(self) -> bool:
+        """The click Create Component was waiting for: a plane or a flat
+        face, or not something it can use."""
+        doc = self.document
+        vp = self.viewport
+        from ..core.sketch import STANDARD_PLANES
+        key = vp.picked_plane()
+        target = None
+        if key in STANDARD_PLANES:
+            plane = STANDARD_PLANES[key]
+            origin, normal, xdir = plane.origin, plane.normal, plane.xdir
+        elif key and key.startswith("occ:"):
+            _tag, oid, what = key.split(":", 2)
+            occurrence = doc.occurrence(int(oid))
+            if occurrence is None or what not in STANDARD_PLANES:
+                return True
+            base = STANDARD_PLANES[what]
+            origin = occurrence.placement.apply_point((0.0, 0.0, 0.0))
+            normal = occurrence.placement.apply_direction(base.normal)
+            xdir = occurrence.placement.apply_direction(base.xdir)
+            target = Attachment(
+                occurrence=occurrence.id, kind="face", ref=None,
+                frame=constraints3d.Frame(
+                    constraints3d.PLANE, (0.0, 0.0, 0.0),
+                    tuple(float(c) for c in base.normal), 0.0,
+                    "origin %s plane" % what),
+                text="origin.%s" % what)
+        else:
+            picked = vp.selected_component_shapes()
+            if not picked:
+                return False
+            oid, shape = picked[0]
+            occurrence = doc.occurrence(oid)
+            if occurrence is not None and occurrence.shape is not None \
+                    and shape.ShapeType() == TopAbs_FACE:
+                target = doc.attach(occurrence, "face",
+                                    occurrence.unplaced(shape))
+            if target is None or target.frame.kind != constraints3d.PLANE:
+                vp.clear_selection()
+                self.host.status_message.setStyleSheet(
+                    "color: %s;" % C.warn)
+                self.host.status_message.setText(
+                    "That is not a flat face. Click a flat face, or an "
+                    "origin plane. Esc to cancel.")
+                return True
+            frame = target.frame
+            normal = occurrence.placement.apply_direction(frame.direction)
+            # the sketch's origin in the middle of the face clicked, on its
+            # plane, where Inventor's new part starts
+            on = occurrence.placement.apply_point(frame.origin)
+            middle = kernel.shape_centre(shape)
+            lift = sum((middle[k] - on[k]) * normal[k] for k in range(3))
+            origin = tuple(middle[k] - lift * normal[k] for k in range(3))
+            xdir = _any_across(normal)
+        path, self._pending_create = self._pending_create, None
+        vp.hide_plane_picker()
+        vp.clear_selection()
+        self.create_component_at(path, origin, normal, xdir, target)
+        return True
+
+    def create_component_at(self, path: str, origin, normal, xdir,
+                            target: Optional[Attachment] = None
+                            ) -> Optional[int]:
+        """The new part made, saved at ``path``, and placed with its XY
+        plane on the plane given; held there by a Flush to ``target`` when
+        there is one, grounded when it is the assembly's own plane. Then
+        opened in place with a sketch on its XY plane. Its occurrence id."""
+        import numpy as np
+        from ..core.document import Document
+        doc = self.document
+        folder = os.path.dirname(path)
+        try:
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            part = Document()
+            part.save(path)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self.host, "Create Component",
+                                          "%s could not be saved: %s"
+                                          % (os.path.basename(path), exc))
+            return None
+        n = np.asarray(normal, dtype=float)
+        n = n / max(np.linalg.norm(n), 1e-12)
+        x = np.asarray(xdir, dtype=float)
+        x = x - n * float(x @ n)
+        if np.linalg.norm(x) < 1e-9:
+            x = np.asarray(_any_across(tuple(n)), dtype=float)
+        x = x / np.linalg.norm(x)
+        y = np.cross(n, x)
+        turn = np.column_stack((x, y, n))
+        doc.push_undo()
+        stem = os.path.splitext(os.path.basename(path))[0]
+        occurrence = doc.place(path, label=stem)
+        occurrence.placement = constraints3d.Placement(
+            [float(c) for c in origin],
+            list(constraints3d.rotation_vector(turn)))
+        if target is not None:
+            occurrence.grounded = False
+            doc.add_constraint(AssemblyConstraint(
+                kind=FLUSH, a=target,
+                b=Attachment(occurrence=occurrence.id, kind="face", ref=None,
+                             frame=constraints3d.Frame(
+                                 constraints3d.PLANE, (0.0, 0.0, 0.0),
+                                 (0.0, 0.0, 1.0), 0.0, "origin XY plane"),
+                             text="origin.XY")))
+        else:
+            occurrence.grounded = True
+        doc.modified = True
+        self.rebuild()
+        self.browser.refresh()
+        self.host.update_title() if hasattr(self.host, "update_title") \
+            else None
+        # into the part where it sits, sketching on its XY plane: which is
+        # the face or plane just clicked
+        self.host.edit_in_place(occurrence.id)
+        if getattr(self.host, "in_place", None):
+            self.host.start_sketch_on_plane("XY")
+            self.host.status_message.setStyleSheet("")
+            self.host.status_message.setText(
+                "Sketching %s's first sketch, in place. Finish Sketch, then "
+                "Extrude; Return goes back to the assembly." % stem)
+        return occurrence.id
+
+    def place_dialog(self, occurrence_id: int) -> None:
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        self.take_over()
+        doc.push_undo()
+        self._open(PlacementDialog(self, occurrence))
+
+    def move_selected(self) -> None:
+        picked = (self.browser.selected_occurrence_ids()
+                  or self.viewport.selected_components())
+        if picked:
+            self.place_dialog(picked[0])
+            return
+        doc = self.document
+        if doc and doc.occurrences:
+            QtWidgets.QMessageBox.information(
+                self.host, "Move Component",
+                "Select a component first, in the browser or the view.")

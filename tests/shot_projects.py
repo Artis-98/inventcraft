@@ -8,14 +8,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # every modal answers itself, so a run never stops to ask
 import harness  # noqa: E402,F401
 
-os.environ["DATUM_SETTINGS_ORG"] = "IITEG-shots"
+os.environ["INVENTCRAFT_SETTINGS_ORG"] = "IITEG-shots"
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
-from datum.ui import icons                                         # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.projects import ProjectsDialog                       # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.ui import icons                                         # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.projects import ProjectsDialog                       # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(OUT, exist_ok=True)
@@ -53,7 +53,7 @@ def shot(name, extra=None):
 
 def go():
     projects = win.start_page.projects
-    work = tempfile.mkdtemp(prefix="datum_shot_projects_")
+    work = tempfile.mkdtemp(prefix="ic_shot_projects_")
     for name in ("Plywood Tote", "Helmet Hub"):
         folder = os.path.join(work, name.replace(" ", "-"))
         os.makedirs(folder, exist_ok=True)

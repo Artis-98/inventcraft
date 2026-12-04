@@ -6,7 +6,7 @@ Without --apply it only reports.  Each SVG is checked against the brief in
 docs/icons/ICONS.md: a known name, a 24 unit viewBox, no width or height,
 only the six colours, no text, images, gradients, filters or styles, and it
 must render.  With --apply the good ones are copied into
-datum/ui/assets/icons, replacing any there, and the rest are listed.
+inventcraft/ui/assets/icons, replacing any there, and the rest are listed.
 """
 import os
 import re
@@ -68,7 +68,7 @@ def main():
     apply = "--apply" in sys.argv
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa
-    from datum.ui import icons
+    from inventcraft.ui import icons
     known = set(icons.PAINTERS) | set(icons.BORROWED)
     files = sorted(f for f in os.listdir(folder) if f.lower().endswith(".svg"))
     others = sorted(f for f in os.listdir(folder)

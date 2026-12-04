@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests", "tier2"))
 
-from datum.mcp import safety  # noqa: E402
+from inventcraft.mcp import safety  # noqa: E402
 
 FAILS = []
 
@@ -37,7 +37,7 @@ def check(name, cond, extra=""):
         FAILS.append(name)
 
 
-work = tempfile.mkdtemp(prefix="datum_safety_")
+work = tempfile.mkdtemp(prefix="ic_safety_")
 inner = os.path.join(work, "proj")
 os.makedirs(inner)
 

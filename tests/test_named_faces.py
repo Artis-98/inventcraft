@@ -13,14 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from datum.core import kernel, rules                              # noqa: E402
-from datum.core.assembly import AssemblyDocument, Attachment      # noqa: E402
-from datum.core.constraints3d import MATE                         # noqa: E402
-from datum.core.document import Document                          # noqa: E402
-from datum.core.features import PrimitiveFeature                  # noqa: E402
+from inventcraft.core import kernel, rules                              # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument, Attachment      # noqa: E402
+from inventcraft.core.constraints3d import MATE                         # noqa: E402
+from inventcraft.core.document import Document                          # noqa: E402
+from inventcraft.core.features import PrimitiveFeature                  # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_named_")
+WORK = tempfile.mkdtemp(prefix="ic_named_")
 
 
 def check(name, cond, extra=""):

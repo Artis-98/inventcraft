@@ -28,16 +28,16 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 from mcp import ClientSession  # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
 
-from datum.core import prefs as core_prefs  # noqa: E402
-from datum.ui.main_window import MainWindow  # noqa: E402
-from datum.ui.theme import stylesheet  # noqa: E402
+from inventcraft.core import prefs as core_prefs  # noqa: E402
+from inventcraft.ui.main_window import MainWindow  # noqa: E402
+from inventcraft.ui.theme import stylesheet  # noqa: E402
 
 FAILS = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -125,7 +125,7 @@ PLATE = [
 def scenario(extra_args, body, handler=None):
     async def main():
         params = StdioServerParameters(
-            command=sys.executable, args=["-m", "datum.mcp", "--code-ask", "no"] + extra_args,
+            command=sys.executable, args=["-m", "inventcraft.mcp", "--code-ask", "no"] + extra_args,
             cwd=ROOT, env=dict(os.environ, PYTHONPATH=ROOT))
         async with stdio_client(params) as (read, write):
             async with ClientSession(
@@ -235,7 +235,7 @@ check("the status lists the app's document", any(
 print("one document, one host")
 import tempfile  # noqa: E402
 
-import datum.mcp.server as srv  # noqa: E402
+import inventcraft.mcp.server as srv  # noqa: E402
 
 def acall(fn, *args, **kwargs):
     """A tool that asks the client (roots, elicitation) is a coroutine
@@ -243,8 +243,8 @@ def acall(fn, *args, **kwargs):
     return asyncio.run(fn(None, *args, **kwargs))
 
 
-WORK = tempfile.mkdtemp(prefix="datum_gui_proxy_")
-os.environ["INVENTCRAFT_ALLOW_DIRS"] = WORK       # datum/mcp/safety.py
+WORK = tempfile.mkdtemp(prefix="ic_gui_proxy_")
+os.environ["INVENTCRAFT_ALLOW_DIRS"] = WORK       # inventcraft/mcp/safety.py
 P1 = os.path.join(WORK, "shared.icpart")
 
 
@@ -325,7 +325,7 @@ in_proc(lambda: srv.host.stop())
 
 # ---------------------------------------------------------------- selection
 print("the selection, and being told about it")
-from datum.core import kernel  # noqa: E402
+from inventcraft.core import kernel  # noqa: E402
 
 updates = []
 
@@ -470,7 +470,7 @@ from mcp.client.subscriptions import ResourceUpdated  # noqa: E402
 
 async def listening():
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "datum.mcp"], cwd=ROOT,
+        command=sys.executable, args=["-m", "inventcraft.mcp"], cwd=ROOT,
         env=dict(os.environ, PYTHONPATH=ROOT))
     out = {}
     async with Client(params) as client:

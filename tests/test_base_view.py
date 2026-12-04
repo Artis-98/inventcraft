@@ -17,19 +17,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402
 
-os.environ.setdefault("DATUM_SETTINGS_ORG", "IITEG-tests")
+os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 from PySide6.QtTest import QTest                                   # noqa: E402
 
-from datum.core import drawing as dwg, hlr                         # noqa: E402
-from datum.ui import sheetcube                                     # noqa: E402
-from datum.ui.drawing_ui import BaseViewSession                    # noqa: E402
-from datum.ui.main_window import MainWindow                        # noqa: E402
-from datum.ui.theme import stylesheet                              # noqa: E402
+from inventcraft.core import drawing as dwg, hlr                         # noqa: E402
+from inventcraft.ui import sheetcube                                     # noqa: E402
+from inventcraft.ui.drawing_ui import BaseViewSession                    # noqa: E402
+from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.theme import stylesheet                              # noqa: E402
 
 FAILS = []
-WORK = tempfile.mkdtemp(prefix="datum_base_view_")
+WORK = tempfile.mkdtemp(prefix="ic_base_view_")
 
 
 def check(name, cond, extra=""):
@@ -344,7 +344,7 @@ check("a right-click ends it", ui._placer is None)
 # -------------------------------------------------------- a moved Front
 print()
 print("a part whose Front was moved is placed from that Front (#263)")
-from datum.core.document import Document as _Part                   # noqa: E402
+from inventcraft.core.document import Document as _Part                   # noqa: E402
 
 turned = _Part.load(block)
 # the block's right end is its Front now

@@ -9,17 +9,17 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORK = tempfile.mkdtemp(prefix="datum_pcache_")
-os.environ["DATUM_CONFIG_DIR"] = os.path.join(WORK, "cfg")
-os.environ["DATUM_NO_WORKERS"] = "1"
+WORK = tempfile.mkdtemp(prefix="ic_pcache_")
+os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
-from datum.core import fileformat, hlr, projcache, views, workers  # noqa
-from datum.core.drawing import (BASE, PROJECTED, WITH_HIDDEN,     # noqa
+from inventcraft.core import fileformat, hlr, projcache, views, workers  # noqa
+from inventcraft.core.drawing import (BASE, PROJECTED, WITH_HIDDEN,     # noqa
                                 DrawingDocument, View)
 
 workers.ENABLED = False
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODEL = os.path.join(ROOT, "examples", "excavator", "Idler Wheel.pdat")
+MODEL = os.path.join(ROOT, "examples", "excavator", "Idler Wheel.icpart")
 FAILS = []
 
 
@@ -84,7 +84,7 @@ def reference(path):
 
 
 doc = DrawingDocument()
-doc.path = os.path.join(WORK, "cache.ddat")
+doc.path = os.path.join(WORK, "cache.icdraw")
 sheet = doc.add_sheet("A3")
 base = View(kind=BASE, orientation="front", scale=1.0, x=120, y=150,
             display=WITH_HIDDEN, name="Front")
