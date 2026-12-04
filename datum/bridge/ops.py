@@ -547,7 +547,8 @@ EXPECT_KEYS = {"bbox", "volume", "mass_g", "solids", "faces", "valid",
 @op
 def inspect(ws: Workspace, doc: str = "",
             expected: Optional[Dict[str, Any]] = None, printer: str = "",
-            up: str = "+Z", filament: str = "PLA") -> Dict[str, Any]:
+            up: str = "+Z", filament: str = "PLA",
+            analysis: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     entry = ws.get(doc)
     shape = shape_of(entry)
     m = metrics(shape)
@@ -564,12 +565,81 @@ def inspect(ws: Workspace, doc: str = "",
         out["mass_g"] = round(mp.get("mass_g", 0.0), 3)
         out["material"] = entry.document.material
         out["centre_of_mass"] = [round(c, 4) for c in mp.get("centre", ())]
+        if "contents_g" in mp:
+            out["contents"] = {"name": mp["contents"],
+                               "g": round(mp["contents_g"], 3),
+                               "empty_mass_g": round(mp["empty_mass_g"], 3)}
         out["rebuild"] = _report(entry.document)
     if printer and shape is not None:
         out["print"] = _print_check(shape, printer, up, filament)
     if expected:
         out["verdict"] = _verdict(out, expected)
+    if analysis and shape is not None:
+        out["analysis"] = _analysis(entry, shape, dict(analysis))
     return out
+
+
+def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
+    """Part analysis by kind: draft, thickness, curvature, section,
+    region, contents, compare."""
+    from ..core import inspection
+    kind = str(a.pop("kind", ""))
+    try:
+        if kind == "draft":
+            m = inspection.draft(shape, tuple(a.get("pull", (0, 0, 1))),
+                                 float(a.get("minimum", 1.0)))
+        elif kind == "thickness":
+            m = inspection.thickness(shape, float(a.get("minimum", 1.2)))
+        elif kind == "curvature":
+            m = inspection.curvature(shape, str(a.get("type", "mean")))
+        elif kind in ("section", "region"):
+            if kind == "section":
+                got = inspection.section(
+                    shape, tuple(a.get("origin", (0, 0, 0))),
+                    tuple(a.get("normal", (0, 0, 1))))
+            else:
+                from . import refs
+                res = refs.resolver_for(entry)
+                faces = []
+                for r in (a.get("faces") or [a.get("face")]):
+                    faces += list(res.resolve(r, "face", ("face",)).shapes)
+                got = inspection.region(faces)
+            return {"kind": kind, **{k: (round(v, 5) if isinstance(
+                v, float) else [round(c, 5) for c in v] if isinstance(
+                v, (list, tuple)) else v) for k, v in got.to_dict().items()},
+                "lines": got.lines()}
+        elif kind == "contents":
+            entry.document.push_undo()
+            inspection.set_contents(entry.document, str(a.get("name", "")),
+                                    a.get("mass", 0),
+                                    a.get("centre"))
+            mp = entry.document.mass_properties()
+            return {"kind": kind, "mass_g": round(mp.get("mass_g", 0), 3),
+                    "empty_mass_g": round(mp.get("empty_mass_g",
+                                                 mp.get("mass_g", 0)), 3)}
+        elif kind == "compare":
+            from ..core import compare
+            other = _absolute(str(a.get("file", "")), "compare")
+            if not entry.path:
+                raise BridgeError("BAD_VALUE", "save the part first")
+            got = compare.compare(other, entry.path)
+            from ..core.document import Document
+            before = Document.load(other)
+            before.rebuild()
+            faces = inspection.face_changes(before.shape, shape)
+            return {"kind": kind, **got.to_dict(),
+                    "faces": {"new": len(faces["new"]),
+                              "gone": len(faces["gone"]),
+                              "same": len(faces["same"])}}
+        else:
+            raise BridgeError("BAD_VALUE", "no analysis %r" % kind, [
+                "analysis kind: draft {pull, minimum}, thickness {minimum}, "
+                "curvature {type mean|gaussian}, section {origin, normal}, "
+                "region {face}, contents {name, mass}, compare {file}"])
+    except (ValueError, KeyError) as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    return {"kind": kind, "lines": m.lines(),
+            **{k: v for k, v in m.summary.items() if k != "lines"}}
 
 
 def _print_check(shape, printer: str, up: str, filament: str

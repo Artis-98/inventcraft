@@ -891,7 +891,7 @@ class Viewport(QtWidgets.QWidget):
         self._model_shape = None
         self._model_look = None
 
-    def _model_pieces(self) -> List[AIS_Shape]:
+    def _model_pieces(self) -> List[Any]:
         return ([self._model_ais] if self._model_ais is not None
                 else list(self._model_chunks))
 
@@ -3873,6 +3873,81 @@ class Viewport(QtWidgets.QWidget):
         t = sum(diff[i] * n[i] for i in range(3)) / denom
         hit = tuple(origin[i] + direction[i] * t for i in range(3))
         return plane.to_2d(hit)
+
+    def unproject(self, x: float, y: float) -> Tuple[float, float, float]:
+        """Widget pixel to the world point under it on the view's plane:
+        the other way from project()."""
+        if not self._ready:
+            return (0.0, 0.0, 0.0)
+        ratio = self._occt_ratio()
+        got = self.view.ConvertWithProj(int(round(x * ratio)),
+                                        int(round(y * ratio)))
+        return (float(got[0]), float(got[1]), float(got[2]))
+
+    def draw_colour_mesh(self, points, triangles, colours,
+                         preview: bool = False) -> List[Any]:
+        """A mesh painted a colour per node, over the model's faces: an
+        analysis map (draft, zebra, curvature, wall thickness).
+
+        Each triangle takes its corners' colour, and triangles of one
+        colour are drawn as one mesh of that colour: per-node colours do
+        not draw in this OCCT build, a plain coloured mesh does."""
+        if not self._ready or len(points) == 0 or len(triangles) == 0:
+            return []
+        import numpy as np
+        from OCP.AIS import AIS_Triangulation
+        from OCP.Aspect import Aspect_PolygonOffsetMode
+        from OCP.Poly import Poly_Triangle, Poly_Triangulation
+        pts = np.asarray(points, dtype=float)
+        tris = np.asarray(triangles, dtype=np.int64)
+        cols = np.asarray(colours, dtype=float)[:, :3]
+        each = np.clip(np.round(cols[tris].mean(axis=1) * 24.0), 0, 24)
+        keys = (each[:, 0] * 625 + each[:, 1] * 25 + each[:, 2]).astype(int)
+        made = []
+        for key in np.unique(keys):
+            mine = tris[keys == key]
+            used, local = np.unique(mine.ravel(), return_inverse=True)
+            net = Poly_Triangulation(len(used), len(mine), False)
+            for i, n in enumerate(used, 1):
+                p = pts[n]
+                net.SetNode(i, gp_Pnt(float(p[0]), float(p[1]), float(p[2])))
+            local = local.reshape(-1, 3) + 1
+            for i, t in enumerate(local, 1):
+                net.SetTriangle(i, Poly_Triangle(int(t[0]), int(t[1]),
+                                                 int(t[2])))
+            ais = AIS_Triangulation(net)
+            # its only mode; the viewer's default (shaded, 1) draws nothing
+            ais.SetDisplayMode(0)
+            rgb = ((key // 625) / 24.0, ((key // 25) % 25) / 24.0,
+                   (key % 25) / 24.0)
+            ais.SetColor(_col(rgb))
+            try:
+                drawer = ais.Attributes()
+                drawer.SetupOwnShadingAspect()
+                drawer.ShadingAspect().SetColor(_col(rgb))
+                drawer.ShadingAspect().Aspect().SetPolygonOffsets(
+                    Aspect_PolygonOffsetMode.Aspect_POM_Fill, -1.0, -1.0)
+            except Exception:
+                pass
+            from OCP.Graphic3d import Graphic3d_ZLayerId_Default
+            made.append(self._add(ais, preview, Graphic3d_ZLayerId_Default))
+        return made
+
+    def set_model_shown(self, shown: bool) -> None:
+        """Take the part's own picture away while an analysis map stands
+        in for it, and put it back: the two lie on the same faces, and
+        the part's shading would win."""
+        if not self._ready:
+            return
+        for ais in self._model_pieces():
+            try:
+                if shown:
+                    self.context.Display(ais, False)
+                else:
+                    self.context.Erase(ais, False)
+            except Exception:
+                pass
+        self.redraw()
 
     def project(self, p: Sequence[float]) -> Tuple[int, int]:
         """World point to widget pixel, the kind a mouse event gives."""

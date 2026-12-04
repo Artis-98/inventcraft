@@ -1832,7 +1832,9 @@ class Document:
             self._measured = held
         props = dict(held[1])
         props["mass_g"] = props["volume_mm3"] / 1000.0 * self.density
-        return props
+        # with something in it (5 kg of filament on a spool): filled
+        from .inspection import filled
+        return filled(self, props)
 
     def known_volume(self) -> Optional[float]:
         """The volume, if it has been measured for this body already."""

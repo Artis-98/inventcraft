@@ -8,6 +8,7 @@ is), constraints by their name or ``#id``.
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import Any, Dict, List, Optional
 
@@ -47,8 +48,96 @@ ACTIONS = {
     "keepout": "{name, min [x,y,z], max [x,y,z]}",
     "keepouts": "what is in a keep-out; read only",
     "clashes": "which components run into which; read only",
+    "check": "{check interference|clearance|sweep|play|order|tool_access|"
+             "fasteners|tip_over|thermal, threshold?, components?, axis?, "
+             "constraint?, start?, end?, steps?, down?, tool_length?, "
+             "reach?}; read only",
+    "calc": "{calc bearing_life|choose_bearing|shaft|gear_pair|belt|spring|"
+            "snap_fit|beam|bolt_shear, ...}; read only, no document needed",
+    "bolted": "a bolted connection at a hole's mouth: {component, port, "
+              "kind? socket_head|hex_bolt|button|countersunk, size?, "
+              "washers?}",
+    "insert_fasteners": "bolted connections in that hole and every one "
+                        "like it: {component, port, kind?, size?, "
+                        "washers?}",
+    "generate": "a part made to size and placed: {part bearing|shaft|gear|"
+                "gear_pair|pulley|spring, ..., onto?, onto_port?}",
 }
-READ_ONLY = ("ports", "drive", "keepouts", "clashes")
+READ_ONLY = ("ports", "drive", "keepouts", "clashes", "check", "calc")
+
+
+def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
+    """The hand checks and generators' numbers, without a document."""
+    from ..core import generators as g
+    calc = str(args.get("calc", ""))
+    f = lambda k, v=0.0: float(args.get(k, v) or v)        # noqa: E731
+    try:
+        if calc == "bearing_life":
+            r = g.bearing_life(str(args.get("bearing", "")), f("radial"),
+                               f("axial"), f("rpm", 100), f("rating"),
+                               f("reliability", 90))
+            return {"calc": calc, **r.to_dict(), "lines": r.lines()}
+        if calc == "choose_bearing":
+            got = g.choose_bearing(f("shaft"), f("radial"), f("axial"),
+                                   f("rpm", 100), f("hours", 20000),
+                                   f("outside_max"))
+            return {"calc": calc, "bearings": [
+                {"name": b.name, "outside": b.outside, "width": b.width,
+                 "rating_n": round(b.rating), "hours": round(b.hours)}
+                for b in got]}
+        if calc == "shaft":
+            sh = g.Shaft([tuple(map(float, s)) for s in args["sections"]],
+                         f("chamfer", 0.5),
+                         str(args.get("material", "Steel, Mild")))
+            r = sh.check(tuple(map(float, args["supports"])),
+                         [tuple(map(float, x)) for x in
+                          args.get("loads", [])], f("torque"),
+                         tuple(map(float, args["torque_span"]))
+                         if args.get("torque_span") else None)
+            return {"calc": calc, **{k: v for k, v in r.items()
+                                     if k not in ("x", "stress",
+                                                  "moment")}}
+        if calc == "gear_pair":
+            return {"calc": calc, **g.gear_pair(
+                f("module", 1), int(f("z1", 20)), int(f("z2", 40)),
+                f("width", 6), f("pressure", 20))}
+        if calc == "belt":
+            return {"calc": calc, **g.belt(int(f("teeth1", 20)),
+                                           int(f("teeth2", 20)),
+                                           f("centre", 100), f("pitch", 2))}
+        if calc == "spring":
+            s = g.Spring(f("wire", 1), f("outside", 10),
+                         f("free_length", 30), f("active", 8),
+                         f("tensile", 2000))
+            return {"calc": calc, **s.report(f("working_length"))}
+        if calc == "snap_fit":
+            return {"calc": calc, **g.snap_fit(
+                f("length", 15), f("thickness", 1.5), f("deflection", 1),
+                f("width", 5), str(args.get("material", "PLA")))}
+        if calc == "beam":
+            return {"calc": calc, **g.beam(
+                f("length", 100), f("load", 100),
+                str(args.get("support", "cantilever")),
+                str(args.get("kind", "point")),
+                str(args.get("section", "rect")), f("a", 10), f("b", 10),
+                f("t", 1), str(args.get("material", "Steel, Mild")))}
+        if calc == "bolt_shear":
+            return {"calc": calc, **g.bolt_shear(
+                f("force"), str(args.get("size", "M6")),
+                int(f("count", 1)), str(args.get("grade", "8.8")),
+                int(f("planes", 1)),
+                bool(args.get("threads_in_plane", True)))}
+    except (KeyError, ValueError, TypeError) as exc:
+        raise BridgeError("BAD_VALUE", "%s: %s" % (calc, exc))
+    raise BridgeError("BAD_VALUE", "no calc %r" % calc, [
+        "calc: bearing_life {bearing, radial, axial?, rpm, rating?}, "
+        "choose_bearing {shaft, radial, rpm, hours}, shaft {sections "
+        "[[length, d]...], supports [x1, x2], loads [[x, Fy, Fz]], torque "
+        "(N m), torque_span}, gear_pair {module, z1, z2}, belt {teeth1, "
+        "teeth2, centre}, spring {wire, outside, free_length, active}, "
+        "snap_fit {length, thickness, deflection, width, material}, beam "
+        "{length, load, support, kind, section rect|round|tube, a, b, t}, "
+        "bolt_shear {force, size, count, grade}"])
 
 
 def _constraint(d, text: Any):
@@ -109,6 +198,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         raise BridgeError("BAD_VALUE", "no action %r" % action,
                           ["Actions: %s" % "; ".join(
                               "%s %s" % kv for kv in ACTIONS.items())])
+    if action == "calc":
+        return _calc(args)
     entry = ws.get(doc)
     d = need_assembly(entry)
     if d.last_report is None or any(o.shape is None and not o.error
@@ -154,6 +245,37 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         return {"doc": entry.handle, "clashes": [
             {"a": a, "b": b, "volume": round(v, 3)}
             for a, b, v in asmtools.clashes(d)]}
+    if action == "check":
+        from ..core import asmcheck
+        which = str(args.get("check", ""))
+        if which not in asmcheck.CHECKS:
+            raise BridgeError("BAD_VALUE", "no check %r" % which, [
+                "checks: %s" % ", ".join(asmcheck.CHECKS)])
+        kw: Dict[str, Any] = {}
+        if which == "clearance":
+            kw = {"threshold": float(args.get("threshold", 1.0)),
+                  "ids": occs("components") or None,
+                  "axis": args.get("axis")}
+        elif which == "sweep":
+            kw = {"constraint_id": _constraint(d, args.get(
+                "constraint")).id, "start": float(args.get("start", 0)),
+                "end": float(args.get("end", 90)),
+                "steps": int(args.get("steps", 20))}
+        elif which == "tool_access":
+            kw = {"tool_length": float(args.get("tool_length", 0) or 0)}
+        elif which == "tip_over":
+            kw = {"down": args.get("down", "-Z")}
+        elif which == "thermal":
+            kw = {"reach": float(args.get("reach", 5.0))}
+        elif which == "interference":
+            kw = {"min_volume": float(args.get("min_volume", 0.01)),
+                  "allow": args.get("allow")}
+        try:
+            report = asmcheck.CHECKS[which](d, **kw)
+        except ValueError as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
+        return {"doc": entry.handle, **report.to_dict(),
+                "lines": report.lines()}
 
     # -- changes -----------------------------------------------------------
     def mutate():
@@ -246,6 +368,22 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             return asmtools.add_keepout(d, str(args.get("name", "keep-out")),
                                         _vec(args.get("min"), "min"),
                                         _vec(args.get("max"), "max"))
+        if action in ("bolted", "insert_fasteners"):
+            from ..core import generators as g
+            o = occ()
+            fn = g.bolted if action == "bolted" else g.insert_fasteners
+            try:
+                made = fn(d, o.id, str(args.get("port", "")),
+                          str(args.get("kind", "socket_head")),
+                          str(args.get("size", "") or ""),
+                          bool(args.get("washers", True)))
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc), [
+                    "port is a hole's mouth where the screw goes in: "
+                    "assembly_tool(action='ports') lists them."])
+            return made if isinstance(made, list) else [made]
+        if action == "generate":
+            return _generate(d, args, occ if args.get("onto") else None)
         raise BridgeError("BAD_VALUE", "no action %r" % action)
 
     def finish(made, report):
@@ -253,6 +391,12 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                                "solver": report.message}
         if action == "replace":
             out["kept"], out["lost"] = made
+        elif action in ("bolted", "insert_fasteners"):
+            out["joints"] = [{"lines": j.lines(), "placed": j.placed,
+                              "size": j.size, "length": j.length}
+                             for j in made]
+        elif action == "generate":
+            out.update(made)
         elif hasattr(made, "kind") and hasattr(made, "a"):
             out["constraint"] = constraint_info(d, made)
         elif isinstance(made, list):
@@ -275,6 +419,91 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         return out
 
     return _apply(entry, mutate, finish, dry_run, action, expected_revision)
+
+
+def _generate(d, args: Dict[str, Any], occ) -> Dict[str, Any]:
+    """A generated part written to the assembly's Library folder and
+    placed, put onto a port when ``onto`` and ``onto_port`` say where."""
+    from ..core import generators as g
+    part = str(args.get("part", ""))
+    f = lambda k, v=0.0: float(args.get(k, v) or v)        # noqa: E731
+    folder = g._library_folder(d)
+    made: Dict[str, Any] = {"part": part}
+    docs = []
+    try:
+        if part == "bearing":
+            name = str(args.get("bearing", ""))
+            if not name:
+                pick = g.choose_bearing(f("shaft"), f("radial", 100),
+                                        f("axial"), f("rpm", 100),
+                                        f("hours", 20000))
+                if not pick:
+                    raise ValueError("no bearing for a %g mm shaft"
+                                     % f("shaft"))
+                name = pick[0].name
+            life = g.bearing_life(name, f("radial"), f("axial"),
+                                  f("rpm", 100))
+            made["lines"] = life.lines()
+            docs.append((g.bearing_part(name), "Bearing %s" % name,
+                         "bore"))
+        elif part == "shaft":
+            sh = g.Shaft([tuple(map(float, s)) for s in args["sections"]],
+                         f("chamfer", 0.5),
+                         str(args.get("material", "Steel, Mild")))
+            docs.append((sh.part(), str(args.get("name", "Shaft")),
+                         "start"))
+        elif part == "gear":
+            gd = g.spur_gear(f("module", 1), int(f("teeth", 20)),
+                             f("width", 6), f("bore"), f("pressure", 20))
+            docs.append((gd, "Gear m%g z%d" % (f("module", 1),
+                                               int(f("teeth", 20))),
+                         "bore"))
+        elif part == "gear_pair":
+            m, z1, z2 = f("module", 1), int(f("z1", 20)), int(f("z2", 40))
+            pair = g.gear_pair(m, z1, z2, f("width", 6))
+            made["lines"] = pair["lines"]
+            docs.append((g.spur_gear(m, z1, f("width", 6), f("bore1",
+                                                             f("bore"))),
+                         "Gear m%g z%d" % (m, z1), ""))
+            docs.append((g.spur_gear(m, z2, f("width", 6), f("bore2",
+                                                             f("bore"))),
+                         "Gear m%g z%d" % (m, z2), ""))
+        elif part == "pulley":
+            docs.append((g.pulley(int(f("teeth", 20)), f("bore", 5),
+                                  f("width", 6)),
+                         "GT2 %dT %g bore" % (int(f("teeth", 20)),
+                                              f("bore", 5)), "bore"))
+        elif part == "spring":
+            s = g.Spring(f("wire", 1), f("outside", 10),
+                         f("free_length", 30), f("active", 8))
+            made["lines"] = s.report()["lines"]
+            docs.append((s.part(), "Spring %g x %g x %g" % (
+                s.wire, s.outside, s.free_length), "bottom"))
+        else:
+            raise ValueError("part is bearing, shaft, gear, gear_pair, "
+                             "pulley or spring")
+    except (KeyError, TypeError) as exc:
+        raise BridgeError("BAD_VALUE", "%s needs %s" % (part, exc))
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    placed = []
+    for i, (pd, name, port) in enumerate(docs):
+        path = g.save(pd, folder, name)
+        o = d.place(path)
+        d.rebuild()
+        placed.append(o)
+        if part == "gear_pair" and i == 1:
+            a = g.gear_pair(f("module", 1), int(f("z1", 20)),
+                            int(f("z2", 40)), f("width", 6))
+            o.placement.position = [a["centre_distance"], 0.0, 0.0]
+            o.placement.rotation = [0.0, 0.0, math.radians(
+                a["second_turn_deg"])]
+    if occ is not None and docs and docs[0][2]:
+        target = occ("onto")
+        asmtools.connect(d, placed[0].id, docs[0][2], target.id,
+                         str(args.get("onto_port", "")))
+    made["placed"] = [o.name for o in placed]
+    return made
 
 
 @op

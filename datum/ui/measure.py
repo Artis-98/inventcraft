@@ -14,6 +14,11 @@ on it.
 
 M opens it, as in Inventor.  It works in parts and assemblies, where a pick
 on a component is measured where the component sits.
+
+Two picks are also named for what they are (face to face, axis to axis,
+point to plane) with the gap between parallel faces, the distance between
+axes, and the least and the greatest distance.  The label in the view can
+be dragged out of the way; a leader keeps it tied to the measurement.
 """
 
 from __future__ import annotations
@@ -176,6 +181,10 @@ class MeasureDialog(QtWidgets.QDialog):
         self._names: dict = {}
         self._drawn: List = []
         self._eaten = False
+        # the label, moved by dragging: pixels from where it would sit
+        self.label_offset = (0, 0)
+        self._dragging = False
+        self._named = None
         self.setWindowTitle("Measure")
         self.setWindowIcon(icons.icon("measure", 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
@@ -227,6 +236,21 @@ class MeasureDialog(QtWidgets.QDialog):
         """A click on a sketch's point, line or curve is a pick; anything
         else goes on to the view, to pick the model."""
         kind = event.type()
+        pos_of = (lambda e: e.position().toPoint() if hasattr(e, "position")
+                  else e.pos())
+        if self._dragging:
+            if kind == QtCore.QEvent.MouseMove:
+                self.move_label(pos_of(event))
+                return True
+            if kind == QtCore.QEvent.MouseButtonRelease:
+                self._dragging = False
+                return True
+        if kind == QtCore.QEvent.MouseButtonPress \
+                and event.button() == QtCore.Qt.LeftButton \
+                and event.modifiers() == QtCore.Qt.NoModifier \
+                and self.near_label(pos_of(event)):
+            self._dragging = True
+            return True
         if kind == QtCore.QEvent.MouseButtonPress \
                 and event.button() == QtCore.Qt.LeftButton \
                 and event.modifiers() == QtCore.Qt.NoModifier:
@@ -248,6 +272,7 @@ class MeasureDialog(QtWidgets.QDialog):
         if len(self.picks) >= PICKS:
             self.picks = []
             self._names = {}
+            self.label_offset = (0, 0)
         if not any(shape.IsSame(p) for p in self.picks):
             self.picks.append(shape)
             if name:
@@ -319,13 +344,72 @@ class MeasureDialog(QtWidgets.QDialog):
                 if found is not None:
                     out.append("Angle     %s deg, %s" % (
                         unitlib.fmt(found[0], 4), found[2]))
+                named = self.named()
+                if named is not None:
+                    from ..core.inspection import named_lines
+                    out.append("")
+                    out += named_lines(named, unit)
         elif len(self.picks) == 1:
             out.append("")
             out.append("Pick a second one to measure between them.")
         return out
 
+    def named(self):
+        """The two picks named, with the least and the greatest distance:
+        worked out once for a pair."""
+        if len(self.picks) != PICKS:
+            self._named = None
+            return None
+        key = tuple(id(p) for p in self.picks)
+        if self._named is None or self._named[0] != key:
+            from ..core.inspection import named
+            try:
+                self._named = (key, named(*self.picks))
+            except Exception:                           # noqa: BLE001
+                self._named = (key, None)
+        return self._named[1]
+
     def refresh(self) -> None:
         self.readout.setPlainText("\n".join(self.lines()))
+        self._draw()
+
+    # -- the label, dragged ---------------------------------------------------
+
+    def _anchor(self):
+        """Where the distance's label belongs: the middle of its line."""
+        if len(self.picks) != PICKS:
+            return None
+        found = closest(*self.picks)
+        if found is None:
+            return None
+        _d, pa, pb = found
+        return tuple((pa[i] + pb[i]) / 2.0 for i in range(3))
+
+    def label_at(self):
+        """The label's place in the world, moved by its offset."""
+        anchor = self._anchor()
+        if anchor is None:
+            return None
+        if self.label_offset == (0, 0):
+            return anchor
+        viewport = self.host.viewport
+        x, y = viewport.project(anchor)
+        return viewport.unproject(x + self.label_offset[0],
+                                  y + self.label_offset[1])
+
+    def near_label(self, pos) -> bool:
+        at = self.label_at()
+        if at is None:
+            return False
+        x, y = self.host.viewport.project(at)
+        return abs(pos.x() - x) < 40 and abs(pos.y() - y) < 14
+
+    def move_label(self, pos) -> None:
+        anchor = self._anchor()
+        if anchor is None:
+            return
+        x, y = self.host.viewport.project(anchor)
+        self.label_offset = (pos.x() - x, pos.y() - y)
         self._draw()
 
     def copy(self) -> None:
@@ -360,8 +444,12 @@ class MeasureDialog(QtWidgets.QDialog):
             if distance > 1e-9:
                 viewport.draw_edge(pa, pb, C.annotation, 2.4, dashed=True)
             middle = [(pa[i] + pb[i]) / 2.0 for i in range(3)]
+            at = self.label_at() or middle
+            if self.label_offset != (0, 0):
+                # a leader back to what it measures
+                viewport.draw_edge(middle, at, C.annotation, 1.2)
             viewport.draw_text(unitlib.length_text(distance, self._unit(), 6),
-                               middle, C.annotation, 16.0)
+                               at, C.annotation, 16.0)
             # the angle where it is, so it is clear which one it is
             found = angle_detail(*self.picks)
             if found is not None and found[1] is not None:

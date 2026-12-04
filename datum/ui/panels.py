@@ -754,6 +754,11 @@ class PropertiesPanel(QtWidgets.QWidget):
             ("Faces", str(props["faces"])),
             ("Edges", str(props["edges"])),
         ]
+        if "contents_g" in props:
+            rows.insert(3, ("Empty mass", unitlib.mass_text(
+                props["empty_mass_g"], unit, 5)))
+            rows.insert(4, (str(props.get("contents") or "Contents"),
+                            unitlib.mass_text(props["contents_g"], unit, 5)))
         if held is not None and getattr(doc, "occurrences", None) is not None:
             rows.insert(4, ("Parts weighed", "%d%s" % (
                 held[2], ", %d without a mass" % held[3] if held[3] else "")))

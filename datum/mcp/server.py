@@ -625,8 +625,8 @@ def self_check(doc: str = "") -> Any:
 
 @server.tool(annotations=READ)
 def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
-            printer: str = "", up: str = "+Z", filament: str = "PLA"
-            ) -> Any:
+            printer: str = "", up: str = "+Z", filament: str = "PLA",
+            analysis: Optional[Dict[str, Any]] = None) -> Any:
     """Measure the model: bounding box, volume (mm³), mass (g) for its
     material, centre of mass, solid/face/edge counts, and whether the
     solid is valid.
@@ -639,9 +639,20 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
     printer ("Bambu A1 mini", "Bambu A1", "Kobra 3 Max") adds a print
     check for that printer with ``up`` (+Z, -Y ...) pointing up: bed fit,
     overhangs, bridges, thin walls, holes on their side, time and grams,
-    and the best way up with why."""
+    and the best way up with why.
+
+    analysis {kind, ...} looks closer: draft {pull [x,y,z], minimum deg}
+    faces with too little draft or undercut; thickness {minimum} the
+    thinnest wall and where; curvature {type mean|gaussian} the tightest
+    radius; section {origin, normal} a cut's area, centroid, second
+    moments, principal axes, section moduli; region {face} the same for a
+    flat face; compare {file} what changed from an older file: features,
+    parameters, volume, mass, faces new and gone; contents {name, mass
+    "5 kg", centre?} fills the part (a spool's filament), so its mass and
+    centre count it."""
     return _call("inspect", doc=doc or None, expected=expected,
-                 printer=printer, up=up, filament=filament)
+                 printer=printer, up=up, filament=filament,
+                 analysis=analysis)
 
 
 @server.tool(annotations=READ)
@@ -1808,6 +1819,32 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       diameter?}: holes where its holes are.
     keepout {name, min, max}: room to keep clear; keepouts: what is in one
       (boards carry their cables' own); clashes: what runs into what.
+    check {check, ...}, read only, each a list of findings (fault, warning,
+      note, ok): interference {min_volume?, allow?} (a thread in its
+      tapped hole is a note); clearance {threshold?, components?, axis?}
+      every pair closer than threshold, or how far each can move along
+      axis; sweep {constraint, start, end, steps?} every clash on the way
+      and the least clearance; play: what each part can still do and the
+      slack in round fits; order: can each part go in after the ones
+      before it; tool_access {tool_length?}: room above every screw head;
+      fasteners: thread engagement for the material, washers on soft
+      parts, holes too tight, room round heads; tip_over {down?}: centre
+      of gravity and the tilt it falls at; thermal {reach?}: printed
+      plastic near motors, beds, heaters.
+    bolted {component, port, kind?, size?, washers?}: at a hole's mouth (a
+      bore port where the screw goes in) a washer, the screw sized from the
+      hole and long enough for its grip and thread, and a washer and nut
+      when it goes right through; insert_fasteners: the same in every hole
+      like it on that part.
+    generate {part, ...}: bearing {bearing? | shaft, radial, rpm, hours},
+      shaft {sections [[length, d], ...], chamfer?, material?}, gear
+      {module, teeth, width, bore}, gear_pair {module, z1, z2, width, bore}
+      (meshed, at their centre distance), pulley {teeth, bore, width},
+      spring {wire, outside, free_length, active}; onto + onto_port put it
+      on a port (a bearing's "bore" onto a shaft).
+    calc {calc, ...}: numbers only, no document needed: bearing_life,
+      choose_bearing, shaft (stress, deflection, safety on two supports),
+      gear_pair, belt, spring, snap_fit, beam, bolt_shear.
     library {text, limit?, place?}: the library searched by need, in words:
       "a bearing for a 25 mm shaft under 40 OD", "M5 socket head screw 20
       long", "NEMA 17 motor", "GT2 pulley 20 teeth 5 mm bore", "2020
@@ -1824,8 +1861,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     return _call("assembly_tool", doc=doc or None, action=action,
                  dry_run=dry_run, **(args or {}),
                  expected_revision=None if dry_run or action in (
-                     "ports", "drive", "keepouts", "clashes")
-                 else _changing(doc))
+                     "ports", "drive", "keepouts", "clashes", "check",
+                     "calc") else _changing(doc))
 
 
 @server.tool(annotations=READ)

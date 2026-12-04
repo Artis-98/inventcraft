@@ -336,6 +336,10 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
             if shape is not None:
                 found = kernel.volume(shape) / 1000.0 * float(
                     getattr(document, "density", 1.0) or 1.0)
+                from .inspection import contents
+                held = contents(document)
+                if held:
+                    found += held[1]
         except Exception:
             found = None
     _MASSES[key] = found

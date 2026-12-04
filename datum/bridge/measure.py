@@ -117,6 +117,19 @@ def measure(entry, a: Any, b: Any = None) -> Dict[str, Any]:
     out["b"] = fb
     pair = _pair(ra, rb, fa, fb)
     out.update(pair)
+    # what was measured, in words, and the farthest as well as the nearest
+    try:
+        from ..core import inspection
+        sa = ra.shapes[0] if len(ra.shapes) == 1 else kernel.compound(
+            ra.shapes)
+        sb = rb.shapes[0] if len(rb.shapes) == 1 else kernel.compound(
+            rb.shapes)
+        named = inspection.named(sa, sb)
+        out["what"] = named["what"]
+        if "max" in named:
+            out["max_distance"] = _num(named["max"]["distance"])
+    except Exception:                                   # noqa: BLE001
+        pass
     bits = ["%s to %s" % (ra.text, rb.text)]
     if "min_distance" in pair:
         bits.append("min %s mm" % _num(pair["min_distance"]))

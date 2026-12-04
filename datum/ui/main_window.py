@@ -1018,6 +1018,26 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("frame_untreat", "Remove End Treatments",
                         "The picked members back as Insert Frame made them"
                         ).clicked.connect(lambda: self.frame_action("remove"))
+        panel = design.add_panel("Generators")
+        panel.add_big("hole", "Bolted\nConnection",
+                      "A screw sized from the hole, long enough for what "
+                      "it clamps, with washers and a nut"
+                      ).clicked.connect(lambda: self.inspect6.bolted())
+        panel.add_big("pattern", "Insert\nFasteners",
+                      "Bolted connections in a hole and every hole like it"
+                      ).clicked.connect(lambda: self.inspect6.bolted(True))
+        for icon_name, label, kind, tip in (
+                ("cylinder", "Bearing", "bearing", "The smallest bearing "
+                 "on a shaft that lasts, with its life"),
+                ("revolve", "Shaft", "shaft", "A stepped shaft, and its "
+                 "stress and deflection on two bearings"),
+                ("pattern_circ", "Spur Gears", "gear", "A gear or a "
+                 "meshing pair"),
+                ("circle", "Pulley", "pulley", "A GT2 pulley, and its belt"),
+                ("coil", "Spring", "spring", "A compression spring: rate, "
+                 "solid length, stress")):
+            panel.add_small(icon_name, label, tip).clicked.connect(
+                lambda _=False, k=kind: self.inspect6.generator(k))
         panel = design.add_panel("Analysis")
         panel.add_big("frame_analysis", "Frame\nAnalysis",
                       "Experimental. How a frame copes: stood on its feet, "
@@ -1306,6 +1326,72 @@ class MainWindow(QtWidgets.QMainWindow):
                       "Work out the physical properties now: of the part, "
                       "or of every part in the assembly"
                       ).clicked.connect(self.update_mass)
+        from .inspect6_ui import Inspect6
+        self.inspect6 = Inspect6(self)
+        self._part_only_panels = []
+        self._assembly_only_panels = []
+        contents = panel.add_small(
+            "material", "Contents", "What the part holds, 5 kg of filament "
+            "on a spool: counted in its mass and centre of gravity")
+        contents.clicked.connect(lambda: self.inspect6.contents())
+        self._part_only_buttons = [contents]
+
+        panel = inspect.add_panel("Analysis")
+        for icon_name, label, kind, tip in (
+                ("shaded", "Zebra", "zebra", "Stripes reflected in the "
+                 "surface: smooth where they run on, a crease where they "
+                 "kink"),
+                ("fillet", "Curvature", "curvature", "How tightly the "
+                 "surface bends, convex red to concave blue"),
+                ("dir_asymmetric", "Draft", "draft", "Faces with too "
+                 "little draft for a mould, and undercuts"),
+                ("shell", "Wall\nThickness", "thickness", "How thick the "
+                 "walls are, the thin ones red")):
+            panel.add_big(icon_name, label, tip).clicked.connect(
+                lambda _=False, k=kind: self.inspect6.analysis(k))
+        panel.add_small("section", "Section Properties",
+                        "A cut's or a flat face's area, centroid, second "
+                        "moments and section moduli"
+                        ).clicked.connect(lambda: self.inspect6.section())
+        panel.add_small("versions", "Compare",
+                        "This part against an older file of it: what "
+                        "changed, its faces new and gone"
+                        ).clicked.connect(lambda: self.inspect6.compare())
+        self._part_only_panels.append(panel)
+
+        panel = inspect.add_panel("Check")
+        for icon_name, label, which, tip in (
+                ("intersect", "Interference", "interference",
+                 "Parts that share volume"),
+                ("dimension", "Clearance", "clearance",
+                 "The gaps between parts, or how far one moves along an "
+                 "axis before it touches"),
+                ("free_rotate", "Motion\nSweep", "sweep",
+                 "A constraint driven through its range: every clash on "
+                 "the way")):
+            panel.add_big(icon_name, label, tip).clicked.connect(
+                lambda _=False, k=which: self.inspect6.check(k))
+        for icon_name, label, which, tip in (
+                ("dof", "Play", "play", "What each part can still do, and "
+                 "the slack in its fits"),
+                ("explode", "Assembly Order", "order", "Can each part go "
+                 "in after the ones before it"),
+                ("thread", "Fasteners", "fasteners", "Thread engagement, "
+                 "washers, holes and heads"),
+                ("hole", "Tool Access", "tool_access", "Room for the key "
+                 "above every screw"),
+                ("rotate_90", "Tip-over", "tip_over", "Centre of gravity, "
+                 "and how far it tilts before it falls"),
+                ("bulb", "Thermal", "thermal", "Printed plastic close to "
+                 "motors, beds and heaters")):
+            panel.add_small(icon_name, label, tip).clicked.connect(
+                lambda _=False, k=which: self.inspect6.check(k))
+        self._assembly_only_panels.append(panel)
+
+        panel = inspect.add_panel("Calculate")
+        panel.add_big("params", "Hand\nChecks",
+                      "A snap fit, a beam, bolts in shear, a bearing's life"
+                      ).clicked.connect(lambda: self.inspect6.hand_checks())
 
         panel = inspect.add_panel("Selection Filter")
         for key, icon_name, label in (("solid", "select_body", "Body"),
@@ -1914,6 +2000,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 lambda _=False, k=key: self.change_units(k))
             self._unit_actions[key] = action
         self.status_units.setMenu(menu)
+        # what is selected, measured, with no command started (#49)
+        from .inspect6_ui import LiveReadout
+        self.live_readout = LiveReadout(self)
+        bar.addPermanentWidget(self.live_readout)
         bar.addPermanentWidget(self.status_units)
 
     def set_document_units(self, unit: str) -> None:
@@ -2202,6 +2292,8 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: self.open_file_location(self.document.path))
 
         self.viewport.selection_changed.connect(self._on_viewport_selection)
+        self.viewport.selection_changed.connect(
+            lambda: self.live_readout.update_from_view())
         self.viewport.section_drag_pressed.connect(self._section_drag_pressed)
         self.viewport.axis_drag_moved.connect(self._section_drag_moved)
         self.viewport.axis_drag_finished.connect(self._section_drag_finished)
@@ -2350,6 +2442,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ribbon.set_tab_visible(TAB_FLAT, False)
         self.ribbon.set_tab_visible(TAB_SHEET, sheet)
         self.ribbon.show_tab(TAB_SHEET if sheet else wanted[0])
+        part = doc_type == fileformat.PART
+        for panel in getattr(self, "_part_only_panels", []):
+            panel.setVisible(part)
+        for button in getattr(self, "_part_only_buttons", []):
+            button.setVisible(part)
+        for panel in getattr(self, "_assembly_only_panels", []):
+            panel.setVisible(doc_type == fileformat.ASSEMBLY)
 
         browser = {fileformat.ASSEMBLY: self.assembly_panel,
                    fileformat.CAM: self.cam_ui.browser,
