@@ -123,9 +123,26 @@ class Occurrence:
     # another occurrence this one is placed with, wherever that goes: a
     # frame assembly follows the skeleton it was made on
     follows: int = 0
+    # a copy made by a component pattern (asmtools), placed by it
+    pattern: int = 0
+    # a sub-assembly that moves here on its own: its constraints' values
+    # by name, over the representation it is in (model_state)
+    flexible: bool = False
+    flex: Dict[str, str] = field(default_factory=dict)
     # filled in by a rebuild
     error: str = ""
     shape: Optional[TopoDS_Shape] = None
+    # the body before the assembly's own holes and cutouts (asmtools)
+    _uncut: Optional[TopoDS_Shape] = None
+
+    @property
+    def state_key(self) -> str:
+        """What the part library builds this as: its model state, or a
+        sub-assembly's representation and flexible values."""
+        if self.flexible and self.flex:
+            from .asmtools import flexible_state
+            return flexible_state(self.model_state, self.flex)
+        return self.model_state
 
     @property
     def label(self) -> str:
@@ -181,6 +198,9 @@ class Occurrence:
             "visible": self.visible,
             "model_state": self.model_state,
             "follows": self.follows,
+            **({"pattern": self.pattern} if self.pattern else {}),
+            **({"flexible": True, "flex": dict(self.flex)}
+               if self.flexible else {}),
         }
 
     @classmethod
@@ -197,7 +217,11 @@ class Occurrence:
                    suppressed=bool(data.get("suppressed", False)),
                    visible=bool(data.get("visible", True)),
                    model_state=str(data.get("model_state", "") or ""),
-                   follows=int(data.get("follows", 0) or 0))
+                   follows=int(data.get("follows", 0) or 0),
+                   pattern=int(data.get("pattern", 0) or 0),
+                   flexible=bool(data.get("flexible", False)),
+                   flex={str(k): str(v) for k, v in
+                         (data.get("flex") or {}).items()})
 
 
 @dataclass
@@ -254,6 +278,10 @@ class AssemblyConstraint:
     offset: str = "0"
     flip: bool = False
     suppressed: bool = False
+    # how far it may go: the value is held between these, which is what
+    # Drive and dragging respect; "" is no limit
+    low: str = ""
+    high: str = ""
     # filled in by a rebuild
     error: str = ""
 
@@ -291,7 +319,9 @@ class AssemblyConstraint:
         return {"id": self.id, "kind": self.kind, "name": self.name,
                 "a": self.a.to_dict(), "b": self.b.to_dict(),
                 "offset": self.offset, "flip": self.flip,
-                "suppressed": self.suppressed}
+                "suppressed": self.suppressed,
+                **({"low": self.low} if self.low else {}),
+                **({"high": self.high} if self.high else {})}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AssemblyConstraint":
@@ -302,7 +332,9 @@ class AssemblyConstraint:
                    b=Attachment.from_dict(data.get("b", {})),
                    offset=str(data.get("offset", "0")),
                    flip=bool(data.get("flip", False)),
-                   suppressed=bool(data.get("suppressed", False)))
+                   suppressed=bool(data.get("suppressed", False)),
+                   low=str(data.get("low", "") or ""),
+                   high=str(data.get("high", "") or ""))
 
 
 @dataclass
@@ -421,6 +453,15 @@ class AssemblyDocument:
         # a frame assembly's skeleton and members; None for any other
         self.frame = None
         self._density_override = None
+        # see asmtools: component patterns, joints passing motion on,
+        # holes and cutouts through several parts, keep-outs, and the
+        # positional representations with the one it is in ("" Master)
+        self.patterns: List[Any] = []
+        self.motions: List[Any] = []
+        self.cuts: List[Any] = []
+        self.keepouts: List[Dict[str, Any]] = []
+        self.representations: Dict[str, Dict[str, Any]] = {}
+        self.representation = ""
 
         self.library = PartLibrary()
         self.shape: Optional[TopoDS_Shape] = None
@@ -607,7 +648,29 @@ class AssemblyDocument:
                          if occurrence_id not in (link.target, link.source)]
         for view in self.exploded:
             view.forget(occurrence_id)
+        self._forget_links()
+        # a pattern loses a copy, or its original and with it the pattern
+        for pattern in list(self.patterns):
+            if occurrence_id in pattern.sources:
+                self.patterns.remove(pattern)
+                for row in pattern.members:
+                    for oid in row:
+                        held = self.occurrence(oid)
+                        if held is not None:
+                            held.pattern = 0
+                continue
+            pattern.members = [[i for i in row if i != occurrence_id]
+                               for row in pattern.members]
+        self.cuts = [c for c in self.cuts if c.source != occurrence_id]
+        for cut in self.cuts:
+            cut.targets = [t for t in cut.targets if t != occurrence_id]
         self.modified = True
+
+    def _forget_links(self) -> None:
+        """Joints between constraints that are no longer here go too."""
+        known = {c.id for c in self.constraints}
+        self.motions = [m for m in self.motions
+                        if m.driver in known and m.driven in known]
 
     def add_adaptive(self, target: int, feature: int, record: int,
                      source: int, ref: Dict[str, Any]):
@@ -635,6 +698,7 @@ class AssemblyDocument:
     def remove_constraint(self, constraint_id: int) -> None:
         self.constraints = [c for c in self.constraints
                             if c.id != constraint_id]
+        self._forget_links()
         self.modified = True
 
     def ground(self, occurrence_id: int, grounded: bool) -> None:
@@ -717,6 +781,7 @@ class AssemblyDocument:
         for occurrence in self.occurrences:
             occurrence.error = ""
             occurrence.shape = None
+            occurrence._uncut = None
             if occurrence.suppressed:
                 continue
             path = self.component_path(occurrence, base)
@@ -727,7 +792,7 @@ class AssemblyDocument:
                 continue
             try:
                 occurrence.shape = self.library.shape(
-                    path, depth, state=occurrence.model_state)
+                    path, depth, state=occurrence.state_key)
             except FileFormatError as exc:
                 occurrence.error = str(exc)
                 report.errors.append("%s: %s" % (occurrence.label, exc))
@@ -875,7 +940,8 @@ class AssemblyDocument:
         placements = {o.id: o.placement.copy() for o in self.active()
                       if o.shape is not None}
         free = [o.id for o in self.active()
-                if o.shape is not None and not o.grounded]
+                if o.shape is not None and not o.grounded
+                and not o.pattern]
         solved = constraints3d.solve(placements, resolved, free)
         for occurrence in self.active():
             if occurrence.id in placements:
@@ -885,6 +951,13 @@ class AssemblyDocument:
                 if occurrence.follows else None
             if target is not None:
                 occurrence.placement = target.placement.copy()
+        if self.patterns:
+            from .asmtools import place_patterns
+            place_patterns(self)
+        if self.cuts or any(o._uncut is not None for o in self.occurrences):
+            from .asmtools import apply_cuts
+            for problem in apply_cuts(self):
+                report.warnings.append(problem)
 
         for constraint in self.constraints:
             if constraint.id in solved.unsatisfied and not constraint.error:
@@ -953,6 +1026,10 @@ class AssemblyDocument:
                                            attachment.named))
                     broken = True
                     break
+                if attachment.kind == "port":
+                    from .asmtools import port_frame
+                    frames.append(port_frame(self, attachment, occurrence))
+                    continue
                 frames.append(self._frame_for(attachment, occurrence.shape))
 
             if broken:
@@ -978,12 +1055,35 @@ class AssemblyDocument:
                 constraint.error = "offset %s: %s" % (constraint.offset, exc)
                 report.warnings.append("%s: %s" % (constraint.name,
                                                    constraint.error))
+            if self.motions:
+                offset = self._driven(constraint, offset, scope)
+            if constraint.low or constraint.high:
+                from .asmtools import clamp
+                offset = clamp(self, constraint, offset)
             out.append(ResolvedConstraint(
                 id=constraint.id, kind=constraint.kind,
                 occ_a=constraint.a.occurrence, occ_b=constraint.b.occurrence,
                 frame_a=frames[0], frame_b=frames[1],
                 offset=offset, flip=constraint.flip))
         return out
+
+    def _driven(self, constraint: "AssemblyConstraint", offset: float,
+                scope, depth: int = 0) -> float:
+        """A constraint's value as a joint driving it says, from the
+        driving constraint's own value (which may be driven in turn)."""
+        from .asmtools import motion_value
+
+        link = next((m for m in self.motions
+                     if m.driven == constraint.id), None)
+        driver = self.constraint(link.driver) if link else None
+        if driver is None or driver.suppressed or depth > 8:
+            return offset
+        try:
+            value = evaluate(driver.offset or "0", scope)
+        except ExpressionError:
+            return offset
+        value = self._driven(driver, value, scope, depth + 1)
+        return motion_value(self, link, value)
 
     def follow_name(self, attachment: Attachment,
                     occurrence: "Occurrence") -> bool:
@@ -1342,6 +1442,17 @@ class AssemblyDocument:
                if self.adaptive else {}),
             **({"exploded": [v.to_dict() for v in self.exploded]}
                if self.exploded else {}),
+            **({"patterns": [p.to_dict() for p in self.patterns]}
+               if self.patterns else {}),
+            **({"motions": [m.to_dict() for m in self.motions]}
+               if self.motions else {}),
+            **({"cuts": [c.to_dict() for c in self.cuts]}
+               if self.cuts else {}),
+            **({"keepouts": [dict(k) for k in self.keepouts]}
+               if self.keepouts else {}),
+            **({"representations": dict(self.representations),
+                "representation": self.representation}
+               if self.representations else {}),
         }
 
     def load_dict(self, data: Dict[str, Any]) -> None:
@@ -1384,6 +1495,16 @@ class AssemblyDocument:
         from .adaptive import AdaptiveLink
         self.adaptive = [AdaptiveLink.from_dict(a)
                          for a in data.get("adaptive") or []]
+        from .asmtools import AssemblyCut, ComponentPattern, MotionLink
+        self.patterns = [ComponentPattern.from_dict(p)
+                         for p in data.get("patterns") or []]
+        self.motions = [MotionLink.from_dict(m)
+                        for m in data.get("motions") or []]
+        self.cuts = [AssemblyCut.from_dict(c) for c in data.get("cuts") or []]
+        self.keepouts = [dict(k) for k in data.get("keepouts") or []]
+        self.representations = {str(k): dict(v) for k, v in
+                                (data.get("representations") or {}).items()}
+        self.representation = str(data.get("representation", "") or "")
 
         for occurrence in self.occurrences:
             if not occurrence.name:
@@ -1393,7 +1514,10 @@ class AssemblyDocument:
 
         known = ([o.id for o in self.occurrences]
                  + [c.id for c in self.constraints]
-                 + [link.id for link in self.adaptive])
+                 + [link.id for link in self.adaptive]
+                 + [p.id for p in self.patterns]
+                 + [m.id for m in self.motions]
+                 + [c.id for c in self.cuts])
         self._next_id = max(int(data.get("next_id", 1)),
                             (max(known) + 1) if known else 1)
         for occurrence in self.occurrences:

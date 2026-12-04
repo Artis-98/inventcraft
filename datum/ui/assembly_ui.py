@@ -779,7 +779,9 @@ class AssemblyController(QtCore.QObject):
         self.ghosts: List[Dict[str, Any]] = []
         self._drag_snapshot: Optional[str] = None
         self._dragging: int = 0
-        self._isolated: Optional[int] = None
+        # the components shown alone, for a look: nothing in the assembly
+        # changes, and nothing is solved or read again to do it
+        self._isolated: Optional[set] = None
         # (attachment, colour) pairs drawn as normal arrows while a
         # constraint is being placed
         self._arrows: List[Any] = []
@@ -806,6 +808,8 @@ class AssemblyController(QtCore.QObject):
         # Create Component waiting for the face or plane its first sketch
         # goes on: the new part's path (GitHub #32)
         self._pending_create: Optional[str] = None
+        from .asm5_ui import AssemblyTools
+        self.tools = AssemblyTools(self)
 
     def _wire(self) -> None:
         b = self.browser
@@ -822,6 +826,8 @@ class AssemblyController(QtCore.QObject):
         b.replace_requested.connect(self.replace_component)
         b.change_size_requested.connect(self.change_size)
         b.properties_requested.connect(self.component_properties)
+        b.action_requested.connect(
+            lambda what, item: self.tools.action(what, item))
         b.copy_requested.connect(
             lambda oid: self.copy_selected() if oid
             else self.host.copy_document())
@@ -1009,6 +1015,8 @@ class AssemblyController(QtCore.QObject):
         items: List[Dict[str, Any]] = []
         for index, occurrence in enumerate(doc.occurrences):
             if occurrence.suppressed or not occurrence.visible:
+                continue
+            if self._isolated and occurrence.id not in self._isolated:
                 continue
             placed = occurrence.placed()
             if placed is None:
@@ -1776,18 +1784,26 @@ class AssemblyController(QtCore.QObject):
                 fileformat.PART, fileformat.ASSEMBLY))
         if not path:
             return
+        self.replace_with(occurrence_id, path)
+
+    def replace_with(self, occurrence_id: int, path: str):
+        """Another file in a component's place, its constraints kept where
+        the new part has the same face, edge or port (asmtools)."""
+        from ..core import asmtools
+
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return None
         doc.push_undo()
-        base = doc.base_dir
-        occurrence.ref.path = (fileformat.relative_path(path, base) if base
-                               else path)
-        occurrence.ref.name = os.path.basename(path)
+        old = occurrence.label
+        kept, lost = asmtools.replace_component(doc, occurrence_id, path)
         report = self.rebuild()
         self.host.status_message.setText(
-            "Replaced %s with %s. %s"
-            % (occurrence.label, os.path.basename(path),
-               "Its constraints may need re-picking."
-               if any(c.error for c in doc.constraints_on(occurrence_id))
-               else ""))
+            "Replaced %s with %s: %d constraint end%s kept%s."
+            % (old, os.path.basename(path), kept, "" if kept == 1 else "s",
+               ", %d to pick again" % lost if lost else ""))
+        return report
 
     # -------------------------------------------------------- constraints
 
@@ -1979,6 +1995,7 @@ class AssemblyController(QtCore.QObject):
                            else "no longer adaptive: its sketches stay put"))
 
     def toggle_visibility(self, occurrence_id: int) -> None:
+        """Show or hide a component: a redraw, not a solve."""
         doc = self.document
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None:
@@ -1986,21 +2003,38 @@ class AssemblyController(QtCore.QObject):
         occurrence.visible = not occurrence.visible
         doc.modified = True
         self._isolated = None
-        self.rebuild()
+        self.show_components()
+        self.browser.refresh()
+        self.host.update_title()
 
-    def isolate(self, occurrence_id: int) -> None:
-        """Show one component alone, or put everything back."""
+    def isolate(self, occurrence_id: int = 0, ids=None) -> None:
+        """Show the picked components alone, or everything again: for a
+        look only, so it is instant and nothing is saved by it.  The
+        picked components are the ones selected when there are several,
+        else the one asked for."""
         doc = self.document
         if doc is None:
             return
-        restore = self._isolated == occurrence_id
-        for occurrence in doc.occurrences:
-            occurrence.visible = restore or occurrence.id == occurrence_id
-        self._isolated = None if restore else occurrence_id
-        self.rebuild()
+        if ids is None:
+            chosen = set(self.selected_occurrences())
+            if occurrence_id and occurrence_id not in chosen:
+                chosen = {occurrence_id}
+        else:
+            chosen = set(ids)
+        restore = not chosen or self._isolated == chosen
+        self._isolated = None if restore else chosen
+        self.show_components()
+        self.host.status_message.setStyleSheet("")
         self.host.status_message.setText(
             "Showing everything." if restore
-            else "Isolated - right-click and Isolate again to restore.")
+            else "Isolated %d - Isolate again, or Esc, to show everything."
+            % len(chosen))
+
+    def end_isolate(self) -> bool:
+        if not self._isolated:
+            return False
+        self.isolate(ids=())
+        return True
 
     def toggle_suppress(self, occurrence_id: int) -> None:
         doc = self.document
@@ -2611,7 +2645,7 @@ class AssemblyController(QtCore.QObject):
             self.begin_tool(None)
             self.host.status_message.setText("Cancelled.")
             return True
-        return False
+        return self.end_isolate()
 
     def frame_members_at_menu(self, picked: Sequence[int]):
         """(frame, members) a right click in the view is about: the parts
@@ -2681,6 +2715,15 @@ class AssemblyController(QtCore.QObject):
                     lambda: self.toggle_suppress(occurrence.id))
                 isolate = menu.addAction("Isolate")
                 isolate.triggered.connect(lambda: self.isolate(occurrence.id))
+                for what, label in (("fit", "Fit Automatically"),
+                                    ("place_patterned", "Place Patterned"),
+                                    ("stack", "Stack...")):
+                    menu.addAction(label).triggered.connect(
+                        lambda _c=False, w=what: self.tools.action(
+                            w, occurrence.id))
+                if str(occurrence.ref.path).lower().endswith(".icasm"):
+                    menu.addAction("Flexible...").triggered.connect(
+                        lambda: self.tools.action("flexible", occurrence.id))
                 here = menu.addAction(icons.icon("edit_in_place", 16),
                                       "Edit in Place")
                 here.triggered.connect(

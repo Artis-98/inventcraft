@@ -236,7 +236,9 @@ async def main():
                   (tools["build"].description or ""))
             # 35 since 0.6.0: self_check and assemble earn their place
             # (an agent kit with 66 tools spent 23 000 tokens on them)
-            check("the default surface stays small", len(tools) <= 35,
+            # 36 with assembly_tool (batch 5): one tool for some twenty
+            # assembly actions and the library by need
+            check("the default surface stays small", len(tools) <= 36,
                   len(tools))
             check("the drawing tools are off by default (+drawing)",
                   not [n for n in tools if n.startswith("drawing_")],

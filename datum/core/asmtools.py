@@ -1,0 +1,1197 @@
+"""Assembly tools: assembling by ports, patterns and stacks, mirrored
+components, replacing a component and keeping its constraints, joints
+that drive each other, limits and Drive, positional representations,
+holes and cutouts through several parts, and keep-outs.
+
+The records here are kept by the AssemblyDocument (assembly.py) and saved
+with it; the functions change an assembly the way a person would through
+the window, so the window, the agent and a test all call the same ones.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from . import constraints3d, kernel, ports as portlib
+from .constraints3d import (ANGLE, AXIS, FLUSH, INSERT, MATE, PLANE, Frame,
+                            Placement)
+
+# --------------------------------------------------------------------------
+# records
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class ComponentPattern:
+    """Copies of components in a row, a grid or round an axis, that
+    follow their originals: move the original and its copies come too,
+    change the count and copies come and go."""
+
+    id: int = 0
+    name: str = "Component Pattern"
+    kind: str = "rect"                      # rect or circ
+    sources: List[int] = field(default_factory=list)
+    count: int = 2
+    spacing: str = "20"
+    direction: Tuple[float, float, float] = (1.0, 0.0, 0.0)
+    count2: int = 1
+    spacing2: str = "20"
+    direction2: Tuple[float, float, float] = (0.0, 1.0, 0.0)
+    # round an axis: through origin along axis, the angle all of them
+    # span (360 shares a full turn out evenly)
+    origin: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    axis: Tuple[float, float, float] = (0.0, 0.0, 1.0)
+    angle: str = "360"
+    # the copies: one list per place after the first, in the order of
+    # the sources
+    members: List[List[int]] = field(default_factory=list)
+
+    def places(self) -> int:
+        if self.kind == "circ":
+            return max(int(self.count), 1)
+        return max(int(self.count), 1) * max(int(self.count2), 1)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "name": self.name, "kind": self.kind,
+                "sources": list(self.sources), "count": int(self.count),
+                "spacing": self.spacing, "direction": list(self.direction),
+                "count2": int(self.count2), "spacing2": self.spacing2,
+                "direction2": list(self.direction2),
+                "origin": list(self.origin), "axis": list(self.axis),
+                "angle": self.angle,
+                "members": [list(m) for m in self.members]}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "ComponentPattern":
+        return cls(int(d.get("id", 0)), str(d.get("name", "")),
+                   str(d.get("kind", "rect")),
+                   [int(i) for i in d.get("sources") or []],
+                   int(d.get("count", 2)), str(d.get("spacing", "20")),
+                   tuple(float(c) for c in d.get("direction", (1, 0, 0))),
+                   int(d.get("count2", 1)), str(d.get("spacing2", "20")),
+                   tuple(float(c) for c in d.get("direction2", (0, 1, 0))),
+                   tuple(float(c) for c in d.get("origin", (0, 0, 0))),
+                   tuple(float(c) for c in d.get("axis", (0, 0, 1))),
+                   str(d.get("angle", "360")),
+                   [[int(i) for i in m] for m in d.get("members") or []])
+
+
+MOTION_KINDS = ("gear", "belt", "screw", "rack", "cam")
+MOTION_LABELS = {"gear": "Gear", "belt": "Belt", "screw": "Screw",
+                 "rack": "Rack and Pinion", "cam": "Cam"}
+
+
+@dataclass
+class MotionLink:
+    """One constraint's value driven by another's, the way a joint
+    passes motion on: two gears or a belt by a ratio, a lead screw's turn
+    into travel, a pinion along a rack, a cam's lift.
+
+    gear, belt   driven angle = ratio x driver angle
+    screw        driven distance = driver angle / 360 x lead (ratio)
+    rack         driven distance = driver angle in radians x pitch radius
+    cam          driven distance = lift x (1 - cos(driver angle)) / 2
+    """
+
+    id: int = 0
+    kind: str = "gear"
+    driver: int = 0                 # a constraint's id
+    driven: int = 0
+    ratio: str = "1"                # the ratio, lead, radius or lift
+    offset: str = "0"               # added to the driven value
+
+    def value(self, driver_value: float, ratio: float, offset: float
+              ) -> float:
+        if self.kind in ("gear", "belt"):
+            return ratio * driver_value + offset
+        if self.kind == "screw":
+            return driver_value / 360.0 * ratio + offset
+        if self.kind == "rack":
+            return math.radians(driver_value) * ratio + offset
+        if self.kind == "cam":
+            return ratio * (1.0 - math.cos(math.radians(driver_value))) \
+                / 2.0 + offset
+        return driver_value
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "kind": self.kind, "driver": self.driver,
+                "driven": self.driven, "ratio": self.ratio,
+                "offset": self.offset}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "MotionLink":
+        return cls(int(d.get("id", 0)), str(d.get("kind", "gear")),
+                   int(d.get("driver", 0)), int(d.get("driven", 0)),
+                   str(d.get("ratio", "1")), str(d.get("offset", "0")))
+
+
+@dataclass
+class AssemblyCut:
+    """A feature of the assembly that cuts its parts where they sit, the
+    parts' own files untouched: a hole through several at once, or one
+    component's body (and a clearance round it) cut out of others."""
+
+    id: int = 0
+    name: str = "Assembly Hole"
+    kind: str = "hole"              # hole or body
+    origin: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    direction: Tuple[float, float, float] = (0.0, 0.0, -1.0)
+    diameter: float = 5.0
+    depth: float = 0.0              # 0 goes through everything
+    # the component whose body is cut out, for a body cut
+    source: int = 0
+    clearance: float = 0.0
+    # what it cuts; none cuts every component it meets
+    targets: List[int] = field(default_factory=list)
+    suppressed: bool = False
+
+    def tools(self, doc) -> List[Any]:
+        """The cutting bodies in the assembly's space: the hole, or each
+        solid of the component, grown by the clearance."""
+        if self.kind == "body":
+            occ = doc.occurrence(self.source)
+            if occ is None:
+                return []
+            body = occ._uncut if occ._uncut is not None else occ.shape
+            if body is None:
+                return []
+            body = body.Moved(occ.placement.location())
+            out = []
+            for solid in kernel.solids(body) or [body]:
+                out.append(_grown(solid, self.clearance))
+            return out
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+        from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+        d = portlib._unit(self.direction)
+        depth = self.depth if self.depth > 1e-9 else 1e5
+        start = np.asarray(self.origin, float) - np.asarray(d) * (
+            1e-3 if self.depth > 1e-9 else 1e4)
+        return [BRepPrimAPI_MakeCylinder(
+            gp_Ax2(gp_Pnt(*[float(c) for c in start]), gp_Dir(*d)),
+            self.diameter / 2.0, depth + (1e-3 if self.depth > 1e-9
+                                          else 1e4)).Shape()]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "name": self.name, "kind": self.kind,
+                "origin": list(self.origin),
+                "direction": list(self.direction),
+                "diameter": self.diameter, "depth": self.depth,
+                "source": self.source, "clearance": self.clearance,
+                "targets": list(self.targets), "suppressed": self.suppressed}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "AssemblyCut":
+        return cls(int(d.get("id", 0)), str(d.get("name", "")),
+                   str(d.get("kind", "hole")),
+                   tuple(float(c) for c in d.get("origin", (0, 0, 0))),
+                   tuple(float(c) for c in d.get("direction", (0, 0, -1))),
+                   float(d.get("diameter", 5.0)), float(d.get("depth", 0.0)),
+                   int(d.get("source", 0)), float(d.get("clearance", 0.0)),
+                   [int(i) for i in d.get("targets") or []],
+                   bool(d.get("suppressed", False)))
+
+
+def _grown(solid, distance: float):
+    """A solid grown all round by a clearance: offset, or where the
+    offset will not go, its box grown instead."""
+    if distance <= 1e-9:
+        return solid
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.BRepOffset import BRepOffset_Mode
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.GeomAbs import GeomAbs_JoinType
+    from OCP.gp import gp_Pnt
+
+    try:
+        maker = BRepOffsetAPI_MakeOffsetShape()
+        maker.PerformByJoin(solid, distance, 1e-4,
+                            BRepOffset_Mode.BRepOffset_Skin, False, False,
+                            GeomAbs_JoinType.GeomAbs_Intersection)
+        if maker.IsDone():
+            grown = maker.Shape()
+            if BRepCheck_Analyzer(grown).IsValid() and \
+                    kernel.volume(grown) > kernel.volume(solid):
+                return grown
+    except Exception:
+        pass
+    b = kernel.bounding_box(solid)
+    return BRepPrimAPI_MakeBox(
+        gp_Pnt(b[0] - distance, b[1] - distance, b[2] - distance),
+        gp_Pnt(b[3] + distance, b[4] + distance, b[5] + distance)).Shape()
+
+
+# --------------------------------------------------------------------------
+# ports in an assembly
+# --------------------------------------------------------------------------
+
+_FOUND: Dict[int, List[portlib.Port]] = {}
+
+
+def ports_of(doc, occurrence) -> List[portlib.Port]:
+    """A component's ports, in its own coordinates: the ones its part
+    names, then those found on its body."""
+    if occurrence is None or occurrence.shape is None:
+        return []
+    path = doc.component_path(occurrence)
+    named = []
+    if path and not path.lower().endswith(".icasm"):
+        try:
+            named = doc.library.ports(path)
+        except Exception:
+            named = []
+    key = hash(occurrence.shape)
+    if key not in _FOUND:
+        if len(_FOUND) > 256:
+            _FOUND.clear()
+        _FOUND[key] = portlib.found(occurrence.shape)
+    out = list(named)
+    for port in _FOUND[key]:
+        if not any(portlib._same(port, n) for n in named):
+            out.append(port)
+    return out
+
+
+def world(occurrence, port: portlib.Port) -> portlib.Port:
+    """A port where the component sits."""
+    p = occurrence.placement
+    return portlib.Port(port.name, port.kind, p.apply_point(port.origin),
+                        p.apply_direction(port.direction), port.diameter)
+
+
+def used_ports(doc) -> Dict[int, set]:
+    """The ports already holding something: occurrence -> names."""
+    out: Dict[int, set] = {}
+    for c in doc.constraints:
+        for a in (c.a, c.b):
+            if a.kind == "port" and a.text:
+                out.setdefault(a.occurrence, set()).add(a.text)
+    return out
+
+
+def port_frame(doc, attachment, occurrence) -> Optional[Frame]:
+    """A port attachment's frame on the body as it is now, found again by
+    its name; the last one known when the name has gone."""
+    port = portlib.find(ports_of(doc, occurrence), attachment.text)
+    if port is None:
+        return attachment.frame
+    attachment.frame = port.frame()
+    return attachment.frame
+
+
+def _rotation_between(a, b) -> np.ndarray:
+    """The rotation taking unit vector a onto unit vector b."""
+    a = np.asarray(portlib._unit(a))
+    b = np.asarray(portlib._unit(b))
+    v = np.cross(a, b)
+    c = float(np.dot(a, b))
+    if np.linalg.norm(v) < 1e-12:
+        if c > 0:
+            return np.eye(3)
+        # a half turn about any axis square to a
+        other = np.array([1.0, 0, 0]) if abs(a[0]) < 0.9 else \
+            np.array([0, 1.0, 0])
+        axis = np.cross(a, other)
+        axis /= np.linalg.norm(axis)
+        return 2.0 * np.outer(axis, axis) - np.eye(3)
+    k = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + k + k @ k * (1.0 / (1.0 + c))
+
+
+def snap(occurrence, port: portlib.Port, target: portlib.Port,
+         offset: float = 0.0) -> None:
+    """Move a component so its port sits on a target port, facing it."""
+    here = world(occurrence, port)
+    R = _rotation_between(here.direction,
+                          tuple(-c for c in target.direction))
+    P = occurrence.placement
+    rot = R @ P.matrix()
+    origin_after = rot @ np.asarray(port.origin, float)
+    goal = np.asarray(target.origin, float) + np.asarray(
+        portlib._unit(target.direction)) * offset
+    occurrence.placement = Placement(
+        [float(c) for c in goal - origin_after],
+        list(constraints3d.rotation_vector(rot)))
+
+
+def connect(doc, a_id: int, a_port: str, b_id: int, b_port: str,
+            offset: str = "0", flip: bool = False, name: str = "",
+            move: bool = True):
+    """Port to port: Insert for two circles, Mate for two faces.  The
+    first component is moved onto the second before solving, so the
+    solver starts where the answer is."""
+    from .assembly import AssemblyConstraint, Attachment
+
+    a_occ, b_occ = doc.occurrence(a_id), doc.occurrence(b_id)
+    if a_occ is None or b_occ is None:
+        raise ValueError("no such component")
+    pa = portlib.find(ports_of(doc, a_occ), a_port)
+    pb = portlib.find(ports_of(doc, b_occ), b_port)
+    if pa is None:
+        raise ValueError("%s has no port %s" % (a_occ.label, a_port))
+    if pb is None:
+        raise ValueError("%s has no port %s" % (b_occ.label, b_port))
+    kind = MATE if pa.kind == portlib.FACE or pb.kind == portlib.FACE \
+        else INSERT
+    constraint = AssemblyConstraint(
+        id=doc.new_id(), kind=kind,
+        name=name or "%s %s:%s" % ("Insert" if kind == INSERT else "Mate",
+                                   a_occ.label, pa.name),
+        a=Attachment(occurrence=a_id, kind="port", frame=pa.frame(),
+                     text=pa.name),
+        b=Attachment(occurrence=b_id, kind="port", frame=pb.frame(),
+                     text=pb.name),
+        offset=str(offset), flip=flip)
+    if move and not a_occ.grounded:
+        try:
+            value = float(offset)
+        except ValueError:
+            value = 0.0
+        snap(a_occ, pa, world(b_occ, pb), value)
+    doc.constraints.append(constraint)
+    doc.modified = True
+    return constraint
+
+
+def _pair_cost(pa, wa, pb, wb) -> float:
+    """Closest size first, a shaft's root into a hole's mouth before its
+    tip (a bolt goes in to its head), then the nearest."""
+    size = abs(pa.diameter - pb.diameter)
+    tip = 0.0 if (pa.root or pb.root or pa.kind == portlib.BORE) else 1.0
+    return size * 10.0 + tip + math.dist(wa.origin, wb.origin) * 0.001
+
+
+def intent(doc, moving_id: int, target_id: int = 0,
+           slack: float = 1.0):
+    """Intent placement: the moving component goes where it fits, a
+    shaft into the bore its size, a bolt into its hole, a face onto a
+    face, without saying which.  The closest fitting pair of free ports
+    wins; returns the constraint, or None when nothing fits."""
+    moving = doc.occurrence(moving_id)
+    if moving is None:
+        return None
+    used = used_ports(doc)
+    mine = [p for p in ports_of(doc, moving)
+            if p.name not in used.get(moving_id, set())
+            and p.kind != portlib.FACE]
+    best = None
+    for other in doc.active():
+        if other.id == moving_id or other.shape is None:
+            continue
+        if target_id and other.id != target_id:
+            continue
+        theirs = [p for p in ports_of(doc, other)
+                  if p.name not in used.get(other.id, set())]
+        for pa in mine:
+            wa = world(moving, pa)
+            for pb in portlib.matching(theirs, pa, slack):
+                wb = world(other, pb)
+                cost = _pair_cost(pa, wa, pb, wb)
+                if best is None or cost < best[0]:
+                    best = (cost, pa, other, pb)
+    if best is None:
+        return None
+    _cost, pa, other, pb = best
+    return connect(doc, moving_id, pa.name, other.id, pb.name)
+
+
+def _base_label(occurrence) -> str:
+    """A component's name without its :n, so a copy is Bracket:2."""
+    name = occurrence.name or occurrence.label
+    head, sep, tail = name.rpartition(":")
+    return head if sep and tail.isdigit() else name
+
+
+def copy_occurrence(doc, occurrence, placement: Optional[Placement] = None):
+    """Another of the same component, named like it (Bracket:2)."""
+    from .assembly import Occurrence
+    from .fileformat import ComponentRef
+
+    ref = ComponentRef.from_dict(occurrence.ref.to_dict())
+    new = Occurrence(id=doc.new_id(), ref=ref,
+                     name=doc.unique_name(_base_label(occurrence)),
+                     placement=(placement or occurrence.placement).copy(),
+                     model_state=occurrence.model_state)
+    new.shape = occurrence.shape
+    doc.occurrences.append(new)
+    doc.modified = True
+    return new
+
+
+def place_patterned(doc, fastener_id: int) -> List[int]:
+    """Place Patterned: a component put in one hole by its port, put in
+    every other hole like it, a copy for each with the same constraint.
+    The holes are the target's ports of the same size, facing the same
+    way, not holding anything yet."""
+    fastener = doc.occurrence(fastener_id)
+    held = next((c for c in doc.constraints
+                 if c.a.kind == "port" and c.b.kind == "port"
+                 and fastener_id in (c.a.occurrence, c.b.occurrence)), None)
+    if fastener is None or held is None:
+        raise ValueError("put it in one hole by its port first")
+    mine, theirs = (held.a, held.b) if held.a.occurrence == fastener_id \
+        else (held.b, held.a)
+    target = doc.occurrence(theirs.occurrence)
+    target_ports = ports_of(doc, target)
+    first = portlib.find(target_ports, theirs.text)
+    if first is None:
+        raise ValueError("the hole it is in is gone")
+    used = used_ports(doc).get(target.id, set())
+    added = []
+    for port in target_ports:
+        if port.name in used or port.name == first.name:
+            continue
+        if port.kind != first.kind or abs(port.diameter - first.diameter) \
+                > 1e-3 or portlib._dot(port.direction, first.direction) \
+                < 1 - 1e-6:
+            continue
+        copy = copy_occurrence(doc, fastener)
+        connect(doc, copy.id, mine.text, target.id, port.name,
+                held.offset, held.flip)
+        added.append(copy.id)
+    return added
+
+
+# --------------------------------------------------------------- stacks
+
+_AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
+
+
+def stack(doc, source_id: int, count: int, axis: str = "Z",
+          gap: str = "0") -> List[int]:
+    """n of a part back to back along one of its own axes, each mated to
+    the one before and on its axis: washers on a bolt, plates in a pile,
+    gears on a shaft."""
+    from .assembly import AssemblyConstraint, Attachment
+
+    source = doc.occurrence(source_id)
+    if source is None or source.shape is None:
+        raise ValueError("no such component")
+    a = np.asarray(_AXES[axis.upper()])
+    box = kernel.bounding_box(source.shape)
+    lo = np.array(box[:3], float)
+    hi = np.array(box[3:], float)
+    centre = (lo + hi) / 2.0
+    k = int(np.argmax(np.abs(a)))
+    thick = float(hi[k] - lo[k])
+    try:
+        g = float(gap)
+    except ValueError:
+        g = 0.0
+    top = centre.copy()
+    top[k] = hi[k]
+    bottom = centre.copy()
+    bottom[k] = lo[k]
+    step = np.asarray(source.placement.apply_direction(a)) * (thick + g)
+    out, before = [], source
+    for i in range(1, int(count)):
+        copy = copy_occurrence(doc, source,
+                               source.placement.translated(step * i))
+        doc.constraints.append(AssemblyConstraint(
+            id=doc.new_id(), kind=MATE,
+            name="Stack Mate %d" % i,
+            a=Attachment(occurrence=copy.id, kind="face",
+                         frame=Frame(PLANE, tuple(bottom), tuple(-a), 0.0,
+                                     "stack bottom")),
+            b=Attachment(occurrence=before.id, kind="face",
+                         frame=Frame(PLANE, tuple(top), tuple(a), 0.0,
+                                     "stack top")),
+            offset=gap))
+        doc.constraints.append(AssemblyConstraint(
+            id=doc.new_id(), kind=MATE, name="Stack Axis %d" % i,
+            a=Attachment(occurrence=copy.id, kind="edge",
+                         frame=Frame(AXIS, tuple(centre), tuple(a), 0.0,
+                                     "stack axis")),
+            b=Attachment(occurrence=before.id, kind="edge",
+                         frame=Frame(AXIS, tuple(centre), tuple(a), 0.0,
+                                     "stack axis"))))
+        out.append(copy.id)
+        before = copy
+    doc.modified = True
+    return out
+
+
+# ------------------------------------------------------------- patterns
+
+def _transforms(doc, pattern: ComponentPattern
+                ) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """Each place after the first as (rotation, translation) in the
+    assembly's space."""
+    scope = doc.params.scope()
+    out = []
+    if pattern.kind == "circ":
+        total = _eval(pattern.angle, scope, 360.0)
+        n = max(int(pattern.count), 1)
+        share = total / n if abs(abs(total) - 360.0) < 1e-6 else \
+            total / max(n - 1, 1)
+        axis = np.asarray(portlib._unit(pattern.axis))
+        o = np.asarray(pattern.origin, float)
+        for i in range(1, n):
+            R = constraints3d.rotation_matrix(
+                tuple(axis * math.radians(share * i)))
+            out.append((R, o - R @ o))
+        return out
+    s1 = _eval(pattern.spacing, scope, 20.0)
+    s2 = _eval(pattern.spacing2, scope, 20.0)
+    d1 = np.asarray(portlib._unit(pattern.direction))
+    d2 = np.asarray(portlib._unit(pattern.direction2))
+    for j in range(max(int(pattern.count2), 1)):
+        for i in range(max(int(pattern.count), 1)):
+            if i == 0 and j == 0:
+                continue
+            out.append((np.eye(3), d1 * s1 * i + d2 * s2 * j))
+    return out
+
+
+def _eval(text: str, scope, fallback: float) -> float:
+    from .params import evaluate
+
+    try:
+        return float(evaluate(str(text), scope))
+    except Exception:
+        return fallback
+
+
+def pattern_components(doc, sources: Sequence[int], kind: str = "rect",
+                       **values) -> ComponentPattern:
+    """A pattern of components that follows its originals."""
+    pattern = ComponentPattern(id=doc.new_id(), kind=kind,
+                               sources=[int(s) for s in sources])
+    for key, value in values.items():
+        if not hasattr(pattern, key):
+            raise ValueError("a component pattern has no %s" % key)
+        setattr(pattern, key, value)
+    pattern.name = "Component Pattern %d" % (len(doc.patterns) + 1)
+    doc.patterns.append(pattern)
+    update_pattern(doc, pattern)
+    return pattern
+
+
+def update_pattern(doc, pattern: ComponentPattern) -> None:
+    """Copies made or dropped to the pattern's count, and every copy put
+    where it belongs from where its original is."""
+    want = len(_transforms(doc, pattern))
+    while len(pattern.members) > want:
+        for oid in pattern.members.pop():
+            doc.remove_occurrence(oid)
+    while len(pattern.members) < want:
+        row = []
+        for sid in pattern.sources:
+            source = doc.occurrence(sid)
+            if source is None:
+                continue
+            copy = copy_occurrence(doc, source)
+            copy.pattern = pattern.id
+            row.append(copy.id)
+        pattern.members.append(row)
+    place_patterns(doc)
+    doc.modified = True
+
+
+def place_patterns(doc) -> None:
+    """Every pattern's copies put where their originals now are."""
+    for pattern in doc.patterns:
+        for (R, t), row in zip(_transforms(doc, pattern), pattern.members):
+            for sid, oid in zip(pattern.sources, row):
+                source, copy = doc.occurrence(sid), doc.occurrence(oid)
+                if source is None or copy is None:
+                    continue
+                P = source.placement
+                rot = R @ P.matrix()
+                pos = R @ np.asarray(P.position, float) + t
+                copy.placement = Placement(
+                    [float(c) for c in pos],
+                    list(constraints3d.rotation_vector(rot)))
+
+
+def dissolve_pattern(doc, pattern_id: int) -> None:
+    """Keep the copies as ordinary components and drop the pattern."""
+    pattern = next((p for p in doc.patterns if p.id == pattern_id), None)
+    if pattern is None:
+        return
+    for row in pattern.members:
+        for oid in row:
+            occ = doc.occurrence(oid)
+            if occ is not None:
+                occ.pattern = 0
+                occ.grounded = True
+    doc.patterns.remove(pattern)
+    doc.modified = True
+
+
+# --------------------------------------------------------------- mirror
+
+def _reflection(normal) -> np.ndarray:
+    n = np.asarray(portlib._unit(normal))
+    return np.eye(3) - 2.0 * np.outer(n, n)
+
+
+def _symmetric(shape, M: np.ndarray) -> bool:
+    """Whether a body is the same reflected by M about its origin."""
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+
+    w, v = np.linalg.eigh(M)
+    n = v[:, int(np.argmin(w))]
+    t = gp_Trsf()
+    t.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*[float(c) for c in n])))
+    mirrored = BRepBuilderAPI_Transform(shape, t, True).Shape()
+    whole = kernel.volume(shape)
+    if whole <= 1e-9:
+        return False
+    try:
+        common = kernel.volume(kernel.common(shape, mirrored)) \
+            if hasattr(kernel, "common") else _common_volume(shape, mirrored)
+    except Exception:
+        return False
+    return abs(common - whole) < 1e-4 * whole + 1e-6
+
+
+def _common_volume(a, b) -> float:
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    return kernel.volume(BRepAlgoAPI_Common(a, b).Shape())
+
+
+def mirror_components(doc, ids: Sequence[int], origin, normal,
+                      folder: str = "") -> List[int]:
+    """Mirror components about a plane.  A part that is its own mirror
+    image about one of its origin planes is placed again turned over; one
+    that is not gets a right-hand version beside it, a part of its own
+    named "<name> Mirrored", placed where the mirror puts it."""
+    S = _reflection(normal)
+    o = np.asarray(origin, float)
+    out = []
+    for oid in ids:
+        occ = doc.occurrence(oid)
+        if occ is None or occ.shape is None:
+            continue
+        own = None
+        for plane in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+            M = _reflection(plane)
+            if _symmetric(occ.shape, M):
+                own = M
+                break
+        path = doc.component_path(occ)
+        if own is None:
+            own = _reflection((1, 0, 0))
+            path = _mirrored_part(doc, occ, path, folder)
+        P = occ.placement
+        rot = S @ P.matrix() @ own
+        pos = S @ (np.asarray(P.position, float) - o) + o
+        placement = Placement([float(c) for c in pos],
+                              list(constraints3d.rotation_vector(rot)))
+        if path == doc.component_path(occ):
+            new = copy_occurrence(doc, occ, placement)
+        else:
+            new = doc.place(path, _base_label(occ) + " Mirrored")
+            new.placement = placement
+        new.grounded = occ.grounded
+        out.append(new.id)
+    doc.modified = True
+    return out
+
+
+def _mirrored_part(doc, occ, path: str, folder: str) -> str:
+    """A part that is the mirror image of another about its YZ plane,
+    kept beside the assembly: its body brought in reflected."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
+
+    from . import fileformat
+    from .document import Document
+    from .features import ImportFeature
+
+    folder = folder or doc.base_dir or os.path.dirname(path or "") or "."
+    os.makedirs(folder, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(path or occ.label))[0]
+    target = os.path.join(folder, stem + " Mirrored"
+                          + fileformat.extension_for(fileformat.PART))
+    body = os.path.join(folder, stem + " Mirrored.brep")
+    t = gp_Trsf()
+    t.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)))
+    mirrored = BRepBuilderAPI_Transform(occ.shape, t, True).Shape()
+    BRepTools.Write_s(mirrored, body)
+    part = Document()
+    feature = ImportFeature()
+    feature.path = os.path.abspath(body)
+    feature.name = stem + " Mirrored"
+    part.add_feature(feature)
+    try:
+        source = Document.load(path) if path else None
+    except Exception:
+        source = None
+    if source is not None:
+        part.material = source.material
+        part.properties.update(source.properties)
+    part.properties["Description"] = (part.properties.get("Description")
+                                      or stem) + ", mirrored"
+    part.rebuild()
+    part.save(target)
+    return target
+
+
+# ---------------------------------------------- replace, keeping its ties
+
+def replace_component(doc, occurrence_id: int, path: str
+                      ) -> Tuple[int, int]:
+    """Point a component at another file and keep its constraints: each
+    one finds its face, edge or port on the new part by name, by port, or
+    as the same sort of thing nearest where the old one was.  Returns
+    (kept, lost)."""
+    from . import fileformat
+
+    occ = doc.occurrence(occurrence_id)
+    if occ is None:
+        raise ValueError("no such component")
+    base = doc.base_dir
+    occ.ref.path = (fileformat.relative_path(path, base) if base
+                    else os.path.abspath(path).replace(os.sep, "/"))
+    occ.ref.name = os.path.basename(path)
+    occ.ref.label = os.path.splitext(os.path.basename(path))[0]
+    occ.name = doc.unique_name(occ.ref.label) \
+        if _base_label(occ) != occ.ref.label else occ.name
+    occ.shape = doc.library.shape(doc.component_path(occ) or path)
+    kept = lost = 0
+    for c in doc.constraints:
+        for a in (c.a, c.b):
+            if a.occurrence != occurrence_id:
+                continue
+            if _rebind(doc, a, occ):
+                kept += 1
+            else:
+                lost += 1
+    doc.modified = True
+    return kept, lost
+
+
+def _rebind(doc, attachment, occ) -> bool:
+    if occ.shape is None:
+        return False
+    if attachment.kind == "port":
+        found = ports_of(doc, occ)
+        port = portlib.find(found, attachment.text)
+        old = attachment.frame
+        if port is None:
+            same = [p for p in found if p.kind != portlib.FACE and abs(
+                p.diameter / 2.0 - old.radius) < 1e-3]
+            if not same:
+                return False
+            port = min(same, key=lambda p: math.dist(p.origin, old.origin))
+            attachment.text = port.name
+        attachment.frame = port.frame()
+        return True
+    if attachment.named:
+        return True
+    old = attachment.frame
+    pool = kernel.edges(occ.shape) if attachment.kind == "edge" \
+        else kernel.faces(occ.shape)
+    best = None
+    for candidate in pool:
+        frame = constraints3d.frame_from_shape(candidate)
+        if frame is None or frame.kind != old.kind:
+            continue
+        if abs(frame.radius - old.radius) > 1e-3:
+            continue
+        along = abs(portlib._dot(frame.direction, old.direction))
+        if along < 1 - 1e-6:
+            continue
+        if old.kind == PLANE and portlib._dot(frame.direction,
+                                              old.direction) < 0:
+            continue
+        cost = math.dist(frame.origin, old.origin)
+        if best is None or cost < best[0]:
+            best = (cost, candidate)
+    if best is None:
+        return False
+    fresh = doc.attach(occ, attachment.kind, best[1])
+    if fresh is None:
+        return False
+    attachment.ref, attachment.frame = fresh.ref, fresh.frame
+    attachment.named = fresh.named
+    return True
+
+
+# ------------------------------------------------------- limits and drive
+
+def clamp(doc, constraint, value: float) -> float:
+    """A constraint's value kept inside its limits."""
+    scope = doc.params.scope()
+    low = getattr(constraint, "low", "")
+    high = getattr(constraint, "high", "")
+    if low not in ("", None):
+        value = max(value, _eval(low, scope, value))
+    if high not in ("", None):
+        value = min(value, _eval(high, scope, value))
+    return value
+
+
+@dataclass
+class DriveStep:
+    value: float
+    placements: Dict[int, Placement]
+    clashes: List[Tuple[str, str, float]] = field(default_factory=list)
+
+
+def drive(doc, constraint_id: int, start: float, end: float,
+          steps: int = 10, collisions: bool = False,
+          stop_at_clash: bool = False) -> List[DriveStep]:
+    """Drive Constraint: a constraint's value stepped from start to end,
+    the assembly solved at each, and where everything went.  Its limits
+    hold it in; with ``collisions`` each step says which parts run into
+    each other, and ``stop_at_clash`` stops at the first.  The value is
+    put back afterwards."""
+    c = doc.constraint(constraint_id)
+    if c is None:
+        raise ValueError("no constraint %s" % constraint_id)
+    saved = c.offset
+    out: List[DriveStep] = []
+    try:
+        n = max(int(steps), 1)
+        for i in range(n + 1):
+            value = clamp(doc, c, start + (end - start) * i / n)
+            c.offset = "%.6g" % value
+            doc.resolve()
+            step = DriveStep(value, {o.id: o.placement.copy()
+                                     for o in doc.active()})
+            if collisions:
+                step.clashes = clashes(doc)
+            out.append(step)
+            if stop_at_clash and step.clashes:
+                break
+    finally:
+        c.offset = saved
+        doc.resolve()
+    return out
+
+
+def clashes(doc, ids: Optional[Sequence[int]] = None,
+            tolerance: float = 1e-3) -> List[Tuple[str, str, float]]:
+    """Which components run into which, and by how much (mm³)."""
+    bodies = []
+    for occ in doc.active():
+        if occ.shape is None or not occ.visible:
+            continue
+        if ids is not None and occ.id not in ids:
+            continue
+        placed = occ.placed()
+        if placed is None:
+            continue
+        bodies.append((occ.label, placed, kernel.bounding_box(placed)))
+    out = []
+    for i in range(len(bodies)):
+        for j in range(i + 1, len(bodies)):
+            (na, a, ba), (nb, b, bb) = bodies[i], bodies[j]
+            if any(ba[k] > bb[k + 3] - tolerance or bb[k] > ba[k + 3]
+                   - tolerance for k in range(3)):
+                continue
+            try:
+                v = _common_volume(a, b)
+            except Exception:
+                continue
+            if v > tolerance:
+                out.append((na, nb, v))
+    return out
+
+
+def motion_value(doc, link: MotionLink, driver_value: float) -> float:
+    scope = doc.params.scope()
+    return link.value(driver_value, _eval(link.ratio, scope, 1.0),
+                      _eval(link.offset, scope, 0.0))
+
+
+def add_motion(doc, kind: str, driver: int, driven: int,
+               ratio: str = "1", offset: str = "0") -> MotionLink:
+    """A joint passing motion from one constraint to another."""
+    if kind not in MOTION_KINDS:
+        raise ValueError("a motion is one of %s" % ", ".join(MOTION_KINDS))
+    for cid in (driver, driven):
+        if doc.constraint(cid) is None:
+            raise ValueError("no constraint %s" % cid)
+    if driver == driven:
+        raise ValueError("a constraint cannot drive itself")
+    link = MotionLink(doc.new_id(), kind, int(driver), int(driven),
+                      str(ratio), str(offset))
+    doc.motions.append(link)
+    doc.modified = True
+    return link
+
+
+def gear_ratio(teeth_driver: float, teeth_driven: float) -> float:
+    """How far a gear turns for a turn of the one driving it."""
+    return float(teeth_driver) / float(teeth_driven)
+
+
+# ------------------------------------------- positional representations
+
+MASTER = "Master"
+
+
+def _state(doc) -> Dict[str, Any]:
+    return {
+        "offsets": {str(c.id): c.offset for c in doc.constraints},
+        "suppressed_constraints": [c.id for c in doc.constraints
+                                   if c.suppressed],
+        "suppressed": [o.id for o in doc.occurrences if o.suppressed],
+        "hidden": [o.id for o in doc.occurrences if not o.visible],
+        "placements": {str(o.id): o.placement.to_dict()
+                       for o in doc.occurrences},
+    }
+
+
+def capture(doc, name: str) -> None:
+    """Keep the assembly's positions as a positional representation: the
+    constraints' values and which are on, which components are in and
+    showing, and where the free ones are."""
+    if not name:
+        raise ValueError("a representation needs a name")
+    if MASTER not in doc.representations and name != MASTER:
+        doc.representations[MASTER] = _state(doc)
+    doc.representations[name] = _state(doc)
+    doc.representation = name
+    doc.modified = True
+
+
+def activate(doc, name: str) -> None:
+    """Put the assembly into one of its representations.  Whatever it was
+    in keeps what was changed while it was active."""
+    if name not in doc.representations:
+        raise ValueError("no representation %s" % name)
+    if doc.representation:
+        doc.representations[doc.representation] = _state(doc)
+    elif MASTER not in doc.representations:
+        doc.representations[MASTER] = _state(doc)
+    apply_state(doc, doc.representations[name])
+    doc.representation = name if name != MASTER else ""
+    doc.modified = True
+
+
+def apply_state(doc, state: Dict[str, Any]) -> None:
+    offsets = state.get("offsets") or {}
+    off_c = set(int(i) for i in state.get("suppressed_constraints") or [])
+    off_o = set(int(i) for i in state.get("suppressed") or [])
+    hidden = set(int(i) for i in state.get("hidden") or [])
+    placed = state.get("placements") or {}
+    for c in doc.constraints:
+        if str(c.id) in offsets:
+            c.offset = str(offsets[str(c.id)])
+        c.suppressed = c.id in off_c
+    for o in doc.occurrences:
+        o.suppressed = o.id in off_o
+        o.visible = o.id not in hidden
+        if str(o.id) in placed:
+            o.placement = Placement.from_dict(placed[str(o.id)])
+
+
+def delete_representation(doc, name: str) -> None:
+    if name == MASTER:
+        raise ValueError("the Master stays")
+    doc.representations.pop(name, None)
+    if doc.representation == name:
+        doc.representation = ""
+
+
+def flexible_state(rep: str, offsets: Dict[str, str]) -> str:
+    """What a flexible sub-assembly is built as: one of its
+    representations and constraint values by name, in the one string
+    the part library keys bodies by."""
+    if not offsets:
+        return rep
+    return rep + "\x1f" + json.dumps(offsets, sort_keys=True)
+
+
+def read_flexible(state: str) -> Tuple[str, Dict[str, str]]:
+    rep, sep, rest = state.partition("\x1f")
+    if not sep:
+        return rep, {}
+    try:
+        offsets = json.loads(rest)
+    except ValueError:
+        offsets = {}
+    return rep, {str(k): str(v) for k, v in offsets.items()}
+
+
+# ------------------------------------------- holes, cutouts and keep-outs
+
+def apply_cuts(doc) -> List[str]:
+    """Each assembly hole and cutout cut out of the components it meets,
+    where they sit.  Returns problems, by cut."""
+    problems = []
+    for occ in doc.occurrences:
+        if getattr(occ, "_uncut", None) is not None:
+            occ.shape = occ._uncut
+            occ._uncut = None
+    for cut in getattr(doc, "cuts", []):
+        if cut.suppressed:
+            continue
+        try:
+            tools = cut.tools(doc)
+        except Exception as exc:
+            problems.append("%s: %s" % (cut.name, exc))
+            continue
+        if not tools:
+            problems.append("%s: what it cuts with is not here" % cut.name)
+            continue
+        for tool in tools:
+            problems += _cut_with(doc, cut, tool)
+    return problems
+
+
+def _cut_with(doc, cut: AssemblyCut, tool) -> List[str]:
+    """One cutting body cut out of what it meets, where it sits."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+
+    problems = []
+    tbox = kernel.bounding_box(tool)
+    for occ in doc.active():
+        if occ.shape is None or occ.id == cut.source:
+            continue
+        if cut.targets and occ.id not in cut.targets:
+            continue
+        box = kernel.bounding_box(occ.placed())
+        if any(box[k] > tbox[k + 3] or tbox[k] > box[k + 3]
+               for k in range(3)):
+            continue
+        local = tool.Moved(occ.placement.location().Inverted())
+        try:
+            made = BRepAlgoAPI_Cut(occ.shape, local)
+            if not made.IsDone():
+                raise RuntimeError("the cut failed")
+            result = made.Shape()
+        except Exception as exc:
+            problems.append("%s on %s: %s" % (cut.name, occ.label, exc))
+            continue
+        if abs(kernel.volume(result) - kernel.volume(occ.shape)) < 1e-9:
+            continue
+        if occ._uncut is None:
+            occ._uncut = occ.shape
+        occ.shape = result
+    return problems
+
+
+def add_hole(doc, origin, direction, diameter: float, depth: float = 0.0,
+             targets: Sequence[int] = (), name: str = "") -> AssemblyCut:
+    """A hole through several parts at once, where they sit."""
+    cut = AssemblyCut(doc.new_id(), name or "Assembly Hole %d" % (
+        len(doc.cuts) + 1), "hole", tuple(float(c) for c in origin),
+        portlib._unit(direction), float(diameter), float(depth),
+        targets=[int(t) for t in targets])
+    doc.cuts.append(cut)
+    doc.modified = True
+    return cut
+
+
+def cutout_for(doc, component_id: int, targets: Sequence[int],
+               clearance: float = 0.0, name: str = "") -> AssemblyCut:
+    """A component's body, and a clearance round it, cut out of others:
+    a connector's opening in a case, a motor's pocket in a plate."""
+    occ = doc.occurrence(component_id)
+    if occ is None:
+        raise ValueError("no such component")
+    cut = AssemblyCut(doc.new_id(), name or "Cutout for %s" % occ.label,
+                      "body", source=int(component_id),
+                      clearance=float(clearance),
+                      targets=[int(t) for t in targets])
+    doc.cuts.append(cut)
+    doc.modified = True
+    return cut
+
+
+def holes_from(doc, source_id: int, target_id: int, diameter: float = 0.0,
+               clearance: float = 0.2, depth: float = 0.0,
+               kinds: Sequence[str] = (portlib.BORE,)) -> List[AssemblyCut]:
+    """Holes in one component where another's holes are: a board's
+    mounting holes carried into the case under it, a motor's into its
+    plate.  Each is the source hole's size plus ``clearance`` unless a
+    ``diameter`` is given, along the hole's axis into the target."""
+    source = doc.occurrence(source_id)
+    if source is None or source.shape is None:
+        raise ValueError("no such component")
+    seen, out = [], []
+    for port in ports_of(doc, source):
+        if port.kind not in kinds:
+            continue
+        w = world(source, port)
+        axis = portlib._unit(w.direction)
+        # one hole for both ends of a through hole
+        if any(math.dist(np.cross(np.subtract(w.origin, s[0]), s[1]),
+                         (0, 0, 0)) < 1e-3 and abs(portlib._dot(axis, s[1]))
+               > 1 - 1e-6 and abs(port.diameter - s[2]) < 1e-6
+               for s in seen):
+            continue
+        seen.append((w.origin, axis, port.diameter))
+        d = diameter or port.diameter + clearance
+        out.append(add_hole(doc, w.origin, axis, d, depth, [target_id],
+                            "Hole from %s %s" % (source.label, port.name)))
+    return out
+
+
+def keepouts(doc) -> List[Tuple[str, str, Any]]:
+    """Every keep-out where it is: (name, whose, body), the assembly's
+    own and the ones its parts carry, moved with them."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+
+    def box(lo, hi):
+        lo = [float(c) for c in lo]
+        hi = [float(c) for c in hi]
+        return BRepPrimAPI_MakeBox(gp_Pnt(*[min(a, b) for a, b in
+                                            zip(lo, hi)]),
+                                   gp_Pnt(*[max(a, b) for a, b in
+                                            zip(lo, hi)])).Shape()
+
+    out = []
+    for k in getattr(doc, "keepouts", []):
+        out.append((str(k.get("name", "keep-out")), "assembly",
+                    box(k["min"], k["max"])))
+    for occ in doc.active():
+        path = doc.component_path(occ)
+        if not path or occ.shape is None:
+            continue
+        try:
+            held = doc.library.keepouts(path)
+        except Exception:
+            held = []
+        for k in held:
+            out.append(("%s: %s" % (occ.label, k.get("name", "keep-out")),
+                        occ.label, box(k["min"], k["max"]).Moved(
+                            occ.placement.location())))
+    return out
+
+
+def keepout_clashes(doc, tolerance: float = 1e-3
+                    ) -> List[Tuple[str, str, float]]:
+    """What sits in a keep-out: (keep-out, component, volume mm³).  A
+    part is never in the way of its own."""
+    out = []
+    for name, owner, zone in keepouts(doc):
+        zbox = kernel.bounding_box(zone)
+        for occ in doc.active():
+            if occ.shape is None or occ.label == owner or not occ.visible:
+                continue
+            placed = occ.placed()
+            b = kernel.bounding_box(placed)
+            if any(b[k] > zbox[k + 3] - tolerance or zbox[k] > b[k + 3]
+                   - tolerance for k in range(3)):
+                continue
+            try:
+                v = _common_volume(placed, zone)
+            except Exception:
+                continue
+            if v > tolerance:
+                out.append((name, occ.label, v))
+    return out
+
+
+def add_keepout(doc, name: str, low, high) -> Dict[str, Any]:
+    zone = {"name": name, "min": [float(c) for c in low],
+            "max": [float(c) for c in high]}
+    doc.keepouts.append(zone)
+    doc.modified = True
+    return zone

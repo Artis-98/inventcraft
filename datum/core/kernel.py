@@ -2608,8 +2608,13 @@ def face_normal(face) -> Optional[Tuple[float, float, float]]:
     surface = BRepAdaptor_Surface(f)
     if surface.GetType() != GeomAbs_SurfaceType.GeomAbs_Plane:
         return None
-    d = surface.Plane().Axis().Direction()
+    position = surface.Plane().Position()
+    d = position.Direction()
     n = (d.X(), d.Y(), d.Z())
+    # a mirrored plane's frame is left-handed, and its surface's normal
+    # is the other way from its axis
+    if not position.Direct():
+        n = (-n[0], -n[1], -n[2])
     if f.Orientation() == TopAbs_REVERSED:
         n = (-n[0], -n[1], -n[2])
     return n

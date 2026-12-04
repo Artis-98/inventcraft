@@ -77,7 +77,9 @@ passed `keep_partial`.
 | `NO_BODY` | The feature needs a solid and there is none before it. | Extrude something first, or move the feature later. |
 | `NO_BRANCH` | No branch of that name. | branch(action="list"). |
 | `NO_COMPONENT` | A placed component's file is missing, did not build, or was never saved. | Save the part first (save_document), then place its file; assembly_check() lists components that failed to load. |
+| `NO_CONSTRAINT` | assembly_tool named a constraint the assembly does not have. | The error lists the constraints; give a name or #id. |
 | `NO_DOCUMENT` | No such document handle, or no document open. | status() lists them; new_document() or open_document() makes one. |
+| `NO_FIT` | assembly_tool fit found no free port the component fits. | assembly_tool(action='ports') lists each component's ports; assembly_tool(action='connect') puts two together by name. |
 | `NO_FRAME` | The assembly has no frame yet. | frame_insert() makes one on a skeleton. |
 | `NO_MATCH` | A face or edge query matched nothing. | Loosen it, or look with find_geometry() and render_view(highlight=[...]). |
 | `NO_MODEL` | A drawing needs a saved part or assembly to draw. | save_document() the model first, then give its path or handle as source. |

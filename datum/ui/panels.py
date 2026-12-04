@@ -455,6 +455,8 @@ class DocumentProperties(QtWidgets.QWidget):
         ("Project", "Project"),
         ("StockNumber", "Stock Number"),
         ("Vendor", "Vendor"),
+        ("VendorPartNumber", "Vendor Part Number"),
+        ("VendorLink", "Vendor Link"),
         ("EstimatedCost", "Estimated Cost"),
         ("Comments", "Comments"),
     )

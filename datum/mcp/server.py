@@ -1771,6 +1771,63 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
                  expected_revision=None if dry_run else _changing(doc))
 
 
+@server.tool(annotations=CHANGE)
+def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
+                  args: Optional[Dict[str, Any]] = None) -> Any:
+    """The assembly tools, one undoable change each (ports, drive,
+    keepouts and clashes only read). action and its args:
+
+    ports {component}: its ports, where it connects: the end of a shaft,
+      the mouth of a hole (bore), a face a library part names, each with
+      size, place and facing, and whether it already holds something.
+    connect {component, port, onto, onto_port, offset?, flip?}: port to
+      port, an Insert for circles, a Mate for faces.
+    fit {component, onto?}: intent placement, into the closest free port
+      it fits (a shaft into the bore its size, a bolt into its hole).
+    place_patterned {component}: put in one hole by its port, put in every
+      other hole like it on that part, facing the same way.
+    stack {component, count, axis X|Y|Z, gap}: copies back to back.
+    pattern {components, kind rect|circ, count, spacing, direction,
+      count2, spacing2, direction2 | origin, axis, angle}: copies that
+      follow their originals.
+    mirror {components, normal, origin?}: a mirrored part where one is not
+      its own mirror image.
+    replace {component, file}: keeps its constraints where the new part has
+      the same faces, edges or ports; answers kept and lost.
+    limits {constraint, low, high}; drive {constraint, start, end, steps,
+      collisions} answers each step's placements and the first clash.
+    joint {kind gear|belt|screw|rack|cam, driver, driven, ratio, offset}:
+      one constraint's value driven by another's (screw: ratio is the lead).
+    representation {name, do capture|activate|delete}: positional
+      representations; flexible {component, representation?, values?}: a
+      sub-assembly placed in one of its representations or with its
+      constraints' values by name.
+    hole {at, direction, diameter, depth?, components?}: through several
+      parts where they sit; cutout_for {component, into, clearance}: its
+      body cut out of others; holes_from {component, into, clearance,
+      diameter?}: holes where its holes are.
+    keepout {name, min, max}: room to keep clear; keepouts: what is in one
+      (boards carry their cables' own); clashes: what runs into what.
+    library {text, limit?, place?}: the library searched by need, in words:
+      "a bearing for a 25 mm shaft under 40 OD", "M5 socket head screw 20
+      long", "NEMA 17 motor", "GT2 pulley 20 teeth 5 mm bore", "2020
+      extrusion 300 long", "Raspberry Pi". Under, over, at least, at most
+      set limits. Sizes best first with why each fits, your own promoted
+      parts too; place=N places the Nth in this assembly (motors, pulleys
+      and boards come with ports, for fit and connect).
+    Vectors are [x, y, z] or "+X", "-Z"..."""
+    if action == "library":
+        held = dict(args or {})
+        return _call("library_search", text=str(held.get("text", "")),
+                     limit=int(held.get("limit", 20)),
+                     place=int(held.get("place", 0)), doc=doc or None)
+    return _call("assembly_tool", doc=doc or None, action=action,
+                 dry_run=dry_run, **(args or {}),
+                 expected_revision=None if dry_run or action in (
+                     "ports", "drive", "keepouts", "clashes")
+                 else _changing(doc))
+
+
 @server.tool(annotations=READ)
 def assembly_check(doc: str = "", interference: bool = True,
                    min_volume: float = 0.01, rebuild: bool = True,
@@ -2431,7 +2488,7 @@ def skeleton_set(set: Dict[str, Any], doc: str = "",
 # removed again when the group is turned off (--tools)
 GROUPS: Dict[str, List[str]] = {
     "assembly": ["place_component", "create_component", "constrain",
-                 "assemble",
+                 "assemble", "assembly_tool",
                  "assembly_check", "bom", "build_project"],
     # exploded views and manuals, how parts are made, 3D milling
     "making": ["exploded_views", "explode", "manual", "manufacturing",

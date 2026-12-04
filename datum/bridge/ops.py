@@ -1816,6 +1816,8 @@ from . import assembly_ops  # noqa: E402,F401
 from . import drawing_ops, state_ops  # noqa: E402,F401
 from . import branch_ops  # noqa: E402,F401
 from . import design_ops  # noqa: E402,F401
+# the assembly tools and the library by need (batch 5)
+from . import assembly5_ops  # noqa: E402,F401
 # evaluate and optimise: variants on the worker pool
 from . import explore_ops  # noqa: E402,F401
 # build_project: many parts and their assembly in one call

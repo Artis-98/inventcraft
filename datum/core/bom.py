@@ -27,7 +27,14 @@ COLUMNS = {
     "description": "DESCRIPTION",
     "material": "MATERIAL",
     "mass": "MASS",
+    "vendor": "VENDOR",
+    "vendor_part": "VENDOR PART NO.",
+    "link": "LINK",
 }
+
+# the vendor columns are the part's own properties by these names
+VENDOR_PROPERTIES = {"vendor": "Vendor", "vendor_part": "Vendor Part Number",
+                     "link": "Vendor Link"}
 
 DEFAULT_COLUMNS = ("item", "qty", "part_number", "description", "material")
 
@@ -84,6 +91,8 @@ class Row:
             return str(self.item)
         if column == "qty":
             return str(self.quantity)
+        if column in VENDOR_PROPERTIES:
+            return str(self.extra.get(VENDOR_PROPERTIES[column], ""))
         return str(getattr(self, {"part_number": "part_number",
                                   "description": "description",
                                   "material": "material",
@@ -153,7 +162,10 @@ def rows_for(document, base_dir: str = "", library=None,
 
 def _collect(occurrence, base: str, library, recurse: bool,
              grouped: Dict[str, Row], order: List[str], parent) -> None:
-    path = occurrence.ref.resolve(base) if base else ""
+    held = str(occurrence.ref.path or "")
+    # an assembly not saved yet keeps its parts by their whole paths
+    path = occurrence.ref.resolve(base) if base else (
+        os.path.normpath(held) if held and os.path.isabs(held) else "")
     if recurse and path and fileformat.is_assembly(path):
         inner = _open(path, library)
         if inner is not None:
@@ -193,6 +205,23 @@ def _row_for_part(document, base_dir: str) -> Row:
                description=_property(document, "description", ""),
                material=_property(document, "material", ""),
                key=key_for(path), path=path, extra=_properties(document))
+
+
+def purchase_list(rows: Sequence[Row]) -> List[List[str]]:
+    """What to buy, by vendor: a header and a line per bought part, those
+    with a vendor or a vendor part number, grouped by vendor."""
+    bought = [r for r in rows
+              if r.extra.get("Vendor") or r.extra.get("Vendor Part Number")]
+    bought.sort(key=lambda r: (r.extra.get("Vendor", "").lower(),
+                               r.part_number.lower()))
+    out = [["Vendor", "Vendor Part Number", "Qty", "Part Number",
+            "Description", "Link"]]
+    for r in bought:
+        out.append([r.extra.get("Vendor", ""),
+                    r.extra.get("Vendor Part Number", ""),
+                    str(r.quantity), r.part_number, r.description,
+                    r.extra.get("Vendor Link", "")])
+    return out
 
 
 def _properties(document) -> Dict[str, str]:

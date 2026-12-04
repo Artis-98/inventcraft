@@ -878,6 +878,65 @@ class MainWindow(QtWidgets.QMainWindow):
                             ).clicked.connect(
                 lambda _=False, k=kind: self.assembly_ui.constrain(k))
 
+        tools = lambda name: (lambda _c=False: getattr(  # noqa: E731
+            self.assembly_ui.tools, name)())
+        panel = assemble.add_panel("Ports")
+        panel.add_big("c3d_insert", "By Port",
+                      "Assemble by Port: a shaft's end into a hole's mouth, "
+                      "a library part's named face onto another"
+                      ).clicked.connect(tools("by_port"))
+        panel.add_small("c3d_insert", "Fit",
+                        "Fit Automatically: the picked component into the "
+                        "closest free hole or onto the shaft its size"
+                        ).clicked.connect(tools("fit"))
+        panel.add_small("pattern_circ", "Place Patterned",
+                        "A component put in one hole by its port, put in "
+                        "every other hole like it").clicked.connect(
+            tools("place_patterned"))
+
+        panel = assemble.add_panel("Pattern")
+        panel.add_small("pattern", "Pattern",
+                        "Pattern Component: copies of the picked components "
+                        "in rows or round an axis, that follow them"
+                        ).clicked.connect(tools("pattern"))
+        panel.add_small("mirror", "Mirror",
+                        "Mirror Components about a plane, with right-hand "
+                        "versions of parts that need one").clicked.connect(
+            tools("mirror"))
+        panel.add_small("duplicate", "Stack",
+                        "Copies of the picked part back to back"
+                        ).clicked.connect(tools("stack"))
+
+        panel = assemble.add_panel("Motion")
+        panel.add_big("free_rotate", "Drive",
+                      "Drive a constraint: step its value, watch, and stop "
+                      "at a collision").clicked.connect(tools("drive"))
+        panel.add_small("c3d_angle", "Joint",
+                        "Gear, belt, screw, rack or cam: one constraint's "
+                        "value driven by another's").clicked.connect(
+            tools("motion"))
+        panel.add_small("explode", "Representations",
+                        "Positional representations: the assembly's "
+                        "positions kept by name").clicked.connect(
+            tools("representations"))
+
+        panel = assemble.add_panel("Assembly Features")
+        panel.add_small("hole", "Hole",
+                        "A hole through several parts at once, where they "
+                        "sit").clicked.connect(tools("hole"))
+        panel.add_small("cut", "Cutout For",
+                        "A component's shape, and a clearance, cut out of "
+                        "others").clicked.connect(tools("cutout"))
+        panel.add_small("hole", "Holes From",
+                        "Holes where another part's holes are").clicked.connect(
+            tools("holes_from"))
+        panel.add_small("box", "Keep-outs",
+                        "Room cables and connectors need, and what is in "
+                        "it").clicked.connect(tools("keepouts"))
+        panel.add_small("edit", "Features",
+                        "Every pattern, joint and assembly cut").clicked.connect(
+            tools("items"))
+
         panel = assemble.add_panel("Productivity")
         panel.add_big("save_replace", "Save and\nReplace",
                       "Save this component's file under a new name and "
@@ -1330,6 +1389,13 @@ class MainWindow(QtWidgets.QMainWindow):
                       "This file's own: its units and how it is looked "
                       "at, kept in it and in templates made from it"
                       ).clicked.connect(self.document_settings)
+
+        panel = manage.add_panel("Library")
+        panel.add_big("library", "Add to\nLibrary",
+                      "File this part in one of your library folders, with "
+                      "a category and words to find it by, so Place from "
+                      "Library finds it by need").clicked.connect(
+            lambda: self.add_to_library())
 
         panel = manage.add_panel("Versions")
         panel.add_big("versions", "Versions",
@@ -4358,6 +4424,45 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.set_shape(document.shape, keep_camera=True,
                                 appearance=document.material_appearance)
         self._update_title()
+
+    def add_to_library(self, folder: str = "", category: str = "",
+                       keywords: str = "") -> str:
+        """Your part promoted to the library: saved, then filed in one of
+        your library folders under a category, with words to find it by
+        (libsearch.promote)."""
+        from ..core import libsearch, prefs
+
+        if not self.in_part or not self.document.path:
+            QtWidgets.QMessageBox.information(
+                self, "Add to Library", "Save the part first.")
+            return ""
+        folders = list(prefs.prefs().library_folders)
+        if not folder:
+            if not folders:
+                folder = QtWidgets.QFileDialog.getExistingDirectory(
+                    self, "A folder for your library")
+                if not folder:
+                    return ""
+                p = prefs.prefs()
+                p.library_folders.append(folder)
+                p.save()
+            else:
+                folder = folders[0]
+        if not category:
+            category, ok = QtWidgets.QInputDialog.getText(
+                self, "Add to Library", "Category (folders by /):",
+                QtWidgets.QLineEdit.Normal, "My Parts")
+            if not ok:
+                return ""
+            keywords, ok = QtWidgets.QInputDialog.getText(
+                self, "Add to Library", "Words to find it by:")
+            if not ok:
+                return ""
+        self.save_document()
+        target = libsearch.promote(self.document.path, folder, category,
+                                   keywords)
+        self.status_message.setText("In the library: %s" % target)
+        return target
 
     def new_print_feature(self, cls):
         """A printed-part feature, on the newest sketch when it takes one."""

@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 PROFILE = "profile"
 FASTENER = "fastener"
+CONTENT = "content"
 
 @dataclass
 class Family:
@@ -110,13 +111,30 @@ def profile_families() -> List[Family]:
     return out
 
 
+def content_families() -> List[Family]:
+    """Motors, pulleys, lead screws, extrusions, O-rings, springs and
+    boards (content.py), each with its ports."""
+    from . import content
+
+    out = []
+    for t in content.tables():
+        lengths = [float(v) for v in t.get("lengths") or []]
+        out.append(Family(t["id"], t["name"], t.get("standard", ""),
+                          t["category"], CONTENT, list(t["columns"]),
+                          [list(r) for r in t["rows"]], bool(lengths),
+                          lengths, float(t.get("default_length", 0.0)),
+                          "", {}, "published sizes, see content.py",
+                          "Apache-2.0"))
+    return out
+
+
 _fasteners: Optional[List[Family]] = None
 
 
 def families() -> List[Family]:
     global _fasteners
     if _fasteners is None:
-        _fasteners = fastener_families()
+        _fasteners = fastener_families() + content_families()
     return profile_families() + list(_fasteners)
 
 
@@ -153,7 +171,7 @@ def _trim(value: float) -> str:
 
 def description(chosen: Dict[str, Any]) -> str:
     fam = family(chosen["family"])
-    text = "%s %s %s" % (fam.name, fam.standard, chosen["size"])
+    text = " ".join(t for t in (fam.name, fam.standard, chosen["size"]) if t)
     if fam.needs_length:
         text += " x %s" % _trim(chosen.get("length", 0.0))
     return text
@@ -177,6 +195,10 @@ def write_part(chosen: Dict[str, Any], folder: str) -> str:
             pass
     if fam.kind == PROFILE:
         _write_profile(path, fam, chosen)
+    elif fam.kind == CONTENT:
+        doc = _content(fam, chosen)
+        doc.standard_part = dict(chosen)
+        doc.save(path)
     else:
         doc = _fastener(fam, chosen)
         doc.standard_part = dict(chosen)
@@ -214,6 +236,23 @@ def _fastener(fam: Family, chosen: Dict[str, Any]):
     fastener_parts.build(doc, fam.kind, fam.drive, dims, length)
     fastener_parts.add_thread(doc, fam.kind, dims, length)
     doc.material = "Steel, Mild"
+    doc.properties["Description"] = description(chosen)
+    doc.properties["Part Number"] = part_name(chosen)
+    doc.properties["Stock Number"] = chosen["size"]
+    doc.rebuild()
+    return doc
+
+
+def _content(fam: Family, chosen: Dict[str, Any]):
+    from . import content
+
+    dims = fam.row(chosen["size"])
+    length = float(chosen.get("length", 0.0))
+    doc = content.build(fam.id, chosen["size"], dims, length)
+    if fam.needs_length:
+        doc.params.add("L", "%g" % length)
+    if doc.material == "Generic":
+        doc.material = "Steel, Mild"
     doc.properties["Description"] = description(chosen)
     doc.properties["Part Number"] = part_name(chosen)
     doc.properties["Stock Number"] = chosen["size"]

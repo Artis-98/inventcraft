@@ -158,6 +158,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     model_state_requested = QtCore.Signal(str, str, str)
     # Copy on a component, or on the assembly at the top
     copy_requested = QtCore.Signal(int)
+    # the assembly tools' menu entries, by name: limits, drive, flexible,
+    # place_patterned, stack, fit (asm5_ui.AssemblyTools.action)
+    action_requested = QtCore.Signal(str, int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -916,8 +919,30 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             open_tab.triggered.connect(lambda: self.open_requested.emit(oid))
 
             replace = menu.addAction(icons.icon("replace", 16), "Replace...")
+            replace.setToolTip("Another file in its place, its constraints "
+                               "kept where the new part has the same faces "
+                               "or ports")
             replace.triggered.connect(
                 lambda: self.replace_requested.emit(oid))
+            for what, label, tip in (
+                    ("fit", "Fit Automatically",
+                     "Into the closest free hole or onto the shaft its "
+                     "size"),
+                    ("place_patterned", "Place Patterned",
+                     "Put in one hole by its port: into every other hole "
+                     "like it"),
+                    ("stack", "Stack...", "Copies back to back")):
+                act = menu.addAction(label)
+                act.setToolTip(tip)
+                act.triggered.connect(
+                    lambda _c=False, w=what: self.action_requested.emit(w,
+                                                                        oid))
+            if str(occurrence.ref.path).lower().endswith(".icasm"):
+                flex = menu.addAction("Flexible...")
+                flex.setToolTip("Its own positions here: a representation, "
+                                "or its constraints' values")
+                flex.triggered.connect(
+                    lambda: self.action_requested.emit("flexible", oid))
             from ..core import standard_parts
             if standard_parts.spec_of(self._doc.component_path(occurrence)):
                 change = menu.addAction(icons.icon("change_size", 16),
@@ -1009,6 +1034,14 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 "Unsuppress" if constraint.suppressed else "Suppress")
             suppress.triggered.connect(
                 lambda: self.constraint_suppress_toggled.emit(cid))
+            limits = menu.addAction("Limits...")
+            limits.setToolTip("The least and most it may go to")
+            limits.triggered.connect(
+                lambda: self.action_requested.emit("limits", cid))
+            drive = menu.addAction("Drive...")
+            drive.setToolTip("Step its value and watch the assembly move")
+            drive.triggered.connect(
+                lambda: self.action_requested.emit("drive", cid))
             delete = menu.addAction(icons.icon("delete", 16), "Delete")
             delete.triggered.connect(
                 lambda: self._delete_from_menu("constraint", cid))

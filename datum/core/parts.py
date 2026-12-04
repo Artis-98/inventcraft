@@ -221,6 +221,8 @@ class PartLibrary:
         it was saved in; see modelstates.
         """
         if state:
+            if fileformat.peek(path).type == ASSEMBLY:
+                return self._assembly_state(path, depth, state)
             return self._state_shape(path, state)
         if self.provider is not None:
             live = self.provider(path)
@@ -282,6 +284,76 @@ class PartLibrary:
             found = {}
         self._cache[key] = (stamp, found)
         return found
+
+    def ports(self, path: str) -> List[Any]:
+        """The ports a part names itself (ports.py), read from its file
+        and kept until the file changes."""
+        from .ports import Port
+
+        key = self._key(path) + "\x00ports"
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return []
+        hit = self._cache.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        try:
+            opened = fileformat.read(path, expected_type=PART)
+            found = [Port.from_dict(p) for p in
+                     (opened.geometry or {}).get("ports") or []]
+        except Exception:
+            found = []
+        self._cache[key] = (stamp, found)
+        return found
+
+    def keepouts(self, path: str) -> List[Dict[str, Any]]:
+        """The keep-outs a part carries, read from its file."""
+        key = self._key(path) + "\x00keepouts"
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return []
+        hit = self._cache.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        try:
+            opened = fileformat.read(path, expected_type=PART)
+            found = [dict(k) for k in
+                     (opened.geometry or {}).get("keepouts") or []]
+        except Exception:
+            found = []
+        self._cache[key] = (stamp, found)
+        return found
+
+    def _assembly_state(self, path: str, depth: int, state: str):
+        """A sub-assembly in one of its representations, its constraints'
+        values changed by name where it is flexible: built on its own,
+        and kept under its path and that state."""
+        from .asmtools import activate, read_flexible
+        from .assembly import AssemblyDocument
+
+        key = self._key(path) + "\x00" + state
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return None
+        hit = self._cache.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        rep, offsets = read_flexible(state)
+        sub = AssemblyDocument.load(path)
+        sub.library = self
+        if rep and rep in sub.representations:
+            activate(sub, rep)
+        for constraint in sub.constraints:
+            if constraint.name in offsets:
+                constraint.offset = offsets[constraint.name]
+        sub.rebuild(depth=depth + 1)
+        self._members[self._key(path) + "\x00" + state] = list(
+            getattr(sub, "members", []))
+        self._cache[key] = (stamp, sub.shape)
+        return sub.shape
 
     def _state_shape(self, path: str, state: str) -> Optional[TopoDS_Shape]:
         """A part as one of its model states, built and kept like any other.

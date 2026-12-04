@@ -116,6 +116,9 @@ def main() -> int:
                                    "inventcraft-hidden-%d.log" % os.getpid())
     code = run_hidden(command, log, args.timeout)
     try:
+        # a pipe on Windows is cp1252: a test that prints a diameter sign
+        # must not turn a pass into a failure here
+        sys.stdout.reconfigure(errors="replace")
         sys.stdout.write(open(log, encoding="utf-8", errors="replace").read())
     except OSError:
         pass

@@ -87,6 +87,14 @@ KINDS: Dict[str, Tuple[str, str]] = {
                "value of the wrong shape.",
                "The error lists the fields the op takes; the op's schema "
                "is ic://schema/op/{type}."),
+    "NO_CONSTRAINT": ("assembly_tool named a constraint the assembly does "
+                      "not have.",
+                      "The error lists the constraints; give a name or "
+                      "#id."),
+    "NO_FIT": ("assembly_tool fit found no free port the component fits.",
+               "assembly_tool(action='ports') lists each component's "
+               "ports; assembly_tool(action='connect') puts two "
+               "together by name."),
     "BAD_PRINT": ("inspect's print check was given a printer or an up "
                   "direction it does not know.",
                   "The error lists the printers; up is +Z -Z +X -X +Y "

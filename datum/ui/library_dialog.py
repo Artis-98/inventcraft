@@ -25,6 +25,8 @@ from .theme import C
 ROLE_FAMILY = QtCore.Qt.UserRole + 1
 ROLE_ABOUT = QtCore.Qt.UserRole + 2
 ROLE_PATH = QtCore.Qt.UserRole + 3
+# a search result, by its place in the list of hits
+ROLE_HIT = QtCore.Qt.UserRole + 9
 ROLE_FILE = QtCore.Qt.UserRole + 4
 
 # shelves still to be filled: category -> [(shelf, what goes there)]
@@ -376,8 +378,24 @@ class LibraryDialog(QtWidgets.QDialog):
         bar.addWidget(self.up)
         bar.addSpacing(6)
         bar.addWidget(self.where, 1)
+        self.search = QtWidgets.QLineEdit(self)
+        self.search.setPlaceholderText(
+            "Search by need: a bearing for a 25 mm shaft under 40 OD")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(320)
+        self.search.setToolTip(
+            "What it has to do, in words: the kind of part, a size (M8, "
+            "NEMA 17), what goes through it, how big outside, how long. "
+            "Under, over, at least and at most set limits.")
+        self.search.returnPressed.connect(self.run_search)
+        self.search.textChanged.connect(
+            lambda t: None if t.strip() else self.open_folder(
+                self._last_folder, remember=False))
+        bar.addWidget(self.search)
         bar.addWidget(self.standards)
         layout.addLayout(bar)
+        self._last_folder = ""
+        self.hits: List[Any] = []
 
         split = QtWidgets.QSplitter(QtCore.Qt.Horizontal, self)
         layout.addWidget(split, 1)
@@ -450,6 +468,39 @@ class LibraryDialog(QtWidgets.QDialog):
 
         self.open_folder("", remember=False)
 
+    # -- search by need ----------------------------------------------------
+
+    def run_search(self, text: Optional[str] = None) -> List[Any]:
+        """Every size that does what the words ask, best first, in the
+        right-hand pane; double-click one to place it."""
+        from ..core import libsearch
+
+        if text is not None:
+            self.search.setText(text)
+        words = self.search.text().strip()
+        self.view.clear()
+        self.hits = libsearch.search(words, limit=60) if words else []
+        self.where.setText("Found %d" % len(self.hits) if self.hits
+                           else "Nothing in the library fits that")
+        for hit in self.hits:
+            item = QtWidgets.QListWidgetItem(
+                icons.icon("library", 40),
+                hit.description + ("\n" + hit.why if hit.why else ""))
+            item.setData(ROLE_HIT, self.hits.index(hit))
+            item.setToolTip(hit.category)
+            self.view.addItem(item)
+        self.about.setText("Double-click one to place it." if self.hits
+                           else "")
+        return self.hits
+
+    def place_hit(self, index: int) -> None:
+        hit = self.hits[index]
+        if hit.path:
+            self.chosen_file = hit.path
+        else:
+            self.chosen = dict(hit.spec)
+        self.accept()
+
     # -- the folders -------------------------------------------------------
 
     def _fill_tree(self, folder: _Folder, parent) -> None:
@@ -488,6 +539,7 @@ class LibraryDialog(QtWidgets.QDialog):
         folder = self.folder_at(path)
         if folder is None:
             return
+        self._last_folder = path
         if remember and folder is not self.current:
             self._history.append(self.current.path)
         self.current = folder
@@ -570,6 +622,9 @@ class LibraryDialog(QtWidgets.QDialog):
             self.open_folder(self.current.path.rpartition("/")[0])
 
     def _double_clicked(self, entry) -> None:
+        if entry.data(ROLE_HIT) is not None:
+            self.place_hit(int(entry.data(ROLE_HIT)))
+            return
         if entry.data(ROLE_FAMILY) or entry.data(ROLE_FILE):
             self.view.setCurrentItem(entry)
             self._place_picked()
@@ -577,6 +632,13 @@ class LibraryDialog(QtWidgets.QDialog):
             self.open_folder(entry.data(ROLE_PATH))
 
     def _picked(self, entry, _previous=None) -> None:
+        if entry is not None and entry.data(ROLE_HIT) is not None:
+            hit = self.hits[int(entry.data(ROLE_HIT))]
+            self.place.setEnabled(True)
+            self.about.setText("%s, in %s. Place, or a double-click, puts "
+                               "it in the assembly." % (hit.description,
+                                                         hit.category))
+            return
         family_id = entry.data(ROLE_FAMILY) if entry is not None else None
         path = entry.data(ROLE_FILE) if entry is not None else None
         self.place.setEnabled(bool(family_id or path))
@@ -605,6 +667,10 @@ class LibraryDialog(QtWidgets.QDialog):
         return str(entry.data(ROLE_FILE) or "") if entry else ""
 
     def _place_picked(self) -> None:
+        entry = self.view.currentItem()
+        if entry is not None and entry.data(ROLE_HIT) is not None:
+            self.place_hit(int(entry.data(ROLE_HIT)))
+            return
         if self.selected_file():
             self.chosen_file = self.selected_file()
             self.accept()

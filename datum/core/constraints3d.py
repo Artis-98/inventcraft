@@ -339,9 +339,13 @@ def frame_from_shape(shape: TopoDS_Shape) -> Optional[Frame]:
             return None
 
         if surface_type == GeomAbs_SurfaceType.GeomAbs_Plane:
-            axis = surface.Plane().Axis()
-            d = axis.Direction()
+            position = surface.Plane().Position()
+            d = position.Direction()
             normal = (d.X(), d.Y(), d.Z())
+            # a mirrored part's plane has a left-handed frame, its normal
+            # the other way from its axis
+            if not position.Direct():
+                normal = (-normal[0], -normal[1], -normal[2])
             # the adaptor reports the surface's own normal; a reversed face
             # points the other way, and "which way does this face look" is
             # the whole basis of a mate

@@ -584,6 +584,13 @@ class Document:
         # multi-material print's filaments, and the colours a STEP or 3MF
         # carries out
         self.body_colours: Dict[str, str] = {}
+        # the places this part connects that it names itself, "shaft",
+        # "mount": see ports.py.  Others are found on the body.
+        self.ports: List[Any] = []
+        # room a cable or a connector needs, kept clear in an assembly:
+        # {"name", "min": [x, y, z], "max": [x, y, z]} in the part's own
+        # coordinates (asmtools.keepout_clashes)
+        self.keepouts: List[Dict[str, Any]] = []
         # which face is Front, and where Home is: Inventor keeps both in
         # the document, so a part opens the way it was set up
         self.view = ViewSetup()
@@ -1968,6 +1975,10 @@ class Document:
                if getattr(self, "machining", None) else {}),
             **({"standard_part": dict(self.standard_part)}
                if self.standard_part else {}),
+            **({"ports": [p.to_dict() for p in self.ports]}
+               if self.ports else {}),
+            **({"keepouts": [dict(k) for k in self.keepouts]}
+               if self.keepouts else {}),
             **({"requirements": self.requirements.to_list()}
                if self.requirements else {}),
         }
@@ -2022,6 +2033,9 @@ class Document:
                             for a in data.get("annotations") or []]
         self.annotations_visible = bool(data.get("annotations_visible", True))
         self.standard_part = dict(data.get("standard_part") or {})
+        from .ports import Port
+        self.ports = [Port.from_dict(p) for p in data.get("ports") or []]
+        self.keepouts = [dict(k) for k in data.get("keepouts") or []]
         self.features = []
         for entry in data.get("features", []):
             try:

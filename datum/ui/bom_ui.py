@@ -150,6 +150,12 @@ class BomDialog(QtWidgets.QDialog):
         self.export_button.setToolTip("Save the table shown as a CSV file")
         self.export_button.clicked.connect(self.export)
         bar.addWidget(self.export_button)
+        self.buy_button = QtWidgets.QPushButton("Purchase List...")
+        self.buy_button.setToolTip(
+            "What to buy, by vendor: every part with a Vendor or a Vendor "
+            "Part Number, counted, with its link, as a CSV file")
+        self.buy_button.clicked.connect(self.export_purchase_list)
+        bar.addWidget(self.buy_button)
         bar.addStretch(1)
         self.status = QtWidgets.QLabel("")
         self.status.setProperty("hint", True)
@@ -538,6 +544,22 @@ class BomDialog(QtWidgets.QDialog):
             self, "Export the Bill of Materials", start, "CSV (*.csv)")
         if path:
             self.write_csv(path, tab)
+
+    def export_purchase_list(self, path: str = "") -> int:
+        from .asm5_ui import write_purchase_list
+
+        if not path:
+            start = os.path.splitext(getattr(self.assembly, "path", "") or
+                                     "Purchase List")[0] + " to buy.csv"
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Purchase List", start, "CSV (*.csv)")
+            if not path:
+                return 0
+        count = write_purchase_list(self.rows.get(PARTS_ONLY, []), path)
+        self.status.setText("%d bought part%s listed." % (
+            count, "" if count == 1 else "s") if count else
+            "Nothing has a Vendor or a Vendor Part Number yet.")
+        return count
 
     def write_csv(self, path: str, tab: str = PARTS_ONLY) -> None:
         columns = [c for c in self.columns if c != THUMBNAIL]
