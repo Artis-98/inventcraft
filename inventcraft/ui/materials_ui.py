@@ -38,7 +38,6 @@ def sphere(appearance: Appearance, size: int = 72) -> QtGui.QPixmap:
     pixmap.fill(QtCore.Qt.transparent)
     p = QtGui.QPainter(pixmap)
     p.setRenderHint(QtGui.QPainter.Antialiasing, True)
-    p.scale(ratio, ratio)
     base = QtGui.QColor(appearance.colour)
     rough = max(0.02, min(1.0, appearance.roughness))
     r = size / 2.0 - 2
@@ -58,8 +57,25 @@ def sphere(appearance: Appearance, size: int = 72) -> QtGui.QPixmap:
         body.setColorAt(0.6, base)
         body.setColorAt(1.0, base.darker(190))
     p.setPen(QtCore.Qt.NoPen)
-    p.setBrush(QtGui.QBrush(body))
-    p.drawEllipse(ball)
+    picture = _texture_pixmap(appearance)
+    if picture is not None:
+        # the texture on the ball, then the light and shade over it
+        clip = QtGui.QPainterPath()
+        clip.addEllipse(ball)
+        p.save()
+        p.setClipPath(clip)
+        p.drawPixmap(ball, picture, QtCore.QRectF(picture.rect()))
+        shade = QtGui.QRadialGradient(c + QtCore.QPointF(-r * 0.35, -r * 0.4),
+                                      r * 1.55)
+        shade.setColorAt(0.0, QtGui.QColor(255, 255, 255, 60))
+        shade.setColorAt(0.55, QtGui.QColor(0, 0, 0, 0))
+        shade.setColorAt(1.0, QtGui.QColor(0, 0, 0, 150))
+        p.setBrush(QtGui.QBrush(shade))
+        p.drawEllipse(ball)
+        p.restore()
+    else:
+        p.setBrush(QtGui.QBrush(body))
+        p.drawEllipse(ball)
     # a polished metal mirrors the horizon: a dark band below the middle
     if appearance.metallic and rough < 0.45:
         path = QtGui.QPainterPath()
@@ -112,7 +128,6 @@ def swatch(appearance: Appearance, size: int = SWATCH,
     pixmap.fill(QtCore.Qt.transparent)
     painter = QtGui.QPainter(pixmap)
     painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
-    painter.scale(ratio, ratio)
 
     base = QtGui.QColor(appearance.colour)
     rect = QtCore.QRectF(1, 1, size - 2, size - 2)
@@ -130,11 +145,44 @@ def swatch(appearance: Appearance, size: int = SWATCH,
 
     if appearance.opacity < 0.95:
         painter.setOpacity(0.35 + appearance.opacity * 0.6)
-    painter.setBrush(QtGui.QBrush(gradient))
+    picture = _texture_pixmap(appearance)
+    if picture is not None:
+        clip = QtGui.QPainterPath()
+        clip.addRoundedRect(rect, radius, radius)
+        painter.save()
+        painter.setClipPath(clip)
+        painter.drawPixmap(rect, picture, QtCore.QRectF(picture.rect()))
+        painter.restore()
+        painter.setBrush(QtCore.Qt.NoBrush)
+    else:
+        painter.setBrush(QtGui.QBrush(gradient))
     painter.setPen(QtGui.QPen(base.darker(220), 1))
     painter.drawRoundedRect(rect, radius, radius)
     painter.end()
     return pixmap
+
+
+_PICTURES: dict = {}
+
+
+def _texture_pixmap(appearance) -> Optional[QtGui.QPixmap]:
+    """A textured appearance's picture, small, read once."""
+    path = materials.texture_file(appearance)
+    if not path:
+        return None
+    held = _PICTURES.get(path)
+    if held is None:
+        # decoded small straight from the file: a JPEG read at an eighth
+        # of its size costs a fraction of reading it whole, and hundreds
+        # of these fill the appearance list when the window opens
+        reader = QtGui.QImageReader(path)
+        reader.setScaledSize(QtCore.QSize(96, 96))
+        image = reader.read()
+        if image.isNull():
+            return None
+        held = QtGui.QPixmap.fromImage(image)
+        _PICTURES[path] = held
+    return held
 
 
 class PickerCombo(QtWidgets.QComboBox):
@@ -148,6 +196,15 @@ class PickerCombo(QtWidgets.QComboBox):
         self.setFixedHeight(24)
         self.setIconSize(QtCore.QSize(15, 15))
         self.setMaxVisibleItems(24)
+        # filled when first opened, when given: a list of hundreds of
+        # textured swatches is too slow to build for every window
+        self.filler = None
+
+    def showPopup(self) -> None:
+        if self.filler is not None:
+            fill, self.filler = self.filler, None
+            fill()
+        super().showPopup()
 
 
 class MaterialBar(QtWidgets.QWidget):
@@ -219,14 +276,33 @@ class MaterialBar(QtWidgets.QWidget):
 
             want_a = appearance if appearance or material else \
                 (self.appearance.currentData() or "")
+            # only what is chosen now; the whole list when it is opened
+            self.appearance.clear()
+            self.appearance.addItem("From the material", "")
+            held = library.appearances.get(want_a) if want_a else None
+            if held is not None:
+                self.appearance.addItem(QtGui.QIcon(swatch(held, 15, 3)),
+                                        held.name, held.name)
+            self.appearance.setCurrentIndex(max(0, self.appearance.findData(
+                want_a)))
+            self.appearance.filler = lambda: self._fill_appearances(want_a)
+        finally:
+            self._quiet = False
+
+    def _fill_appearances(self, want: str) -> None:
+        """Every appearance in the list, keeping the one chosen."""
+        library = materials.library()
+        self._quiet = True
+        try:
+            want = self.appearance.currentData() or want or ""
             self.appearance.clear()
             self.appearance.addItem("From the material", "")
             for item in sorted(library.appearances.values(),
                                key=lambda a: (a.category, a.name)):
                 self.appearance.addItem(QtGui.QIcon(swatch(item, 15, 3)),
                                         item.name, item.name)
-            index = self.appearance.findData(want_a)
-            self.appearance.setCurrentIndex(max(0, index))
+            self.appearance.setCurrentIndex(max(0, self.appearance.findData(
+                want)))
         finally:
             self._quiet = False
 

@@ -312,6 +312,31 @@ PHOTO_TEXTURES = [
 ]
 
 
+def _texture_library() -> List[Appearance]:
+    """The textured appearances listed beside the textures (Poly Haven,
+    CC0): name, category, colour, picture, tile size, roughness,
+    metallic."""
+    path = os.path.join(TEXTURES, "library.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            rows = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for row in rows:
+        try:
+            out.append(Appearance(
+                str(row["name"]), str(row.get("category", "Misc")),
+                str(row.get("colour", "#b0b0b0")),
+                float(row.get("roughness", 0.6)),
+                bool(row.get("metallic", False)),
+                texture=str(row["file"]),
+                texture_scale=float(row.get("scale", 1000.0))))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
 def builtin_appearances() -> List[Appearance]:
     """The appearances that ship: plain finishes, and the textured ones."""
     plain = _plain_appearances()
@@ -323,6 +348,11 @@ def builtin_appearances() -> List[Appearance]:
             continue
         plain.append(Appearance(name, cat, colour, rough, metal,
                                 texture=image, texture_scale=scale))
+        by_name[name] = plain[-1]
+    for look in _texture_library():
+        if look.name not in by_name:
+            plain.append(look)
+            by_name[look.name] = look
     return plain
 
 

@@ -96,7 +96,13 @@ bar = win.material_bar
 check("the bar is there", bar is not None)
 check("it lists every material", bar.material.count()
       == len(materials.library().materials), bar.material.count())
-check("and every appearance plus the inherit entry",
+check("the appearance list waits to be opened before it fills",
+      bar.appearance.filler is not None and bar.appearance.count() <= 2,
+      bar.appearance.count())
+bar.appearance.showPopup()
+pump(2)
+bar.appearance.hidePopup()
+check("and every appearance plus the inherit entry once opened",
       bar.appearance.count() == len(materials.library().appearances) + 1,
       bar.appearance.count())
 check("the first appearance entry is the inherit one",
@@ -223,6 +229,9 @@ bar.refresh()
 pump(2)
 check("the new material shows in the picker",
       bar.material.findData("Titanium Ti-6Al-4V") >= 0)
+bar.appearance.showPopup()
+pump(2)
+bar.appearance.hidePopup()
 check("and the new appearance too",
       bar.appearance.findData("IITEG Silver") >= 0)
 

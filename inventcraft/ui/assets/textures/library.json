@@ -1,0 +1,3656 @@
+[
+{
+"name": "Blue Floor Tiles 01",
+"category": "Brick",
+"colour": "#958b71",
+"file": "ph-blue_floor_tiles_01.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick 4",
+"category": "Brick",
+"colour": "#966f50",
+"file": "ph-brick_4.jpg",
+"scale": 500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Floor",
+"category": "Brick",
+"colour": "#645746",
+"file": "ph-brick_floor.jpg",
+"scale": 500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Floor 002",
+"category": "Brick",
+"colour": "#826552",
+"file": "ph-t_brick_floor_002.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Floor 003",
+"category": "Brick",
+"colour": "#5e4f43",
+"file": "ph-brick_floor_003.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Moss 001",
+"category": "Brick",
+"colour": "#65553a",
+"file": "ph-brick_moss_001.jpg",
+"scale": 2239.999771118164,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Pavement 02",
+"category": "Brick",
+"colour": "#504941",
+"file": "ph-brick_pavement_02.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 001",
+"category": "Brick",
+"colour": "#644a3c",
+"file": "ph-brick_wall_001.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 003",
+"category": "Brick",
+"colour": "#967d66",
+"file": "ph-brick_wall_003.jpg",
+"scale": 4000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 005",
+"category": "Brick",
+"colour": "#856b55",
+"file": "ph-brick_wall_005.jpg",
+"scale": 1440.000057220459,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 006",
+"category": "Brick",
+"colour": "#ac7453",
+"file": "ph-brick_wall_006.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 02",
+"category": "Brick",
+"colour": "#a28f76",
+"file": "ph-brick_wall_02.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 04",
+"category": "Brick",
+"colour": "#6e5943",
+"file": "ph-brick_wall_04.jpg",
+"scale": 1389.9999856948853,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brick Wall 09",
+"category": "Brick",
+"colour": "#a08471",
+"file": "ph-brick_wall_09.jpg",
+"scale": 2009.9999904632568,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Broken Brick Wall",
+"category": "Brick",
+"colour": "#824b2e",
+"file": "ph-broken_brick_wall.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brown Brick 02",
+"category": "Brick",
+"colour": "#b79169",
+"file": "ph-brown_brick_02.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Castle Brick 01",
+"category": "Brick",
+"colour": "#87785e",
+"file": "ph-castle_brick_01.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Castle Brick 02 Red",
+"category": "Brick",
+"colour": "#816149",
+"file": "ph-castle_brick_02_red.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Castle Brick 07",
+"category": "Brick",
+"colour": "#754f36",
+"file": "ph-castle_brick_07.jpg",
+"scale": 2500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Castle Brick Broken 06",
+"category": "Brick",
+"colour": "#8c5a3e",
+"file": "ph-castle_brick_broken_06.jpg",
+"scale": 2500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Brick Wall 001",
+"category": "Brick",
+"colour": "#988a79",
+"file": "ph-concrete_brick_wall_001.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Damaged Plaster",
+"category": "Brick",
+"colour": "#938271",
+"file": "ph-damaged_plaster.jpg",
+"scale": 1850.0001430511475,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Dark Brick Wall",
+"category": "Brick",
+"colour": "#534739",
+"file": "ph-dark_brick_wall.jpg",
+"scale": 1049.9998331069946,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Factory Brick",
+"category": "Brick",
+"colour": "#876c56",
+"file": "ph-factory_brick.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Floor Bricks 02",
+"category": "Brick",
+"colour": "#716f62",
+"file": "ph-floor_bricks_02.jpg",
+"scale": 1299.9999523162842,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Floor Klinkers 04",
+"category": "Brick",
+"colour": "#7c6b51",
+"file": "ph-floor_klinkers_04.jpg",
+"scale": 1200.0000476837158,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Floor Pavement",
+"category": "Brick",
+"colour": "#887d6e",
+"file": "ph-floor_pavement.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Herringbone Pavement",
+"category": "Brick",
+"colour": "#5a4e40",
+"file": "ph-herringbone_pavement.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Large Red Bricks",
+"category": "Brick",
+"colour": "#a97452",
+"file": "ph-large_red_bricks.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Large Sandstone Blocks 01",
+"category": "Brick",
+"colour": "#928568",
+"file": "ph-large_sandstone_blocks_01.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Medieval Blocks 03",
+"category": "Brick",
+"colour": "#766a58",
+"file": "ph-medieval_blocks_03.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Medieval Red Brick",
+"category": "Brick",
+"colour": "#826350",
+"file": "ph-medieval_red_brick.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Mixed Brick Wall",
+"category": "Brick",
+"colour": "#847260",
+"file": "ph-mixed_brick_wall.jpg",
+"scale": 1700.0000476837158,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Mossy Brick",
+"category": "Brick",
+"colour": "#261f0d",
+"file": "ph-mossy_brick.jpg",
+"scale": 1449.9999284744263,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Patterned Brick Wall",
+"category": "Brick",
+"colour": "#7a5c3d",
+"file": "ph-patterned_brick_wall.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Patterned Cobblestone",
+"category": "Brick",
+"colour": "#514c43",
+"file": "ph-patterned_cobblestone.jpg",
+"scale": 2499.999523162842,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Pavement 03",
+"category": "Brick",
+"colour": "#7f6e5e",
+"file": "ph-pavement_03.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Pavement 04",
+"category": "Brick",
+"colour": "#484137",
+"file": "ph-pavement_04.jpg",
+"scale": 3099.9999046325684,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plaster Brick 01",
+"category": "Brick",
+"colour": "#6d643f",
+"file": "ph-plaster_brick_01.jpg",
+"scale": 2700.000286102295,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Random Bricks Thick",
+"category": "Brick",
+"colour": "#716a5d",
+"file": "ph-random_bricks_thick.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Red Brick",
+"category": "Brick",
+"colour": "#8e6750",
+"file": "ph-red_brick.jpg",
+"scale": 1399.999976158142,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Red Brick 03",
+"category": "Brick",
+"colour": "#6a534b",
+"file": "ph-red_brick_03.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Red Brick Plaster Patch 02",
+"category": "Brick",
+"colour": "#805e41",
+"file": "ph-red_brick_plaster_patch_02.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Red Bricks 04",
+"category": "Brick",
+"colour": "#613b1d",
+"file": "ph-red_bricks_04.jpg",
+"scale": 2500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rough Block Wall",
+"category": "Brick",
+"colour": "#827760",
+"file": "ph-rough_block_wall.jpg",
+"scale": 3039.9999618530273,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rough Plaster 03",
+"category": "Brick",
+"colour": "#918070",
+"file": "ph-rough_plaster_03.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rough Plaster Brick",
+"category": "Brick",
+"colour": "#79694d",
+"file": "ph-rough_plaster_brick.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rough Plaster Brick 02",
+"category": "Brick",
+"colour": "#806c52",
+"file": "ph-rough_plaster_brick_02.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Sandstone Blocks 04",
+"category": "Brick",
+"colour": "#c6a580",
+"file": "ph-sandstone_blocks_04.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Sandstone Blocks 05",
+"category": "Brick",
+"colour": "#af9b84",
+"file": "ph-sandstone_blocks_05.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Seaworn Sandstone Brick",
+"category": "Brick",
+"colour": "#8b7962",
+"file": "ph-seaworn_sandstone_brick.jpg",
+"scale": 1690.0001764297485,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Seaworn Stone Tiles",
+"category": "Brick",
+"colour": "#877a6b",
+"file": "ph-seaworn_stone_tiles.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Stone Brick Wall 001",
+"category": "Brick",
+"colour": "#4d4230",
+"file": "ph-stone_brick_wall_001.jpg",
+"scale": 2500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Wall Bricks Plaster",
+"category": "Brick",
+"colour": "#847161",
+"file": "ph-wall_bricks_plaster.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "White Sandstone Blocks 02",
+"category": "Brick",
+"colour": "#b3a490",
+"file": "ph-white_sandstone_blocks_02.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "White Sandstone Bricks",
+"category": "Brick",
+"colour": "#89806e",
+"file": "ph-white_sandstone_bricks.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "White Sandstone Bricks 03",
+"category": "Brick",
+"colour": "#b19f84",
+"file": "ph-white_sandstone_bricks_03.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Yellow Brick",
+"category": "Brick",
+"colour": "#a5896b",
+"file": "ph-yellow_brick.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Yellow Bricks",
+"category": "Brick",
+"colour": "#9a8d6e",
+"file": "ph-yellow_bricks.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brushed Concrete",
+"category": "Concrete",
+"colour": "#6a6358",
+"file": "ph-brushed_concrete.jpg",
+"scale": 2500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Brushed Concrete 03",
+"category": "Concrete",
+"colour": "#6a5d4c",
+"file": "ph-brushed_concrete_03.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Brushed Concrete 04",
+"category": "Concrete",
+"colour": "#685e54",
+"file": "ph-brushed_concrete_04.jpg",
+"scale": 2000.9167194366455,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Brushed Concrete 2",
+"category": "Concrete",
+"colour": "#756959",
+"file": "ph-brushed_concrete_2.jpg",
+"scale": 2500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Clay Floor 001",
+"category": "Concrete",
+"colour": "#7a603d",
+"file": "ph-clay_floor_001.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Clay Plaster",
+"category": "Concrete",
+"colour": "#725a3c",
+"file": "ph-clay_plaster.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete",
+"category": "Concrete",
+"colour": "#726a5a",
+"file": "ph-concrete.jpg",
+"scale": 4000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Floor",
+"category": "Concrete",
+"colour": "#a68666",
+"file": "ph-concrete_floor.jpg",
+"scale": 2079.9996852874756,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Floor 01",
+"category": "Concrete",
+"colour": "#766b59",
+"file": "ph-concrete_floor_01.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Floor 02",
+"category": "Concrete",
+"colour": "#786e5b",
+"file": "ph-concrete_floor_02.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Floor Damaged 01",
+"category": "Concrete",
+"colour": "#4f4335",
+"file": "ph-concrete_floor_damaged_01.jpg",
+"scale": 5000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Floor Worn 001",
+"category": "Concrete",
+"colour": "#565654",
+"file": "ph-concrete_floor_worn_001.jpg",
+"scale": 3000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Floor Worn 02",
+"category": "Concrete",
+"colour": "#7c6b56",
+"file": "ph-concrete_floor_worn_02.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Layers",
+"category": "Concrete",
+"colour": "#6d655e",
+"file": "ph-concrete_layers.jpg",
+"scale": 1549.9999523162842,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Layers 02",
+"category": "Concrete",
+"colour": "#7d7a74",
+"file": "ph-concrete_layers_02.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Moss",
+"category": "Concrete",
+"colour": "#58571e",
+"file": "ph-concrete_moss.jpg",
+"scale": 3000.000238418579,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Pavement",
+"category": "Concrete",
+"colour": "#7f7466",
+"file": "ph-concrete_pavement.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Pavement 03",
+"category": "Concrete",
+"colour": "#4b4036",
+"file": "ph-concrete_pavement_03.jpg",
+"scale": 2099.9999046325684,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Pavers 02",
+"category": "Concrete",
+"colour": "#726050",
+"file": "ph-concrete_pavers_02.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Rock Path",
+"category": "Concrete",
+"colour": "#5c5044",
+"file": "ph-concrete_rock_path.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Tile Facade",
+"category": "Concrete",
+"colour": "#37383d",
+"file": "ph-concrete_tile_facade.jpg",
+"scale": 2089.9999141693115,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Tiles",
+"category": "Concrete",
+"colour": "#6a5a47",
+"file": "ph-concrete_tiles.jpg",
+"scale": 1850.0001430511475,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Wall 004",
+"category": "Concrete",
+"colour": "#767363",
+"file": "ph-concrete_wall_004.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Wall 005",
+"category": "Concrete",
+"colour": "#686057",
+"file": "ph-concrete_wall_005.jpg",
+"scale": 1149.999976158142,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Wall 006",
+"category": "Concrete",
+"colour": "#5c5145",
+"file": "ph-concrete_wall_006.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Concrete Wall 009",
+"category": "Concrete",
+"colour": "#a1998c",
+"file": "ph-concrete_wall_009.jpg",
+"scale": 1804.9999475479126,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Cracked Concrete",
+"category": "Concrete",
+"colour": "#786958",
+"file": "ph-cracked_concrete.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Damaged Concrete Floor",
+"category": "Concrete",
+"colour": "#493b2e",
+"file": "ph-damaged_concrete_floor.jpg",
+"scale": 4500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Damaged Concrete Floor 02",
+"category": "Concrete",
+"colour": "#63564b",
+"file": "ph-damaged_concrete_floor_02.jpg",
+"scale": 3499.999761581421,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Garage Floor",
+"category": "Concrete",
+"colour": "#7c6d57",
+"file": "ph-garage_floor.jpg",
+"scale": 1886.4402770996094,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Granular Concrete",
+"category": "Concrete",
+"colour": "#6d675a",
+"file": "ph-granular_concrete.jpg",
+"scale": 2400.0000953674316,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Gravel Concrete",
+"category": "Concrete",
+"colour": "#948474",
+"file": "ph-gravel_concrete.jpg",
+"scale": 2119.999885559082,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Gravel Concrete 02",
+"category": "Concrete",
+"colour": "#8a7b68",
+"file": "ph-gravel_concrete_02.jpg",
+"scale": 2099.9996662139893,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Gravel Concrete 03",
+"category": "Concrete",
+"colour": "#5a5a53",
+"file": "ph-gravel_concrete_03.jpg",
+"scale": 2099.9999046325684,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Gravel Concrete 04",
+"category": "Concrete",
+"colour": "#7a715e",
+"file": "ph-gravel_concrete_04.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Gravel Embedded Concrete",
+"category": "Concrete",
+"colour": "#958e84",
+"file": "ph-gravel_embedded_concrete.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Hangar Concrete Floor",
+"category": "Concrete",
+"colour": "#34302d",
+"file": "ph-hangar_concrete_floor.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Hexagonal Concrete Paving",
+"category": "Concrete",
+"colour": "#a99a84",
+"file": "ph-hexagonal_concrete_paving.jpg",
+"scale": 1600.0003814697266,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Medieval Wall 01",
+"category": "Concrete",
+"colour": "#c9b190",
+"file": "ph-medieval_wall_01.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Painted Concrete",
+"category": "Concrete",
+"colour": "#486a4f",
+"file": "ph-painted_concrete.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Painted Concrete 02",
+"category": "Concrete",
+"colour": "#56534c",
+"file": "ph-painted_concrete_02.jpg",
+"scale": 4000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Painted Plaster Wall",
+"category": "Concrete",
+"colour": "#aba3a0",
+"file": "ph-painted_plaster_wall.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Patterned Clay Plaster",
+"category": "Concrete",
+"colour": "#a49180",
+"file": "ph-patterned_clay_plaster.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Patterned Concrete Pavers",
+"category": "Concrete",
+"colour": "#877c6d",
+"file": "ph-patterned_concrete_pavers.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Patterned Concrete Wall",
+"category": "Concrete",
+"colour": "#897b6a",
+"file": "ph-patterned_concrete_wall.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Plaster Grey 04",
+"category": "Concrete",
+"colour": "#948f80",
+"file": "ph-plaster_grey_04.jpg",
+"scale": 1500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Plastered Stone Wall",
+"category": "Concrete",
+"colour": "#444037",
+"file": "ph-plastered_stone_wall.jpg",
+"scale": 2500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Plastered Wall 03",
+"category": "Concrete",
+"colour": "#887d72",
+"file": "ph-plastered_wall_03.jpg",
+"scale": 4000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Plastered Wall 04",
+"category": "Concrete",
+"colour": "#8d8a87",
+"file": "ph-plastered_wall_04.jpg",
+"scale": 3199.9998092651367,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rebar Reinforced Concrete",
+"category": "Concrete",
+"colour": "#97695f",
+"file": "ph-rebar_reinforced_concrete.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rock Embedded Concrete Wall",
+"category": "Concrete",
+"colour": "#825d3f",
+"file": "ph-rock_embedded_concrete_wall.jpg",
+"scale": 1759.9998712539673,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rock Wall 17",
+"category": "Concrete",
+"colour": "#594a38",
+"file": "ph-rock_wall_17.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rough Concrete",
+"category": "Concrete",
+"colour": "#b9b59c",
+"file": "ph-rough_concrete.jpg",
+"scale": 1230.0000190734863,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rough Plaster Brick 04",
+"category": "Concrete",
+"colour": "#7f7361",
+"file": "ph-rough_plaster_brick_04.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rough Plaster Broken",
+"category": "Concrete",
+"colour": "#997e59",
+"file": "ph-rough_plaster_broken.jpg",
+"scale": 1500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rough Plasterbrick 05",
+"category": "Concrete",
+"colour": "#8e8374",
+"file": "ph-rough_plasterbrick_05.jpg",
+"scale": 1500.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Scuffed Cement",
+"category": "Concrete",
+"colour": "#796954",
+"file": "ph-scuffed_cement.jpg",
+"scale": 1619.999885559082,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Smooth Concrete Floor",
+"category": "Concrete",
+"colour": "#553c29",
+"file": "ph-smooth_concrete_floor.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Square Concrete Pavers",
+"category": "Concrete",
+"colour": "#7c6751",
+"file": "ph-square_concrete_pavers.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Stone Wall 03",
+"category": "Concrete",
+"colour": "#a49370",
+"file": "ph-stone_wall_03.jpg",
+"scale": 2170.0000762939453,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "White Plaster 02",
+"category": "Concrete",
+"colour": "#8e877b",
+"file": "ph-white_plaster_02.jpg",
+"scale": 1000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "White Plaster Rough 01",
+"category": "Concrete",
+"colour": "#7d7157",
+"file": "ph-white_plaster_rough_01.jpg",
+"scale": 1000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "White Plaster Rough 02",
+"category": "Concrete",
+"colour": "#73704b",
+"file": "ph-white_plaster_rough_02.jpg",
+"scale": 1000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "White Rough Plaster",
+"category": "Concrete",
+"colour": "#b6b5ae",
+"file": "ph-white_rough_plaster.jpg",
+"scale": 1000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Yellow Plaster",
+"category": "Concrete",
+"colour": "#8b784d",
+"file": "ph-yellow_plaster.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Bi Stretch",
+"category": "Fabric",
+"colour": "#f8ac29",
+"file": "ph-bi_stretch.jpg",
+"scale": 264.5644946243421,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brown Leather",
+"category": "Fabric",
+"colour": "#512d10",
+"file": "ph-brown_leather.jpg",
+"scale": 400.0000059604645,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Caban",
+"category": "Fabric",
+"colour": "#ce6605",
+"file": "ph-caban.jpg",
+"scale": 273.9921411828764,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cotton Jersey",
+"category": "Fabric",
+"colour": "#c2ab9d",
+"file": "ph-cotton_jersey.jpg",
+"scale": 263.6027473872483,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Crepe Georgette",
+"category": "Fabric",
+"colour": "#87dfc9",
+"file": "ph-crepe_georgette.jpg",
+"scale": 261.1946943115489,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Crepe Satin",
+"category": "Fabric",
+"colour": "#dbac76",
+"file": "ph-crepe_satin.jpg",
+"scale": 263.19942218838304,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Curly Teddy Checkered",
+"category": "Fabric",
+"colour": "#8e9b90",
+"file": "ph-curly_teddy_checkered.jpg",
+"scale": 561.8443344798735,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Curly Teddy Natural",
+"category": "Fabric",
+"colour": "#e9d3bb",
+"file": "ph-curly_teddy_natural.jpg",
+"scale": 335.804452696631,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Denim Fabric",
+"category": "Fabric",
+"colour": "#4e718e",
+"file": "ph-denim_fabric.jpg",
+"scale": 100.00000149011612,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Denim Fabric 02",
+"category": "Fabric",
+"colour": "#2e4e5f",
+"file": "ph-denmin_fabric_02.jpg",
+"scale": 100.00000149011612,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Denim Fabric 03",
+"category": "Fabric",
+"colour": "#3a5877",
+"file": "ph-denim_fabric_03.jpg",
+"scale": 271.42801281852286,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Denim Fabric 04",
+"category": "Fabric",
+"colour": "#4a6886",
+"file": "ph-denim_fabric_04.jpg",
+"scale": 272.8973422962554,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Denim Fabric 05",
+"category": "Fabric",
+"colour": "#666563",
+"file": "ph-denim_fabric_05.jpg",
+"scale": 270.1520343364256,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Denim Fabric 06",
+"category": "Fabric",
+"colour": "#1c232d",
+"file": "ph-denim_fabric_06.jpg",
+"scale": 254.15802731412134,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Dirty Carpet",
+"category": "Fabric",
+"colour": "#352f25",
+"file": "ph-dirty_carpet.jpg",
+"scale": 599.9999046325684,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Fabric Leather 01",
+"category": "Fabric",
+"colour": "#7e543c",
+"file": "ph-fabric_leather_01.jpg",
+"scale": 400.0000059604645,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Fabric Leather 02",
+"category": "Fabric",
+"colour": "#814e1a",
+"file": "ph-fabric_leather_02.jpg",
+"scale": 500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Faux Fur Geometric",
+"category": "Fabric",
+"colour": "#7e6367",
+"file": "ph-faux_fur_geometric.jpg",
+"scale": 301.9999563694,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Floral Jacquard",
+"category": "Fabric",
+"colour": "#414045",
+"file": "ph-floral_jacquard.jpg",
+"scale": 252.9498182468769,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Gingham Check",
+"category": "Fabric",
+"colour": "#799083",
+"file": "ph-gingham_check.jpg",
+"scale": 283.65123073689267,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Hessian 230",
+"category": "Fabric",
+"colour": "#8c7859",
+"file": "ph-hessian_230.jpg",
+"scale": 268.7538661074732,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Hessian 380",
+"category": "Fabric",
+"colour": "#b0906a",
+"file": "ph-hessian_380.jpg",
+"scale": 273.86577004511844,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Jersey Melange",
+"category": "Fabric",
+"colour": "#6d85b3",
+"file": "ph-jersey_melange.jpg",
+"scale": 290.62397202303356,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Jogging Melange",
+"category": "Fabric",
+"colour": "#b4b0a9",
+"file": "ph-jogging_melange.jpg",
+"scale": 273.4973732349353,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Knitted Fleece",
+"category": "Fabric",
+"colour": "#554b3f",
+"file": "ph-knitted_fleece.jpg",
+"scale": 266.35669526830077,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Leather White",
+"category": "Fabric",
+"colour": "#95927f",
+"file": "ph-leather_white.jpg",
+"scale": 300.00001192092896,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Polar Fleece",
+"category": "Fabric",
+"colour": "#d0ad85",
+"file": "ph-polar_fleece.jpg",
+"scale": 273.2870444699951,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Poly Wool Herringbone",
+"category": "Fabric",
+"colour": "#797571",
+"file": "ph-poly_wool_herringbone.jpg",
+"scale": 270.0788548673393,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Quatrefoil Jacquard Fabric",
+"category": "Fabric",
+"colour": "#930320",
+"file": "ph-quatrefoil_jacquard_fabric.jpg",
+"scale": 280.11855714681565,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Ribbed Corduroy",
+"category": "Fabric",
+"colour": "#8d9381",
+"file": "ph-ribbed_corduroy.jpg",
+"scale": 266.40417517521894,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rough Linen",
+"category": "Fabric",
+"colour": "#91abcd",
+"file": "ph-rough_linen.jpg",
+"scale": 270.7081392676629,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Scuba Suede",
+"category": "Fabric",
+"colour": "#125e6b",
+"file": "ph-scuba_suede.jpg",
+"scale": 285.2202902890041,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Stretch Poplin",
+"category": "Fabric",
+"colour": "#b6d464",
+"file": "ph-stretch_poplin.jpg",
+"scale": 291.0233241569048,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Terlenka",
+"category": "Fabric",
+"colour": "#c5af98",
+"file": "ph-terlenka.jpg",
+"scale": 265.70814767607123,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Terry Cloth",
+"category": "Fabric",
+"colour": "#064896",
+"file": "ph-terry_cloth.jpg",
+"scale": 367.0535953781794,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Velour Velvet",
+"category": "Fabric",
+"colour": "#ae2d47",
+"file": "ph-velour_velvet.jpg",
+"scale": 284.22817052147235,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Waffle Pique Cotton",
+"category": "Fabric",
+"colour": "#e19c05",
+"file": "ph-waffle_pique_cotton.jpg",
+"scale": 280.787176718274,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Wool Boucle",
+"category": "Fabric",
+"colour": "#766d60",
+"file": "ph-wool_boucle.jpg",
+"scale": 314.78237097288206,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Asphalt 01",
+"category": "Ground",
+"colour": "#595046",
+"file": "ph-asphalt_01.jpg",
+"scale": 2079.9994468688965,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt 03",
+"category": "Ground",
+"colour": "#524339",
+"file": "ph-asphalt_03.jpg",
+"scale": 2049.999713897705,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt 05",
+"category": "Ground",
+"colour": "#634832",
+"file": "ph-asphalt_05.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt 06",
+"category": "Ground",
+"colour": "#978d7f",
+"file": "ph-asphalt_06.jpg",
+"scale": 3000.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt 07",
+"category": "Ground",
+"colour": "#574a3f",
+"file": "ph-asphalt_07.jpg",
+"scale": 2500.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt Floor",
+"category": "Ground",
+"colour": "#917f6f",
+"file": "ph-asphalt_floor.jpg",
+"scale": 2349.9999046325684,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt Pit Lane",
+"category": "Ground",
+"colour": "#423c36",
+"file": "ph-asphalt_pit_lane.jpg",
+"scale": 2000.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Asphalt Track",
+"category": "Ground",
+"colour": "#231d1d",
+"file": "ph-asphalt_track.jpg",
+"scale": 2000.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Clean Asphalt",
+"category": "Ground",
+"colour": "#454646",
+"file": "ph-clean_asphalt.jpg",
+"scale": 2099.9999046325684,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Cobblestone 01",
+"category": "Ground",
+"colour": "#6e6857",
+"file": "ph-cobblestone_01.jpg",
+"scale": 2400.0000953674316,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone 03",
+"category": "Ground",
+"colour": "#6d665d",
+"file": "ph-cobblestone_03.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone 05",
+"category": "Ground",
+"colour": "#7a715d",
+"file": "ph-cobblestone_05.jpg",
+"scale": 2400.0000953674316,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Color",
+"category": "Ground",
+"colour": "#9d9386",
+"file": "ph-cobblestone_color.jpg",
+"scale": 2400.0000953674316,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Embedded Asphalt",
+"category": "Ground",
+"colour": "#594e45",
+"file": "ph-cobblestone_embedded_asphalt.jpg",
+"scale": 1899.999976158142,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 001",
+"category": "Ground",
+"colour": "#79756a",
+"file": "ph-cobblestone_floor_001.jpg",
+"scale": 2400.0000953674316,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 01",
+"category": "Ground",
+"colour": "#8f826e",
+"file": "ph-cobblestone_floor_01.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 02",
+"category": "Ground",
+"colour": "#72695a",
+"file": "ph-cobblestone_floor_02.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 03",
+"category": "Ground",
+"colour": "#787161",
+"file": "ph-cobblestone_floor_03.jpg",
+"scale": 2400.0000953674316,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 04",
+"category": "Ground",
+"colour": "#8a7d62",
+"file": "ph-cobblestone_floor_04.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 05",
+"category": "Ground",
+"colour": "#79705c",
+"file": "ph-cobblestone_floor_05.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 07",
+"category": "Ground",
+"colour": "#615c4d",
+"file": "ph-cobblestone_floor_07.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 08",
+"category": "Ground",
+"colour": "#928b80",
+"file": "ph-cobblestone_floor_08.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Floor 13",
+"category": "Ground",
+"colour": "#8e8065",
+"file": "ph-cobblestone_floor_13.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Large 01",
+"category": "Ground",
+"colour": "#927f62",
+"file": "ph-cobblestone_large_01.jpg",
+"scale": 4000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cobblestone Square",
+"category": "Ground",
+"colour": "#827967",
+"file": "ph-cobblestone_square.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Pavement 02",
+"category": "Ground",
+"colour": "#867b6f",
+"file": "ph-concrete_pavement_02.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Floor Pattern 01",
+"category": "Ground",
+"colour": "#756f5f",
+"file": "ph-floor_pattern_01.jpg",
+"scale": 1200.0000476837158,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Floor Pattern 02",
+"category": "Ground",
+"colour": "#7c776c",
+"file": "ph-floor_pattern_02.jpg",
+"scale": 1200.0000476837158,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Flower Scattered Asphalt",
+"category": "Ground",
+"colour": "#4b3c31",
+"file": "ph-flower_scattered_asphalt.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Gravel Floor",
+"category": "Ground",
+"colour": "#a28665",
+"file": "ph-gravel_floor.jpg",
+"scale": 2250.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Gravel Floor 02",
+"category": "Ground",
+"colour": "#aaa69b",
+"file": "ph-gravel_floor_02.jpg",
+"scale": 2000.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Gravel Floor 04",
+"category": "Ground",
+"colour": "#8f765f",
+"file": "ph-gravel_floor_04.jpg",
+"scale": 2460.0000381469727,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Gravel Stones",
+"category": "Ground",
+"colour": "#4f4e4c",
+"file": "ph-gravel_stones.jpg",
+"scale": 2000.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Mossy Cobblestone",
+"category": "Ground",
+"colour": "#776c4c",
+"file": "ph-mossy_cobblestone.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Road Damaged",
+"category": "Ground",
+"colour": "#49382d",
+"file": "ph-road_damaged.jpg",
+"scale": 2200.000047683716,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Road Damaged 2",
+"category": "Ground",
+"colour": "#594131",
+"file": "ph-road_damaged_2.jpg",
+"scale": 2200.000047683716,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Road Damaged Clean",
+"category": "Ground",
+"colour": "#4b3a2c",
+"file": "ph-road_damaged_clean.jpg",
+"scale": 2200.000047683716,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Rocky Gravel",
+"category": "Ground",
+"colour": "#694325",
+"file": "ph-rocky_gravel.jpg",
+"scale": 1809.999942779541,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Stone Pathway 02",
+"category": "Ground",
+"colour": "#43372b",
+"file": "ph-stone_pathway_02.jpg",
+"scale": 1950.0000476837158,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Tarred Gravel",
+"category": "Ground",
+"colour": "#403b36",
+"file": "ph-tarred_gravel.jpg",
+"scale": 2200.000047683716,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Worn Asphalt",
+"category": "Ground",
+"colour": "#46382f",
+"file": "ph-worn_asphalt.jpg",
+"scale": 2000.0,
+"roughness": 0.9,
+"metallic": false
+},
+{
+"name": "Blue Metal Plate",
+"category": "Metal",
+"colour": "#293e4c",
+"file": "ph-blue_metal_plate.jpg",
+"scale": 2500.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Container Side",
+"category": "Metal",
+"colour": "#5d8850",
+"file": "ph-container_side.jpg",
+"scale": 1940.000057220459,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Corrugated Iron",
+"category": "Metal",
+"colour": "#aab3af",
+"file": "ph-corrugated_iron.jpg",
+"scale": 1120.0000047683716,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Corrugated Iron 02",
+"category": "Metal",
+"colour": "#595851",
+"file": "ph-corrugated_iron_02.jpg",
+"scale": 2700.000047683716,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Corrugated Iron 03",
+"category": "Metal",
+"colour": "#6c7676",
+"file": "ph-corrugated_iron_03.jpg",
+"scale": 2000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Factory Wall",
+"category": "Metal",
+"colour": "#61764b",
+"file": "ph-factory_wall.jpg",
+"scale": 3000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Green Metal Rust",
+"category": "Metal",
+"colour": "#3f4d34",
+"file": "ph-green_metal_rust.jpg",
+"scale": 1000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Metal Grate Rusty",
+"category": "Metal",
+"colour": "#825332",
+"file": "ph-metal_grate_rusty.jpg",
+"scale": 500.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Metal Plate",
+"category": "Metal",
+"colour": "#3d321c",
+"file": "ph-metal_plate.jpg",
+"scale": 500.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Metal Plate 02",
+"category": "Metal",
+"colour": "#54493e",
+"file": "ph-metal_plate_02.jpg",
+"scale": 2000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Painted Metal Shutter",
+"category": "Metal",
+"colour": "#808386",
+"file": "ph-painted_metal_shutter.jpg",
+"scale": 2000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rust Coarse 01",
+"category": "Metal",
+"colour": "#623920",
+"file": "ph-rust_coarse_01.jpg",
+"scale": 2199.9998092651367,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusted Shutter",
+"category": "Metal",
+"colour": "#332e2f",
+"file": "ph-rusted_shutter.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Corrugated Iron",
+"category": "Metal",
+"colour": "#572918",
+"file": "ph-rusty_corrugated_iron.jpg",
+"scale": 2000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal",
+"category": "Metal",
+"colour": "#a2622e",
+"file": "ph-rusty_metal.jpg",
+"scale": 1500.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal 02",
+"category": "Metal",
+"colour": "#ac905a",
+"file": "ph-rusty_metal_02.jpg",
+"scale": 1000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal 03",
+"category": "Metal",
+"colour": "#835415",
+"file": "ph-rusty_metal_03.jpg",
+"scale": 1350.0001430511475,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal 04",
+"category": "Metal",
+"colour": "#574235",
+"file": "ph-rusty_metal_04.jpg",
+"scale": 2000.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal 05",
+"category": "Metal",
+"colour": "#643d24",
+"file": "ph-rusty_metal_05.jpg",
+"scale": 1250.0,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal Grid",
+"category": "Metal",
+"colour": "#7a7e61",
+"file": "ph-rusty_metal_grid.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal Sheet",
+"category": "Metal",
+"colour": "#776e54",
+"file": "ph-rusty_metal_sheet.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Metal Shutter",
+"category": "Metal",
+"colour": "#8b7761",
+"file": "ph-rusty_metal_shutter.jpg",
+"scale": 1899.9998569488525,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Rusty Painted Metal",
+"category": "Metal",
+"colour": "#6c3b2c",
+"file": "ph-rusty_painted_metal.jpg",
+"scale": 2200.000047683716,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Worn Corrugated Iron",
+"category": "Metal",
+"colour": "#787774",
+"file": "ph-worn_corrugated_iron.jpg",
+"scale": 1799.9995946884155,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Worn Shutter",
+"category": "Metal",
+"colour": "#413c36",
+"file": "ph-worn_shutter.jpg",
+"scale": 1370.0000047683716,
+"roughness": 0.45,
+"metallic": true
+},
+{
+"name": "Beige Wall 001",
+"category": "Plaster",
+"colour": "#9e8c78",
+"file": "ph-beige_wall_001.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Beige Wall 002",
+"category": "Plaster",
+"colour": "#836f55",
+"file": "ph-beige_wall_002.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Blue Plaster Weathered",
+"category": "Plaster",
+"colour": "#87a5a0",
+"file": "ph-blue_plaster_weathered.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Debris",
+"category": "Plaster",
+"colour": "#928678",
+"file": "ph-concrete_debris.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Floor Painted",
+"category": "Plaster",
+"colour": "#504a3f",
+"file": "ph-concrete_floor_painted.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Wall 001",
+"category": "Plaster",
+"colour": "#938f87",
+"file": "ph-concrete_wall_001.jpg",
+"scale": 1500.0001192092896,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Wall 003",
+"category": "Plaster",
+"colour": "#ceb89d",
+"file": "ph-concrete_wall_003.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Wall 007",
+"category": "Plaster",
+"colour": "#8a826e",
+"file": "ph-concrete_wall_007.jpg",
+"scale": 2159.9998474121094,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Concrete Wall 008",
+"category": "Plaster",
+"colour": "#8d8570",
+"file": "ph-concrete_wall_008.jpg",
+"scale": 2710.0000381469727,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Coral Fort Wall 01",
+"category": "Plaster",
+"colour": "#96958d",
+"file": "ph-coral_fort_wall_01.jpg",
+"scale": 1360.0000143051147,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Coral Fort Wall 02",
+"category": "Plaster",
+"colour": "#9c917b",
+"file": "ph-coral_fort_wall_02.jpg",
+"scale": 991.7500019073486,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cracked Concrete Wall",
+"category": "Plaster",
+"colour": "#bbae9b",
+"file": "ph-cracked_concrete_wall.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Grey Plaster",
+"category": "Plaster",
+"colour": "#8c8675",
+"file": "ph-grey_plaster.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Grey Plaster 02",
+"category": "Plaster",
+"colour": "#8e816c",
+"file": "ph-grey_plaster_02.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Grey Plaster 03",
+"category": "Plaster",
+"colour": "#998870",
+"file": "ph-grey_plaster_03.jpg",
+"scale": 1000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Painted Brick",
+"category": "Plaster",
+"colour": "#789faa",
+"file": "ph-painted_brick.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Patterned Plaster Wall",
+"category": "Plaster",
+"colour": "#b59a85",
+"file": "ph-patterned_plaster_wall.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Pavement 02",
+"category": "Plaster",
+"colour": "#96806a",
+"file": "ph-pavement_02.jpg",
+"scale": 2119.999647140503,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plaster Brick Pattern",
+"category": "Plaster",
+"colour": "#ad9c7c",
+"file": "ph-plaster_brick_pattern.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plaster Stone Wall 01",
+"category": "Plaster",
+"colour": "#9a8972",
+"file": "ph-plaster_stone_wall_01.jpg",
+"scale": 2299.999952316284,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plaster Stone Wall 02",
+"category": "Plaster",
+"colour": "#928473",
+"file": "ph-plaster_stone_wall_02.jpg",
+"scale": 2119.999885559082,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plastered Wall",
+"category": "Plaster",
+"colour": "#b0a89d",
+"file": "ph-plastered_wall.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plastered Wall 02",
+"category": "Plaster",
+"colour": "#bbb1a3",
+"file": "ph-plastered_wall_02.jpg",
+"scale": 2229.999542236328,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Plastered Wall 05",
+"category": "Plaster",
+"colour": "#45484d",
+"file": "ph-plastered_wall_05.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Preconcrete Wall 001",
+"category": "Plaster",
+"colour": "#b69d84",
+"file": "ph-preconcrete_wall_001.jpg",
+"scale": 4000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Red Plaster Weathered",
+"category": "Plaster",
+"colour": "#956752",
+"file": "ph-red_plaster_weathered.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "White Stucco",
+"category": "Plaster",
+"colour": "#d7d3d0",
+"file": "ph-white_stucco.jpg",
+"scale": 1998.0629682540894,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "White Stucco 02",
+"category": "Plaster",
+"colour": "#aeada9",
+"file": "ph-white_stucco_02.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Wood Textured Concrete",
+"category": "Plaster",
+"colour": "#75695a",
+"file": "ph-wood_textured_concrete.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Worn Cracked Plaster",
+"category": "Plaster",
+"colour": "#7e6f56",
+"file": "ph-worn_cracked_plaster.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Worn Mossy Plasterwall",
+"category": "Plaster",
+"colour": "#857f73",
+"file": "ph-worn_mossy_plasterwall.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Worn Plaster Wall",
+"category": "Plaster",
+"colour": "#756c5c",
+"file": "ph-worn_plaster_wall.jpg",
+"scale": 1800.0000715255737,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Yellow Plaster 02",
+"category": "Plaster",
+"colour": "#675844",
+"file": "ph-yellow_plaster_02.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Bitumen",
+"category": "Roofing",
+"colour": "#3b3634",
+"file": "ph-bitumen.jpg",
+"scale": 19999.996185302734,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Box Profile Metal Sheet",
+"category": "Roofing",
+"colour": "#6a2617",
+"file": "ph-box_profile_metal_sheet.jpg",
+"scale": 2000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Ceramic Roof 01",
+"category": "Roofing",
+"colour": "#8e7652",
+"file": "ph-ceramic_roof_01.jpg",
+"scale": 3500.000238418579,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Clay Roof Tiles",
+"category": "Roofing",
+"colour": "#59331c",
+"file": "ph-clay_roof_tiles.jpg",
+"scale": 4000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Clay Roof Tiles 02",
+"category": "Roofing",
+"colour": "#91502b",
+"file": "ph-clay_roof_tiles_02.jpg",
+"scale": 2500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Clay Roof Tiles 03",
+"category": "Roofing",
+"colour": "#8d5537",
+"file": "ph-clay_roof_tiles_03.jpg",
+"scale": 2599.9999046325684,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Grey Roof 01",
+"category": "Roofing",
+"colour": "#575652",
+"file": "ph-grey_roof_01.jpg",
+"scale": 8000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Grey Roof Tiles",
+"category": "Roofing",
+"colour": "#615c4b",
+"file": "ph-grey_roof_tiles.jpg",
+"scale": 3000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Grey Roof Tiles 02",
+"category": "Roofing",
+"colour": "#787a78",
+"file": "ph-grey_roof_tiles_02.jpg",
+"scale": 1500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Red Slate Roof Tiles 01",
+"category": "Roofing",
+"colour": "#958d66",
+"file": "ph-red_slate_roof_tiles_01.jpg",
+"scale": 2500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Reed Roof 03",
+"category": "Roofing",
+"colour": "#8a765a",
+"file": "ph-reed_roof_03.jpg",
+"scale": 2500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Reed Roof 04",
+"category": "Roofing",
+"colour": "#9c8667",
+"file": "ph-reed_roof_04.jpg",
+"scale": 2500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Riet 01",
+"category": "Roofing",
+"colour": "#5f5952",
+"file": "ph-riet_01.jpg",
+"scale": 2500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof 07",
+"category": "Roofing",
+"colour": "#6a614e",
+"file": "ph-roof_07.jpg",
+"scale": 2000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof 09",
+"category": "Roofing",
+"colour": "#867461",
+"file": "ph-roof_09.jpg",
+"scale": 4000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof 3",
+"category": "Roofing",
+"colour": "#93754a",
+"file": "ph-roof_3.jpg",
+"scale": 2000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof Slates 02",
+"category": "Roofing",
+"colour": "#908675",
+"file": "ph-roof_slates_02.jpg",
+"scale": 3000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof Slates 03",
+"category": "Roofing",
+"colour": "#706f68",
+"file": "ph-roof_slates_03.jpg",
+"scale": 3000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof Tiles",
+"category": "Roofing",
+"colour": "#ac8e6e",
+"file": "ph-roof_tiles.jpg",
+"scale": 2000.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Roof Tiles 14",
+"category": "Roofing",
+"colour": "#5b4f3b",
+"file": "ph-roof_tiles_14.jpg",
+"scale": 1500.0,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Thatch Roof Angled",
+"category": "Roofing",
+"colour": "#545049",
+"file": "ph-thatch_roof_angled.jpg",
+"scale": 539.9999618530273,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Broken Wall",
+"category": "Stone",
+"colour": "#8d8479",
+"file": "ph-broken_wall.jpg",
+"scale": 3000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Castle Wall Slates",
+"category": "Stone",
+"colour": "#8a7e65",
+"file": "ph-castle_wall_slates.jpg",
+"scale": 2500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Castle Wall Variation",
+"category": "Stone",
+"colour": "#897f6a",
+"file": "ph-castle_wall_varriation.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Clean Pebbles",
+"category": "Stone",
+"colour": "#94887d",
+"file": "ph-clean_pebbles.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Cliff Side",
+"category": "Stone",
+"colour": "#7c5231",
+"file": "ph-cliff_side.jpg",
+"scale": 1830.0000429153442,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Japanese Stone Wall",
+"category": "Stone",
+"colour": "#7c786f",
+"file": "ph-japanese_stone_wall.jpg",
+"scale": 1899.9998569488525,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Large Sandstone Blocks",
+"category": "Stone",
+"colour": "#56534b",
+"file": "ph-large_sandstone_blocks.jpg",
+"scale": 3000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Medieval Blocks 02",
+"category": "Stone",
+"colour": "#ac876a",
+"file": "ph-medieval_blocks_02.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Medieval Blocks 05",
+"category": "Stone",
+"colour": "#a18361",
+"file": "ph-medieval_blocks_05.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Medieval Blocks 06",
+"category": "Stone",
+"colour": "#93785f",
+"file": "ph-medieval_blocks_06.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Monastery Stone Floor",
+"category": "Stone",
+"colour": "#665547",
+"file": "ph-monastery_stone_floor.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Mossy Sandstone",
+"category": "Stone",
+"colour": "#736447",
+"file": "ph-mossy_sandstone.jpg",
+"scale": 1889.9996280670166,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Old Sandstone 02",
+"category": "Stone",
+"colour": "#89683e",
+"file": "ph-old_sandstone_02.jpg",
+"scale": 1529.9999713897705,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Red Sandstone Wall",
+"category": "Stone",
+"colour": "#8e7e6c",
+"file": "ph-red_sandstone_wall.jpg",
+"scale": 2000.0,
+"roughness": 0.8,
+"metallic": false
+},
+{
+"name": "Rock Surface",
+"category": "Stone",
+"colour": "#6f6051",
+"file": "ph-rock_surface.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rock Tile Floor",
+"category": "Stone",
+"colour": "#948e82",
+"file": "ph-rock_tile_floor.jpg",
+"scale": 1960.0000381469727,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rock Wall 04",
+"category": "Stone",
+"colour": "#695641",
+"file": "ph-rock_wall_04.jpg",
+"scale": 2269.9999809265137,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rock Wall 08",
+"category": "Stone",
+"colour": "#514b42",
+"file": "ph-rock_wall_08.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rock Wall 10",
+"category": "Stone",
+"colour": "#4f3a25",
+"file": "ph-rock_wall_10.jpg",
+"scale": 1799.9995946884155,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rock Wall 11",
+"category": "Stone",
+"colour": "#c7ad86",
+"file": "ph-rock_wall_11.jpg",
+"scale": 1909.9996089935303,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rock Wall 13",
+"category": "Stone",
+"colour": "#4c4239",
+"file": "ph-rock_wall_13.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rustic Stone Wall",
+"category": "Stone",
+"colour": "#77664c",
+"file": "ph-rustic_stone_wall.jpg",
+"scale": 1519.9998617172241,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Rustic Stone Wall 02",
+"category": "Stone",
+"colour": "#88745b",
+"file": "ph-rustic_stone_wall_02.jpg",
+"scale": 1500.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Seaside Rock",
+"category": "Stone",
+"colour": "#454037",
+"file": "ph-seaside_rock.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Slab Tiles",
+"category": "Stone",
+"colour": "#3e3a34",
+"file": "ph-slab_tiles.jpg",
+"scale": 2369.999885559082,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Stone Pathway",
+"category": "Stone",
+"colour": "#806b57",
+"file": "ph-stone_pathway.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Stone Tiles 02",
+"category": "Stone",
+"colour": "#7a7a72",
+"file": "ph-stone_tiles_02.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Stone Wall",
+"category": "Stone",
+"colour": "#a2927a",
+"file": "ph-stone_wall.jpg",
+"scale": 2000.0,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Stone Wall 04",
+"category": "Stone",
+"colour": "#6f675f",
+"file": "ph-stone_wall_04.jpg",
+"scale": 1700.0000476837158,
+"roughness": 0.85,
+"metallic": false
+},
+{
+"name": "Brown Floor Tilles",
+"category": "Tiles",
+"colour": "#896e54",
+"file": "ph-brown_floor_tiles.jpg",
+"scale": 1700.0000476837158,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Checkered Pavement Tiles",
+"category": "Tiles",
+"colour": "#574b3f",
+"file": "ph-checkered_pavement_tiles.jpg",
+"scale": 2000.0,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Concrete Tiles 02",
+"category": "Tiles",
+"colour": "#67625c",
+"file": "ph-concrete_tiles_02.jpg",
+"scale": 1825.0000476837158,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Dirty Tiles",
+"category": "Tiles",
+"colour": "#442210",
+"file": "ph-dirty_tiles.jpg",
+"scale": 2259.999990463257,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Granite Tile 03",
+"category": "Tiles",
+"colour": "#635a51",
+"file": "ph-granite_tile_03.jpg",
+"scale": 1802.0000457763672,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Grey Cartago 01",
+"category": "Tiles",
+"colour": "#60523f",
+"file": "ph-grey_cartago_01.jpg",
+"scale": 750.0000596046448,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Grey Cartago 03",
+"category": "Tiles",
+"colour": "#5f5b53",
+"file": "ph-grey_cartago_03.jpg",
+"scale": 930.0000071525574,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Interior Tiles",
+"category": "Tiles",
+"colour": "#aa9884",
+"file": "ph-interior_tiles.jpg",
+"scale": 1899.9998569488525,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Rectangular Facade Tiles",
+"category": "Tiles",
+"colour": "#58564f",
+"file": "ph-rectangular_facade_tiles.jpg",
+"scale": 2000.0,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Rectangular Facade Tiles 02",
+"category": "Tiles",
+"colour": "#685a53",
+"file": "ph-rectangular_facade_tiles_02.jpg",
+"scale": 2105.0000190734863,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Stone Embedded Tiles",
+"category": "Tiles",
+"colour": "#8d7b67",
+"file": "ph-stone_embedded_tiles.jpg",
+"scale": 2000.0,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Terracotta Floor Tiles",
+"category": "Tiles",
+"colour": "#4d271a",
+"file": "ph-terracotta_floor_tiles.jpg",
+"scale": 2079.9999237060547,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Terrazzo Tiles",
+"category": "Tiles",
+"colour": "#896d57",
+"file": "ph-terrazzo_tiles.jpg",
+"scale": 2000.0,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Worn Tile Floor",
+"category": "Tiles",
+"colour": "#4a453a",
+"file": "ph-worn_tile_floor.jpg",
+"scale": 2000.0,
+"roughness": 0.25,
+"metallic": false
+},
+{
+"name": "Beam Wall 01",
+"category": "Wood",
+"colour": "#8b836b",
+"file": "ph-beam_wall_01.jpg",
+"scale": 999.9990463256836,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Black Painted Planks",
+"category": "Wood",
+"colour": "#1a1b20",
+"file": "ph-black_painted_planks.jpg",
+"scale": 1599.9999046325684,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Blue Painted Planks",
+"category": "Wood",
+"colour": "#556566",
+"file": "ph-blue_painted_planks.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Brown Planks 03",
+"category": "Wood",
+"colour": "#6b645a",
+"file": "ph-brown_planks_03.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Brown Planks 04",
+"category": "Wood",
+"colour": "#7f6f65",
+"file": "ph-brown_planks_04.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Brown Planks 05",
+"category": "Wood",
+"colour": "#9a9488",
+"file": "ph-brown_planks_05.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Brown Planks 07",
+"category": "Wood",
+"colour": "#857765",
+"file": "ph-brown_planks_07.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Brown Planks 08",
+"category": "Wood",
+"colour": "#90795f",
+"file": "ph-brown_planks_08.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Brown Planks 09",
+"category": "Wood",
+"colour": "#9a866d",
+"file": "ph-brown_planks_09.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Coated Pine",
+"category": "Wood",
+"colour": "#683907",
+"file": "ph-coated_pine.jpg",
+"scale": 740.0000095367432,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Dark Planks",
+"category": "Wood",
+"colour": "#625f54",
+"file": "ph-dark_planks.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Dark Wood",
+"category": "Wood",
+"colour": "#5d2a18",
+"file": "ph-dark_wood.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Dark Wooden Planks",
+"category": "Wood",
+"colour": "#534a3f",
+"file": "ph-dark_wooden_planks.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Diagonal Parquet",
+"category": "Wood",
+"colour": "#a46636",
+"file": "ph-diagonal_parquet.jpg",
+"scale": 2359.999418258667,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Distressed Painted Planks",
+"category": "Wood",
+"colour": "#817a68",
+"file": "ph-distressed_painted_planks.jpg",
+"scale": 1599.9999046325684,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Fine Grained Wood",
+"category": "Wood",
+"colour": "#423021",
+"file": "ph-fine_grained_wood.jpg",
+"scale": 600.0000238418579,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Green Rough Planks",
+"category": "Wood",
+"colour": "#5b6c60",
+"file": "ph-green_rough_planks.jpg",
+"scale": 1500.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Herringbone Parquet",
+"category": "Wood",
+"colour": "#93704d",
+"file": "ph-herringbone_parquet.jpg",
+"scale": 3400.0000953674316,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Hinoki Planks",
+"category": "Wood",
+"colour": "#997652",
+"file": "ph-hinoki_planks.jpg",
+"scale": 1889.9999856948853,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Japanese Cedar Planks",
+"category": "Wood",
+"colour": "#ac610b",
+"file": "ph-japanese_cedar_planks.jpg",
+"scale": 1130.000114440918,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Kitchen Wood",
+"category": "Wood",
+"colour": "#705d49",
+"file": "ph-kitchen_wood.jpg",
+"scale": 600.0000238418579,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Lacquered Cherry Wood",
+"category": "Wood",
+"colour": "#2f1c0f",
+"file": "ph-lacquered_cherry_wood.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Laminate Floor",
+"category": "Wood",
+"colour": "#957345",
+"file": "ph-laminate_floor.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Laminate Floor 02",
+"category": "Wood",
+"colour": "#9b8063",
+"file": "ph-laminate_floor_02.jpg",
+"scale": 1699.9999284744263,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Laminate Floor 03",
+"category": "Wood",
+"colour": "#9b7248",
+"file": "ph-laminate_floor_03.jpg",
+"scale": 2079.9996852874756,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Medieval Wood",
+"category": "Wood",
+"colour": "#73675c",
+"file": "ph-medieval_wood.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Moss Wood",
+"category": "Wood",
+"colour": "#616e24",
+"file": "ph-moss_wood.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Oak Veneer 01",
+"category": "Wood",
+"colour": "#a17e57",
+"file": "ph-oak_veneer_01.jpg",
+"scale": 1830.0000429153442,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Oak Veneer 05",
+"category": "Wood",
+"colour": "#a98a71",
+"file": "ph-oak_veneer_05.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Oak Wood Planks",
+"category": "Wood",
+"colour": "#a27553",
+"file": "ph-oak_wood_planks.jpg",
+"scale": 1200.0000476837158,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Old Planks 02",
+"category": "Wood",
+"colour": "#625547",
+"file": "ph-old_planks_02.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Old Wood Floor",
+"category": "Wood",
+"colour": "#56493e",
+"file": "ph-old_wood_floor.jpg",
+"scale": 3000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Old Wooden Floor 02",
+"category": "Wood",
+"colour": "#51310b",
+"file": "ph-old_wooden_floor_02.jpg",
+"scale": 2029.9999713897705,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Old Wooden Floor 03",
+"category": "Wood",
+"colour": "#844f1c",
+"file": "ph-old_wooden_floor_03.jpg",
+"scale": 1199.049949645996,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Oriented Strand Board",
+"category": "Wood",
+"colour": "#bb9771",
+"file": "ph-oriented_strand_board.jpg",
+"scale": 2509.999990463257,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Plank Flooring",
+"category": "Wood",
+"colour": "#71513a",
+"file": "ph-plank_flooring.jpg",
+"scale": 1339.9999141693115,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Plank Flooring 02",
+"category": "Wood",
+"colour": "#9a6414",
+"file": "ph-plank_flooring_02.jpg",
+"scale": 1980.0000190734863,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Plank Flooring 03",
+"category": "Wood",
+"colour": "#7c6953",
+"file": "ph-plank_flooring_03.jpg",
+"scale": 2250.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Plank Flooring 04",
+"category": "Wood",
+"colour": "#412417",
+"file": "ph-plank_flooring_04.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Planks Brown 10",
+"category": "Wood",
+"colour": "#756551",
+"file": "ph-planks_brown_10.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Plywood",
+"category": "Wood",
+"colour": "#7e6141",
+"file": "ph-plywood.jpg",
+"scale": 499.999940395355,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Raw Plank Wall",
+"category": "Wood",
+"colour": "#a58156",
+"file": "ph-raw_plank_wall.jpg",
+"scale": 1870.0001239776611,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Raw Wooden Floor 01",
+"category": "Wood",
+"colour": "#b18f74",
+"file": "ph-raw_wooden_floor_01.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Rectangular Parquet",
+"category": "Wood",
+"colour": "#775c33",
+"file": "ph-rectangular_parquet.jpg",
+"scale": 2250.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Rosewood Veneer1",
+"category": "Wood",
+"colour": "#6d3210",
+"file": "ph-rosewood_veneer1.jpg",
+"scale": 2430.000066757202,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Rough Pine Door",
+"category": "Wood",
+"colour": "#4c250e",
+"file": "ph-rough_pine_door.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Rough Wood",
+"category": "Wood",
+"colour": "#6a6257",
+"file": "ph-rough_wood.jpg",
+"scale": 500.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Silver Oak Veneer 01",
+"category": "Wood",
+"colour": "#dcbf9f",
+"file": "ph-silver_oak_veneer_01.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Smoke Speckled Veneer",
+"category": "Wood",
+"colour": "#605044",
+"file": "ph-smoke_speckled_veneer.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Smoked Walnut Veneer",
+"category": "Wood",
+"colour": "#ba9a7e",
+"file": "ph-smoked_walnut_veneer.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Stained Pine",
+"category": "Wood",
+"colour": "#5d321e",
+"file": "ph-stained_pine.jpg",
+"scale": 900.0000357627869,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Synthetic Wood",
+"category": "Wood",
+"colour": "#724e38",
+"file": "ph-synthetic_wood.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Teak Veneer",
+"category": "Wood",
+"colour": "#af8257",
+"file": "ph-teak_veneer.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Walnut Veneer 02",
+"category": "Wood",
+"colour": "#a98972",
+"file": "ph-walnut_veneer_02.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Weathered Brown Planks",
+"category": "Wood",
+"colour": "#604b39",
+"file": "ph-weathered_brown_planks.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Weathered Planks",
+"category": "Wood",
+"colour": "#50433a",
+"file": "ph-weathered_planks.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "White Maple Veneer",
+"category": "Wood",
+"colour": "#e3d4b9",
+"file": "ph-white_maple_veneer.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "White Oak Veneer",
+"category": "Wood",
+"colour": "#907962",
+"file": "ph-white_oak_veneer.jpg",
+"scale": 500.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Cabinet Worn Long",
+"category": "Wood",
+"colour": "#582f0c",
+"file": "ph-wood_cabinet_worn_long.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Chips",
+"category": "Wood",
+"colour": "#50381b",
+"file": "ph-wood_chips.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Floor",
+"category": "Wood",
+"colour": "#806042",
+"file": "ph-wood_floor.jpg",
+"scale": 1699.9996900558472,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Floor Deck",
+"category": "Wood",
+"colour": "#6e340e",
+"file": "ph-wood_floor_deck.jpg",
+"scale": 1799.9999523162842,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Floor Worn",
+"category": "Wood",
+"colour": "#89582f",
+"file": "ph-wood_floor_worn.jpg",
+"scale": 1999.9996423721313,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Peeling Paint Weathered",
+"category": "Wood",
+"colour": "#47433a",
+"file": "ph-wood_peeling_paint_weathered.jpg",
+"scale": 761.9999647140503,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Plank Wall",
+"category": "Wood",
+"colour": "#42332c",
+"file": "ph-wood_plank_wall.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Planks",
+"category": "Wood",
+"colour": "#795839",
+"file": "ph-wood_planks.jpg",
+"scale": 1499.999761581421,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Planks Dirt",
+"category": "Wood",
+"colour": "#745b45",
+"file": "ph-wood_planks_dirt.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Planks Grey",
+"category": "Wood",
+"colour": "#46443f",
+"file": "ph-wood_planks_grey.jpg",
+"scale": 1500.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Shutter",
+"category": "Wood",
+"colour": "#774925",
+"file": "ph-wood_shutter.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Stone Pathway",
+"category": "Wood",
+"colour": "#7f5438",
+"file": "ph-wood_stone_pathway.jpg",
+"scale": 1850.0001430511475,
+"roughness": 0.7,
+"metallic": false
+},
+{
+"name": "Wood Table",
+"category": "Wood",
+"colour": "#633f28",
+"file": "ph-wood_table.jpg",
+"scale": 1000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Table 001",
+"category": "Wood",
+"colour": "#3e190a",
+"file": "ph-wood_table_001.jpg",
+"scale": 1500.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Table Worn",
+"category": "Wood",
+"colour": "#532f15",
+"file": "ph-wood_table_worn.jpg",
+"scale": 549.9999523162842,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wood Trunk Wall",
+"category": "Wood",
+"colour": "#4d3e35",
+"file": "ph-wood_trunk_wall.jpg",
+"scale": 1250.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wooden Floor 01",
+"category": "Wood",
+"colour": "#b17e4e",
+"file": "ph-wooden_floor_01.jpg",
+"scale": 1988.0001544952393,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wooden Garage Door",
+"category": "Wood",
+"colour": "#4c342e",
+"file": "ph-wooden_garage_door.jpg",
+"scale": 1979.9997806549072,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wooden Gate",
+"category": "Wood",
+"colour": "#41291a",
+"file": "ph-wooden_gate.jpg",
+"scale": 1899.9998569488525,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wooden Panels",
+"category": "Wood",
+"colour": "#4e2213",
+"file": "ph-wooden_panels.jpg",
+"scale": 2099.9999046325684,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wooden Planks",
+"category": "Wood",
+"colour": "#7e6650",
+"file": "ph-wooden_planks.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Wooden Rough Planks",
+"category": "Wood",
+"colour": "#6c6731",
+"file": "ph-wooden_rough_planks.jpg",
+"scale": 2000.0,
+"roughness": 0.55,
+"metallic": false
+},
+{
+"name": "Worn Planks",
+"category": "Wood",
+"colour": "#735e4e",
+"file": "ph-worn_planks.jpg",
+"scale": 1400.0000953674316,
+"roughness": 0.55,
+"metallic": false
+}
+]
