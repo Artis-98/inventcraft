@@ -18,7 +18,7 @@ Sketch, model, assemble, draw, print and cut, in one desktop app.
 
 <img src="docs/readme/excavator-block.jpg" alt="A four leg walking excavator designed in InventCraft, one wheel up on a block" width="100%">
 
-<sub>A four leg walking excavator for uneven ground, every part designed in InventCraft: three wheels on the ground, one up on a block, decals and all.</sub>
+<sub>A four leg walking excavator for uneven ground, every part designed in InventCraft: three wheels on the ground, one up on a brick block, decals and all.</sub>
 
 </div>
 
