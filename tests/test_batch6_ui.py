@@ -198,6 +198,25 @@ check("two screws with washers", joints and len(joints) == 2 and sum(
     1 for o in a.occurrences if "4762" in o.name) == 2)
 dlg.close()
 
+print("62: Bolted Connection, the hole picked in the view")
+dlg = win.inspect6.bolted()
+pump()
+check("it waits for a pick at once", dlg.picker.button.isChecked()
+      and win.view_picker == dlg.picker.took)
+from inventcraft.core.features import _line_of  # noqa: E402
+bores = [f for f in kernel.faces(ot.placed())
+         if _line_of(f) is not None]
+real_pick = win.viewport.selected_component_shapes
+win.viewport.selected_component_shapes = lambda: [(ot.id, bores[0])]
+dlg.picker.took()
+win.viewport.selected_component_shapes = real_pick
+check("the part and its hole filled in", dlg.part.currentData() == ot.id
+      and str(dlg.port.currentData() or "").startswith("Bore"),
+      (dlg.part.currentData(), dlg.port.currentData()))
+check("and the pick handed back", not dlg.picker.button.isChecked()
+      and getattr(win, "view_picker", None) is None)
+dlg.close()
+
 print("the checks")
 dlg = win.inspect6.check("fasteners")
 rep = dlg.run()
@@ -205,12 +224,49 @@ check("fasteners: thread enough", rep is not None and dlg.list.count() >= 2
       and not rep.faults, rep and rep.lines())
 dlg.list.setCurrentRow(0)
 dlg.show_finding(dlg.list.item(0))
-for which in ("interference", "clearance", "play", "order", "tool_access",
-              "tip_over", "thermal"):
+for which in ("all", "interference", "clearance", "play", "order",
+              "tool_access", "tip_over", "thermal"):
     dlg.which.setCurrentIndex(dlg.which.findData(which))
     rep = dlg.run()
     check("%s runs" % which, rep is not None and dlg.list.count() > 0,
           dlg.out.toPlainText())
+check("All checks names where each finding came from",
+      any(":" in f.text for f in
+          win.inspect6.check("all").run().findings))
+print("40: Motion Sweep, a part dragged with arrows")
+dlg.which.setCurrentIndex(dlg.which.findData("sweep"))
+pump()
+check("the drag button shows for a sweep", not dlg.drag.isHidden())
+dlg._drag_start(ot.id)
+tri = dlg._drag_triad
+vp = win.viewport
+box_ot = kernel.bounding_box(ot.placed())
+box_ob = kernel.bounding_box(ob.placed())
+# toward the other part, all the way to its middle
+dz = ((box_ob[2] + box_ob[5]) - (box_ot[2] + box_ot[5])) / 2.0
+dx = ((box_ob[0] + box_ob[3]) - (box_ot[0] + box_ot[3])) / 2.0
+k = 2 if abs(dz) >= abs(dx) else 0
+gap = abs(dz if k == 2 else dx)
+sign = 1.0 if (dz if k == 2 else dx) > 0 else -1.0
+length = tri._length()
+mid = tuple(tri.origin[i] + tri.axes[k][i] * length * 0.6 for i in range(3))
+g = vp.grabber(*vp.project(mid))
+check("its arrow grabbed", g is not None and g.index == k)
+far = tuple(mid[i] + tri.axes[k][i] * sign * max(gap, 6.0)
+            for i in range(3))
+g.move(*vp.project(far))
+g.finish()
+pump()
+rep = dlg.report
+check("what it runs into is listed", rep is not None and rep.faults
+      and ob.label in rep.faults[0].text, rep and rep.lines())
+check("and it is not left moved", kernel.bounding_box(ot.placed())
+      == box_ot)
+dlg.drag.blockSignals(True)
+dlg.drag.setChecked(True)
+dlg.drag.blockSignals(False)
+dlg.drag.setChecked(False)
+check("the arrows go when done", dlg._drag_triad is None)
 dlg.close()
 
 print("the generators")

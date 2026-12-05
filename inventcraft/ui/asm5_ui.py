@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from PySide6 import QtCore, QtWidgets
 
-from ..core import asmtools, ports as portlib
+from ..core import asmtools, kernel, ports as portlib
 from ..core.constraints3d import Placement
 from . import icons
 
@@ -127,8 +127,43 @@ class PortDialog(_Form):
         self.note.setText("A port is where a part connects: the end of a "
                           "shaft, the mouth of a hole, a face a library "
                           "part names. Bores and shafts go together; "
-                          "a face onto a face.")
+                          "a face onto a face. Click them in the view: "
+                          "the one to move, then where it goes.")
+        self.note.setWordWrap(True)
         self._fill()
+        # picked in the view: the moving part's port, then the target's
+        from .inspect6_ui import _ViewPick
+        kinds = ("bore", "shaft", "face", "connector")
+        self.pick_moving = _ViewPick(self, self.moving, self.moving_port,
+                                     kinds, self._picked_moving,
+                                     "Pick the port to move",
+                                     flat_ports=True)
+        self.pick_target = _ViewPick(self, self.target, self.target_port,
+                                     kinds, None, "Pick where it goes",
+                                     flat_ports=True)
+        QtCore.QTimer.singleShot(
+            0, lambda: self.pick_moving.button.setChecked(True))
+
+    # what _ViewPick asks of the window it sits in
+    @property
+    def host(self):
+        return self.tools.host
+
+    def say(self, lines) -> None:
+        self.note.setText(" ".join(lines))
+
+    def ports_of(self, combo, oid, kinds=()) -> None:
+        self._ports(combo, oid)
+
+    def _picked_moving(self, _oid, _name) -> None:
+        self.pick_target.button.setChecked(True)
+
+    def done(self, result) -> None:
+        for pick in (getattr(self, "pick_moving", None),
+                     getattr(self, "pick_target", None)):
+            if pick is not None:
+                pick.close()
+        super().done(result)
 
     def _other(self, oid: int) -> int:
         return next((o.id for o in self.doc.occurrences if o.id != oid), 0)
@@ -564,7 +599,9 @@ class CutoutDialog(_Form):
 
 
 class KeepoutsDialog(QtWidgets.QDialog):
-    """The assembly's keep-outs, and what is in any keep-out."""
+    """The assembly's keep-outs, and what is in any keep-out.  Add Box puts
+    one in the middle of the assembly; the one picked in the list is drawn
+    see-through with arrows to drag it about and corners to size it."""
 
     def __init__(self, tools):
         super().__init__(tools.host)
@@ -573,11 +610,14 @@ class KeepoutsDialog(QtWidgets.QDialog):
         self.resize(520, 380)
         layout = QtWidgets.QVBoxLayout(self)
         self.zones = QtWidgets.QListWidget()
-        layout.addWidget(QtWidgets.QLabel("The assembly's own (parts carry "
-                                          "theirs, a board's cables say):"))
+        layout.addWidget(QtWidgets.QLabel(
+            "The assembly's own (parts carry theirs, a board's cables say). "
+            "Pick one to drag it in the view: arrows move it, corners size "
+            "it."))
+        layout.itemAt(0).widget().setWordWrap(True)
         layout.addWidget(self.zones)
         row = QtWidgets.QHBoxLayout()
-        add = QtWidgets.QPushButton("Add Box...")
+        add = QtWidgets.QPushButton("Add Box")
         add.clicked.connect(lambda: self.add())
         remove = QtWidgets.QPushButton("Remove")
         remove.clicked.connect(self.remove)
@@ -591,36 +631,103 @@ class KeepoutsDialog(QtWidgets.QDialog):
         self.found = QtWidgets.QListWidget()
         layout.addWidget(QtWidgets.QLabel("In the way:"))
         layout.addWidget(self.found)
+        self._ghost = []
+        self._from = None
+        from .triad import Triad
+        self.triad = Triad(tools.host.viewport, self._dragged, self._dropped,
+                           scale=True)
+        self.zones.currentRowChanged.connect(lambda _r: self.show_zone())
         self.refresh()
 
-    def refresh(self) -> None:
+    def zone(self):
+        row = self.zones.currentRow()
+        zones = self.tools.doc.keepouts
+        return zones[row] if 0 <= row < len(zones) else None
+
+    def refresh(self, keep: int = -1) -> None:
+        self.zones.blockSignals(True)
         self.zones.clear()
         for k in self.tools.doc.keepouts:
-            self.zones.addItem("%s   %s to %s" % (
-                k["name"], tuple(k["min"]), tuple(k["max"])))
+            size = [k["max"][i] - k["min"][i] for i in range(3)]
+            self.zones.addItem("%s   %s x %s x %s" % (
+                k["name"], *("%g" % round(v, 1) for v in size)))
+        self.zones.blockSignals(False)
+        if keep >= 0:
+            self.zones.setCurrentRow(min(keep, self.zones.count() - 1))
+        self.show_zone()
+
+    def show_zone(self) -> None:
+        vp = self.tools.host.viewport
+        if self._ghost:
+            vp.remove_drawn(self._ghost)
+        self._ghost = []
+        zone = self.zone()
+        if zone is None:
+            self.triad.place(None)
+            return
+        lo, hi = zone["min"], zone["max"]
+        size = [max(0.01, hi[i] - lo[i]) for i in range(3)]
+        try:
+            shape = kernel.box(size[0], size[1], size[2], tuple(lo))
+            with vp.collecting() as drawn:
+                vp.draw_ghost(shape, "#e5484d", 0.7)
+            self._ghost = list(drawn)
+        except Exception:                               # noqa: BLE001
+            self._ghost = []
+        centre = tuple((lo[i] + hi[i]) / 2.0 for i in range(3))
+        self.triad.place(centre, size=[s / 2.0 for s in size])
+
+    def _dragged(self, kind, index, amount) -> None:
+        zone = self.zone()
+        if zone is None:
+            return
+        if self._from is None:
+            self._from = (list(zone["min"]), list(zone["max"]))
+        lo, hi = self._from
+        if kind == "move":
+            zone["min"] = [lo[i] + (amount if i == index else 0.0)
+                           for i in range(3)]
+            zone["max"] = [hi[i] + (amount if i == index else 0.0)
+                           for i in range(3)]
+        elif kind == "scale":
+            c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+            zone["min"] = [c[i] - (c[i] - lo[i]) * amount for i in range(3)]
+            zone["max"] = [c[i] + (hi[i] - c[i]) * amount for i in range(3)]
+        self.tools.doc.modified = True
+        self.show_zone()
+
+    def _dropped(self, kind, index, amount) -> None:
+        self._dragged(kind, index, amount)
+        self._from = None
+        self.refresh(self.zones.currentRow())
 
     def add(self, name: str = "", low=None, high=None) -> None:
         if low is None:
-            text, ok = QtWidgets.QInputDialog.getText(
-                self, "Keep-out", "Name, then the two corners: "
-                "name; x, y, z; x, y, z")
-            if not ok:
-                return
-            parts = [p.strip() for p in text.split(";")]
-            if len(parts) != 3:
-                return
-            name = parts[0]
-            low = [_num(v) for v in parts[1].split(",")]
-            high = [_num(v) for v in parts[2].split(",")]
+            # a box a quarter the assembly's size, in its middle
+            doc = self.tools.doc
+            shapes = [o.placed() for o in doc.active()
+                      if o.placed() is not None]
+            if shapes:
+                x0, y0, z0, x1, y1, z1 = kernel.bounding_box(
+                    kernel.compound(shapes))
+            else:
+                x0 = y0 = z0 = -50.0
+                x1 = y1 = z1 = 50.0
+            c = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+            h = [max(5.0, (x1 - x0) / 8), max(5.0, (y1 - y0) / 8),
+                 max(5.0, (z1 - z0) / 8)]
+            low = [c[i] - h[i] for i in range(3)]
+            high = [c[i] + h[i] for i in range(3)]
+            name = name or "Keep-out %d" % (len(doc.keepouts) + 1)
         asmtools.add_keepout(self.tools.doc, name or "keep-out", low, high)
-        self.refresh()
+        self.refresh(len(self.tools.doc.keepouts) - 1)
 
     def remove(self) -> None:
         row = self.zones.currentRow()
         if row >= 0:
             del self.tools.doc.keepouts[row]
             self.tools.doc.modified = True
-            self.refresh()
+            self.refresh(row - 1)
 
     def check(self) -> List:
         found = asmtools.keepout_clashes(self.tools.doc)
@@ -630,6 +737,14 @@ class KeepoutsDialog(QtWidgets.QDialog):
         if not found:
             self.found.addItem("Nothing is in a keep-out.")
         return found
+
+    def closeEvent(self, event) -> None:
+        vp = self.tools.host.viewport
+        if self._ghost:
+            vp.remove_drawn(self._ghost)
+        self._ghost = []
+        self.triad.close()
+        super().closeEvent(event)
 
 
 class ItemsDialog(QtWidgets.QDialog):

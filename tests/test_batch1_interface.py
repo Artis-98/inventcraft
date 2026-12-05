@@ -91,6 +91,14 @@ check("and shown", dialog.tabs.tabText(dialog.tabs.currentIndex())
 dialog.search.setText("coincident")
 check("the Sketch page has its switches",
       dialog.tabs.tabText(dialog.tabs.currentIndex()).startswith("Sketch"))
+dialog.search.setText("theme")
+titles = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
+check("theme finds the colour scheme", any(t.startswith("Colours (")
+                                           for t in titles), titles)
+dialog.search.setText("hotkey")
+check("hotkey finds the shortcuts", dialog.tabs.tabText(
+    dialog.tabs.currentIndex()).startswith("Shortcuts"),
+    dialog.tabs.tabText(dialog.tabs.currentIndex()))
 dialog.search.setText("")
 check("cleared, the tabs read as before",
       all("(" not in dialog.tabs.tabText(i)

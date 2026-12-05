@@ -566,7 +566,17 @@ def spool_drawing(frame_doc, line: str, path: str) -> str:
         part = os.path.join(base, m.part) if base and m.part and \
             not os.path.isabs(m.part) else m.part
         x = 20.0 + cell_w * (n + 0.5)
-        v = View(kind=dwg.BASE, orientation="iso", scale=0.0, x=x,
+        # a scale that fits the pipe in its share of the sheet: drawn at
+        # 1:1 a pipe a metre and more long ran off an A3
+        pts = _member_points(frame_doc, m)
+        scale = 1.0
+        if pts:
+            arr = [[p[k] for p in pts] for k in range(3)]
+            extent = max(max(a) - min(a) for a in arr) * 1.45 + 30.0
+            room = min(cell_w * 0.85, height * 0.42)
+            scale = next((sc for sc in dwg.SCALES if extent * sc <= room),
+                         dwg.SCALES[-1])
+        v = View(kind=dwg.BASE, orientation="iso", scale=scale, x=x,
                  y=height * 0.62, display=dwg.SHADED, label_visible=False,
                  tangents=False)
         v.ref = manual._ref(doc, part)
@@ -587,8 +597,9 @@ def spool_drawing(frame_doc, line: str, path: str) -> str:
                 manual._note(doc, sheet, v, bend_table_text(r),
                              x - cell_w / 2 + 6, height * 0.32, 2.5)
     if first is not None:
-        manual._note(doc, sheet, first, "LINE %s" % (line or "-"), 20.0,
-                     height - 14.0, 7.0, bold=True)
+        # inside the border, clear of its frame line and zone numbers
+        manual._note(doc, sheet, first, "LINE %s" % (line or "-"), 30.0,
+                     height - 30.0, 7.0, bold=True)
         fittings = fittings_of(frame_doc)
         if fittings:
             manual._note(doc, sheet, first, "FITTINGS\n" + "\n".join(

@@ -855,6 +855,7 @@ class AssemblyController(QtCore.QObject):
         b.model_state_requested.connect(
             lambda what, name, new: self.host.model_state_action(
                 what, name, new))
+        b.representation_requested.connect(self.representation_action)
 
         v = self.viewport
         v.component_drag_started.connect(self._drag_started)
@@ -873,6 +874,41 @@ class AssemblyController(QtCore.QObject):
         report = doc.rebuild()
         self.show_components(keep_camera=keep_camera)
         return self._reported(report)
+
+    def representation_action(self, what: str, name: str,
+                              new: str = "") -> None:
+        """The tree's Representations folder: switch, keep, rename, drop."""
+        from ..core import asmtools
+        doc = self.document
+        if doc is None:
+            return
+        try:
+            if what == "activate":
+                if name == asmtools.MASTER and \
+                        asmtools.MASTER not in doc.representations:
+                    return
+                doc.push_undo()
+                asmtools.activate(doc, name)
+                self.rebuild()
+                said = "%s." % name
+            elif what in ("new", "update"):
+                doc.push_undo()
+                asmtools.capture(doc, name)
+                said = "%s keeps the assembly as it is now." % name
+            elif what == "rename":
+                asmtools.rename_representation(doc, name, new)
+                said = "Renamed to %s." % new
+            elif what == "delete":
+                asmtools.delete_representation(doc, name)
+                doc.modified = True
+                said = "%s deleted." % name
+            else:
+                return
+        except ValueError as exc:
+            said = str(exc).capitalize() + "."
+        self.browser.refresh()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(said)
 
     def resolve(self) -> AssemblyReport:
         """Solve again and move what moved, without reloading or redrawing.
@@ -1084,6 +1120,10 @@ class AssemblyController(QtCore.QObject):
         explode_ui.draw_trails(self)
         if hasattr(self.host, "sync_explode_bar"):
             self.host.sync_explode_bar()
+
+        draw_cog = getattr(self.host, "draw_cog", None)
+        if draw_cog is not None:
+            draw_cog()
 
     def draw_threads(self) -> None:
         """The cosmetic threads of every part placed here, read from the

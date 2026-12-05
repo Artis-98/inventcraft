@@ -130,6 +130,35 @@ class PreferencesDialog(QtWidgets.QDialog):
             parts += [widget.itemText(i) for i in range(widget.count())]
         return " ".join(p for p in parts if p).lower()
 
+    # what people type, and the words the options are written in: a search
+    # for "theme" found nothing, the setting being the colour scheme
+    SEARCH_ALSO = {
+        "theme": ("scheme", "dark", "light"),
+        "themes": ("scheme",),
+        "dark": ("scheme",), "light": ("scheme",),
+        "dark mode": ("scheme",), "mode": ("scheme",),
+        "color": ("colour",), "colors": ("colour",),
+        "colour": ("scheme",),
+        "hotkey": ("shortcut",), "hotkeys": ("shortcut",),
+        "keyboard": ("shortcut",), "keys": ("shortcut",),
+        "mouse": ("zoom", "orbit", "pan", "navigation"),
+        "ai": ("agent", "assistant"), "claude": ("agent",),
+        "backup": ("old version", "autosave"),
+        "autosave": ("save",), "language": ("language",),
+        "metric": ("unit", "mm"), "imperial": ("unit", "inch"),
+        "inch": ("unit",), "inches": ("unit",),
+        "name": ("designer", "initials"), "company": ("company",),
+    }
+
+    def _terms(self, wanted: str):
+        if not wanted:
+            return []
+        terms = [wanted] + list(self.SEARCH_ALSO.get(wanted, ()))
+        # "colors" finds "colour" too, and so on: the British spelling
+        terms += [t.replace("color", "colour") for t in terms
+                  if "color" in t]
+        return terms
+
     def _search(self, text: str) -> None:
         """Mark the options that match on every page, count them on the
         tabs, show the first page with any, and narrow tables to the rows
@@ -143,22 +172,29 @@ class PreferencesDialog(QtWidgets.QDialog):
             title = self._tab_titles.setdefault(index,
                                                 self.tabs.tabText(index))
             hits = 0
+            terms = self._terms(wanted)
+            # the page itself asked for ("hotkey" is the Shortcuts page):
+            # counted, and its tables left whole
+            whole = any(t in title.lower() for t in terms)
+            hits += whole
             for widget in page.findChildren(QtWidgets.QWidget):
                 if isinstance(widget, QtWidgets.QTableWidget):
                     for row in range(widget.rowCount()):
                         cells = [widget.item(row, c)
                                  for c in range(widget.columnCount())]
                         line = " ".join(c.text() for c in cells if c).lower()
-                        match = not wanted or wanted in line
+                        match = not wanted or whole or any(
+                            t in line for t in terms)
                         widget.setRowHidden(row, not match)
-                        hits += bool(wanted and match)
+                        hits += bool(wanted and match and not whole)
                     continue
                 if not isinstance(widget, (QtWidgets.QLabel,
                                            QtWidgets.QAbstractButton,
                                            QtWidgets.QGroupBox,
                                            QtWidgets.QComboBox)):
                     continue
-                match = bool(wanted) and wanted in self._words(widget)
+                words = self._words(widget)
+                match = any(t in words for t in self._terms(wanted))
                 # its own style kept: a colour button paints its colour
                 # with one, and a search must not wipe that
                 own = widget.property("own_style")

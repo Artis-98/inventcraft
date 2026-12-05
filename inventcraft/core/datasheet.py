@@ -76,7 +76,7 @@ def build_html(doc, picture: str = "", library=None,
 
     def row(label, value):
         if value not in (None, "", ()):
-            rows.append("<tr><th>%s</th><td>%s</td></tr>" % (
+            rows.append("<tr><th width=130>%s</th><td>%s</td></tr>" % (
                 _esc(label), _esc(value)))
     row("Part number", f["part_number"])
     row("Revision", f["revision"])
@@ -98,13 +98,14 @@ def build_html(doc, picture: str = "", library=None,
     if getattr(doc, "occurrences", None) is not None:
         listed = _parts(doc, library)
         if listed:
-            parts = ("<h2>What is in it</h2><table class=list><tr><th>Qty"
+            parts = ("<h2>What is in it</h2><table class=list cellpadding=4 cellspacing=0><tr><th>Qty"
                      "</th><th>Part number</th><th>Description</th><th>"
                      "Material</th></tr>%s</table>" % "".join(
                          "<tr>%s</tr>" % "".join("<td>%s</td>" % _esc(c)
                                                  for c in r)
                          for r in listed))
-    picture_html = ('<img src="%s" width="420">' % _esc(
+    # the picture across the page's width, the facts under it
+    picture_html = ('<img src="%s" width="560">' % _esc(
         os.path.basename(picture))) if picture else ""
     return """<!doctype html><html><head><meta charset="utf-8">
 <title>%(title)s</title><style>
@@ -113,7 +114,7 @@ body { font-family: Segoe UI, Arial, sans-serif; color: #1b2128;
 h1 { font-size: 22pt; margin: 0; }
 .sub { color: #5d6977; font-size: 11pt; margin: 2pt 0 12pt; }
 h2 { font-size: 13pt; margin: 16pt 0 6pt; border-bottom: 1px solid #c8ced5; }
-table { border-collapse: collapse; font-size: 10pt; }
+table { border-collapse: collapse; font-size: 11pt; }
 th { text-align: left; color: #5d6977; font-weight: normal;
      padding: 2pt 12pt 2pt 0; }
 td { padding: 2pt 12pt 2pt 0; }
@@ -123,16 +124,18 @@ table.list td, table.list th { border-bottom: 1px solid #e4e7eb; }
 </style></head><body>
 <h1>%(title)s</h1>
 <div class=sub>%(description)s</div>
-<table width="100%%"><tr><td valign=top>%(picture)s</td>
-<td valign=top><table>%(rows)s</table></td></tr></table>
+<div>%(picture)s</div>
+<h2>Facts</h2>
+<table cellpadding=4 cellspacing=0>%(rows)s</table>
 %(params)s
 %(parts)s
 <div class=foot>%(company)s</div>
 </body></html>""" % {
         "title": _esc(f["title"]), "description": _esc(f["description"]),
         "picture": picture_html, "rows": "".join(rows),
-        "params": ("<h2>Parameters</h2><table class=list><tr><th>Name</th>"
-                   "<th>Value</th><th>Tolerance</th><th>About</th></tr>%s"
+        "params": ("<h2>Parameters</h2><table class=list cellpadding=4 cellspacing=0><tr><th width=130>Name</th>"
+                   "<th width=110>Value</th><th width=110>Tolerance</th>"
+                   "<th>About</th></tr>%s"
                    "</table>" % params) if params else "",
         "parts": parts, "company": _esc(company)}
 

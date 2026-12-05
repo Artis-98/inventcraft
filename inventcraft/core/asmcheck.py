@@ -1207,7 +1207,87 @@ def thermal(doc, reach: float = 5.0) -> Report:
     return report
 
 
+def drag_sweep(doc, occurrence_id: int, move: Sequence[float],
+               steps: int = 20, min_volume: float = 0.01) -> Report:
+    """A part pushed along ``move`` (mm, in the assembly) in ``steps``: what
+    it runs into on the way, and how far it gets before the first touch.
+    Nothing is left moved."""
+    from OCP.gp import gp_Trsf, gp_Vec
+    from OCP.TopLoc import TopLoc_Location
+    report = Report("sweep")
+    occ = doc.occurrence(occurrence_id)
+    if occ is None or occ.placed() is None:
+        report.add("fault", "No such part to sweep.")
+        return report
+    length = math.sqrt(sum(float(c) ** 2 for c in move))
+    if length < 1e-9:
+        report.add("note", "Drag it somewhere first.")
+        return report
+    others = [o for o in doc.active() if o.id != occ.id
+              and o.placed() is not None]
+    base = occ.placed()
+    x0, y0, z0, x1, y1, z1 = kernel.bounding_box(base)
+    first = None
+    hit = {}
+    for i in range(1, max(1, int(steps)) + 1):
+        t = i / float(steps)
+        v = [float(c) * t for c in move]
+        tr = gp_Trsf()
+        tr.SetTranslation(gp_Vec(*v))
+        moved = base.Moved(TopLoc_Location(tr))
+        box = (x0 + v[0], y0 + v[1], z0 + v[2], x1 + v[0], y1 + v[1],
+               z1 + v[2])
+        for o in others:
+            b = kernel.bounding_box(o.placed())
+            if any(box[k] > b[k + 3] or b[k] > box[k + 3]
+                   for k in range(3)):
+                continue
+            try:
+                common = kernel.boolean(moved, o.placed(), "intersect")
+                vol = kernel.volume(common)
+            except Exception:                           # noqa: BLE001
+                continue
+            if vol > min_volume and o.label not in hit:
+                hit[o.label] = (length * t, vol,
+                                kernel.shape_centre(common))
+                if first is None:
+                    first = length * t
+    for label, (at, vol, centre) in sorted(hit.items(),
+                                           key=lambda kv: kv[1][0]):
+        report.add("fault", "%s hits %s after %.1f mm (%.1f mm3)"
+                   % (occ.label, label, at, vol), [occ.label, label],
+                   centre, vol)
+    if not hit:
+        report.add("ok", "%s moves %.1f mm without touching anything."
+                   % (occ.label, length), [occ.label])
+    report.data["free_travel"] = first if first is not None else length
+    return report
+
+
+def all_checks(doc) -> Report:
+    """Interference, play, fasteners, tool access, thermal and tip-over in
+    one go, each finding said with the check it came from."""
+    report = Report("all")
+    for name, fn in (("Interference", interference), ("Play", play),
+                     ("Fasteners", fastener_check),
+                     ("Tool access", tool_access), ("Thermal", thermal),
+                     ("Tip-over", tip_over)):
+        try:
+            got = fn(doc)
+        except Exception as exc:                        # noqa: BLE001
+            report.add("warning", "%s: could not run (%s)" % (name, exc))
+            continue
+        for f in got.findings:
+            report.findings.append(Finding(f.level, "%s: %s" % (name,
+                                                                f.text),
+                                           list(f.components), f.at,
+                                           f.value))
+        if "cog" in got.data:
+            report.data["cog"] = got.data["cog"]
+    return report
+
+
 CHECKS = {"interference": interference, "clearance": clearance,
           "sweep": sweep, "play": play, "order": order,
           "tool_access": tool_access, "fasteners": fastener_check,
-          "tip_over": tip_over, "thermal": thermal}
+          "tip_over": tip_over, "thermal": thermal, "all": all_checks}

@@ -2091,6 +2091,7 @@ class FieldsDialog(FeatureDialog):
     ICON = "extrude"
     FIELDS: Tuple = ()
     NOTE = ""
+    FACE_PROMPT = "Select a flat face"
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, self.TITLE, self.ICON, is_new,
@@ -2099,6 +2100,7 @@ class FieldsDialog(FeatureDialog):
     def build(self):
         self.widgets = {}
         self.picker = None
+        self.points = None              # the sketch points picked in the view
         if self.NOTE:
             note = QtWidgets.QLabel(self.NOTE)
             note.setProperty("hint", True)
@@ -2137,12 +2139,24 @@ class FieldsDialog(FeatureDialog):
             elif kind == "sketch":
                 w = self.sketch_combo(int(value or 0))
             elif kind == "face":
-                w = SelectionField("Select a flat face")
+                w = SelectionField(self.FACE_PROMPT)
                 w.pick_toggled.connect(
                     lambda on: self.host.set_pick_mode("face" if on
                                                        else None))
                 w.cleared.connect(self._clear_face)
                 self.picker = w
+                QtCore.QTimer.singleShot(
+                    0, lambda f=w: f.set_picking(True))
+            elif kind == "points":
+                w = SelectionField("Click sketch points")
+                w.setToolTip("Click the sketch's points in the view where "
+                             "it goes; none picked: every point")
+                from .triad import SketchPointPicker
+                self.points = SketchPointPicker(self.host.viewport,
+                                                self.doc, self._points_picked)
+                w.pick_toggled.connect(self._points_toggled)
+                w.cleared.connect(lambda: self._points_picked(
+                    self.feature.sketch_id, []))
                 QtCore.QTimer.singleShot(
                     0, lambda f=w: f.set_picking(True))
             else:
@@ -2151,6 +2165,36 @@ class FieldsDialog(FeatureDialog):
                 w.setToolTip(tip)
             self.widgets[attr] = (w, kind)
             self.form.add(label, w)
+
+    def _points_toggled(self, on) -> None:
+        if self.points is None:
+            return
+        self.points.active = bool(on)
+        self.host.set_pick_mode("none" if on else None)
+        self.points.draw()
+
+    def _points_picked(self, sketch_id, point_ids) -> None:
+        self.feature.point_ids = list(point_ids)
+        if sketch_id:
+            self.feature.sketch_id = int(sketch_id)
+            combo = self.widgets.get("sketch_id")
+            if combo is not None:
+                combo[0].blockSignals(True)
+                combo[0].setCurrentIndex(max(0, combo[0].findData(
+                    int(sketch_id))))
+                combo[0].blockSignals(False)
+        w = self.widgets.get("point_ids")
+        if w is not None:
+            w[0].set_count(len(point_ids), "point")
+        if self.points is not None:
+            self.points.set(self.feature.sketch_id, point_ids)
+        self.preview()
+
+    def closeEvent(self, event):
+        if self._closed and getattr(self, "points", None) is not None:
+            self.points.close()
+            self.points = None
+        super().closeEvent(event)
 
     def _browse(self, edit, filters) -> None:
         import os
@@ -2216,6 +2260,11 @@ class FieldsDialog(FeatureDialog):
                 w.set_count(len(self.feature.refs), "face")
             elif kind == "file":
                 w.edit.setText(str(value or ""))
+            elif kind == "points":
+                w.set_count(len(self.feature.point_ids), "point")
+                if self.points is not None:
+                    self.points.set(self.feature.sketch_id,
+                                    self.feature.point_ids)
 
     def store(self):
         for attr, (w, kind) in self.widgets.items():
@@ -2276,9 +2325,14 @@ class LighteningDialog(FieldsDialog):
 
 class BossDialog(FieldsDialog):
     TITLE, ICON = "Boss", "extrude"
-    NOTE = "Screw posts at the sketch's points, with gussets round them."
+    NOTE = ("A screw post: a round pillar standing up from the part with "
+            "a hole down its middle for a screw or a heat insert, and small "
+            "triangular ribs round its foot so it does not snap off. Used "
+            "where a lid or a board screws onto a printed case. Click the "
+            "sketch points where the posts go.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
+        ("point_ids", "At", "points", None, ""),
         ("outer", "Outside", "expr", None, ""),
         ("hole", "Hole", "expr", None,
          "2.6 takes an M3 forming its own thread; 4.0 an M3 heat insert"),
@@ -2296,6 +2350,7 @@ class SnapFitDialog(FieldsDialog):
     NOTE = "Cantilever hooks at the sketch's points."
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
+        ("point_ids", "At", "points", None, ""),
         ("length", "Length", "expr", None, ""),
         ("thickness", "Thickness", "expr", None,
          "1.2 to 2 for PLA or PETG; thicker is stiffer and breaks sooner"),
@@ -2330,7 +2385,9 @@ class GrillDialog(FieldsDialog):
 class TabSlotDialog(FieldsDialog):
     TITLE, ICON = "Tab and Slot", "tab_slot"
     NOTE = ("Tabs on one part's edge along the sketch's lines; slots for "
-            "them in the other, grown by the clearance.")
+            "them in the other, grown by the clearance."
+            " Between two bodies of a part, found by itself: Joint"
+            " Between Bodies.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
         ("kind", "Make", "choice", (("tab", "Tabs"), ("slot", "Slots")), ""),
@@ -2352,6 +2409,7 @@ class PunchDialog(FieldsDialog):
         from ..core import punches
         self.FIELDS = (
             ("sketch_id", "Sketch", "sketch", None, ""),
+            ("point_ids", "At", "points", None, ""),
             ("tool", "Punch", "choice", tuple(
                 (p.name, "%s   %s" % (p.name, p.describe()))
                 for p in punches.library()), ""),
@@ -2369,8 +2427,133 @@ def _punch_feature():
 
 class DecalDialog(FieldsDialog):
     TITLE, ICON = "Decal", "decal"
-    NOTE = ("A picture on a face: flat, or wrapped round a cylinder. It is "
-            "only seen; the solid is left as it is.")
+    NOTE = ("Click the face, then choose the picture. On a flat face drag "
+            "it in the view: the arrows move it, the ring turns it, the "
+            "corners size it. It is only seen; the solid is left as it is.")
+    FACE_PROMPT = "Select a face"
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        self._triad = None
+        self._drag_from = None
+        self._pending = False
+        super().__init__(host, feature, is_new, snapshot)
+        viewport = getattr(host, "viewport", None)
+        if viewport is not None:
+            from .triad import Triad
+            self._triad = Triad(viewport, self._triad_moved,
+                                self._triad_done, labels=("", "", ""),
+                                scale=True, turn=True)
+            self._triad.enabled = [True, True, False]
+            QtCore.QTimer.singleShot(0, self._place_triad)
+
+    def on_selection(self):
+        had = len(self.feature.refs)
+        super().on_selection()
+        # the face first, then the picture: asked for at once
+        if not had and len(self.feature.refs) and not self.feature.image:
+            w = self.widgets.get("image")
+            if w is not None:
+                QtCore.QTimer.singleShot(
+                    0, lambda: self._browse(w[0].edit, self.FIELDS[1][3]))
+
+    def _frame(self):
+        """(centre, u, v, n, half width, half height) of the picture on a
+        flat face, or None."""
+        import numpy as np
+        from ..core.printfeatures import _face_frame
+        from ..core.printjoints import _image_aspect
+        base = self.host.pick_shape()
+        if base is None or not len(self.feature.refs) \
+                or not self.feature.image_path:
+            return None
+        try:
+            faces, _l = self.feature.refs.resolve_all(base)
+            frame = _face_frame(faces[0]) if faces else None
+        except Exception:                               # noqa: BLE001
+            return None
+        if frame is None:
+            return None
+        o, x, y, n = (np.array(v, dtype=float) for v in frame)
+        num = self._number
+        a = math.radians(num("angle"))
+        u = x * math.cos(a) + y * math.sin(a)
+        v = np.cross(n, u)
+        w = num("width")
+        h = w / max(1e-6, _image_aspect(self.feature.image_path))
+        c = o + x * num("x") + y * num("y")
+        return c, u, v, n, x, y, w / 2.0, h / 2.0
+
+    def _number(self, attr) -> float:
+        w = self.widgets[attr][0]
+        try:
+            return float(w.value())
+        except Exception:                               # noqa: BLE001
+            return 0.0
+
+    def _place_triad(self):
+        if self._triad is None:
+            return
+        got = None if self._closed else self._frame()
+        if got is None:
+            self._triad.place(None)
+            return
+        c, u, v, n, _x, _y, hw, hh = got
+        self._triad.place(tuple(c), [tuple(u), tuple(v), tuple(n)],
+                          size=[hw, hh, 0.0])
+
+    def _triad_moved(self, kind, index, amount):
+        if self._closed:
+            return
+        got = self._frame()
+        if got is None:
+            return
+        if self._drag_from is None:
+            self._drag_from = {k: self._number(k)
+                               for k in ("x", "y", "width", "angle")}
+            self._drag_axes = got[1:6]
+        start = self._drag_from
+        u, v, _n, x, y = self._drag_axes
+        out = {}
+        if kind == "move":
+            along = u if index == 0 else v
+            out["x"] = start["x"] + amount * float(along @ x)
+            out["y"] = start["y"] + amount * float(along @ y)
+        elif kind == "scale":
+            out["width"] = max(0.5, start["width"] * amount)
+        elif kind == "turn":
+            out["angle"] = start["angle"] + amount
+        for attr, value in out.items():
+            w = self.widgets[attr][0]
+            w.blockSignals(True)
+            if attr == "angle":
+                w.set_text("%g" % round(value, 1))
+            else:
+                w.set_text(_length_value(value) if abs(value) >= 0.005
+                           else "0")
+            w.blockSignals(False)
+        if not self._pending:
+            self._pending = True
+            QtCore.QTimer.singleShot(0, self._catch_up)
+
+    def _triad_done(self, kind, index, amount):
+        self._triad_moved(kind, index, amount)
+        self._drag_from = None
+
+    def _catch_up(self):
+        self._pending = False
+        if not self._closed:
+            self.preview()
+
+    def preview(self):
+        super().preview()
+        if self._triad is not None and not self._closed:
+            self._place_triad()
+
+    def closeEvent(self, event):
+        if self._closed and self._triad is not None:
+            self._triad.close()
+            self._triad = None
+        super().closeEvent(event)
     FIELDS = (
         ("refs", "Face", "face", None, "The face it goes on"),
         ("image", "Picture", "file",
@@ -2383,8 +2566,42 @@ class DecalDialog(FieldsDialog):
     )
 
 
+class BodyJointDialog(FieldsDialog):
+    TITLE, ICON = "Joint Between Bodies", "finger_joint"
+    NOTE = ("Model the two plates running into each other at the corner, "
+            "or one butting against the other, as two bodies of this "
+            "part. Where they meet is found by itself and shared out: "
+            "fingers, tabs in slots, or dovetails, with clearance so they "
+            "go together.")
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        names = [("", "Found where they meet")]
+        doc = getattr(host, "document", None)
+        for b in getattr(doc, "bodies", []) or []:
+            label = doc.solid_label(b.name) if hasattr(
+                doc, "solid_label") else b.name
+            names.append((b.name, label))
+        from ..core.printjoints import BodyJointFeature
+        self.FIELDS = (
+            ("kind", "Joint", "choice", BodyJointFeature.KINDS, ""),
+            ("body_a", "Body A", "choice", tuple(names),
+             "Gets the slots, and the fingers between B's"),
+            ("body_b", "Body B", "choice", tuple(names),
+             "Gets the tabs or tails"),
+            ("count", "How many", "int", (1, 60),
+             "Fingers along the joint, or tabs"),
+            ("tab", "Tab width", "expr", None, "Tabs and dovetails"),
+            ("angle", "Dovetail angle", "deg", None, "How much a tail "
+             "flares"),
+            ("clearance", "Clearance", "expr", None,
+             "Each side this much short of the other"),
+        )
+        super().__init__(host, feature, is_new, snapshot)
+
+
 class KnurlDialog(FieldsDialog):
     TITLE, ICON = "Knurl", "knurl"
+    FACE_PROMPT = "Select a round face"
     NOTE = ("Grooves round the outside of a round face, for grip: "
             "straight, or diamond wound both ways, cut into the solid.")
     FIELDS = (
@@ -2403,10 +2620,11 @@ class KnurlDialog(FieldsDialog):
 
 class TBoltPocketDialog(FieldsDialog):
     TITLE, ICON = "T-Bolt Pocket", "tbolt_pocket"
-    NOTE = ("At the sketch's points: the bolt's hole, and a pocket for "
+    NOTE = ("Click the sketch points it goes at: the bolt's hole, and a pocket for "
             "its head or nut below, open to one side to slide it in.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
+        ("point_ids", "At", "points", None, ""),
         ("bolt", "Bolt", "expr", None, ""),
         ("head", "Head", "expr", None, "Across the head or the nut"),
         ("head_height", "Head height", "expr", None, ""),
@@ -2421,7 +2639,9 @@ class TBoltPocketDialog(FieldsDialog):
 class DovetailDialog(FieldsDialog):
     TITLE, ICON = "Dovetail", "dovetail"
     NOTE = ("Along the sketch's lines: the tongue on one part, the groove "
-            "in the other, with clearance.")
+            "in the other, with clearance."
+            " Between two bodies of a part, found by itself: Joint"
+            " Between Bodies.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
         ("kind", "Make", "choice", (("tongue", "Tongue"),
@@ -2437,7 +2657,9 @@ class DovetailDialog(FieldsDialog):
 class FingerJointDialog(FieldsDialog):
     TITLE, ICON = "Finger Joint", "finger_joint"
     NOTE = ("Box joint fingers along the sketch's lines: side A on one "
-            "plate, side B on the other.")
+            "plate, side B on the other."
+            " Between two bodies of a part, found by itself: Joint"
+            " Between Bodies.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
         ("side", "Side", "choice", (("a", "A"), ("b", "B")), ""),
@@ -2463,8 +2685,12 @@ class RibDialog(FieldsDialog):
 
 
 class RestDialog(FieldsDialog):
-    TITLE, ICON = "Rest", "rest"
-    NOTE = "A flat landing over the sketch's region, raised or sunk."
+    TITLE, ICON = "Rest (Pad or Pocket)", "rest"
+    NOTE = ("A flat pad shaped like the sketched region: Raised stands it "
+            "up off the face (a landing for a switch, a label, a foot), "
+            "Recessed sinks it in (a pocket for a magnet, a rubber foot, a "
+            "nameplate). Its sides lean in by the draft so it prints and "
+            "moulds cleanly.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
         ("kind", "Make", "choice", (("raise", "Raised"),
@@ -2480,6 +2706,7 @@ class TwistLockDialog(FieldsDialog):
             "in the socket they turn into.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
+        ("point_ids", "At", "points", None, ""),
         ("kind", "Make", "choice", (("spigot", "Spigot"),
                                     ("socket", "Socket")), ""),
         ("diameter", "Diameter", "expr", None, ""),
@@ -3959,19 +4186,40 @@ class ShaftDialog(FeatureDialog):
         super().__init__(host, feature, "Shaft", "revolve", is_new, snapshot)
 
     def build(self):
+        self.start = SelectionField("Select a face")
+        self.start.setToolTip("The flat face the shaft starts on; it runs "
+                              "out of it")
+        self.start.pick_toggled.connect(lambda on: self._picking(on, "start"))
+        self.start.cleared.connect(lambda: self._clear("start_face"))
+        self.form.add("Start face", self.start)
+        self.centre = SelectionField("Select a hole or axis")
+        self.centre.setToolTip("A hole, a round face or an edge: the "
+                               "shaft's middle is on its axis")
+        self.centre.pick_toggled.connect(
+            lambda on: self._picking(on, "centre"))
+        self.centre.cleared.connect(lambda: self._clear("centre_on"))
+        self.form.add("Centred on", self.centre)
+        self.flip = QtWidgets.QCheckBox("Other way")
+        self.bind(self.flip)
+        self.form.add("", self.flip)
+        # with nothing picked, along an origin axis from the origin
         self.axis = QtWidgets.QComboBox()
         for key in ("X", "Y", "Z"):
             self.axis.addItem(key + " axis", key)
         self.bind(self.axis)
         self.form.add("Along", self.axis)
+        QtCore.QTimer.singleShot(0, self._first_pick)
 
         self.boolean_row()
         self.form.add_separator()
 
         self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
         self.table.setHorizontalHeaderLabels([c[1] for c in self.COLUMNS])
-        self.table.horizontalHeader().setSectionResizeMode(
-            QtWidgets.QHeaderView.Stretch)
+        # headers whole, not cut to "Diam..." in a narrow dialog
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+        header.setStretchLastSection(True)
+        self.table.setMinimumWidth(430)
         self.table.verticalHeader().setVisible(False)
         self.table.setMinimumHeight(150)
         self.table.setToolTip(
@@ -4001,13 +4249,81 @@ class ShaftDialog(FeatureDialog):
         self.bore = self.expression(self.feature.bore)
         self.bore.setToolTip("A hole through the middle, 0 for none")
         self.form.add("Bore", self.bore)
-        self.form.add_separator()
-        self.ox = self.expression(self.feature.origin[0])
-        self.form.add("Start X", self.ox)
-        self.oy = self.expression(self.feature.origin[1])
-        self.form.add("Start Y", self.oy)
-        self.oz = self.expression(self.feature.origin[2])
-        self.form.add("Start Z", self.oz)
+
+    # -- placed by picking -----------------------------------------------------
+
+    def _first_pick(self):
+        if self._closed:
+            return
+        if getattr(self.doc, "shape", None) is not None \
+                and not len(self.feature.start_face) \
+                and not len(self.feature.centre_on):
+            self.start.set_picking(True)
+
+    def _picking(self, on, which):
+        if on:
+            other = self.centre if which == "start" else self.start
+            if other.picking:
+                other.set_picking(False)
+        mode = None
+        if self.start.picking:
+            mode = "face"
+        elif self.centre.picking:
+            mode = "assembly"           # a round face or an edge
+        self.host.set_pick_mode(mode)
+
+    def wants_selection(self):
+        if self.start.picking:
+            return "face"
+        if self.centre.picking:
+            return "assembly"
+        return None
+
+    def _clear(self, attr):
+        setattr(self.feature, attr, RefSet())
+        self._sync_picks()
+        self.host.viewport.clear_selection()
+        self.preview()
+
+    def _sync_picks(self):
+        self.start.set_count(len(self.feature.start_face), "face")
+        n = len(self.feature.centre_on)
+        self.centre.set_count(n, "axis")
+        placed = bool(len(self.feature.start_face) or n)
+        self.form.set_visible(self.axis, not placed)
+        self.form.set_visible(self.flip, placed)
+
+    def on_selection(self):
+        if self._in_selection:
+            return
+        start = self.start.picking
+        if not start and not self.centre.picking:
+            return
+        base = self.host.pick_shape()
+        picked = (self.host.viewport.selected_faces() if start else
+                  self.host.viewport.selected_shapes())
+        if not picked or base is None:
+            return
+        self._in_selection = True
+        try:
+            refs = RefSet()
+            kind = "face" if start or picked[-1].ShapeType() == \
+                kernel.TopAbs_FACE else "edge"
+            refs.capture_from(base, kind, picked[-1:])
+            if start:
+                self.feature.start_face = refs
+                self.start.set_picking(False)
+                # then the hole or axis it is centred on
+                if not len(self.feature.centre_on):
+                    self.centre.set_picking(True)
+            else:
+                self.feature.centre_on = refs
+                self.centre.set_picking(False)
+            self._sync_picks()
+            self.host.viewport.clear_selection()
+        finally:
+            self._in_selection = False
+        self.preview()
 
     def _add_row(self, section=None):
         section = section or {"d": "10", "length": "10"}
@@ -4065,9 +4381,8 @@ class ShaftDialog(FeatureDialog):
             self._add_row(dict(section))
         self.chamfer.set_text(self.feature.chamfer)
         self.bore.set_text(self.feature.bore)
-        self.ox.set_text(self.feature.origin[0])
-        self.oy.set_text(self.feature.origin[1])
-        self.oz.set_text(self.feature.origin[2])
+        self.flip.setChecked(bool(self.feature.flip))
+        self._sync_picks()
 
     def store(self):
         self.feature.axis = self.axis.currentData()
@@ -4075,7 +4390,7 @@ class ShaftDialog(FeatureDialog):
         self.feature.sections = self.sections()
         self.feature.chamfer = self.chamfer.text()
         self.feature.bore = self.bore.text()
-        self.feature.origin = (self.ox.text(), self.oy.text(), self.oz.text())
+        self.feature.flip = self.flip.isChecked()
 
 
 class WorkPlaneDialog(FeatureDialog):
@@ -4220,8 +4535,21 @@ class WorkAxisDialog(FeatureDialog):
 
 
 class MoveDialog(FeatureDialog):
+    """Move Body.  Arrows at the body's middle drag it along X, Y and Z
+    and a ring turns it about Z; the fields follow, and can still be
+    typed.  Origin can be a point picked on the part."""
+
     def __init__(self, host, feature, is_new, snapshot=None):
+        self._triad = None
+        self._drag_from = None
+        self._pending = False
         super().__init__(host, feature, "Move Body", "move", is_new, snapshot)
+        viewport = getattr(host, "viewport", None)
+        if viewport is not None:
+            from .triad import Triad
+            self._triad = Triad(viewport, self._triad_moved,
+                                self._triad_done, turn=True)
+            QtCore.QTimer.singleShot(0, self._place_triad)
 
     def build(self):
         self.origin = QtWidgets.QComboBox()
@@ -4232,6 +4560,14 @@ class MoveDialog(FeatureDialog):
             "on the origin; the moves and turns below count from there")
         self.bind(self.origin)
         self.form.add("Origin", self.origin)
+        self.point = SelectionField("Select a point")
+        self.point.setToolTip("Click a corner, a face (its middle) or an "
+                              "edge (its midpoint) to be the origin")
+        self.point.pick_toggled.connect(
+            lambda on: self.host.set_pick_mode("project" if on else None))
+        self.point.cleared.connect(self._clear_point)
+        self.form.add("Point", self.point)
+        self.origin.currentIndexChanged.connect(lambda _i: self._sync())
         self.form.add_separator()
         self.dx = self.expression(self.feature.dx)
         self.form.add("Move X", self.dx)
@@ -4246,6 +4582,106 @@ class MoveDialog(FeatureDialog):
         self.form.add("Rotate Y", self.ry)
         self.rz = self.expression(self.feature.rz, "deg")
         self.form.add("Rotate Z", self.rz)
+        hint = QtWidgets.QLabel("Drag the arrows in the view to move it, "
+                                "the ring to turn it.")
+        hint.setProperty("hint", True)
+        hint.setWordWrap(True)
+        self.form.add("", hint)
+
+    def _sync(self):
+        on = self.origin.currentData() == "point"
+        self.form.set_visible(self.point, on)
+        if on and not self.feature.origin_at:
+            QtCore.QTimer.singleShot(0, lambda: self.point.set_picking(True))
+        elif not on and self.point.picking:
+            self.point.set_picking(False)
+
+    def _clear_point(self):
+        self.feature.origin_at = ""
+        self.point.set_count(0, "point")
+        self.preview()
+
+    def wants_selection(self):
+        return "project" if self.point.picking else None
+
+    def on_selection(self):
+        if not self.point.picking:
+            return
+        shapes = self.host.viewport.selected_shapes()
+        if not shapes:
+            return
+        from .triad import point_of
+        at = point_of(shapes[0])
+        if at is None:
+            return
+        self.feature.origin_at = "%s, %s, %s" % tuple(
+            _length_value(c) if abs(c) >= 0.005 else "0" for c in at)
+        self.point.set_count(1, "point")
+        self.point.set_picking(False)
+        self.host.viewport.clear_selection()
+        self.preview()
+
+    # -- the arrows ----------------------------------------------------------
+
+    @staticmethod
+    def _number(widget) -> float:
+        try:
+            return float(widget.value())
+        except Exception:                               # noqa: BLE001
+            return 0.0
+
+    def _place_triad(self):
+        if self._triad is None:
+            return
+        shape = getattr(self.doc, "shape", None)
+        if self._closed or shape is None or shape.IsNull():
+            self._triad.place(None)
+            return
+        x0, y0, z0, x1, y1, z1 = kernel.bounding_box(shape)
+        self._triad.place(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+
+    def _triad_moved(self, kind, index, amount):
+        if self._closed:
+            return
+        if self._drag_from is None:
+            self._drag_from = [self._number(w) for w in
+                               (self.dx, self.dy, self.dz, self.rz)]
+        start = self._drag_from
+        if kind == "move":
+            widget, value = (self.dx, self.dy, self.dz)[index], \
+                start[index] + amount
+            text = _length_value(value) if abs(value) >= 0.005 else "0"
+        elif kind == "turn":
+            widget, value = self.rz, start[3] + amount
+            text = "%g" % round(value, 1)
+        else:
+            return
+        widget.blockSignals(True)
+        widget.set_text(text)
+        widget.blockSignals(False)
+        if not self._pending:
+            self._pending = True
+            QtCore.QTimer.singleShot(0, self._catch_up)
+
+    def _triad_done(self, kind, index, amount):
+        self._triad_moved(kind, index, amount)
+        self._drag_from = None
+
+    def _catch_up(self):
+        self._pending = False
+        if not self._closed:
+            self.preview()
+
+    def preview(self):
+        super().preview()
+        if self._triad is not None and not self._closed:
+            self._place_triad()
+
+    def closeEvent(self, event):
+        if self._closed and self._triad is not None:
+            self._triad.close()
+            self._triad = None
+        super().closeEvent(event)
 
     def load(self):
         for widget, name in ((self.dx, "dx"), (self.dy, "dy"), (self.dz, "dz"),
@@ -4253,12 +4689,16 @@ class MoveDialog(FeatureDialog):
             widget.set_text(getattr(self.feature, name))
         self.origin.setCurrentIndex(max(0, self.origin.findData(
             self.feature.origin)))
+        self.point.set_count(1 if self.feature.origin_at else 0, "point")
+        self._sync()
 
     def store(self):
         for widget, name in ((self.dx, "dx"), (self.dy, "dy"), (self.dz, "dz"),
                              (self.rx, "rx"), (self.ry, "ry"), (self.rz, "rz")):
             setattr(self.feature, name, widget.text())
         self.feature.origin = self.origin.currentData() or ""
+        if self.feature.origin != "point":
+            self.feature.origin_at = ""
 
 
 class DirectEditDialog(FeatureDialog):
@@ -4277,8 +4717,145 @@ class DirectEditDialog(FeatureDialog):
     ]
 
     def __init__(self, host, feature, is_new, snapshot=None):
+        self._triad = None
+        self._centre = None             # the picked faces' middle, as picked
+        self._drag_from = None          # the move fields when a drag began
+        self._pending = False
         super().__init__(host, feature, "Direct Edit", "free_move", is_new,
                          snapshot)
+        viewport = getattr(host, "viewport", None)
+        if viewport is not None:
+            from .triad import Triad
+            self._triad = Triad(viewport, self._triad_moved,
+                                self._triad_done, turn=False)
+            QtCore.QTimer.singleShot(0, self._place_triad)
+
+    # -- arrows on the picked faces ------------------------------------------
+    #
+    # Click a face and X, Y and Z arrows stand on it; pull one and the face
+    # goes with it, the Move fields following.  In Rotate the ring turns it
+    # about the axis chosen; in Size one arrow along the face pushes it out.
+
+    def _faces_centre(self):
+        base = self.host.pick_shape()
+        if base is None or not len(self.feature.refs):
+            return None
+        try:
+            faces, _lost = self.feature.refs.resolve_all(base)
+        except Exception:                               # noqa: BLE001
+            return None
+        if not faces:
+            return None
+        return kernel.shape_centre(kernel.compound(faces))
+
+    @staticmethod
+    def _number(widget) -> float:
+        try:
+            return float(widget.value())
+        except Exception:                               # noqa: BLE001
+            try:
+                return float(widget.text())
+            except Exception:                           # noqa: BLE001
+                return 0.0
+
+    def _place_triad(self):
+        if self._triad is None:
+            return
+        mode = self.mode.value()
+        if self._closed or not len(self.feature.refs) or mode == "delete":
+            self._triad.place(None)
+            return
+        if self._centre is None:
+            self._centre = self._faces_centre()
+        if self._centre is None:
+            self._triad.place(None)
+            return
+        from .triad import AXES
+        if mode == "move":
+            at = tuple(self._centre[i] + self._number(w) for i, w in
+                       enumerate((self.dx, self.dy, self.dz)))
+            self._triad.turn = False
+            self._triad.enabled = [True, True, True]
+            self._triad.labels = ["X", "Y", "Z"]
+            self._triad.place(at, AXES)
+        elif mode == "rotate":
+            axis = {"X": 0, "Y": 1}.get(self.axis.currentData(), 2)
+            others = [AXES[k] for k in range(3) if k != axis]
+            self._triad.turn = True
+            self._triad.enabled = [False, False, False]
+            self._triad.place(self._centre, others + [AXES[axis]])
+        else:
+            # size: one arrow out of the solid, from the faces' middle
+            normal = (0.0, 0.0, 1.0)
+            base = self.host.pick_shape()
+            try:
+                faces, _l = self.feature.refs.resolve_all(base)
+                normal = kernel.face_normal(faces[0]) or normal
+            except Exception:                           # noqa: BLE001
+                pass
+            from .triad import _cross, _unit
+            n = _unit(normal)
+            helper = (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0)
+            u = _unit(_cross(helper, n))
+            v = _unit(_cross(n, u))
+            self._triad.turn = False
+            self._triad.enabled = [False, False, True]
+            self._triad.labels = ["", "", "Size"]
+            at = tuple(self._centre[i] + n[i] * self._number(self.distance)
+                       for i in range(3))
+            self._triad.place(at, [u, v, n])
+
+    def _triad_moved(self, kind, index, amount):
+        if self._closed:
+            return
+        if self._drag_from is None:
+            self._drag_from = {
+                "move": [self._number(w) for w in
+                         (self.dx, self.dy, self.dz)],
+                "turn": self._number(self.angle),
+                "size": self._number(self.distance)}
+        start = self._drag_from
+        mode = self.mode.value()
+        if kind == "move" and mode == "move":
+            widget = (self.dx, self.dy, self.dz)[index]
+            widget.blockSignals(True)
+            widget.set_text(_length_value(start["move"][index] + amount)
+                            if abs(start["move"][index] + amount) >= 0.005
+                            else "0")
+            widget.blockSignals(False)
+        elif kind == "move" and mode == "size":
+            self.distance.blockSignals(True)
+            self.distance.set_text(_length_value(start["size"] + amount)
+                                   if abs(start["size"] + amount) >= 0.005
+                                   else "0")
+            self.distance.blockSignals(False)
+        elif kind == "turn":
+            self.angle.blockSignals(True)
+            self.angle.set_text("%g" % round(start["turn"] + amount, 1))
+            self.angle.blockSignals(False)
+        if not self._pending:
+            self._pending = True
+            QtCore.QTimer.singleShot(0, self._catch_up)
+
+    def _triad_done(self, kind, index, amount):
+        self._triad_moved(kind, index, amount)
+        self._drag_from = None
+
+    def _catch_up(self):
+        self._pending = False
+        if not self._closed:
+            self.preview()
+
+    def preview(self):
+        super().preview()
+        if self._triad is not None and not self._closed:
+            self._place_triad()
+
+    def closeEvent(self, event):
+        if self._closed and self._triad is not None:
+            self._triad.close()
+            self._triad = None
+        super().closeEvent(event)
 
     def build(self):
         self.mode = SegmentedControl(self.MODES)
@@ -4314,7 +4891,10 @@ class DirectEditDialog(FeatureDialog):
         self.hint.setWordWrap(True)
         self.form.add("", self.hint)
 
-        self.mode.changed.connect(lambda _m: self._sync())
+        self.mode.changed.connect(lambda _m: (self._sync(),
+                                              self._place_triad()))
+        self.axis.currentIndexChanged.connect(
+            lambda _i: self._place_triad())
         QtCore.QTimer.singleShot(0, lambda: self.picker.set_picking(True))
 
     def _sync(self):
@@ -4339,6 +4919,7 @@ class DirectEditDialog(FeatureDialog):
         return "face" if self.picker.picking else None
 
     def _clear(self):
+        self._centre = None
         self.feature.refs = RefSet()
         self.picker.set_count(0, "face")
         self.host.viewport.clear_selection()
@@ -4363,6 +4944,7 @@ class DirectEditDialog(FeatureDialog):
                 else:
                     self.feature.refs.add(ref)
             self.picker.set_count(len(self.feature.refs), "face")
+            self._centre = None
             self.host.viewport.clear_selection()
         finally:
             self._in_selection = False
@@ -5074,6 +5656,7 @@ DIALOGS = {
     LipFeature: LipDialog,
     pj.TabSlotFeature: TabSlotDialog,
     pj.KnurlFeature: KnurlDialog,
+    pj.BodyJointFeature: BodyJointDialog,
     pj.DecalFeature: DecalDialog,
     _punch_feature(): PunchDialog,
     pj.TBoltPocketFeature: TBoltPocketDialog,

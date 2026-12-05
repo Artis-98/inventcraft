@@ -112,6 +112,43 @@ print("Assemble by Port, and Fit")
 b = place(base)
 p = place(peg)
 dlg = tools.by_port()
+pump()
+check("By Port asks for the port to move at once",
+      dlg.pick_moving.button.isChecked())
+from inventcraft.core.features import _line_of  # noqa: E402
+round_peg = [f for f in kernel.faces(p.placed()) if _line_of(f) is not None]
+round_base = [f for f in kernel.faces(b.placed())
+              if _line_of(f) is not None]
+real = win.viewport.selected_component_shapes
+held = []
+
+
+def once():
+    # read once, as a real pick is: clearing it empties the selection
+    out = list(held)
+    held.clear()
+    return out
+
+
+win.viewport.selected_component_shapes = once
+held.append((p.id, round_peg[0]))
+dlg.pick_moving.took()
+check("the peg and its shaft filled in, then on to where it goes",
+      dlg.moving.currentData() == p.id
+      and str(dlg.moving_port.currentData()).startswith("Shaft")
+      and dlg.pick_target.button.isChecked(),
+      (dlg.moving.currentData(), dlg.moving_port.currentData()))
+held.append((b.id, round_base[0]))
+dlg.pick_target.took()
+win.viewport.selected_component_shapes = real
+check("the plate and its hole", dlg.target.currentData() == b.id
+      and str(dlg.target_port.currentData()).startswith("Bore")
+      and not dlg.pick_target.button.isChecked(),
+      (dlg.target.currentData(), dlg.target_port.currentData()))
+dlg.reject()
+pump()
+check("the picks handed back", getattr(win, "view_picker", None) is None)
+dlg = tools.by_port()
 dlg.moving.setCurrentIndex(dlg.moving.findData(p.id))
 dlg.target.setCurrentIndex(dlg.target.findData(b.id))
 pump()
@@ -251,7 +288,39 @@ check("the board's holes in the plate", kernel.volume(lower.shape) < v1)
 dlg = tools.keepouts()
 found = dlg.check()
 check("Keep-outs checks", isinstance(found, list))
+n = len(tools.doc.keepouts)
+dlg.add()
+pump()
+zone = tools.doc.keepouts[-1]
+check("Add Box puts one in, no corners typed",
+      len(tools.doc.keepouts) == n + 1 and dlg.triad.origin is not None)
+vp = win.viewport
+tri = dlg.triad
+lo0 = list(zone["min"])
+length = tri._length()
+mid = tuple(tri.origin[i] + tri.axes[0][i] * length * 0.6 for i in range(3))
+g = vp.grabber(*vp.project(mid))
+check("its X arrow grabbed", g is not None and g.kind == "move")
+far = tuple(mid[i] + tri.axes[0][i] * 12.0 for i in range(3))
+g.move(*vp.project(far))
+g.finish()
+pump()
+check("dragged 12 along X", abs(zone["min"][0] - lo0[0] - 12) < 1.5
+      and abs(zone["min"][1] - lo0[1]) < 1e-9, (lo0, zone["min"]))
+w0 = zone["max"][0] - zone["min"][0]
+corner = tri.corners()[-1]
+cx, cy = vp.project(corner)
+ox, oy = vp.project(tri.origin)
+g = vp.grabber(cx, cy)
+check("a corner grabbed", g is not None and g.kind == "scale")
+g.move(int(ox + (cx - ox) * 2), int(oy + (cy - oy) * 2))
+g.finish()
+pump()
+check("pulled out twice as far, twice as big",
+      abs((zone["max"][0] - zone["min"][0]) / w0 - 2) < 0.2)
 dlg.close()
+check("the handles go with it", vp.grabber is None
+      or getattr(vp.grabber, "__self__", None) is not tri)
 dlg = tools.items()
 check("the features list shows them", dlg.list.count() >= 3,
       dlg.list.count())

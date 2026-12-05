@@ -411,4 +411,112 @@ def overlaps(doc, sheets=None):
                 if a[0] < nb[2] and nb[0] < a[2] and a[1] < nb[3] \
                         and nb[1] < a[3]:
                     out.append((sheet.name, "a framed note", na))
+        out += _off_the_page(sheet)
+        out += _labels_on_dimensions(sheet)
+    return out
+
+
+BORDER = 10.0           # the frame's distance in from the paper's edge
+
+
+def _text_box(note, view):
+    """Where a note's or leader's text sits on the paper, roughly:
+    (x0, y0, x1, y1), or None when it has no text of its own."""
+    text = (note.text or "").strip()
+    if not text or note.kind not in (dwg.NOTE, dwg.LEADER) \
+            or not note.points:
+        return None
+    ox, oy = (view.x, view.y) if view is not None else (0.0, 0.0)
+    box = getattr(note, "box", None)
+    x, y = note.points[-1 if note.kind == dwg.LEADER else 0][:2]
+    if box:
+        return (ox + x, oy + y - box[1], ox + x + box[0], oy + y)
+    h = note.size or 3.5
+    lines = text.split("\n")
+    w = max(len(line) for line in lines) * h * 0.62
+    tall = len(lines) * h * 1.4
+    return (ox + x, oy + y - tall, ox + x + w, oy + y)
+
+
+def keep_on_sheet(sheet, note) -> bool:
+    """Slide a note's or leader's text back inside the border if it runs
+    past it; True if it moved.  A leader keeps its arrow where it points."""
+    view = sheet.view(note.view)
+    b = _text_box(note, view)
+    if b is None:
+        return False
+    try:
+        width, height = dwg.sheet_extent(sheet.size, sheet.orientation,
+                                         getattr(sheet, "custom", None))
+    except Exception:                                   # noqa: BLE001
+        return False
+    dx = dy = 0.0
+    if b[2] > width - BORDER:
+        dx = (width - BORDER - 1.0) - b[2]
+    if b[0] + dx < BORDER:
+        dx = (BORDER + 1.0) - b[0]
+    if b[3] > height - BORDER:
+        dy = (height - BORDER - 1.0) - b[3]
+    if b[1] + dy < BORDER:
+        dy = (BORDER + 1.0) - b[1]
+    if not dx and not dy:
+        return False
+    i = -1 if note.kind == dwg.LEADER else 0
+    pt = list(note.points[i])
+    pt[0] += dx
+    pt[1] += dy
+    note.points[i] = pt
+    return True
+
+
+def _off_the_page(sheet):
+    """Notes and leaders whose text runs past the border."""
+    out = []
+    try:
+        width, height = dwg.sheet_extent(sheet.size, sheet.orientation,
+                                         getattr(sheet, "custom", None))
+    except Exception:                                   # noqa: BLE001
+        return out
+    for note in sheet.annotations:
+        b = _text_box(note, sheet.view(note.view))
+        if b is None:
+            continue
+        if b[0] < BORDER - 0.5 or b[1] < BORDER - 0.5 \
+                or b[2] > width - BORDER + 0.5 \
+                or b[3] > height - BORDER + 0.5:
+            first = (note.text or "").strip().split("\n")[0][:30]
+            out.append((sheet.name, 'the note "%s"' % first,
+                        "the edge of the sheet"))
+    return out
+
+
+def _labels_on_dimensions(sheet):
+    """A view's label (its name and scale under it) on top of one of the
+    view's dimensions."""
+    out = []
+    dims = (dwg.LINEAR, dwg.ALIGNED, dwg.DIAMETER, dwg.RADIUS,
+            dwg.ANGULAR)
+    for v in sheet.views:
+        p = getattr(v, "projection", None)
+        if p is None or not v.label_visible or not v.label:
+            continue
+        cy = v.y + p.box[1] - 6.0
+        half = len(v.label) * 3.5 * 0.62 / 2.0
+        label = (v.x - half, cy - 1.0, v.x + half, cy + 3.5)
+        for note in sheet.annotations:
+            if note.kind not in dims or len(note.points) < 2 \
+                    or note.view != v.id:
+                continue
+            off = list(note.offset or [0.0, 0.0]) + [0.0, 0.0]
+            pts = [pt[:2] for pt in note.points[:2]]
+            pts += [(q[0] + off[0], q[1] + off[1]) for q in pts]
+            xs = [v.x + q[0] for q in pts]
+            ys = [v.y + q[1] for q in pts]
+            # the dimension's line and its text, a few mm round it
+            d = (min(xs) - 1.0, min(ys) - 4.0, max(xs) + 1.0, max(ys) + 4.0)
+            if label[0] < d[2] and d[0] < label[2] and label[1] < d[3] \
+                    and d[1] < label[3]:
+                out.append((sheet.name, "the label of view %s" % (
+                    v.name or v.id), "a dimension"))
+                break
     return out

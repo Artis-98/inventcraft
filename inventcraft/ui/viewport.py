@@ -3145,6 +3145,16 @@ class Viewport(QtWidgets.QWidget):
                 ais.SetTextureScale(True, 1.0, 1.0)
                 ais.DisableTextureModulate()
                 ais.SetDisplayMode(3)
+                # a PNG's see-through parts stay see-through, rather than
+                # coming out black round a logo
+                try:
+                    from OCP.Graphic3d import Graphic3d_AlphaMode_MaskBlend
+                    drawer = ais.Attributes()
+                    drawer.SetupOwnShadingAspect()
+                    drawer.ShadingAspect().Aspect().SetAlphaMode(
+                        Graphic3d_AlphaMode_MaskBlend, 0.05)
+                except Exception:                       # noqa: BLE001
+                    pass
                 self.context.Display(ais, False)
                 self.context.Deactivate(ais)
                 self._decals.append(ais)

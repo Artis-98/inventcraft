@@ -163,6 +163,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     body_visibility_requested = QtCore.Signal(str, str)
     solid_rename_requested = QtCore.Signal(str, str)
     model_state_requested = QtCore.Signal(str, str, str)
+    # positional representations: (what, name, new name) - activate, new,
+    # update, rename, delete
+    representation_requested = QtCore.Signal(str, str, str)
     # Copy on a component, or on the assembly at the top
     copy_requested = QtCore.Signal(int)
     # the assembly tools' menu entries, by name: limits, drive, flexible,
@@ -288,6 +291,29 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             item.setData(0, ROLE_ID, key)
             item.setData(0, ROLE_OWNER, 0)
             item.setToolTip(0, "Point at it to see it in the view")
+
+        # positional representations, Inventor's Representations folder:
+        # the one in use in its name, each a double click to switch to
+        reps = getattr(doc, "representations", None)
+        if reps is not None:
+            from ..core.asmtools import MASTER
+            active = doc.representation or MASTER
+            folder = QtWidgets.QTreeWidgetItem(
+                root, ["Representations: %s" % active])
+            folder.setIcon(0, icons.icon("representations", 16))
+            folder.setData(0, ROLE_KIND, "reps")
+            folder.setToolTip(0, "Positions kept by name: open and shut, "
+                                 "folded and working. Right click for New.")
+            for name in [MASTER] + [n for n in reps if n != MASTER]:
+                item = QtWidgets.QTreeWidgetItem(folder, [name])
+                item.setIcon(0, icons.icon("representations", 16))
+                item.setData(0, ROLE_KIND, "rep")
+                item.setData(0, ROLE_ID, name)
+                if name == active:
+                    f = item.font(0)
+                    f.setBold(True)
+                    item.setFont(0, f)
+                item.setToolTip(0, "Double click to switch to it")
 
         if not doc.occurrences:
             empty = QtWidgets.QTreeWidgetItem(
@@ -696,10 +722,16 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             if item.childCount():
                 self._expanded[self._key(item)] = item.isExpanded()
 
+    # folded until opened: every part's own Origin opened at once made the
+    # tree of a few parts a long scroll of planes and axes
+    FOLDED = ("origin", "occurrence_origin", "reps")
+
     def _restore_expansion(self) -> None:
         for item in self._iter_items():
             if item.childCount():
-                item.setExpanded(self._expanded.get(self._key(item), True))
+                folded = item.data(0, ROLE_KIND) in self.FOLDED
+                item.setExpanded(self._expanded.get(self._key(item),
+                                                    not folded))
 
     def _iter_items(self):
         it = QtWidgets.QTreeWidgetItemIterator(self)
@@ -843,6 +875,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 self.occurrence_activated.emit(
                     int(item.data(0, ROLE_OWNER)))
             return
+        if kind == "rep":
+            self.representation_requested.emit(
+                "activate", str(item.data(0, ROLE_ID)), "")
+            return
         if kind == "occurrence":
             self.occurrence_activated.emit(int(item.data(0, ROLE_ID)))
         elif kind == "frame_member":
@@ -867,6 +903,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             return
         kind = item.data(0, ROLE_KIND)
         menu = QtWidgets.QMenu(self)
+        if kind in ("reps", "rep"):
+            self._rep_menu(menu, item, kind)
+            show_tree_menu(menu, self, pos)
+            return
 
         if kind == "frame_member":
             if not item.isSelected():
@@ -1106,6 +1146,38 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             place.triggered.connect(self.place_requested.emit)
 
         show_tree_menu(menu, self, pos)
+
+    def _rep_menu(self, menu, item, kind) -> None:
+        from ..core.asmtools import MASTER
+        emit = self.representation_requested.emit
+        new = menu.addAction(icons.icon("representations", 16),
+                             "New Representation...")
+
+        def ask_new():
+            text, ok = QtWidgets.QInputDialog.getText(
+                self, "New Representation", "Name (keeps the assembly as "
+                "it is now):")
+            if ok and text.strip():
+                emit("new", text.strip(), "")
+        new.triggered.connect(ask_new)
+        if kind != "rep":
+            return
+        name = str(item.data(0, ROLE_ID))
+        menu.addSeparator()
+        menu.addAction("Activate").triggered.connect(
+            lambda: emit("activate", name, ""))
+        menu.addAction("Update from Now").triggered.connect(
+            lambda: emit("update", name, ""))
+        if name != MASTER:
+            def ask_rename():
+                text, ok = QtWidgets.QInputDialog.getText(
+                    self, "Rename Representation", "Name:",
+                    QtWidgets.QLineEdit.Normal, name)
+                if ok and text.strip() and text.strip() != name:
+                    emit("rename", name, text.strip())
+            menu.addAction("Rename...").triggered.connect(ask_rename)
+            menu.addAction(icons.icon("delete", 16), "Delete").triggered\
+                .connect(lambda: emit("delete", name, ""))
 
     def _rename(self, occurrence_id: int, current: str) -> None:
         text, ok = QtWidgets.QInputDialog.getText(

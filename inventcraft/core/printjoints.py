@@ -166,6 +166,7 @@ class TBoltPocketFeature(Feature):
     icon: str = "hole"
     name: str = "T-Bolt Pocket"
     sketch_id: int = 0
+    point_ids: List[int] = field(default_factory=list)
     bolt: str = "5"
     head: str = "8.5"
     head_height: str = "3.5"
@@ -180,7 +181,8 @@ class TBoltPocketFeature(Feature):
 
     def build(self, ctx: BuildContext) -> None:
         ctx.require_shape(self.name)
-        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name)
+        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name,
+                                         self.point_ids)
         x0, y0, n = _plane_axes(plane, self.flip)
         bolt, head, hh, depth, run, c = _evaluate(
             ctx, self, "bolt", "head", "head_height", "depth", "open",
@@ -360,6 +362,206 @@ class FingerJointFeature(Feature):
         self.flip = bool(data.get("flip", False))
 
 
+# ------------------------------------------------- joint between bodies
+
+def _box_axes(shape):
+    """A box-like region's middle, its three edge directions and lengths,
+    longest first: the overlap of two plates is a long thin box."""
+    b = kernel.bounding_box(shape)
+    lo, hi = np.array(b[:3]), np.array(b[3:])
+    size = hi - lo
+    order = list(np.argsort(-size))
+    axes = [np.eye(3)[k] for k in order]
+    return (lo + hi) / 2.0, axes, [float(size[k]) for k in order]
+
+
+def _volume(shape) -> float:
+    try:
+        return float(kernel.volume(shape))
+    except Exception:                                   # noqa: BLE001
+        return 0.0
+
+
+def _contact_region(a, b):
+    """Where two bodies meet, as a solid: their overlap when they overlap
+    (two plates both run to the corner), else the patch where one butts
+    against the other pushed through the one it butts against, which is
+    what the joint is then cut from.  (region, b_grows) or (None, False);
+    b_grows says the region is added to b first."""
+    try:
+        common = kernel.boolean(a, b, "intersect")
+    except kernel.KernelError:
+        common = None                   # they share nothing
+    if common is not None and _volume(common) > 1e-3:
+        return common, False
+    # butting: faces of b lying on a face of a, back to back
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    for fb in kernel.faces(b):
+        nb = kernel.face_normal(fb)
+        if nb is None:
+            continue
+        cb = np.array(kernel.shape_centre(fb))
+        for fa in kernel.faces(a):
+            na = kernel.face_normal(fa)
+            if na is None or float(np.dot(na, nb)) > -0.999:
+                continue
+            ca = np.array(kernel.shape_centre(fa))
+            if abs(float(np.dot(ca - cb, na))) > 1e-4:
+                continue
+            patch = BRepAlgoAPI_Common(fa, fb).Shape()
+            area = sum(kernel.face_area(f) for f in kernel.faces(patch))
+            if area < 1e-3:
+                continue
+            # through a, the way b looks into it
+            box = kernel.bounding_box(a)
+            corners = np.array([(box[i], box[j + 1], box[k + 2])
+                                for i in (0, 3) for j in (0, 3)
+                                for k in (0, 3)])
+            deep = float(((corners - ca) @ np.array(nb)).max())
+            if deep <= 1e-6:
+                continue
+            return kernel.extrude(patch, tuple(nb), deep), True
+    return None, False
+
+
+@dataclass
+class BodyJointFeature(Feature):
+    """A joint made between two bodies of a part where they meet, found
+    by itself: model the two plates running into each other at the corner
+    (or one butting against the other) and the overlap is shared out
+    between them.  ``kind`` finger: box joint fingers, every other one
+    each's; tabs: ``count`` tabs of ``tab`` wide on body b, slots in body
+    a; dovetail: the same with tails ``angle`` degrees wider at the end.
+    Each side is ``clearance`` short of the other so they go together."""
+
+    type_name: str = "body_joint"
+    icon: str = "finger_joint"
+    name: str = "Joint Between Bodies"
+    kind: str = "finger"             # finger / tabs / dovetail
+    body_a: str = ""                 # "" : the first two that meet
+    body_b: str = ""
+    count: int = 5
+    tab: str = "10"
+    angle: str = "10"
+    clearance: str = "0.15"
+
+    KINDS = (("finger", "Finger joint"), ("tabs", "Tab and slot"),
+             ("dovetail", "Dovetail"))
+
+    def _pair(self, ctx):
+        live = list(ctx.live)
+        named = {b.name: b for b in live}
+        if self.body_a and self.body_b:
+            a, b = named.get(self.body_a), named.get(self.body_b)
+            if a is None or b is None:
+                raise FeatureError("%s: no body %s" % (self.name, (
+                    self.body_a if a is None else self.body_b)))
+            return a, b
+        for i, a in enumerate(live):
+            for b in live[i + 1:]:
+                ba, bb = kernel.bounding_box(a.shape), \
+                    kernel.bounding_box(b.shape)
+                if any(ba[k] > bb[k + 3] + 1e-6 or bb[k] > ba[k + 3] + 1e-6
+                       for k in range(3)):
+                    continue
+                region, _g = _contact_region(a.shape, b.shape)
+                if region is not None:
+                    return a, b
+        raise FeatureError("%s: no two bodies meet; model the plates "
+                           "running into each other at the corner"
+                           % self.name)
+
+    def build(self, ctx: BuildContext) -> None:
+        if len(ctx.live) < 2:
+            raise FeatureError("%s: it needs a part of two bodies or more"
+                               % self.name)
+        a, b = self._pair(ctx)
+        region, b_grows = _contact_region(a.shape, b.shape)
+        if region is None:
+            raise FeatureError("%s: %s and %s do not meet" % (
+                self.name, a.name, b.name))
+        c = ctx.evaluate(self.clearance, "%s clearance" % self.name)
+        centre, axes, size = _box_axes(region)
+        along, length = axes[0], size[0]
+        k = max(int(self.count), 1)
+        # the stretches along the joint that are b's (the rest are a's)
+        spans = []
+        if self.kind == "finger":
+            k = max(k, 2)
+            pitch = length / k
+            if pitch - 2 * c < MIN_WALL:
+                raise FeatureError("%s: fingers under %.1f mm do not print"
+                                   % (self.name, MIN_WALL))
+            spans = [(i * pitch, (i + 1) * pitch) for i in range(1, k, 2)]
+        else:
+            w = ctx.evaluate(self.tab, "%s tab" % self.name)
+            if w <= 2 * c or w * k > length:
+                raise FeatureError("%s: %d tabs of %g do not fit in %.1f"
+                                   % (self.name, k, w, length))
+            gap = (length - w * k) / (k + 1)
+            spans = [(gap + i * (w + gap), gap + i * (w + gap) + w)
+                     for i in range(k)]
+        start = centre - along * (length / 2.0)
+        u, v = axes[1], axes[2]
+        su, sv = size[1], size[2]
+        flare = math.tan(math.radians(ctx.evaluate(
+            self.angle, "%s angle" % self.name))) if \
+            self.kind == "dovetail" else 0.0
+
+        def piece(t0, t1, grow):
+            """One stretch of the overlap, ``grow`` longer at each end;
+            a dovetail's flares across the u way."""
+            lo = np.array(start + along * (t0 - grow))
+            hi = np.array(start + along * (t1 + grow))
+            if flare:
+                # trapezoid in the along/u plane: wider at +u
+                ex = flare * su
+                corners = [lo - u * su / 2, hi - u * su / 2,
+                           hi + along * ex + u * su / 2,
+                           lo - along * ex + u * su / 2]
+            else:
+                corners = [lo - u * su / 2, hi - u * su / 2,
+                           hi + u * su / 2, lo + u * su / 2]
+            from .printfeatures import _polygon_face
+            face = _polygon_face([tuple(p - v * (sv / 2 + 0.01))
+                                  for p in corners])
+            return kernel.extrude(face, tuple(v), sv + 0.02)
+
+        # a's: everything along the joint that is not b's
+        edges = [0.0] + [t for span in spans for t in span] + [length]
+        if b_grows:
+            b.shape = kernel.boolean(b.shape, region, "join")
+        # each takes from the other what is the other's, with clearance
+        cut_from_b = [piece(edges[i], edges[i + 1], c)
+                      for i in range(0, len(edges) - 1, 2)
+                      if edges[i + 1] - edges[i] > 1e-6]
+        cut_from_a = [piece(t0, t1, c) for t0, t1 in spans]
+        a.shape = kernel.boolean(a.shape, _combine(cut_from_a), "cut")
+        b.shape = kernel.boolean(b.shape, _combine(cut_from_b), "cut")
+
+    def summary(self) -> str:
+        label = dict(self.KINDS).get(self.kind, self.kind)
+        who = ("%s and %s" % (self.body_a, self.body_b)
+               if self.body_a and self.body_b else "where bodies meet")
+        return "%s: %s, %s" % (self.name, label.lower(), who)
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"kind": self.kind, "body_a": self.body_a,
+                "body_b": self.body_b, "count": self.count, "tab": self.tab,
+                "angle": self.angle, "clearance": self.clearance}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.kind = str(data.get("kind", "finger"))
+        if self.kind not in ("finger", "tabs", "dovetail"):
+            self.kind = "finger"
+        self.body_a = str(data.get("body_a", ""))
+        self.body_b = str(data.get("body_b", ""))
+        self.count = int(data.get("count", 5) or 1)
+        for key, default in (("tab", "10"), ("angle", "10"),
+                             ("clearance", "0.15")):
+            setattr(self, key, str(data.get(key, default)))
+
+
 # ---------------------------------------------------------------- rib
 
 @dataclass
@@ -518,6 +720,7 @@ class TwistLockFeature(Feature):
     icon: str = "revolve"
     name: str = "Twist Lock"
     sketch_id: int = 0
+    point_ids: List[int] = field(default_factory=list)
     kind: str = "spigot"             # spigot / socket
     diameter: str = "20"
     lugs: int = 3
@@ -534,7 +737,8 @@ class TwistLockFeature(Feature):
         return [self.sketch_id]
 
     def build(self, ctx: BuildContext) -> None:
-        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name)
+        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name,
+                                         self.point_ids)
         x, y, n = _plane_axes(plane, self.flip)
         dia, w, out, th, at, c = _evaluate(
             ctx, self, "diameter", "lug_width", "lug_height",
@@ -1235,7 +1439,8 @@ def decal_round(mark, w: float, h: float, dx: float, dy: float):
 
 JOINT_FEATURES = (TabSlotFeature, TBoltPocketFeature, DovetailFeature,
                   FingerJointFeature, RibFeature, RestFeature,
-                  TwistLockFeature, KnurlFeature, DecalFeature)
+                  TwistLockFeature, KnurlFeature, DecalFeature,
+                  BodyJointFeature)
 
 
 def _register() -> None:

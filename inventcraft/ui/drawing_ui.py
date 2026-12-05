@@ -1332,9 +1332,21 @@ class DrawingController(QtCore.QObject):
             return None
         doc.push_undo()
         box = view.projection.box
-        note = manual._note(doc, sheet, view,
-                            sheetrules.bend_table_text(rows),
+        text = sheetrules.bend_table_text(rows)
+        note = manual._note(doc, sheet, view, text,
                             view.x + box[2] + 12.0, view.y + box[3], 2.5)
+        tb = manual._text_box(note, view)
+        width, _h = dwg.sheet_extent(sheet.size, sheet.orientation,
+                                     getattr(sheet, "custom", None))
+        if tb is not None and tb[2] > width - manual.BORDER:
+            # no room on the right: on the left of the view, or under it
+            wide = tb[2] - tb[0]
+            left = view.x + box[0] - 12.0 - wide
+            if left > manual.BORDER:
+                note.points[0] = [left - view.x, box[3]]
+            else:
+                note.points[0] = [box[0], box[1] - 10.0]
+        manual.keep_on_sheet(sheet, note)
         doc.modified = True
         self.rebuild()
         self.host.status_message.setText(
@@ -2057,6 +2069,9 @@ class DrawingController(QtCore.QObject):
         for view in targets:
             for note in autodim.for_view(doc, sheet, view, self.generator):
                 doc.add_annotation(sheet, note)
+                # a hole note pointing at the right edge ran off the sheet
+                from ..core import manual
+                manual.keep_on_sheet(sheet, note)
                 made.append(note)
         if made:
             doc.modified = True

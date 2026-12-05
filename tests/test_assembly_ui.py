@@ -322,10 +322,18 @@ def _constraint_rows(item):
                if item.child(i).data(0, AB.ROLE_KIND) == "constraint")
 
 
+def _parts_in_tree():
+    # by what they are, not their row: Origin and Representations come
+    # before them
+    from inventcraft.ui import assembly_browser as AB
+    root = win.assembly_ui.browser.topLevelItem(0)
+    return [root.child(i) for i in range(root.childCount())
+            if root.child(i).data(0, AB.ROLE_KIND) == "occurrence"]
+
+
 check("the tree nests it under both parts",
-      _constraint_rows(win.assembly_ui.browser.topLevelItem(0).child(1)) == 1
-      and _constraint_rows(
-          win.assembly_ui.browser.topLevelItem(0).child(2)) == 1)
+      len(_parts_in_tree()) >= 2
+      and all(_constraint_rows(item) == 1 for item in _parts_in_tree()[:2]))
 
 print("the ribbon's Flush button opens a mate on the flush solution")
 win.assembly_ui.constrain(FLUSH)

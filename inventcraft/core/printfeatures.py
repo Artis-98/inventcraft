@@ -376,6 +376,13 @@ class LighteningFeature(Feature):
                                     (a, b + cell)])
         tools = []
         least = 0.15 * cell * cell
+        # through: as deep as the part goes below the face and a hair, not
+        # the whole body's diagonal, which the preview drew as tall pillars
+        b = kernel.bounding_box(ctx.shape)
+        corners = np.array([(b[i], b[j + 1], b[k + 2]) for i in (0, 3)
+                            for j in (0, 3) for k in (0, 3)])
+        below = float(((o - corners) @ n).max())
+        through = max(0.5, below) + 1.0
         for poly in windows:
             square = _polygon_face([o + x * a + y * b for a, b in poly])
             for piece in _faces_op(square, region, "common"):
@@ -387,10 +394,8 @@ class LighteningFeature(Feature):
                 if depth > 0:
                     tools.append(_along(piece, -n, depth))
                 else:
-                    b = kernel.bounding_box(ctx.shape)
-                    reach = math.dist(b[:3], b[3:]) + 1.0
-                    start = kernel.translate(piece, tuple(n * 0.5))
-                    tools.append(_along(start, -n, reach))
+                    tools.append(_along(kernel.translate(
+                        piece, tuple(n * 0.5)), -n, through))
         if not tools:
             raise FeatureError("%s: no window fits inside the margins; "
                                "make the cell smaller" % self.name)
@@ -419,12 +424,21 @@ class LighteningFeature(Feature):
 # -- plastic part features ------------------------------------------------------
 
 
-def _sketch_points(ctx: BuildContext, sketch_id: int, what: str):
+def _sketch_points(ctx: BuildContext, sketch_id: int, what: str,
+                   only=None):
+    """A sketch's points as 3D points; ``only`` (point ids picked in the
+    view) narrows it to those."""
     sketch = ctx.sketches.get(sketch_id)
     if sketch is None:
         raise FeatureError("%s: its sketch is missing or suppressed" % what)
-    pids = [pid for pid, kind in hole_centres(sketch).items()
-            if kind != "arc"]
+    if only:
+        pids = [int(p) for p in only if int(p) in sketch.points]
+        if not pids:
+            raise FeatureError("%s: the points picked are gone from the "
+                               "sketch" % what)
+    else:
+        pids = [pid for pid, kind in hole_centres(sketch).items()
+                if kind != "arc"]
     if not pids:
         raise FeatureError("%s: place points or circles in the sketch"
                            % what)
@@ -451,6 +465,7 @@ class BossFeature(Feature):
     icon: str = "extrude"
     name: str = "Boss"
     sketch_id: int = 0
+    point_ids: List[int] = field(default_factory=list)
     outer: str = "8"
     hole: str = "2.6"
     height: str = "10"
@@ -464,7 +479,8 @@ class BossFeature(Feature):
         return [self.sketch_id]
 
     def build(self, ctx: BuildContext) -> None:
-        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name)
+        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name,
+                                         self.point_ids)
         x, y, n = _plane_axes(plane, self.flip)
         outer = ctx.evaluate(self.outer, "%s outer" % self.name)
         hole = ctx.evaluate(self.hole, "%s hole" % self.name)
@@ -537,6 +553,7 @@ class SnapFitFeature(Feature):
     icon: str = "extrude"
     name: str = "Snap Fit"
     sketch_id: int = 0
+    point_ids: List[int] = field(default_factory=list)
     length: str = "12"
     thickness: str = "1.6"
     width: str = "5"
@@ -551,7 +568,8 @@ class SnapFitFeature(Feature):
         return [self.sketch_id]
 
     def build(self, ctx: BuildContext) -> None:
-        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name)
+        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name,
+                                         self.point_ids)
         x0, y0, n = _plane_axes(plane, self.flip)
         length = ctx.evaluate(self.length, "%s length" % self.name)
         t = ctx.evaluate(self.thickness, "%s thickness" % self.name)

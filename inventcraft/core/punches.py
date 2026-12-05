@@ -21,7 +21,8 @@ from . import kernel
 from .features import BuildContext, Feature, FeatureError
 from .printfeatures import _along, _plane_axes, _polygon_face, _sketch_points
 
-SHAPES = ("round", "square", "rect", "obround", "d", "double_d", "keyhole")
+SHAPES = ("round", "square", "rect", "obround", "d", "double_d", "keyhole",
+          "outline")
 
 
 @dataclass
@@ -31,10 +32,17 @@ class Punch:
     a: float                # diameter, side, length
     b: float = 0.0          # width, across the flat(s), the small end
     c: float = 0.0          # a keyhole's centre to centre
+    # shape "outline": any shape of your own, drawn in a sketch, as the
+    # points round it about its middle
+    points: List[List[float]] = field(default_factory=list)
 
     def outline(self, n: int = 48) -> List[tuple]:
         """The punch's outline in its own frame, (x, y) points."""
         s, a, b, c = self.shape, self.a, self.b, self.c
+        if s == "outline":
+            if len(self.points) < 3:
+                raise ValueError("an outline punch needs its points")
+            return [(float(x), float(y)) for x, y in self.points]
         if s == "round":
             return [(a / 2 * math.cos(2 * math.pi * k / n),
                      a / 2 * math.sin(2 * math.pi * k / n))
@@ -74,6 +82,8 @@ class Punch:
         raise ValueError("no punch shape %r" % s)
 
     def describe(self) -> str:
+        if self.shape == "outline":
+            return "own outline, %g x %g" % (self.a, self.b)
         if self.shape == "round":
             return "⌀%g" % self.a
         if self.shape == "square":
@@ -122,16 +132,84 @@ BUILT_IN = [
 
 
 def _file() -> str:
+    """Where your own punches were kept before they moved to the library
+    folder; still read, and emptied as each is saved again."""
     from .prefs import config_dir
     return os.path.join(config_dir(), "punches.json")
 
 
-def own() -> List[Punch]:
+def library_folder() -> str:
+    """Your own punches: one JSON file each, in a Punches folder beside
+    your own steel profiles, so the whole library is in one place."""
+    from .frames import library_folder as profiles
+    return os.path.join(profiles(), "punches")
+
+
+def _safe(name: str) -> str:
+    keep = "".join(ch if ch.isalnum() or ch in " -_.," else "_"
+                   for ch in name).strip()
+    return (keep or "punch") + ".json"
+
+
+def _from_dict(d) -> Punch:
+    d = dict(d)
+    d.setdefault("points", [])
+    return Punch(**{k: d[k] for k in ("name", "shape", "a", "b", "c",
+                                       "points") if k in d})
+
+
+def _legacy() -> List[Punch]:
     try:
         with open(_file(), encoding="utf-8") as fp:
-            return [Punch(**p) for p in json.load(fp)]
+            return [_from_dict(p) for p in json.load(fp)]
     except (OSError, ValueError, TypeError):
         return []
+
+
+def own() -> List[Punch]:
+    out: List[Punch] = []
+    folder = library_folder()
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            if not name.lower().endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8") as fp:
+                    out.append(_from_dict(json.load(fp)))
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+    names = {p.name for p in out}
+    return out + [p for p in _legacy() if p.name not in names]
+
+
+def outline_from_sketch(sketch) -> List[List[float]]:
+    """A closed shape drawn in a sketch, as an outline punch's points about
+    its own middle: the biggest closed region, its outer edge."""
+    from OCP.BRepTools import BRepTools
+    faces = kernel.sketch_faces(sketch)
+    if not faces:
+        raise ValueError("the sketch has no closed shape")
+    face = max(faces, key=kernel.face_area)
+    wire = BRepTools.OuterWire_s(face)
+    pts = []
+    for e in kernel.explore(wire, kernel.TopAbs_EDGE):
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.GeomAbs import GeomAbs_Line
+        from OCP.TopoDS import TopoDS
+        c = BRepAdaptor_Curve(TopoDS.Edge_s(e))
+        f, l = c.FirstParameter(), c.LastParameter()
+        steps = 1 if c.GetType() == GeomAbs_Line else 16
+        for k in range(steps):
+            q = c.Value(f + (l - f) * k / steps)
+            u, v = sketch.plane.to_2d((q.X(), q.Y(), q.Z())) \
+                if hasattr(sketch.plane, "to_2d") else (q.X(), q.Y())
+            pts.append([float(u), float(v)])
+    if len(pts) < 3:
+        raise ValueError("the shape is too simple for an outline")
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+    return [[round(x - cx, 4), round(y - cy, 4)] for x, y in pts]
 
 
 def library() -> List[Punch]:
@@ -150,20 +228,47 @@ def find(name: str) -> Punch:
 def save(punch: Punch) -> str:
     if punch.shape not in SHAPES:
         raise ValueError("a punch is %s" % ", ".join(SHAPES))
+    if punch.shape == "outline":
+        if len(punch.points) < 3:
+            raise ValueError("draw the punch's shape in a sketch first")
+        xs = [p[0] for p in punch.points]
+        ys = [p[1] for p in punch.points]
+        punch.a = round(max(xs) - min(xs), 3)
+        punch.b = round(max(ys) - min(ys), 3)
     if punch.a <= 0:
         raise ValueError("a punch needs a size")
-    mine = [p for p in own() if p.name != punch.name] + [punch]
-    path = _file()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    folder = library_folder()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, _safe(punch.name))
     with open(path, "w", encoding="utf-8") as fp:
-        json.dump([asdict(p) for p in mine], fp, indent=1)
+        json.dump(asdict(punch), fp, indent=1)
+    _drop_legacy(punch.name)
     return path
 
 
-def remove(name: str) -> None:
-    mine = [p for p in own() if p.name != name]
+def _drop_legacy(name: str) -> None:
+    old = _legacy()
+    if not any(p.name == name for p in old):
+        return
     with open(_file(), "w", encoding="utf-8") as fp:
-        json.dump([asdict(p) for p in mine], fp, indent=1)
+        json.dump([asdict(p) for p in old if p.name != name], fp, indent=1)
+
+
+def remove(name: str) -> None:
+    folder = library_folder()
+    if os.path.isdir(folder):
+        for fn in os.listdir(folder):
+            full = os.path.join(folder, fn)
+            try:
+                # read and closed before it goes: Windows will not delete
+                # a file that is still open
+                with open(full, encoding="utf-8") as fp:
+                    held = json.load(fp).get("name")
+                if held == name:
+                    os.remove(full)
+            except (OSError, ValueError, AttributeError):
+                continue
+    _drop_legacy(name)
 
 
 @dataclass
@@ -175,6 +280,7 @@ class PunchFeature(Feature):
     icon: str = "punch"
     name: str = "Punch"
     sketch_id: int = 0
+    point_ids: List[int] = field(default_factory=list)
     tool: str = "Round 5"
     angle: str = "0"
     depth: str = "0"                # 0: through
@@ -185,7 +291,8 @@ class PunchFeature(Feature):
 
     def build(self, ctx: BuildContext) -> None:
         ctx.require_shape(self.name)
-        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name)
+        _s, plane, points = _sketch_points(ctx, self.sketch_id, self.name,
+                                         self.point_ids)
         x0, y0, n = _plane_axes(plane, self.flip)
         try:
             punch = find(self.tool)

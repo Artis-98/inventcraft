@@ -1571,6 +1571,9 @@ class MainWindow(QtWidgets.QMainWindow):
                  "sketch lines", pj.DovetailFeature),
                 ("finger_joint", "Finger Joint", "Box joint fingers along a "
                  "plate's edge", pj.FingerJointFeature),
+                ("finger_joint", "Joint Between Bodies", "Fingers, tabs or "
+                 "dovetails where two bodies of the part meet, found by "
+                 "itself", pj.BodyJointFeature),
                 ("tbolt_pocket", "T-Bolt Pocket", "A bolt's hole with a "
                  "pocket for its head, open to slide it in",
                  pj.TBoltPocketFeature),
@@ -1657,6 +1660,13 @@ class MainWindow(QtWidgets.QMainWindow):
             "section", "Section View",
             "Cut the view open at a flat face or a plane", checkable=True)
         self.section_btn.toggled.connect(self._toggle_section)
+        from ..core import prefs as _user_prefs
+        self.cog_btn = panel.add_small(
+            "tip_over", "Centre of Gravity",
+            "Show where the centre of gravity is; it stays on, and moves "
+            "as the model changes", checkable=True)
+        self.cog_btn.setChecked(bool(_user_prefs.prefs().show_cog))
+        self.cog_btn.toggled.connect(self.set_show_cog)
         frame = panel.add_small("frame_time", "Frame Time",
                                 "Show how long each frame takes to draw, "
                                 "in the status bar", checkable=True)
@@ -1691,6 +1701,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.doc_properties.update_from(target)
             except Exception:
                 pass
+        self.draw_cog()
         if props:
             unit = unitlib.known(getattr(target, "units", "mm") or "mm")
             self.status_message.setStyleSheet("")
@@ -4340,6 +4351,68 @@ class MainWindow(QtWidgets.QMainWindow):
             self.session.record_sources(entry)
         self._sync_update_button()
         self.run_rules()
+        self.draw_cog()
+
+    # -- View, Centre of Gravity ------------------------------------------------
+
+    def set_show_cog(self, on: bool) -> None:
+        from ..core import prefs as user_prefs
+        p = user_prefs.prefs()
+        if bool(p.show_cog) != bool(on):
+            p.show_cog = bool(on)
+            try:
+                p.save()
+            except OSError:
+                pass
+        self.draw_cog()
+
+    def cog(self):
+        """Where the centre of gravity of what is on screen is, or None."""
+        try:
+            if self.in_assembly and self.assembly is not None:
+                from ..core import asmcheck
+                mass, at = asmcheck.centre_of_gravity(self.assembly)
+                return tuple(float(c) for c in at) if mass > 0 else None
+            if self.in_part and self.document.shape is not None:
+                _v, at = kernel.volume_and_centre(self.document.shape)
+                return tuple(float(c) for c in at)
+        except Exception:                               # noqa: BLE001
+            return None
+        return None
+
+    def draw_cog(self) -> None:
+        """The centre of gravity's mark: a point, three short axes and CG,
+        drawn over the model while the View switch is on."""
+        vp = getattr(self, "viewport", None)
+        if vp is None:
+            return
+        old = getattr(self, "_cog_drawn", None)
+        if old:
+            vp.remove_drawn(old)
+        self._cog_drawn = []
+        btn = getattr(self, "cog_btn", None)
+        if btn is None or not btn.isChecked():
+            vp.redraw()
+            return
+        at = self.cog()
+        if at is None:
+            vp.redraw()
+            return
+        size = max(1.0, vp.view_span() * 0.04)
+        with vp.collecting() as drawn:
+            vp.draw_point(at, C.annotation, 9.0)
+            for axis, colour in (((1, 0, 0), "#e5484d"),
+                                 ((0, 1, 0), "#46a758"),
+                                 ((0, 0, 1), "#3e83f8")):
+                for sign in (1, -1):
+                    vp.draw_edge(at, tuple(at[k] + axis[k] * size * sign
+                                           for k in range(3)), colour,
+                                 width=2.2)
+            vp.draw_text("CG", tuple(at[k] + size * 0.6 for k in range(3)),
+                         C.annotation, 14.0)
+        self._cog_drawn = list(drawn)
+        vp.over_all(self._cog_drawn)
+        vp.redraw()
 
     def pick_shape(self):
         """The shape currently on screen - what the user is clicking on.
@@ -6405,6 +6478,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_viewport_selection(self) -> None:
         if self._section_picked():
             return
+        # a panel that asked for a pick in the view (a generator's hole)
+        picker = getattr(self, "view_picker", None)
+        if picker is not None:
+            picker()
+            return
         convert = getattr(self, "convert_dialog", None)
         if convert is not None and convert.isVisible():
             faces = self.viewport.selected_faces()
@@ -6487,8 +6565,16 @@ class MainWindow(QtWidgets.QMainWindow):
         folder = os.path.dirname(os.path.abspath(path))
         stem = os.path.splitext(os.path.basename(path))[0]
         picture = os.path.join(folder, stem + ".png")
+        # the model on white, without the cube, the buttons and the axes
+        # in the corner; the plain screen grab if that cannot be had
         try:
-            self.viewport.grab_image(picture)
+            vp = self.viewport
+            ok = vp.render_image(picture, 1400, 1000, shadows=False,
+                                 white=True, edges=True)
+            if not ok:
+                ok = vp.grab_image(picture)
+            if not ok:
+                picture = ""
         except Exception:
             picture = ""
         library = getattr(doc, "library", None)
@@ -6507,9 +6593,28 @@ class MainWindow(QtWidgets.QMainWindow):
             page.setHtml(text)
             writer = QtGui.QPdfWriter(path)
             writer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
+            writer.setPageMargins(QtCore.QMarginsF(0, 0, 0, 0))
             writer.setResolution(150)
-            page.setPageSize(QtCore.QSizeF(writer.width(), writer.height()))
-            page.print_(writer)
+            # laid out as an A4 at the screen's 96 to the inch, which is
+            # what the HTML's points mean, then scaled up to the PDF's
+            # resolution: laid out at 150 the text came out tiny
+            a4 = QtCore.QSizeF(210.0 / 25.4 * 96.0, 297.0 / 25.4 * 96.0)
+            page.setPageSize(a4)
+            # 18 mm round the page; Qt's rich text has no CSS margins
+            page.setDocumentMargin(18.0 / 25.4 * 96.0)
+            painter = QtGui.QPainter(writer)
+            k = writer.width() / a4.width()
+            painter.scale(k, k)
+            pages = max(1, page.pageCount())
+            for i in range(pages):
+                if i:
+                    writer.newPage()
+                painter.save()
+                painter.translate(0, -i * a4.height())
+                page.drawContents(painter, QtCore.QRectF(
+                    0, i * a4.height(), a4.width(), a4.height()))
+                painter.restore()
+            painter.end()
             if picture and os.path.exists(picture):
                 try:
                     os.remove(picture)
@@ -6751,9 +6856,60 @@ class MainWindow(QtWidgets.QMainWindow):
                   else dict(STANDARD_PLANES))
         self.viewport.show_plane_picker(planes, self._picker_size())
         self.set_pick_mode("face")
+        vp = self.viewport
+        if getattr(vp.grabber, "__name__", "") != "_section_grab":
+            self._section_prev_grabber = vp.grabber
+            vp.grabber = self._section_grab
         self.status_message.setStyleSheet("")
         self.status_message.setText(
-            "Section View: click a flat face or a plane. Esc to stop.")
+            "Section View: press on a flat face and drag into the part, or "
+            "click a face or a plane. Esc to stop.")
+
+    def _section_grab(self, x: int, y: int):
+        """Press on a flat face while Section View waits, and drag: the
+        cut starts at the face and follows the drag into the part, all in
+        one go."""
+        prev = getattr(self, "_section_prev_grabber", None)
+        if not getattr(self, "_section_pick", False):
+            return prev(x, y) if prev is not None else None
+        from ..core.features import plane_from_face
+        vp = self.viewport
+        ctx = vp.context
+        face = None
+        try:
+            vp.context.MoveTo(*vp._px(x, y), vp.view, False)
+            if ctx.HasDetected() and ctx.HasDetectedShape():
+                from OCP.TopAbs import TopAbs_FACE
+                from OCP.TopoDS import TopoDS
+                found = ctx.DetectedShape()
+                if found.ShapeType() == TopAbs_FACE:
+                    face = TopoDS.Face_s(found)
+        except Exception:                               # noqa: BLE001
+            face = None
+        plane = plane_from_face(face) if face is not None else None
+        if plane is None:
+            return prev(x, y) if prev is not None else None
+        self._start_section(plane)
+        self._section_drag_pressed()
+        # measured from the spot pressed, along the way the cut moves: the
+        # cut stays under the cursor rather than jumping to it
+        _o, _n = self._section_frame()
+        keep = self._carry_direction(self._section["keep"])
+        spot = vp.plane_hit(x, y, _o, _n) or _o
+        vp.begin_axis_drag(spot, keep)
+        start = vp.axis_distance(x, y) or 0.0
+        win = self
+
+        class _Drag:
+            def move(self, mx, my):
+                d = vp.axis_distance(mx, my)
+                if d is not None:
+                    win._section_drag_moved(d - start)
+
+            def finish(self):
+                vp.end_axis_drag()
+                win._section_dragging = False
+        return _Drag()
 
     def section_busy(self) -> bool:
         """Whether Section View is waiting for a face or being placed."""
@@ -6789,6 +6945,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 return True
         if plane is None:
             return True
+        self._start_section(plane)
+        return True
+
+    def _start_section(self, plane) -> None:
+        """The cut put at a plane picked, and its toolbar shown."""
+        vp = self.viewport
         self._section_pick = False
         vp.hide_plane_picker()
         self.set_pick_mode(None)
@@ -6814,7 +6976,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(
             "Section View: drag in the view to move the cut, or type it. "
             "OK to keep it.")
-        return True
 
     def _section_toolbar(self):
         bar = getattr(self, "section_bar", None)
@@ -6952,6 +7113,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _end_section(self, keep: bool) -> None:
         """OK keeps the cut and puts the toolbar away; Cancel removes it."""
         vp = self.viewport
+        if getattr(vp.grabber, "__name__", "") == "_section_grab":
+            vp.grabber = getattr(self, "_section_prev_grabber", None)
         self._section_pick = False
         vp.section_drag = False
         vp.remove_drawn(getattr(self, "_section_drawn", []))

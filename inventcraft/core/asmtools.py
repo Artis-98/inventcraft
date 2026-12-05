@@ -989,6 +989,21 @@ def apply_state(doc, state: Dict[str, Any]) -> None:
             o.placement = Placement.from_dict(placed[str(o.id)])
 
 
+def rename_representation(doc, name: str, new: str) -> None:
+    new = (new or "").strip()
+    if name == MASTER or not new:
+        raise ValueError("the Master keeps its name")
+    if name not in doc.representations:
+        raise ValueError("no representation %s" % name)
+    if new in doc.representations:
+        raise ValueError("there is already a %s" % new)
+    doc.representations = {(new if k == name else k): v
+                           for k, v in doc.representations.items()}
+    if doc.representation == name:
+        doc.representation = new
+    doc.modified = True
+
+
 def delete_representation(doc, name: str) -> None:
     if name == MASTER:
         raise ValueError("the Master stays")

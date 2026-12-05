@@ -198,7 +198,13 @@ class PunchLibraryDialog(QtWidgets.QDialog):
         form.addRow("Width, flat or small end", self.b)
         form.addRow("Keyhole centres", self.c)
         layout.addLayout(form)
+        self.points = []                # an outline punch's shape
         row = QtWidgets.QHBoxLayout()
+        sketch = QtWidgets.QPushButton("From a Sketch...")
+        sketch.setToolTip("Any shape of your own: a closed shape drawn in "
+                          "a sketch of the part open now")
+        sketch.clicked.connect(self.from_sketch)
+        row.addWidget(sketch)
         add = QtWidgets.QPushButton("Save Punch")
         add.clicked.connect(self.add)
         remove = QtWidgets.QPushButton("Remove Mine")
@@ -211,9 +217,55 @@ class PunchLibraryDialog(QtWidgets.QDialog):
         row.addWidget(close)
         layout.addLayout(row)
         self.message = QtWidgets.QLabel("")
+        self.message.setWordWrap(True)
         layout.addWidget(self.message)
+        from ..core import punches as _p
+        where = QtWidgets.QLabel("Your own are kept in %s, beside your own "
+                                 "steel profiles." % _p.library_folder())
+        where.setProperty("hint", True)
+        where.setWordWrap(True)
+        layout.addWidget(where)
         self.list.currentItemChanged.connect(self._picked)
         self.fill()
+
+    def from_sketch(self, feature_id: int = 0) -> bool:
+        """The punch's shape from a closed shape in a sketch of the part
+        open now."""
+        from ..core import punches
+        host = self.parent()
+        doc = getattr(host, "document", None)
+        sketches = [f for f in getattr(doc, "sketch_features",
+                                       lambda: [])() if not f.suppressed]
+        if not sketches:
+            self.message.setText("Open a part with the punch's shape drawn "
+                                 "in a sketch first.")
+            return False
+        chosen = next((f for f in sketches if f.id == feature_id), None)
+        if chosen is None and len(sketches) == 1:
+            chosen = sketches[0]
+        if chosen is None:
+            names = [f.name for f in sketches]
+            name, ok = QtWidgets.QInputDialog.getItem(
+                self, "From a Sketch", "Sketch", names, len(names) - 1,
+                False)
+            if not ok:
+                return False
+            chosen = sketches[names.index(name)]
+        try:
+            self.points = punches.outline_from_sketch(chosen.sketch)
+        except Exception as exc:                        # noqa: BLE001
+            self.message.setText(str(exc).capitalize() + ".")
+            return False
+        self.shape.setCurrentIndex(self.shape.findData("outline"))
+        if not self.name.text().strip():
+            self.name.setText(chosen.name)
+        xs = [p[0] for p in self.points]
+        ys = [p[1] for p in self.points]
+        self.message.setText("Outline from %s: %g x %g mm. Name it and Save "
+                             "Punch." % (chosen.name, round(max(xs) - min(xs),
+                                                           2),
+                                         round(max(ys) - min(ys), 2)))
+        return True
 
     def fill(self) -> None:
         from ..core import punches
@@ -235,6 +287,7 @@ class PunchLibraryDialog(QtWidgets.QDialog):
         self.a.setValue(p.a)
         self.b.setValue(p.b)
         self.c.setValue(p.c)
+        self.points = [list(q) for q in getattr(p, "points", [])]
 
     def add(self) -> None:
         from ..core import punches
@@ -245,7 +298,8 @@ class PunchLibraryDialog(QtWidgets.QDialog):
         try:
             punches.save(punches.Punch(name, self.shape.currentData(),
                                        self.a.value(), self.b.value(),
-                                       self.c.value()))
+                                       self.c.value(),
+                                       [list(q) for q in self.points]))
         except ValueError as exc:
             self.message.setText(str(exc))
             return
@@ -374,16 +428,65 @@ def _place_and_save(host, frame_doc, oid, make) -> Optional[object]:
     return o
 
 
-def base_plate(host, end: str = "start"):
+def _foot(frame_doc, members):
+    """Where a base plate goes when nothing says: the lowest end of the
+    members given, a leg's foot; (member, "start" or "end")."""
+    axes = frames.member_axes(frame_doc)
+    best = None
+    for mid in members:
+        if mid not in axes:
+            continue
+        a, b, _r = axes[mid]
+        for end, p in (("start", a), ("end", b)):
+            key = (round(float(p[2]), 6), -abs(float(a[2]) - float(b[2])))
+            if best is None or key < best[0]:
+                best = (key, mid, end)
+    return (best[1], best[2]) if best else (members[0], "start")
+
+
+def _leg_and_rail(frame_doc, members):
+    """Two members meeting square at a corner, one standing up: where a
+    gusset is wanted, rather than flat in the top's corner."""
+    import math as _m
+    axes = frames.member_axes(frame_doc)
+    pairs = []
+    for i, ma in enumerate(members):
+        for mb in members[i + 1:]:
+            if ma not in axes or mb not in axes:
+                continue
+            a0, a1, _ra = axes[ma]
+            b0, b1, _rb = axes[mb]
+            if not any(_m.dist(p, q) < 1e-3 for p in (a0, a1)
+                       for q in (b0, b1)):
+                continue
+            da = [a1[k] - a0[k] for k in range(3)]
+            db = [b1[k] - b0[k] for k in range(3)]
+            la = _m.sqrt(sum(c * c for c in da)) or 1.0
+            lb = _m.sqrt(sum(c * c for c in db)) or 1.0
+            square = abs(sum(da[k] * db[k] for k in range(3)) / la / lb)
+            upright = max(abs(da[2]) / la, abs(db[2]) / lb)
+            pairs.append((square > 0.05, -upright, ma, mb))
+    if not pairs:
+        return members[0], members[1]
+    pairs.sort()
+    return pairs[0][2], pairs[0][3]
+
+
+def base_plate(host, end: str = ""):
+    """A base plate on the foot of a leg: the member picked in the tree,
+    or the lowest end of the frame, its lower end."""
     from ..core import framework
     got = _frame(host, 1)
     if got is None:
         return None
     frame_doc, oid, members = got
+    member, foot = _foot(frame_doc, members)
+    end = end or foot
     o = _place_and_save(host, frame_doc, oid, lambda: framework.base_plate(
-        frame_doc, members[0], end))
+        frame_doc, member, end))
     if o is not None:
-        _say(host, "Base plate on member %d's end." % members[0])
+        _say(host, "Base plate on the %s of member %d." % (
+            "foot" if end == foot else end, member))
     return o
 
 
@@ -393,6 +496,8 @@ def gusset(host):
     if got is None:
         return None
     frame_doc, oid, members = got
+    if len(members) > 2:
+        members = list(_leg_and_rail(frame_doc, members))
     o = _place_and_save(host, frame_doc, oid, lambda: framework.gusset(
         frame_doc, members[0], members[1]))
     if o is not None:
@@ -447,8 +552,15 @@ def pipe_bends(host) -> Optional[TextReport]:
                                       if m.line_number else ""))
         problems = piping.check_bends(geo.route, geo.dims["d"], bender)
         out += ["  " + p for p in problems] or ["  The bender can make it"]
+        # the points where they are in the model, as the spool drawing
+        # lists them, not in the pipe's own axes
+        import copy
+        route = copy.copy(geo.route)
+        pts = piping._member_points(frame_doc, m)
+        if pts:
+            route.points = pts
         out += ["  " + line for line in
-                piping.bend_table_text(geo.route).splitlines()]
+                piping.bend_table_text(route).splitlines()]
         out.append("")
     if len(out) == 2:
         out.append("No pipes picked.")
@@ -529,7 +641,9 @@ def spool_drawing(host, line: Optional[str] = None,
             line = "" if label == "(no number)" else label
     if not path:
         base = frame_doc.base_dir or os.path.dirname(frame_doc.path)
-        path = os.path.join(base, "Spool %s.icdwg" % (line or "1"))
+        from ..core import fileformat
+        path = os.path.join(base, "Spool %s%s" % (
+            line or "1", fileformat.extension_for(fileformat.DRAWING)))
     try:
         written = piping.spool_drawing(frame_doc, line, path)
     except Exception as exc:                            # noqa: BLE001

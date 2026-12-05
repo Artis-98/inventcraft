@@ -62,6 +62,11 @@ class DesignAssistant(QtWidgets.QDialog):
         close.rejected.connect(self.close)
         layout.addWidget(close)
         self.fill_uses()
+        # a file not saved yet uses nothing and nothing uses it: open on
+        # what it has inside it instead of an empty page
+        if (not path or not os.path.exists(path)) and hasattr(
+                self, "params_tree"):
+            self.tabs.setCurrentWidget(self.params_tree)
 
     def _add(self, parent, text, path=""):
         item = QtWidgets.QTreeWidgetItem(parent, [text])

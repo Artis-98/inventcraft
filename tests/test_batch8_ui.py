@@ -116,6 +116,27 @@ lib.a.setValue(12.0)
 lib.b.setValue(11.0)
 lib.add()
 check("Punch Library saves your own", punches.find("Panel switch").a == 12.0)
+check("kept with the profiles", os.path.exists(os.path.join(
+    WORK, "profiles", "punches", "Panel switch.json")))
+# a punch of your own shape, from a sketch: a triangle
+win.new_document(prompt=False)
+tri = SketchFeature(name="Arrow")
+tri.sketch = Sketch(SketchPlane((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), "A")
+tri.sketch.add_line((0.0, 0.0), (16.0, 0.0))
+tri.sketch.add_line((16.0, 0.0), (8.0, 12.0))
+tri.sketch.add_line((8.0, 12.0), (0.0, 0.0))
+win.document.add_feature(tri)
+win.document.rebuild()
+lib.name.setText("")
+check("From a Sketch takes the shape", lib.from_sketch(tri.id)
+      and lib.shape.currentData() == "outline" and len(lib.points) >= 3,
+      lib.message.text())
+lib.name.setText("Arrow 16")
+lib.add()
+mine = punches.find("Arrow 16")
+check("saved, its size from the shape", mine.shape == "outline"
+      and abs(mine.a - 16.0) < 1e-6 and abs(mine.b - 12.0) < 1e-6,
+      (mine.a, mine.b))
 lib.close()
 
 print("Punch on a flat plate")
@@ -146,6 +167,10 @@ from inventcraft.core.punches import PunchFeature  # noqa: E402
 made = [f for f in win.document.features if isinstance(f, PunchFeature)]
 check("and cuts the punch", made and made[0].tool == "Round 10"
       and win.document.last_report.ok)
+made[0].tool = "Arrow 16"
+win.document.rebuild()
+check("an outline punch of your own cuts too",
+      win.document.last_report.ok, win.document.last_report.message)
 
 # ==========================================================================
 print("a table frame")
@@ -195,12 +220,29 @@ pump()
 check("and nests again into other bars",
       "2000" in cut.text or cut.text.count("Bar") >= 2, cut.text)
 cut.close()
+from inventcraft.core import kernel  # noqa: E402
 o = mu.base_plate(win)
 check("Base Plate puts a plate on a member's end", o is not None,
       win.status_message.text())
+
+
+def placed_box(occ):
+    """Where a part made in the frame sits, the frame read afresh."""
+    fd = mu._frame(win)[0]
+    fd.rebuild()
+    got = fd.occurrence(occ.id)
+    return kernel.bounding_box(got.placed()) if got is not None         and got.placed() is not None else None
+
+
+pb = placed_box(o) if o is not None else None
+check("on a leg's foot, not up at the top", pb is not None
+      and pb[5] < 50.0, pb)
 o = mu.gusset(win)
 check("Gusset goes in the corner two members make", o is not None,
       win.status_message.text())
+gb = placed_box(o) if o is not None else None
+check("a leg's corner: it stands up, not flat in the top",
+      gb is not None and gb[5] - gb[2] > 30.0, gb)
 welds = mu.welds(win)
 check("Welds lists the joints, all round", welds is not None
       and "all round" in welds.text, welds and welds.text)

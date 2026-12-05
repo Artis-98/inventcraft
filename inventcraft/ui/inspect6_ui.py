@@ -132,6 +132,9 @@ class _Panel(QtWidgets.QDialog):
 
     def closeEvent(self, event) -> None:
         self.clear_drawn()
+        picker = getattr(self, "picker", None)
+        if picker is not None and hasattr(picker, "close"):
+            picker.close()
         super().closeEvent(event)
 
     def unit(self) -> str:
@@ -492,7 +495,8 @@ class CompareDialog(_Panel):
 class CheckDialog(_Panel):
     """The assembly checks, one at a time, as a list of findings."""
 
-    CHECKS = (("Interference", "interference"), ("Clearance", "clearance"),
+    CHECKS = (("All checks", "all"),
+              ("Interference", "interference"), ("Clearance", "clearance"),
               ("Motion Sweep", "sweep"), ("Play", "play"),
               ("Assembly Order", "order"), ("Tool Access", "tool_access"),
               ("Fasteners", "fasteners"), ("Tip-over", "tip_over"),
@@ -520,6 +524,17 @@ class CheckDialog(_Panel):
                               "mm above the head; 0 for the screw's length "
                               "plus 40")
         self.reach = self.line("Within", "5", "mm of something hot")
+        # Motion Sweep by hand: a part picked in the view and pulled with
+        # arrows; what it runs into on the way is listed when let go
+        self.drag = QtWidgets.QPushButton("Drag a part in the view")
+        self.drag.setCheckable(True)
+        self.drag.setToolTip("Click a part, then pull its arrows: it is "
+                             "put back afterwards, and what it hit is "
+                             "listed")
+        self.drag.toggled.connect(self._drag_toggled)
+        self.form.addRow("", self.drag)
+        self._drag_part = 0
+        self._drag_triad = None
         self.list = QtWidgets.QListWidget()
         self.list.itemClicked.connect(self.show_finding)
         self.layout_.insertWidget(1, self.list, 2)
@@ -536,12 +551,14 @@ class CheckDialog(_Panel):
                 self.constraint: ("sweep",), self.start: ("sweep",),
                 self.end: ("sweep",), self.steps: ("sweep",),
                 self.down: ("tip_over",), self.tool: ("tool_access",),
-                self.reach: ("thermal",)}
+                self.reach: ("thermal",), self.drag: ("sweep",)}
         for w, kinds in show.items():
             w.setVisible(k in kinds)
             label = self.form.labelForField(w)
             if label is not None:
                 label.setVisible(k in kinds)
+        if k != "sweep" and self.drag.isChecked():
+            self.drag.setChecked(False)
 
     def run(self):
         k = self.which.currentData()
@@ -554,6 +571,11 @@ class CheckDialog(_Panel):
             if ids:
                 kw["ids"] = ids
         elif k == "sweep":
+            if self.drag.isChecked() and self._drag_part:
+                report = asmcheck.drag_sweep(self.doc, self._drag_part,
+                                             self._drag_move,
+                                             self.steps.value())
+                return self._show_report(report)
             if self.constraint.currentData() is None:
                 self.say(["Nothing to drive: add a constraint with a "
                           "value first."])
@@ -581,10 +603,13 @@ class CheckDialog(_Panel):
                     self.host.assembly_ui.rebuild()
                 except Exception:                       # noqa: BLE001
                     pass
-        self.report = report
         # a check that ran out of time goes on from there next Run
         self._next_start = report.data.get("next_start", 0) or 0
         self._resumed_for = (k, self.threshold.text())
+        return self._show_report(report)
+
+    def _show_report(self, report):
+        self.report = report
         self.list.clear()
         for f in report.findings:
             item = QtWidgets.QListWidgetItem(f.text)
@@ -599,7 +624,7 @@ class CheckDialog(_Panel):
         self.say(["%d fault(s), %d warning(s)" % (counts.get("fault", 0),
                                                   counts.get("warning", 0))])
         self.clear_drawn()
-        if k == "tip_over" and "cog" in report.data:
+        if "cog" in report.data:
             with self.viewport.collecting() as drawn:
                 self.viewport.draw_point(report.data["cog"], C.annotation,
                                          7.0)
@@ -609,6 +634,87 @@ class CheckDialog(_Panel):
             self.viewport.on_top(drawn)
             self.viewport.redraw()
         return report
+
+    # -- Motion Sweep by dragging ---------------------------------------------
+
+    def _drag_toggled(self, on: bool) -> None:
+        host = self.host
+        if on:
+            picked = self._picked()
+            if picked:
+                self._drag_start(picked[-1])
+            else:
+                host.view_picker = self._drag_pick
+                self.say(["Click the part to drag."])
+        else:
+            self._drag_stop()
+
+    def _drag_pick(self) -> None:
+        ids = self.viewport.selected_components()
+        if ids:
+            self.host.view_picker = None
+            self._drag_start(ids[-1])
+
+    def _drag_start(self, oid: int) -> None:
+        from .triad import Triad
+        occ = self.doc.occurrence(oid)
+        if occ is None or occ.placed() is None:
+            return
+        self._drag_part = oid
+        x0, y0, z0, x1, y1, z1 = kernel.bounding_box(occ.placed())
+        self._drag_centre = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        self._drag_move = [0.0, 0.0, 0.0]
+        self._drag_from = None
+        if self._drag_triad is None:
+            self._drag_triad = Triad(self.viewport, self._dragging,
+                                     self._dropped)
+        self._drag_triad.place(self._drag_centre)
+        self.say(["Pull an arrow: %s goes with it." % occ.label])
+
+    def _show_move(self) -> None:
+        from OCP.gp import gp_Trsf, gp_Vec
+        tr = gp_Trsf()
+        tr.SetTranslation(gp_Vec(*self._drag_move))
+        self.viewport.move_component(self._drag_part, tr)
+        self._drag_triad.place(tuple(self._drag_centre[i]
+                                     + self._drag_move[i]
+                                     for i in range(3)))
+
+    def _dragging(self, kind, index, amount) -> None:
+        if kind != "move" or not self._drag_part:
+            return
+        if self._drag_from is None:
+            self._drag_from = list(self._drag_move)
+        self._drag_move = list(self._drag_from)
+        self._drag_move[index] += amount
+        self._show_move()
+
+    def _dropped(self, kind, index, amount) -> None:
+        self._dragging(kind, index, amount)
+        self._drag_from = None
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            report = asmcheck.drag_sweep(self.doc, self._drag_part,
+                                         self._drag_move,
+                                         self.steps.value())
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self._show_report(report)
+
+    def _drag_stop(self) -> None:
+        if getattr(self.host, "view_picker", None) == self._drag_pick:
+            self.host.view_picker = None
+        if self._drag_part:
+            from OCP.gp import gp_Trsf
+            self.viewport.move_component(self._drag_part, gp_Trsf())
+        self._drag_part = 0
+        if self._drag_triad is not None:
+            self._drag_triad.close()
+            self._drag_triad = None
+
+    def closeEvent(self, event) -> None:
+        self._drag_stop()
+        super().closeEvent(event)
 
     _next_start = 0
     _resumed_for = None
@@ -687,6 +793,176 @@ class _Generator(_Panel):
                 combo.addItem(p.describe(), p.name)
 
 
+def port_at_pick(doc, oid: int, shape, kinds=("bore",), facing=None,
+                 near_face=None) -> Optional[str]:
+    """The port a click on a component's face stands for: the hole or
+    shaft whose axis the round face is on.  Of its two ends the one on
+    ``near_face`` (a flat face picked first), else the one whose mouth
+    faces ``facing`` (the eye: the end being looked at)."""
+    from ..core import asmtools
+    from ..core.features import _line_of
+    occ = doc.occurrence(oid)
+    if occ is None:
+        return None
+    local = occ.unplaced(shape)
+    line = _line_of(local)
+    ports = [p for p in asmtools.ports_of(doc, occ) if p.kind in kinds]
+    if not ports:
+        return None
+    if line is not None:
+        q, d = line
+
+        def off_axis(p):
+            v = [p.origin[k] - q[k] for k in range(3)]
+            t = sum(v[k] * d[k] for k in range(3))
+            return sum((v[k] - d[k] * t) ** 2 for k in range(3)) ** 0.5
+        ports = sorted(ports, key=off_axis)
+        best = off_axis(ports[0])
+        ports = [p for p in ports if off_axis(p) < best + 1e-3]
+    if len(ports) > 1 and near_face is not None:
+        plane = occ.unplaced(near_face)
+        n = kernel.face_normal(plane) or (0.0, 0.0, 1.0)
+        c = kernel.shape_centre(plane)
+        ports.sort(key=lambda p: abs(sum((p.origin[k] - c[k]) * n[k]
+                                         for k in range(3))))
+    elif len(ports) > 1 and facing is not None:
+        # facing is in the world; the ports are in the part's own axes
+        rot = occ.placement.location().Transformation()
+        from OCP.gp import gp_Dir
+
+        def towards(p):
+            g = gp_Dir(*p.direction).Transformed(rot)
+            return -(g.X() * facing[0] + g.Y() * facing[1]
+                     + g.Z() * facing[2])
+        ports.sort(key=towards)
+    return ports[0].name
+
+
+def face_port_at_pick(doc, oid: int, shape) -> Optional[str]:
+    """The face port a click on a flat face of a component stands for:
+    on that face's plane, the nearest its middle."""
+    from ..core import asmtools
+    occ = doc.occurrence(oid)
+    if occ is None:
+        return None
+    local = occ.unplaced(shape)
+    n = kernel.face_normal(local)
+    if n is None:
+        return None
+    c = kernel.shape_centre(local)
+    best = None
+    for p in asmtools.ports_of(doc, occ):
+        if p.kind not in ("face", "connector"):
+            continue
+        off = abs(sum((p.origin[k] - c[k]) * n[k] for k in range(3)))
+        par = abs(sum(p.direction[k] * n[k] for k in range(3)))
+        if off > 0.05 or par < 0.999:
+            continue
+        d = sum((p.origin[k] - c[k]) ** 2 for k in range(3))
+        if best is None or d < best[0]:
+            best = (d, p.name)
+    return best[1] if best else None
+
+
+class _ViewPick:
+    """A "Pick in view" button for a part and port pair of combos: one
+    click on a hole (or a flat face and then the hole) fills both."""
+
+    def __init__(self, panel, part, port, kinds, after=None,
+                 text="Pick in view", flat_ports: bool = False) -> None:
+        self.panel = panel
+        self.part = part
+        self.port = port
+        self.kinds = kinds
+        self.after = after
+        # a flat face clicked is a face port of its own (Assemble by Port),
+        # rather than the side a screw goes in from
+        self.flat_ports = flat_ports
+        self.face = None
+        self.button = QtWidgets.QPushButton(text)
+        self.button.setCheckable(True)
+        self.button.setToolTip("Click the hole in the view, or the face it "
+                               "goes in from and then the hole")
+        self.button.toggled.connect(self._toggled)
+        panel.form.addRow("", self.button)
+
+    def _toggled(self, on: bool) -> None:
+        host = self.panel.host
+        self.face = None
+        if on:
+            host.view_picker = self.took
+            host.viewport.clear_selection()
+            host.viewport.set_selection_mode("face")
+            self.panel.say(["Click the hole (or the face it goes in from, "
+                            "then the hole)."])
+        else:
+            if getattr(host, "view_picker", None) == self.took:
+                host.view_picker = None
+            host.viewport.set_selection_mode("assembly")
+
+    def took(self) -> None:
+        # clearing the selection below says "selection changed" again
+        if getattr(self, "_busy", False):
+            return
+        self._busy = True
+        try:
+            self._took()
+        finally:
+            self._busy = False
+
+    def _took(self) -> None:
+        host = self.panel.host
+        got = host.viewport.selected_component_shapes()
+        if not got:
+            return
+        oid, shape = got[-1]
+        from ..core.features import _line_of
+        if _line_of(shape) is None and self.flat_ports:
+            name = face_port_at_pick(self.panel.doc, oid, shape)
+            host.viewport.clear_selection()
+            if name is None:
+                self.panel.say(["That face is not a port of its part."])
+                return
+            self._fill(oid, name)
+            return
+        if _line_of(shape) is None:
+            # a flat face first: the side it goes in from
+            self.face = (oid, shape)
+            host.viewport.clear_selection()
+            self.panel.say(["Now the hole."])
+            return
+        near = self.face[1] if self.face and self.face[0] == oid else None
+        eye = None
+        try:
+            ray = host.viewport.ray_at(host.viewport.width() // 2,
+                                       host.viewport.height() // 2)
+            eye = ray[1] if ray else None
+        except Exception:                               # noqa: BLE001
+            eye = None
+        name = port_at_pick(self.panel.doc, oid, shape, self.kinds,
+                            facing=eye, near_face=near)
+        host.viewport.clear_selection()
+        if name is None:
+            self.panel.say(["That is not a hole of a component."])
+            return
+        self._fill(oid, name)
+
+    def _fill(self, oid: int, name: str) -> None:
+        self.part.setCurrentIndex(max(0, self.part.findData(oid)))
+        index = self.port.findData(name)
+        if index < 0:
+            self.panel.ports_of(self.port, oid, self.kinds)
+            index = self.port.findData(name)
+        self.port.setCurrentIndex(max(0, index))
+        self.button.setChecked(False)
+        if self.after is not None:
+            self.after(oid, name)
+
+    def close(self) -> None:
+        if self.button.isChecked():
+            self.button.setChecked(False)
+
+
 class BoltedDialog(_Generator):
     """A bolted connection at a hole: pick the part and the hole's mouth
     where the screw goes in."""
@@ -712,12 +988,15 @@ class BoltedDialog(_Generator):
         self.every.setChecked(insert)
         self.form.addRow("", self.every)
         self.part.currentIndexChanged.connect(self._ports)
+        self.picker = _ViewPick(self, self.part, self.port, ("bore",))
         for w in (self.port, self.kind, self.size):
             w.currentIndexChanged.connect(self.preview)
         self.washers.toggled.connect(self.preview)
         self.button("Create", self.apply)
         self.finish_buttons()
         self._ports()
+        QtCore.QTimer.singleShot(0, lambda: self.picker.button.setChecked(
+            not self.part.currentData()))
 
     def _ports(self) -> None:
         self.ports_of(self.port, self.part.currentData(), ("bore",))
@@ -771,10 +1050,12 @@ class BearingDialog(_Generator):
         self.hours = self.line("Life wanted", "20000", "hours")
         self.choice = self.combo("Bearing", [])
         self.onto = self.components("Onto")
-        self.onto_port = self.combo("Its shaft", [])
+        self.onto_port = self.combo("Its shaft or hole", [])
         self.onto.currentIndexChanged.connect(
             lambda: self.ports_of(self.onto_port, self.onto.currentData(),
-                                  ("shaft",)))
+                                  ("shaft", "bore")))
+        self.picker = _ViewPick(self, self.onto, self.onto_port,
+                                ("shaft", "bore"), self._picked)
         for w in (self.shaft, self.radial, self.axial, self.rpm, self.hours):
             w.editingFinished.connect(self.find)
         self.choice.currentIndexChanged.connect(self.show_choice)
@@ -784,11 +1065,38 @@ class BearingDialog(_Generator):
         self.found: List[Any] = []
         self.find()
 
+    def _picked(self, oid: int, port_name: str) -> None:
+        """A hole picked: the bearing whose outside is nearest it; a
+        shaft: the bearings for its diameter."""
+        from ..core import asmtools, bearings
+        from ..core.ports import find as find_port
+        occ = self.doc.occurrence(oid)
+        p = find_port(asmtools.ports_of(self.doc, occ), port_name)
+        if p is None:
+            return
+        self.housing = p.diameter if p.kind == "bore" else 0.0
+        if p.kind == "shaft":
+            self.shaft.setText("%g" % p.diameter)
+            self.find()
+            return
+        sizes = [(abs(o - p.diameter), b, name) for name, (b, o, _w)
+                 in bearings.all_sizes().items()
+                 if not name.startswith("LM")]
+        if not sizes:
+            return
+        _gap, bore, _name = min(sizes)
+        self.shaft.setText("%g" % bore)
+        self.find()
+
     def find(self):
         self.found = gen.choose_bearing(
             _num(self.shaft.text()), _num(self.radial.text()),
             _num(self.axial.text()), _num(self.rpm.text(), 100),
             _num(self.hours.text(), 20000))
+        housing = getattr(self, "housing", 0.0)
+        if housing:
+            # the hole picked: the ones that fit it first
+            self.found.sort(key=lambda b: abs(b.outside - housing))
         self.choice.blockSignals(True)
         self.choice.clear()
         want = _num(self.hours.text(), 20000)
@@ -820,7 +1128,14 @@ class BearingDialog(_Generator):
         self.doc.rebuild()
         if self.onto.currentData() and self.onto_port.currentData():
             from ..core import asmtools
-            asmtools.connect(self.doc, o.id, "bore", self.onto.currentData(),
+            from ..core.ports import find as find_port
+            occ = self.doc.occurrence(self.onto.currentData())
+            target = find_port(asmtools.ports_of(self.doc, occ),
+                               self.onto_port.currentData())
+            # on a shaft by its bore, in a hole by its outside
+            mine = "outside" if target is not None \
+                and target.kind == "bore" else "bore"
+            asmtools.connect(self.doc, o.id, mine, self.onto.currentData(),
                              self.onto_port.currentData())
         self.placed_note("Placed bearing %s." % name)
         return o
@@ -842,6 +1157,13 @@ class ShaftDialog(_Generator):
         self.torque = self.line("Torque", "0", "N m")
         self.span = self.line("Carried from", "", "start, end (mm); empty: "
                               "between the bearings")
+        self.into = self.components("Into")
+        self.into_port = self.combo("At the hole", [])
+        self.into.currentIndexChanged.connect(
+            lambda: self.ports_of(self.into_port, self.into.currentData(),
+                                  ("bore",)))
+        self.picker = _ViewPick(self, self.into, self.into_port, ("bore",),
+                                text="Pick the hole it goes in")
         self.button("Check", self.check)
         self.button("Create", self.apply)
         self.finish_buttons()
@@ -888,6 +1210,18 @@ class ShaftDialog(_Generator):
             return None
         o = self.place(sh.part(), "Shaft %s" % "-".join(
             "%gx%g" % (d, L) for L, d in sh.sections))
+        if self.into.currentData() and self.into_port.currentData():
+            from ..core import asmtools
+            self.doc.rebuild()
+            ends = [p for p in asmtools.ports_of(self.doc, o)
+                    if p.kind == "shaft"]
+            if ends:
+                try:
+                    asmtools.connect(self.doc, o.id, ends[0].name,
+                                     self.into.currentData(),
+                                     self.into_port.currentData())
+                except ValueError as exc:
+                    self.fail(exc)
         self.placed_note("Placed the shaft.")
         return o
 

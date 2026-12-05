@@ -563,6 +563,10 @@ class Feature:
         if self.suppress_if:
             d["suppress_if"] = self.suppress_if
         d.update(self.field_dict())
+        # the sketch points picked in the view, for the features placed at
+        # a sketch's points (only those, rather than every point)
+        if getattr(self, "point_ids", None):
+            d["point_ids"] = [int(p) for p in self.point_ids]
         return d
 
     @staticmethod
@@ -582,6 +586,8 @@ class Feature:
         feat.intent = str(data.get("intent") or "")
         feat.suppress_if = str(data.get("suppress_if") or "")
         feat.load_fields(data)
+        if hasattr(feat, "point_ids"):
+            feat.point_ids = [int(p) for p in data.get("point_ids") or []]
         return feat
 
 
@@ -2897,6 +2903,46 @@ class PrimitiveFeature(Feature):
         self.origin = tuple(str(v) for v in data.get("origin", ("0", "0", "0")))
 
 
+def _line_of(shape):
+    """(point, direction) of the line a pick stands for: a hole or round
+    face's axis, a straight edge, or a circle's axis.  None for others."""
+    try:
+        from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+        from OCP.GeomAbs import (GeomAbs_Circle, GeomAbs_Cone,
+                                 GeomAbs_Cylinder, GeomAbs_Line)
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+        from OCP.TopoDS import TopoDS
+        if shape.ShapeType() == TopAbs_FACE:
+            surf = BRepAdaptor_Surface(TopoDS.Face_s(shape))
+            kind = surf.GetType()
+            ax = (surf.Cylinder().Axis() if kind == GeomAbs_Cylinder
+                  else surf.Cone().Axis() if kind == GeomAbs_Cone else None)
+            if ax is None:
+                return None
+            # the point on the axis at the round face's middle
+            c = kernel.shape_centre(shape)
+            p, d = ax.Location(), ax.Direction()
+            t = sum((c[k] - (p.X(), p.Y(), p.Z())[k]) *
+                    (d.X(), d.Y(), d.Z())[k] for k in range(3))
+            return ((p.X() + d.X() * t, p.Y() + d.Y() * t,
+                     p.Z() + d.Z() * t), (d.X(), d.Y(), d.Z()))
+        if shape.ShapeType() == TopAbs_EDGE:
+            curve = BRepAdaptor_Curve(TopoDS.Edge_s(shape))
+            kind = curve.GetType()
+            if kind == GeomAbs_Line:
+                ln = curve.Line()
+                a = curve.Value(curve.FirstParameter())
+                d = ln.Direction()
+                return ((a.X(), a.Y(), a.Z()), (d.X(), d.Y(), d.Z()))
+            if kind == GeomAbs_Circle:
+                ax = curve.Circle().Axis()
+                p, d = ax.Location(), ax.Direction()
+                return ((p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z()))
+    except Exception:                                   # noqa: BLE001
+        return None
+    return None
+
+
 @dataclass
 class ShaftFeature(Feature):
     """A turned shaft from its steps: each section a diameter and a length,
@@ -2918,6 +2964,12 @@ class ShaftFeature(Feature):
     bore: str = "0"
     operation: str = JOIN
     body_name: str = ""
+    # placed by picking: a flat face it starts on, and a hole, round face
+    # or edge it is centred on (either, or both).  With neither, it runs
+    # along ``axis`` from ``origin``, which is how an agent places it.
+    start_face: RefSet = field(default_factory=RefSet)
+    centre_on: RefSet = field(default_factory=RefSet)
+    flip: bool = False
 
     def _cuts(self, ctx: BuildContext, steps, o, axis, side):
         """The flats, keyways and circlip grooves the sections ask for, as
@@ -3009,7 +3061,14 @@ class ShaftFeature(Feature):
             str(self.axis).upper())
         if axis is None:
             raise FeatureError("%s: the axis is X, Y or Z" % self.name)
-        side = (0, 0, 1) if axis[2] == 0 else (1, 0, 0)
+        if len(self.start_face) or len(self.centre_on):
+            o, axis = self._picked_place(ctx)
+        side = (0, 0, 1) if abs(axis[2]) < 0.9 else (1, 0, 0)
+        # straight across the axis, whatever way the axis points
+        dot = sum(side[k] * axis[k] for k in range(3))
+        side = tuple(side[k] - axis[k] * dot for k in range(3))
+        n = math.sqrt(sum(c * c for c in side)) or 1.0
+        side = tuple(c / n for c in side)
         rb = ctx.evaluate(self.bore, "%s bore" % self.name) / 2.0
         if rb < 0 or rb >= min(d for d, _ in steps) / 2.0:
             raise FeatureError("%s: the bore must be smaller than the "
@@ -3052,6 +3111,42 @@ class ShaftFeature(Feature):
         ctx.apply(tool, self.operation, self.id, name=self.body_name,
                   targets=self.solids)
 
+    def _picked_place(self, ctx: BuildContext):
+        """Where a shaft placed by picking starts and which way it runs."""
+        body = ctx.require_shape(self.name)
+        face = line = None
+        if len(self.start_face):
+            found, _l = self.start_face.resolve_all(body)
+            face = found[0] if found else None
+            if face is None:
+                raise FeatureError("%s: its start face is gone" % self.name)
+        if len(self.centre_on):
+            found, _l = self.centre_on.resolve_all(body)
+            line = _line_of(found[0]) if found else None
+            if line is None:
+                raise FeatureError("%s: centre it on a hole, a round face or "
+                                   "an edge" % self.name)
+        if face is not None:
+            n = kernel.face_normal(face) or (0.0, 0.0, 1.0)
+            p = kernel.shape_centre(face)
+            if line is not None:
+                # where the hole's axis meets the face's plane
+                q, d = line
+                den = sum(d[k] * n[k] for k in range(3))
+                if abs(den) > 1e-9:
+                    t = sum((p[k] - q[k]) * n[k] for k in range(3)) / den
+                    p = tuple(q[k] + d[k] * t for k in range(3))
+                else:
+                    p = q
+            axis = tuple(n)
+        else:
+            q, d = line
+            # from the end of the hole or edge that is lowest along it
+            p, axis = q, d
+        if self.flip:
+            axis = tuple(-c for c in axis)
+        return tuple(p), tuple(axis)
+
     def summary(self) -> str:
         parts = []
         for sec in self.sections:
@@ -3066,12 +3161,20 @@ class ShaftFeature(Feature):
 
     def field_dict(self) -> Dict[str, Any]:
         return {"axis": self.axis, "origin": list(self.origin),
+                **({"start_face": self.start_face.to_list()}
+                   if len(self.start_face) else {}),
+                **({"centre_on": self.centre_on.to_list()}
+                   if len(self.centre_on) else {}),
+                **({"flip": True} if self.flip else {}),
                 "sections": [dict(s) for s in self.sections],
                 "chamfer": self.chamfer, "bore": self.bore,
                 "operation": self.operation, "body_name": self.body_name}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.axis = str(data.get("axis", "Z"))
+        self.start_face = RefSet.from_list(data.get("start_face", []))
+        self.centre_on = RefSet.from_list(data.get("centre_on", []))
+        self.flip = bool(data.get("flip", False))
         self.origin = tuple(str(v) for v in data.get("origin",
                                                      ("0", "0", "0")))
         self.sections = [
@@ -4050,11 +4153,15 @@ class MoveFeature(Feature):
     # Reset Origin: the body moved first so this point of it is on the
     # origin, "" for none: "bottom" (the middle of its underside, where an
     # imported part should stand), "centre", or "corner" (its lowest
-    # corner); the moves and turns above then count from there
+    # corner); the moves and turns above then count from there.  "point":
+    # a point picked on the part (a corner, a face's middle, an edge's
+    # midpoint), kept in origin_at as "x, y, z"
     origin: str = ""
+    origin_at: str = ""
 
     ORIGINS = (("", "Where it is"), ("bottom", "Bottom centre"),
-               ("centre", "Centre"), ("corner", "Lowest corner"))
+               ("centre", "Centre"), ("corner", "Lowest corner"),
+               ("point", "A point I pick"))
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
@@ -4068,6 +4175,15 @@ class MoveFeature(Feature):
             at = {"bottom": ((x0 + x1) / 2, (y0 + y1) / 2, z0),
                   "centre": ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
                   "corner": (x0, y0, z0)}.get(self.origin)
+            if self.origin == "point":
+                try:
+                    at = tuple(float(v) for v in
+                               self.origin_at.replace(";", ",").split(","))
+                    if len(at) != 3:
+                        raise ValueError
+                except ValueError:
+                    raise FeatureError("%s: pick the point to be the origin"
+                                       % self.name)
             if at is None:
                 raise FeatureError("%s: no origin %r" % (self.name,
                                                          self.origin))
@@ -4100,12 +4216,14 @@ class MoveFeature(Feature):
     def field_dict(self) -> Dict[str, Any]:
         return {"dx": self.dx, "dy": self.dy, "dz": self.dz,
                 "rx": self.rx, "ry": self.ry, "rz": self.rz,
-                **({"origin": self.origin} if self.origin else {})}
+                **({"origin": self.origin} if self.origin else {}),
+                **({"origin_at": self.origin_at} if self.origin_at else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         for k in ("dx", "dy", "dz", "rx", "ry", "rz"):
             setattr(self, k, str(data.get(k, "0")))
         self.origin = str(data.get("origin", ""))
+        self.origin_at = str(data.get("origin_at", ""))
 
 
 @dataclass
