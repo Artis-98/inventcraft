@@ -924,7 +924,7 @@ async def edit_feature(ctx: Context, feature: str, doc: str = "",
     refused, naming them, unless delete_dependents is true.
 
     In an assembly the features are its occurrences ("Wheel:1": params
-    transform, grounded, visible, model_state) and constraints ("Mate:2":
+    transform, grounded, visible, transparent, model_state) and constraints ("Mate:2":
     params offset, angle, flip, kind, a, b); suppress, rename and delete
     work on both (deleting an occurrence needs delete_dependents when
     constraints use it)."""

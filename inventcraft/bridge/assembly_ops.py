@@ -407,6 +407,8 @@ def occurrence_info(d: AssemblyDocument, o: Occurrence,
         out["suppressed"] = True
     if not o.visible:
         out["hidden"] = True
+    if o.transparent:
+        out["transparent"] = True
     if o.model_state:
         out["model_state"] = o.model_state
     if o.follows:
@@ -967,7 +969,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 item.name, ", ".join(c.name for c in users)),
             ["Pass delete_dependents: true to remove those constraints as "
              "well."], dependents=dependents)
-    allowed = ({"transform", "grounded", "visible", "model_state"}
+    allowed = ({"transform", "grounded", "visible", "transparent",
+                "model_state"}
                if what == "occurrence" else
                {"offset", "angle", "flip", "kind", "a", "b"})
     unknown = set(params) - allowed
@@ -1009,6 +1012,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 item.grounded = bool(params["grounded"])
             if "visible" in params:
                 item.visible = bool(params["visible"])
+            if "transparent" in params:
+                item.transparent = bool(params["transparent"])
             if "model_state" in params:
                 item.model_state = str(params["model_state"] or "")
         else:

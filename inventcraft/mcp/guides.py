@@ -717,7 +717,7 @@ axes leaves the part free to turn and slide, which is the same freedom.
 
 There is no feature tree: **edit_feature(feature="Mate:2", params={"offset":5})**
 changes a constraint (offset, angle, flip, kind, a, b), `"Wheel:1"` an
-occurrence (transform, grounded, visible, model_state); suppress,
+occurrence (transform, grounded, visible, transparent, model_state); suppress,
 rename and delete work on both (deleting an occurrence needs
 delete_dependents while constraints use it). properties() sets the
 assembly's parameters. Every change is atomic and one undo step; a

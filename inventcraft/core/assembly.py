@@ -117,6 +117,9 @@ class Occurrence:
     grounded: bool = False
     suppressed: bool = False
     visible: bool = True
+    # drawn see-through in the view, to look at what is behind or inside
+    # it (GitHub #37); a look only, it changes nothing about the part
+    transparent: bool = False
     # which of the part's model states this one is; "" is whichever the
     # part was saved in
     model_state: str = ""
@@ -163,6 +166,8 @@ class Occurrence:
             state.append("suppressed")
         if not self.visible:
             state.append("hidden")
+        if self.transparent:
+            state.append("transparent")
         p = self.placement.position
         state.append("at %.3g, %.3g, %.3g" % (p[0], p[1], p[2]))
         return "%s  -  %s" % (self.ref.name or self.ref.path, ", ".join(state))
@@ -196,6 +201,7 @@ class Occurrence:
             "grounded": self.grounded,
             "suppressed": self.suppressed,
             "visible": self.visible,
+            **({"transparent": True} if self.transparent else {}),
             "model_state": self.model_state,
             "follows": self.follows,
             **({"pattern": self.pattern} if self.pattern else {}),
@@ -216,6 +222,7 @@ class Occurrence:
                    grounded=bool(data.get("grounded", False)),
                    suppressed=bool(data.get("suppressed", False)),
                    visible=bool(data.get("visible", True)),
+                   transparent=bool(data.get("transparent", False)),
                    model_state=str(data.get("model_state", "") or ""),
                    follows=int(data.get("follows", 0) or 0),
                    pattern=int(data.get("pattern", 0) or 0),

@@ -120,6 +120,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     # a standard part from the library: open its size window again
     change_size_requested = QtCore.Signal(int)
     visibility_toggled = QtCore.Signal(int)
+    transparency_toggled = QtCore.Signal(int)
     suppress_toggled = QtCore.Signal(int)
     isolate_requested = QtCore.Signal(int)
     replace_requested = QtCore.Signal(int)
@@ -1057,6 +1058,14 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             visible.setChecked(occurrence.visible)
             visible.triggered.connect(
                 lambda: self.visibility_toggled.emit(oid))
+
+            see_through = menu.addAction("Transparent")
+            see_through.setCheckable(True)
+            see_through.setChecked(occurrence.transparent)
+            see_through.setToolTip(
+                "Draw it see-through, to look at what is behind or inside it")
+            see_through.triggered.connect(
+                lambda: self.transparency_toggled.emit(oid))
 
             isolate = menu.addAction("Isolate")
             isolate.setToolTip("Hide everything except this component")

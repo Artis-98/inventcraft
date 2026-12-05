@@ -63,6 +63,9 @@ PICK_COLOURS = ("#3d8bff", "#b05cff")
 ARROW_COLOURS = PICK_COLOURS
 
 
+# how see-through a component marked Transparent is drawn
+TRANSPARENT = 0.65
+
 class ConstraintDialog(QtWidgets.QDialog):
     """Inventor's Place Constraint: a kind, two picks, an offset."""
 
@@ -821,6 +824,7 @@ class AssemblyController(QtCore.QObject):
         b.ground_toggled.connect(self.toggle_ground)
         b.adaptive_toggled.connect(self.toggle_adaptive)
         b.visibility_toggled.connect(self.toggle_visibility)
+        b.transparency_toggled.connect(self.toggle_transparency)
         b.suppress_toggled.connect(self.toggle_suppress)
         b.isolate_requested.connect(self.isolate)
         b.replace_requested.connect(self.replace_component)
@@ -1073,6 +1077,8 @@ class AssemblyController(QtCore.QObject):
                 "appearance": look,
                 "highlight": occurrence.id in selected,
             }
+            if occurrence.transparent:
+                item["transparency"] = TRANSPARENT
             if path and fileformat.is_assembly(path):
                 # a sub-assembly: each of its parts in its own colour
                 item["looks"] = doc.library.looks(path)
@@ -2043,6 +2049,26 @@ class AssemblyController(QtCore.QObject):
         occurrence.visible = not occurrence.visible
         doc.modified = True
         self._isolated = None
+        self.show_components()
+        self.browser.refresh()
+        self.host.update_title()
+
+    def toggle_transparency(self, occurrence_id: int) -> None:
+        """Draw a component see-through, or solid again: the ones selected
+        when there are several, else the one asked for.  A redraw, saved
+        with the assembly."""
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        chosen = [doc.occurrence(i) for i in self.selected_occurrences()]
+        chosen = [o for o in chosen if o is not None]
+        if occurrence not in chosen:
+            chosen = [occurrence]
+        on = not occurrence.transparent
+        for each in chosen:
+            each.transparent = on
+        doc.modified = True
         self.show_components()
         self.browser.refresh()
         self.host.update_title()
