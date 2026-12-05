@@ -563,6 +563,17 @@ class Feature:
         if self.suppress_if:
             d["suppress_if"] = self.suppress_if
         d.update(self.field_dict())
+        # a plugin's own feature says which plugin, so a computer without
+        # it can say what to install
+        try:
+            from . import plugins as _plugins
+            # only when plugins are loaded: saving never loads them
+            held = _plugins._REGISTRY
+            owner = held.features.get(self.type_name, "") if held else ""
+        except Exception:                               # noqa: BLE001
+            owner = ""
+        if owner:
+            d["plugin"] = owner
         # the sketch points picked in the view, for the features placed at
         # a sketch's points (only those, rather than every point)
         if getattr(self, "point_ids", None):
@@ -573,7 +584,15 @@ class Feature:
     def from_dict(data: Dict[str, Any]) -> "Feature":
         cls = FEATURE_TYPES.get(data.get("type", ""))
         if cls is None:
-            raise FeatureError("unknown feature type %r" % data.get("type"))
+            try:
+                from . import plugins as _plugins
+                _plugins.registry()     # a plugin may bring the type
+            except Exception:                           # noqa: BLE001
+                pass
+            cls = FEATURE_TYPES.get(data.get("type", ""))
+        if cls is None:
+            # a plugin's feature, the plugin not here: kept as it is
+            return MissingFeature.holding(data)
         feat = cls()
         feat.id = int(data.get("id", 0))
         feat.name = data.get("name", cls.type_name)
@@ -5369,6 +5388,43 @@ class TeardropFeature(Feature):
         self.up = str(data.get("up", "+Z"))
         self.truncate = bool(data.get("truncate", False))
         self.smallest = str(data.get("smallest", "2"))
+
+
+@dataclass
+class MissingFeature(Feature):
+    """A feature whose type this InventCraft does not have, a plugin's
+    that is not installed: its data kept exactly, written back as it
+    came, and the tree saying which plugin brings it.  It adds nothing
+    until the plugin is there."""
+
+    type_name: str = "missing"
+    icon: str = "warning"
+    name: str = "Missing feature"
+    data: Dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def holding(cls, data: Dict[str, Any]) -> "MissingFeature":
+        feat = cls()
+        feat.data = dict(data)
+        feat.id = int(data.get("id", 0))
+        feat.name = str(data.get("name", "Missing feature"))
+        feat.suppressed = bool(data.get("suppressed", False))
+        return feat
+
+    def build(self, ctx: BuildContext) -> None:
+        plugin = self.data.get("plugin") or "the plugin it comes from"
+        raise FeatureError("%s is a %s feature: install %s to build it"
+                           % (self.name, self.data.get("type", "?"), plugin))
+
+    def summary(self) -> str:
+        return "%s: needs %s" % (self.name, self.data.get(
+            "plugin") or "a plugin (%s)" % self.data.get("type", "?"))
+
+    def to_dict(self) -> Dict[str, Any]:
+        out = dict(self.data)
+        out.update({"id": self.id, "name": self.name,
+                    "suppressed": self.suppressed})
+        return out
 
 
 FEATURE_TYPES: Dict[str, type] = {

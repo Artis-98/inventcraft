@@ -66,7 +66,8 @@ check("tab order matches Inventor",
       tabs == ["Sheet Metal", "Flat Pattern", "3D Model", "Fabricate",
                "Sketch", "Assemble", "Explode", "Frame", "Design", "CAM",
                "Place Views", "Annotate", "Tools", "Annotate Model",
-               "Inspect", "Manage", "Manage Assembly", "View"], tabs)
+               "Inspect", "Manage", "Manage Assembly", "Plugins",
+               "View"], tabs)
 check("an ordinary part hides the Sheet Metal and Flat Pattern tabs",
       not win.ribbon._buttons["Sheet Metal"].isVisible()
       and not win.ribbon._buttons["Flat Pattern"].isVisible())

@@ -1917,6 +1917,25 @@ def assembly_check(doc: str = "", interference: bool = True,
                  start=start or None, allow=allow, rebuild=rebuild)
 
 
+@server.tool(annotations=CHANGE)
+def plugins(action: str = "list", builder: str = "",
+            values: Optional[Dict[str, Any]] = None, doc: str = "",
+            dry_run: bool = False) -> Any:
+    """What the installed plugins add, and running their builders.
+    A builder (a plugin's "Cabinet", say) asks a few questions and makes
+    ordinary features from the answers, so the result edits like any
+    part. action: list (plugins, and each builder with its fields, kinds,
+    defaults and limits); steps {builder, values} (the build steps it
+    would make, to read or change and send to build); run {builder,
+    values, doc?} builds them, into doc or a new part, as one undoable
+    change. builder is its id ("cabinet.carcass") or title ("Cabinet");
+    values maps field keys to values, the rest take their defaults."""
+    return _call("plugins", action=action, builder=builder,
+                 values=values or {}, doc=doc or None, dry_run=dry_run,
+                 expected_revision=None if dry_run or action != "run"
+                 or not doc else _changing(doc))
+
+
 @server.tool(annotations=WRITE_FILE)
 def library(action: str, doc: str = "", folder: str = "",
             category: str = "My Parts", keywords: str = "",

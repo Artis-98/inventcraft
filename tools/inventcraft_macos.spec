@@ -31,6 +31,7 @@ datas = [
     (str(ROOT / "inventcraft" / "ui" / "assets"), "inventcraft/ui/assets"),
     # the standard parts library: fasteners, bearings, profiles
     (str(ROOT / "inventcraft" / "stdlib"), "inventcraft/stdlib"),
+    (str(ROOT / "inventcraft" / "plugins"), "inventcraft/plugins"),
     # the beaver, for the window, the Dock and the start page
     (str(ROOT / "inventcraft" / "ui" / "brand"), "inventcraft/ui/brand"),
     # the guides and skill an AI agent reads through the MCP server

@@ -238,7 +238,9 @@ async def main():
             # (an agent kit with 66 tools spent 23 000 tokens on them)
             # 36 with assembly_tool (batch 5): one tool for some twenty
             # assembly actions and the library by need
-            check("the default surface stays small", len(tools) <= 36,
+            # 37 with plugins: builders from plugins (a cabinet from its
+            # sizes), the one way agents reach what a plugin adds
+            check("the default surface stays small", len(tools) <= 37,
                   len(tools))
             check("the drawing tools are off by default (+drawing)",
                   not [n for n in tools if n.startswith("drawing_")],

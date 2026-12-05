@@ -24,6 +24,7 @@ datas = [
     (str(ROOT / "inventcraft" / "ui" / "assets"), "inventcraft/ui/assets"),
     # the standard parts library: fasteners, bearings, profiles
     (str(ROOT / "inventcraft" / "stdlib"), "inventcraft/stdlib"),
+    (str(ROOT / "inventcraft" / "plugins"), "inventcraft/plugins"),
     # the beaver, at every size the window, the taskbar and the start page
     # ask for
     (str(ROOT / "inventcraft" / "ui" / "brand"), "inventcraft/ui/brand"),

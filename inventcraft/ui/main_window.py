@@ -127,10 +127,12 @@ TAB_MANAGE = "Manage"
 # Save and Replace, out of the Assemble tab; it reads "Manage" too
 TAB_ASM_MANAGE = "Manage Assembly"
 TAB_VIEW = "View"
+# what plugins add: a panel per plugin with its builders
+TAB_PLUGINS = "Plugins"
 
 # which ribbon tabs belong to which kind of document
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
-             TAB_MANAGE, TAB_VIEW)
+             TAB_MANAGE, TAB_PLUGINS, TAB_VIEW)
 ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME, TAB_DESIGN,
                  TAB_INSPECT, TAB_ASM_MANAGE, TAB_VIEW)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
@@ -142,6 +144,7 @@ ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME,
             TAB_INSPECT,
             TAB_MANAGE,
             TAB_ASM_MANAGE,
+            TAB_PLUGINS,
             TAB_VIEW)
 
 
@@ -1670,6 +1673,14 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("iclogic", "icLogic", "Rules that drive this assembly"
                         ).clicked.connect(self.show_rules)
 
+
+        # ----------------------------------------------------------- Plugins
+        plugins_tab = r.add_tab(TAB_PLUGINS)
+        try:
+            from .plugins_ui import fill_tab
+            fill_tab(self, plugins_tab)
+        except Exception as exc:                        # noqa: BLE001
+            print("plugins:", exc)
 
         # -------------------------------------------------------------- View
         view = r.add_tab(TAB_VIEW)
