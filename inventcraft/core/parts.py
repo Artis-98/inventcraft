@@ -81,6 +81,9 @@ class PartLibrary:
         self._looks: Dict[str, Tuple[float, Any]] = {}
         # for an assembly: the files its bodies came from, in order
         self._members: Dict[str, List[Optional[str]]] = {}
+        # decals, keyed the same way: (face, picture) in the file's own
+        # coordinates, so an assembly can show its parts' stickers
+        self._decals: Dict[str, Tuple[float, list]] = {}
         # Set by the window when documents are open in tabs: a part being
         # edited in its own tab is what an assembly should use, not the older
         # copy sitting on disk.  The provider decides *when* that edit becomes
@@ -96,10 +99,12 @@ class PartLibrary:
         if path is None:
             self._cache.clear()
             self._looks.clear()
+            self._decals.clear()
         else:
             key = self._key(path)
             self._cache.pop(key, None)
             self._looks.pop(key, None)
+            self._decals.pop(key, None)
             # and the same part in any of its model states
             states = key + "\x00"
             for held in [k for k in self._cache if k.startswith(states)]:
@@ -139,6 +144,63 @@ class PartLibrary:
             pass
         self._looks[key] = (stamp, look)
         return look
+
+    def decals(self, path: str, depth: int = 0) -> list:
+        """The pictures this file shows, as (face, picture) pairs where
+        the file itself puts them: a part's own decals, or every decal of
+        an assembly's parts, each moved to where its part sits.
+
+        A part is only rebuilt for this when its file has a decal at all,
+        and the answer is kept on the file's timestamp like its body.
+        """
+        key = self._key(path)
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return []
+        hit = self._decals.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        out: list = []
+        try:
+            if depth <= MAX_NESTING:
+                if fileformat.peek(path).type == ASSEMBLY:
+                    out = self._assembly_decals(path, depth)
+                else:
+                    out = self._part_decals(path)
+        except Exception:                               # noqa: BLE001
+            out = []
+        self._decals[key] = (stamp, out)
+        return out
+
+    @staticmethod
+    def _part_decals(path: str) -> list:
+        data = fileformat.read(path).geometry
+        if not any(isinstance(f, dict) and f.get("type") == "decal"
+                   for f in data.get("features", [])):
+            return []
+        from .document import Document
+        from .printjoints import DecalFeature
+        doc = Document.load(path)
+        doc.rebuild()
+        return [(f.patch, f.image_path) for f in doc.features
+                if isinstance(f, DecalFeature) and not f.suppressed
+                and f.patch is not None and f.image_path]
+
+    def _assembly_decals(self, path: str, depth: int) -> list:
+        from .assembly import AssemblyDocument
+        asm = AssemblyDocument.load(path)
+        out = []
+        for occ in asm.occurrences:
+            if occ.suppressed or not occ.visible:
+                continue
+            child = occ.ref.resolve(asm.base_dir) if asm.base_dir else None
+            if not child or not os.path.isfile(child):
+                continue
+            where = occ.placement.location()
+            for face, image in self.decals(child, depth + 1):
+                out.append((face.Moved(where), image))
+        return out
 
     def is_fresh(self, path: str) -> bool:
         """Whether this file's body is already to hand, here or on disk."""

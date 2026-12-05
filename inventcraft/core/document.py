@@ -1429,6 +1429,15 @@ class Document:
         for i, feature in enumerate(self.features):
             feature.error = ""
             if restored:
+                # the bodies came off the disk without building, but a
+                # feature that is only seen (a decal) still has to work
+                # out what it draws, or it is missing from the view
+                if getattr(feature, "view_only", False) and i < limit                         and not feature.suppressed:
+                    try:
+                        feature.build(ctx)
+                    except Exception as exc:            # noqa: BLE001
+                        feature.error = str(exc)
+                        report.errors.append((feature.id, feature.error))
                 continue
             if i >= limit:
                 continue

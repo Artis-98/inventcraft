@@ -1103,8 +1103,10 @@ class AssemblyController(QtCore.QObject):
         self.viewport.clear_overlay()
         self.viewport.set_shape(None, keep_camera=True)
         from . import explode_ui
+        before = {item["id"]: item["shape"] for item in items}
         items = explode_ui.shown_items(self, items)
         self.viewport.set_components(items + ghosts, keep_camera=keep_camera)
+        self._show_decals(items, before)
         # where each was drawn, so a solve can shift the pictures into
         # line rather than draw them all again; see resolve()
         self._drawn = {item["id"]: doc.occurrence(item["id"]).placement.copy()
@@ -2052,6 +2054,31 @@ class AssemblyController(QtCore.QObject):
         self.show_components()
         self.browser.refresh()
         self.host.update_title()
+
+    def _show_decals(self, items, before) -> None:
+        """The parts' decals, on the parts where they are drawn: moved
+        with them when the assembly is exploded, gone with them when they
+        are hidden."""
+        doc = self.document
+        out = []
+        for item in items:
+            occurrence = doc.occurrence(item["id"])
+            if occurrence is None:
+                continue
+            path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir                 else None
+            if not path or not os.path.exists(path):
+                continue
+            stickers = doc.library.decals(path)
+            if not stickers:
+                continue
+            where = occurrence.placement.location()
+            drawn = item["shape"].Location()
+            placed = before.get(item["id"])
+            if placed is not None and not drawn.IsEqual(placed.Location()):
+                # exploded: the same move the part made
+                where = drawn.Multiplied(placed.Location().Inverted())                     .Multiplied(where)
+            out.extend((face.Moved(where), image) for face, image in stickers)
+        self.viewport.set_decals(out)
 
     def toggle_transparency(self, occurrence_id: int) -> None:
         """Draw a component see-through, or solid again: the ones selected

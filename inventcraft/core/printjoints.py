@@ -1413,6 +1413,8 @@ class DecalFeature(Feature):
     type_name: str = "decal"
     icon: str = "decal"
     name: str = "Decal"
+    # drawn only: built again after the bodies come from the disk cache
+    view_only = True
     refs: RefSet = field(default_factory=lambda: RefSet())
     image: str = ""
     width: str = "30"
