@@ -134,7 +134,7 @@ TAB_PLUGINS = "Plugins"
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
              TAB_MANAGE, TAB_PLUGINS, TAB_VIEW)
 ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME, TAB_DESIGN,
-                 TAB_INSPECT, TAB_ASM_MANAGE, TAB_VIEW)
+                 TAB_INSPECT, TAB_ASM_MANAGE, TAB_PLUGINS, TAB_VIEW)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
 DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS)
 ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME,
@@ -1675,10 +1675,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
 
         # ----------------------------------------------------------- Plugins
-        plugins_tab = r.add_tab(TAB_PLUGINS)
+        r.add_tab(TAB_PLUGINS)
+        self._plugin_tabs = []
         try:
-            from .plugins_ui import fill_tab
-            fill_tab(self, plugins_tab)
+            from .plugins_ui import build_tabs
+            build_tabs(self)
         except Exception as exc:                        # noqa: BLE001
             print("plugins:", exc)
 
@@ -2659,6 +2660,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return "not now"
         return ""
 
+    def _sync_plugin_tabs(self) -> None:
+        """The tabs plugins made of their own: shown with parts and
+        assemblies, as the Plugins tab is."""
+        kind = getattr(self, "_plugin_doc_type", None)
+        show = kind in (fileformat.PART, fileformat.ASSEMBLY) and not \
+            getattr(self, "on_start_page", False)
+        for key in getattr(self, "_plugin_tabs", []):
+            self.ribbon.set_tab_visible(key, show)
+
     def find_command(self) -> None:
         """Ctrl+F: the cursor in the search box."""
         self.command_search.setFocus(QtCore.Qt.ShortcutFocusReason)
@@ -2671,6 +2681,8 @@ class MainWindow(QtWidgets.QMainWindow):
                   fileformat.DRAWING: DRAWING_TABS}.get(doc_type, PART_TABS)
         for title in ALL_TABS:
             self.ribbon.set_tab_visible(title, title in wanted)
+        self._plugin_doc_type = doc_type
+        self._sync_plugin_tabs()
         self.ribbon.set_tab_visible(TAB_SKETCH, False)
         sheet = doc_type == fileformat.PART and self._is_sheet_metal()
         self.flat_mode = False

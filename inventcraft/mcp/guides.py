@@ -48,6 +48,9 @@ TOPICS: Dict[str, tuple] = {
                    "the bill of materials."),
     "drawings": ("Drawings", "Views, sections, dimensions, a parts list "
                  "and balloons, PDF and DXF: the +drawing tool group."),
+    "plugins": ("Plugins", "Writing a plugin: builders that make a part "
+                "or an assembly from a few questions, commands, icons and "
+                "tabs; the plugins tool."),
     "making": ("Making: exploded views, manuals, processes, milling",
                "Exploded views in steps, picture manuals, how each part "
                "is made, 3D milling G-code: the +making tool group."),
@@ -1262,13 +1265,74 @@ Other guides: %s.
 """ % ", ".join("ic://guide/%s" % t for t in TOPICS if t != "recipes")
 
 
+def _plugins(f: Dict[str, Any]) -> str:
+    return """# Plugins
+
+A plugin adds tools for one kind of work (cabinets, gates, a trade's
+brackets) without changing InventCraft; what it makes are ordinary parts
+and assemblies. The whole guide, with more examples:
+`plugins(action="guide")`.
+
+## Using one
+`plugins(action="list")` shows builders with their fields. A builder
+answers questions with a part or an assembly:
+`plugins(action="run", builder="Cabinet", values={"width": 800},
+folder="<absolute folder>")`. An assembly's parts and the assembly are
+saved in `folder`; a part goes into `doc` or a new part.
+`plugins(action="steps", ...)` shows what it would make without making
+it. A command: `plugins(action="command", command="...", values={...})`.
+
+## Writing one, when asked to
+`plugins(action="create", name="Gate Builder", description="...",
+source=<plugin.py>)` writes it to the user's plugins folder. It does NOT
+run until the user trusts it (Plugins tab > Manage Plugins > Trust and
+Load); say so, then `plugins(action="reload")` after they have.
+
+plugin.py has `setup(api)`, using only `inventcraft.plugin_api`:
+
+```python
+from inventcraft.plugin_api import Builder, Command, Field, NUMBER, INTEGER
+
+def make(v):                       # questions in, build steps out
+    return [{"op": "parameter", "name": "W", "value": v["width"]},
+            {"op": "primitive", "kind": "box", "body_name": "Panel",
+             "a": "W", "b": 18, "c": 600}]
+
+def setup(api):
+    api.add_builder(Builder(id="panel", title="Panel", make=make,
+        icon="icon.svg", tab="Woodwork",
+        fields=[Field("width", "Width", NUMBER, 400, low=50)]))
+```
+
+* Steps are exactly what `build` takes (`ic://schema/ops`). Use
+  `parameter` steps and expressions so the result resizes later; give
+  solids a `body_name`.
+* For several pieces answer with an assembly instead: `{"name": "Gate",
+  "parts": [{"name": "Rail", "steps": [...], "position": [0, 0, 0]}],
+  "joints": [{"kind": "tabs", "a": "Rail", "b": "Slat 1"}]}`; draw each
+  part where it goes. Joint kinds: finger, tabs, dovetail, twist.
+* Field kinds: NUMBER, INTEGER, BOOL, CHOICE (choices), TEXT; low and
+  high are checked.
+* `Command(id, title, run)`: `run(ctx)` with ctx.kind, ctx.path,
+  ctx.build(steps), ctx.new_part(steps), ctx.run_builder(title, values),
+  ctx.ask(title, fields), ctx.say(text).
+* `icon` is an .svg or .png in the plugin's folder (written with
+  icon_svg) or one of InventCraft's; `tab` is "Plugins" or a tab of its
+  own; `panel` defaults to the plugin's name.
+* Test before handing over: after the user trusts it, run each builder
+  with `action="steps"` and `action="run"` and look at the result
+  (render_view, inspect). A plugin that fails to load says the error and
+  its line in `plugins(action="list")`.
+"""
+
+
 RENDER: Dict[str, Callable[[Dict[str, Any]], str]] = {
     "workflow": _workflow, "sketches": _sketches,
     "references": _references, "units": _units, "safety": _safety,
     "requirements": _requirements, "scripts": _scripts,
     "sheet-metal": _sheet_metal, "frames": _frames, "skeleton": _skeleton,
     "assemblies": _assemblies, "drawings": _drawings,
-    "making": _making, "recipes": _recipes,
+    "making": _making, "recipes": _recipes, "plugins": _plugins,
     "model-states": _model_states, "branches": _branches,
     "explore": _explore, "import": _import, "errors": _errors,
 }

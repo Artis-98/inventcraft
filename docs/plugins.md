@@ -1,66 +1,153 @@
-# Writing an InventCraft plugin
+# Making a plugin for InventCraft
 
-A plugin adds tools for one kind of work (cabinets, railings, a trade's
-own parts) without adding to InventCraft itself. InventCraft stays the
-backbone: what a plugin makes is ordinary features, so the part opens
-and edits anywhere, with the plugin or without it.
+A plugin adds tools for one kind of work (cabinets, railings, a gate, a
+trade's own brackets) without changing InventCraft. What it makes are
+ordinary parts and assemblies, so anyone can open and edit them, with
+the plugin or without it.
 
-## Where plugins live
+## The quickest way
 
-* Shipped with InventCraft: `inventcraft/plugins/<id>/`, trusted as the
-  program is. The Cabinet Builder is one.
-* Your own: the `plugins` folder in your settings (Plugins tab > Manage
-  Plugins > Open Plugins Folder). A plugin runs Python with your rights,
-  so one of your own is listed but not run until you trust it there.
+1. Plugins tab > **Manage Plugins** > **New Plugin...**, give it a name.
+2. InventCraft writes a working plugin and opens its folder:
+   `plugin.json`, `plugin.py`, `icon.svg`, `README.md`. It already shows
+   on the Plugins tab with a builder and a command.
+3. Open `plugin.py` in any text editor, change it, save.
+4. Manage Plugins > **Reload**. Your change is there at once. If it has
+   a mistake, Manage Plugins says what and on which line.
 
-## The two files
+Or ask an AI agent: "make me an InventCraft plugin that builds a
+garden gate from width, height and slat count". The agent reads this
+guide (`ic://guide/plugins`), writes the plugin with the `plugins` tool
+(`action="create"`), and you trust it in Manage Plugins before it runs.
 
-`plugin.json`:
+## What a plugin is
 
-```json
-{"id": "railing", "name": "Railing Builder", "version": "1.0", "api": 1,
- "entry": "plugin.py", "description": "Railings along a sketch line"}
-```
+A folder in your plugins folder (Manage Plugins > Open Plugins Folder):
 
-`plugin.py` with a `setup(api)`:
+* `plugin.json`: `{"id": "gate", "name": "Gate Builder", "version":
+  "1.0", "api": 1, "entry": "plugin.py", "description": "..."}`
+* `plugin.py`: a `setup(api)` function that adds things.
+* any icons it uses (`.svg` or `.png`, 32 x 32 is plenty).
+
+A plugin of your own runs Python on your computer with your rights, so
+it waits until you press **Trust and Load**. One you make with New
+Plugin is trusted as it is made; one from anyone else (an agent too)
+waits for you.
+
+## Builders: questions in, a part or an assembly out
 
 ```python
 from inventcraft.plugin_api import Builder, Field, NUMBER, INTEGER, BOOL
 
 def make(v):
-    # build steps, exactly what an AI agent sends to build
     return [
-        {"op": "parameter", "name": "L", "value": v["length"]},
-        {"op": "primitive", "kind": "box", "body_name": "Rail",
-         "a": "L", "b": 40, "c": 40, "origin": [0, 0, v["height"]]},
+        {"op": "parameter", "name": "W", "value": v["width"]},
+        {"op": "parameter", "name": "T", "value": 18},
+        {"op": "primitive", "kind": "box", "body_name": "Panel",
+         "a": "W", "b": "T", "c": 600},
     ]
 
 def setup(api):
     api.add_builder(Builder(
-        id="straight", title="Railing", make=make,
-        description="A straight railing",
-        fields=[Field("length", "Length", NUMBER, 2000, low=100),
-                Field("height", "Height", NUMBER, 1000)]))
+        id="panel", title="Panel", make=make, icon="icon.svg",
+        description="A panel from its width",
+        fields=[Field("width", "Width", NUMBER, 400, low=50)]))
 ```
 
-## What a plugin may use
+* `fields` are the questions. Kinds: `NUMBER` (mm unless `unit` says),
+  `INTEGER`, `BOOL`, `CHOICE` (with `choices`), `TEXT`. `low` and `high`
+  are checked for you. The dialog is made from them.
+* `make(values)` answers with **build steps**: the same steps an AI
+  agent sends to `build`. Every feature InventCraft has is one: sketch,
+  extrude, revolve, hole, fillet, primitive, frame_member, sheet metal,
+  joints, the Fabricate features. Use `parameter` steps for the sizes
+  and expressions in the rest (`"W - 2*T"`), so the result resizes when
+  someone changes a parameter later.
+* Give solids a `body_name` ("Left side"): the parts list reads them.
 
-Only `inventcraft.plugin_api`, which is kept the same between releases:
+### An assembly instead of a part
 
-* `Builder(id, title, make, fields, description, icon)`: `make(values)`
-  returns build steps. Every op `build` takes is available (see
-  `ic://schema/ops`): sketches, extrudes, holes, frames, joints, the
-  Fabricate features. Use parameters for the sizes so the result resizes
-  later.
-* `Field(key, label, kind, default, tip, unit, choices, low, high)`,
-  kinds `NUMBER`, `INTEGER`, `CHOICE`, `BOOL`, `TEXT`.
-* `api.add_builder(builder)`: a button on the Plugins tab, a dialog made
-  from the fields, found by Search commands, and run by agents through
-  the `plugins` MCP tool (`plugins(action="run", builder="Railing",
-  values={...})`).
-* `api.register_feature(cls)`: a feature type of the plugin's own, named
-  with the plugin's id first (`railing_post`). Prefer builders: a part
-  with a plugin's feature opened without the plugin keeps the feature's
-  data but cannot build it, and says which plugin to install.
+When what you make is several pieces (a cabinet's panels, a gate's
+slats), answer with an assembly. Each part is written to a file of its
+own and placed, so the parts list counts them and an exploded view pulls
+them apart:
 
-Anything else in InventCraft may change in any release.
+```python
+def make(v):
+    return {
+        "name": "Gate",
+        "parts": [
+            {"name": "Rail", "steps": [...], "position": [0, 0, 0]},
+            {"name": "Slat 1", "steps": [...], "position": [0, 0, 0]},
+        ],
+        "joints": [{"kind": "tabs", "a": "Rail", "b": "Slat 1",
+                    "count": 2, "tab": 20}],
+    }
+```
+
+* Draw each part where it goes (its steps in the assembly's
+  coordinates) and leave `position` at 0, or draw it at its own origin
+  and give `position`.
+* `joints` (optional): fingers, tabs and slots, dovetails or a twist
+  lock where two parts meet, kinds `finger`, `tabs`, `dovetail`,
+  `twist`.
+* The first part is grounded.
+
+## Commands: a button that does anything
+
+```python
+from inventcraft.plugin_api import Command, Field, NUMBER
+
+def drill_grid(ctx):
+    a = ctx.ask("Hole grid", [Field("pitch", "Pitch", NUMBER, 32)])
+    if a is None:
+        return                      # cancelled
+    ctx.build([...])                # into the part that is open
+    ctx.say("Done")
+
+def setup(api):
+    api.add_command(Command(id="grid", title="Hole Grid", run=drill_grid,
+                            icon="grid.svg"))
+```
+
+`ctx` can:
+
+* `ctx.kind`: what is open, `"part"`, `"assembly"`, `"drawing"` or `""`
+* `ctx.path`, `ctx.parameters()`: the open document's file and numbers
+* `ctx.build(steps)`: into the open part, one undoable change
+* `ctx.new_part(steps)`: a new part
+* `ctx.run_builder("Cabinet", {...})`: any builder, yours or another's
+* `ctx.ask(title, fields)`: a dialog; the answers, or None
+* `ctx.say(text)`: a line in the status bar
+
+The same command works for an agent: it runs it with the `plugins` tool
+(`action="command"`), `values` answering what `ask` asks.
+
+## Icons, tabs and panels
+
+Every builder and command takes:
+
+* `icon`: a file in your plugin's folder (`"icon.svg"`) or one of
+  InventCraft's own (`"box"`, `"hole"`, `"extrude"`...).
+* `tab`: `"Plugins"` (the default) or a tab of your own, `"Woodwork"`:
+  it is made for you, in parts and assemblies.
+* `panel`: the group on the tab; your plugin's name when not given.
+
+## When something goes wrong
+
+* Manage Plugins shows each plugin's state: loaded, waiting for you to
+  trust it, or the error and the line it was on.
+* A builder that makes a mistake in its steps is refused with the step
+  and why, the same as an agent's build is.
+* Nothing is half made: a build lands whole or not at all.
+
+## The rules for a plugin
+
+* Use only `inventcraft.plugin_api`. It stays the same between releases;
+  everything else in InventCraft may change.
+* Prefer builders and steps to feature types of your own
+  (`api.register_feature`): a part with a plugin's own feature cannot be
+  built where the plugin is not installed (it opens, and says which
+  plugin to install).
+* Keep a plugin to one job. Two small plugins beat one that does
+  everything.

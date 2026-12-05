@@ -1,80 +1,215 @@
-"""Plugins in the window: the Plugins tab (a button per builder), a
-builder's dialog made from its fields, and Manage Plugins (what is
-installed, trusting one of your own, the folder they go in)."""
+"""Plugins in the window: their buttons on the Plugins tab (or tabs of
+their own), a builder's dialog made from its fields, commands run with a
+Context, and Manage Plugins: what is installed, New Plugin, Reload,
+trusting one of your own, the folder they go in and the guide."""
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..plugin_api import BOOL, CHOICE, INTEGER, NUMBER
+from ..plugin_api import BOOL, CHOICE, INTEGER, NUMBER, PLUGINS_TAB, Context
+
+TAB_PREFIX = "Plugin: "
 
 
-def fill_tab(host, tab) -> None:
-    """A panel per loaded plugin with its builders, and Manage."""
+def _icon(name: str) -> QtGui.QIcon:
+    """A plugin's own picture when it names a file, else one of ours."""
+    if name and os.path.isfile(name):
+        return QtGui.QIcon(name)
+    from . import icons
+    return icons.icon(name or "box", 26)
+
+
+def build_tabs(host) -> None:
+    """The Plugins tab and every tab plugins ask for, filled; called at
+    start and again on Reload."""
     from ..core import plugins
+    from .main_window import TAB_PLUGINS
+    r = host.ribbon
     reg = plugins.registry()
-    for plugin in reg.plugins.values():
-        if not plugin.loaded or not plugin.builders:
+    keys = {PLUGINS_TAB: TAB_PLUGINS}
+    for title in reg.tabs():
+        if title == PLUGINS_TAB:
             continue
-        panel = tab.add_panel(plugin.name)
-        for bid in plugin.builders:
-            b = reg.builders[bid]
-            title = b.title if len(b.title) < 12 else b.title.replace(
-                " ", "\n", 1)
-            panel.add_big(b.icon, title, b.description).clicked.connect(
-                lambda _c=False, k=bid: open_builder(host, k))
-    panel = tab.add_panel("Plugins")
+        key = TAB_PREFIX + title
+        if key not in r._tabs:
+            r.add_tab(key, label=title)
+        keys[title] = key
+    host._plugin_tabs = [k for t, k in keys.items() if t != PLUGINS_TAB]
+    for key in [TAB_PLUGINS] + [k for k in r._tabs
+                                if k.startswith(TAB_PREFIX)]:
+        r._tabs[key].clear_panels()
+    panels: Dict[tuple, Any] = {}
+    items = list(reg.builders.values()) + list(reg.commands.values())
+    for item in items:
+        tab = r._tabs[keys.get(item.tab, TAB_PLUGINS)]
+        where = (tab.title, item.panel)
+        if where not in panels:
+            panels[where] = tab.add_panel(item.panel)
+        title = item.title if len(item.title) < 12 else item.title.replace(
+            " ", "\n", 1)
+        button = panels[where].add_big("box", title, item.description)
+        button.setIcon(_icon(item.icon))
+        if item in reg.builders.values():
+            button.clicked.connect(
+                lambda _c=False, k=item.id: open_builder(host, k))
+        else:
+            button.clicked.connect(
+                lambda _c=False, k=item.id: run_command(host, k))
+    panel = r._tabs[TAB_PLUGINS].add_panel("Plugins")
     panel.add_big("library", "Manage\nPlugins",
-                  "What is installed, trusting one of your own, and the "
-                  "folder plugins go in").clicked.connect(
+                  "What is installed, New Plugin, Reload, trusting one of "
+                  "your own, and the guide").clicked.connect(
         lambda: manage(host))
+    for key in getattr(host, "_plugin_tabs", []):
+        r._tabs[key].fit()
+    r._tabs[TAB_PLUGINS].fit()
+    host._command_list = None           # Search commands finds them anew
 
 
-def run_builder(host, builder_id: str, values: Dict[str, Any]):
-    """The builder's steps built into the open part when it is empty,
-    else into a new part, as one undoable change."""
-    from ..bridge import ops
-    from ..bridge.workspace import Workspace
+def reload_plugins(host) -> None:
+    from ..core import plugins
+    plugins.reload()
+    build_tabs(host)
+    host._sync_plugin_tabs()
+
+
+# -------------------------------------------------------------- running
+
+class WindowRunner:
+    """A Context in the window: the open document, dialogs, the status
+    bar."""
+
+    def __init__(self, host) -> None:
+        self.host = host
+
+    def kind(self) -> str:
+        h = self.host
+        if getattr(h, "on_start_page", False):
+            return ""
+        if h.in_drawing:
+            return "drawing"
+        if h.in_assembly:
+            return "assembly"
+        return "part" if h.in_part else ""
+
+    def path(self) -> str:
+        doc = getattr(self.host, "active_document", None)
+        return getattr(doc, "path", "") or ""
+
+    def parameters(self) -> Dict[str, float]:
+        doc = getattr(self.host, "active_document", None)
+        try:
+            return dict(doc.parameter_scope())
+        except Exception:                               # noqa: BLE001
+            return {}
+
+    def build(self, steps, new: bool = False) -> str:
+        from ..bridge import ops
+        from ..bridge.workspace import Workspace
+        host = self.host
+        if new or self.kind() != "part":
+            host.new_document(prompt=False)
+        ws = Workspace()
+        entry = ws.add(host.document, "part")
+        result = ops.call(ws, "build", {"doc": entry.handle, "ops": steps})
+        host.rebuild()
+        try:
+            host.viewport.fit_all()
+        except Exception:                               # noqa: BLE001
+            pass
+        return result.get("summary", "")
+
+    def run_builder(self, builder: str, values) -> Any:
+        return run_builder(self.host, builder, values)
+
+    def ask(self, title, fields, given) -> Optional[Dict[str, Any]]:
+        dlg = FieldsForm(self.host, title, fields, "")
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return None
+        return dlg.values()
+
+    def say(self, text: str) -> None:
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(text)
+
+
+def _folder_for(host, name: str) -> str:
+    from ..core import plugins
+    base = ""
+    try:
+        base = host.project_folder()
+    except Exception:                                   # noqa: BLE001
+        base = ""
+    if not base or not os.path.isdir(base):
+        base = os.path.join(os.path.expanduser("~"), "Documents",
+                            "InventCraft")
+    return plugins.unique_folder(base, name)
+
+
+def run_builder(host, builder_id: str, values: Dict[str, Any],
+                folder: str = ""):
+    """A part: built into the open part when it is empty, else a new
+    one, as one undoable change.  An assembly: its parts and the
+    assembly saved in a folder of their own, then opened."""
     from ..core import plugins
     builder = plugins.registry().builder(builder_id)
-    steps = builder.steps(values)
+    made = builder.result(values)
+    if isinstance(made, dict):
+        from ..bridge.workspace import Workspace
+        folder = folder or _folder_for(host, made.get("name") or
+                                       builder.title)
+        out = plugins.make_assembly(Workspace(), made, folder)
+        host.open_path(out["path"])
+        try:
+            host.viewport.fit_all()
+        except Exception:                               # noqa: BLE001
+            pass
+        host.status_message.setText("%s made: %d parts in %s" % (
+            builder.title, len(out["parts"]), folder))
+        return out
     doc = getattr(host, "document", None)
-    if not getattr(host, "in_part", False) or doc is None \
-            or getattr(doc, "features", None):
-        host.new_document(prompt=False)
-        doc = host.document
-    ws = Workspace()
-    entry = ws.add(doc, "part")
-    result = ops.call(ws, "build", {"doc": entry.handle, "ops": steps})
-    host.rebuild()
-    try:
-        host.viewport.fit_all()
-    except Exception:                                   # noqa: BLE001
-        pass
+    runner = WindowRunner(host)
+    fresh = not (getattr(host, "in_part", False) and doc is not None
+                 and not getattr(doc, "features", None))
+    summary = runner.build(made, new=fresh)
     host.status_message.setText("%s made: %s" % (
-        builder.title, result.get("summary", "").split(" | ")[0]))
-    return result
+        builder.title, summary.split(" | ")[0]))
+    return {"summary": summary}
 
 
-class BuilderDialog(QtWidgets.QDialog):
-    """A builder's questions, OK builds."""
+def run_command(host, command_id: str):
+    from ..core import plugins
+    command = plugins.registry().command(command_id)
+    try:
+        return command.run(Context(WindowRunner(host)))
+    except Exception as exc:                            # noqa: BLE001
+        QtWidgets.QMessageBox.warning(host, command.title, "%s: %s" % (
+            type(exc).__name__, exc))
+        return None
 
-    def __init__(self, host, builder) -> None:
+
+# --------------------------------------------------------------- dialogs
+
+class FieldsForm(QtWidgets.QDialog):
+    """Questions from fields; OK when they are answered."""
+
+    def __init__(self, host, title: str, fields, description: str = ""):
         super().__init__(host)
-        self.host, self.builder = host, builder
-        self.setWindowTitle(builder.title)
+        self.host, self.fields = host, list(fields)
+        self.setWindowTitle(title)
         layout = QtWidgets.QVBoxLayout(self)
-        if builder.description:
-            note = QtWidgets.QLabel(builder.description)
+        if description:
+            note = QtWidgets.QLabel(description)
             note.setWordWrap(True)
             note.setProperty("hint", True)
             layout.addWidget(note)
         form = QtWidgets.QFormLayout()
         layout.addLayout(form)
         self.widgets: Dict[str, QtWidgets.QWidget] = {}
-        for f in builder.fields:
+        for f in self.fields:
             if f.kind == BOOL:
                 w = QtWidgets.QCheckBox()
                 w.setChecked(bool(f.default))
@@ -107,16 +242,15 @@ class BuilderDialog(QtWidgets.QDialog):
         self.message = QtWidgets.QLabel("")
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
-        buttons = QtWidgets.QDialogButtonBox(
+        self.buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self.build)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        self.result_value = None
+        self.buttons.accepted.connect(self.ok)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
 
     def values(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
-        for f in self.builder.fields:
+        for f in self.fields:
             w = self.widgets[f.key]
             if isinstance(w, QtWidgets.QCheckBox):
                 out[f.key] = w.isChecked()
@@ -128,6 +262,24 @@ class BuilderDialog(QtWidgets.QDialog):
             else:
                 out[f.key] = w.text()
         return out
+
+    def ok(self) -> None:
+        self.accept()
+
+
+class BuilderDialog(FieldsForm):
+    """A builder's questions; OK builds."""
+
+    def __init__(self, host, builder) -> None:
+        super().__init__(host, builder.title, builder.fields,
+                         builder.description)
+        if os.path.isfile(builder.icon):
+            self.setWindowIcon(QtGui.QIcon(builder.icon))
+        self.builder = builder
+        self.result_value = None
+
+    def ok(self) -> None:
+        self.build()
 
     def build(self) -> None:
         try:
@@ -154,13 +306,13 @@ class ManageDialog(QtWidgets.QDialog):
         super().__init__(host)
         self.host = host
         self.setWindowTitle("Manage Plugins")
-        self.resize(620, 380)
+        self.resize(700, 400)
         layout = QtWidgets.QVBoxLayout(self)
         note = QtWidgets.QLabel(
-            "A plugin adds builders and features to InventCraft. Yours go "
-            "in the plugins folder; they run Python on this computer, so "
-            "each waits until you trust it. What a builder makes are "
-            "ordinary features: the part opens anywhere, plugin or not.")
+            "Plugins add builders and commands for a kind of work. New "
+            "Plugin writes a working one to start from; change its "
+            "plugin.py and press Reload. Yours run Python on this "
+            "computer, so one from anyone else waits until you trust it.")
         note.setWordWrap(True)
         note.setProperty("hint", True)
         layout.addWidget(note)
@@ -169,19 +321,23 @@ class ManageDialog(QtWidgets.QDialog):
                                               "State"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(
+            QtWidgets.QAbstractItemView.NoEditTriggers)
         layout.addWidget(self.table, 1)
         row = QtWidgets.QHBoxLayout()
-        self.trust_button = QtWidgets.QPushButton("Trust and Load")
-        self.trust_button.clicked.connect(self.trust)
-        folder = QtWidgets.QPushButton("Open Plugins Folder")
-        folder.clicked.connect(self.open_folder)
+        for text, slot in (("New Plugin...", self.new_plugin),
+                           ("Reload", self.reload),
+                           ("Trust and Load", self.trust),
+                           ("Open Plugins Folder", self.open_folder),
+                           ("Guide", self.show_guide)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(lambda _c=False, f=slot: f())
+            row.addWidget(b)
+        row.addStretch(1)
         close = QtWidgets.QPushButton("Close")
         close.clicked.connect(self.close)
-        row.addWidget(self.trust_button)
-        row.addWidget(folder)
-        row.addStretch(1)
         row.addWidget(close)
         layout.addLayout(row)
         self.fill()
@@ -193,10 +349,11 @@ class ManageDialog(QtWidgets.QDialog):
         self.table.setRowCount(len(self.ids))
         for r, pid in enumerate(self.ids):
             p = reg.plugins[pid]
-            state = ("loaded: %s" % ", ".join(
-                reg.builders[b].title for b in p.builders)
-                if p.loaded else p.error if p.error
-                else "waiting for you to trust it")
+            names = [reg.builders[b].title for b in p.builders] + [
+                reg.commands[c].title for c in p.commands]
+            state = ("loaded: %s" % ", ".join(names) if p.loaded
+                     else p.error if p.error
+                     else "waiting for you to trust it")
             for c, text in enumerate((p.name, p.version,
                                       "InventCraft" if p.shipped else "yours",
                                       state)):
@@ -204,6 +361,32 @@ class ManageDialog(QtWidgets.QDialog):
                 item.setToolTip(p.description or p.folder)
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
+
+    def new_plugin(self, name: str = "") -> Optional[str]:
+        from ..core import plugins
+        if not name:
+            name, ok = QtWidgets.QInputDialog.getText(
+                self, "New Plugin", "What it is called (Gate Builder, say):")
+            if not ok or not name.strip():
+                return None
+        try:
+            made = plugins.create(name.strip(), trusted=True)
+        except FileExistsError as exc:
+            QtWidgets.QMessageBox.information(self, "New Plugin", str(exc))
+            return None
+        build_tabs(self.host)
+        self.host._sync_plugin_tabs()
+        self.fill()
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(
+            made.folder))
+        self.host.status_message.setText(
+            "%s made: change plugin.py, then Reload." % made.name)
+        return made.folder
+
+    def reload(self) -> None:
+        reload_plugins(self.host)
+        self.fill()
+        self.host.status_message.setText("Plugins reloaded.")
 
     def trust(self) -> None:
         from ..core import plugins
@@ -221,10 +404,9 @@ class ManageDialog(QtWidgets.QDialog):
         if answer != QtWidgets.QMessageBox.Yes:
             return
         plugins.trust(p.id)
+        build_tabs(self.host)
+        self.host._sync_plugin_tabs()
         self.fill()
-        self.host.status_message.setText(
-            "%s loaded; its buttons show on the Plugins tab after a "
-            "restart." % p.name)
 
     def open_folder(self) -> str:
         from ..core import plugins
@@ -232,6 +414,19 @@ class ManageDialog(QtWidgets.QDialog):
         os.makedirs(folder, exist_ok=True)
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(folder))
         return folder
+
+    def show_guide(self) -> QtWidgets.QDialog:
+        from ..core import plugins
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Making a plugin")
+        dlg.resize(720, 640)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        view = QtWidgets.QTextBrowser()
+        view.setMarkdown(plugins.guide())
+        lay.addWidget(view)
+        self._guide = dlg
+        dlg.show()
+        return dlg
 
 
 def manage(host) -> ManageDialog:

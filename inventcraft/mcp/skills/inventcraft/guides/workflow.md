@@ -86,4 +86,4 @@ past 40 the oldest saved, unchanged one is closed to make room (said in
 `closed_to_make_room`). A run_script starts fresh every time.
 Files, limits and what in a file is data: ic://guide/safety.
 
-Other guides: ic://guide/sketches, ic://guide/references, ic://guide/units, ic://guide/requirements, ic://guide/scripts, ic://guide/sheet-metal, ic://guide/frames, ic://guide/skeleton, ic://guide/assemblies, ic://guide/drawings, ic://guide/making, ic://guide/recipes, ic://guide/model-states, ic://guide/branches, ic://guide/explore, ic://guide/import, ic://guide/safety, ic://guide/errors.
+Other guides: ic://guide/sketches, ic://guide/references, ic://guide/units, ic://guide/requirements, ic://guide/scripts, ic://guide/sheet-metal, ic://guide/frames, ic://guide/skeleton, ic://guide/assemblies, ic://guide/drawings, ic://guide/plugins, ic://guide/making, ic://guide/recipes, ic://guide/model-states, ic://guide/branches, ic://guide/explore, ic://guide/import, ic://guide/safety, ic://guide/errors.

@@ -1,6 +1,7 @@
-"""The Plugins tab: the Cabinet button opens its questions, OK builds the
-cabinet as a part of named panels; Manage Plugins lists it (run hidden).
-Pictures when given a folder."""
+"""Plugins in the window: the Cabinet button opens its questions, OK
+makes an assembly of panels and opens it (or one part); Manage Plugins
+makes a New Plugin that shows at once, Reload picks up an edit, a
+plugin's own tab and icon (run hidden).  Pictures when given a folder."""
 import os
 import sys
 import tempfile
@@ -14,6 +15,9 @@ os.environ["INVENTCRAFT_CONFIG_DIR"] = os.path.join(WORK, "cfg")
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+QtGui.QDesktopServices.openUrl = staticmethod(lambda *_a: True)
+from inventcraft.core import plugins  # noqa: E402
+from inventcraft.ui import plugins_ui  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
 FAILS = []
@@ -40,7 +44,7 @@ def shot(name, look=None):
     p = QtGui.QPainter(img)
     view = os.path.join(WORK, "vp.png")
     vp = win.viewport
-    if vp.grab_image(view):
+    if vp.isVisible() and vp.grab_image(view):
         p.drawImage(QtCore.QRect(vp.mapTo(win, QtCore.QPoint(0, 0)),
                                  vp.size()), QtGui.QImage(view))
     if look is not None:
@@ -51,63 +55,100 @@ def shot(name, look=None):
     img.save(os.path.join(OUT, name + ".png"))
 
 
+def buttons(tab):
+    return {b.text().replace("\n", " "): b
+            for b in win.ribbon._tabs[tab].findChildren(
+                QtWidgets.QToolButton) if b.isVisibleTo(
+                    win.ribbon._tabs[tab])}
+
+
 win = MainWindow()
 win.resize(1500, 900)
 win.show()
 pump()
+win.project_folder = lambda: WORK
 win.new_document(prompt=False)
 pump()
 r = win.ribbon
 check("a Plugins tab in a part", r._buttons["Plugins"].isVisible())
 r.show_tab("Plugins")
 pump()
-buttons = {b.text().replace("\n", " "): b
-           for b in r._tabs["Plugins"].findChildren(QtWidgets.QToolButton)}
-check("with the Cabinet Builder's button, and Manage",
-      "Cabinet" in buttons and "Manage Plugins" in buttons, list(buttons))
+b = buttons("Plugins")
+check("with the Cabinet Builder's button, its own icon, and Manage",
+      "Cabinet" in b and "Manage Plugins" in b
+      and not b["Cabinet"].icon().isNull(), list(b))
 found = [c for c in win._commands() if c.name == "Cabinet"]
 check("Search commands finds it", found and found[0].tab == "Plugins")
-buttons["Cabinet"].click()
+b["Cabinet"].click()
 pump()
 dlg = win._plugin_dialog
-check("its questions open", dlg.isVisible() and "width" in dlg.widgets)
+check("its questions open", dlg.isVisible() and "assembly" in dlg.widgets)
 dlg.widgets["width"].setValue(900)
 dlg.widgets["shelves"].setValue(2)
-pump()
 look = dlg.grab().toImage()
-before = len(win.session.documents)
 dlg.build()
-pump(20)
-bodies = [b.name for b in win.document.bodies]
-check("OK builds it: the panels, named", bodies[:5] == [
-    "Left side", "Right side", "Bottom", "Top", "Back"]
-      and len(bodies) == 7, bodies)
-check("into the empty part that was open",
-      len(win.session.documents) == before)
-check("900 wide", abs(win.document.parameter_scope().get("W", 0) - 900)
-      < 1e-6 if hasattr(win.document, "parameter_scope") else True)
-win.viewport.set_view("iso")
-win.viewport.fit_all()
-shot("plugin_cabinet", look)
-win.document.modified = False
+pump(40)
+check("OK makes an assembly of panels and opens it", win.in_assembly
+      and len(win.assembly.occurrences) == 7,
+      win.in_assembly and [o.label for o in win.assembly.occurrences])
+check("the Plugins tab is there in assemblies too",
+      r._buttons["Plugins"].isVisible())
+if OUT:
+    win.viewport.set_view("iso")
+    win.viewport.fit_all()
+    shot("plugin_cabinet_assembly", look)
+    win.explode_panel.new_view()
+    pump(30)
+    win.viewport.fit_all()
+    shot("plugin_cabinet_exploded")
 
-buttons["Cabinet"].click()
+win.new_document(prompt=False)
+pump()
+r.show_tab("Plugins")
+buttons("Plugins")["Cabinet"].click()
 pump()
 dlg = win._plugin_dialog
+dlg.widgets["assembly"].setChecked(False)
 dlg.build()
 pump(20)
-check("run again with a part open: a new part, the first kept",
-      len(win.session.documents) == before + 1)
-win.document.modified = False
+check("or one part of named panels", win.in_part
+      and len(win.document.bodies) == 6, win.in_part
+      and [x.name for x in win.document.bodies])
 
-buttons["Manage Plugins"].click()
+print("Manage Plugins")
+buttons("Plugins")["Manage Plugins"].click()
 pump()
 m = win._plugin_dialog
+folder = m.new_plugin("Shelf Maker")
+pump(10)
+names = buttons("Plugins")
+check("New Plugin: written, trusted, on the tab at once",
+      folder and os.path.isfile(os.path.join(folder, "plugin.py"))
+      and "Shelf Maker" in names and "Cube" in names, list(names))
 rows = [m.table.item(i, 0).text() for i in range(m.table.rowCount())]
-check("Manage Plugins lists it, loaded", "Cabinet Builder" in rows
-      and "loaded" in m.table.item(rows.index("Cabinet Builder"), 3).text())
+check("and listed, loaded", "Shelf Maker" in rows)
+path = os.path.join(folder, "plugin.py")
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(text.replace('title="Shelf Maker"', 'title="Shelf"').replace(
+        'api.add_command(Command(id="hello", title="Cube", run=hello,',
+        'api.add_command(Command(id="hello", title="Cube", run=hello, '
+        'tab="Woodwork",'))
+m.reload()
+pump(10)
+check("Reload: the edit shows, and its own tab is made",
+      "Shelf" in buttons("Plugins") and "Plugin: Woodwork" in r._tabs
+      and r._buttons["Plugin: Woodwork"].isVisible()
+      and "Cube" in buttons("Plugin: Woodwork"), list(r._tabs))
 if OUT:
+    r.show_tab("Plugins")
     shot("plugin_manage", m.grab().toImage())
+g = m.show_guide()
+pump()
+check("the guide opens", g.isVisible() and "builder" in g.findChild(
+    QtWidgets.QTextBrowser).toPlainText().lower())
+g.close()
 m.close()
 
 for entry in list(win.session.documents):

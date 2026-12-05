@@ -1918,22 +1918,40 @@ def assembly_check(doc: str = "", interference: bool = True,
 
 
 @server.tool(annotations=CHANGE)
-def plugins(action: str = "list", builder: str = "",
-            values: Optional[Dict[str, Any]] = None, doc: str = "",
-            dry_run: bool = False) -> Any:
-    """What the installed plugins add, and running their builders.
-    A builder (a plugin's "Cabinet", say) asks a few questions and makes
-    ordinary features from the answers, so the result edits like any
-    part. action: list (plugins, and each builder with its fields, kinds,
-    defaults and limits); steps {builder, values} (the build steps it
-    would make, to read or change and send to build); run {builder,
-    values, doc?} builds them, into doc or a new part, as one undoable
-    change. builder is its id ("cabinet.carcass") or title ("Cabinet");
-    values maps field keys to values, the rest take their defaults."""
-    return _call("plugins", action=action, builder=builder,
-                 values=values or {}, doc=doc or None, dry_run=dry_run,
-                 expected_revision=None if dry_run or action != "run"
-                 or not doc else _changing(doc))
+async def plugins(ctx: Context, action: str = "list", builder: str = "",
+                  values: Optional[Dict[str, Any]] = None, doc: str = "",
+                  folder: str = "", command: str = "", name: str = "",
+                  description: str = "", plugin_id: str = "",
+                  source: str = "", icon_svg: str = "",
+                  overwrite: bool = False, dry_run: bool = False) -> Any:
+    """Plugins: tools for a kind of work (cabinets, railings) added to
+    InventCraft without changing it. A builder asks a few questions and
+    makes ordinary features from the answers, a part or a whole assembly
+    of parts; a command runs Python with a small context.
+    action: list (plugins, builders with their fields, commands);
+    steps {builder, values} (what it would make: build steps, or
+    {name, parts [{name, steps, position}], joints}); run {builder,
+    values, doc?, folder?} builds it: a part into doc or a new part; an
+    assembly's parts and the assembly saved in folder (absolute, made if
+    missing), as files, then open; command {command, values?, doc?}
+    runs a command, values answering what it asks; guide (how to write a
+    plugin: read before create); create {name, description, source
+    (plugin.py), icon_svg?, plugin_id?} writes a new plugin in the user's
+    plugins folder; it waits for the user to trust it in Manage Plugins
+    before it runs; reload (after the user trusts or edits one).
+    builder and command are an id ("cabinet.carcass") or title
+    ("Cabinet")."""
+    if folder:
+        bad = await _guard(ctx, folder)
+        if bad:
+            return bad
+    return await _blocking(
+        "plugins", action=action, builder=builder, values=values or {},
+        doc=doc or None, folder=folder, command=command, name=name,
+        description=description, plugin_id=plugin_id, source=source,
+        icon_svg=icon_svg, overwrite=overwrite, dry_run=dry_run,
+        expected_revision=None if dry_run or action != "run" or not doc
+        else _changing(doc))
 
 
 @server.tool(annotations=CHANGE)

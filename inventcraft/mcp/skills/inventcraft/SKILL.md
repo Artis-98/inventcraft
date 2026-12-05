@@ -361,6 +361,7 @@ When it is done, say what you built (the parameters, the requirements and their 
 - [Skeleton design](guides/skeleton.md): Top-down: master parameters and layout sketches in one part, parts derived from it, changed in one call: the +skeleton tool group.
 - [Assemblies](guides/assemblies.md): Placing parts, constraining them with occurrence references, checking DOF and interference, the bill of materials.
 - [Drawings](guides/drawings.md): Views, sections, dimensions, a parts list and balloons, PDF and DXF: the +drawing tool group.
+- [Plugins](guides/plugins.md): Writing a plugin: builders that make a part or an assembly from a few questions, commands, icons and tabs; the plugins tool.
 - [Making: exploded views, manuals, processes, milling](guides/making.md): Exploded views in steps, picture manuals, how each part is made, 3D milling G-code: the +making tool group.
 - [Recipes](guides/recipes.md): Proven plans for common jobs: a bracket, an electronics enclosure, a bearing housing, a two part spool on a stand, a welded frame; and the check and repair loop every one ends with.
 - [Model states](guides/model-states.md): A family of parts in one file: parameter, suppression and property variants.

@@ -395,6 +395,14 @@ class RibbonTab(QtWidgets.QWidget):
         finally:
             self._fitting = False
 
+    def clear_panels(self) -> None:
+        """Every panel taken off: a tab filled again (the plugins')."""
+        for panel in self.panels:
+            self._layout.removeWidget(panel)
+            panel.hide()
+            panel.deleteLater()
+        self.panels = []
+
     def add_panel(self, title: str) -> RibbonPanel:
         panel = RibbonPanel(title, self)
         self._layout.insertWidget(self._layout.count() - 1, panel)
