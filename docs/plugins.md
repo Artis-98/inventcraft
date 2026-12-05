@@ -87,11 +87,14 @@ def make(v):
 
 * Draw each part where it goes (its steps in the assembly's
   coordinates) and leave `position` at 0, or draw it at its own origin
-  and give `position`.
+  and give `position`. Parts with the same steps share one file, so the
+  parts list counts them: draw repeated pieces at their own origin, and
+  give them a `part` name for the shared file ("Side 18x560x720").
 * `joints` (optional): fingers, tabs and slots, dovetails or a twist
   lock where two parts meet, kinds `finger`, `tabs`, `dovetail`,
   `twist`.
-* The first part is grounded.
+* Every part is grounded where it is drawn (`"grounded": false` leaves
+  one free to move).
 
 ## Commands: a button that does anything
 

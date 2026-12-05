@@ -100,6 +100,23 @@ check("what it would make can be read",
       got.get("made", {}).get("parts"), got)
 
 # ==========================================================================
+print("the Kitchen builder, shipped")
+kfolder = os.path.join(WORK, "Kitchen")
+got = call("plugins", {"action": "run", "builder": "Kitchen", "folder":
+                       kfolder, "values": {"units": "600d, 600s, 600"}})
+check("a kitchen made", "error" not in got
+      and os.path.isfile(got.get("path", "")), got)
+kit = AssemblyDocument.load(got["path"])
+kit.rebuild()
+files = [f for f in os.listdir(kfolder) if f.endswith(".icpart")]
+check("identical panels share one part file",
+      len(files) < len(kit.occurrences), (len(files), len(kit.occurrences)))
+check("every part grounded", all(o.grounded for o in kit.occurrences))
+report = h.call("assembly_check", {"doc": got["doc"]})
+check("nothing clashes", not (report.get("interference") or {}).get(
+    "count"), report.get("interference"))
+
+# ==========================================================================
 print("a plugin an agent writes")
 guide = call("plugins", {"action": "guide"}).get("guide", "")
 check("the guide is there for it to read", "make(values)" in guide

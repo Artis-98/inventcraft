@@ -326,22 +326,39 @@ def guide() -> str:
 def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
     """An assembly builder's answer made real: each part built and
     saved in ``folder``, then placed in a new assembly saved beside them,
-    joints between parts added; the first part grounded."""
+    joints between parts added; every part grounded where it was drawn
+    unless it says "grounded": false."""
     from ..bridge import ops
     os.makedirs(folder, exist_ok=True)
     name = str(made.get("name") or "Assembly")
     placed = []
+    # parts with the same steps are one file, placed as often as they are
+    # used: the parts list counts them.  "part" names the shared file
+    # ("Side 18x560x720"); "name" each placed one
+    built: Dict[str, str] = {}
+    taken: set = set()
     for part in made["parts"]:
+        key = json.dumps(part["steps"], sort_keys=True)
+        if key in built:
+            placed.append((part, built[key]))
+            continue
+        title = str(part.get("part") or part["name"])
+        stem, n = _file_name(title), 2
+        while stem.lower() in taken:
+            stem = "%s %d" % (_file_name(title), n)
+            n += 1
+        taken.add(stem.lower())
         d = ops.call(ws, "new_document", {})["doc"]
         result = ops.call(ws, "build", {"doc": d, "ops": part["steps"]})
         if result.get("ok") is False:
             raise ValueError("%s: %s" % (part["name"], result))
-        path = os.path.join(folder, _file_name(part["name"]) + ".icpart")
+        path = os.path.join(folder, stem + ".icpart")
         ops.call(ws, "properties", {"doc": d, "props": {
-            "PartNumber": part["name"]}})
+            "PartNumber": stem, "Description": title}})
         ops.call(ws, "save_document", {"doc": d, "path": path,
                                        "overwrite": True})
         ops.call(ws, "close_document", {"doc": d})
+        built[key] = path
         placed.append((part, path))
     asm = ops.call(ws, "new_document", {"type": "assembly"})["doc"]
     asm_path = os.path.join(folder, _file_name(name) + ".icasm")
@@ -352,7 +369,8 @@ def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
             "doc": asm, "file": path, "name": part["name"],
             "transform": {"position": list(part.get("position")
                                            or [0, 0, 0])},
-            "grounded": n == 0})
+            # where the builder drew it, and held there
+            "grounded": bool(part.get("grounded", True))})
     for joint in made.get("joints") or []:
         ops.call(ws, "assembly_tool", {
             "doc": asm, "action": "part_joint",
@@ -363,7 +381,8 @@ def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
     ops.call(ws, "save_document", {"doc": asm, "path": asm_path,
                                    "overwrite": True})
     return {"doc": asm, "path": asm_path, "folder": folder,
-            "parts": [p["name"] for p, _path in placed]}
+            "parts": [p["name"] for p, _path in placed],
+            "files": len(built)}
 
 
 def _file_name(text: str) -> str:

@@ -723,8 +723,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 self._expanded[self._key(item)] = item.isExpanded()
 
     # folded until opened: every part's own Origin opened at once made the
-    # tree of a few parts a long scroll of planes and axes
-    FOLDED = ("origin", "occurrence_origin", "reps")
+    # tree of a few parts a long scroll of planes and axes; the parts
+    # themselves start folded too, as in Inventor
+    FOLDED = ("origin", "occurrence_origin", "reps", "occurrence")
 
     def _restore_expansion(self) -> None:
         for item in self._iter_items():
