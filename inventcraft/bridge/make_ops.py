@@ -112,7 +112,8 @@ def explode(ws: Workspace, doc: str = "", action: str = "auto",
     if d.occurrences and not any(o.shape is not None for o in d.occurrences):
         d.rebuild()
     actions = ("auto", "create", "slide", "turn", "edit_move",
-               "delete_move", "title", "rename", "delete", "renumber")
+               "delete_move", "title", "rename", "delete", "renumber",
+               "suggest_steps")
     if action not in actions:
         raise BridgeError("BAD_VALUE", "action is one of %s"
                           % ", ".join(actions))
@@ -233,6 +234,10 @@ def explode(ws: Workspace, doc: str = "", action: str = "auto",
         if action == "renumber":
             target.renumber()
             return target
+        if action == "suggest_steps":
+            # the steps put in an order the parts can really go in
+            target._said = core_explode.suggest_steps(d, target)
+            return target
         d.exploded.remove(target)
         return None
 
@@ -240,6 +245,8 @@ def explode(ws: Workspace, doc: str = "", action: str = "auto",
         if made is None:
             return {"summary": "deleted the exploded view | rev @REV@"}
         info = _view_info(d, made)
+        if action == "suggest_steps":
+            info["moved"] = list(getattr(made, "_said", []) or [])
         return {"exploded_view": info,
                 "summary": "%s %s: %d moves in %d steps | rev @REV@" % (
                     action, made.name, len(made.moves),

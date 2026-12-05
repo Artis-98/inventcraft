@@ -38,13 +38,14 @@ ACTIONS = {
     "drive": "{constraint, start, end, steps?, collisions?}; read only",
     "joint": "{kind gear|belt|screw|rack|cam, driver, driven, ratio?, "
              "offset?}",
-    "representation": "{name, do capture|activate|delete}",
+    "representation": "{name, do capture|activate|delete|rename, "
+                      "new_name? (rename)}",
     "flexible": "{component, representation?, values? {constraint name: "
                 "value}}",
     "hole": "through several parts: {at [x,y,z], direction, diameter, "
             "depth?, components?}",
     "cutout_for": "{component, into [components], clearance?}",
-    "joint": "between two parts where they meet: {components? [a, b], "
+    "part_joint": "between two parts where they meet: {components? [a, b], "
              "kind finger|tabs|dovetail|twist, count?, tab?, angle?, "
              "clearance?, turn?, diameter?}; no components: the first two "
              "that meet",
@@ -53,10 +54,13 @@ ACTIONS = {
                "round its middle}",
     "keepouts": "what is in a keep-out; read only",
     "clashes": "which components run into which; read only",
-    "check": "{check interference|clearance|sweep|play|order|tool_access|"
-             "fasteners|tip_over|thermal, threshold?, components?, axis?, "
-             "constraint?, start?, end?, steps?, down?, tool_length?, "
-             "reach?}; read only",
+    "check": "{check all|interference|clearance|sweep|play|order|"
+             "tool_access|fasteners|tip_over|thermal, threshold?, "
+             "components?, axis?, constraint?, start?, end?, steps?, down?, "
+             "tool_length?, reach?}; all: every check together, each "
+             "finding named by its check; sweep with {component, move "
+             "[x,y,z]} drags a part that far and says what it hits; read "
+             "only",
     "calc": "{calc bearing_life|choose_bearing|shaft|gear_pair|belt|spring|"
             "snap_fit|beam|bolt_shear|fit, ...}; manufacturing: "
             "sheet_rules {material}, processes, punches, gcode {cam, out, "
@@ -64,10 +68,15 @@ ACTIONS = {
             "cable_path {a_origin, a_dir, b_origin, b_dir, lead?}, and on "
             "a frame assembly's file {frame}: corners {members?}, "
             "saw_cut_list {stock?, kerf?}, welds, pipe_bends, "
-            "wire_lengths {slack?, ends?}; no document needed",
+            "wire_lengths {slack?, ends?}, base_plate {member?, end? "
+            "start|end, margin?, thickness?, hole?} (a leg's foot when "
+            "none is said), gusset {members? [a, b], leg?, thickness?} "
+            "(where a leg meets a rail when none are said); the two "
+            "plates are written into the frame; no document needed",
     "bolted": "a bolted connection at a hole's mouth: {component, port, "
               "kind? socket_head|hex_bolt|button|countersunk, size?, "
-              "washers?}",
+              "washers?, end_at? [x,y,z] a point on the face it ends at "
+              "(the nut's side); parts past it are not clamped}",
     "insert_fasteners": "bolted connections in that hole and every one "
                         "like it: {component, port, kind?, size?, "
                         "washers?}",
@@ -275,11 +284,31 @@ def _manufacture_calc(calc: str, args: Dict[str, Any], f):
         return {"calc": calc, "points": [[round(c, 4) for c in p]
                                          for p in pts]}
     if calc in ("corners", "saw_cut_list", "welds", "pipe_bends",
-                "wire_lengths"):
+                "wire_lengths", "base_plate", "gusset"):
         from ..core import cables, frames, framework, piping
         frame_doc = frames.open_frame(str(args["frame"]))
         if frame_doc.frame is None:
             raise ValueError("%s is not a frame" % args["frame"])
+        if calc in ("base_plate", "gusset"):
+            from ..ui.manufacture_ui import _foot, _leg_and_rail
+            every = [m.id for m in frame_doc.frame.members]
+            if calc == "base_plate":
+                member = args.get("member")
+                end = str(args.get("end", "") or "")
+                if member is None:
+                    member, end = _foot(frame_doc, every)
+                o = framework.base_plate(
+                    frame_doc, int(member), end or "start",
+                    f("margin", 30.0), f("thickness", 10.0), f("hole", 14.0))
+            else:
+                pair = args.get("members") or list(_leg_and_rail(
+                    frame_doc, every))
+                o = framework.gusset(frame_doc, int(pair[0]), int(pair[1]),
+                                     f("leg", 0.0), f("thickness", 0.0))
+            frame_doc.save(frame_doc.path)
+            return {"calc": calc, "placed": o.label,
+                    "file": frame_doc.component_path(o),
+                    "frame": frame_doc.path}
         if calc == "corners":
             ids = args.get("members") or [m.id for m in
                                           frame_doc.frame.members]
@@ -397,6 +426,16 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                   "axis": args.get("axis"),
                   "budget": min(float(args.get("budget", 60)), 280.0),
                   "start": int(args.get("start", 0) or 0)}
+        elif which == "sweep" and args.get("move") is not None:
+            o = find_occurrence(d, args.get("component"), "component")
+            try:
+                report = asmcheck.drag_sweep(
+                    d, o.id, _vec(args.get("move"), "move"),
+                    int(args.get("steps", 20)))
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc))
+            return {"doc": entry.handle, **report.to_dict(),
+                    "lines": report.lines()}
         elif which == "sweep":
             kw = {"constraint_id": _constraint(d, args.get(
                 "constraint")).id, "start": float(args.get("start", 0)),
@@ -480,6 +519,16 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         if action == "representation":
             name, do = str(args.get("name", "")), str(args.get("do",
                                                               "capture"))
+            if do == "rename":
+                new = str(args.get("new_name", "") or "")
+                try:
+                    asmtools.rename_representation(d, name, new)
+                except ValueError as exc:
+                    raise BridgeError("BAD_VALUE", str(exc))
+                return new
+            if do not in ("capture", "activate", "delete"):
+                raise BridgeError("BAD_VALUE", "do is capture, activate, "
+                                  "delete or rename")
             {"capture": asmtools.capture, "activate": asmtools.activate,
              "delete": asmtools.delete_representation}[do](d, name)
             return name
@@ -496,7 +545,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 _vec(args.get("direction", "-Z"), "direction"),
                 float(args.get("diameter", 5)), float(args.get("depth", 0)),
                 occs("components"))
-        if action == "joint":
+        if action == "part_joint":
             ids = occs("components")
             return asmtools.add_joint(
                 d, ids[0] if len(ids) > 1 else 0,
@@ -524,11 +573,14 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             from ..core import generators as g
             o = occ()
             fn = g.bolted if action == "bolted" else g.insert_fasteners
+            more = {}
+            if action == "bolted" and args.get("end_at") is not None:
+                more["end_at"] = _vec(args.get("end_at"), "end_at")
             try:
                 made = fn(d, o.id, str(args.get("port", "")),
                           str(args.get("kind", "socket_head")),
                           str(args.get("size", "") or ""),
-                          bool(args.get("washers", True)))
+                          bool(args.get("washers", True)), **more)
             except ValueError as exc:
                 raise BridgeError("BAD_VALUE", str(exc), [
                     "port is a hole's mouth where the screw goes in: "
@@ -693,3 +745,66 @@ def library_search(ws: Workspace, text: str, limit: int = 20,
             path = sp.write_part(hit.spec, folder)
         out["placed"] = place_component(ws, doc=entry.handle, file=path)
     return out
+
+
+# ------------------------------------------------------ your own libraries
+
+@op
+def library(ws: Workspace, action: str, doc: str = "", folder: str = "",
+            category: str = "My Parts", keywords: str = "",
+            description: str = "", name: str = "", sketch: str = "",
+            shape: str = "", a: float = 0.0, b: float = 0.0,
+            c: float = 0.0) -> Dict[str, Any]:
+    """Your own libraries, as Add to Library and the Punch Library do:
+    add_part files a saved part in a library folder; punches lists the
+    punches; add_punch saves one (shape round|square|rect|obround|keyhole|
+    ... with a, b, c, or the outline of a part's sketch); remove_punch."""
+    from ..core import libsearch, prefs, punches
+    if action == "punches":
+        return {"punches": [{"name": p.name, "shape": p.shape, "a": p.a,
+                             "b": p.b, "c": p.c} for p in punches.library()],
+                "folder": punches.library_folder()}
+    if action == "remove_punch":
+        punches.remove(name)
+        return {"removed": name}
+    if action == "add_punch":
+        if not name:
+            raise BridgeError("BAD_VALUE", "name: what the punch is called")
+        points: List[List[float]] = []
+        if sketch:
+            entry = ws.get(doc)
+            d = entry.document
+            found = next((f for f in getattr(d, "features", [])
+                          if getattr(f, "type_name", "") == "sketch"
+                          and f.name == sketch), None)
+            if found is None:
+                raise BridgeError("NOT_FOUND", "no sketch %r" % sketch)
+            try:
+                points = punches.outline_from_sketch(found.sketch)
+            except Exception as exc:                    # noqa: BLE001
+                raise BridgeError("BAD_VALUE", str(exc))
+            shape = "outline"
+        if not shape:
+            raise BridgeError("BAD_VALUE", "shape, or sketch for an "
+                              "outline of your own")
+        punch = punches.Punch(name, shape, float(a), float(b), float(c),
+                              points)
+        try:
+            punch.outline()
+        except Exception as exc:                        # noqa: BLE001
+            raise BridgeError("BAD_VALUE", str(exc))
+        return {"saved": punches.save(punch), "name": name, "shape": shape}
+    if action == "add_part":
+        entry = ws.get(doc)
+        path = getattr(entry.document, "path", "") or ""
+        if not path or getattr(entry.document, "modified", False):
+            raise BridgeError("NOT_SAVED", "save the part first: the "
+                              "library files the saved file")
+        target = folder or next(iter(prefs.prefs().library_folders), "")
+        if not target:
+            raise BridgeError("BAD_VALUE", "folder: there is no library "
+                              "folder yet; give one")
+        return {"filed": libsearch.promote(path, target, category, keywords,
+                                           description)}
+    raise BridgeError("BAD_VALUE", "action is add_part, punches, add_punch "
+                      "or remove_punch")

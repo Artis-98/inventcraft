@@ -551,6 +551,11 @@ class Build:
             return self.raw_sketch(value)
         if type_name == "hole" and key == "points":
             return [self.sketch_part(v, sid, what)[1] for v in value or []]
+        if key == "point_ids":
+            # sketch points by the names the build gave them, or their ids
+            return [int(v) if isinstance(v, int) or str(v).isdigit()
+                    else self.sketch_part(v, sid, what)[1]
+                    for v in value or []]
         if type_name == "workplane" and key == "refs":
             return [dict(r, sketch=self.feature_id(r["sketch"], what))
                     if isinstance(r, dict) and "sketch" in r else r

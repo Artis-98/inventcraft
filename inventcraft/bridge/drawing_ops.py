@@ -1959,3 +1959,230 @@ def facts() -> Dict[str, Any]:
         "scales": [dwg.scale_text(v) for v in dwg.SCALES],
         "templates": [t.name for t in templates.available("")],
     }
+
+
+# ----------------------------------------------------- the rest of the tools
+
+DRAWING_TOOL_ACTIONS = {
+    "auto_dimension": "{view}: overall sizes, hole positions from the "
+                      "corner and a note per hole size, kept on the sheet",
+    "hole_table": "{view, datum? [x, y] view mm, default the lower left}: "
+                  "every hole's position from the datum, beside the view",
+    "bend_table": "{view} of a sheet metal part: its bends in brake order, "
+                  "direction, angle, radius, length",
+    "weld_symbols": "{view} of a frame: a fillet weld symbol at every joint",
+    "symbol": "{view, kind surface|fcf|datum|weld, at [x, y] view mm, "
+              "text?, shape? (surface: removal|no_removal)}",
+    "revision": "{description, rev? (next after the last), approved?}: a "
+                "row in the revision table; the title block's REV follows",
+    "break": "{view, axis x|y, start, end} view mm: a band of a long view "
+             "left out; dimensions across it read true",
+    "crop": "{view, rect [x0, y0, x1, y1]} view mm: only what is inside",
+    "sheet": "{do new|duplicate|delete|rename, sheet?, name?, size?, "
+             "orientation?}",
+    "check_layout": "views and notes over each other, on every sheet; "
+                    "read only",
+    "gdt_check": "the sheet's GD&T: datums, form against size; read only",
+}
+
+
+@op
+def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
+                 sheet: str = "", args: Optional[Dict[str, Any]] = None,
+                 dry_run: bool = False,
+                 expected_revision: Optional[int] = None) -> Dict[str, Any]:
+    """The drawing tools the window has beyond views, dimensions and
+    notes: see DRAWING_TOOL_ACTIONS."""
+    from ..core import manual
+    args = dict(args or {})
+    if action not in DRAWING_TOOL_ACTIONS:
+        raise BridgeError("BAD_VALUE", "no drawing tool %r" % action, [
+            "%s %s" % kv for kv in DRAWING_TOOL_ACTIONS.items()])
+    entry = ws.get(doc)
+    d = need_drawing(entry)
+    sh = _sheet(d, sheet)
+
+    if action == "check_layout":
+        found = manual.overlaps(d)
+        return {"doc": entry.handle, "overlaps": [
+            {"sheet": a, "what": b, "over": c} for a, b, c in found],
+            "summary": "%d overlap(s)" % len(found) if found
+            else "nothing overlaps"}
+    if action == "gdt_check":
+        from ..core import gdt
+
+        def scale_of(view_id):
+            got = sh.view(view_id)
+            return getattr(got, "scale", 1.0) or 1.0
+        report = gdt.check(sh, scale_of)
+        return {"doc": entry.handle, "lines": report.lines()}
+
+    v = None
+    if action not in ("revision", "sheet"):
+        _s, v = find_view(d, view, sh)
+        _need_drawn(entry, sh, v)
+    scale = d.view_scale(sh, v) if v is not None else 1.0
+
+    def model_path() -> str:
+        return v.ref.resolve(d.base_dir) if d.base_dir else (v.ref.path or "")
+
+    def mutate():
+        made: List[Any] = []
+        if action == "auto_dimension":
+            from ..core import autodim
+            for note in autodim.for_view(d, sh, v, generator(entry)):
+                d.add_annotation(sh, note)
+                manual.keep_on_sheet(sh, note)
+                made.append(note)
+        elif action == "hole_table":
+            box = v.projection.box
+            datum = _at(args.get("datum"), "datum")
+            datum = ((datum[0] * scale, datum[1] * scale) if datum
+                     else (box[0], box[1]))
+            table = dwg.PartsList(view=v.id, kind="holes",
+                                  columns=list(dwg.HOLE_COLUMNS),
+                                  datum=[float(datum[0]), float(datum[1])],
+                                  corner="top-left",
+                                  x=v.x + box[2] + 12.0, y=v.y + box[3])
+            d.add_parts_list(sh, table)
+            made.append(table)
+        elif action == "bend_table":
+            from ..core import sheetmetal, sheetrules
+            from ..core.document import Document
+            part = Document.load(model_path())
+            if getattr(part, "sheet_metal", None) is None:
+                raise BridgeError("BAD_VALUE", "%s is not sheet metal"
+                                  % os.path.basename(model_path()))
+            if part.shape is None:
+                part.rebuild()
+            rows = sheetrules.bend_table(
+                sheetmetal.flat_pattern(part),
+                sheetrules.rules_for(part.material).k_factor)
+            if not rows:
+                raise BridgeError("NO_MATCH", "the part has no bends")
+            box = v.projection.box
+            note = manual._note(d, sh, v, sheetrules.bend_table_text(rows),
+                                v.x + box[2] + 12.0, v.y + box[3], 2.5)
+            manual.keep_on_sheet(sh, note)
+            made.append(note)
+        elif action == "weld_symbols":
+            from ..core import framework
+            from ..core.assembly import AssemblyDocument
+            frame_doc = AssemblyDocument.load(model_path())
+            if getattr(frame_doc, "frame", None) is None:
+                raise BridgeError("BAD_VALUE", "the view is not of a frame")
+            direction, up = generator(entry).orientation(d, sh, v)
+            camera = hlr.camera(direction, up)
+            centre = v.projection.centre
+            seen: List[Tuple[float, float]] = []
+            for w in framework.weld_points(frame_doc):
+                x, y = hlr.to_paper(w.at, camera, centre)
+                on = (x * scale, y * scale)
+                if any(math.hypot(on[0] - a, on[1] - b) < 1.0
+                       for a, b in seen):
+                    continue
+                seen.append(on)
+                note = Annotation(kind=dwg.WELD, view=v.id,
+                                  points=[list(on)], offset=[10.0, 10.0],
+                                  text=w.text())
+                d.add_annotation(sh, note)
+                made.append(note)
+        elif action == "symbol":
+            kinds = {"surface": dwg.SURFACE, "fcf": dwg.FCF,
+                     "datum": dwg.DATUM_ID, "weld": dwg.WELD}
+            kind = kinds.get(str(args.get("kind", "")))
+            if kind is None:
+                raise BridgeError("BAD_VALUE", "kind is surface, fcf, datum "
+                                  "or weld")
+            at = _at(args.get("at"), "at")
+            if at is None:
+                raise BridgeError("BAD_VALUE", "at: [x, y] in view mm, the "
+                                  "point on the view it stands on")
+            note = Annotation(kind=kind, view=v.id,
+                              points=[[at[0] * scale, at[1] * scale]],
+                              offset=[10.0, 10.0],
+                              text=str(args.get("text", "") or ""),
+                              shape=str(args.get("shape", "") or ""))
+            d.add_annotation(sh, note)
+            made.append(note)
+        elif action == "revision":
+            import time
+            last = d.revisions[-1].rev if d.revisions else ""
+            row = dwg.RevisionRow(
+                rev=str(args.get("rev") or dwg.next_revision(last)),
+                description=str(args.get("description", "") or ""),
+                date=time.strftime("%Y-%m-%d"),
+                approved=str(args.get("approved", "") or ""))
+            d.revisions.append(row)
+            d.properties["Revision"] = row.rev
+            made.append(row)
+        elif action == "break":
+            axis = {"x": 0, "y": 1}.get(str(args.get("axis", "x")).lower())
+            if axis is None:
+                raise BridgeError("BAD_VALUE", "axis is x or y")
+            lo = float(args.get("start", 0)) * scale
+            hi = float(args.get("end", 0)) * scale
+            lo, hi = min(lo, hi), max(lo, hi)
+            if hi - lo <= dwg.BREAK_GAP:
+                raise BridgeError("BAD_VALUE", "the band is narrower than "
+                                  "the gap a break leaves")
+            if any(int(b[0]) == axis and lo < b[2] and hi > b[1]
+                   for b in v.breaks):
+                raise BridgeError("BAD_VALUE", "that overlaps a break "
+                                  "already there")
+            v.breaks.append([float(axis), lo, hi])
+            made.append(v)
+        elif action == "crop":
+            rect = args.get("rect")
+            if not isinstance(rect, (list, tuple)) or len(rect) != 4:
+                raise BridgeError("BAD_VALUE", "rect: [x0, y0, x1, y1] in "
+                                  "view mm")
+            v.crop = [float(c) * scale for c in rect]
+            v.projection = None
+            made.append(v)
+        elif action == "sheet":
+            do = str(args.get("do", "new"))
+            if do == "new":
+                made.append(d.add_sheet(
+                    str(args.get("size") or sh.size),
+                    str(args.get("orientation") or sh.orientation)))
+            elif do == "duplicate":
+                made.append(d.duplicate_sheet(sh.id))
+            elif do == "delete":
+                if len(d.sheets) <= 1:
+                    raise BridgeError("BAD_VALUE", "a drawing keeps at "
+                                      "least one sheet")
+                d.remove_sheet(sh.id)
+            elif do == "rename":
+                name = str(args.get("name", "") or "").strip()
+                if not name:
+                    raise BridgeError("BAD_VALUE", "name: the new name")
+                sh.name = name
+                made.append(sh)
+            else:
+                raise BridgeError("BAD_VALUE", "do is new, duplicate, "
+                                  "delete or rename")
+        return made
+
+    def finish(made, _report):
+        out: Dict[str, Any] = {"action": action}
+        notes = [m for m in made if isinstance(m, Annotation)]
+        if notes:
+            out["annotations"] = [_note_info(d, sh, n) for n in notes][:30]
+        tables = [m for m in made if isinstance(m, dwg.PartsList)]
+        if tables:
+            out["rows"] = len(tables[0].rows)
+            if tables[0].error:
+                out["error"] = tables[0].error
+        if action == "sheet":
+            out["sheets"] = [s.name for s in d.sheets]
+        if action == "revision" and made:
+            out["revision"] = made[0].rev
+        if action == "crop" and v is not None and v.error:
+            raise BridgeError("VIEW_FAILED", "the crop did not work: %s"
+                              % v.error)
+        out["summary"] = "%s done: %d made | rev @REV@" % (action, len(made))
+        return out
+
+    return _apply(entry, mutate, finish, dry_run, "drawing_tool",
+                  expected_revision)

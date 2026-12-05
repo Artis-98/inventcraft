@@ -29,6 +29,9 @@ which is **off by default**: start the server with `--tools +drawing`.
    `diameter` for every round hole (`4x` for equal ones), `linear` between
    two points. `drawing_note(kind="hole_notes")` and `"centre_marks"` are
    automatic. For an assembly: `drawing_parts_list(balloons=true)`.
+   `drawing_tool(action=...)` has the rest: auto_dimension, hole_table,
+   bend_table, weld_symbols, symbol, revision, break, crop, sheet,
+   check_layout, gdt_check.
    `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a
    logo or photo on the sheet (sheet mm from the bottom left).
 7. **drawing_render()** and look at it; model_tree() has every view's

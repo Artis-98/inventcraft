@@ -593,7 +593,8 @@ def model_tree(doc: str = "", offset: int = 0, limit: int = 0) -> Any:
 def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
                remove: Optional[List[str]] = None,
                props: Optional[Dict[str, str]] = None,
-               material: str = "", appearance: str = "") -> Any:
+               material: str = "", appearance: str = "",
+               body_colours: Optional[Dict[str, str]] = None) -> Any:
     """Read or change a part's parameters, iProperties, material and
     appearance (or an assembly's).
 
@@ -609,11 +610,15 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
     name from the material library. appearance is the colour it is drawn
     in: "#rrggbb", an appearance by name ("Glass, Clear"), or "material"
     to look like its material again. An assembly shows each part in the
-    part's own appearance, as last saved."""
-    changing = bool(parameters or remove or props or material or appearance)
+    part's own appearance, as last saved. body_colours maps a solid's
+    name (model_tree's bodies) to "#rrggbb", "" to drop it: a
+    multi-material print's filaments, carried by STEP and 3MF."""
+    changing = bool(parameters or remove or props or material or appearance
+                    or body_colours)
     return _call("properties", doc=doc or None, parameters=parameters,
                  remove=remove, props=props, material=material or None,
                  appearance=appearance or None,
+                 body_colours=body_colours or None,
                  expected_revision=_changing(doc) if changing else None)
 
 
@@ -732,12 +737,13 @@ sketch entity r.top), "Hole1.wall[0]" (a hole's bore), or an "@F:..." /
 name across builds ("Extrusion1.end"). ic://schema/ref has the grammar.
 
 EVERY feature type is an op, with the fields read_ir shows. Types:
-sketch workplane workaxis extrude revolve sweep loft hole primitive import
-fillet chamfer shell mirror pattern move code split emboss sheet_face
-flange hem fold contour_flange corner_seam frame_member frame_ends
-combine pipe_run pipe_fitting thread. The schema of each is the resource
+@TYPES@. The schema of each is the resource
 ic://schema/op/{type} (list: ic://schema/ops); an unknown field is
 refused with the list of fields it takes.
+Printed-part and joint features place themselves by sketch points:
+point_ids takes the sketch's point names (["h1", "h2"]); none means
+every point. body_joint {kind finger|tabs|dovetail|twist, body_a?,
+body_b?} finds where two bodies of the part meet by itself.
 
 Tree ops:
 {"op":"parameter","name":"w","value":120,"comment":"plate width"}
@@ -851,6 +857,18 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
     if failing:
         out["failing_requirements"] = failing
     return out
+
+
+def _feature_types() -> str:
+    """Every feature type there is, wrapped for the build notes, so the
+    list cannot fall behind the features."""
+    import textwrap
+    from ..core.features import FEATURE_TYPES
+    return textwrap.fill(" ".join(["sketch"] + sorted(
+        t for t in FEATURE_TYPES if t != "sketch")), 70)
+
+
+BUILD_DOC = BUILD_DOC.replace("@TYPES@", _feature_types())
 
 
 @server.tool(description=BUILD_DOC, annotations=CHANGE)
@@ -1820,7 +1838,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     hole {at, direction, diameter, depth?, components?}: through several
       parts where they sit; cutout_for {component, into, clearance}: its
       body cut out of others; holes_from {component, into, clearance,
-      diameter?}: holes where its holes are; joint {components? [a, b],
+      diameter?}: holes where its holes are; part_joint {components?
+      [a, b],
       kind finger|tabs|dovetail|twist, count?, tab?, angle?, clearance?,
       turn?, diameter?}: fingers, tabs, dovetails or a twist lock where
       two parts meet, found by itself with no components.
@@ -1896,6 +1915,26 @@ def assembly_check(doc: str = "", interference: bool = True,
                  interference=interference, min_volume=min_volume,
                  interference_budget=max(1.0, min(float(budget), 280.0)),
                  start=start or None, allow=allow, rebuild=rebuild)
+
+
+@server.tool(annotations=WRITE_FILE)
+def library(action: str, doc: str = "", folder: str = "",
+            category: str = "My Parts", keywords: str = "",
+            description: str = "", name: str = "", sketch: str = "",
+            shape: str = "", a: float = 0.0, b: float = 0.0,
+            c: float = 0.0) -> Any:
+    """Your own libraries, as the app's Add to Library and Punch Library.
+    add_part: the saved part (doc) filed in a library folder (folder, or
+    the first in Application Options) under category, with keywords and
+    description to find it by. punches: every punch, the shipped ones and
+    your own, and where yours are kept. add_punch: name, and shape
+    (round, square, rect, obround, keyhole ...) with a, b, c, or sketch:
+    a sketch of doc whose closed outline becomes the punch. remove_punch:
+    name. Writes files in the library folders."""
+    return _call("library", action=action, doc=doc or None, folder=folder,
+                 category=category, keywords=keywords,
+                 description=description, name=name, sketch=sketch,
+                 shape=shape, a=a, b=b, c=c)
 
 
 @server.tool(annotations=READ)
@@ -2261,6 +2300,28 @@ def drawing_note(view: str, doc: str = "", kind: str = "note",
 
 
 @server.tool(annotations=CHANGE)
+def drawing_tool(action: str, doc: str = "", view: str = "",
+                 sheet: str = "", args: Optional[Dict[str, Any]] = None,
+                 dry_run: bool = False) -> Any:
+    """The drawing tools beyond views, dimensions and notes, one undoable
+    change each (positions in the view's model mm, as drawing_dimension):
+    auto_dimension {view}: overall sizes, hole positions and hole notes;
+    hole_table {view, datum?}; bend_table {view} of sheet metal;
+    weld_symbols {view} of a frame, one at every joint;
+    symbol {view, kind surface|fcf|datum|weld, at [x, y], text?, shape?};
+    revision {description, rev?, approved?} a revision table row (REV
+    follows); break {view, axis x|y, start, end}; crop {view, rect
+    [x0, y0, x1, y1]}; sheet {do new|duplicate|delete|rename, name?,
+    size?, orientation?}; check_layout (views and notes over each other,
+    read only); gdt_check (read only). args holds the {...} fields."""
+    return _call("drawing_tool", action=action, doc=doc or None,
+                 view=view or "", sheet=sheet or None, args=args or {},
+                 dry_run=dry_run,
+                 expected_revision=None if dry_run or action in (
+                     "check_layout", "gdt_check") else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
 async def drawing_image(ctx: Context, file: str, doc: str = "",
                         at: Optional[List[float]] = None,
                         width: Optional[float] = None, angle: float = 0.0,
@@ -2539,7 +2600,7 @@ GROUPS: Dict[str, List[str]] = {
     # exploded views and manuals, how parts are made, 3D milling
     "making": ["exploded_views", "explode", "manual", "manufacturing",
                "pack_and_go",
-               "mill"],
+               "mill", "library"],
     "sheetmetal": ["sheet_rules", "flat_pattern", "sheet_check"],
     "frames": ["frame_profiles", "frame_insert", "frame_treat", "cut_list"],
     "skeleton": ["skeleton_params", "derive_part", "skeleton_set"],
@@ -2547,7 +2608,7 @@ GROUPS: Dict[str, List[str]] = {
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
                 "drawing_image", "drawing_parts_list", "drawing_render",
-                "drawing_export"],
+                "drawing_export", "drawing_tool"],
 }
 DEFAULT_GROUPS = ("assembly",)
 

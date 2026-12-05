@@ -78,11 +78,13 @@ MUTATING = {"build", "edit_feature", "properties", "requirements",
             "drawing_base_view", "drawing_projected_view",
             "drawing_section_view", "drawing_detail_view",
             "drawing_dimension", "drawing_note", "drawing_parts_list",
-            "sheet_rules", "frame_insert", "frame_treat", "derive_part",
+            "drawing_tool", "sheet_rules", "frame_insert", "frame_treat",
+            "derive_part",
             "skeleton_set", "optimise", "parametrize"}
 DRAWING_EDITS = {"drawing_base_view", "drawing_projected_view",
                  "drawing_section_view", "drawing_detail_view",
-                 "drawing_dimension", "drawing_note", "drawing_parts_list"}
+                 "drawing_dimension", "drawing_note", "drawing_parts_list",
+                 "drawing_tool"}
 
 MAX_CONNECTIONS = 4
 AUTH_SECONDS = 10
@@ -102,7 +104,11 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
                     or p.get("rename")) and not p.get("dry_run")
     if method == "properties":
         return bool(p.get("parameters") or p.get("remove")
-                    or p.get("props") or p.get("material"))
+                    or p.get("props") or p.get("material")
+                    or p.get("body_colours"))
+    if method == "drawing_tool":
+        return p.get("action") not in ("check_layout", "gdt_check") \
+            and not p.get("dry_run")
     if method in ("place_component", "constrain") or method in DRAWING_EDITS:
         return not p.get("dry_run")
     if method in ("frame_insert", "frame_treat", "derive_part",

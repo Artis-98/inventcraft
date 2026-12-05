@@ -491,8 +491,11 @@ def properties(ws: Workspace, doc: str = "",
                props: Optional[Dict[str, str]] = None,
                material: str = "",
                expected_revision: Optional[int] = None,
-               appearance: str = "") -> Dict[str, Any]:
-    """Read, or change, parameters, iProperties, material and appearance."""
+               appearance: str = "",
+               body_colours: Optional[Dict[str, str]] = None
+               ) -> Dict[str, Any]:
+    """Read, or change, parameters, iProperties, material, appearance and
+    each solid's own colour."""
     entry = ws.get(doc)
     if entry.doc_type == "assembly":
         return assembly_ops.properties(ws, entry, parameters, remove, props,
@@ -504,7 +507,8 @@ def properties(ws: Workspace, doc: str = "",
         return drawing_ops.properties(ws, entry, parameters, remove, props,
                                       material, expected_revision)
     d = _need_part(entry)
-    changed = bool(parameters or remove or props or material or appearance)
+    changed = bool(parameters or remove or props or material or appearance
+                   or body_colours)
     if changed:
         _check_revision(entry, expected_revision)
         d.push_undo()
@@ -550,6 +554,19 @@ def properties(ws: Workspace, doc: str = "",
                 if name in d.params:
                     d.params.remove(name)
             set_properties(d, props, material, appearance)
+            names = [b.name for b in getattr(d, "bodies", []) or []]
+            for name, colour in (body_colours or {}).items():
+                if names and name not in names:
+                    raise BridgeError("BAD_VALUE", "no solid %r: %s"
+                                      % (name, ", ".join(names)))
+                if colour:
+                    if not (isinstance(colour, str) and colour.startswith(
+                            "#") and len(colour) == 7):
+                        raise BridgeError("BAD_VALUE", "%s: a colour is "
+                                          "\"#rrggbb\"" % name)
+                    d.body_colours[name] = colour
+                else:
+                    d.body_colours.pop(name, None)
             bad = [p for p in _parameters(d) if p.get("error")]
             if bad:
                 raise BridgeError("BAD_EXPRESSION", "; ".join(
@@ -565,6 +582,7 @@ def properties(ws: Workspace, doc: str = "",
             "parameters": _parameters(d), "properties": dict(d.properties),
             "material": d.material, "appearance": d.appearance,
             "colour": d.material_appearance.colour,
+            "body_colours": dict(getattr(d, "body_colours", {}) or {}),
             "rebuild": _report(d),
             **({"reqs": _requirements(d)["summary"]}
                if d.requirements else {})}
