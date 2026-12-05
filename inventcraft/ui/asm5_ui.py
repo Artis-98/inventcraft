@@ -598,6 +598,75 @@ class CutoutDialog(_Form):
         return cut
 
 
+class JointDialog(_Form):
+    """A joint where two parts meet, made where they sit: fingers, tabs
+    in slots, dovetails, or a twist lock."""
+
+    def __init__(self, tools, ids: Sequence[int]):
+        super().__init__(tools, "Joint Between Parts", "finger_joint")
+        found = [("Found where they meet", 0)] + [
+            (o.label, o.id) for o in self.doc.occurrences
+            if not o.suppressed]
+        self.kind = self.combo("Joint", [
+            (label, key) for key, label in asmtools.JOINT_LABELS.items()])
+        self.a = self.combo("Part A", found)
+        self.b = self.combo("Part B", found)
+        if len(ids) >= 2:
+            self.a.setCurrentIndex(max(0, self.a.findData(ids[0])))
+            self.b.setCurrentIndex(max(0, self.b.findData(ids[1])))
+        self.a.setToolTip("Gets the slots, or the twist lock's socket")
+        self.b.setToolTip("Gets the tabs or tails, or the twist lock's "
+                          "post")
+        self.count = self.spin("How many", 5, 1, 60)
+        self.tab = self.line("Tab width", "10", "Tabs and dovetails")
+        self.angle = self.line("Dovetail angle", "10")
+        self.clearance = self.line("Clearance", "0.15",
+                                   "Each side this much short of the other")
+        self.turn = self.line("Twist turn", "30",
+                              "A twist lock: how far it turns to lock")
+        self.diameter = self.line("Twist post", "0", "0 sizes it to where "
+                                  "they meet")
+        self.kind.currentIndexChanged.connect(self._kind)
+        self._kind()
+        self.note.setText("Put the two parts where they touch or run into "
+                          "each other. The joint is cut where they sit; the "
+                          "parts' own files are not changed.")
+
+    def _kind(self) -> None:
+        kind = self.kind.currentData()
+        for w, on in ((self.tab, kind in ("tabs", "dovetail")),
+                      (self.angle, kind == "dovetail"),
+                      (self.turn, kind == "twist"),
+                      (self.diameter, kind == "twist")):
+            w.setEnabled(on)
+        if kind == "twist" and self.count.value() > 4:
+            self.count.setValue(3)
+
+    def apply(self):
+        a, b = self.a.currentData() or 0, self.b.currentData() or 0
+        if bool(a) != bool(b):
+            raise ValueError("Pick both parts, or let it find them.")
+        self.doc.push_undo()
+        try:
+            cut = asmtools.add_joint(
+                self.doc, a, b, self.kind.currentData(), self.count.value(),
+                _num(self.tab.text(), 10.0), _num(self.angle.text(), 10.0),
+                _num(self.clearance.text(), 0.15),
+                _num(self.turn.text(), 30.0), _num(self.diameter.text()))
+        except ValueError:
+            self.doc.drop_undo()
+            raise
+        problems = asmtools.apply_cuts(self.doc)
+        mine = [p for p in problems if p.startswith(cut.name)]
+        if mine:
+            self.doc.cuts.remove(cut)
+            self.doc.drop_undo()
+            asmtools.apply_cuts(self.doc)
+            raise ValueError(mine[0].split(": ", 1)[-1].capitalize() + ".")
+        self.tools.rebuilt("%s made." % cut.name)
+        return cut
+
+
 class KeepoutsDialog(QtWidgets.QDialog):
     """The assembly's keep-outs, and what is in any keep-out.  Add Box puts
     one in the middle of the assembly; the one picked in the list is drawn
@@ -613,7 +682,7 @@ class KeepoutsDialog(QtWidgets.QDialog):
         layout.addWidget(QtWidgets.QLabel(
             "The assembly's own (parts carry theirs, a board's cables say). "
             "Pick one to drag it in the view: arrows move it, corners size "
-            "it."))
+            "it, the ring turns it."))
         layout.itemAt(0).widget().setWordWrap(True)
         layout.addWidget(self.zones)
         row = QtWidgets.QHBoxLayout()
@@ -635,7 +704,7 @@ class KeepoutsDialog(QtWidgets.QDialog):
         self._from = None
         from .triad import Triad
         self.triad = Triad(tools.host.viewport, self._dragged, self._dropped,
-                           scale=True)
+                           scale=True, turn=True)
         self.zones.currentRowChanged.connect(lambda _r: self.show_zone())
         self.refresh()
 
@@ -649,8 +718,11 @@ class KeepoutsDialog(QtWidgets.QDialog):
         self.zones.clear()
         for k in self.tools.doc.keepouts:
             size = [k["max"][i] - k["min"][i] for i in range(3)]
-            self.zones.addItem("%s   %s x %s x %s" % (
-                k["name"], *("%g" % round(v, 1) for v in size)))
+            turn = float(k.get("turn", 0.0))
+            self.zones.addItem("%s   %s x %s x %s%s" % (
+                k["name"], *("%g" % round(v, 1) for v in size),
+                ", turned %g°" % round(turn, 1) if abs(turn) > 1e-6
+                else ""))
         self.zones.blockSignals(False)
         if keep >= 0:
             self.zones.setCurrentRow(min(keep, self.zones.count() - 1))
@@ -669,26 +741,34 @@ class KeepoutsDialog(QtWidgets.QDialog):
         size = [max(0.01, hi[i] - lo[i]) for i in range(3)]
         try:
             shape = kernel.box(size[0], size[1], size[2], tuple(lo))
+            turn = float(zone.get("turn", 0.0))
+            if abs(turn) > 1e-9:
+                shape = kernel.rotate(shape, asmtools.keepout_centre(zone),
+                                      (0, 0, 1), turn)
             with vp.collecting() as drawn:
                 vp.draw_ghost(shape, "#e5484d", 0.7)
             self._ghost = list(drawn)
         except Exception:                               # noqa: BLE001
             self._ghost = []
-        centre = tuple((lo[i] + hi[i]) / 2.0 for i in range(3))
-        self.triad.place(centre, size=[s / 2.0 for s in size])
+        centre = asmtools.keepout_centre(zone)
+        self.triad.place(centre, asmtools.keepout_axes(zone),
+                         size=[s / 2.0 for s in size])
 
     def _dragged(self, kind, index, amount) -> None:
         zone = self.zone()
         if zone is None:
             return
         if self._from is None:
-            self._from = (list(zone["min"]), list(zone["max"]))
-        lo, hi = self._from
+            self._from = (list(zone["min"]), list(zone["max"]),
+                          float(zone.get("turn", 0.0)))
+        lo, hi, turn = self._from
         if kind == "move":
-            zone["min"] = [lo[i] + (amount if i == index else 0.0)
-                           for i in range(3)]
-            zone["max"] = [hi[i] + (amount if i == index else 0.0)
-                           for i in range(3)]
+            # along the box's own axis, which turns with it
+            d = asmtools.keepout_axes(zone)[index]
+            zone["min"] = [lo[i] + d[i] * amount for i in range(3)]
+            zone["max"] = [hi[i] + d[i] * amount for i in range(3)]
+        elif kind == "turn":
+            zone["turn"] = round(turn + amount, 6)
         elif kind == "scale":
             c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
             zone["min"] = [c[i] - (c[i] - lo[i]) * amount for i in range(3)]
@@ -986,6 +1066,10 @@ class AssemblyTools:
         ids = self._need(1, "Holes From")
         return None if ids is None else self._open(
             CutoutDialog(self, ids, holes=True))
+
+    def joint(self):
+        return None if self.doc is None else self._open(
+            JointDialog(self, self.selected()))
 
     def keepouts(self):
         return None if self.doc is None else self._open(KeepoutsDialog(self))

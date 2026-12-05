@@ -241,6 +241,10 @@ class RibbonSplitButton(RibbonButton):
             # say which of the four is armed
             self.setText(title + chr(10) + subtitle)
             self.setToolTip("%s - %s" % (title, subtitle))
+            # as wide as the variant's words need, the arrow beside them:
+            # at a fixed 108 "Component (P)" lost its caption to its icon
+            self.setMaximumWidth(min(160, max(
+                108, QtWidgets.QToolButton.sizeHint(self).width() + 2)))
             return
 
 
@@ -558,6 +562,10 @@ class Ribbon(QtWidgets.QWidget):
         for button in (self.minimise_button, self.maximise_button,
                        self.close_button):
             buttons.addWidget(button)
+        # what sits at the row's right end before the window buttons: the
+        # command search
+        self._qat_layout = qat_layout
+        self._right_widgets: List[QtWidgets.QWidget] = []
         qat_layout.addWidget(self.window_buttons)
         self.window_buttons.setVisible(False)
 
@@ -770,11 +778,15 @@ class Ribbon(QtWidgets.QWidget):
         left_end = 0
         for child in bar.findChildren(QtWidgets.QWidget,
                                       options=QtCore.Qt.FindDirectChildrenOnly):
-            if child in (label, self.window_buttons) or not child.isVisible():
+            if child in (label, self.window_buttons) or not child.isVisible() \
+                    or child in self._right_widgets:
                 continue
             left_end = max(left_end, child.geometry().right() + 1)
         right_start = (self.window_buttons.x() if self.window_buttons.isVisible()
                        else bar.width())
+        for child in self._right_widgets:
+            if child.isVisible():
+                right_start = min(right_start, child.x())
         gap_left, gap_right = left_end + 16, right_start - 16
         x = (bar.width() - want) // 2
         if x < gap_left or x + want > gap_right:
@@ -783,6 +795,16 @@ class Ribbon(QtWidgets.QWidget):
         label.setText(metrics.elidedText(text, QtCore.Qt.ElideMiddle,
                                          max(0, width - 12)))
         label.setGeometry(x, 0, width, bar.height())
+
+    def add_title_right(self, widget: QtWidgets.QWidget) -> None:
+        """A widget on the title row's right, just left of the window
+        buttons; the title keeps out of its way."""
+        widget.setParent(self.qat_bar)
+        self._qat_layout.insertWidget(
+            self._qat_layout.indexOf(self.window_buttons), widget)
+        self._qat_layout.insertSpacing(
+            self._qat_layout.indexOf(self.window_buttons), 8)
+        self._right_widgets.append(widget)
 
     def set_document_label(self, text: str) -> None:
         self._title_text = "InventCraft  %s" % text if text else "InventCraft"

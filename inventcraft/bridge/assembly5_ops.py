@@ -44,8 +44,13 @@ ACTIONS = {
     "hole": "through several parts: {at [x,y,z], direction, diameter, "
             "depth?, components?}",
     "cutout_for": "{component, into [components], clearance?}",
+    "joint": "between two parts where they meet: {components? [a, b], "
+             "kind finger|tabs|dovetail|twist, count?, tab?, angle?, "
+             "clearance?, turn?, diameter?}; no components: the first two "
+             "that meet",
     "holes_from": "{component, into, clearance?, diameter?, depth?}",
-    "keepout": "{name, min [x,y,z], max [x,y,z]}",
+    "keepout": "{name, min [x,y,z], max [x,y,z], turn? degrees about Z "
+               "round its middle}",
     "keepouts": "what is in a keep-out; read only",
     "clashes": "which components run into which; read only",
     "check": "{check interference|clearance|sweep|play|order|tool_access|"
@@ -491,6 +496,16 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 _vec(args.get("direction", "-Z"), "direction"),
                 float(args.get("diameter", 5)), float(args.get("depth", 0)),
                 occs("components"))
+        if action == "joint":
+            ids = occs("components")
+            return asmtools.add_joint(
+                d, ids[0] if len(ids) > 1 else 0,
+                ids[1] if len(ids) > 1 else 0,
+                str(args.get("kind", "finger")), int(args.get("count", 5)),
+                float(args.get("tab", 10)), float(args.get("angle", 10)),
+                float(args.get("clearance", 0.15)),
+                float(args.get("turn", 30)),
+                float(args.get("diameter", 0) or 0))
         if action == "cutout_for":
             return asmtools.cutout_for(d, occ().id, occs("into"),
                                        float(args.get("clearance", 0.5)))
@@ -503,7 +518,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         if action == "keepout":
             return asmtools.add_keepout(d, str(args.get("name", "keep-out")),
                                         _vec(args.get("min"), "min"),
-                                        _vec(args.get("max"), "max"))
+                                        _vec(args.get("max"), "max"),
+                                        float(args.get("turn", 0) or 0))
         if action in ("bolted", "insert_fasteners"):
             from ..core import generators as g
             o = occ()

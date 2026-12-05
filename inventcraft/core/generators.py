@@ -172,12 +172,25 @@ def _stack(doc, occ_id: int, port_name: str):
     return found, origin, axis
 
 
+def _ended(stack, origin, axis, end_at):
+    """The stack a connection clamps when it is to end at a face: the
+    parts before that face, the last cut off at it."""
+    if end_at is None:
+        return stack
+    t = float(np.dot(np.asarray(end_at, float) - origin, axis))
+    return [(o, a, min(b, t), dia) for o, a, b, dia in stack
+            if a < t - 1e-3]
+
+
 def plan_bolted(doc, occ_id: int, port_name: str, kind: str = "socket_head",
                 size: str = "", washers: bool = True,
-                engagement: float = 0.0) -> Joint:
-    """Work out a bolted connection at a hole, without placing anything."""
+                engagement: float = 0.0, end_at=None) -> Joint:
+    """Work out a bolted connection at a hole, without placing anything.
+    ``end_at`` a point on the face it is to end at, where the nut goes:
+    the parts past it are not clamped."""
     from .asmcheck import _engagement_for, part_info, _path
-    stack, _origin, _axis = _stack(doc, occ_id, port_name)
+    stack, origin, axis = _stack(doc, occ_id, port_name)
+    stack = _ended(stack, origin, axis, end_at)
     if not stack:
         raise ValueError("no hole there")
     entry = stack[0]
@@ -265,16 +278,17 @@ def _library_folder(doc) -> str:
 
 def bolted(doc, occ_id: int, port_name: str, kind: str = "socket_head",
            size: str = "", washers: bool = True,
-           engagement: float = 0.0) -> Joint:
+           engagement: float = 0.0, end_at=None) -> Joint:
     """A bolted connection at a hole, placed and constrained: a washer on
     the mouth, the screw on the washer, and a washer and nut on the far
     side when it goes right through."""
     from . import asmtools
     from . import standard_parts as sp
     joint = plan_bolted(doc, occ_id, port_name, kind, size, washers,
-                        engagement)
+                        engagement, end_at)
     folder = _library_folder(doc)
     stack, origin, axis = _stack(doc, occ_id, port_name)
+    stack = _ended(stack, origin, axis, end_at)
     target, target_port = occ_id, port_name
 
     def place(fid: str, length: float = 0.0):

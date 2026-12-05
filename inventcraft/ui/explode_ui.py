@@ -372,6 +372,8 @@ class ExplodePanel(QtCore.QObject):
         self.host.status_message.setText(
             "; ".join(said) if said else
             "Every part can go in, in the steps as they are.")
+        self.steps_window = StepsWindow(self, view, said)
+        self.steps_window.show()
         return said
 
     def empty_view(self) -> None:
@@ -529,3 +531,69 @@ class ExplodePanel(QtCore.QObject):
         dialog = MovesDialog(self.host, document, view)
         if dialog.exec() == QtWidgets.QDialog.Accepted and dialog.apply():
             self.show(view.name, self.controller.explode.step)
+
+
+class StepsWindow(QtWidgets.QDialog):
+    """What Suggest Steps found: what it moved, or that the order already
+    works, and every step with the parts that go on in it.  Picking a
+    step shows it in the view; Play runs them in order."""
+
+    def __init__(self, panel, view, said) -> None:
+        super().__init__(panel.host)
+        self.panel, self.view = panel, view
+        self.setWindowTitle("Suggested Steps")
+        self.resize(420, 420)
+        layout = QtWidgets.QVBoxLayout(self)
+        head = QtWidgets.QLabel(
+            "Moved so every part can go in:\n  " + "\n  ".join(said)
+            if said else "The steps already work: each part can go in "
+            "after the ones before it, nothing in its way. Nothing was "
+            "changed.")
+        head.setWordWrap(True)
+        layout.addWidget(head)
+        self.list = QtWidgets.QListWidget()
+        doc = panel.document
+        self.list.addItem("All steps, pulled apart")
+        self.list.item(0).setData(QtCore.Qt.UserRole, 0)
+        for step in view.steps():
+            names = []
+            for oid in view.in_step(step):
+                occ = doc.occurrence(oid) if doc is not None else None
+                names.append(occ.label if occ is not None else str(oid))
+            title = view.titles.get(step, "")
+            item = QtWidgets.QListWidgetItem("Step %d%s: %s" % (
+                step, " (%s)" % title if title else "",
+                ", ".join(names) or "moves only"))
+            item.setData(QtCore.Qt.UserRole, step)
+            self.list.addItem(item)
+        self.list.currentItemChanged.connect(self._pick)
+        layout.addWidget(QtWidgets.QLabel("Pick a step to see it:"))
+        layout.addWidget(self.list, 1)
+        row = QtWidgets.QHBoxLayout()
+        play = QtWidgets.QPushButton("Play")
+        play.clicked.connect(self.play)
+        close = QtWidgets.QPushButton("Close")
+        close.clicked.connect(self.close)
+        row.addWidget(play)
+        row.addStretch(1)
+        row.addWidget(close)
+        layout.addLayout(row)
+        self._timer = QtCore.QTimer(self)
+        self._timer.setInterval(900)
+        self._timer.timeout.connect(self._next)
+
+    def _pick(self, item, _old=None) -> None:
+        if item is not None:
+            self.panel.show(self.view.name,
+                            int(item.data(QtCore.Qt.UserRole) or 0))
+
+    def play(self) -> None:
+        self.list.setCurrentRow(0)
+        self._timer.start()
+
+    def _next(self) -> None:
+        row = self.list.currentRow() + 1
+        if row >= self.list.count():
+            self._timer.stop()
+            return
+        self.list.setCurrentRow(row)

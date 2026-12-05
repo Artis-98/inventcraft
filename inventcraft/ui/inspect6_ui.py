@@ -64,11 +64,9 @@ class _Panel(QtWidgets.QDialog):
         self.layout_ = QtWidgets.QVBoxLayout(self)
         self.form = QtWidgets.QFormLayout()
         self.layout_.addLayout(self.form)
-        self.out = QtWidgets.QPlainTextEdit()
-        self.out.setReadOnly(True)
+        from .reportview import ReportView
+        self.out = ReportView("", self)
         self.out.setMinimumHeight(140)
-        self.out.setFont(QtGui.QFontDatabase.systemFont(
-            QtGui.QFontDatabase.FixedFont))
         self.layout_.addWidget(self.out, 1)
         self.buttons = QtWidgets.QHBoxLayout()
         self.layout_.addLayout(self.buttons)
@@ -435,6 +433,10 @@ class CompareDialog(_Panel):
         self.button("Compare", self.run)
         self.finish_buttons()
         self.result = None
+        self.say(["This part against an older file of it: what changed "
+                  "in size and mass, and its faces new (green) and gone "
+                  "(red) in the view. The last checked in version is "
+                  "filled in when there is one."])
         older = self._last_old_version()
         if older:
             self.file.setText(older)
@@ -869,8 +871,13 @@ class _ViewPick:
     click on a hole (or a flat face and then the hole) fills both."""
 
     def __init__(self, panel, part, port, kinds, after=None,
-                 text="Pick in view", flat_ports: bool = False) -> None:
+                 text="Pick in view", flat_ports: bool = False,
+                 ended=None) -> None:
         self.panel = panel
+        # a third pick after the hole: the face it ends at (Bolted
+        # Connection's nut side); ``ended(point)`` gets its middle
+        self.ended = ended
+        self.waiting_end = False
         self.part = part
         self.port = port
         self.kinds = kinds
@@ -889,6 +896,8 @@ class _ViewPick:
     def _toggled(self, on: bool) -> None:
         host = self.panel.host
         self.face = None
+        if not on:
+            self.waiting_end = False
         if on:
             host.view_picker = self.took
             host.viewport.clear_selection()
@@ -917,6 +926,15 @@ class _ViewPick:
             return
         oid, shape = got[-1]
         from ..core.features import _line_of
+        if self.waiting_end:
+            host.viewport.clear_selection()
+            if kernel.face_normal(shape) is None:
+                self.panel.say(["Click a flat face: where it ends."])
+                return
+            self.waiting_end = False
+            self.button.setChecked(False)
+            self.ended(tuple(kernel.shape_centre(shape)))
+            return
         if _line_of(shape) is None and self.flat_ports:
             name = face_port_at_pick(self.panel.doc, oid, shape)
             host.viewport.clear_selection()
@@ -954,7 +972,14 @@ class _ViewPick:
             self.panel.ports_of(self.port, oid, self.kinds)
             index = self.port.findData(name)
         self.port.setCurrentIndex(max(0, index))
-        self.button.setChecked(False)
+        if self.ended is not None:
+            # the hole is in: last, the face where it ends
+            self.waiting_end = True
+            self.panel.say(["Last, click the face it ends at (the nut's "
+                            "side), or leave it: it goes through "
+                            "everything."])
+        else:
+            self.button.setChecked(False)
         if self.after is not None:
             self.after(oid, name)
 
@@ -964,8 +989,8 @@ class _ViewPick:
 
 
 class BoltedDialog(_Generator):
-    """A bolted connection at a hole: pick the part and the hole's mouth
-    where the screw goes in."""
+    """A bolted connection at a hole: three picks in the view, the face
+    the screw goes in from, the hole, and the face it ends at."""
 
     def __init__(self, host, occurrence: int = 0, insert: bool = False):
         super().__init__(host, "Insert Fasteners" if insert else
@@ -987,8 +1012,17 @@ class BoltedDialog(_Generator):
         self.every = QtWidgets.QCheckBox("Every hole like it on this part")
         self.every.setChecked(insert)
         self.form.addRow("", self.every)
+        self.end_at = None
+        self.ends = QtWidgets.QLabel("Through everything the hole goes "
+                                     "through")
+        self.ends.setWordWrap(True)
+        self.form.addRow("Ends at", self.ends)
         self.part.currentIndexChanged.connect(self._ports)
-        self.picker = _ViewPick(self, self.part, self.port, ("bore",))
+        self.picker = _ViewPick(self, self.part, self.port, ("bore",),
+                                ended=self._ended)
+        self.picker.button.setToolTip(
+            "Click the face it goes in from, then the hole, then the face "
+            "it ends at")
         for w in (self.port, self.kind, self.size):
             w.currentIndexChanged.connect(self.preview)
         self.washers.toggled.connect(self.preview)
@@ -1002,6 +1036,11 @@ class BoltedDialog(_Generator):
         self.ports_of(self.port, self.part.currentData(), ("bore",))
         self.preview()
 
+    def _ended(self, point) -> None:
+        self.end_at = point
+        self.ends.setText("The face picked (%.0f, %.0f, %.0f)" % point)
+        self.preview()
+
     def preview(self):
         if not self.part.currentData() or self.port.currentData() is None:
             self.say(["Pick the part and the hole the screw goes in at."])
@@ -1011,7 +1050,8 @@ class BoltedDialog(_Generator):
                                 self.port.currentData(),
                                 self.kind.currentData(),
                                 self.size.currentData() or "",
-                                self.washers.isChecked())
+                                self.washers.isChecked(),
+                                end_at=self.end_at)
         except Exception as exc:                        # noqa: BLE001
             self.fail(exc)
             return None
@@ -1022,12 +1062,18 @@ class BoltedDialog(_Generator):
         if not self.part.currentData() or self.port.currentData() is None:
             return None
         self.doc.push_undo()
-        fn = gen.insert_fasteners if self.every.isChecked() else gen.bolted
         try:
-            got = fn(self.doc, self.part.currentData(),
-                     self.port.currentData(), self.kind.currentData(),
-                     self.size.currentData() or "",
-                     self.washers.isChecked())
+            if self.every.isChecked():
+                got = gen.insert_fasteners(
+                    self.doc, self.part.currentData(),
+                    self.port.currentData(), self.kind.currentData(),
+                    self.size.currentData() or "", self.washers.isChecked())
+            else:
+                got = gen.bolted(
+                    self.doc, self.part.currentData(),
+                    self.port.currentData(), self.kind.currentData(),
+                    self.size.currentData() or "", self.washers.isChecked(),
+                    end_at=self.end_at)
         except Exception as exc:                        # noqa: BLE001
             self.fail(exc)
             return None

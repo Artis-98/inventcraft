@@ -213,6 +213,17 @@ win.viewport.selected_component_shapes = real_pick
 check("the part and its hole filled in", dlg.part.currentData() == ot.id
       and str(dlg.port.currentData() or "").startswith("Bore"),
       (dlg.part.currentData(), dlg.port.currentData()))
+check("then it waits for the face it ends at",
+      dlg.picker.button.isChecked() and dlg.picker.waiting_end)
+flats = sorted([f for f in kernel.faces(ot.placed())
+                if kernel.face_normal(f) is not None
+                and abs(kernel.face_normal(f)[2]) > 0.99],
+               key=lambda f: kernel.shape_centre(f)[2])
+win.viewport.selected_component_shapes = lambda: [(ot.id, flats[0])]
+dlg.picker.took()
+win.viewport.selected_component_shapes = real_pick
+check("the end face taken: three picks", dlg.end_at is not None
+      and "face picked" in dlg.ends.text(), dlg.ends.text())
 check("and the pick handed back", not dlg.picker.button.isChecked()
       and getattr(win, "view_picker", None) is None)
 dlg.close()

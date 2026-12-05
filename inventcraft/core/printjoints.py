@@ -424,6 +424,165 @@ def _contact_region(a, b):
     return None, False
 
 
+JOINT_KINDS = (("finger", "Finger joint"), ("tabs", "Tab and slot"),
+               ("dovetail", "Dovetail"), ("twist", "Twist lock"))
+
+
+def meets(a, b) -> bool:
+    """Whether two solids overlap or butt, cheaply ruled out by boxes."""
+    ba, bb = kernel.bounding_box(a), kernel.bounding_box(b)
+    if any(ba[k] > bb[k + 3] + 1e-6 or bb[k] > ba[k + 3] + 1e-6
+           for k in range(3)):
+        return False
+    return _contact_region(a, b)[0] is not None
+
+
+def _butting(a, b):
+    """Where ``b`` butts against ``a``: the patch's middle, b's face
+    normal looking into a, the patch and how deep a is that way."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    for fb in kernel.faces(b):
+        nb = kernel.face_normal(fb)
+        if nb is None:
+            continue
+        cb = np.array(kernel.shape_centre(fb))
+        for fa in kernel.faces(a):
+            na = kernel.face_normal(fa)
+            if na is None or float(np.dot(na, nb)) > -0.999:
+                continue
+            ca = np.array(kernel.shape_centre(fa))
+            if abs(float(np.dot(ca - cb, na))) > 1e-4:
+                continue
+            patch = BRepAlgoAPI_Common(fa, fb).Shape()
+            area = sum(kernel.face_area(f) for f in kernel.faces(patch))
+            if area < 1e-3:
+                continue
+            return (np.array(kernel.shape_centre(patch)),
+                    np.array(nb, float), patch)
+    return None
+
+
+def _depth_along(shape, p, n) -> float:
+    """How far a ray from ``p`` along ``n`` runs inside ``shape``."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    line = kernel.cylinder(0.01, 1e4, tuple(p - n * 1e-3), tuple(n))
+    try:
+        inside = BRepAlgoAPI_Common(shape, line).Shape()
+        b = kernel.bounding_box(inside)
+    except Exception:                                   # noqa: BLE001
+        return 0.0
+    corners = np.array([(b[i], b[j + 1], b[k + 2]) for i in (0, 3)
+                        for j in (0, 3) for k in (0, 3)])
+    return max(float(((corners - p) @ n).max()), 0.0)
+
+
+def _twist(a, b, k, c, turn, dia):
+    """A bayonet where ``b`` meets ``a``: b gets the post and lugs, a the
+    bore and the slots they go down and turn in."""
+    try:
+        common = kernel.boolean(a, b, "intersect")
+        if _volume(common) > 1e-3:
+            b = kernel.boolean(b, a, "cut")     # b stops at a's face
+    except kernel.KernelError:
+        pass
+    hit = _butting(a, b)
+    if hit is None:
+        raise ValueError("they do not meet face to face")
+    p, n, patch = hit
+    _centre, _axes, size = _box_axes(patch)
+    room = sorted(size)[1]               # the patch's narrow way
+    deep = _depth_along(a, p, n)
+    r = (dia / 2.0) if dia > 1e-6 else room * 0.3
+    out = max(0.6, round(r * 0.2, 1))
+    if 2 * (r + out + c) > room + 1e-6:
+        raise ValueError("a %.1f twist lock does not fit where they meet "
+                         "(%.1f across)" % (2 * r, room))
+    th = max(MIN_WALL * 2, round(deep * 0.35, 1))
+    at = max(0.6, round(deep * 0.2, 1))
+    if at + th + c > deep - MIN_WALL + 1e-6:
+        raise ValueError("%.1f is too thin for a twist lock: it needs "
+                         "%.1f" % (deep, at + th + c + MIN_WALL))
+    w = max(MIN_WALL * 2, round(r * 0.5, 1))
+    k = max(int(k), 1)
+    lug = math.degrees((w + 2 * c) / r)
+    if k * (lug + abs(turn)) > 360 - 5 * k:
+        raise ValueError("%d lugs that turn %g do not go round %.1f; fewer "
+                         "lugs or less turn" % (k, turn, 2 * r))
+    x = np.cross(n, (0, 0, 1) if abs(n[2]) < 0.9 else (1, 0, 0))
+    x /= np.linalg.norm(x)
+    y = np.cross(n, x)
+    spigot = twist_tools(p, x, y, n, r, k, w, out, th, at, turn, c, False,
+                         at + th)
+    socket = twist_tools(p, x, y, -n, r, k, w, out, th, at, turn, c, True)
+    return (kernel.boolean(a, _combine(socket), "cut"),
+            kernel.boolean(b, _combine(spigot), "join"))
+
+
+def joint_shapes(a, b, kind, count, tab, angle, clearance, turn=30.0,
+                 diameter=0.0, names=("A", "B")):
+    """Two solids made into a joint where they meet: the overlap (or the
+    patch where one butts on the other, pushed through) shared out as
+    fingers, tabs in slots or dovetails, or a twist lock; each
+    ``clearance`` short of the other.  Returns the new (a, b), or raises
+    ValueError with what is wrong.  The same for two bodies of a part and
+    two parts of an assembly, in whatever space they are both in."""
+    c = float(clearance)
+    if kind == "twist":
+        return _twist(a, b, count, c, float(turn), float(diameter))
+    region, b_grows = _contact_region(a, b)
+    if region is None:
+        raise ValueError("%s and %s do not meet" % tuple(names))
+    centre, axes, size = _box_axes(region)
+    along, length = axes[0], size[0]
+    k = max(int(count), 1)
+    if kind == "finger":
+        k = max(k, 2)
+        pitch = length / k
+        if pitch - 2 * c < MIN_WALL:
+            raise ValueError("fingers under %.1f mm do not print" % MIN_WALL)
+        spans = [(i * pitch, (i + 1) * pitch) for i in range(1, k, 2)]
+    else:
+        w = float(tab)
+        if w <= 2 * c or w * k > length:
+            raise ValueError("%d tabs of %g do not fit in %.1f"
+                             % (k, w, length))
+        gap = (length - w * k) / (k + 1)
+        spans = [(gap + i * (w + gap), gap + i * (w + gap) + w)
+                 for i in range(k)]
+    start = centre - along * (length / 2.0)
+    u, v = axes[1], axes[2]
+    su, sv = size[1], size[2]
+    flare = math.tan(math.radians(float(angle))) if kind == "dovetail" \
+        else 0.0
+
+    def piece(t0, t1, grow):
+        """One stretch of the overlap, ``grow`` longer at each end; a
+        dovetail's flares across the u way."""
+        lo = np.array(start + along * (t0 - grow))
+        hi = np.array(start + along * (t1 + grow))
+        if flare:
+            ex = flare * su
+            corners = [lo - u * su / 2, hi - u * su / 2,
+                       hi + along * ex + u * su / 2,
+                       lo - along * ex + u * su / 2]
+        else:
+            corners = [lo - u * su / 2, hi - u * su / 2,
+                       hi + u * su / 2, lo + u * su / 2]
+        face = _polygon_face([tuple(p - v * (sv / 2 + 0.01))
+                              for p in corners])
+        return kernel.extrude(face, tuple(v), sv + 0.02)
+
+    edges = [0.0] + [t for span in spans for t in span] + [length]
+    if b_grows:
+        b = kernel.boolean(b, region, "join")
+    cut_from_b = [piece(edges[i], edges[i + 1], c)
+                  for i in range(0, len(edges) - 1, 2)
+                  if edges[i + 1] - edges[i] > 1e-6]
+    cut_from_a = [piece(t0, t1, c) for t0, t1 in spans]
+    return (kernel.boolean(a, _combine(cut_from_a), "cut"),
+            kernel.boolean(b, _combine(cut_from_b), "cut"))
+
+
 @dataclass
 class BodyJointFeature(Feature):
     """A joint made between two bodies of a part where they meet, found
@@ -444,9 +603,10 @@ class BodyJointFeature(Feature):
     tab: str = "10"
     angle: str = "10"
     clearance: str = "0.15"
+    turn: str = "30"                 # a twist lock's turn to lock
+    diameter: str = "0"              # a twist lock's post, 0 sizes it
 
-    KINDS = (("finger", "Finger joint"), ("tabs", "Tab and slot"),
-             ("dovetail", "Dovetail"))
+    KINDS = JOINT_KINDS
 
     def _pair(self, ctx):
         live = list(ctx.live)
@@ -464,8 +624,7 @@ class BodyJointFeature(Feature):
                 if any(ba[k] > bb[k + 3] + 1e-6 or bb[k] > ba[k + 3] + 1e-6
                        for k in range(3)):
                     continue
-                region, _g = _contact_region(a.shape, b.shape)
-                if region is not None:
+                if meets(a.shape, b.shape):
                     return a, b
         raise FeatureError("%s: no two bodies meet; model the plates "
                            "running into each other at the corner"
@@ -476,68 +635,15 @@ class BodyJointFeature(Feature):
             raise FeatureError("%s: it needs a part of two bodies or more"
                                % self.name)
         a, b = self._pair(ctx)
-        region, b_grows = _contact_region(a.shape, b.shape)
-        if region is None:
-            raise FeatureError("%s: %s and %s do not meet" % (
-                self.name, a.name, b.name))
-        c = ctx.evaluate(self.clearance, "%s clearance" % self.name)
-        centre, axes, size = _box_axes(region)
-        along, length = axes[0], size[0]
-        k = max(int(self.count), 1)
-        # the stretches along the joint that are b's (the rest are a's)
-        spans = []
-        if self.kind == "finger":
-            k = max(k, 2)
-            pitch = length / k
-            if pitch - 2 * c < MIN_WALL:
-                raise FeatureError("%s: fingers under %.1f mm do not print"
-                                   % (self.name, MIN_WALL))
-            spans = [(i * pitch, (i + 1) * pitch) for i in range(1, k, 2)]
-        else:
-            w = ctx.evaluate(self.tab, "%s tab" % self.name)
-            if w <= 2 * c or w * k > length:
-                raise FeatureError("%s: %d tabs of %g do not fit in %.1f"
-                                   % (self.name, k, w, length))
-            gap = (length - w * k) / (k + 1)
-            spans = [(gap + i * (w + gap), gap + i * (w + gap) + w)
-                     for i in range(k)]
-        start = centre - along * (length / 2.0)
-        u, v = axes[1], axes[2]
-        su, sv = size[1], size[2]
-        flare = math.tan(math.radians(ctx.evaluate(
-            self.angle, "%s angle" % self.name))) if \
-            self.kind == "dovetail" else 0.0
-
-        def piece(t0, t1, grow):
-            """One stretch of the overlap, ``grow`` longer at each end;
-            a dovetail's flares across the u way."""
-            lo = np.array(start + along * (t0 - grow))
-            hi = np.array(start + along * (t1 + grow))
-            if flare:
-                # trapezoid in the along/u plane: wider at +u
-                ex = flare * su
-                corners = [lo - u * su / 2, hi - u * su / 2,
-                           hi + along * ex + u * su / 2,
-                           lo - along * ex + u * su / 2]
-            else:
-                corners = [lo - u * su / 2, hi - u * su / 2,
-                           hi + u * su / 2, lo + u * su / 2]
-            from .printfeatures import _polygon_face
-            face = _polygon_face([tuple(p - v * (sv / 2 + 0.01))
-                                  for p in corners])
-            return kernel.extrude(face, tuple(v), sv + 0.02)
-
-        # a's: everything along the joint that is not b's
-        edges = [0.0] + [t for span in spans for t in span] + [length]
-        if b_grows:
-            b.shape = kernel.boolean(b.shape, region, "join")
-        # each takes from the other what is the other's, with clearance
-        cut_from_b = [piece(edges[i], edges[i + 1], c)
-                      for i in range(0, len(edges) - 1, 2)
-                      if edges[i + 1] - edges[i] > 1e-6]
-        cut_from_a = [piece(t0, t1, c) for t0, t1 in spans]
-        a.shape = kernel.boolean(a.shape, _combine(cut_from_a), "cut")
-        b.shape = kernel.boolean(b.shape, _combine(cut_from_b), "cut")
+        c, w, ang, turn, dia = (ctx.evaluate(getattr(self, key), "%s %s" % (
+            self.name, key)) for key in ("clearance", "tab", "angle", "turn",
+                                         "diameter"))
+        try:
+            a.shape, b.shape = joint_shapes(
+                a.shape, b.shape, self.kind, self.count, w, ang, c, turn,
+                dia, (a.name, b.name))
+        except ValueError as exc:
+            raise FeatureError("%s: %s" % (self.name, exc))
 
     def summary(self) -> str:
         label = dict(self.KINDS).get(self.kind, self.kind)
@@ -548,17 +654,19 @@ class BodyJointFeature(Feature):
     def field_dict(self) -> Dict[str, Any]:
         return {"kind": self.kind, "body_a": self.body_a,
                 "body_b": self.body_b, "count": self.count, "tab": self.tab,
-                "angle": self.angle, "clearance": self.clearance}
+                "angle": self.angle, "clearance": self.clearance,
+                "turn": self.turn, "diameter": self.diameter}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.kind = str(data.get("kind", "finger"))
-        if self.kind not in ("finger", "tabs", "dovetail"):
+        if self.kind not in dict(JOINT_KINDS):
             self.kind = "finger"
         self.body_a = str(data.get("body_a", ""))
         self.body_b = str(data.get("body_b", ""))
         self.count = int(data.get("count", 5) or 1)
         for key, default in (("tab", "10"), ("angle", "10"),
-                             ("clearance", "0.15")):
+                             ("clearance", "0.15"), ("turn", "30"),
+                             ("diameter", "0")):
             setattr(self, key, str(data.get(key, default)))
 
 
@@ -749,55 +857,12 @@ class TwistLockFeature(Feature):
         if min(w, th) < MIN_WALL or out < 0.4:
             raise FeatureError("%s: the lugs are too small to print"
                                % self.name)
-        tools = []
         socket = self.kind == "socket"
+        tools = []
         for p in points:
-            if not socket and self.post:
-                # the post the lugs stand on
-                tools.append(kernel.cylinder(r, at + th + max(th, 2.0),
-                                             tuple(p), tuple(n)))
-            for i in range(k):
-                a = 2 * math.pi * i / k
-                radial = x * math.cos(a) + y * math.sin(a)
-                tangent = np.cross(n, radial)
-                if not socket:
-                    base = p + n * at + radial * (r - 0.2)
-                    face = _polygon_face([
-                        base - tangent * w / 2,
-                        base + tangent * w / 2,
-                        base + tangent * w / 2 + radial * (out + 0.2),
-                        base - tangent * w / 2 + radial * (out + 0.2)])
-                    tools.append(_along(face, n, th))
-                    continue
-                # the way in: straight down from the face to the lug
-                ww, oo = w + 2 * c, out + c
-                base = p + radial * (r - 0.5)
-                face = _polygon_face([
-                    base - tangent * ww / 2 + n * 0.01,
-                    base + tangent * ww / 2 + n * 0.01,
-                    base + tangent * ww / 2 + radial * (oo + 0.5) + n * 0.01,
-                    base - tangent * ww / 2 + radial * (oo + 0.5) + n * 0.01])
-                tools.append(_along(face, -n, at + th + c + 0.01))
-                # and round, at the lug's level, by ``turn``
-                steps = max(int(abs(turn) / 3.0), 2)
-                ring = []
-                ro = r + oo
-                for j in range(steps + 1):
-                    t = a + math.radians(turn) * j / steps
-                    ring.append(p + (x * math.cos(t) + y * math.sin(t)) * ro)
-                for j in range(steps, -1, -1):
-                    t = a + math.radians(turn) * j / steps
-                    ring.append(p + (x * math.cos(t) + y * math.sin(t))
-                                * (r - 0.5))
-                level = -n * (at + th + c)
-                arc = _polygon_face([q + level for q in ring])
-                tools.append(_along(arc, n, th + 2 * c))
-        if socket:
-            # the bore the post goes in
-            for p in points:
-                tools.append(kernel.cylinder(r + c, at + th + c + 0.02,
-                                             tuple(p + n * 0.01),
-                                             tuple(-n)))
+            tools += twist_tools(p, x, y, n, r, k, w, out, th, at, turn, c,
+                                 socket, at + th + max(th, 2.0)
+                                 if self.post else 0.0)
         ctx.apply(_combine(tools), "cut" if socket else JOIN, self.id,
                   targets=self.solids)
 
@@ -827,6 +892,58 @@ class TwistLockFeature(Feature):
 
 
 
+
+
+def twist_tools(p, x, y, n, r, k, w, out, th, at, turn, c, socket,
+                post=0.0):
+    """A bayonet's solids at ``p``, the axis ``n``: the spigot's post
+    (``post`` long, 0 for none) and its ``k`` lugs ``at`` up the axis, or
+    the socket's bore, the slots down to the lugs' level and the turns
+    round by ``turn`` degrees that lock them."""
+    p, x, y, n = (np.asarray(v, float) for v in (p, x, y, n))
+    tools = []
+    if not socket and post > 0:
+        tools.append(kernel.cylinder(r, post, tuple(p), tuple(n)))
+    for i in range(k):
+        a = 2 * math.pi * i / k
+        radial = x * math.cos(a) + y * math.sin(a)
+        tangent = np.cross(n, radial)
+        if not socket:
+            base = p + n * at + radial * (r - 0.2)
+            face = _polygon_face([
+                base - tangent * w / 2,
+                base + tangent * w / 2,
+                base + tangent * w / 2 + radial * (out + 0.2),
+                base - tangent * w / 2 + radial * (out + 0.2)])
+            tools.append(_along(face, n, th))
+            continue
+        # the way in: straight down from the face to the lug
+        ww, oo = w + 2 * c, out + c
+        base = p + radial * (r - 0.5)
+        face = _polygon_face([
+            base - tangent * ww / 2 + n * 0.01,
+            base + tangent * ww / 2 + n * 0.01,
+            base + tangent * ww / 2 + radial * (oo + 0.5) + n * 0.01,
+            base - tangent * ww / 2 + radial * (oo + 0.5) + n * 0.01])
+        tools.append(_along(face, -n, at + th + c + 0.01))
+        # and round, at the lug's level, by ``turn``
+        steps = max(int(abs(turn) / 3.0), 2)
+        ring = []
+        ro = r + oo
+        for j in range(steps + 1):
+            t = a + math.radians(turn) * j / steps
+            ring.append(p + (x * math.cos(t) + y * math.sin(t)) * ro)
+        for j in range(steps, -1, -1):
+            t = a + math.radians(turn) * j / steps
+            ring.append(p + (x * math.cos(t) + y * math.sin(t))
+                        * (r - 0.5))
+        level = -n * (at + th + c)
+        arc = _polygon_face([q + level for q in ring])
+        tools.append(_along(arc, n, th + 2 * c))
+    if socket:
+        tools.append(kernel.cylinder(r + c, at + th + c + 0.02,
+                                     tuple(p + n * 0.01), tuple(-n)))
+    return tools
 
 
 # -- knurl (idea 41) -------------------------------------------------------

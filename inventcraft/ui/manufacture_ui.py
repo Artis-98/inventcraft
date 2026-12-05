@@ -13,14 +13,14 @@ from __future__ import annotations
 import os
 from typing import List, Optional, Tuple
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..core import frames
 from .theme import C
 
 
 class TextReport(QtWidgets.QDialog):
-    """Lines of a report, monospaced, to read, copy or save."""
+    """Lines of a report, laid out in tables, to read, copy or save."""
 
     def __init__(self, parent, title: str, text: str,
                  save_name: str = "", save_filter: str = "Text (*.txt)"):
@@ -30,10 +30,8 @@ class TextReport(QtWidgets.QDialog):
         self.text = text
         self.save_name, self.save_filter = save_name, save_filter
         layout = QtWidgets.QVBoxLayout(self)
-        self.view = QtWidgets.QPlainTextEdit(text)
-        self.view.setReadOnly(True)
-        font = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
-        self.view.setFont(font)
+        from .reportview import ReportView
+        self.view = ReportView(text, self)
         layout.addWidget(self.view, 1)
         self.buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Close, self)
@@ -88,7 +86,7 @@ def sheet_check(host) -> Optional[TextReport]:
         return None
     shop = sheetrules.load_shop()
     found = sheetrules.check(doc, shop)
-    marks = {"ok": "OK  ", "note": "    ", "warning": "WARN",
+    marks = {"ok": "OK  ", "note": "NOTE", "warning": "WARN",
              "fault": "FAIL"}
     lines = ["%s  %s" % (marks.get(f.level, f.level), f.text)
              for f in found]
@@ -326,7 +324,9 @@ def punch_library(host) -> PunchLibraryDialog:
 def _frame(host, need_members: int = 0
            ) -> Optional[Tuple[object, int, List[int]]]:
     """The frame to work on and its picked members: those picked in the
-    tree, else the only frame here and every member of it."""
+    tree, else a frame picked in the view, else the only frame here and
+    every member of it.  With two frames and none picked it asks for a
+    click on one in the view, and runs the command again on it."""
     from .frames_ui import frame_ids, load_frame
     if getattr(host, "assembly", None) is None:
         _say(host, "Open an assembly with a frame first.", True)
@@ -337,10 +337,21 @@ def _frame(host, need_members: int = 0
         oid, members = 0, []
     if not oid:
         found = frame_ids(host.assembly)
-        if len(found) != 1:
-            _say(host, "Pick members of a frame in the tree first.", True)
+        try:
+            seen = [o for o in host.viewport.selected_components()
+                    if o in found]
+        except Exception:                               # noqa: BLE001
+            seen = []
+        if seen:
+            oid = seen[0]
+        elif len(found) == 1:
+            oid = found[0]
+        elif not found:
+            _say(host, "There is no frame in this assembly.", True)
             return None
-        oid = found[0]
+        else:
+            _ask_for_frame(host, found)
+            return None
     frame_doc = load_frame(host.assembly, oid)
     if not members:
         members = [m.id for m in frame_doc.frame.members]
@@ -349,6 +360,31 @@ def _frame(host, need_members: int = 0
              True)
         return None
     return frame_doc, oid, list(members)
+
+
+def _ask_for_frame(host, found) -> None:
+    """Two frames or more and none picked: the next click on one in the
+    view picks it, and the command that asked runs again."""
+    import inspect
+    caller = inspect.stack()[2].function
+    again = globals().get(caller)
+
+    def took():
+        try:
+            picked = [o for o in host.viewport.selected_components()
+                      if o in found]
+        except Exception:                               # noqa: BLE001
+            picked = []
+        # one click only: a miss hands the view back too
+        host.view_picker = None
+        if not picked:
+            _say(host, "That is not a frame; run the command again.", True)
+            return
+        if callable(again):
+            again(host)
+
+    host.view_picker = took
+    _say(host, "Click the frame in the view (or its members in the tree).")
 
 
 def corners_by_intent(host) -> int:
@@ -396,10 +432,10 @@ class SawCutDialog(TextReport):
         from ..core import framework
         bars = framework.nest(self.pieces, self.stock.value(),
                               self.kerf.value())
-        lines = ["%-6s %-28s %9s %7s %7s" % ("Member", "Profile", "Length",
-                                            "End A", "End B")]
+        lines = ["%-6s  %-28s %9s  %7s  %7s" % ("Member", "Profile",
+                                               "Length", "End A", "End B")]
         for p in self.pieces:
-            lines.append("%-6d %-28s %9.1f %6.1f° %6.1f°" % (
+            lines.append("%-6d  %-28s %9.1f  %6.1f°  %6.1f°" % (
                 p.member, p.profile[:28], p.length, p.angle_a,
                 p.angle_b))
         lines += ["", "Nested:"] + framework.nest_lines(bars)
@@ -512,10 +548,10 @@ def welds(host) -> Optional[TextReport]:
     if got is None:
         return None
     found = framework.weld_points(got[0])
-    lines = ["%-12s %-22s %s" % ("Members", "Where", "Weld")]
+    lines = ["%-12s  %-22s  %s" % ("Members", "Where", "Weld")]
     for w in found:
         kind, size, _len, flags = dwg.weld_parts(w.text())
-        lines.append("%-12s %-22s %s %s%s" % (
+        lines.append("%-12s  %-22s  %s %s%s" % (
             "%d + %d" % w.members, "%.0f, %.0f, %.0f" % w.at, kind, size,
             ", all round" if "all_around" in flags else ""))
     lines += ["", "On a drawing: Annotate, Weld Symbols, on a view of the "

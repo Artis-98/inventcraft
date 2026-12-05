@@ -103,7 +103,7 @@ def wire_lengths(frame_doc, slack: float = 0.10, ends: float = 15.0
 def wire_text(rows: Sequence[WireRow]) -> str:
     lines = ["CABLE  SIZE    ROUTE     CUT    BENDS"]
     for r in rows:
-        lines.append("%-6d %-6s %7.0f %7.0f %5d" % (
+        lines.append("%-6d  %-6s %7.0f %7.0f %5d" % (
             r.member, r.size, r.route, r.cut, r.bends))
     if rows:
         lines.append("Total to cut: %.0f mm" % sum(r.cut for r in rows))

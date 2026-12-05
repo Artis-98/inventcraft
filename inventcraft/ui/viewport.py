@@ -1768,11 +1768,17 @@ class Viewport(QtWidgets.QWidget):
             self._fade_timer.setInterval(16)
             self._fade_timer.timeout.connect(self._fade_step)
         if not self._fade_timer.isActive():
+            self._fade_clock = QtCore.QElapsedTimer()
+            self._fade_clock.start()
             self._fade_timer.start()
 
     def _fade_step(self) -> None:
         target = 1.0 if (self._square and self._arrows_near) else 0.0
-        step = self.ARROW_FADE_STEP
+        # by the time gone, not the frames drawn: a slow frame takes as
+        # much of the fade as it took time, so it ends on time
+        clock = getattr(self, "_fade_clock", None)
+        gone = clock.restart() if clock is not None else 16
+        step = self.ARROW_FADE_STEP * max(gone, 1) / 16.0
         if self._arrow_fade < target:
             self._arrow_fade = min(target, self._arrow_fade + step)
         else:
@@ -2174,7 +2180,11 @@ class Viewport(QtWidgets.QWidget):
         if not self.isVisible() or duration_ms <= 0:
             return                       # nothing to animate against
 
-        steps = max(2, int(duration_ms / 16))
+        # by the clock, not by frames: on a slow machine (or a busy one)
+        # each frame takes longer, and twenty frames of a 0.3 s turn took
+        # 3 s; this way it skips frames and still ends on time
+        clock = QtCore.QElapsedTimer()
+        clock.start()
         self._animation_step = 0
         self._animation_end = end
 
@@ -2195,7 +2205,7 @@ class Viewport(QtWidgets.QWidget):
 
         def tick() -> None:
             self._animation_step += 1
-            t = self._animation_step / steps
+            t = clock.elapsed() / float(duration_ms)
             if t >= 1.0:
                 self.finish_animation()
                 return

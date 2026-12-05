@@ -149,6 +149,13 @@ class AssemblyCut:
     # what it cuts; none cuts every component it meets
     targets: List[int] = field(default_factory=list)
     suppressed: bool = False
+    # a joint between two parts (kind "joint"): source is A, the one
+    # target B; fingers, tabs, dovetails or a twist lock where they meet
+    joint: str = "finger"
+    count: int = 5
+    tab: float = 10.0
+    angle: float = 10.0
+    turn: float = 30.0
 
     def tools(self, doc) -> List[Any]:
         """The cutting bodies in the assembly's space: the hole, or each
@@ -183,7 +190,10 @@ class AssemblyCut:
                 "direction": list(self.direction),
                 "diameter": self.diameter, "depth": self.depth,
                 "source": self.source, "clearance": self.clearance,
-                "targets": list(self.targets), "suppressed": self.suppressed}
+                "targets": list(self.targets), "suppressed": self.suppressed,
+                **({"joint": self.joint, "count": int(self.count),
+                    "tab": self.tab, "angle": self.angle, "turn": self.turn}
+                   if self.kind == "joint" else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "AssemblyCut":
@@ -194,7 +204,10 @@ class AssemblyCut:
                    float(d.get("diameter", 5.0)), float(d.get("depth", 0.0)),
                    int(d.get("source", 0)), float(d.get("clearance", 0.0)),
                    [int(i) for i in d.get("targets") or []],
-                   bool(d.get("suppressed", False)))
+                   bool(d.get("suppressed", False)),
+                   str(d.get("joint", "finger")), int(d.get("count", 5)),
+                   float(d.get("tab", 10.0)), float(d.get("angle", 10.0)),
+                   float(d.get("turn", 30.0)))
 
 
 def _grown(solid, distance: float):
@@ -1045,6 +1058,9 @@ def apply_cuts(doc) -> List[str]:
     for cut in getattr(doc, "cuts", []):
         if cut.suppressed:
             continue
+        if cut.kind == "joint":
+            problems += _joint(doc, cut)
+            continue
         try:
             tools = cut.tools(doc)
         except Exception as exc:
@@ -1088,6 +1104,81 @@ def _cut_with(doc, cut: AssemblyCut, tool) -> List[str]:
             occ._uncut = occ.shape
         occ.shape = result
     return problems
+
+
+def _joint(doc, cut: AssemblyCut) -> List[str]:
+    """A joint made where two parts sit: both brought into the
+    assembly's space, made into the joint there, and put back."""
+    from .printjoints import joint_shapes
+
+    a = doc.occurrence(cut.source)
+    b = doc.occurrence(cut.targets[0]) if cut.targets else None
+    if a is None or b is None or a.shape is None or b.shape is None:
+        return ["%s: a part it joins is not here" % cut.name]
+    la, lb = a.placement.location(), b.placement.location()
+    try:
+        na, nb = joint_shapes(
+            a.shape.Moved(la), b.shape.Moved(lb), cut.joint, cut.count,
+            cut.tab, cut.angle, cut.clearance, cut.turn, cut.diameter,
+            (a.label, b.label))
+    except Exception as exc:                            # noqa: BLE001
+        return ["%s: %s" % (cut.name, exc)]
+    for occ, made, loc in ((a, na, la), (b, nb, lb)):
+        if occ._uncut is None:
+            occ._uncut = occ.shape
+        occ.shape = made.Moved(loc.Inverted())
+    return []
+
+
+def meeting_parts(doc) -> List[Tuple[int, int]]:
+    """Pairs of components that touch or run into each other, where a
+    joint could go."""
+    from .printjoints import meets
+
+    live = [o for o in doc.active() if o.shape is not None]
+    out = []
+    for i, a in enumerate(live):
+        for b in live[i + 1:]:
+            try:
+                if meets(a.placed(), b.placed()):
+                    out.append((a.id, b.id))
+            except Exception:                           # noqa: BLE001
+                continue
+    return out
+
+
+JOINT_LABELS = {"finger": "Finger Joint", "tabs": "Tab and Slot",
+                "dovetail": "Dovetail", "twist": "Twist Lock"}
+
+
+def add_joint(doc, a_id: int = 0, b_id: int = 0, kind: str = "finger",
+              count: int = 5, tab: float = 10.0, angle: float = 10.0,
+              clearance: float = 0.15, turn: float = 30.0,
+              diameter: float = 0.0, name: str = "") -> AssemblyCut:
+    """A joint between two parts where they sit, the parts' own files
+    untouched: fingers, tabs in slots or dovetails where two plates meet
+    at a corner, or a twist lock where a round part stands on another.
+    With no parts named, the first two that meet."""
+    if kind not in JOINT_LABELS:
+        raise ValueError("a joint is one of %s" % ", ".join(JOINT_LABELS))
+    if not (a_id and b_id):
+        pairs = meeting_parts(doc)
+        if not pairs:
+            raise ValueError("no two parts meet; put them where they "
+                             "touch or run into each other")
+        a_id, b_id = pairs[0]
+    a, b = doc.occurrence(a_id), doc.occurrence(b_id)
+    if a is None or b is None or a_id == b_id:
+        raise ValueError("pick two different components")
+    cut = AssemblyCut(doc.new_id(), name or "%s %s to %s" % (
+        JOINT_LABELS[kind], a.label, b.label), "joint",
+        diameter=float(diameter), source=int(a_id),
+        clearance=float(clearance), targets=[int(b_id)], joint=kind,
+        count=int(count), tab=float(tab), angle=float(angle),
+        turn=float(turn))
+    doc.cuts.append(cut)
+    doc.modified = True
+    return cut
 
 
 def add_hole(doc, origin, direction, diameter: float, depth: float = 0.0,
@@ -1153,18 +1244,23 @@ def keepouts(doc) -> List[Tuple[str, str, Any]]:
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCP.gp import gp_Pnt
 
-    def box(lo, hi):
+    def box(lo, hi, turn=0.0):
         lo = [float(c) for c in lo]
         hi = [float(c) for c in hi]
-        return BRepPrimAPI_MakeBox(gp_Pnt(*[min(a, b) for a, b in
-                                            zip(lo, hi)]),
-                                   gp_Pnt(*[max(a, b) for a, b in
-                                            zip(lo, hi)])).Shape()
+        shape = BRepPrimAPI_MakeBox(gp_Pnt(*[min(a, b) for a, b in
+                                             zip(lo, hi)]),
+                                    gp_Pnt(*[max(a, b) for a, b in
+                                             zip(lo, hi)])).Shape()
+        if abs(float(turn)) > 1e-9:
+            shape = kernel.rotate(shape, keepout_centre({"min": lo,
+                                                         "max": hi}),
+                                  (0, 0, 1), float(turn))
+        return shape
 
     out = []
     for k in getattr(doc, "keepouts", []):
         out.append((str(k.get("name", "keep-out")), "assembly",
-                    box(k["min"], k["max"])))
+                    box(k["min"], k["max"], k.get("turn", 0.0))))
     for occ in doc.active():
         path = doc.component_path(occ)
         if not path or occ.shape is None:
@@ -1175,7 +1271,8 @@ def keepouts(doc) -> List[Tuple[str, str, Any]]:
             held = []
         for k in held:
             out.append(("%s: %s" % (occ.label, k.get("name", "keep-out")),
-                        occ.label, box(k["min"], k["max"]).Moved(
+                        occ.label, box(k["min"], k["max"],
+                                       k.get("turn", 0.0)).Moved(
                             occ.placement.location())))
     return out
 
@@ -1204,9 +1301,27 @@ def keepout_clashes(doc, tolerance: float = 1e-3
     return out
 
 
-def add_keepout(doc, name: str, low, high) -> Dict[str, Any]:
+def keepout_centre(zone) -> Tuple[float, float, float]:
+    return tuple((float(zone["min"][i]) + float(zone["max"][i])) / 2.0
+                 for i in range(3))
+
+
+def keepout_axes(zone):
+    """A keep-out's own three directions: X and Y turned by its ``turn``
+    degrees about Z."""
+    t = math.radians(float(zone.get("turn", 0.0)))
+    return ((math.cos(t), math.sin(t), 0.0), (-math.sin(t), math.cos(t),
+                                              0.0), (0.0, 0.0, 1.0))
+
+
+def add_keepout(doc, name: str, low, high, turn: float = 0.0
+                ) -> Dict[str, Any]:
+    """A box to keep clear: ``low`` and ``high`` corners as it stands
+    square, turned ``turn`` degrees about Z round its middle."""
     zone = {"name": name, "min": [float(c) for c in low],
             "max": [float(c) for c in high]}
+    if abs(float(turn)) > 1e-9:
+        zone["turn"] = float(turn)
     doc.keepouts.append(zone)
     doc.modified = True
     return zone

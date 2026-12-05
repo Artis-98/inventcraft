@@ -664,6 +664,9 @@ class AssemblyDocument:
         self.cuts = [c for c in self.cuts if c.source != occurrence_id]
         for cut in self.cuts:
             cut.targets = [t for t in cut.targets if t != occurrence_id]
+        # a joint with one of its two parts gone goes too
+        self.cuts = [c for c in self.cuts
+                     if c.kind != "joint" or c.targets]
         self.modified = True
 
     def _forget_links(self) -> None:

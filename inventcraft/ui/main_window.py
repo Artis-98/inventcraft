@@ -107,7 +107,13 @@ TAB_SHEET = "Sheet Metal"
 # the flat pattern's own tab, while it is being edited
 TAB_FLAT = "Flat Pattern"
 TAB_ASSEMBLE = "Assemble"
+# the exploded views and the manual, out of the crowded Assemble tab
+TAB_EXPLODE = "Explode"
+# frames, pipes and what is made from them
+TAB_FRAME = "Frame"
 TAB_DESIGN = "Design"
+# features for making a part: printing, clips, joints, out of Manage
+TAB_PRINT = "Fabricate"
 TAB_CAM = "CAM"
 TAB_DRAWING = "Place Views"
 TAB_ANNOTATE = "Annotate"
@@ -117,19 +123,25 @@ TAB_MODEL_ANNOTATE = "Annotate Model"
 TAB_DRAWING_TOOLS = "Tools"
 TAB_INSPECT = "Inspect"
 TAB_MANAGE = "Manage"
+# an assembly's own Manage tab: the parts list, parameters, options and
+# Save and Replace, out of the Assemble tab; it reads "Manage" too
+TAB_ASM_MANAGE = "Manage Assembly"
 TAB_VIEW = "View"
 
 # which ribbon tabs belong to which kind of document
-PART_TABS = (TAB_MODEL, TAB_MODEL_ANNOTATE, TAB_INSPECT, TAB_MANAGE,
-             TAB_VIEW)
-ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_DESIGN, TAB_INSPECT, TAB_VIEW)
+PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
+             TAB_MANAGE, TAB_VIEW)
+ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME, TAB_DESIGN,
+                 TAB_INSPECT, TAB_ASM_MANAGE, TAB_VIEW)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
 DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS)
-ALL_TABS = (TAB_MODEL, TAB_ASSEMBLE, TAB_DESIGN, TAB_CAM, TAB_DRAWING,
+ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME,
+            TAB_DESIGN, TAB_CAM, TAB_DRAWING,
             TAB_ANNOTATE, TAB_DRAWING_TOOLS,
             TAB_MODEL_ANNOTATE,
             TAB_INSPECT,
             TAB_MANAGE,
+            TAB_ASM_MANAGE,
             TAB_VIEW)
 
 
@@ -392,6 +404,15 @@ class MainWindow(QtWidgets.QMainWindow):
         # width above the docks, the way Inventor lays its ribbon out.
         self.ribbon = Ribbon(self)
         self.ribbon.suggest_button.clicked.connect(self.send_feedback)
+        # every command by name, typed: up in the title row's right, by
+        # the window buttons, as Inventor has its search
+        from .command_search import CommandSearch
+        self._command_list = None
+        self.command_search = CommandSearch(
+            self._commands, self._command_usable,
+            lambda text: self.status_message.setText(text))
+        self.command_search.setFixedHeight(24)
+        self.ribbon.add_title_right(self.command_search)
         # anything sent while offline goes now, quietly
         from . import feedback
         QtCore.QTimer.singleShot(8000, feedback.flush_queue)
@@ -616,16 +637,18 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: self.new_print_feature(_printjoints().DecalFeature))
         panel.add_small("import", "Import", "Bring in a STEP / IGES body"
                         ).clicked.connect(self.import_geometry)
+        panel.add_small("shaft", "Shaft",
+                        "A turned shaft from its steps, sized from "
+                        "bearings by name").clicked.connect(
+            lambda: self.new_feature(ShaftFeature))
+
+        panel = model.add_panel("Primitives")
         panel.add_small("box", "Box").clicked.connect(
             lambda: self.new_primitive("box"))
         panel.add_small("cylinder", "Cylinder").clicked.connect(
             lambda: self.new_primitive("cylinder"))
         panel.add_small("sphere", "Sphere").clicked.connect(
             lambda: self.new_primitive("sphere"))
-        panel.add_small("shaft", "Shaft",
-                        "A turned shaft from its steps, sized from "
-                        "bearings by name").clicked.connect(
-            lambda: self.new_feature(ShaftFeature))
 
         panel = model.add_panel("Modify")
         panel.add_big("hole", "Hole", "Place holes at sketch circle centres (H)"
@@ -683,6 +706,9 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Make this part sheet metal: it keeps its file and "
                         "its features, and gains the Sheet Metal tab"
                         ).clicked.connect(self.convert_to_sheet_metal)
+
+        # its panels are filled with Manage's, further down
+        print_tab = r.add_tab(TAB_PRINT)
 
         # ------------------------------------------------------------ Sketch
         sketch = r.add_tab(TAB_SKETCH, contextual=True)
@@ -831,7 +857,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # exploded views, for drawings and instructions
         from .explode_ui import ExplodePanel
         self.explode_panel = ExplodePanel(self)
-        panel = assemble.add_panel("Explode")
+        explode = r.add_tab(TAB_EXPLODE)
+        panel = explode.add_panel("Exploded View")
         bar = QtWidgets.QWidget()
         bar.setFixedHeight(68)
         rows = QtWidgets.QVBoxLayout(bar)
@@ -855,6 +882,7 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda _i: self.explode_panel.show(
                 self.explode_combo.currentData() or "",
                 self.explode_step.currentData() or 0))
+        panel = explode.add_panel("Move Parts")
         self.tweak_button = panel.add_big(
             "explode", "Tweak", "Drag parts out of the assembly into the "
             "exploded view shown; picked parts go together", checkable=True)
@@ -878,6 +906,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Every move of the exploded view shown: steps, "
                         "distances, trails").clicked.connect(
             lambda: self.explode_panel.edit_moves())
+        panel = explode.add_panel("Views")
         panel.add_small("new", "Empty View", "A new exploded view with no "
                         "moves yet").clicked.connect(
             lambda: self.explode_panel.empty_view())
@@ -887,6 +916,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("delete", "Delete View", "Delete the exploded view "
                         "shown").clicked.connect(
             lambda: self.explode_panel.delete_view())
+        panel = explode.add_panel("Output")
         panel.add_big("make_manual", "Make\nManual",
                       "Assembly instructions from the exploded view: a "
                       "parts page with counts, then a page per step with "
@@ -948,10 +978,6 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Gear, belt, screw, rack or cam: one constraint's "
                         "value driven by another's").clicked.connect(
             tools("motion"))
-        panel.add_small("representations", "Representations",
-                        "Positional representations: the assembly's "
-                        "positions kept by name").clicked.connect(
-            tools("representations"))
 
         panel = assemble.add_panel("Assembly Features")
         panel.add_small("hole", "Hole",
@@ -963,6 +989,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("holes_from", "Holes From",
                         "Holes where another part's holes are").clicked.connect(
             tools("holes_from"))
+        panel.add_small("finger_joint", "Joint Between Parts",
+                        "Fingers, tabs, dovetails or a twist lock where two "
+                        "parts meet, cut where they sit").clicked.connect(
+            tools("joint"))
         panel.add_small("keepout", "Keep-outs",
                         "Room cables and connectors need, and what is in "
                         "it").clicked.connect(tools("keepouts"))
@@ -970,43 +1000,13 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Every pattern, joint and assembly cut").clicked.connect(
             tools("items"))
 
-        panel = assemble.add_panel("Productivity")
-        panel.add_big("save_replace", "Save and\nReplace",
-                      "Save this component's file under a new name and "
-                      "point the assembly at the copy"
-                      ).clicked.connect(
-            lambda: self.assembly_ui.save_and_replace())
-
-        panel = assemble.add_panel("Options")
-        panel.add_small("preferences", "Application Options",
-                        "Yours, on this computer").clicked.connect(
-            self.edit_preferences)
-        panel.add_small("document_settings", "Document Settings",
-                        "This assembly's own: units and how it is looked "
-                        "at").clicked.connect(self.document_settings)
-
-        panel = assemble.add_panel("Manage")
-        panel.add_big("bom", "Bill of\nMaterials",
-                      "What the assembly is made of: its parts, counted, "
-                      "with their properties to read and change"
-                      ).clicked.connect(self.show_bom)
-        panel.add_small("update_views", "Update All",
-                        "Reload every component from disk"
-                        ).clicked.connect(self.reload_components)
-        panel.add_small("params", "Parameters", "Named parameters (Ctrl+P)"
-                        ).clicked.connect(self.edit_parameters)
-        panel.add_small("ic_properties", "icProperties",
-                        "Title, part number, units, mass and bounding box"
-                        ).clicked.connect(self.show_properties)
-        panel.add_small("iclogic", "icLogic", "Rules that drive this assembly"
-                        ).clicked.connect(self.show_rules)
-
         # --------------------------------------------------------------- CAM
 
         # ------------------------------------------------------------ Design
         # Inventor's Design tab in an assembly: the Frame Generator
+        frame = r.add_tab(TAB_FRAME)
         design = r.add_tab(TAB_DESIGN)
-        panel = design.add_panel("Frame")
+        panel = frame.add_panel("Frame")
         panel.add_big("frame_insert", "Insert\nFrame",
                       "Frame members on the lines of a skeleton's sketch"
                       ).clicked.connect(self.insert_frame)
@@ -1017,7 +1017,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("frame_refresh", "Refresh",
                         "Bring every frame up to its skeleton").clicked.connect(
             lambda: self.assembly_ui.rebuild())
-        panel = design.add_panel("Pipe")
+        panel = frame.add_panel("Pipe")
         panel.add_big("pipe_insert", "Insert\nPipe",
                       "Copper tube along a skeleton's lines, bent at the "
                       "corners, with insulation if it has any"
@@ -1031,7 +1031,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       "Every pipe's cut length, bends and insulation, and "
                       "the total tube per size").clicked.connect(
             self.pipe_cut_list)
-        panel = design.add_panel("End Treatments")
+        panel = frame.add_panel("End Treatments")
         for kind, icon, label, tip in (
                 ("miter", "frame_miter", "Miter",
                  "Miter Corners: two members cut to meet on the half angle"),
@@ -1056,7 +1056,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("frame_untreat", "Remove End Treatments",
                         "The picked members back as Insert Frame made them"
                         ).clicked.connect(lambda: self.frame_action("remove"))
-        panel = design.add_panel("Fabrication")
+        panel = frame.add_panel("Fabrication")
         panel.add_big("saw_cutlist", "Saw Cut\nList",
                       "Every straight member's cut length and end angles, "
                       "nested into stock bars").clicked.connect(
@@ -1071,7 +1071,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("welds", "Welds", "Where the members meet "
                         "and the fillet weld each joint takes"
                         ).clicked.connect(lambda: _manufacture().welds(self))
-        panel = design.add_panel("Piping and Cables")
+        panel = frame.add_panel("Piping and Cables")
         panel.add_small("pipe_bends", "Pipe Bends", "Each pipe against "
                         "the bender, with its XYZ and YBC bend tables"
                         ).clicked.connect(
@@ -1106,13 +1106,13 @@ class MainWindow(QtWidgets.QMainWindow):
                  "solid length, stress")):
             panel.add_small(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=kind: self.inspect6.generator(k))
-        panel = design.add_panel("Analysis")
+        panel = frame.add_panel("Analysis")
         panel.add_big("frame_analysis", "Frame\nAnalysis",
                       "Experimental. How a frame copes: stood on its feet, "
                       "loaded on top "
                       "and in the wind, its sag, stresses and frequencies"
                       ).clicked.connect(self.frame_analysis)
-        panel = design.add_panel("Profiles")
+        panel = frame.add_panel("Profiles")
         panel.add_big("frame_library", "Profile\nLibrary",
                       "The profile families and their sizes; your own too"
                       ).clicked.connect(self.profile_library)
@@ -1276,7 +1276,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Pick a view of a sheet metal part: its bends in "
                         "the order a brake does them, beside it"
                         ).clicked.connect(lambda: ui.add_bend_table())
-        panel.add_small("weld_symbols", "Weld Symbols",
+        panel.add_small("weld_symbols", "Auto Welds",
                         "Pick a view of a frame: a fillet weld symbol at "
                         "every joint"
                         ).clicked.connect(lambda: ui.add_weld_symbols())
@@ -1312,7 +1312,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Click the edge or face that is the datum, then "
                         "its letter").clicked.connect(
             lambda: ui.add_symbol_tool("datum"))
-        panel.add_small("an_weld", "Welding",
+        panel.add_small("an_weld", "Weld Symbol",
                         "A weld symbol: click the joint, then the weld, "
                         "its size and length").clicked.connect(
             lambda: ui.add_symbol_tool("weld"))
@@ -1457,32 +1457,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self._part_only_panels.append(panel)
 
         panel = inspect.add_panel("Check")
-        for icon_name, label, which, tip in (
-                ("interference", "Interference", "interference",
-                 "Parts that share volume"),
-                ("clearance", "Clearance", "clearance",
-                 "The gaps between parts, or how far one moves along an "
-                 "axis before it touches"),
-                ("motion_sweep", "Motion\nSweep", "sweep",
-                 "A constraint driven through its range: every clash on "
-                 "the way")):
-            panel.add_big(icon_name, label, tip).clicked.connect(
-                lambda _=False, k=which: self.inspect6.check(k))
-        for icon_name, label, which, tip in (
-                ("play", "Play", "play", "What each part can still do, and "
-                 "the slack in its fits"),
-                ("assembly_order", "Assembly Order", "order", "Can each part go "
-                 "in after the ones before it"),
-                ("fasteners_check", "Fasteners", "fasteners", "Thread engagement, "
-                 "washers, holes and heads"),
-                ("tool_access", "Tool Access", "tool_access", "Room for the key "
-                 "above every screw"),
-                ("tip_over", "Tip-over", "tip_over", "Centre of gravity, "
-                 "and how far it tilts before it falls"),
-                ("thermal", "Thermal", "thermal", "Printed plastic close to "
-                 "motors, beds and heaters")):
-            panel.add_small(icon_name, label, tip).clicked.connect(
-                lambda _=False, k=which: self.inspect6.check(k))
+        self.check_button = panel.add_split([
+            ("all", "interference", "Check", "all at once"),
+            ("interference", "interference", "Interference",
+             "parts that share volume"),
+            ("clearance", "clearance", "Clearance", "the gaps between parts"),
+            ("sweep", "motion_sweep", "Motion Sweep",
+             "drag a part, see what it hits"),
+            ("play", "play", "Play", "what each part can still do"),
+            ("order", "assembly_order", "Assembly Order",
+             "can each part go in"),
+            ("fasteners", "fasteners_check", "Fasteners",
+             "engagement, washers, heads"),
+            ("tool_access", "tool_access", "Tool Access",
+             "room for the key"),
+            ("tip_over", "tip_over", "Tip-over", "how far before it falls"),
+            ("thermal", "thermal", "Thermal",
+             "plastic near hot things")],
+            "Every check of the assembly together, or one of them")
+        self.check_button.chosen.connect(
+            lambda k: self.inspect6.check(k))
         self._assembly_only_panels.append(panel)
 
         panel = inspect.add_panel("Calculate")
@@ -1511,7 +1505,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       "railings, anything a loop can describe"
                       ).clicked.connect(self.new_code_feature)
 
-        panel = manage.add_panel("Make")
+        panel = manage.add_panel("Machining")
         panel.add_big("milling_3d", "3D\nMilling",
                       "Toolpaths for a CNC mill: setups, roughing, "
                       "waterline and raster finishing, played back on the "
@@ -1521,17 +1515,83 @@ class MainWindow(QtWidgets.QMainWindow):
                       "simulated one), jog it and run a program"
                       ).clicked.connect(self.show_machine)
 
-        panel = manage.add_panel("3D Print")
+        from ..core import printfeatures as pf
+        from ..core import printjoints as pj
+
+        def printed(panel, rows, big=()):
+            for icon, label, tip, cls in rows:
+                add = panel.add_big if label in big else panel.add_small
+                caption = {"Split for Bed": "Split\nfor Bed",
+                           "Joint Between Bodies": "Joint\nBetween Bodies"
+                           }.get(label, label) if label in big else label
+                made = add(icon, caption, tip)
+                if "\n" in caption:
+                    made.setMaximumWidth(120)
+                made.clicked.connect(
+                    lambda _c=False, k=cls: self.new_print_feature(k))
+
+        panel = print_tab.add_panel("Prepare")
         panel.add_big("print_check", "Print\nCheck",
                       "Fit, overhangs, bridges, thin walls, which way up, "
                       "time and filament; plates as 3MF, and a batch over "
                       "all three printers").clicked.connect(
             self.show_print_check)
+        printed(panel, (
+            ("split", "Split for Bed", "Cut a part too big for the "
+             "printer into pieces that fit, with pins", pf.BedSplitFeature),
+            ("hole", "Coupon", "A calibration coupon: holes or pegs "
+             "round a size, labelled, to find a fit", pf.CouponFeature)),
+            big=("Split for Bed",))
         panel.add_small("teardrop", "Teardrop",
                         "Holes lying on their side get a 45 degree point, "
                         "so they print without a sagging top"
                         ).clicked.connect(
             lambda: self.new_feature(TeardropFeature))
+
+        panel = print_tab.add_panel("Shape")
+        printed(panel, (
+            ("hole", "Lightening", "Windows through a plate, with a "
+             "minimum web", pf.LighteningFeature),
+            ("rib", "Rib", "A stiffening rib along sketch lines, down "
+             "to the next face", pj.RibFeature),
+            ("extrude", "Boss", "A screw post with ribs round its foot, "
+             "at a sketch's points", pf.BossFeature),
+            ("rest", "Rest", "A raised pad or a sunk pocket the shape of "
+             "a sketch", pj.RestFeature),
+            ("pattern", "Grill", "Vent slots, or a living hinge",
+             pf.GrillFeature),
+            ("shell", "Lip", "Lip and groove round a case's rim",
+             pf.LipFeature),
+            ("knurl", "Knurl", "Straight or diamond grooves round a "
+             "round face, for grip", pj.KnurlFeature)))
+
+        panel = print_tab.add_panel("Clips and Hinges")
+        printed(panel, (
+            ("extrude", "Snap Fit", "Cantilever hooks at a sketch's "
+             "points", pf.SnapFitFeature),
+            ("revolve", "Hinge", "A hinge that prints assembled",
+             pf.HingeFeature),
+            ("twist_lock", "Twist Lock", "A bayonet: lugs and the L "
+             "slots they turn into, at a sketch's points",
+             pj.TwistLockFeature),
+            ("tbolt_pocket", "T-Bolt Pocket", "A bolt's hole with a "
+             "pocket for its head, open to slide it in",
+             pj.TBoltPocketFeature)))
+
+        panel = print_tab.add_panel("Joints")
+        printed(panel, (
+            ("finger_joint", "Joint Between Bodies", "Fingers, tabs, "
+             "dovetails or a twist lock where two bodies of the part "
+             "meet, found by itself", pj.BodyJointFeature),
+            ("tab_slot", "Tab and Slot", "Tabs on one part, slots with "
+             "a fit in the other, along sketch lines", pj.TabSlotFeature),
+            ("dovetail", "Dovetail", "A dovetail tongue or groove along "
+             "sketch lines", pj.DovetailFeature),
+            ("finger_joint", "Finger Joint", "Box joint fingers along a "
+             "plate's edge", pj.FingerJointFeature)),
+            big=("Joint Between Bodies",))
+
+        panel = print_tab.add_panel("Output")
         panel.add_small("material", "Body Colours",
                         "A colour per solid: a multi-material print's "
                         "filaments, and the colours the STEP and 3MF carry"
@@ -1540,49 +1600,6 @@ class MainWindow(QtWidgets.QMainWindow):
                         "STEP, STL, 3MF, a plate's DXF and the parts list "
                         "into one folder, at once").clicked.connect(
             self.show_export_all)
-
-        from ..core import printfeatures as pf
-        from ..core import printjoints as pj
-        panel = manage.add_panel("Printed Parts")
-        for icon, label, tip, cls in (
-                ("split", "Split for Bed", "Cut a part too big for the "
-                 "printer into pieces that fit, with pins", pf.BedSplitFeature),
-                ("hole", "Lightening", "Windows through a plate, with a "
-                 "minimum web", pf.LighteningFeature),
-                ("extrude", "Boss", "Screw posts with gussets at a "
-                 "sketch's points", pf.BossFeature),
-                ("extrude", "Snap Fit", "Cantilever hooks at a sketch's "
-                 "points", pf.SnapFitFeature),
-                ("pattern", "Grill", "Vent slots, or a living hinge",
-                 pf.GrillFeature),
-                ("shell", "Lip", "Lip and groove round a case's rim",
-                 pf.LipFeature),
-                ("revolve", "Hinge", "A hinge that prints assembled",
-                 pf.HingeFeature),
-                ("hole", "Coupon", "A calibration coupon: holes or pegs "
-                 "round a size, labelled, to find a fit", pf.CouponFeature),
-                ("rib", "Rib", "A stiffening rib along sketch lines, down "
-                 "to the next face", pj.RibFeature),
-                ("rest", "Rest", "A flat landing raised or sunk over a "
-                 "sketch's region", pj.RestFeature),
-                ("tab_slot", "Tab and Slot", "Tabs on one part, slots with "
-                 "a fit in the other", pj.TabSlotFeature),
-                ("dovetail", "Dovetail", "A dovetail tongue or groove along "
-                 "sketch lines", pj.DovetailFeature),
-                ("finger_joint", "Finger Joint", "Box joint fingers along a "
-                 "plate's edge", pj.FingerJointFeature),
-                ("finger_joint", "Joint Between Bodies", "Fingers, tabs or "
-                 "dovetails where two bodies of the part meet, found by "
-                 "itself", pj.BodyJointFeature),
-                ("tbolt_pocket", "T-Bolt Pocket", "A bolt's hole with a "
-                 "pocket for its head, open to slide it in",
-                 pj.TBoltPocketFeature),
-                ("twist_lock", "Twist Lock", "A bayonet: lugs and the L "
-                 "slots they turn into", pj.TwistLockFeature),
-                ("knurl", "Knurl", "Straight or diamond grooves round a "
-                 "round face, for grip", pj.KnurlFeature)):
-            panel.add_small(icon, label, tip).clicked.connect(
-                lambda _c=False, k=cls: self.new_print_feature(k))
 
         panel = manage.add_panel("Options")
         panel.add_big("preferences", "Application\nOptions",
@@ -1613,6 +1630,46 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("redo", "Redo", "Ctrl+Y").clicked.connect(self.redo)
         panel.add_small("delete", "Delete Feature").clicked.connect(
             self.delete_selected_feature)
+
+        # ---------------------------------------------- Manage, an assembly's
+        asm_manage = r.add_tab(TAB_ASM_MANAGE, label="Manage")
+        panel = asm_manage.add_panel("Productivity")
+        panel.add_big("save_replace", "Save and\nReplace",
+                      "Save this component's file under a new name and "
+                      "point the assembly at the copy"
+                      ).clicked.connect(
+            lambda: self.assembly_ui.save_and_replace())
+
+        panel.add_small("representations", "Representations",
+                        "Positional representations: the assembly's "
+                        "positions kept by name (also in the tree)"
+                        ).clicked.connect(
+            lambda _c=False: self.assembly_ui.tools.representations())
+
+        panel = asm_manage.add_panel("Options")
+        panel.add_small("preferences", "Application Options",
+                        "Yours, on this computer").clicked.connect(
+            self.edit_preferences)
+        panel.add_small("document_settings", "Document Settings",
+                        "This assembly's own: units and how it is looked "
+                        "at").clicked.connect(self.document_settings)
+
+        panel = asm_manage.add_panel("Manage")
+        panel.add_big("bom", "Bill of\nMaterials",
+                      "What the assembly is made of: its parts, counted, "
+                      "with their properties to read and change"
+                      ).clicked.connect(self.show_bom)
+        panel.add_small("update_views", "Update All",
+                        "Reload every component from disk"
+                        ).clicked.connect(self.reload_components)
+        panel.add_small("params", "Parameters", "Named parameters (Ctrl+P)"
+                        ).clicked.connect(self.edit_parameters)
+        panel.add_small("ic_properties", "icProperties",
+                        "Title, part number, units, mass and bounding box"
+                        ).clicked.connect(self.show_properties)
+        panel.add_small("iclogic", "icLogic", "Rules that drive this assembly"
+                        ).clicked.connect(self.show_rules)
+
 
         # -------------------------------------------------------------- View
         view = r.add_tab(TAB_VIEW)
@@ -2324,6 +2381,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                     if self.in_assembly else None),
             "cam_sheet": lambda: (self.cam_ui.sheet_dialog() if self.in_cam
                                   else None),
+            "find_command": self.find_command,
         }
         self._shortcut_actions: Dict[str, QtGui.QAction] = {}
         for command, slot in slots.items():
@@ -2559,6 +2617,41 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.assembly is not None:
             return self.assembly
         return self.document
+
+    # -- finding a command by name -----------------------------------------
+
+    def _commands(self):
+        """The ribbon's commands, gathered once: the ribbon does not
+        change after it is built."""
+        from .command_search import ribbon_commands
+        if self._command_list is None:
+            self._command_list = ribbon_commands(self.ribbon)
+        return self._command_list
+
+    def _command_usable(self, command) -> str:
+        """Why a command found cannot run here, or "" when it can."""
+        tab_button = self.ribbon._buttons.get(command.tab)
+        if tab_button is not None and not tab_button.isVisible():
+            if command.tab == TAB_SKETCH:
+                return "in a sketch"
+            if command.tab in (TAB_SHEET, TAB_FLAT):
+                return "in a sheet metal part"
+            homes = ((PART_TABS, "in a part"), (ASSEMBLY_TABS,
+                                                 "in an assembly"),
+                     (DRAWING_TABS, "in a drawing"), (CAM_TABS,
+                                                       "in a CAM sheet"))
+            for tabs, where in homes:
+                if command.tab in tabs:
+                    return where
+            return "not here"
+        if not command.button.isEnabled():
+            return "not now"
+        return ""
+
+    def find_command(self) -> None:
+        """Ctrl+F: the cursor in the search box."""
+        self.command_search.setFocus(QtCore.Qt.ShortcutFocusReason)
+        self.command_search.selectAll()
 
     def _set_workspace(self, doc_type: str) -> None:
         """Point the ribbon, the browser and the viewport at one document kind."""

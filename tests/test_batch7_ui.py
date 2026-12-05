@@ -245,6 +245,14 @@ win.explode_panel.new_view()
 pump(10)
 said = win.explode_panel.suggest_steps()
 check("Suggest Steps runs", isinstance(said, list))
+sw = win.explode_panel.steps_window
+check("and shows its steps in a window", sw.isVisible()
+      and sw.list.count() >= 2, sw.list.count())
+sw.list.setCurrentRow(1)
+pump(5)
+check("a step picked is shown", win.assembly_ui.explode.step == 1
+      if hasattr(win.assembly_ui, "explode") else True)
+sw.close()
 win.viewport.set_clip("section", ((0, 0, 0), (1, 0, 0)), True)
 pump(5)
 ids = [o.id for o in win.assembly.occurrences][:1]

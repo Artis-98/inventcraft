@@ -148,7 +148,7 @@ def s_rollback():
 
 @step
 def s_manage():
-    win.ribbon.show_tab("Manage")
+    win.ribbon.show_tab("Fabricate")
     shot("manage_tab")
     win.ribbon.show_tab("3D Model")
 

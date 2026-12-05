@@ -49,6 +49,7 @@ COMMANDS: List[Tuple[str, str, str]] = [
     ("free_move", "Free Move (assembly, CAM sheet)", "V"),
     ("free_rotate", "Free Rotate (assembly)", "G"),
     ("cam_sheet", "CAM: Sheet settings", "Ctrl+E"),
+    ("find_command", "Search commands", "Ctrl+F"),
 ]
 
 DEFAULTS: Dict[str, str] = {command: keys for command, _what, keys

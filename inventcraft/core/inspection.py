@@ -709,8 +709,32 @@ def zebra(shape, view: Sequence[float] = (0.0, -1.0, 0.0),
     colours = np.where(band[:, None] == 0, 0.08, 0.96) * np.ones((1, 3))
     return Map("zebra", m, t, colours,
                [("stripes", (0.08, 0.08, 0.08)), ("", (0.96, 0.96, 0.96))],
-               {"lines": ["Stripes reflected from %s" % (
-                   tuple(round(float(c), 3) for c in d),)]})
+               {"lines": ["Stripes reflected from %s." % _seen_from(d),
+                          "Smooth where the stripes run on across an edge; "
+                          "a kink or a jump in them is a crease.",
+                          "Turn the view and run it again to see other "
+                          "faces."]})
+
+
+def _seen_from(d) -> str:
+    """Which way a direction looks, in words: "the front", "above and to
+    the right", for a person rather than a vector."""
+    d = np.asarray(d, float)
+    n = np.linalg.norm(d)
+    if n < 1e-12:
+        return "the view"
+    d = -d / n                      # from the eye's side
+    words = []
+    for k, (pos, neg) in enumerate((("the right", "the left"),
+                                    ("behind", "the front"),
+                                    ("above", "below"))):
+        if abs(d[k]) > 0.38:
+            words.append(pos if d[k] > 0 else neg)
+    if not words:
+        return "the view"
+    if len(words) == 1:
+        return words[0]
+    return ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _split_across(m: Mesh, band: np.ndarray, limit: int = 120000) -> Mesh:

@@ -2571,8 +2571,9 @@ class BodyJointDialog(FieldsDialog):
     NOTE = ("Model the two plates running into each other at the corner, "
             "or one butting against the other, as two bodies of this "
             "part. Where they meet is found by itself and shared out: "
-            "fingers, tabs in slots, or dovetails, with clearance so they "
-            "go together.")
+            "fingers, tabs in slots, dovetails, or a twist lock where a "
+            "round body stands on the other, with clearance so they go "
+            "together.")
 
     def __init__(self, host, feature, is_new, snapshot=None):
         names = [("", "Found where they meet")]
@@ -2595,6 +2596,10 @@ class BodyJointDialog(FieldsDialog):
              "flares"),
             ("clearance", "Clearance", "expr", None,
              "Each side this much short of the other"),
+            ("turn", "Twist turn", "deg", None, "A twist lock: how far it "
+             "turns to lock"),
+            ("diameter", "Twist post", "expr", None, "A twist lock: the "
+             "post's diameter, 0 sizes it to where they meet"),
         )
         super().__init__(host, feature, is_new, snapshot)
 

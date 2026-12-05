@@ -22,6 +22,21 @@ def _round_key(p: Point) -> Tuple[float, float]:
     return (round(p[0], 3), round(p[1], 3))
 
 
+GAP = 3.5          # sheet mm two ordinate values need between them
+
+
+def _apart(values, datum: float) -> List[float]:
+    """Positions far enough from the datum and from each other for their
+    numbers to be read."""
+    out: List[float] = []
+    last = datum
+    for v in sorted(values):
+        if abs(v - last) >= GAP:
+            out.append(v)
+            last = v
+    return out
+
+
 def plan(box: Sequence[float], holes: Sequence[Tuple[Point, str]] = (),
          overall: bool = True, positions: bool = True,
          notes: bool = True) -> List[dwg.Annotation]:
@@ -43,18 +58,24 @@ def plan(box: Sequence[float], holes: Sequence[Tuple[Point, str]] = (),
                      if abs(c[0] - x0) > 1e-3})
         ys = sorted({round(c[1], 3) for c, _l in holes
                      if abs(c[1] - y0) > 1e-3})
-        # the ordinates on the next rows out, past the overall sizes
+        # values closer than their text is wide run into each other on
+        # the sheet: the first of each such bunch stands for it
+        xs, ys = _apart(xs, x0), _apart(ys, y0)
+        # the ordinates on the next rows out, past the overall sizes; a
+        # datum 0 only where there are positions from it, never alone
         across = row + (dwg.ROW_STEP if overall else 0.0)
-        out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="x",
-                                  points=[list(datum), list(datum)],
-                                  offset=[0.0, -across]))
+        if xs:
+            out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="x",
+                                      points=[list(datum), list(datum)],
+                                      offset=[0.0, -across]))
         for x in xs:
             out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="x",
                                       points=[list(datum), [x, y0]],
                                       offset=[0.0, -across]))
-        out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="y",
-                                  points=[list(datum), list(datum)],
-                                  offset=[-across, 0.0]))
+        if ys:
+            out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="y",
+                                      points=[list(datum), list(datum)],
+                                      offset=[-across, 0.0]))
         for y in ys:
             out.append(dwg.Annotation(kind=dwg.ORDINATE, axis="y",
                                       points=[list(datum), [x0, y]],

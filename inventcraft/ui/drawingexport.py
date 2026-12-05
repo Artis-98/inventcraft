@@ -246,11 +246,14 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
         for line in block.lines:
             out.line((origin[0] + line[0], origin[1] + line[1]),
                      (origin[0] + line[2], origin[1] + line[3]), "BORDER")
+        from .sheetpaint import text_width
         for item in block.fields:
             content = dwg.resolve_field(item, values, sheet)
-            if content:
-                out.text((origin[0] + item.x, origin[1] + item.y),
-                         item.height, content, "ANNOTATION", item.align)
+            if not content:
+                continue
+            for words, height, up in block.fit(item, content, text_width):
+                out.text((origin[0] + item.x, origin[1] + item.y + up),
+                         height, words, "ANNOTATION", item.align)
 
     for view in sheet.views:
         if view.projection is None or not view.label_visible:

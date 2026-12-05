@@ -408,9 +408,21 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         content = dwg.resolve_field(item, values, sheet)
         if not content:
             continue
-        _text(painter, layout, content,
-              origin[0] + item.x, origin[1] + item.y,
-              item.height, bold=item.bold, align=item.align)
+        for words, height, up in block.fit(item, content, text_width):
+            _text(painter, layout, words, origin[0] + item.x,
+                  origin[1] + item.y + up, height, bold=item.bold,
+                  align=item.align)
+
+
+def text_width(text: str, height_mm: float, bold: bool = False) -> float:
+    """How wide text is on the sheet, in millimetres, in the drawing's
+    lettering ``height_mm`` tall."""
+    font = QtGui.QFont(drawing_font())
+    font.setPixelSize(100)
+    font.setBold(bold)
+    metrics = QtGui.QFontMetricsF(font)
+    cap = metrics.capHeight() or 70.0
+    return metrics.horizontalAdvance(text) * height_mm / cap
 
 
 # the lettering of a drawing, as Inventor's DIN standard letters it:

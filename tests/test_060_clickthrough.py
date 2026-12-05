@@ -136,7 +136,7 @@ for label in ("Contents", "Zebra", "Curvature", "Draft", "Wall Thickness",
 for label in ("Rib", "Rest", "Tab and Slot", "Dovetail", "Finger Joint",
               "T-Bolt Pocket", "Twist Lock", "Snap Fit", "Teardrop",
               "Print Check"):
-    press("Manage", label)
+    press("Fabricate", label)
     if win._active_dialog is not None:
         try:
             win._active_dialog.reject()
@@ -153,17 +153,30 @@ pump(15)
 ui = win.assembly_ui
 check("the boom opened", ui.document is not None
       and len(ui.document.occurrences) > 3)
-for label in ("Interference", "Clearance", "Motion Sweep", "Play",
-              "Assembly Order", "Fasteners", "Tool Access", "Tip-over",
-              "Thermal", "Hand Checks"):
-    press("Inspect", label)
+# the checks are one Check button now, each a variant under its arrow
+check_button = win.check_button
+for key in check_button.keys:
+    win.ribbon.show_tab("Inspect")
+    pump()
+    before = shown()
+    check_button._pick(key)
+    pump(10)
+    for w in [w for w in shown() if w not in before]:
+        w.close()
+    pump()
+check("Check opens with every check in it", check_button.keys[0] == "all"
+      and len(check_button.keys) == 10)
+press("Inspect", "Hand Checks")
 for label in ("Bolted Connection", "Insert Fasteners", "Bearing", "Shaft",
               "Spur Gears", "Pulley", "Spring"):
     press("Design", label)
 for label in ("By Port", "Fit", "Place Patterned", "Stack", "Pattern",
-              "Mirror", "Drive", "Joint", "Representations", "Hole",
-              "Cutout For", "Holes From", "Keep-outs", "Features"):
+              "Mirror", "Drive", "Joint", "Hole",
+              "Cutout For", "Holes From", "Joint Between Parts",
+              "Keep-outs", "Features"):
     press("Assemble", label, act=False)
+for label in ("Representations", "Bill of Materials"):
+    press("Manage Assembly", label, act=False)
 check("the assembly still solves", ui.rebuild() is not None or True)
 
 print("said, in place of a dialog:")

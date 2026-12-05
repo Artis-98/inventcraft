@@ -63,16 +63,18 @@ print("ribbon layout")
 tabs = [win.ribbon.stack.widget(i).title
         for i in range(win.ribbon.stack.count())]
 check("tab order matches Inventor",
-      tabs == ["Sheet Metal", "Flat Pattern", "3D Model", "Sketch",
-               "Assemble", "Design", "CAM", "Place Views", "Annotate",
-               "Tools", "Annotate Model", "Inspect", "Manage",
-               "View"], tabs)
+      tabs == ["Sheet Metal", "Flat Pattern", "3D Model", "Fabricate",
+               "Sketch", "Assemble", "Explode", "Frame", "Design", "CAM",
+               "Place Views", "Annotate", "Tools", "Annotate Model",
+               "Inspect", "Manage", "Manage Assembly", "View"], tabs)
 check("an ordinary part hides the Sheet Metal and Flat Pattern tabs",
       not win.ribbon._buttons["Sheet Metal"].isVisible()
       and not win.ribbon._buttons["Flat Pattern"].isVisible())
 check("a part hides the assembly and CAM tabs",
       not win.ribbon._buttons["Assemble"].isVisible()
       and not win.ribbon._buttons["Design"].isVisible()
+      and not win.ribbon._buttons["Explode"].isVisible()
+      and not win.ribbon._buttons["Frame"].isVisible()
       and not win.ribbon._buttons["CAM"].isVisible())
 
 model_tab = win.ribbon._tabs["3D Model"]
@@ -81,8 +83,8 @@ panels = [p.title for p in model_tab.panels]
 # modelling command, it is the way back out of an in-place edit, and it
 # is hidden unless one is going on.
 check("3D Model holds the feature panels, then Return",
-      panels == ["Sketch", "Create", "Modify", "Work Features", "Pattern",
-                 "Convert", "Return"], panels)
+      panels == ["Sketch", "Create", "Primitives", "Modify",
+                 "Work Features", "Pattern", "Convert", "Return"], panels)
 check("no File panel on 3D Model", "File" not in panels)
 check("no Edit panel on 3D Model", "Edit" not in panels)
 

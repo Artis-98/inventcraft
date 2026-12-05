@@ -539,6 +539,72 @@ class TitleBlock:
             out["sketch"] = self.sketch
         return out
 
+    def room(self, item: "TextField") -> float:
+        """How wide a field's text may run before it meets a line of the
+        block: from its anchor to the next upright line its way (both
+        ways for centred text), less a millimetre and a half."""
+        mid = item.y + item.height / 2.0
+        xs = [0.0, self.width]
+        for line in self.lines:
+            x1, y1, x2, y2 = line[:4]
+            if abs(x1 - x2) < 1e-6 and min(y1, y2) - 1e-6 <= mid \
+                    <= max(y1, y2) + 1e-6:
+                xs.append(x1)
+        right = min([x for x in xs if x > item.x + 1e-6] or [self.width])
+        left = max([x for x in xs if x < item.x - 1e-6] or [0.0])
+        if item.align == "centre":
+            return 2.0 * min(right - item.x, item.x - left) - 3.0
+        if item.align == "right":
+            return item.x - left - 1.5
+        return right - item.x - 1.5
+
+    def fitted_height(self, item: "TextField", text: str,
+                      measure=None) -> float:
+        """The height a field's text is drawn at so it stays in its box:
+        its own, or smaller for a long part number or title, as far down
+        as ``MIN_FIELD_HEIGHT``.  ``measure(text, height, bold)`` says how
+        wide text is in millimetres; without one it is estimated."""
+        if not text:
+            return item.height
+        measure = measure or _estimate_width
+        room = self.room(item)
+        # a few per cent over: lettering is drawn at whole pixel sizes
+        wide = measure(text, item.height, item.bold) * 1.04
+        if room <= 0 or wide <= room:
+            return item.height
+        return max(min(item.height, MIN_FIELD_HEIGHT),
+                   item.height * room / wide)
+
+    def fit(self, item: "TextField", text: str, measure=None
+            ) -> List[Tuple[str, float, float]]:
+        """A field's text laid into its box: (text, height, up) for each
+        line, ``up`` from the field's own baseline.  One line, smaller if
+        it must be; when that would go under two thirds of its height,
+        two lines broken at a dash, space or stop near the middle."""
+        measure = measure or _estimate_width
+        one = self.fitted_height(item, text, measure)
+        if one >= item.height * 0.66 - 1e-9 or len(text) < 6:
+            return [(text, one, 0.0)]
+        middle = len(text) / 2.0
+        cuts = [i + 1 for i, ch in enumerate(text[:-1]) if ch in " -_/.,"]
+        cut = min(cuts, key=lambda i: abs(i - middle)) if cuts \
+            else int(round(middle))
+        if abs(cut - middle) > len(text) * 0.3:
+            cut = int(round(middle))
+        top, bottom = text[:cut].rstrip(), text[cut:].lstrip()
+        room = self.room(item)
+        h = item.height * 0.5
+        wide = max(measure(top, h, item.bold),
+                   measure(bottom, h, item.bold)) * 1.04
+        if room > 0 and wide > room:
+            h = max(MIN_FIELD_HEIGHT, h * room / wide)
+        if h <= one + 1e-9:
+            return [(text, one, 0.0)]
+        # a little lower than the one line sat, to keep clear of the
+        # label above
+        drop = min(item.y * 0.4, h * 0.45)
+        return [(top, h, h * 1.4 - drop), (bottom, h, -drop)]
+
     def as_sketch(self, font: str = "Arial", cap_ratio: float = 0.7):
         """The block as a sketch on the XY plane, to edit in the sketcher:
         its own sketch, or one made from its lines and fields, their text
@@ -729,6 +795,15 @@ def constrain_block(sketch, lines) -> None:
         middle = (o.x + sketch.points[ys[y]].x) / 2.0
         sketch.constraints[cid].label_offset = (
             o.x - 6.0 - 5.0 * step - middle, 0.0)
+
+
+MIN_FIELD_HEIGHT = 1.8          # a field shrinks to fit, but no smaller
+
+
+def _estimate_width(text: str, height: float, bold: bool = False) -> float:
+    """Text's width with no font to hand: a capital is about as wide as
+    three quarters of its height in drawing lettering."""
+    return len(text) * height * (0.8 if bold else 0.72)
 
 
 def standard_title_block() -> TitleBlock:

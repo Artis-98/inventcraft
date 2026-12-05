@@ -361,11 +361,14 @@ def base_plate(frame_doc, member_id: int, end: str = "start",
     return o
 
 
-def gusset(frame_doc, member_a: int, member_b: int, leg: float = 80.0,
-           thickness: float = 6.0, chamfer: float = 15.0):
+def gusset(frame_doc, member_a: int, member_b: int, leg: float = 0.0,
+           thickness: float = 0.0, chamfer: float = 15.0):
     """A triangular gusset in the corner members a and b make: its legs
     ``leg`` along each, its corner cut back by ``chamfer`` to clear the
-    weld, square to the plane they lie in and centred on it."""
+    weld, square to the plane they lie in and centred on it.  ``leg`` 0
+    sizes it to the members: three of the profiles' depth and a sixth of
+    the shorter member, not past two fifths of it; ``thickness`` 0 from
+    the profile too."""
     from .constraints3d import Placement
     axes = frames.member_axes(frame_doc)
     if member_a not in axes or member_b not in axes:
@@ -393,6 +396,13 @@ def gusset(frame_doc, member_a: int, member_b: int, leg: float = 80.0,
         d = np.subtract(far, corner)
         return d / np.linalg.norm(d)
     da, db = along(a0, a1), along(b0, b1)
+    shorter = min(math.dist(a0, a1), math.dist(b0, b1))
+    if leg <= 0:
+        leg = max(80.0, 6.0 * max(ra, rb), shorter / 6.0)
+        leg = round(min(leg, shorter * 0.4) / 5.0) * 5.0
+    if thickness <= 0:
+        thickness = 6.0 if max(ra, rb) < 30 else 8.0 if max(ra, rb) < 60             else 10.0
+    chamfer = min(chamfer, leg / 4.0)
     if abs(float(np.dot(da, db))) > 0.999:
         raise ValueError("members %d and %d are in line" % (member_a,
                                                              member_b))

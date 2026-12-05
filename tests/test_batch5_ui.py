@@ -318,6 +318,17 @@ g.finish()
 pump()
 check("pulled out twice as far, twice as big",
       abs((zone["max"][0] - zone["min"][0]) / w0 - 2) < 0.2)
+check("it has a ring to turn it", tri.turn)
+dlg._dropped("turn", 2, 30.0)
+pump()
+check("turned 30 about Z", abs(zone.get("turn", 0) - 30.0) < 1e-6)
+check("the arrows turn with it", abs(tri.axes[0][1] - 0.5) < 1e-6,
+      tri.axes[0])
+body = [z for n_, w_, z in asmtools.keepouts(tools.doc)
+        if n_ == zone["name"]][0]
+b = kernel.bounding_box(body)
+check("and the box it checks against is turned",
+      b[3] - b[0] > zone["max"][0] - zone["min"][0] + 1, b)
 dlg.close()
 check("the handles go with it", vp.grabber is None
       or getattr(vp.grabber, "__self__", None) is not tri)

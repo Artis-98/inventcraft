@@ -289,6 +289,13 @@ class BodyColoursDialog(QtWidgets.QDialog):
         self.setWindowTitle("Body Colours")
         self.setObjectName("body_colours")
         lay = QtWidgets.QVBoxLayout(self)
+        note = QtWidgets.QLabel(
+            "A colour for each solid of this part: the filament a "
+            "multi-material printer prints it in, and the colour it has "
+            "in STEP and 3MF files. Click a colour to change it.")
+        note.setWordWrap(True)
+        note.setProperty("hint", True)
+        lay.addWidget(note)
         self.table = QtWidgets.QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Solid", "Colour"])
         self.table.horizontalHeader().setStretchLastSection(True)

@@ -1820,7 +1820,10 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     hole {at, direction, diameter, depth?, components?}: through several
       parts where they sit; cutout_for {component, into, clearance}: its
       body cut out of others; holes_from {component, into, clearance,
-      diameter?}: holes where its holes are.
+      diameter?}: holes where its holes are; joint {components? [a, b],
+      kind finger|tabs|dovetail|twist, count?, tab?, angle?, clearance?,
+      turn?, diameter?}: fingers, tabs, dovetails or a twist lock where
+      two parts meet, found by itself with no components.
     keepout {name, min, max}: room to keep clear; keepouts: what is in one
       (boards carry their cables' own); clashes: what runs into what.
     check {check, ...}, read only, each a list of findings (fault, warning,

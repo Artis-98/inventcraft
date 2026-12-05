@@ -75,5 +75,33 @@ for kind in ("finger", "tabs", "dovetail"):
             check("finger, %s: each keeps some of the corner" % how,
                   vb > 5 * (80 - start) * 40 * 0.9 - 5 * 5 * 40, vb)
 
+# a twist lock: a round boss stood on a plate, the boss locks into it
+doc = Document()
+plate = F.PrimitiveFeature()
+plate.kind, plate.a, plate.b, plate.c = "box", "60", "60", "8"
+doc.add_feature(plate)
+boss = F.PrimitiveFeature()
+boss.kind, boss.a, boss.b = "cylinder", "15", "20"
+boss.origin = ["30", "30", "8"]
+boss.operation = F.NEW_BODY if hasattr(F, "NEW_BODY") else "new_body"
+doc.add_feature(boss)
+doc.rebuild()
+va, vb = (kernel.volume(s) for s in bodies(doc))
+f = pj.BodyJointFeature()
+f.kind, f.count = "twist", 3
+doc.add_feature(f)
+doc.rebuild()
+got = bodies(doc)
+check("twist: built", not f.error and len(got) == 2, f.error)
+if not f.error:
+    check("twist: no shared volume", clash(doc) < 1e-3, clash(doc))
+    check("twist: the plate has the socket cut",
+          kernel.volume(got[0]) < va - 100, (va, kernel.volume(got[0])))
+    check("twist: the boss has its post and lugs",
+          kernel.volume(got[1]) > vb + 100, (vb, kernel.volume(got[1])))
+f.count = 12
+doc.rebuild()
+check("twist: too many lugs is said", "lugs" in (f.error or ""), f.error)
+
 print("FAILED: %s" % FAILS if FAILS else "ALL PASS")
 sys.exit(1 if FAILS else 0)
