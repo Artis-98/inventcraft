@@ -5267,19 +5267,36 @@ class ThreadFeature(Feature):
             raise FeatureError("%s: the profile is %s" % (
                 self.name, " or ".join(threads.PROFILES)))
         clearance = ctx.evaluate(self.clearance, "%s clearance" % self.name)
-        tools = []
         for mark in marks:
             if mark.pitch <= 0:
                 raise FeatureError("%s: a modelled thread needs a pitch"
                                    % self.name)
-            major = threads.major_for(mark, self.diameter)
-            try:
-                tools.append(threads.cutter(mark, major, self.profile,
-                                            clearance))
-            except (ValueError, KernelError) as exc:
-                raise FeatureError("%s: %s" % (self.name, exc))
-        tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
-        ctx.apply(tool, "cut", self.id, targets=self.solids)
+        # A cut never takes more than the groove it cuts.  When the
+        # kernel loses track of a helical face it can keep a sliver and
+        # throw the rest away (seen on Linux builds of OpenCASCADE), so
+        # the result is weighed, and a wrong one tried again with each
+        # sweep's seam turned elsewhere: the same thread, other faces.
+        kept = [(b, b.shape, b.tags) for b in ctx.bodies]
+        before = sum(kernel.volume(b.shape) for b in ctx.live)
+        for phase in (0.0, 30.0, 90.0, 180.0, 210.0, 120.0, 270.0, 330.0):
+            tools = []
+            for mark in marks:
+                major = threads.major_for(mark, self.diameter)
+                try:
+                    tools.append(threads.cutter(mark, major, self.profile,
+                                                clearance, phase))
+                except (ValueError, KernelError) as exc:
+                    raise FeatureError("%s: %s" % (self.name, exc))
+            tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
+            ctx.apply(tool, "cut", self.id, targets=self.solids)
+            taken = before - sum(kernel.volume(b.shape) for b in ctx.live)
+            most = sum(kernel.volume(t) for t in tools)
+            if taken <= most * 1.02 + 1e-3:
+                return
+            for body, shape, tags in kept:
+                body.shape, body.tags = shape, tags
+        raise FeatureError("%s: the thread could not be cut cleanly"
+                           % self.name)
 
     def summary(self) -> str:
         hand = " LH" if self.left_hand else ""

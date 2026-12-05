@@ -302,9 +302,11 @@ def groove(mark: Mark, major: float, profile: str = "iso",
 
 
 def modelled(mark: Mark, major: float, profile: str = "iso",
-             clearance: float = 0.0):
+             clearance: float = 0.0, phase: float = 0.0):
     """The groove as a solid, swept round the mark's length: cut it from
-    the part to make the thread."""
+    the part to make the thread.  ``phase`` (degrees) turns where the
+    sweep starts without moving the groove: the same helix, its seam
+    elsewhere, for when a cut is unsure of the first one."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
                                     BRepBuilderAPI_MakePolygon,
                                     BRepBuilderAPI_MakeWire)
@@ -320,14 +322,21 @@ def modelled(mark: Mark, major: float, profile: str = "iso",
     o, d = mark.origin, _unit(mark.axis)
     side = _unit(_cross(d, (0.0, 0.0, 1.0)) if abs(d[2]) < 0.9
                  else _cross(d, (1.0, 0.0, 0.0)))
+    hand = -1.0 if mark.left_hand else 1.0
+    if phase:
+        a = math.radians(phase)
+        other = _cross(d, side)
+        side = _unit(tuple(side[i] * math.cos(a) + other[i] * math.sin(a)
+                           for i in range(3)))
     r_spine = section[0][0]
     # the groove runs from half a pitch before the start to half after
-    # the end, so the thread is whole over the face
-    z0 = -mark.pitch / 2.0
-    turns = (mark.length + mark.pitch) / mark.pitch
+    # the end, so the thread is whole over the face; a turned start
+    # rises with the helix, so the groove itself stays where it was
+    z0 = -mark.pitch / 2.0 + hand * mark.pitch * (phase % 360.0) / 360.0
+    z0 -= mark.pitch if phase else 0.0
+    turns = (mark.length + mark.pitch) / mark.pitch + (1.0 if phase else 0.0)
     ax3 = gp_Ax3(gp_Pnt(*o), gp_Dir(*d), gp_Dir(*side))
     surface = Geom_CylindricalSurface(ax3, r_spine)
-    hand = -1.0 if mark.left_hand else 1.0
     line = Geom2d_Line(gp_Pnt2d(0.0, z0),
                        gp_Dir2d(hand * 2.0 * math.pi, mark.pitch))
     length = turns * math.hypot(2.0 * math.pi, mark.pitch)
@@ -370,7 +379,7 @@ def modelled(mark: Mark, major: float, profile: str = "iso",
 
 
 def cutter(mark: Mark, major: float, profile: str = "iso",
-           clearance: float = 0.0):
+           clearance: float = 0.0, phase: float = 0.0):
     """What to cut from the part for a modelled thread on ``mark``.
 
     The groove is swept a pitch past both ends and then trimmed to the
@@ -385,7 +394,7 @@ def cutter(mark: Mark, major: float, profile: str = "iso",
     longer = Mark(tuple(mark.origin[i] - d[i] * mark.pitch for i in range(3)),
                   d, mark.radius, mark.length + 2.0 * mark.pitch,
                   mark.pitch, mark.internal, mark.left_hand)
-    groove_solid = modelled(longer, major, profile, clearance)
+    groove_solid = modelled(longer, major, profile, clearance, phase)
     reach = max(p[0] for p in groove(mark, major, profile, clearance)) + 1.0
     zone = kernel.cylinder(reach, mark.length, mark.origin, d)
     trim = BRepAlgoAPI_Common(groove_solid, zone)
