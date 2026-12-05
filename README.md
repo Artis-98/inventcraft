@@ -16,9 +16,9 @@ Sketch, model, assemble, draw, print and cut, in one desktop app.
 
 ### [Download](https://ic.iiteg.com) &nbsp;·&nbsp; [Website](https://ic.iiteg.com) &nbsp;·&nbsp; [Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp; [Plugins](docs/plugins.md) &nbsp;·&nbsp; [AI agents](docs/MCP.md) &nbsp;·&nbsp; [Examples](examples)
 
-<img src="docs/readme/kitchen.jpg" alt="A kitchen made by the Kitchen builder plugin, rendered" width="100%">
+<img src="docs/readme/excavator-spider.jpg" alt="A four leg walking excavator designed in InventCraft, in its spider pose" width="100%">
 
-<sub>A whole kitchen from five widths, made by the shipped Kitchen builder plugin: 81 parts, 23 different panels, no clashes.</sub>
+<sub>A four leg walking excavator, every part designed in InventCraft, posed by its icLogic sliders.</sub>
 
 </div>
 
@@ -27,6 +27,24 @@ Sketch, model, assemble, draw, print and cut, in one desktop app.
 ## What you can make with it
 
 <table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/readme/kitchen.jpg" alt="A kitchen made by the Kitchen builder plugin, rendered">
+
+**Kitchens from a plugin.** Five widths in, a whole kitchen out: 81 parts,
+23 different panels, no clashes. The Kitchen builder ships with InventCraft.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/readme/spool-manual.png" alt="A page of the spool's assembly instructions">
+
+**Flat pack instructions.** A parts page with counts, then one step per
+page with arrows, drawn from the assembly and printed to PDF.
+
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 
@@ -42,8 +60,9 @@ the Frame Generator, and icLogic forms that drive every joint.
 
 <img src="docs/readme/spool-section.jpg" alt="A printable filament spool cut in half">
 
-**Things you print.** A click-lock filament spool with bearings and a
-removable keeper, cut open by a section view. Print Check reads the
+**Things you print.** A pallet filament spool whose two printed halves push
+in, turn and click, on bearings and hex axle stubs, cut open by a section
+view. Print Check reads the
 overhangs, bridges, thin walls and the time and filament for your printer.
 
 </td>
