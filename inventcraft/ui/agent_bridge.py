@@ -78,7 +78,8 @@ MUTATING = {"build", "edit_feature", "properties", "requirements",
             "drawing_base_view", "drawing_projected_view",
             "drawing_section_view", "drawing_detail_view",
             "drawing_dimension", "drawing_note", "drawing_parts_list",
-            "drawing_tool", "plugins", "sheet_rules", "frame_insert", "frame_treat",
+            "drawing_tool", "plugins", "model_annotation", "rules",
+            "sheet_tool", "frame_tool", "sheet_rules", "frame_insert", "frame_treat",
             "derive_part",
             "skeleton_set", "optimise", "parametrize"}
 DRAWING_EDITS = {"drawing_base_view", "drawing_projected_view",
@@ -106,6 +107,13 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
         return bool(p.get("parameters") or p.get("remove")
                     or p.get("props") or p.get("material")
                     or p.get("body_colours"))
+    if method in ("model_annotation", "rules"):
+        return p.get("action", "list") != "list"
+    if method == "sheet_tool":
+        return p.get("action") not in ("perforations", "shop")
+    if method == "frame_tool":
+        return p.get("action") in ("change", "pipe_corner", "line_number") \
+            and not p.get("dry_run")
     if method == "plugins":
         return p.get("action") == "run" and bool(p.get("doc")) \
             and not p.get("dry_run")

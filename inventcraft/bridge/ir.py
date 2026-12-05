@@ -164,6 +164,10 @@ SUGAR: Dict[str, Dict[str, Any]] = {
         "auto_constrain": {"type": "boolean", "default": True,
                            "description": "horizontal and vertical on "
                            "lines drawn exactly so"},
+        "images": {"type": "array", "description":
+                   "pictures to trace over (Insert Image): {file "
+                   "(absolute path), at [x, y], width mm, angle?, "
+                   "transparency? 0 solid to 1 invisible}"},
     },
     "fillet": {"edges": {"description": "\"all\", an edge query, or a "
                          "list of queries"}},

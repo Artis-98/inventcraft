@@ -2034,3 +2034,109 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
             "summary": ("self check: all %d passed" % len(passed))
             if not findings else "self check: %d to look at | %s"
             % (len(findings), findings[0])}
+
+
+# --------------------------------------------- dimensions and notes on the 3D
+
+
+@op
+def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
+                     refs: Any = None, annotation: Any = "",
+                     text: Optional[str] = None,
+                     tolerance: Optional[str] = None,
+                     name: Optional[str] = None,
+                     offset: Any = None, visible: Optional[bool] = None,
+                     hole_note: bool = False,
+                     expected_revision: Optional[int] = None
+                     ) -> Dict[str, Any]:
+    """Dimensions and hole notes on the model itself (the part's Annotate
+    tab): list; add {refs: one round edge or face (a diameter), a
+    straight edge (its length), or two (the distance between); hole_note
+    true on a hole's bore gives its note, as a drawing does}; edit {annotation, text?, tolerance?, name?, offset?};
+    remove {annotation}; show / hide them all (visible)."""
+    from ..core import annotations as core
+    entry = ws.get(doc)
+    d = _need_part(entry)
+
+    def info(a) -> Dict[str, Any]:
+        return {"id": a.id, "name": a.label(), "kind": a.kind,
+                "text": a.display, "value": round(a.value, 4),
+                "lost": a.lost, "hidden": a.hidden}
+
+    def find(ref) -> Any:
+        for a in d.annotations:
+            if str(a.id) == str(ref) or a.label() == str(ref):
+                return a
+        raise BridgeError("NOT_FOUND", "no annotation %r" % ref)
+
+    if action == "list":
+        core.evaluate_all(d)
+        return {"doc": entry.handle, "visible": d.annotations_visible,
+                "annotations": [info(a) for a in d.annotations]}
+    _check_revision(entry, expected_revision)
+    d.push_undo()
+    if action in ("show", "hide"):
+        d.annotations_visible = action == "show"
+    elif action == "remove":
+        a = find(annotation)
+        d.annotations.remove(a)
+    elif action == "add":
+        if d.shape is None:
+            raise BridgeError("NO_BODY", "there is no solid to annotate")
+        from .refs import resolver_for
+        res = resolver_for(entry)
+        picks = []
+        for n, ref in enumerate(refs if isinstance(refs, list)
+                                else [refs]):
+            got = res.resolve(ref, "refs[%d]" % n)
+            if len(got.shapes) != 1:
+                raise BridgeError("BAD_REF", "refs[%d]: %s names %d "
+                                  "things, not one" % (n, ref,
+                                                       len(got.shapes)))
+            picks.append(got.shapes[0])
+        kind = core.kind_for(picks)
+        if kind is None:
+            raise BridgeError("BAD_REF", "these cannot be dimensioned: one "
+                              "round or straight edge, a round face or a "
+                              "bore, or two things")
+        if hole_note:
+            if len(picks) != 1:
+                raise BridgeError("BAD_REF", "a hole note is on one bore")
+            kind = core.HOLE
+        held, kinds = core.capture(d.shape, picks)
+        a = core.ModelAnnotation(kind=kind, refs=held, ref_kinds=kinds)
+        core.evaluate(a, d.shape)
+        if a.lost:
+            raise BridgeError("BAD_REF", "those cannot be measured against "
+                              "each other")
+        a.id = d.new_id()
+        a.offset = core.default_offset(a, d.shape)
+        if text is not None:
+            a.text = str(text)
+        if tolerance is not None:
+            a.tolerance = str(tolerance)
+        if name:
+            a.name = str(name)
+        d.annotations.append(a)
+        d.annotations_visible = True
+    elif action == "edit":
+        a = find(annotation)
+        if text is not None:
+            a.text = str(text)
+        if tolerance is not None:
+            a.tolerance = str(tolerance)
+        if name is not None:
+            a.name = str(name)
+        if offset is not None:
+            a.offset = [float(v) for v in offset][:3]
+        if visible is not None:
+            a.hidden = not bool(visible)
+    else:
+        raise BridgeError("BAD_VALUE", "action is list, add, edit, remove, "
+                          "show or hide")
+    core.evaluate_all(d)
+    d.modified = True
+    entry.touch()
+    return {"doc": entry.handle, "revision": entry.revision,
+            "visible": d.annotations_visible,
+            "annotations": [info(a) for a in d.annotations]}

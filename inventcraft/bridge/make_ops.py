@@ -516,3 +516,131 @@ def mill(ws: Workspace, doc: str = "", operations: Any = None,
         len(paths), "" if len(paths) == 1 else "s", side, out["minutes"],
         (" | %s" % os.path.basename(path)) if path else "")
     return out
+
+
+# ------------------------------------------------- plasma CAM sheets, by file
+
+CAM_ACTIONS = {
+    "create": "{width?, height?, thickness?, margin?, process?}: a new "
+              "sheet at path (refused if the file is there, unless "
+              "overwrite)",
+    "info": "what is on the sheet, its settings and the toolpath; read only",
+    "settings": "{width?, height?, thickness?, margin?, process?, "
+                "lead_length?, material?}",
+    "add_part": "{file (absolute .icpart), count?, label?}: laid out with "
+                "the rest",
+    "remove_part": "{part (its name or id)}",
+    "move": "{part, position [x, y], rotation?, mirror?}: by hand",
+    "arrange": "every part laid out again, by box, rows across the sheet",
+    "dxf": "{out (absolute .dxf)}: the cut paths",
+    "gcode": "{out (absolute path)}: G-code for the sheet's process",
+}
+
+
+@op
+def cam_sheet(ws: Workspace, action: str, path: str,
+              args: Optional[Dict[str, Any]] = None,
+              overwrite: bool = False) -> Dict[str, Any]:
+    """A plasma or laser sheet (.iccam), changed in its file: see
+    CAM_ACTIONS.  Every change is saved; the old file is kept in
+    OldVersions as any save keeps it."""
+    from ..core import cam
+    args = dict(args or {})
+    if action not in CAM_ACTIONS:
+        raise BridgeError("BAD_VALUE", "no cam action %r" % action, [
+            "%s %s" % kv for kv in CAM_ACTIONS.items()])
+    if not path or not os.path.isabs(path):
+        raise BridgeError("BAD_VALUE", "path: the sheet's absolute .iccam "
+                          "path")
+    keys = {"width": "sheet_width", "height": "sheet_height",
+            "thickness": "sheet_thickness", "margin": "margin",
+            "lead_length": "lead_length"}
+
+    def settle(sheet, given) -> None:
+        for key, value in given.items():
+            if key in keys:
+                setattr(sheet, keys[key], str(value))
+            elif key == "process":
+                if not sheet.apply_process(str(value)):
+                    from ..core import gcode
+                    raise BridgeError("BAD_VALUE", "no process %r; there "
+                                      "are %s" % (value, ", ".join(
+                                          p.name for p in gcode.processes())))
+            elif key == "material":
+                sheet.material = str(value)
+            else:
+                raise BridgeError("BAD_VALUE", "a sheet has no %s" % key)
+
+    if action == "create":
+        if os.path.exists(path) and not overwrite:
+            raise BridgeError("WOULD_OVERWRITE", "%s is there already" % path,
+                              ["overwrite=true replaces it."])
+        sheet = cam.CamDocument()
+        settle(sheet, args)
+        sheet.path = path
+        sheet.save(path)
+    else:
+        try:
+            sheet = cam.CamDocument.load(path)
+        except Exception as exc:                        # noqa: BLE001
+            raise BridgeError("NOT_FOUND", "cannot open %s: %s"
+                              % (path, exc))
+
+    def find(ref):
+        for p in sheet.parts:
+            if str(p.id) == str(ref) or p.name == str(ref):
+                return p
+        raise BridgeError("NOT_FOUND", "no part %r on the sheet; there are "
+                          "%s" % (ref, ", ".join(p.name
+                                                 for p in sheet.parts)))
+
+    changed = action not in ("info", "dxf", "gcode", "create")
+    if action == "settings":
+        settle(sheet, args)
+    elif action == "add_part":
+        file = str(args.get("file", ""))
+        if not os.path.isfile(file):
+            raise BridgeError("NOT_FOUND", "file: no part at %r" % file)
+        for _n in range(max(int(args.get("count", 1) or 1), 1)):
+            sheet.add_part(file, str(args.get("label", "") or ""))
+        sheet.rebuild()
+        sheet.auto_arrange(only_new=True)
+    elif action == "remove_part":
+        sheet.remove_part(find(args.get("part")).id)
+    elif action == "move":
+        placed = find(args.get("part"))
+        sheet.move_part(placed.id, args.get("position"),
+                        args.get("rotation"), args.get("mirror"))
+    elif action == "arrange":
+        sheet.rebuild()
+        sheet.auto_arrange()
+    report = sheet.rebuild()
+    out: Dict[str, Any] = {"path": path, "report": report.message,
+                           "parts": [{"id": p.id, "name": p.name,
+                                      "position": list(p.position),
+                                      "rotation": p.rotation}
+                                     for p in sheet.parts],
+                           "settings": {"width": sheet.sheet_width,
+                                        "height": sheet.sheet_height,
+                                        "thickness": sheet.sheet_thickness,
+                                        "margin": sheet.margin,
+                                        "process": sheet.process,
+                                        "tool": sheet.tool_diameter}}
+    if report.errors:
+        out["errors"] = list(report.errors)
+    if changed:
+        sheet.save(path)
+    if action in ("dxf", "gcode"):
+        target = str(args.get("out", ""))
+        if not os.path.isabs(target):
+            raise BridgeError("BAD_VALUE", "out: an absolute path")
+        if os.path.exists(target) and not overwrite:
+            raise BridgeError("WOULD_OVERWRITE", "%s is there already" % target,
+                              ["overwrite=true replaces it."])
+        try:
+            out["written"] = (sheet.export_dxf(target) if action == "dxf"
+                              else sheet.export_gcode(target))
+        except Exception as exc:                        # noqa: BLE001
+            raise BridgeError("BAD_VALUE", str(exc))
+    out["summary"] = "%s: %s" % (action, report.message)
+    return out

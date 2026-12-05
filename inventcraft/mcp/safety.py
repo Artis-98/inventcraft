@@ -143,6 +143,12 @@ def gate_ops(ops: Any) -> List[str]:
         if isinstance(item, dict) and item.get("op") == "import" \
                 and isinstance(item.get("path"), str):
             out.append(item["path"])
+        # pictures on a sketch are read from files too
+        if isinstance(item, dict) and item.get("op") == "sketch":
+            for picture in item.get("images") or []:
+                if isinstance(picture, dict) and isinstance(
+                        picture.get("file"), str):
+                    out.append(picture["file"])
     return out
 
 

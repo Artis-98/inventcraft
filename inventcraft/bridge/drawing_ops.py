@@ -1978,12 +1978,61 @@ DRAWING_TOOL_ACTIONS = {
     "break": "{view, axis x|y, start, end} view mm: a band of a long view "
              "left out; dimensions across it read true",
     "crop": "{view, rect [x0, y0, x1, y1]} view mm: only what is inside",
-    "sheet": "{do new|duplicate|delete|rename, sheet?, name?, size?, "
-             "orientation?}",
+    "sheet": "{do new|duplicate|delete|rename|setup, sheet?, name?, size?, "
+             "orientation?}; setup changes the sheet's size and "
+             "orientation",
+    "auxiliary": "{view (the parent), angle (its edge's direction on the "
+                 "parent, degrees), at? [x, y] sheet mm}: a view square onto "
+                 "the face that edge is the side of",
+    "break_out": "{view, outline [[x, y], ...] view mm, depth mm behind "
+                 "the front}: the view opened inside the outline",
+    "remove_breaks": "{view}: its breaks, break out and crop taken off",
+    "dimension_set": "{view, kind baseline|chain|ordinate, points [[x, y], "
+                     "...] view mm (the first is the datum), place [x, y] "
+                     "view mm (above or below: across, beside: up)}",
+    "retrieve": "{view, ids?}: the part's own model dimensions shown on the "
+                "view (all, or those ids from model_annotation)",
+    "bisector": "{view, line_a [[x, y], [x, y]], line_b [...]} view mm: the "
+                "centre line between two lines",
+    "arrange_balloons": "{view}: its balloons in two tidy columns, no "
+                        "leaders crossing",
+    "sketch": "{view? (else on the sheet), entities: as a part sketch's "
+              "(lines, circles, rects, ... in sheet mm, or view mm on a "
+              "view)}: lines and shapes drawn on the drawing",
     "check_layout": "views and notes over each other, on every sheet; "
                     "read only",
     "gdt_check": "the sheet's GD&T: datums, form against size; read only",
 }
+
+
+class _ControllerShim:
+    """Enough of the window's drawing controller for its own code to run
+    on a drawing in the agent host: the same arranging and retrieving the
+    window does, no window."""
+
+    def __init__(self, entry, sheet, view) -> None:
+        from types import SimpleNamespace
+
+        def nothing(*_a, **_k):
+            return None
+        self.document = entry.document
+        self.generator = generator(entry)
+        self._sheet, self._view = sheet, view
+        self.canvas = SimpleNamespace(update=nothing, selected_views=[])
+        self.browser = SimpleNamespace(refresh=nothing)
+        self.host = SimpleNamespace(
+            update_title=nothing, status_message=SimpleNamespace(
+                setText=nothing, setStyleSheet=nothing))
+
+    def _selected_view(self, view_id=None):
+        return (self.document, self._sheet, self._view)
+
+    def _complain(self, message: str) -> None:
+        raise BridgeError("BAD_VALUE", message)
+
+    def __getattr__(self, name):
+        from ..ui.drawing_ui import DrawingController
+        return getattr(DrawingController, name).__get__(self)
 
 
 @op
@@ -2018,7 +2067,8 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
         return {"doc": entry.handle, "lines": report.lines()}
 
     v = None
-    if action not in ("revision", "sheet"):
+    if action not in ("revision", "sheet") and not (
+            action == "sketch" and not view):
         _s, v = find_view(d, view, sh)
         _need_drawn(entry, sh, v)
     scale = d.view_scale(sh, v) if v is not None else 1.0
@@ -2140,6 +2190,120 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
             v.crop = [float(c) * scale for c in rect]
             v.projection = None
             made.append(v)
+        elif action == "auxiliary":
+            angle = float(args.get("angle", 0))
+            at = _at(args.get("at"), "at")
+            if at is None:
+                box = v.projection.box
+                reach = max(box[2] - box[0], box[3] - box[1]) + 30.0
+                turn = math.radians(angle + 90.0)
+                at = (v.x + reach * math.cos(turn),
+                      v.y + reach * math.sin(turn))
+            child = View(kind=dwg.AUXILIARY, parent=v.id, x=float(at[0]),
+                         y=float(at[1]), radius=angle, label_visible=False)
+            d.add_view(sh, child)
+            made.append(child)
+        elif action == "break_out":
+            outline = args.get("outline") or []
+            if len(outline) < 3:
+                raise BridgeError("BAD_VALUE", "outline: three points or "
+                                  "more, view mm")
+            v.breakout = [[float(p[0]) * scale, float(p[1]) * scale]
+                          for p in outline]
+            v.breakout_depth = float(args.get("depth", 10.0))
+            v.projection = None
+            made.append(v)
+        elif action == "remove_breaks":
+            opened = bool(v.breakout or v.crop)
+            v.breaks, v.breakout, v.crop = [], [], []
+            if opened:
+                v.projection = None
+            made.append(v)
+        elif action == "dimension_set":
+            from ..ui.drawing_tools import dimension_set
+            kind = str(args.get("kind", "baseline"))
+            if kind not in ("baseline", "chain", "ordinate"):
+                raise BridgeError("BAD_VALUE", "kind is baseline, chain or "
+                                  "ordinate")
+            points = [[float(p[0]) * scale, float(p[1]) * scale]
+                      for p in args.get("points") or []]
+            place = _at(args.get("place"), "place")
+            if place is None:
+                raise BridgeError("BAD_VALUE", "place: [x, y] view mm, "
+                                  "where the set goes")
+            kinds = {"ordinate": dwg.ORDINATE}
+            notes = dimension_set(kinds.get(kind, kind), points,
+                                  [place[0] * scale, place[1] * scale])
+            if not notes:
+                raise BridgeError("BAD_VALUE", "points: two or more")
+            for note in notes:
+                note.view = v.id
+                try:
+                    note.value = note.measure()
+                except Exception:                       # noqa: BLE001
+                    pass
+                d.add_annotation(sh, note)
+                made.append(note)
+        elif action == "bisector":
+            from types import SimpleNamespace
+            from ..ui.drawing_tools import bisector
+
+            def line(key):
+                got = args.get(key) or []
+                if len(got) != 2:
+                    raise BridgeError("BAD_VALUE", "%s: [[x, y], [x, y]]"
+                                      % key)
+                return SimpleNamespace(
+                    a=(float(got[0][0]) * scale, float(got[0][1]) * scale),
+                    b=(float(got[1][0]) * scale, float(got[1][1]) * scale))
+            found = bisector(line("line_a"), line("line_b"))
+            if found is None:
+                raise BridgeError("BAD_VALUE", "no centre line between "
+                                  "those")
+            note = Annotation(kind=CENTRELINE, view=v.id,
+                              points=[found[0], found[1]])
+            d.add_annotation(sh, note)
+            made.append(note)
+        elif action in ("retrieve", "arrange_balloons"):
+            shim = _ControllerShim(entry, sh, v)
+            if action == "retrieve":
+                ids = args.get("ids")
+                n = shim.retrieve_into(sh, v, set(int(i) for i in ids)
+                                       if ids else None)
+                if not n:
+                    raise BridgeError("NO_MATCH", "the part has no model "
+                                      "dimensions this view shows",
+                                      ["model_annotation(action=\"add\") "
+                                       "puts them on the part."])
+                made += [a for a in sh.annotations
+                         if getattr(a, "retrieved", 0)][-n:]
+            else:
+                if not shim.arrange_balloons(v.id):
+                    raise BridgeError("NO_MATCH", "the view has no "
+                                      "balloons")
+                made.append(v)
+        elif action == "sketch":
+            from ..core.sketch import Sketch, SketchPlane
+            from .build import Build
+            from .sketchir import SketchBuilder
+            taken = {x.name for x in sh.sketches}
+            n = 1
+            while "Sketch%d" % n in taken:
+                n += 1
+            drawn = Sketch(SketchPlane(), "Sketch%d" % n)
+            builder = SketchBuilder(Build(entry), drawn, {})
+            builder.job_auto = True
+            for k, ent in enumerate(args.get("entities") or []):
+                builder.entity(ent, k)
+            if not drawn.entities:
+                raise BridgeError("BAD_VALUE", "entities: what to draw")
+            drawn.solve({})
+            item = dwg.DrawingSketch(id=d.new_id() if hasattr(
+                d, "new_id") else len(sh.sketches) + 1,
+                name="Sketch%d" % n, view=v.id if v is not None else 0,
+                sketch=drawn.to_dict())
+            sh.sketches.append(item)
+            made.append(item)
         elif action == "sheet":
             do = str(args.get("do", "new"))
             if do == "new":
@@ -2153,6 +2317,14 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                     raise BridgeError("BAD_VALUE", "a drawing keeps at "
                                       "least one sheet")
                 d.remove_sheet(sh.id)
+            elif do == "setup":
+                if args.get("size"):
+                    sh.size = str(args["size"])
+                if args.get("orientation"):
+                    sh.orientation = str(args["orientation"])
+                for item in sh.views:
+                    item.projection = None
+                made.append(sh)
             elif do == "rename":
                 name = str(args.get("name", "") or "").strip()
                 if not name:

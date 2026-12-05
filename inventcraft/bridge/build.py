@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import math
+import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -828,6 +829,40 @@ class Build:
     def sugar_chamfer(self, spec, feature, new=False) -> None:
         self._edges(spec, feature, "distance")
 
+    def sketch_images(self, sketch, images) -> None:
+        """Pictures put on a sketch to trace over (Insert Image): each
+        {file (absolute path), at [x, y], width mm, angle?, transparency?
+        0 solid to 1 invisible}, kept in the part."""
+        from .drawing_ops import qt_application
+        qt_application()
+        from PySide6 import QtCore, QtGui
+        for n, item in enumerate(images if isinstance(images, list)
+                                 else [images]):
+            if not isinstance(item, dict) or not item.get("file"):
+                raise BridgeError("BAD_OP", "images[%d]: {file, at, width}"
+                                  % n)
+            path = str(item["file"])
+            picture = QtGui.QImage(path)
+            if picture.isNull():
+                raise BridgeError("BAD_VALUE", "images[%d]: %s is not a "
+                                  "picture that can be read" % (n, path))
+            if max(picture.width(), picture.height()) > 2400:
+                picture = picture.scaled(2400, 2400,
+                                         QtCore.Qt.KeepAspectRatio,
+                                         QtCore.Qt.SmoothTransformation)
+            buffer = QtCore.QBuffer()
+            buffer.open(QtCore.QIODevice.WriteOnly)
+            picture.save(buffer, "PNG")
+            key = self.doc.add_image(bytes(buffer.data()))
+            width = float(self.number(item.get("width", 100), "width"))
+            height = width * picture.height() / max(picture.width(), 1)
+            at = item.get("at") or [0, 0]
+            sketch.add_image(key, width, height, float(at[0]), float(at[1]),
+                             name=os.path.basename(path),
+                             angle=float(item.get("angle", 0) or 0),
+                             transparency=float(item.get(
+                                 "transparency", 0.3)))
+
     def sugar_sketch(self, spec, feature, new=False) -> None:
         names = None
         if not new:
@@ -839,6 +874,8 @@ class Build:
         draws = any(k in spec for k in ("entities", "constraints",
                                         "dimensions"))
         if not draws:
+            if spec.get("images"):
+                self.sketch_images(feature.sketch, spec["images"])
             return
         old_names: Dict[str, Tuple[str, int]] = {}
         if "entities" in spec or names is None:
@@ -861,6 +898,8 @@ class Build:
                 sb.constraint(c, n, need_value=True)
         finally:
             feature.sketch.name_pool = None
+        if spec.get("images"):
+            self.sketch_images(feature.sketch, spec["images"])
         sk = feature.sketch
         sk.solve(self.doc.parameter_scope())
         if sk.conflicting or sk.solve_message.startswith("over"):

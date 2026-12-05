@@ -1936,6 +1936,123 @@ def plugins(action: str = "list", builder: str = "",
                  or not doc else _changing(doc))
 
 
+@server.tool(annotations=CHANGE)
+def model_annotation(action: str = "list", doc: str = "",
+                     refs: Optional[List[Any]] = None,
+                     annotation: str = "", text: Optional[str] = None,
+                     tolerance: Optional[str] = None,
+                     name: Optional[str] = None,
+                     offset: Optional[List[float]] = None,
+                     visible: Optional[bool] = None,
+                     hole_note: bool = False) -> Any:
+    """Dimensions and hole notes on the 3D part itself (model based
+    definition, the part's Annotate tab), kept on references so they
+    follow the part. action: list; add {refs: one round edge or face (a
+    diameter), one straight edge (its length) or two (the distance
+    between); hole_note=true on a bore gives its note, "4x Ø6.6 THRU";
+    text ("<>" stands for the measured value), tolerance, name}; edit
+    {annotation, text?, tolerance?, name?, offset [x,y,z]?, visible?};
+    remove {annotation}; show / hide (all of them). A drawing view shows
+    them with drawing_tool(action="retrieve")."""
+    return _call("model_annotation", action=action, doc=doc or None,
+                 refs=refs, annotation=annotation, text=text,
+                 tolerance=tolerance, name=name, offset=offset,
+                 visible=visible, hole_note=hole_note,
+                 expected_revision=None if action == "list"
+                 else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
+def rules(action: str = "list", doc: str = "", rule: str = "",
+          name: str = "", source: str = "",
+          on_rebuild: Optional[bool] = None, on_open: Optional[bool] = None,
+          before_save: Optional[bool] = None,
+          enabled: Optional[bool] = None,
+          watch: Optional[List[str]] = None,
+          button: Optional[bool] = None) -> Any:
+    """A document's icLogic rules: Python kept in the part or assembly
+    that runs on its triggers (on_rebuild, on_open, before_save, a
+    parameter in watch changing, or a button). action: list; add {name,
+    source, triggers}; edit {rule, ...}; remove {rule}; run {rule}. A
+    rule is code: it goes through the same gate as a code feature and
+    waits until the user allows it (the answer says so). Rules are
+    Python and see: params (params.w = 120), dims (sketch dimensions),
+    features (to suppress), components (an assembly's), props
+    (props.PartNumber = "A-1"), material(), appearance(), log(...),
+    form(...) and doc."""
+    return _call("rules", action=action, doc=doc or None, rule=rule,
+                 name=name, source=source, on_rebuild=on_rebuild,
+                 on_open=on_open, before_save=before_save, enabled=enabled,
+                 watch=watch, button=button,
+                 expected_revision=None if action == "list"
+                 else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
+def sheet_tool(action: str, doc: str = "",
+               args: Optional[Dict[str, Any]] = None) -> Any:
+    """Sheet metal beyond its rules and flat pattern. action:
+    convert_to_standard (back to a standard part, features kept);
+    perforations (the flat's Bend Perforations, read); perforation {bends?
+    "all" or "1, 3", style? trapezoid|zigzag|straight, width?, slot?,
+    bridge?, margin?, depth?, leg?, angle?, alternate?, index? to change
+    one, remove?} slots down bend lines so a plate cut flat bends by hand;
+    shop {table_x?, table_y?, max_cut?, kerf?, brake_length?,
+    brake_max_thickness?, notes?} the workshop's machines, read or set,
+    which sheet_check checks against."""
+    return _call("sheet_tool", action=action, doc=doc or None,
+                 args=args or {},
+                 expected_revision=None if action in (
+                     "perforations", "shop") else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
+def frame_tool(action: str, doc: str = "", frame: str = "",
+               args: Optional[Dict[str, Any]] = None,
+               dry_run: bool = False) -> Any:
+    """The frame tools beyond frame_insert and frame_treat. action:
+    change {members, family?, size?, anchor?, offset_a?, offset_b?,
+    rotate?, mirror?, material?, bend_radius?, insulation?,
+    insulation_material?} (Change Frame); pipe_corners (every pipe corner,
+    read); pipe_corner {point [x,y,z], want bend|elbow}; line_number
+    {members, number, flow?}; spool_drawing {line, path?} writes the
+    line's spool drawing; profile_add {family {id, name, standard?,
+    category?, kind, columns, rows}} a profile family of your own."""
+    return _call("frame_tool", action=action, doc=doc or None,
+                 frame=frame, args=args or {}, dry_run=dry_run,
+                 expected_revision=None if dry_run or action in (
+                     "pipe_corners", "spool_drawing", "profile_add")
+                 else _changing(doc))
+
+
+@server.tool(annotations=WRITE_FILE)
+async def cam_sheet(ctx: Context, action: str, path: str,
+                    args: Optional[Dict[str, Any]] = None,
+                    overwrite: bool = False, confirm: bool = False) -> Any:
+    """A plasma or laser cutting sheet (.iccam), made and changed in its
+    file at path (absolute). action: create {width?, height?, thickness?,
+    margin?, process?}; info (read); settings {width?, height?,
+    thickness?, margin?, process?, lead_length?, material?}; add_part
+    {file (absolute .icpart), count?, label?} laid out with the rest;
+    remove_part {part}; move {part, position [x, y], rotation?, mirror?};
+    arrange (every part laid out again); dxf {out} the cut paths; gcode
+    {out} G-code for the sheet's process. A file that is there is only
+    replaced with overwrite=true."""
+    targets = [path] + [str((args or {}).get("out"))
+                        for _ in [0] if (args or {}).get("out")]
+    for target in targets:
+        bad = await _guard(ctx, target, write=(target, overwrite, confirm))
+        if bad:
+            return bad
+    part = (args or {}).get("file")
+    if part:
+        bad = await _guard(ctx, str(part))
+        if bad:
+            return bad
+    return await _blocking("cam_sheet", action=action, path=path,
+                           args=args or {}, overwrite=overwrite)
+
+
 @server.tool(annotations=WRITE_FILE)
 def library(action: str, doc: str = "", folder: str = "",
             category: str = "My Parts", keywords: str = "",
@@ -2330,9 +2447,14 @@ def drawing_tool(action: str, doc: str = "", view: str = "",
     symbol {view, kind surface|fcf|datum|weld, at [x, y], text?, shape?};
     revision {description, rev?, approved?} a revision table row (REV
     follows); break {view, axis x|y, start, end}; crop {view, rect
-    [x0, y0, x1, y1]}; sheet {do new|duplicate|delete|rename, name?,
-    size?, orientation?}; check_layout (views and notes over each other,
-    read only); gdt_check (read only). args holds the {...} fields."""
+    [x0, y0, x1, y1]}; break_out {view, outline, depth}; remove_breaks
+    {view}; auxiliary {view, angle, at?}; dimension_set {view, kind
+    baseline|chain|ordinate, points, place}; retrieve {view, ids?} the
+    part's model dimensions; bisector {view, line_a, line_b};
+    arrange_balloons {view}; sketch {view?, entities} lines and shapes on
+    the sheet; sheet {do new|duplicate|delete|rename|setup, name?, size?,
+    orientation?}; check_layout (views and notes over each other, read
+    only); gdt_check (read only). args holds the {...} fields."""
     return _call("drawing_tool", action=action, doc=doc or None,
                  view=view or "", sheet=sheet or None, args=args or {},
                  dry_run=dry_run,
@@ -2619,15 +2741,19 @@ GROUPS: Dict[str, List[str]] = {
     # exploded views and manuals, how parts are made, 3D milling
     "making": ["exploded_views", "explode", "manual", "manufacturing",
                "pack_and_go",
-               "mill", "library"],
-    "sheetmetal": ["sheet_rules", "flat_pattern", "sheet_check"],
-    "frames": ["frame_profiles", "frame_insert", "frame_treat", "cut_list"],
+               "mill", "library", "cam_sheet"],
+    "sheetmetal": ["sheet_rules", "flat_pattern", "sheet_check",
+                   "sheet_tool"],
+    "frames": ["frame_profiles", "frame_insert", "frame_treat", "cut_list",
+               "frame_tool"],
+    # icLogic: rules kept in a document, run on its triggers
+    "rules": ["rules"],
     "skeleton": ["skeleton_params", "derive_part", "skeleton_set"],
     "drawing": ["drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
                 "drawing_image", "drawing_parts_list", "drawing_render",
-                "drawing_export", "drawing_tool"],
+                "drawing_export", "drawing_tool", "model_annotation"],
 }
 DEFAULT_GROUPS = ("assembly",)
 

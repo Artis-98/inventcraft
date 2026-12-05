@@ -531,6 +531,18 @@ def _sketch_of(sketches, which: Any, path: str):
 
 
 def _frame_occurrence(d: AssemblyDocument, frame: Any):
+    if frame in ("", None):
+        # not named: the assembly's only frame, if it has just one
+        found = [o for o in d.occurrences
+                 if frames.is_frame(component_file(d, o) or "")]
+        if len(found) == 1:
+            frame = found[0].name
+        elif not found:
+            raise BridgeError("NOT_FOUND", "the assembly has no frame",
+                              ["frame_insert() makes one."])
+        else:
+            raise BridgeError("BAD_VALUE", "say which frame: %s" % ", ".join(
+                o.name for o in found))
     o = find_occurrence(d, frame, "frame")
     path = component_file(d, o)
     if not frames.is_frame(path):
@@ -1255,3 +1267,304 @@ def skeleton_set(ws: Workspace, doc: str = "", set: Optional[Dict[str, Any]
 # ---------------------------------------------------------------- helpers kept
 # (assembly_ops is imported for its side of the registry)
 _ = assembly_ops
+
+
+FRAME_TOOL_ACTIONS = {
+    "change": "Change Frame: {members, family?, size?, anchor?, offset_a?, "
+              "offset_b?, rotate?, mirror?, material?, bend_radius?, "
+              "insulation?, insulation_material?}",
+    "pipe_corners": "every pipe corner: where, what it is, what it can be; "
+                    "read only",
+    "pipe_corner": "{point [x,y,z] in the frame, want bend|elbow}",
+    "line_number": "{members, number, flow?}: pipes on a line",
+    "spool_drawing": "{line, path? absolute .icdraw}: the line's spool "
+                     "drawing, written",
+    "profile_add": "{family {id, name, standard?, category?, kind "
+                   "angle|square_tube|..., columns, rows}}: a profile "
+                   "family of your own in the library",
+}
+
+
+@op
+def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
+               args: Optional[Dict[str, Any]] = None, dry_run: bool = False,
+               expected_revision: Optional[int] = None,
+               app_open: Any = None) -> Dict[str, Any]:
+    """The frame tools beyond inserting and end treatments: see
+    FRAME_TOOL_ACTIONS."""
+    args = dict(args or {})
+    if action not in FRAME_TOOL_ACTIONS:
+        raise BridgeError("BAD_VALUE", "no frame tool %r" % action, [
+            "%s %s" % kv for kv in FRAME_TOOL_ACTIONS.items()])
+    if action == "profile_add":
+        data = dict(args.get("family") or {})
+        try:
+            fam = frames.ProfileFamily.from_dict(data)
+            fam.builtin = False
+            path = frames.save_family(fam)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise BridgeError("BAD_VALUE", "family: %s" % exc)
+        return {"saved": path, "family": fam.id, "sizes": fam.sizes()}
+    entry = ws.get(doc)
+    d = need_assembly(entry)
+    occ, fpath = _frame_occurrence(d, frame)
+    if action == "pipe_corners":
+        from ..core import pipe_corners
+        frame_doc = AssemblyDocument.load(fpath)
+        return {"frame": occ.name, "corners": [
+            {"point": [round(c, 3) for c in k.point], "now": k.now,
+             "kind": k.kind, "angle": k.angle, "members": list(k.members),
+             "can_be": list(k.choices), "label": k.label}
+            for k in pipe_corners.corners(frame_doc)]}
+    if action == "spool_drawing":
+        from ..core import piping
+        frame_doc = AssemblyDocument.load(fpath)
+        line = str(args.get("line", "") or "")
+        path = str(args.get("path", "") or "")
+        if not path:
+            base = frame_doc.base_dir or os.path.dirname(fpath)
+            path = os.path.join(base, "Spool %s%s" % (
+                line or "1", fileformat.extension_for(fileformat.DRAWING)))
+        try:
+            written = piping.spool_drawing(frame_doc, line, path)
+        except Exception as exc:                        # noqa: BLE001
+            raise BridgeError("BAD_VALUE", "no spool drawing: %s" % exc)
+        return {"written": written, "line": line}
+    ops._refuse_app_file(fpath, app_open, "changing the frame")
+    box: Dict[str, Any] = {}
+
+    def mutate():
+        frame_doc = AssemblyDocument.load(fpath)
+        members = [int(i) for i in (args.get("members") or [])]
+        if action == "change":
+            fields = {k: v for k, v in args.items() if k != "members"}
+            if not members or not fields:
+                raise BridgeError("BAD_VALUE", "members, and what to "
+                                  "change: %s" % ", ".join(
+                                      frames.CHANGEABLE))
+            try:
+                box["problems"] = frames.change_members(frame_doc, members,
+                                                        **fields)
+            except (KeyError, ValueError) as exc:
+                raise BridgeError("BAD_VALUE", str(exc).strip("'\""))
+        elif action == "pipe_corner":
+            from ..core import pipe_corners
+            try:
+                box["problems"] = pipe_corners.set_corner(
+                    frame_doc, list(args.get("point") or []),
+                    str(args.get("want", "bend")))
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc))
+        elif action == "line_number":
+            n = 0
+            for m in frame_doc.frame.members:
+                if m.id in members:
+                    m.line_number = str(args.get("number", "")).strip()
+                    m.flow = str(args.get("flow", "") or "")
+                    n += 1
+            if not n:
+                raise BridgeError("BAD_VALUE", "members: which pipes")
+            frame_doc.save(fpath)
+            box["count"] = n
+        d.rebuild()
+        return frame_doc
+
+    def finish(frame_doc, report):
+        out: Dict[str, Any] = {"frame": occ.name, "action": action,
+                               "members": _member_rows(frame_doc),
+                               "assembly": report_info(report)}
+        if box.get("problems"):
+            out["warnings"] = list(box["problems"])
+        out["summary"] = "%s on %s | rev @REV@" % (action, occ.name)
+        return out
+
+    return _stamped(_apply(entry, mutate, finish, dry_run, "frame_tool",
+                           expected_revision))
+
+
+SHEET_TOOL_ACTIONS = {
+    "convert_to_standard": "the sheet metal part back to a standard part, "
+                           "its features kept",
+    "perforations": "the flat's Bend Perforations; read only",
+    "perforation": "{bends? all|\"1, 3\", style? trapezoid|zigzag|straight, "
+                   "width?, slot?, bridge?, margin?, depth?, leg?, angle?, "
+                   "alternate?}: slots down the bend lines so a plate cut "
+                   "flat bends by hand; index? changes that one, "
+                   "remove=true takes it off",
+    "shop": "the workshop's machines, read or set: {table_x?, table_y?, "
+            "max_cut?, kerf?, brake_length?, brake_max_thickness?, "
+            "notes?}; what sheet_check checks against",
+}
+
+
+@op
+def sheet_tool(ws: Workspace, action: str, doc: str = "",
+               args: Optional[Dict[str, Any]] = None,
+               expected_revision: Optional[int] = None) -> Dict[str, Any]:
+    """Sheet metal beyond its rules and flat: see SHEET_TOOL_ACTIONS."""
+    from dataclasses import asdict
+    from ..core import sheetrules
+    args = dict(args or {})
+    if action not in SHEET_TOOL_ACTIONS:
+        raise BridgeError("BAD_VALUE", "no sheet tool %r" % action, [
+            "%s %s" % kv for kv in SHEET_TOOL_ACTIONS.items()])
+    if action == "shop":
+        shop = sheetrules.load_shop()
+        if args:
+            data = asdict(shop)
+            unknown = [k for k in args if k not in data]
+            if unknown:
+                raise BridgeError("BAD_VALUE", "the shop has no %s; it has "
+                                  "%s" % (", ".join(unknown),
+                                          ", ".join(data)))
+            for key, value in args.items():
+                data[key] = str(value) if key == "notes" else float(value)
+            shop = sheetrules.Shop(**data)
+            sheetrules.save_shop(shop)
+        return {"shop": asdict(shop), "lines": shop.lines()}
+    entry = ws.get(doc)
+    d = entry.document
+    sm = getattr(d, "sheet_metal", None)
+    if sm is None:
+        raise BridgeError("WRONG_TYPE", "this part is not sheet metal",
+                          ["sheet_rules(thickness=...) makes it so."])
+    if action == "perforations":
+        return {"doc": entry.handle, "perforations": [
+            f.to_dict() for f in sm.flat_features]}
+    ops._check_revision(entry, expected_revision)
+    d.push_undo()
+    if action == "convert_to_standard":
+        sheetmetal.convert_to_standard(d)
+        d.rebuild()
+        entry.touch()
+        return {"doc": entry.handle, "revision": entry.revision,
+                "summary": "a standard part now | rev %d" % entry.revision}
+    index = args.pop("index", None)
+    if args.pop("remove", False):
+        if index is None or not 0 <= int(index) < len(sm.flat_features):
+            raise BridgeError("BAD_VALUE", "index: which perforation")
+        sm.flat_features.pop(int(index))
+    else:
+        if index is not None:
+            feature = sm.flat_features[int(index)]
+        else:
+            feature = sheetmetal.FlatFeature()
+            sm.flat_features.append(feature)
+        known = feature.to_dict()
+        for key, value in args.items():
+            if key not in known or key in ("kind", "custom"):
+                raise BridgeError("BAD_VALUE", "a perforation has no %s"
+                                  % key)
+            setattr(feature, key, bool(value) if key in (
+                "alternate", "suppressed") else str(value))
+    d.rebuild()
+    entry.touch()
+    try:
+        flat = sheetmetal.flat_pattern(d)
+        problems = [f.error for f in sm.flat_features if f.error]
+    except Exception as exc:                            # noqa: BLE001
+        flat, problems = None, [str(exc)]
+    return {"doc": entry.handle, "revision": entry.revision,
+            "perforations": [f.to_dict() for f in sm.flat_features],
+            **({"problems": problems} if problems else {}),
+            "summary": "%d bend perforation(s) | rev %d" % (
+                len(sm.flat_features), entry.revision)}
+
+
+# ------------------------------------------------------------ icLogic rules
+
+@op
+def rules(ws: Workspace, action: str = "list", doc: str = "",
+          rule: Any = "", name: str = "", source: str = "",
+          on_rebuild: Optional[bool] = None, on_open: Optional[bool] = None,
+          before_save: Optional[bool] = None, enabled: Optional[bool] = None,
+          watch: Optional[List[str]] = None, button: Optional[bool] = None,
+          expected_revision: Optional[int] = None) -> Dict[str, Any]:
+    """A document's icLogic rules: list, add, edit, remove, run.  A rule
+    the agent writes is code, and goes through the same gate as a code
+    feature: it runs once allowed (by the user in the app, or by the
+    server's --code policy), and waits until then."""
+    from types import SimpleNamespace
+
+    from ..core import rules as core_rules
+    entry = ws.get(doc)
+    d = entry.document
+    held = getattr(d, "rules", None)
+    if held is None:
+        raise BridgeError("WRONG_TYPE", "this document has no rules")
+
+    def info(r) -> Dict[str, Any]:
+        out = r.to_dict()
+        out["trusted"] = core_rules.code_trusted(r.source)
+        return out
+
+    def find(ref) -> Any:
+        for r in held:
+            if str(r.id) == str(ref) or r.name == str(ref):
+                return r
+        raise BridgeError("NOT_FOUND", "no rule %r; there are %s" % (
+            ref, ", ".join(r.name for r in held) or "none"))
+
+    def allowed(r) -> bool:
+        """Through the code gate; True when it may run now."""
+        job = Build(entry)
+        job.sugar_code({"source": r.source},
+                       SimpleNamespace(name=r.name, source=r.source,
+                                       operation=None), new=True)
+        box["notes"] = list(job.notes)
+        return core_rules.code_trusted(r.source)
+
+    box: Dict[str, Any] = {}
+    if action == "list":
+        return {"doc": entry.handle, "rules": [info(r) for r in held]}
+    ops._check_revision(entry, expected_revision)
+    if action == "remove":
+        r = find(rule)
+        held.remove(r.id)
+        entry.touch()
+        return {"doc": entry.handle, "removed": r.name,
+                "revision": entry.revision}
+    if action == "add":
+        if not source:
+            raise BridgeError("BAD_VALUE", "source: the rule's Python")
+        r = held.add(name or held.unique_name(), source)
+    elif action in ("edit", "run"):
+        r = find(rule)
+        if source:
+            r.source = source
+        if name:
+            r.name = name
+    else:
+        raise BridgeError("BAD_VALUE", "action is list, add, edit, remove "
+                          "or run")
+    for key, value in (("on_rebuild", on_rebuild), ("on_open", on_open),
+                       ("before_save", before_save), ("enabled", enabled),
+                       ("button", button)):
+        if value is not None:
+            setattr(r, key, bool(value))
+    if watch is not None:
+        r.watch = [str(w) for w in watch]
+    try:
+        compile(r.source, "<%s>" % r.name, "exec")
+    except SyntaxError as exc:
+        raise BridgeError("BAD_CODE", "%s: line %d: %s" % (
+            r.name, exc.lineno or 0, exc.msg))
+    may_run = allowed(r)
+    out: Dict[str, Any] = {"doc": entry.handle, "rule": info(r),
+                           "notes": box.get("notes", [])}
+    if action == "run":
+        if not may_run:
+            out["ran"] = False
+            out["why"] = "the rule waits for the user to allow its code"
+        else:
+            result = core_rules.run(r, d)
+            out["ran"] = result.ok
+            out["result"] = {"ok": result.ok, "output": result.output,
+                             "error": result.error, "line": result.line,
+                             "changed": list(result.changed),
+                             "summary": result.summary()}
+            if result.changed and hasattr(d, "rebuild"):
+                d.rebuild()
+    entry.touch()
+    out["revision"] = entry.revision
+    return out
