@@ -3170,6 +3170,9 @@ class Viewport(QtWidgets.QWidget):
     # A textured appearance on a body of more faces than this is drawn in
     # its colour only: every face is an object of its own on screen.
     TEXTURE_MAX_FACES = 4000
+    # and over a whole assembly at most this many textured faces: past
+    # it the rest keep their colour, which is the picture's own average
+    TEXTURE_BUDGET = 8000
     # how see-through a texture is drawn never matters: it is skipped on
     # a see-through body, where its colour already says what it is
     TEXTURE_MODES = ("shaded", "shaded_edges")
@@ -3203,6 +3206,7 @@ class Viewport(QtWidgets.QWidget):
         if owner == "components":
             by_id.clear()
         base = getattr(self, "texture_base", "") or ""
+        budget = self.TEXTURE_BUDGET
         for entry in wanted:
             shape, appearance = entry[0], entry[1]
             oid = entry[2] if len(entry) > 2 else None
@@ -3210,8 +3214,9 @@ class Viewport(QtWidgets.QWidget):
             if not path or getattr(appearance, "opacity", 1.0) < 0.999:
                 continue
             faces = kernel.faces(shape)
-            if len(faces) > self.TEXTURE_MAX_FACES:
+            if len(faces) > min(self.TEXTURE_MAX_FACES, budget):
                 continue
+            budget -= len(faces)
             scale = max(0.1, float(getattr(appearance, "texture_scale",
                                            50.0) or 50.0))
             for face in faces:

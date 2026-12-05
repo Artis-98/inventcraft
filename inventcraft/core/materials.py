@@ -181,7 +181,7 @@ def _clamp(value: Any, low: float, high: float) -> float:
 # --------------------------------------------------------------- the library
 
 
-def builtin_appearances() -> List[Appearance]:
+def _plain_appearances() -> List[Appearance]:
     """Enough to describe most things that come out of a workshop.
 
     Named for what they look like rather than for what they are made of,
@@ -264,6 +264,66 @@ def builtin_appearances() -> List[Appearance]:
         Appearance("Checker Plate", "Metal", "#9aa0a5", 0.34, True,
                    texture="checker-plate.png", texture_scale=250.0),
     ]
+
+
+# Photographic textures from ambientCG (CC0, see assets/textures/CREDITS.md):
+# (appearance, category, colour, file, tile mm, roughness, metallic, whether
+# it dresses an appearance that is already there).  The colour is the
+# picture's own average, so a body too big to texture still reads right.
+PHOTO_TEXTURES = [
+    ('Steel, Brushed', 'Metal', '#939498', 'steel-brushed.jpg', 600.0, 0.30, True, True),
+    ('Steel, Mill Finish', 'Metal', '#606163', 'steel-mill-scale.jpg', 800.0, 0.42, True, True),
+    ('Stainless, Semi-Polished', 'Metal', '#9ca0a5', 'stainless-brushed.jpg', 600.0, 0.22, True, True),
+    ('Galvanised', 'Metal', '#7d8894', 'galvanised.jpg', 1000.0, 0.48, True, True),
+    ('Checker Plate', 'Metal', '#787e7f', 'diamond-plate.jpg', 600.0, 0.34, True, True),
+    ('Concrete', 'Stone', '#b8b8b8', 'concrete-light.jpg', 1500.0, 0.80, False, True),
+    ('Oak', 'Wood', '#683917', 'oak-photo.jpg', 800.0, 0.50, False, True),
+    ('Plywood, Birch', 'Wood', '#b09065', 'birch-photo.jpg', 800.0, 0.55, False, True),
+    ('Brick, Red', 'Stone', '#9f735b', 'brick-red-photo.jpg', 1500.0, 0.85, False, True),
+    ('Steel, Rusty', 'Metal', '#47220f', 'steel-rusty.jpg', 1000.0, 0.80, False, False),
+    ('Steel, Rusty Plates', 'Metal', '#5b5350', 'steel-rusty-plates.jpg', 1500.0, 0.70, False, False),
+    ('Checker Plate, Worn', 'Metal', '#6c6c71', 'diamond-plate-worn.jpg', 600.0, 0.45, True, False),
+    ('Corrugated Sheet', 'Metal', '#9a9b9e', 'corrugated-bare.jpg', 1200.0, 0.45, True, False),
+    ('Corrugated Sheet, Red', 'Metal', '#a55356', 'corrugated-red.jpg', 1200.0, 0.55, False, False),
+    ('Paint, Worn Red', 'Paint', '#f53d3c', 'paint-worn-red.jpg', 800.0, 0.55, False, False),
+    ('Hazard Stripes, Worn', 'Paint', '#6f4e10', 'hazard-stripes-worn.jpg', 1000.0, 0.60, False, False),
+    ('Steel, Dark Forged', 'Metal', '#3f3f3f', 'steel-dark-forged.jpg', 800.0, 0.55, True, False),
+    ('Walnut', 'Wood', '#41342e', 'walnut.jpg', 800.0, 0.45, False, False),
+    ('Wood, Mid Brown', 'Wood', '#7b634e', 'wood-mid-brown.jpg', 800.0, 0.50, False, False),
+    ('Wood, Dark Varnished', 'Wood', '#593413', 'wood-dark-varnish.jpg', 800.0, 0.30, False, False),
+    ('Planks, Light', 'Wood', '#503e2e', 'planks-light.jpg', 1500.0, 0.65, False, False),
+    ('Planks, Dark', 'Wood', '#594f46', 'planks-dark.jpg', 1500.0, 0.65, False, False),
+    ('Parquet', 'Wood', '#664625', 'parquet.jpg', 1200.0, 0.40, False, False),
+    ('Floorboards', 'Wood', '#9b7b5e', 'floorboards.jpg', 1200.0, 0.45, False, False),
+    ('OSB', 'Wood', '#d1a773', 'osb.jpg', 1000.0, 0.75, False, False),
+    ('Chipboard', 'Wood', '#cb8c49', 'chipboard.jpg', 1000.0, 0.70, False, False),
+    ('Brick, Old Red', 'Stone', '#957563', 'brick-old.jpg', 1500.0, 0.85, False, False),
+    ('Brick, Grey', 'Stone', '#868685', 'brick-grey.jpg', 1500.0, 0.80, False, False),
+    ('Stone Wall', 'Stone', '#8d836e', 'stone-wall.jpg', 2000.0, 0.85, False, False),
+    ('Tiles, Black', 'Stone', '#1b1b1c', 'tiles-black.jpg', 1200.0, 0.20, False, False),
+    ('Tiles, Chequered Marble', 'Stone', '#554b44', 'tiles-chequered-marble.jpg', 1200.0, 0.18, False, False),
+    ('Concrete, Dark', 'Stone', '#64615c', 'concrete-dark.jpg', 1500.0, 0.80, False, False),
+    ('Marble, White', 'Stone', '#adadb6', 'marble-white.jpg', 1500.0, 0.15, False, False),
+    ('Granite', 'Stone', '#b5b1ad', 'granite.jpg', 800.0, 0.25, False, False),
+    ('Asphalt', 'Stone', '#787878', 'asphalt.jpg', 2000.0, 0.90, False, False),
+    ('Cobblestones', 'Stone', '#8c8a82', 'cobblestones.jpg', 1500.0, 0.85, False, False),
+    ('Rock', 'Stone', '#4f4d45', 'rock.jpg', 2000.0, 0.85, False, False),
+    ('Plaster, White', 'Stone', '#d7d3d0', 'plaster-white.jpg', 1500.0, 0.85, False, False),
+]
+
+
+def builtin_appearances() -> List[Appearance]:
+    """The appearances that ship: plain finishes, and the textured ones."""
+    plain = _plain_appearances()
+    by_name = {a.name: a for a in plain}
+    for name, cat, colour, image, scale, rough, metal, dresses in             PHOTO_TEXTURES:
+        held = by_name.get(name) if dresses else None
+        if held is not None:
+            held.texture, held.texture_scale = image, scale
+            continue
+        plain.append(Appearance(name, cat, colour, rough, metal,
+                                texture=image, texture_scale=scale))
+    return plain
 
 
 def builtin_materials() -> List[Material]:
