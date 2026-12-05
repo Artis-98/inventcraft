@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 from .common import OUT  # noqa: E402
@@ -119,7 +120,41 @@ def model(text="SPIDER 4", width=1400):
     return im
 
 
+def livery(width=2000):
+    """A picture for the boom: black and orange chevrons running back from
+    the beaver in a navy roundel, so it reads as a printed sticker and
+    not as lettering cut into the steel."""
+    h = int(width * 0.2)
+    im = Image.new("RGBA", (width, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    band_top, band_bot = int(h * 0.22), int(h * 0.78)
+    d.rectangle((h // 2, band_top, width - 1, band_bot), fill=BLACK)
+    step = int(h * 0.42)
+    for x in range(h, width + step, step):
+        d.polygon([(x, band_top + 8), (x + step // 2, (band_top + band_bot) // 2),
+                   (x, band_bot - 8), (x + step // 3, band_bot - 8),
+                   (x + step // 2 + step // 3, (band_top + band_bot) // 2),
+                   (x + step // 3, band_top + 8)], fill=(232, 112, 42, 255))
+    # fade the chevrons out over the last third
+    ramp = np.ones(width)
+    start = int(width * 0.62)
+    ramp[start:] = np.linspace(1.0, 0.0, width - start)
+    alpha = np.array(im.getchannel("A"), float) * ramp[None, :]
+    im.putalpha(Image.fromarray(alpha.astype(np.uint8)))
+    d = ImageDraw.Draw(im)
+    d.ellipse((0, 0, h - 1, h - 1), fill=NAVY, outline=(232, 112, 42, 255),
+              width=max(4, h // 40))
+    beaver = Image.open(BEAVER).convert("RGBA").resize((int(h * 0.8),) * 2,
+                                                         Image.LANCZOS)
+    mask = Image.new("L", beaver.size, 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, beaver.width - 1, beaver.height - 1),
+                                 fill=255)
+    im.paste(beaver, (int(h * 0.1), int(h * 0.1)), mask)
+    return im
+
+
 PICTURES = {
+    "livery.png": lambda: livery(),
     "iiteg.png": lambda: logo(),
     "inventcraft.png": lambda: badge(),
     "spider-4.png": lambda: model(),
@@ -132,8 +167,8 @@ PICTURES = {
 # x, y from the face's middle, angle
 STICKERS = [
     # along the boom and the dipper, reading the right way up on both sides
-    ("Boom 14mm web", "iiteg.png", (0, 1, 0), 650, 0, 0, 90),
-    ("Boom 14mm web", "iiteg.png", (0, -1, 0), 650, 0, 0, 90),
+    ("Boom 14mm web", "livery.png", (0, 1, 0), 1150, -20, 0, 90),
+    ("Boom 14mm web", "livery.png", (0, -1, 0), 1150, -20, 0, 90),
     ("Dipper 12mm web", "spider-4.png", (0, 1, 0), 480, 0, 0, 90),
     ("Dipper 12mm web", "spider-4.png", (0, -1, 0), 480, 0, 0, 90),
     # the back of the machine: stripes, a warning on each corner
