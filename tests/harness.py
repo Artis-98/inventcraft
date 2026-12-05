@@ -295,3 +295,95 @@ def _exit_after_scans(code=0):
 
 
 os._exit = _exit_after_scans
+
+
+# ---------------------------------------------------------------- clipboard
+#
+# Copy and paste are tested through the Windows clipboard when it can be
+# reached.  Sometimes it cannot: a test run started from a tool that runs
+# in a restricted session (an agent's sandbox, a service) is refused it,
+# and every copy test fails although copying works.  Then the clipboard is
+# an in-memory one for this process: what the application puts on it and
+# reads back off it is still checked; only the hand over to Windows is
+# not.  INVENTCRAFT_TEST_CLIPBOARD=real or =memory decides it outright.
+
+class _MemoryClipboard:
+    """Enough of QClipboard for the application: text, mime data, an
+    image, kept in this process."""
+
+    def __init__(self) -> None:
+        self._data = None
+
+    def setMimeData(self, data, mode=None) -> None:     # noqa: N802
+        self._data = data
+
+    def mimeData(self, mode=None):                      # noqa: N802
+        from PySide6 import QtCore
+        if self._data is None:
+            self._data = QtCore.QMimeData()
+        return self._data
+
+    def setText(self, text, mode=None) -> None:         # noqa: N802
+        from PySide6 import QtCore
+        data = QtCore.QMimeData()
+        data.setText(str(text))
+        self._data = data
+
+    def text(self, mode=None) -> str:
+        return self._data.text() if self._data is not None else ""
+
+    def setImage(self, image, mode=None) -> None:       # noqa: N802
+        from PySide6 import QtCore
+        data = QtCore.QMimeData()
+        data.setImageData(image)
+        self._data = data
+
+    def image(self, mode=None):
+        from PySide6 import QtGui
+        held = self._data.imageData() if self._data is not None else None
+        return held if held is not None else QtGui.QImage()
+
+    def clear(self, mode=None) -> None:
+        self._data = None
+
+
+_CLIPBOARD = {"chosen": None}
+
+
+def _clipboard_reachable(real) -> bool:
+    import uuid
+    token = "inventcraft-test-%s" % uuid.uuid4().hex[:8]
+    try:
+        before = real.mimeData()
+        real.setText(token)
+        ok = real.text() == token
+        if ok and before is not None:
+            real.clear()
+        return ok
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def _install_clipboard() -> None:
+    from PySide6 import QtGui
+    original = QtGui.QGuiApplication.clipboard
+
+    def clipboard():
+        if _CLIPBOARD["chosen"] is None:
+            wanted = os.environ.get("INVENTCRAFT_TEST_CLIPBOARD", "")
+            real = original()
+            if wanted == "memory" or (wanted != "real"
+                                      and not _clipboard_reachable(real)):
+                print("  (the Windows clipboard cannot be reached from "
+                      "here: copy and paste are checked on an in-memory "
+                      "clipboard)", flush=True)
+                _CLIPBOARD["chosen"] = _MemoryClipboard()
+            else:
+                _CLIPBOARD["chosen"] = real
+        return _CLIPBOARD["chosen"]
+
+    QtGui.QGuiApplication.clipboard = staticmethod(clipboard)
+    QtWidgets.QApplication.clipboard = staticmethod(clipboard)
+
+
+_install_clipboard()
