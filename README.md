@@ -16,9 +16,9 @@ Sketch, model, assemble, draw, print and cut, in one desktop app.
 
 ### [Download](https://ic.iiteg.com) &nbsp;·&nbsp; [Website](https://ic.iiteg.com) &nbsp;·&nbsp; [Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp; [Plugins](docs/plugins.md) &nbsp;·&nbsp; [AI agents](docs/MCP.md) &nbsp;·&nbsp; [Examples](examples)
 
-<img src="docs/readme/excavator-spider.jpg" alt="A four leg walking excavator designed in InventCraft, in its spider pose" width="100%">
+<img src="docs/readme/excavator-block.jpg" alt="A four leg walking excavator designed in InventCraft, one wheel up on a block" width="100%">
 
-<sub>A four leg walking excavator, every part designed in InventCraft, posed by its icLogic sliders.</sub>
+<sub>A four leg walking excavator for uneven ground, every part designed in InventCraft: three wheels on the ground, one up on a block, decals and all.</sub>
 
 </div>
 
