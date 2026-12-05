@@ -112,6 +112,13 @@ files = [f for f in os.listdir(kfolder) if f.endswith(".icpart")]
 check("identical panels share one part file",
       len(files) < len(kit.occurrences), (len(files), len(kit.occurrences)))
 check("every part grounded", all(o.grounded for o in kit.occurrences))
+from inventcraft.core import kernel as _k  # noqa: E402
+far = {o.label.split(":")[0]: _k.bounding_box(o.placed())[4]
+       for o in kit.occurrences
+       if o.label.split(":")[0] in ("Base 2 back", "Wall 2 back")}
+check("wall units hang on the wall, backs flush with the base units'",
+      len(far) == 2 and abs(far["Base 2 back"] - far["Wall 2 back"]) < 0.01,
+      far)
 report = h.call("assembly_check", {"doc": got["doc"]})
 check("nothing clashes", not (report.get("interference") or {}).get(
     "count"), report.get("interference"))

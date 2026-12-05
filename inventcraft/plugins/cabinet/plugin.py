@@ -97,12 +97,13 @@ def make(v):
 
 # what each colour of part is made of: board, oak, steel
 MATERIAL = {}
-CARCASS = "#f2efe8"      # white board
-FRONT = "#7f9a86"        # sage painted fronts
+CARCASS = "#d8b483"      # birch plywood
+FRONT = "#7f9a86"        # sage painted plywood fronts
 OAK = "#c08a55"          # the oak worktop
 STEEL = "#c7ccd2"
 HANDLE = "#26282b"       # black bar handles
-MATERIAL.update({CARCASS: "MDF", FRONT: "MDF", OAK: "Oak",
+MATERIAL.update({CARCASS: "Plywood, Birch", FRONT: "Plywood, Birch",
+                 OAK: "Oak",
                  STEEL: "Steel, Stainless 304",
                  HANDLE: "Steel, Stainless 304"})
 BLACK = "#1d1f22"
@@ -322,6 +323,8 @@ def kitchen(v):
     if v["wall_units"]:
         wz = worktop_z + top_t + 520
         wh, wd = 720.0, 320.0
+        # hung on the wall: their backs where the base units' backs are
+        back = d - wd
         x = 0.0
         for n, (w, kind) in enumerate(units, 1):
             prefix = "Wall %d" % n
@@ -330,16 +333,19 @@ def kitchen(v):
                 parts.append({"name": "Hood", "steps": [
                     {"op": "primitive", "kind": "box", "name": "Canopy",
                      "body_name": "Hood", "a": w - 6, "b": wd + 180,
-                     "c": 90, "origin": [x + 3, -180, wz]},
+                     "c": 90, "origin": [x + 3, back - 180, wz]},
                     {"op": "primitive", "kind": "box", "name": "Chimney",
                      "a": 260, "b": 220, "c": wh - 90,
-                     "origin": [x + w / 2.0 - 130, wd - 220, wz + 90]},
+                     "origin": [x + w / 2.0 - 130, d - 220, wz + 90]},
                     {"op": "properties", "appearance": STEEL,
                      "material": "Steel, Stainless 304"}]})
                 x += w
                 continue
-            parts += _carcass(prefix, x, wz, w, wh, wd, t, bt)
-            parts += _doors(prefix, x, wz, w, wh, door_t, handle_low=True)
+            wall = (_carcass(prefix, x, wz, w, wh, wd, t, bt)
+                    + _doors(prefix, x, wz, w, wh, door_t, handle_low=True))
+            for part in wall:
+                part["position"][1] = round(part["position"][1] + back, 3)
+            parts += wall
             x += w
     return {"name": "Kitchen %g" % length, "parts": parts}
 
