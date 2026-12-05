@@ -720,7 +720,21 @@ class Viewport(QtWidgets.QWidget):
 
     def set_shape(self, shape: Optional[TopoDS_Shape],
                   keep_camera: bool = True, appearance=None) -> None:
-        """Show the document body, preserving selection-free camera state."""
+        """Show the document body, preserving selection-free camera state,
+        with its appearance's texture laid over it when it has one."""
+        self._set_shape_body(shape, keep_camera, appearance)
+        if not self._ready or self.context is None:
+            return
+        wanted = []
+        if shape is not None and not shape.IsNull() and appearance is not None \
+                and not getattr(self, "_paint", None):
+            wanted.append((shape, appearance))
+        self._set_textures("model", wanted)
+        if shape is not None:
+            self._set_textures("components", [])
+
+    def _set_shape_body(self, shape: Optional[TopoDS_Shape],
+                        keep_camera: bool = True, appearance=None) -> None:
         if not self._ready:
             return
         ctx = self.context
@@ -1031,6 +1045,13 @@ class Viewport(QtWidgets.QWidget):
                 self._component_locked.add(int(item["id"]))
             self._component_ais[int(item["id"])] = ais
 
+        # textured parts: a part of its own, not a sub-assembly's members
+        # (each of those has its own appearance) nor a see-through one
+        self._set_textures("components", [
+            (item["shape"], item.get("appearance"), int(item["id"]))
+            for item in items
+            if item.get("appearance") is not None and not item.get("looks")
+            and not item.get("wire") and not item.get("transparency")])
         self._apply_selection_mode()
         if getattr(self, "_section_def", None) is not None:
             # shown again while a section is on: cut again, part by part
@@ -1361,6 +1382,10 @@ class Viewport(QtWidgets.QWidget):
     def set_display_mode(self, mode: str) -> None:
         self.display_mode = mode
         self._apply_display_mode()
+        # textures belong to the shaded looks: off in wireframe and back
+        for owner, wanted in list(getattr(self, "_texture_wanted",
+                                          {}).items()):
+            self._set_textures(owner, wanted)
         self.redraw()
 
     # ------------------------------------------------------------ selection
@@ -2409,6 +2434,9 @@ class Viewport(QtWidgets.QWidget):
             return False
         from OCP.TopLoc import TopLoc_Location
         self.context.SetLocation(ais, TopLoc_Location(trsf))
+        for face in getattr(self, "_texture_by_id", {}).get(
+                int(occurrence_id), ()):
+            self.context.SetLocation(face, TopLoc_Location(trsf))
         self.request_frame()
         return True
 
@@ -3138,6 +3166,102 @@ class Viewport(QtWidgets.QWidget):
             self.context.Deactivate(ais)
             self._cosmetic.append(ais)
         self.redraw()
+
+    # A textured appearance on a body of more faces than this is drawn in
+    # its colour only: every face is an object of its own on screen.
+    TEXTURE_MAX_FACES = 4000
+    # how see-through a texture is drawn never matters: it is skipped on
+    # a see-through body, where its colour already says what it is
+    TEXTURE_MODES = ("shaded", "shaded_edges")
+
+    def _set_textures(self, owner: str, wanted) -> None:
+        """Lay the textures of these (shape, appearance) pairs over them,
+        replacing what ``owner`` ("model" or "components") had before.
+
+        Each face gets the picture at its real size: as many tiles across
+        as the face is wide over the appearance's tile size.  On an upright
+        face the picture is stood the right way up, so bricks lie in
+        courses whichever way the face was modelled.
+        """
+        from ..core import materials
+        held = getattr(self, "_textures", None)
+        if held is None:
+            held = self._textures = {}
+        remembered = getattr(self, "_texture_wanted", None)
+        if remembered is None:
+            remembered = self._texture_wanted = {}
+        remembered[owner] = list(wanted)
+        for ais in held.pop(owner, []):
+            self.context.Remove(ais, False)
+        if self.display_mode not in self.TEXTURE_MODES:
+            self.redraw()
+            return
+        out = []
+        by_id = getattr(self, "_texture_by_id", None)
+        if by_id is None:
+            by_id = self._texture_by_id = {}
+        if owner == "components":
+            by_id.clear()
+        base = getattr(self, "texture_base", "") or ""
+        for entry in wanted:
+            shape, appearance = entry[0], entry[1]
+            oid = entry[2] if len(entry) > 2 else None
+            path = materials.texture_file(appearance, base)
+            if not path or getattr(appearance, "opacity", 1.0) < 0.999:
+                continue
+            faces = kernel.faces(shape)
+            if len(faces) > self.TEXTURE_MAX_FACES:
+                continue
+            scale = max(0.1, float(getattr(appearance, "texture_scale",
+                                           50.0) or 50.0))
+            for face in faces:
+                ais = self._textured_face(face, path, scale)
+                if ais is not None:
+                    out.append(ais)
+                    if oid is not None:
+                        by_id.setdefault(oid, []).append(ais)
+        held[owner] = out
+        self.redraw()
+
+    def _textured_face(self, face, path: str, scale: float):
+        from OCP.AIS import AIS_TexturedShape
+        from OCP.Aspect import Aspect_PolygonOffsetMode
+        from OCP.TCollection import TCollection_AsciiString
+        try:
+            size = _face_extent(face)
+            if size is None:
+                return None
+            (lu, lv), upright_u = size
+            image = path
+            ru, rv = lu / scale, lv / scale
+            if upright_u:
+                # the face's first direction runs up: stand the picture
+                # on its side, so its own up is up
+                image = _turned_texture(path)
+            ais = AIS_TexturedShape(face)
+            ais.SetTextureFileName(TCollection_AsciiString(image))
+            ais.SetTextureMapOn()
+            ais.SetTextureRepeat(True, max(ru, 0.01), max(rv, 0.01))
+            ais.EnableTextureModulate()
+            white = Graphic3d_MaterialAspect(
+                Graphic3d_NameOfMaterial.Graphic3d_NOM_PLASTER)
+            white.SetDiffuseColor(_col((1.0, 1.0, 1.0)))
+            white.SetAmbientColor(_col((0.78, 0.78, 0.78)))
+            white.SetSpecularColor(_col((0.06, 0.06, 0.06)))
+            drawer = ais.Attributes()
+            drawer.SetupOwnShadingAspect()
+            # the picture's own colours, lit: a white surface under it
+            ais.SetMaterial(white)
+            ais.SetColor(_col((1.0, 1.0, 1.0)))
+            # drawn just in front of the body's own face, never through it
+            drawer.ShadingAspect().Aspect().SetPolygonOffsets(
+                Aspect_PolygonOffsetMode.Aspect_POM_Fill, -1.0, -4.0)
+            ais.SetDisplayMode(3)
+            self.context.Display(ais, False)
+            self.context.Deactivate(ais)
+            return ais
+        except Exception:                               # noqa: BLE001
+            return None
 
     def set_decals(self, decals) -> None:
         """Pictures drawn on faces: (face, image file) pairs, each a face
@@ -5160,3 +5284,59 @@ def _image_file(data: bytes):
         except OSError:
             return None
     return path
+
+
+def _face_extent(face):
+    """How long a face is along its own two directions, in millimetres,
+    and whether the first of them runs upright: ((lu, lv), upright).  The
+    lengths are measured along the middle of the face, so a curved face
+    reports the length round its curve."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepTools import BRepTools
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    surface = BRep_Tool.Surface_s(face)
+    if surface is None:
+        return None
+
+    def along(fixed, lo, hi, first):
+        pts = []
+        for i in range(9):
+            t = lo + (hi - lo) * i / 8.0
+            p = surface.Value(t, fixed) if first else surface.Value(fixed, t)
+            pts.append((p.X(), p.Y(), p.Z()))
+        length = sum(math.dist(pts[i], pts[i + 1]) for i in range(8))
+        rise = abs(pts[-1][2] - pts[0][2])
+        span = math.dist(pts[0], pts[-1])
+        return length, (rise / span if span > 1e-9 else 0.0)
+
+    lu, ru = along((v0 + v1) / 2.0, u0, u1, True)
+    lv, rv = along((u0 + u1) / 2.0, v0, v1, False)
+    if lu < 1e-6 or lv < 1e-6:
+        return None
+    return (lu, lv), ru > 0.7 and ru > rv
+
+
+_TURNED: dict = {}
+
+
+def _turned_texture(path: str) -> str:
+    """The texture turned a quarter, kept beside the caches so it is made
+    once."""
+    held = _TURNED.get(path)
+    if held and os.path.isfile(held):
+        return held
+    try:
+        from PySide6 import QtGui as _G
+        from ..core import prefs
+        folder = os.path.join(prefs.config_dir(), "textures")
+        os.makedirs(folder, exist_ok=True)
+        stamp = int(os.path.getmtime(path))
+        out = os.path.join(folder, "%s.%d.turned.png" % (
+            os.path.splitext(os.path.basename(path))[0], stamp))
+        if not os.path.isfile(out):
+            img = _G.QImage(path)
+            img.transformed(_G.QTransform().rotate(90)).save(out)
+        _TURNED[path] = out
+        return out
+    except Exception:                                   # noqa: BLE001
+        return path

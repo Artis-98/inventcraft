@@ -150,6 +150,27 @@ class Material:
             printed=bool(d.get("printed", False)))
 
 
+TEXTURES = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "ui", "assets", "textures")
+
+
+def texture_file(appearance, base_dir: str = "") -> str:
+    """The picture an appearance lays over its faces, or "" when it has
+    none or the file is not there: a whole path as given, else beside the
+    document, else one of the textures that ship."""
+    name = str(getattr(appearance, "texture", "") or "")
+    if not name:
+        return ""
+    if os.path.isabs(name):
+        return name if os.path.isfile(name) else ""
+    for root in (base_dir, TEXTURES):
+        if root:
+            path = os.path.normpath(os.path.join(root, name))
+            if os.path.isfile(path):
+                return path
+    return ""
+
+
 def _clamp(value: Any, low: float, high: float) -> float:
     try:
         return max(low, min(high, float(value)))
@@ -211,9 +232,11 @@ def builtin_appearances() -> List[Appearance]:
         Appearance("Carbon Fibre, Gloss", "Composite", "#202326", 0.14,
                    False),
 
-        Appearance("Plywood, Birch", "Wood", "#d8b483", 0.58, False),
+        Appearance("Plywood, Birch", "Wood", "#d8b483", 0.58, False,
+                   texture="plywood-birch.png", texture_scale=400.0),
         Appearance("Plywood, Sanded", "Wood", "#cfa876", 0.50, False),
-        Appearance("Oak", "Wood", "#b98b52", 0.55, False),
+        Appearance("Oak", "Wood", "#b98b52", 0.55, False,
+                   texture="oak.png", texture_scale=500.0),
         Appearance("MDF", "Wood", "#b99a74", 0.68, False),
 
         Appearance("Paint, Matte Black", "Paint", "#1d1f22", 0.82, False),
@@ -228,7 +251,18 @@ def builtin_appearances() -> List[Appearance]:
         Appearance("Glass, Clear", "Glass", "#c4d9df", 0.05, False, 0.14),
         Appearance("Acrylic, Frosted", "Glass", "#dde4e7", 0.55, False, 0.62),
         Appearance("Rubber, Black", "Rubber", "#232528", 0.88, False),
-        Appearance("Concrete", "Stone", "#a8a49c", 0.78, False),
+        Appearance("Concrete", "Stone", "#a8a49c", 0.78, False,
+                   texture="concrete.png", texture_scale=800.0),
+        # textured: the picture is laid over the faces at its real size,
+        # one tile being texture_scale millimetres across
+        Appearance("Brick, Red", "Stone", "#8f4a35", 0.85, False,
+                   texture="brick.png", texture_scale=900.0),
+        Appearance("Tiles, White 300", "Stone", "#e6e6e2", 0.25, False,
+                   texture="tiles-white.png", texture_scale=600.0),
+        Appearance("Tiles, Terracotta 200", "Stone", "#b35f3e", 0.45, False,
+                   texture="tiles-terracotta.png", texture_scale=400.0),
+        Appearance("Checker Plate", "Metal", "#9aa0a5", 0.34, True,
+                   texture="checker-plate.png", texture_scale=250.0),
     ]
 
 
