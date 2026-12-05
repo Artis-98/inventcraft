@@ -4168,7 +4168,7 @@ class MainWindow(QtWidgets.QMainWindow):
             folder = self._import_folder(path)
             answer = QtWidgets.QMessageBox.question(
                 self, "Open %s" % os.path.basename(path),
-                "%s is %s.\n\nDATUM opens it as an assembly: every part "
+                "%s is %s.\n\nInventCraft opens it as an assembly: every part "
                 "its own InventCraft part, placed where it was, sub-assemblies, "
                 "names and colours kept, into a new folder:\n\n    %s\n\n"
                 "No opens it as a single part instead, everything in one "

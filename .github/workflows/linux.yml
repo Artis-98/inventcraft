@@ -125,6 +125,20 @@ jobs:
           QT_QPA_PLATFORM: xcb
         run: xvfb-run -a -s "-screen 0 1600x1000x24" python tests/run.py -j 2
 
+      # Copy and paste through a real system clipboard, every release: a
+      # run on the Windows build machine from an agent's session is
+      # refused the Windows clipboard and checks these on an in-memory
+      # one, so the hand over to the system is proved here
+      - name: Copy and paste, on a real clipboard
+        env:
+          QT_QPA_PLATFORM: xcb
+          INVENTCRAFT_TEST_CLIPBOARD: real
+        run: |
+          for t in test_copy_paste_assemblies test_assembly_tools test_batch20 test_batch21; do
+            echo "== $t"
+            xvfb-run -a -s "-screen 0 1600x1000x24" python -u "tests/$t.py" || exit 1
+          done
+
       - name: Build
         run: pyinstaller --noconfirm --distpath dist --workpath build/linux tools/inventcraft_linux.spec
 

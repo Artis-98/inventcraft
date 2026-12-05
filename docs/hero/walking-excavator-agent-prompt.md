@@ -2,7 +2,7 @@
 
 Build InventCraft's flagship demonstration assembly, an original four-wheel walking spider excavator with manufacturing-level detail, editable native parts, functioning articulation, sketch-driven rigid hydraulic pipes, and polished native renders.
 
-Work in C:/Users/aa/Downloads/CLAUDE/datum. Follow applicable repository instructions. Build the machine under examples/walking-excavator/, with a reproducible entry point examples/build_walking_excavator.py. Preserve the existing tracked excavator example and unrelated application work.
+Work in C:/Users/aa/Downloads/CLAUDE/inventcraft. Follow applicable repository instructions. Build the machine under examples/walking-excavator/, with a reproducible entry point examples/build_walking_excavator.py. Preserve the existing tracked excavator example and unrelated application work.
 
 ## Intent and design direction
 
@@ -26,7 +26,7 @@ These existing sources are starting points. Verify their current interfaces befo
 - inventcraft/core/frames.py, piping.py, piping_parts.py, piping_fittings.py, and pipe_corners.py provide skeleton-driven piping, stock sizes, bend routing, fittings, and pipe cut lists. PipeRunFeature retains its route points, outside diameter, wall, and bend radius.
 - inventcraft/core/materials.py provides separate material and appearance libraries, including Glass, Clear and polished steel. Check actual entries before choosing them.
 - inventcraft/ui/render_ui.py and viewport.py::render_image provide native rendering, transparency, shadows, reflections, and output up to 3840×2160.
-- The beaver identity reference is inventcraft/ui/brand/inventcraft-512.png. Inspect it. The older datum-mark.svg is a different mark.
+- The beaver identity reference is inventcraft/ui/brand/inventcraft-512.png. Inspect it.
 
 Use the application's real feature and document paths so files open, rebuild, edit, save, close, and reopen in InventCraft. Reuse existing helpers where they preserve the requested behavior. Limit application changes to specific gaps discovered during the build, and explain necessary changes.
 

@@ -630,6 +630,10 @@ class Viewport(QtWidgets.QWidget):
             # bigger, with a dark box behind near-white lettering - the stock
             # mid-grey cube makes FRONT / BACK / RIGHT almost unreadable
             cube.SetSize(64.0 * ratio)
+            # small chamfers, so it reads as a cube rather than a rounded
+            # lump (OCCT's own are 15 % of the size); still wide enough to
+            # click an edge or a corner for the view between two faces
+            cube.SetBoxFacetExtension(4.5 * ratio)
             cube.SetBoxColor(_col(C.cube_box))
             cube.SetTextColor(_col(C.cube_text))
             cube.SetFontHeight(12.0 * ratio)
