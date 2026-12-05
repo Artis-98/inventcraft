@@ -321,17 +321,21 @@ vp.view.SetScale(vp.view.Scale() * 4.0)
 vp.redraw()
 pump()
 target = kernel.shape_centre(win.document.shape)
+# the glide runs by the clock: drawn slowly here (a hidden desktop, a
+# busy machine) it skips frames to end on time, so it is made long
+# enough for a few to be caught along the way
+vp.FIT_GLIDE_MS = 3000
 vp.fit_all(animate=True)
 check("one asked for glides", vp._animation is not None)
 settle(200)
 check("and is still on the way a moment later", vp._animation is not None)
 trail = []
-# the glide counts frames, so a busy machine takes longer over it
 end_time = time.time() + 12.0
 while vp._animation is not None and time.time() < end_time:
     trail.append(vp.project(target))
     settle(16)
 check("it arrives", vp._animation is None)
+del vp.FIT_GLIDE_MS
 trail.append(vp.project(target))
 if len(trail) >= 3:
     (x0, y0), (x1, y1) = trail[0], trail[-1]
