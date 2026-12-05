@@ -19,7 +19,7 @@ from inventcraft.core.drawing import (BASE, PROJECTED, WITH_HIDDEN,     # noqa
 
 workers.ENABLED = False
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODEL = os.path.join(ROOT, "examples", "excavator", "Idler Wheel.icpart")
+MODEL = os.path.join(ROOT, "tests", "fixtures", "excavator", "Idler Wheel.icpart")
 FAILS = []
 
 

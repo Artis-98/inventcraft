@@ -85,7 +85,7 @@ pump(10)
 print("the first assembly of a session is drawn once")
 
 asm = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
-    __file__))), "examples", "excavator", "Excavator.icasm")
+    __file__))), "tests", "fixtures", "excavator", "Excavator.icasm")
 check("the excavator opens", win.open_path(asm))
 pump(10)
 check("  and is drawn once, not twice", len(drawn) == 1, drawn)

@@ -17,7 +17,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(OUT, exist_ok=True)
 WORK = tempfile.mkdtemp(prefix="ic_shot_base_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PART = os.path.join(ROOT, "examples", "excavator", "Boom.icpart")
+PART = os.path.join(ROOT, "tests", "fixtures", "excavator", "Boom.icpart")
 
 app = QtWidgets.QApplication(sys.argv)
 app.setStyle("Fusion")

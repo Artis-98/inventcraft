@@ -29,7 +29,7 @@ def reference(path, base_dir):
         label=os.path.splitext(os.path.basename(path))[0])
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODEL = os.path.join(ROOT, "examples", "excavator", "Excavator.icasm")
+MODEL = os.path.join(ROOT, "tests", "fixtures", "excavator", "Excavator.icasm")
 FAILS = []
 
 

@@ -25,7 +25,7 @@ from inventcraft.ui.main_window import MainWindow                        # noqa:
 FAILS = []
 WORK = tempfile.mkdtemp(prefix="ic_arrange_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODEL = os.path.join(ROOT, "examples", "excavator", "Excavator.icasm")
+MODEL = os.path.join(ROOT, "tests", "fixtures", "excavator", "Excavator.icasm")
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 win = MainWindow()
 win.resize(1300, 850)

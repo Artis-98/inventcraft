@@ -20,7 +20,7 @@ from inventcraft.core.materials import library                       # noqa: E40
 
 FAILS = []
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                   "examples", "excavator")
+                   "tests", "fixtures", "excavator")
 
 
 def check(name, cond, extra=""):

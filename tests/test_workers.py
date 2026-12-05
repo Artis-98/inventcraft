@@ -22,7 +22,7 @@ from inventcraft.core.assembly import AssemblyDocument          # noqa: E402
 from inventcraft.core.parts import PartLibrary, leaf_parts      # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXCAVATOR = os.path.join(ROOT, "examples", "excavator", "Excavator.icasm")
+EXCAVATOR = os.path.join(ROOT, "tests", "fixtures", "excavator", "Excavator.icasm")
 FAILS = []
 
 
