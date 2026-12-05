@@ -1,32 +1,105 @@
+<div align="center">
+
+<img src="inventcraft/ui/brand/inventcraft-256.png" width="128" alt="InventCraft">
+
 # InventCraft
 
-A parametric, history-based solid modeller with an Inventor-style interface,
-built on the OpenCASCADE kernel. Sketch with a constraint solver, model
-solids on a feature tree you can go back into, assemble, draw, and cut.
+**Free, open source parametric CAD for people who make things.**<br>
+Sketch, model, assemble, draw, print and cut, in one desktop app.
 
-InventCraft was called InventCraft until 0.3.0. Everything InventCraft made still
-opens, its settings carry over, and a InventCraft install updates itself into
-InventCraft.
+[![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-e8702a)](LICENSE)
+![Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-5a6570)
+[![MCP for AI agents](https://img.shields.io/badge/AI%20agents-MCP-7b4fd6)](docs/MCP.md)
+[![Kernel: OpenCASCADE](https://img.shields.io/badge/kernel-OpenCASCADE-0d807e)](https://dev.opencascade.org)
 
-[**Download for Windows and Linux**](https://ic.iiteg.com) &nbsp;·&nbsp;
-[ic.iiteg.com](https://ic.iiteg.com) &nbsp;·&nbsp;
-[Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp;
-[Contributors](CONTRIBUTORS.md) &nbsp;·&nbsp;
-MIT licensed
+### [Download](https://ic.iiteg.com) &nbsp;·&nbsp; [Website](https://ic.iiteg.com) &nbsp;·&nbsp; [Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp; [Plugins](docs/plugins.md) &nbsp;·&nbsp; [AI agents](docs/MCP.md) &nbsp;·&nbsp; [Examples](examples)
 
-[![I did my own Inventor](https://idmo.app/badge/inventcraft)](https://idmo.app/p/inventcraft)
+<img src="docs/readme/kitchen.jpg" alt="A kitchen made by the Kitchen builder plugin, rendered" width="100%">
 
-![InventCraft](docs/screenshot.png)
+<sub>A whole kitchen from five widths, made by the shipped Kitchen builder plugin: 81 parts, 23 different panels, no clashes.</sub>
 
-![A walking excavator designed in InventCraft](docs/walking-excavator.jpg)
+</div>
 
-The walking excavator above is built entirely in InventCraft, from
-[`examples/build_walking_excavator.py`](examples/build_walking_excavator.py):
-parallelogram legs, steered wheels, a fabricated boom, a bucket rolled from
-one plate, a cab framed by the Frame Generator, and icLogic forms that drive
-every joint. See [its README](examples/walking-excavator/README.md).
+---
 
-## Running it from source
+## What you can make with it
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/readme/excavator.jpg" alt="A walking excavator designed in InventCraft">
+
+**Machines.** A four leg walking excavator: parallelogram legs, steered
+wheels, a fabricated boom, a bucket rolled from one plate, a cab built by
+the Frame Generator, and icLogic forms that drive every joint.
+[How it was built](examples/walking-excavator/README.md)
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/readme/spool-section.jpg" alt="A printable filament spool cut in half">
+
+**Things you print.** A click-lock filament spool with bearings and a
+removable keeper, cut open by a section view. Print Check reads the
+overhangs, bridges, thin walls and the time and filament for your printer.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/readme/cart.jpg" alt="A welding cart with a tube frame and sheet metal trays">
+
+**Steel and sheet metal.** A welding cart: a square tube frame from the
+Frame Generator, sheet metal trays with real bends and flat patterns,
+gussets, welds, a saw cut list and plates nested for the plasma table.
+[The example](examples/weld-cart/README.md)
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/readme/kitchen-plies.jpg" alt="Close up of birch plywood panels and a shelf">
+
+**Furniture and cabinets.** Plugins like the Cabinet and Kitchen builders
+turn a few sizes into a full assembly of panels, each its own part, ready
+for the parts list, the cut list and the drawing.
+[Write your own plugin](docs/plugins.md)
+
+</td>
+</tr>
+</table>
+
+<div align="center">
+<img src="docs/readme/app.jpg" alt="InventCraft with the Kitchen builder open" width="100%">
+<sub>The workspace: ribbon, model browser, a plugin's own tab, and fuzzy command search (Ctrl+F finds "decal" when you type "dical").</sub>
+</div>
+
+## Highlights
+
+| | |
+|---|---|
+| ✏️ **Sketching** | Constraint solver, heads-up dimensions, projected geometry, splines, slots, images to trace |
+| 🧊 **Part modelling** | History tree you can roll back into, extrude, revolve, sweep, loft, shell, fillets, holes, threads, patterns, multibody |
+| 🔩 **Assemblies** | Mates and joints, motion, exploded views with steps, interference checks, bill of materials, standard parts library |
+| 📐 **Drawings** | Projected, section, detail and break views with hidden lines, dimensions, GD&T, balloons, parts lists, DWG, DXF and PDF out |
+| 🪚 **Metal** | Frame Generator, sheet metal with flat patterns, welds and weld symbols, piping, cut lists, 2D CAM for the plasma table |
+| 🖨️ **3D printing** | Print Check, snap fits, twist locks, print-in-place hinges, threads you can print, 3MF plates for several printers |
+| 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
+| 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
+
+## Get it
+
+**Windows:** download the installer from [ic.iiteg.com](https://ic.iiteg.com)
+or the [latest release](https://github.com/Artis-98/inventcraft/releases/latest).
+It updates itself.
+
+**Linux:** an AppImage and a tar archive on every release; see
+[docs/LINUX.md](docs/LINUX.md).
+
+**From source:**
 
 ```bash
 InventCraft.bat
@@ -52,7 +125,27 @@ python -m inventcraft.mcp --selftest
 
 Setup, safety model and the tool list: [docs/MCP.md](docs/MCP.md).
 
-## What it does
+## Plugins
+
+A plugin is a folder with a `plugin.py`: builders that turn a few answers
+into a part or a whole assembly, and commands that run your own Python, each
+with its own icon and ribbon tab. **Manage Plugins → New Plugin** writes a
+working one to start from, and Reload picks up your edits at once. An AI
+agent can write one for you too. The guide: [docs/plugins.md](docs/plugins.md).
+
+---
+
+<div align="center">
+
+Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [Contributors](CONTRIBUTORS.md)
+
+[![I did my own Inventor](https://idmo.app/badge/inventcraft)](https://idmo.app/p/inventcraft)
+
+</div>
+
+---
+
+## Everything it does, in detail
 
 **Sketching**
 - Line chains, circle, arc, spline, point
