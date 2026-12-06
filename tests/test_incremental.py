@@ -76,6 +76,9 @@ def full(doc):
     """The same definition, built from nothing with reuse switched off."""
     fresh = Document()
     fresh.load_dict(json.loads(json.dumps(doc.to_dict())))
+    # in the same folder, so what it finds beside it (a decal's picture)
+    # it finds as the document does
+    fresh.path = doc.path
     fresh.rules.trusted = True
     fresh.rollback_index = doc.rollback_index
     was = document_module.REUSE_RESULTS
