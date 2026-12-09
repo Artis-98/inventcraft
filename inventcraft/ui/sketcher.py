@@ -973,6 +973,9 @@ class SketchEditor(QtCore.QObject):
         if self.sketch is None:
             return None
         tol = 12.0 * self.viewport.pixel_scale()
+        hit = self._dimension_label_hit(u, v)
+        if hit is not None:
+            return hit
         for c in self.sketch.constraints.values():
             if not c.is_dimension:
                 continue
@@ -983,6 +986,42 @@ class SketchEditor(QtCore.QObject):
             if math.hypot(pos[0] - u, pos[1] - v) < tol:
                 return c.id
         return None
+
+    # the label's text as drawn: 15 px high, its characters about this
+    # wide each, starting at its point and running right and up from it
+    LABEL_HEIGHT = 15.0
+    LABEL_CHAR = 0.62
+    LABEL_PAD = 5.0
+
+    def _dimension_label_hit(self, u: float, v: float) -> Optional[int]:
+        """The dimension whose written value is under (u, v), anywhere on
+        it.  The text is drawn starting at its point, so a circle round that
+        point took only the first digits (GitHub #42)."""
+        labels = self.__dict__.get("_dim_labels") or {}
+        if not labels:
+            return None
+        vp = self.viewport
+        try:
+            x, y = vp.project(self._to3d((u, v)))
+        except Exception:
+            return None
+        h, pad = self.LABEL_HEIGHT, self.LABEL_PAD
+        best, best_d = None, None
+        for cid, (text, at) in labels.items():
+            c = self.sketch.constraints.get(cid)
+            if c is None or not c.is_dimension:
+                continue
+            try:
+                lx, ly = vp.project(self._to3d(at))
+            except Exception:
+                continue
+            w = max(1, len(text)) * h * self.LABEL_CHAR
+            if (lx - pad <= x <= lx + w + pad
+                    and ly - h - pad <= y <= ly + pad):
+                d = abs(x - (lx + w / 2.0)) + abs(y - (ly - h / 2.0))
+                if best_d is None or d < best_d:
+                    best, best_d = cid, d
+        return best
 
     def _picked_midpoint(self, eid: int, u: float, v: float) -> bool:
         """Whether this click landed on a line's middle rather than its run.
@@ -4461,6 +4500,7 @@ class SketchEditor(QtCore.QObject):
     def render(self) -> None:
         vp = self.viewport
         vp.clear_overlay()
+        self._dim_labels = {}
         if self.sketch is None:
             vp.redraw()
             return
@@ -4791,6 +4831,11 @@ class SketchEditor(QtCore.QObject):
             text = "(%s)" % text
         where = self._to3d(label_pos)
         vp.draw_text(text, where, colour, 15.0, preview=preview)
+        if not preview:
+            # what was written and where, so the whole label can be clicked
+            # and not only the spot it starts at (GitHub #42)
+            self.__dict__.setdefault("_dim_labels", {})[c.id] = (
+                text, tuple(label_pos))
         return where
 
     # -- other sketches, shown for reference -------------------------------

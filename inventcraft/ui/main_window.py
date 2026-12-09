@@ -5913,17 +5913,27 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._pending_plane_pick = True
         self.set_pick_mode("face")
-        # every datum *and* work plane is offered, so a plane you built
-        # earlier can be sketched on directly
-        self.viewport.show_plane_picker(self.document.planes,
-                                        self._picker_size())
+        doc = self.document
+        planes = doc.planes
+        if doc.shape is not None and not doc.shape.IsNull():
+            # A part with a body offers its faces, and the work planes you
+            # made; the origin planes laid over the model covered the very
+            # faces you were after (GitHub #41), so they are picked in the
+            # tree instead.
+            planes = {k: v for k, v in planes.items()
+                      if k not in ("XY", "XZ", "YZ")}
+        if planes:
+            self.viewport.show_plane_picker(planes, self._picker_size())
 
         if self.document.shape is None:
             self.viewport.set_view("iso")
         self.status_message.setStyleSheet("")
         self.status_message.setText(
-            "Pick a plane to sketch on - the three origin planes are shown, "
-            "or click any flat face of the model. Esc to cancel.")
+            "Pick a plane to sketch on: the three origin planes are shown, "
+            "or click any flat face of the model. Esc to cancel."
+            if self.document.shape is None else
+            "Click a flat face of the model to sketch on, or a plane in the "
+            "tree. Esc to cancel.")
 
     def start_sketch_on_plane(self, key: str) -> None:
         plane = STANDARD_PLANES.get(key) or self.document.planes.get(key)
@@ -8589,6 +8599,25 @@ class MainWindow(QtWidgets.QMainWindow):
         dialog = self._active_dialog
         if dialog is not None and hasattr(dialog, "on_tree_pick"):
             if dialog.on_tree_pick(kind, key):
+                return
+        if getattr(self, "_pending_plane_pick", False)                 and not self.editor.active:
+            # New Sketch is waiting for a plane: one clicked in the tree is
+            # it, hidden or not (GitHub #41)
+            name = key if kind == "plane" else None
+            if kind == "feature":
+                from ..core.features import WorkPlaneFeature
+                try:
+                    feature = self.document.feature(int(key))
+                except (TypeError, ValueError):
+                    feature = None
+                if isinstance(feature, WorkPlaneFeature):
+                    name = feature.name
+            if name and (name in self.document.planes
+                         or name in STANDARD_PLANES):
+                self._pending_plane_pick = False
+                self.viewport.hide_plane_picker()
+                self.set_pick_mode(None)
+                self.start_sketch_on_plane(name)
                 return
         if not self.editor.active or self.editor.tool != "project":
             return
