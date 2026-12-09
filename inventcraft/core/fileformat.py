@@ -483,6 +483,68 @@ def rebase_path(stored: str, base_dir: str, levels: int = 4) -> Optional[str]:
     return None
 
 
+def moved_roots(old_path: str, new_path: str) -> Optional[Tuple[str, str]]:
+    """Where a folder went, from one file found again by hand.
+
+    ``/mnt/a/v1/parts/bolt.icpart`` found at ``/run/b/v1/parts/bolt.icpart``
+    says ``/mnt/a`` is now ``/run/b``: the folders the two paths share at
+    their ends moved together, so every other file under the old one is
+    looked for under the new (GitHub #36, a drive mounted somewhere else).
+    None when the file names differ, since then nothing else can follow.
+    """
+    a = [p for p in os.path.normpath(old_path).replace("\\", "/").split("/")]
+    b = [p for p in os.path.normpath(new_path).replace("\\", "/").split("/")]
+    if not a or not b or os.path.normcase(a[-1]) != os.path.normcase(b[-1]):
+        return None
+    same = 0
+    while (same < min(len(a), len(b)) - 1
+           and os.path.normcase(a[-2 - same]) == os.path.normcase(b[-2 - same])):
+        same += 1
+    old_root = "/".join(a[:len(a) - 1 - same]) or "/"
+    new_root = "/".join(b[:len(b) - 1 - same]) or "/"
+    return os.path.normpath(old_root), os.path.normpath(new_root)
+
+
+def follow_move(path: str, roots: Tuple[str, str]) -> Optional[str]:
+    """``path`` under the old root, if it is there under the new one."""
+    old_root, new_root = roots
+    try:
+        inside = os.path.relpath(os.path.normpath(path), old_root)
+    except ValueError:                  # another drive on Windows
+        return None
+    if inside == ".." or inside.startswith(".." + os.sep) or \
+            os.path.isabs(inside):
+        return None
+    candidate = os.path.normpath(os.path.join(new_root, inside))
+    return candidate if os.path.isfile(candidate) else None
+
+
+def relink(references: List["ComponentRef"], base_dir: str,
+           found: "ComponentRef", new_path: str) -> int:
+    """Point a missing reference at where its file is now, and every other
+    missing one from the same old folder with it.  How many were mended."""
+    def where_it_was(ref):
+        if os.path.isabs(ref.path) or not base_dir:
+            return os.path.normpath(ref.path)
+        return os.path.normpath(os.path.join(base_dir, ref.path))
+
+    old = where_it_was(found)
+    roots = moved_roots(old, new_path)
+    found.path = relative_path(new_path, base_dir) if base_dir else new_path
+    found.name = os.path.basename(new_path)
+    mended = 1
+    if roots is None:
+        return mended
+    for ref in references:
+        if ref is found or not ref.path or ref.resolve(base_dir or ""):
+            continue
+        moved = follow_move(where_it_was(ref), roots)
+        if moved:
+            ref.path = relative_path(moved, base_dir) if base_dir else moved
+            mended += 1
+    return mended
+
+
 @dataclass
 class BrokenLink:
     reference: ComponentRef

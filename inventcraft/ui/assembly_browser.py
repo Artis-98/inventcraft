@@ -124,6 +124,8 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     suppress_toggled = QtCore.Signal(int)
     isolate_requested = QtCore.Signal(int)
     replace_requested = QtCore.Signal(int)
+    # a component whose file is gone: where it is now (GitHub #36)
+    locate_requested = QtCore.Signal(int)
     # 0 for the assembly itself, else the component's occurrence id
     properties_requested = QtCore.Signal(int)
     open_location_requested = QtCore.Signal(int)
@@ -197,6 +199,14 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         # whose features can be opened
         self.active = None
         self.active_path = ""
+        # the part tree's own menu for a feature of the part edited in
+        # place, handed in by the window: a feature id -> QMenu or None.
+        # So a feature in here can be renamed, deleted, suppressed and the
+        # rest exactly as in the part's own tree (GitHub #39)
+        self.part_menu = None
+        # and its Delete and F2: a feature id, and a feature id plus name
+        self.part_delete = None
+        self.part_rename = None
         # hands back the document behind a component path, so Modeling has
         # something to list.  The assembly only ever loaded the shapes.
         self.document_for = None
@@ -553,13 +563,22 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             self._add_part_folders(item, part, occurrence.id)
         for feature in features:
             child = QtWidgets.QTreeWidgetItem(item, [feature.name])
-            child.setIcon(0, icons.icon(getattr(feature, "icon", "feature"),
-                                        16))
+            sketch = getattr(feature, "sketch", None)
+            pinned = (feature.type_name == "sketch" and sketch is not None
+                      and getattr(sketch, "solve_message", "")
+                      == "fully constrained")
+            icon = getattr(feature, "icon", "feature")
+            # a fully constrained sketch wears its pin here too (GitHub #39)
+            child.setIcon(0, icons.pinned(icon, 16) if pinned
+                          else icons.icon(icon, 16))
             child.setData(0, ROLE_ID, feature.id)
             child.setData(0, ROLE_KIND, "feature")
             child.setData(0, ROLE_OWNER, occurrence.id)
             child.setData(0, ROLE_TYPE, getattr(feature, "type_name", ""))
-            child.setToolTip(0, feature.summary())
+            child.setToolTip(0, feature.summary() + (
+                "\nFully constrained" if pinned else ""))
+            if getattr(feature, "error", None):
+                child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
             if getattr(feature, "suppressed", False):
                 f = child.font(0)
                 f.setItalic(True)
@@ -844,6 +863,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         elif kind == "frame_member":
             self._set_hovered(("frame_member", int(item.data(0, ROLE_ID)),
                                int(item.data(0, ROLE_OWNER))))
+        elif kind == "feature" and self.active is not None                 and item.data(0, ROLE_OWNER) == self.active:
+            # a feature of the part edited in place, lit up in the view as
+            # its own tree does (GitHub #39)
+            self._set_hovered(("feature", int(item.data(0, ROLE_ID)),
+                               int(self.active)))
         elif kind in ("origin_item", "plane"):
             # an origin's plane, axis or point: the assembly's, or a part's
             self._set_hovered(("origin:%s" % item.data(0, ROLE_ID),
@@ -929,6 +953,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         if kind == "feature" and item.data(0, ROLE_OWNER) == self.active:
             # a feature of the part edited in place, as its own tree has it
             fid = int(item.data(0, ROLE_ID))
+            if self.part_menu is not None:
+                part = self.part_menu(fid)
+                if part is not None:
+                    show_tree_menu(part, self, pos)
+                    return
             menu.addAction(icons.icon("edit", 16), "Edit Feature"
                            ).triggered.connect(
                 lambda: self.feature_activated.emit(fid))
@@ -973,6 +1002,14 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                                 "own tab, or go to that tab if it is open")
             open_tab.triggered.connect(lambda: self.open_requested.emit(oid))
 
+            if (occurrence.error or "").startswith("file not found"):
+                locate = menu.addAction(icons.icon("open", 16),
+                                        "Find Missing File...")
+                locate.setToolTip(
+                    "Show where this file is now; every other missing file "
+                    "from the same folder is found with it")
+                locate.triggered.connect(
+                    lambda: self.locate_requested.emit(oid))
             replace = menu.addAction(icons.icon("replace", 16), "Replace...")
             replace.setToolTip("Another file in its place, its constraints "
                                "kept where the new part has the same faces "
@@ -1209,7 +1246,22 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         else:
             self.constraint_delete_requested.emit(item_id)
 
+    def _selected_part_features(self) -> List[int]:
+        """Features of the part edited in place that are selected."""
+        if self.active is None:
+            return []
+        return [int(i.data(0, ROLE_ID)) for i in self.selectedItems()
+                if i.data(0, ROLE_KIND) == "feature"
+                and i.data(0, ROLE_OWNER) == self.active]
+
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        features = self._selected_part_features()
+        if features and event.key() == QtCore.Qt.Key_Delete                 and self.part_delete is not None:
+            self.part_delete(features[0])
+            return
+        if features and event.key() == QtCore.Qt.Key_F2                 and self.part_rename is not None:
+            self.part_rename(features[0])
+            return
         if event.key() == QtCore.Qt.Key_Delete:
             occurrences = self.selected_occurrence_ids()
             constraints = self.selected_constraint_ids()

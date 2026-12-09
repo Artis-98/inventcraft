@@ -81,6 +81,26 @@ class Project:
         self.recent = []
         self.save()
 
+    def relink(self, old_path: str, new_path: str) -> int:
+        """A document on the list found again somewhere else: point it
+        there, and every other missing one from the same old folder with
+        it (GitHub #36).  How many were mended."""
+        roots = fileformat.moved_roots(old_path, new_path)
+        mended = 0
+        for entry in self.recent:
+            path = entry.get("path", "")
+            if os.path.normcase(path) == os.path.normcase(old_path):
+                entry["path"] = os.path.abspath(new_path)
+                mended += 1
+            elif roots and path and not os.path.exists(path):
+                moved = fileformat.follow_move(path, roots)
+                if moved:
+                    entry["path"] = moved
+                    mended += 1
+        if mended:
+            self.save()
+        return mended
+
     def forget_paths(self, paths) -> int:
         """Take these documents off the recent list, leaving the files and
         the rest of the list alone.  How many came off."""

@@ -343,11 +343,26 @@ class StartPage(QtWidgets.QWidget):
         menu.addAction("Open", lambda: self._activate(item))
         menu.addAction("Open Containing Folder",
                        lambda: self._show_folder(item))
+        path = item.data(QtCore.Qt.UserRole) or ""
+        if path and not os.path.exists(path):
+            menu.addAction("Find Missing File...",
+                           lambda: self._locate(path))
         menu.addSeparator()
         menu.addAction("Remove from Recent" if len(chosen) == 1 else
                        "Remove %d from Recent" % len(chosen),
                        self._remove_selected)
         menu.exec(self.recent_list.viewport().mapToGlobal(pos))
+
+    def _locate(self, path: str) -> None:
+        """Where a missing document is now; the others missing from the
+        same folder are found with it (GitHub #36)."""
+        name = os.path.basename(path)
+        found, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Find %s" % name, self.projects.active().folder,
+            "%s;;All files (*)" % name)
+        if found:
+            self.projects.active().relink(path, found)
+            self.refresh()
 
     def _show_folder(self, item: QtWidgets.QListWidgetItem) -> None:
         path = item.data(QtCore.Qt.UserRole) or ""

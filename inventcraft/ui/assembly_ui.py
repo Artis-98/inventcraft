@@ -828,6 +828,7 @@ class AssemblyController(QtCore.QObject):
         b.suppress_toggled.connect(self.toggle_suppress)
         b.isolate_requested.connect(self.isolate)
         b.replace_requested.connect(self.replace_component)
+        b.locate_requested.connect(self.locate_component)
         b.change_size_requested.connect(self.change_size)
         b.properties_requested.connect(self.component_properties)
         b.action_requested.connect(
@@ -1226,6 +1227,14 @@ class AssemblyController(QtCore.QObject):
         """Light up in the view what the pointer is over in the tree: a
         component, or one member of a frame, so a long list of members
         can be told apart without clicking each."""
+        host = self.host
+        if getattr(host, "in_place", None) and host.in_part:
+            # inside a part edited in place its features are what the rows
+            # are, lit up the way the part's own tree lights them (#39)
+            host._tree_hovered("feature" if kind == "feature" else "",
+                               str(item_id) if kind == "feature" else "")
+            if kind == "feature":
+                return
         vp = self.viewport
         vp.remove_drawn(getattr(self, "_hover_drawn", []))
         self._hover_drawn = []
@@ -1833,6 +1842,47 @@ class AssemblyController(QtCore.QObject):
         if not path:
             return
         self.replace_with(occurrence_id, path)
+
+    def locate_component(self, occurrence_id: int) -> None:
+        """Ask where a missing component's file is now."""
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        name = occurrence.ref.name or os.path.basename(occurrence.ref.path)
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self.host, "Find %s" % name,
+            doc.base_dir or self.host.project_folder(),
+            "%s;;Parts and assemblies (%s);;All files (*)" % (
+                name, fileformat.patterns(fileformat.PART,
+                                          fileformat.ASSEMBLY)))
+        if path:
+            self.relink(occurrence_id, path)
+
+    def relink(self, occurrence_id: int, path: str) -> int:
+        """A missing component's file is at ``path``: point it there, and
+        every other missing one from the same old folder after it, which
+        is what a moved folder or a drive mounted somewhere else needs
+        (GitHub #36).  How many were found."""
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return 0
+        doc.push_undo()
+        refs = [o.ref for o in doc.occurrences]
+        mended = fileformat.relink(refs, doc.base_dir or "",
+                                   occurrence.ref, os.path.abspath(path))
+        doc.modified = True
+        self.rebuild()
+        still = sum(1 for o in doc.occurrences
+                    if (o.error or "").startswith("file not found"))
+        host = self.host
+        host.status_message.setStyleSheet("")
+        host.status_message.setText(
+            "Found %d missing file%s%s. Save the assembly to keep it."
+            % (mended, "" if mended == 1 else "s",
+               ", %d still missing" % still if still else ""))
+        return mended
 
     def replace_with(self, occurrence_id: int, path: str):
         """Another file in a component's place, its constraints kept where

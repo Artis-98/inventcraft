@@ -1892,6 +1892,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.browser, self)
         self.assembly_ui.browser.document_for = self.component_document
         self.assembly_ui.browser.feature_activated.connect(self.edit_feature)
+        # a part edited in place keeps its own tree's menu, Delete and F2
+        # in the assembly's tree, where its features are shown (GitHub #39)
+        self.assembly_ui.browser.part_menu = self._in_place_feature_menu
+        self.assembly_ui.browser.part_delete = self.delete_feature
+        self.assembly_ui.browser.part_rename = self._in_place_rename
         self.browser_stack.addWidget(self.assembly_panel)
         self.browser_stack.addWidget(self.cam_ui.browser)
         self.browser_stack.addWidget(self.drawing_ui.browser)
@@ -7609,6 +7614,33 @@ class MainWindow(QtWidgets.QMainWindow):
             })
         return out
 
+    def _in_place_feature_item(self, feature_id: int):
+        """The part tree's row for a feature of the part edited in place.
+
+        The part tree is kept on that part while it is edited in place,
+        though the assembly's tree is the one on screen, so its menus,
+        which already know everything a feature can do, are used as they
+        are rather than copied into the assembly's tree and left behind
+        every time one is added."""
+        from . import browser as browser_mod
+        if not self.in_place or not self.in_part:
+            return None
+        if self.browser._doc is not self.document:
+            self.browser.set_document(self.document)
+        for item in self.browser._iter_items():
+            if item.data(0, browser_mod.ROLE_KIND) == "feature"                     and item.data(0, browser_mod.ROLE_ID) == feature_id:
+                return item
+        return None
+
+    def _in_place_feature_menu(self, feature_id: int):
+        item = self._in_place_feature_item(feature_id)
+        return self.browser.menu_for(item) if item is not None else None
+
+    def _in_place_rename(self, feature_id: int) -> None:
+        feature = self.document.feature(feature_id) if self.in_part else None
+        if feature is not None:
+            self.browser._rename(feature_id, feature.name)
+
     def _show_in_place(self, document) -> None:
         """Point the whole window at one document, without opening a tab."""
         is_assembly = isinstance(document, AssemblyDocument)
@@ -7626,6 +7658,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.rebuild()
         else:
             self.assembly_ui.ghosts = []
+            # the part tree follows the part, hidden behind the assembly's,
+            # so its menus act on the part being edited (GitHub #39)
+            self.browser.set_document(document)
             self.rebuild(keep_camera=True)
             # The tree does not change when you step into a part: the
             # assembly stays, the part is bolted inside it, and its
@@ -8432,7 +8467,10 @@ class MainWindow(QtWidgets.QMainWindow):
         vp.remove_drawn(getattr(self, "_tree_pick_drawn", []))
         self._tree_pick_drawn = []
         doc = self.document
-        if (doc is None or self.in_assembly or self.editor.active
+        projecting = (self.editor.active
+                      and getattr(self.editor, "tool", None) == "project")
+        if (doc is None or self.in_assembly
+                or (self.editor.active and not projecting)
                 or not hasattr(doc, "planes")):
             vp.redraw()
             return
@@ -8663,13 +8701,25 @@ class MainWindow(QtWidgets.QMainWindow):
             self.viewport.show_hover(None)
 
     def _hover_neighbour_edge(self, x: int, y: int) -> None:
-        """While Project Geometry runs in a part edited in place, light up
-        the edge of a part beside it that a click here would take."""
+        """While Project Geometry runs, light up the line a click here would
+        take that the model's own highlight does not: a line of another
+        sketch on show (GitHub #38), or in a part edited in place the edge
+        of a part beside it.  A model edge or corner under the pointer is
+        lit up by the view itself and wins."""
         edge = None
-        if (self.in_place and self.editor.active
+        if (self.editor.active
                 and getattr(self.editor, "tool", None) == "project"):
-            found = self._neighbour_edge_at(x, y)
-            edge = found[0] if found is not None else None
+            ctx = self.viewport.context
+            on_model = False
+            try:
+                on_model = ctx.HasDetected() and ctx.HasDetectedShape()
+            except Exception:
+                pass
+            if not on_model:
+                edge = self._reference_edge_at(x, y)
+                if edge is None and self.in_place:
+                    found = self._neighbour_edge_at(x, y)
+                    edge = found[0] if found is not None else None
         if edge is self._hovered_edge or (
                 edge is not None and self._hovered_edge is not None
                 and edge.IsSame(self._hovered_edge)):
@@ -8756,31 +8806,51 @@ class MainWindow(QtWidgets.QMainWindow):
         return next((f.id for f in self.document.sketch_features()
                      if f.sketch is sketch), 0)
 
+    def _reference_edges(self, sketch) -> list:
+        """(entity id, edge, points along it) for every line and curve of a
+        sketch on show, kept while the sketch is unchanged: the pointer
+        asks for them on every move while Project Geometry runs, and
+        making the edges again each time is what that cannot afford."""
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        cache = self.__dict__.setdefault("_reference_edge_cache", {})
+        key = (id(sketch), len(sketch.entities), len(sketch.points),
+               tuple((p.x, p.y) for p in list(sketch.points.values())[:64]))
+        held = cache.get(id(sketch))
+        if held is not None and held[0] == key:
+            return held[1]
+        out = []
+        for eid, entity in sketch.entities.items():
+            if entity.kind == "point":
+                continue
+            try:
+                edge = kernel._sketch_edge(sketch, eid)
+            except Exception:
+                edge = None
+            if edge is None:
+                continue
+            curve = BRepAdaptor_Curve(edge)
+            u0, u1 = curve.FirstParameter(), curve.LastParameter()
+            steps = 1 if entity.kind == "line" else 32
+            points = []
+            for i in range(steps + 1):
+                p = curve.Value(u0 + (u1 - u0) * i / steps)
+                points.append((p.X(), p.Y(), p.Z()))
+            out.append((eid, edge, points))
+        if len(cache) > 64:
+            cache.clear()
+        cache[id(sketch)] = (key, out)
+        return out
+
     def _reference_edge_at(self, x: int, y: int, with_source: bool = False):
         """The edge of a visible sketch (not the one being edited) under a
         click in the view, within a few pixels, or None; with
         ``with_source``, (edge, {"sketch": id, "entity": id}) to tie a
         projection of it to that line."""
-        from OCP.BRepAdaptor import BRepAdaptor_Curve
         best, best_d = None, self.REFERENCE_PICK_PIXELS
         source = None
         for sketch in getattr(self.editor, "references", None) or []:
-            for eid, entity in sketch.entities.items():
-                if entity.kind == "point":
-                    continue
-                try:
-                    edge = kernel._sketch_edge(sketch, eid)
-                except Exception:
-                    edge = None
-                if edge is None:
-                    continue
-                curve = BRepAdaptor_Curve(edge)
-                u0, u1 = curve.FirstParameter(), curve.LastParameter()
-                steps = 1 if entity.kind == "line" else 32
-                screen = []
-                for i in range(steps + 1):
-                    p = curve.Value(u0 + (u1 - u0) * i / steps)
-                    screen.append(self.viewport.project((p.X(), p.Y(), p.Z())))
+            for eid, edge, points in self._reference_edges(sketch):
+                screen = [self.viewport.project(p) for p in points]
                 for (ax, ay), (bx, by) in zip(screen, screen[1:]):
                     dx, dy = bx - ax, by - ay
                     span = dx * dx + dy * dy
