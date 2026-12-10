@@ -366,6 +366,13 @@ class RibbonTab(QtWidgets.QWidget):
         super().resizeEvent(event)
         self.fit()
 
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        super().showEvent(event)
+        # a translation puts its words on the buttons as they come on
+        # screen, after the last fit: measured with the English, a German
+        # or Russian tab overflowed and its big buttons lost their captions
+        QtCore.QTimer.singleShot(0, self.fit)
+
     def _needed(self) -> int:
         margins = self._layout.contentsMargins()
         return (sum(panel.sizeHint().width() for panel in self.panels)
