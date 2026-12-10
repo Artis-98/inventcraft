@@ -561,32 +561,54 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             # what the part's own tree shows at the top, Solid Bodies and
             # Model States: stepping into a part in an assembly lost both
             self._add_part_folders(item, part, occurrence.id)
+        # a sketch an extrude or the like used sits under it, as the
+        # part's own tree has it (GitHub #39), unless it is shared
+        from .browser import ModelBrowser
+        consumers = ModelBrowser._consumers(part)
+
+        def shared(feature) -> bool:
+            if getattr(feature, "shared", False):
+                return True
+            return sum(1 for f in features if f.type_name != "sketch"
+                       and feature.id in f.depends_on()) > 1
+
         for feature in features:
-            child = QtWidgets.QTreeWidgetItem(item, [feature.name])
-            sketch = getattr(feature, "sketch", None)
-            pinned = (feature.type_name == "sketch" and sketch is not None
-                      and getattr(sketch, "solve_message", "")
-                      == "fully constrained")
-            icon = getattr(feature, "icon", "feature")
-            # a fully constrained sketch wears its pin here too (GitHub #39)
-            child.setIcon(0, icons.pinned(icon, 16) if pinned
-                          else icons.icon(icon, 16))
-            child.setData(0, ROLE_ID, feature.id)
-            child.setData(0, ROLE_KIND, "feature")
-            child.setData(0, ROLE_OWNER, occurrence.id)
-            child.setData(0, ROLE_TYPE, getattr(feature, "type_name", ""))
-            child.setToolTip(0, feature.summary() + (
-                "\nFully constrained" if pinned else ""))
-            if getattr(feature, "error", None):
-                child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
-            if getattr(feature, "suppressed", False):
-                f = child.font(0)
-                f.setItalic(True)
-                child.setFont(0, f)
-            if not live:
-                # visible, but not yours to change until the part is
-                # activated, which is the rule Inventor enforces too
-                child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+            if consumers.get(feature.id) is not None and not shared(feature):
+                continue                    # under the feature that used it
+            row = self._feature_row(item, feature, occurrence.id, live)
+            for child in features:
+                if (consumers.get(child.id) == feature.id
+                        and not shared(child)):
+                    self._feature_row(row, child, occurrence.id, live)
+
+    def _feature_row(self, parent, feature, owner: int, live: bool):
+        """One feature of a component's part, as a row of the tree."""
+        child = QtWidgets.QTreeWidgetItem(parent, [feature.name])
+        sketch = getattr(feature, "sketch", None)
+        pinned = (feature.type_name == "sketch" and sketch is not None
+                  and getattr(sketch, "solve_message", "")
+                  == "fully constrained")
+        icon = getattr(feature, "icon", "feature")
+        # a fully constrained sketch wears its pin here too (GitHub #39)
+        child.setIcon(0, icons.pinned(icon, 16) if pinned
+                      else icons.icon(icon, 16))
+        child.setData(0, ROLE_ID, feature.id)
+        child.setData(0, ROLE_KIND, "feature")
+        child.setData(0, ROLE_OWNER, owner)
+        child.setData(0, ROLE_TYPE, getattr(feature, "type_name", ""))
+        child.setToolTip(0, feature.summary() + (
+            "\nFully constrained" if pinned else ""))
+        if getattr(feature, "error", None):
+            child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
+        if getattr(feature, "suppressed", False):
+            f = child.font(0)
+            f.setItalic(True)
+            child.setFont(0, f)
+        if not live:
+            # visible, but not yours to change until the part is
+            # activated, which is the rule Inventor enforces too
+            child.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+        return child
 
     def _add_part_folders(self, item, part, owner: int) -> None:
         """Solid Bodies and Model States of the part edited in place."""

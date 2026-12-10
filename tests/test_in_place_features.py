@@ -18,9 +18,9 @@ from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
 from inventcraft.core.assembly import AssemblyDocument                   # noqa: E402
 from inventcraft.core.document import Document                           # noqa: E402
-from inventcraft.core.features import (PrimitiveFeature,                 # noqa: E402
-                                       SketchFeature)
-from inventcraft.core.sketch import Sketch                               # noqa: E402
+from inventcraft.core.features import (ExtrudeFeature,                   # noqa: E402
+                                       PrimitiveFeature, SketchFeature)
+from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
 from inventcraft.ui.assembly_browser import (ROLE_ID, ROLE_KIND,         # noqa: E402
                                              ROLE_OWNER)
 from inventcraft.ui.main_window import MainWindow                        # noqa: E402
@@ -52,6 +52,14 @@ sk.add_point(5.0, 5.0, fixed=True)
 doc.add_feature(SketchFeature(name="Pinned", sketch=sk))
 doc.add_feature(PrimitiveFeature(kind="box", a="40", b="30", c="10"))
 doc.add_feature(PrimitiveFeature(kind="box", a="10", b="10", c="30"))
+profile = SketchFeature(name="Profile")
+profile.sketch = Sketch(STANDARD_PLANES["XY"], "Profile")
+profile.sketch.add_circle((60.0, 0.0), 5.0)
+doc.add_feature(profile)
+pin = ExtrudeFeature()
+pin.distance = "8"
+pin.profiles.add(profile.id, (60.0, 0.0))
+doc.add_feature(pin)
 doc.rebuild()
 PLATE = doc.save(os.path.join(WORK, "plate"))
 asm = AssemblyDocument()
@@ -78,8 +86,15 @@ def features():
 part = win.document
 ids = [f.id for f in part.features]
 sketch_id, box_id, post_id = ids[0], ids[1], ids[2]
+profile_id, pin_id = ids[3], ids[4]
 rows = features()
-check("the three features are listed", set(rows) == set(ids), rows)
+check("every feature is listed", set(rows) == set(ids), rows)
+check("a sketch an extrude used sits under it, as in the part's own tree",
+      rows[profile_id].parent() is rows[pin_id],
+      rows[profile_id].parent() and rows[profile_id].parent().text(0))
+check("and a sketch nothing used stays at the top",
+      rows[sketch_id].parent() is not None
+      and rows[sketch_id].parent().data(0, ROLE_KIND) != "feature")
 check("the fully constrained sketch says so",
       "Fully constrained" in rows[sketch_id].toolTip(0),
       rows[sketch_id].toolTip(0))
