@@ -340,6 +340,22 @@ for _key, _colour, _name in (("midnight", "#263a64", "Midnight Navy"),
                               _mix(_mix("#0b0d10", _colour, 0.5), "#ffffff",
                                    0.35))
 
+# What is picked in the view, and what the pointer is over, in each
+# scheme's own colour, light and dark alike: a picked face was orange in
+# every scheme, and read as paint (the plain Light and Dark keep theirs)
+SELECTION = {
+    "midnight": ("#2f7cf6", "#7cc8ff"),     # bright blue, light cyan
+    "copper": ("#e2703a", "#f5b48d"),       # copper, light copper
+    "charcoal": ("#4f8ec4", "#a3c8e6"),     # steel, light steel
+    "olive": ("#8bb021", "#cbe07c"),        # moss, light moss
+}
+for _key, (_picked, _hover) in SELECTION.items():
+    for _scheme in (_key, _key + "_light"):
+        if _scheme in THEMES:
+            THEMES[_scheme] = dict(THEMES[_scheme],
+                                   highlight=_linear(_picked),
+                                   preselect=_linear(_hover))
+
 # which beaver goes on the window and the taskbar: the tile in the
 # scheme's own colour, from inventcraft/ui/brand/<folder> ("" is the navy one)
 THEME_BRAND = {"midnight": "", "copper": "copper", "charcoal": "charcoal",

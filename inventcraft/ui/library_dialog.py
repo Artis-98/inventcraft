@@ -509,7 +509,7 @@ class LibraryDialog(QtWidgets.QDialog):
                 continue
             item = QtWidgets.QTreeWidgetItem([child.name])
             item.setData(0, ROLE_PATH, child.path)
-            item.setIcon(0, icons.icon("open", 16))
+            item.setIcon(0, icons.icon("folder", 16))
             if child.disk:
                 item.setToolTip(0, child.disk)
                 # it may have folders in it, read when it is opened
@@ -562,7 +562,7 @@ class LibraryDialog(QtWidgets.QDialog):
             self.tree.blockSignals(False)
         self.view.clear()
         for child in folder.folders.values():
-            entry = QtWidgets.QListWidgetItem(icons.icon("open", 40),
+            entry = QtWidgets.QListWidgetItem(icons.icon("folder", 40),
                                               child.name)
             entry.setData(ROLE_PATH, child.path)
             entry.setSizeHint(QtCore.QSize(180, 104))

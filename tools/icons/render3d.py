@@ -391,6 +391,10 @@ exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models056.py"), encoding="utf-8").read(),
              "models056.py", "exec"), globals())
+# 0.6.0's library folders
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "models_folder.py"), encoding="utf-8").read(),
+             "models_folder.py", "exec"), globals())
 MODELS.update(MORE)
 # drawn icons that read better than their renders, picked 2026-11-18
 FLAT = {"move", "replace", "sm_perforation",
