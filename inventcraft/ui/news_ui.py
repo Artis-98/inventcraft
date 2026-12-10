@@ -78,9 +78,13 @@ class NewsBar(QtWidgets.QFrame):
             first = first[:117] + "..."
         self.message.setText("%s   %s" % (notice.title, first)
                              if first else notice.title)
+        if notice.kind == "changelog":
+            # the notes are markdown: their first line, without the marks
+            self.message.setText(notice.title)
         self.open_button.setText({"stars": "Rate", "question": "Answer",
-                                  "project": "Send yours"}.get(notice.kind,
-                                                              "Read"))
+                                  "project": "Send yours",
+                                  "changelog": "What's new"}.get(
+                                      notice.kind, "Read"))
         self.setVisible(True)
 
 
@@ -132,7 +136,15 @@ class NoticeDialog(QtWidgets.QDialog):
         title.setWordWrap(True)
         title.setStyleSheet("font-size: 17px; font-weight: 600;")
         layout.addWidget(title)
-        if notice.body:
+        if notice.kind == "changelog":
+            # the release notes in full, as written: headings, bold, lists
+            self.resize(680, 620)
+            notes = QtWidgets.QTextBrowser()
+            notes.setOpenExternalLinks(False)
+            notes.setOpenLinks(False)
+            notes.setMarkdown(notice.body)
+            layout.addWidget(notes, 1)
+        elif notice.body:
             body = QtWidgets.QLabel(notice.body)
             body.setTextFormat(QtCore.Qt.PlainText)
             body.setWordWrap(True)
@@ -169,7 +181,8 @@ class NoticeDialog(QtWidgets.QDialog):
         elif kind == "project":
             self._project_fields(layout)
 
-        layout.addStretch(1)
+        if notice.kind != "changelog":
+            layout.addStretch(1)
         self.status = QtWidgets.QLabel("")
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color: %s;" % C.warn)
@@ -185,7 +198,7 @@ class NoticeDialog(QtWidgets.QDialog):
         buttons.addStretch(1)
         buttons.addWidget(later)
         self.send_button = QtWidgets.QPushButton(
-            "OK" if kind == "info" else "Send")
+            "OK" if kind in ("info", "changelog") else "Send")
         self.send_button.setProperty("primary", True)
         self.send_button.setDefault(True)
         self.send_button.clicked.connect(self._send)
@@ -280,7 +293,7 @@ class NoticeDialog(QtWidgets.QDialog):
         return out
 
     def _send(self) -> None:
-        if self.notice.kind == "info":
+        if self.notice.kind in ("info", "changelog"):
             self._close("answered")
             return
         given = self.answer()
@@ -336,7 +349,12 @@ class NewsController(QtCore.QObject):
 
     def fetch(self) -> None:
         def run():
-            self._fetched.done.emit(news.fetch())
+            found = news.fetch()
+            # after an update, this version's notes come first
+            notes = news.whats_new()
+            if notes is not None and notes.id not in {n.id for n in found}:
+                found.insert(0, notes)
+            self._fetched.done.emit(found)
         threading.Thread(target=run, daemon=True).start()
 
     def _arrived(self, notices: list) -> None:

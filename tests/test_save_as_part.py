@@ -152,6 +152,23 @@ check("File, Save Copy As Part writes it", written
 check("with a picture of it",
       bool(Document.load(written, build=False).thumbnail))
 
+print("a body that is several solids is drawn in its colour")
+from inventcraft.core import kernel as _k                                # noqa: E402
+from inventcraft.core.features import brep_bytes                         # noqa: E402
+group = Document()
+group.stored["g"] = brep_bytes(_k.compound([
+    _k.make_box(10, 10, 10) if hasattr(_k, "make_box") else
+    Document.load(written).shape]))
+group.add_feature(StoredBodyFeature(name="Group", key="g"))
+group.body_colours["Group"] = "#ff0000"
+group.rebuild()
+check("the part says its colour", group.colour_of("Group") == "#ff0000")
+win.viewport._paint = [(b.shape, group.colour_of(b.name))
+                       for b in group.bodies]
+pieces = win.viewport._paint_in(group.shape)
+check("each solid of it gets the colour", len(pieces) == 2 and all(
+    c == "#ff0000" for _s, c in pieces), pieces)
+
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")
 sys.exit(1 if FAILS else 0)

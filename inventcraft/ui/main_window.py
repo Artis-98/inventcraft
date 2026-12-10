@@ -3944,6 +3944,22 @@ class MainWindow(QtWidgets.QMainWindow):
                     "Saved a copy as %s" % os.path.basename(chosen))
                 return True
             path = chosen
+        elif as_new and isinstance(document, AssemblyDocument):
+            # Save As on an assembly offers it as one part as well, each
+            # component a body in its own colours (Save Copy As Part)
+            from .export_dialog import ASSEMBLY_AS_PART, ExportFileDialog
+            dialog = ExportFileDialog(
+                self, "Save As", self.in_project(
+                    document.title
+                    + fileformat.extension_for(document.doc_type)),
+                ASSEMBLY_AS_PART, native=fileformat.save_filter(
+                    document.doc_type).split(";;")[0])
+            chosen, kind, _options = dialog.run()
+            if not chosen:
+                return False
+            if kind == "icpart":
+                return bool(self.save_copy_as_part(chosen))
+            path = chosen
         elif as_new or not path:
             suggested = self.in_project(
                 document.title + fileformat.extension_for(document.doc_type))

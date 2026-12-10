@@ -153,6 +153,20 @@ check("sending closes it as answered", dialog.result_action == "answered")
 ctl._act(by_id["spool"], dialog.result_action)
 check("and the badge counts one fewer", win.ribbon.news_button.text()
       == "3 news", win.ribbon.news_button.text())
+print("this version's release notes")
+notes = news.whats_new_notice("9.9.9", "Big release.\n\n### New\n\n- **Work planes**: in assemblies.")
+check("a changelog notice, read once", notes.kind == "changelog"
+      and notes.id == "whats-new-9.9.9")
+dialog = news_ui.NoticeDialog(win, notes)
+browser = dialog.findChild(QtWidgets.QTextBrowser)
+check("shown in full, the markdown as headings and bold",
+      browser is not None and "Work planes" in browser.toPlainText()
+      and "**" not in browser.toPlainText(),
+      browser and browser.toPlainText())
+win.news_bar.show_notice(notes)
+check("its bar says What's new", win.news_bar.open_button.text()
+      == "What's new")
+
 news_ui.set_news_enabled(False)
 check("news can be turned off", not news_ui.news_enabled())
 news_ui.set_news_enabled(True)

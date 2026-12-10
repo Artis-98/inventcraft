@@ -820,10 +820,32 @@ class Viewport(QtWidgets.QWidget):
         from OCP.TopAbs import TopAbs_SOLID
         from OCP.TopExp import TopExp
         from OCP.TopTools import TopTools_IndexedMapOfShape
+        from OCP.TopAbs import TopAbs_SHELL
         held = TopTools_IndexedMapOfShape()
         TopExp.MapShapes_s(shape, TopAbs_SOLID, held)
-        return [(b, c) for b, c in paint
-                if b is not None and held.Contains(b)]
+        shells = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(shape, TopAbs_SHELL, shells)
+        out = []
+        for b, c in paint:
+            if b is None or b.IsNull():
+                continue
+            if held.Contains(b):
+                out.append((b, c))
+                continue
+            # a body that is a compound of solids, or of open shells (a
+            # part saved from an assembly keeps each part's body as it
+            # was): each of them in its colour, or it was left grey
+            mine = TopTools_IndexedMapOfShape()
+            TopExp.MapShapes_s(b, TopAbs_SOLID, mine)
+            pool = held
+            if mine.Extent() == 0:
+                TopExp.MapShapes_s(b, TopAbs_SHELL, mine)
+                pool = shells
+            for k in range(1, mine.Extent() + 1):
+                sub = mine.FindKey(k)
+                if pool.Contains(sub):
+                    out.append((sub, c))
+        return out
 
     def _show(self, ais, mode: Optional[int] = None) -> None:
         """Put a body on screen, drawn as it will be seen, nothing selectable.

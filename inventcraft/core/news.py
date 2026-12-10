@@ -44,7 +44,7 @@ from .. import __version__
 FEED_NAME = "news.json"
 UPLOAD_ENDPOINT = "https://api.iiteg.com/inventcraft-news.php"
 STATE_FILE = "news-state.json"
-KINDS = ("info", "stars", "question", "project")
+KINDS = ("info", "stars", "question", "project", "changelog")
 # a part sent in for the loading screen may be this big at most
 PROJECT_BYTES = 40 * 1024 * 1024
 PROJECT_TYPES = (".icpart",)
@@ -183,6 +183,31 @@ def fetch(timeout: float = 8.0) -> List[Notice]:
                                          timeout))
     except Exception:                                   # noqa: BLE001
         return []
+
+
+def whats_new(version: str = __version__,
+              timeout: float = 8.0) -> Optional[Notice]:
+    """This version's release notes as a notice, from the signed update
+    feed, once the version running is the one the feed is about; None
+    when the feed says something else or cannot be reached.  Read once
+    after an update, it is answered like any other notice."""
+    from . import update
+    try:
+        data = json.loads(update.fetch_signed(update.DEFAULT_FEED,
+                                              "latest.json", timeout))
+    except Exception:                                   # noqa: BLE001
+        return None
+    if str(data.get("version", "")) != version or not data.get("notes"):
+        return None
+    return whats_new_notice(version, str(data["notes"]))
+
+
+def whats_new_notice(version: str, notes: str) -> Notice:
+    return Notice(id="whats-new-%s" % version, kind="changelog",
+                  title="What's new in InventCraft %s" % version,
+                  body=notes, link={"label": "Every release",
+                                    "url": "https://ic.iiteg.com/"
+                                           "changelog.html"})
 
 
 # -------------------------------------------------------------------- state

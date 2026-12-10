@@ -23,6 +23,9 @@ DRAWING_FORMATS = (("pdf", "PDF document (*.pdf)"),
                    ("dwg", "AutoCAD DWG (*.dwg)"),
                    ("svg", "SVG drawing (*.svg)"),
                    ("png", "PNG picture (*.png)"))
+# an assembly's Save As: as one part, each component a body of it
+ASSEMBLY_AS_PART = (("icpart",
+                     "InventCraft Part, each component a body (*.icpart)"),)
 SHAPE_FORMATS = (("step", "STEP (*.step *.stp)"),
                  ("stl", "STL (*.stl)"),
                  ("iges", "IGES (*.iges *.igs)"),
@@ -40,6 +43,9 @@ class ExportOptions:
     def describe(self, kind: str) -> str:
         if kind in ("step", "iges", "brep"):
             return "The whole model, exactly."
+        if kind == "icpart":
+            return ("One part file, each component a body in its own "
+                    "colours and textures: a copy, to send as one file.")
         if kind == "stl":
             return "Triangles: %s." % self.stl_quality
         which = {"all": "All sheets", "current": "The sheet in front"}.get(
@@ -237,7 +243,7 @@ class ExportFileDialog(QtWidgets.QFileDialog):
 
     def _filter_changed(self, chosen: str) -> None:
         kind = self.kind()
-        self.options_button.setEnabled(bool(kind))
+        self.options_button.setEnabled(bool(kind) and kind != "icpart")
         self.summary.setText(self.options.describe(kind) if kind
                              else "Saved as it is, every sheet and view.")
         # the file name follows the type chosen
