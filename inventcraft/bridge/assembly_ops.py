@@ -776,8 +776,9 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
     def finish(made, report: AssemblyReport):
         c, before = made
         after = _freedom_by_name(d)
-        names = [d.occurrence(c.a.occurrence).name,
-                 d.occurrence(c.b.occurrence).name]
+        # an end on the assembly itself (GitHub #46) has no component
+        names = [d.occurrence(i).name if d.occurrence(i) else "Assembly"
+                 for i in (c.a.occurrence, c.b.occurrence)]
         moved = {n: (before.get(n), after.get(n)) for n in names
                  if before.get(n) != after.get(n)}
         out: Dict[str, Any] = {
@@ -797,7 +798,8 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
         if warns:
             out["warnings"] = warns
         out["occurrences"] = [occurrence_info(d, d.occurrence(i), after.get(
-            d.occurrence(i).name)) for i in (c.a.occurrence, c.b.occurrence)]
+            d.occurrence(i).name)) for i in (c.a.occurrence, c.b.occurrence)
+            if d.occurrence(i) is not None]
         change = ", ".join("%s DOF %s -> %s" % (n, v[0], v[1])
                            for n, v in moved.items()) or "no DOF change"
         out["summary"] = "%s %s %s <-> %s ok | %s | rev @REV@" % (

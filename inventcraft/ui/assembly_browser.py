@@ -151,6 +151,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     # an origin plane, axis or point of a placed part clicked: (its
     # occurrence, XY / X / point), for a constraint to take (GitHub #31)
     origin_clicked = QtCore.Signal(int, str)
+    # the assembly's own work planes, axes and points (GitHub #46): one
+    # clicked, and ("edit" | "visible" | "delete", its id)
+    work_clicked = QtCore.Signal(int)
+    work_action_requested = QtCore.Signal(str, int)
     # a placed part's origin plane or axis shown in the view, or hidden:
     # (occurrence, XY..Z), "" for all of them (GitHub #33)
     origin_visibility_toggled = QtCore.Signal(int, str)
@@ -302,6 +306,28 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             item.setData(0, ROLE_ID, key)
             item.setData(0, ROLE_OWNER, 0)
             item.setToolTip(0, "Point at it to see it in the view")
+
+        # the assembly's own work planes, axes and points (GitHub #46)
+        work = list(getattr(doc, "work", None) or [])
+        if work:
+            folder = QtWidgets.QTreeWidgetItem(root,
+                                               [i18n.tr("Work Features")])
+            folder.setIcon(0, icons.icon("plane", 16))
+            folder.setData(0, ROLE_KIND, "work_folder")
+            for w in work:
+                row = QtWidgets.QTreeWidgetItem(folder, [w.name])
+                row.setIcon(0, icons.icon(w.kind, 16))
+                row.setData(0, ROLE_KIND, "work")
+                row.setData(0, ROLE_ID, w.id)
+                row.setToolTip(0, w.describe() + (
+                    "\n" + w.error if w.error else "")
+                    + "\nClick it while making a constraint to pick it")
+                if w.error:
+                    row.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
+                elif not w.visible:
+                    row.setText(0, "%s   (hidden)" % w.name)
+                    row.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                        C.tree_hidden)))
 
         # positional representations, Inventor's Representations folder:
         # the one in use in its name, each a double click to switch to
@@ -869,11 +895,21 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         clicked: passed on as the part's own tree passes it, so Pattern,
         Mirror and the rest can take features and planes from here too."""
         kind = item.data(0, ROLE_KIND)
+        if kind == "work":
+            self.work_clicked.emit(int(item.data(0, ROLE_ID)))
+            return
         if kind == "feature" and self.active is not None \
                 and item.data(0, ROLE_OWNER) == self.active:
             self.item_clicked.emit("feature", str(item.data(0, ROLE_ID)))
         elif kind == "plane":
             self.item_clicked.emit("plane", str(item.data(0, ROLE_ID)))
+            if self.active is None:
+                # the assembly's own origin plane, into a constraint
+                # (GitHub #46)
+                self.origin_clicked.emit(0, str(item.data(0, ROLE_ID)))
+        elif kind == "origin_item" and not int(
+                item.data(0, ROLE_OWNER) or 0) and self.active is None:
+            self.origin_clicked.emit(0, str(item.data(0, ROLE_ID)))
         elif kind == "origin_item" and int(item.data(0, ROLE_OWNER) or 0):
             self.origin_clicked.emit(int(item.data(0, ROLE_OWNER)),
                                      str(item.data(0, ROLE_ID)))
@@ -890,6 +926,8 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             # its own tree does (GitHub #39)
             self._set_hovered(("feature", int(item.data(0, ROLE_ID)),
                                int(self.active)))
+        elif kind == "work":
+            self._set_hovered(("work", int(item.data(0, ROLE_ID)), 0))
         elif kind in ("origin_item", "plane"):
             # an origin's plane, axis or point: the assembly's, or a part's
             self._set_hovered(("origin:%s" % item.data(0, ROLE_ID),
@@ -926,6 +964,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         if kind == "rep":
             self.representation_requested.emit(
                 "activate", str(item.data(0, ROLE_ID)), "")
+            return
+        if kind == "work":
+            self.work_action_requested.emit("edit",
+                                            int(item.data(0, ROLE_ID)))
             return
         if kind == "occurrence":
             self.occurrence_activated.emit(int(item.data(0, ROLE_ID)))
@@ -969,6 +1011,25 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 and self.active is not None
                 and item.data(0, ROLE_OWNER) == self.active):
             if self._part_folder_menu(menu, item, kind):
+                show_tree_menu(menu, self, pos)
+            return
+
+        if kind == "work" and self._doc is not None:
+            wid = int(item.data(0, ROLE_ID))
+            w = self._doc.work_item(wid)
+            if w is not None:
+                menu.addAction(icons.icon("edit", 16), "Edit..."
+                               ).triggered.connect(
+                    lambda: self.work_action_requested.emit("edit", wid))
+                shown = menu.addAction("Visible")
+                shown.setCheckable(True)
+                shown.setChecked(w.visible)
+                shown.triggered.connect(
+                    lambda: self.work_action_requested.emit("visible", wid))
+                menu.addSeparator()
+                menu.addAction(icons.icon("delete", 16), "Delete"
+                               ).triggered.connect(
+                    lambda: self.work_action_requested.emit("delete", wid))
                 show_tree_menu(menu, self, pos)
             return
 

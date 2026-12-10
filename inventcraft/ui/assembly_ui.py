@@ -236,7 +236,8 @@ class ConstraintDialog(QtWidgets.QDialog):
             if attachment and attachment.valid:
                 occurrence = self.doc.occurrence(attachment.occurrence)
                 field.count.setText("%s  %s" % (
-                    occurrence.label if occurrence else "?",
+                    occurrence.label if occurrence else
+                    "Assembly" if attachment.occurrence == 0 else "?",
                     attachment.frame.label))
                 field.count.setStyleSheet("color: %s;" % C.ok)
             else:
@@ -282,6 +283,18 @@ class ConstraintDialog(QtWidgets.QDialog):
         # a placed part's origin plane or axis, shown and clicked in the
         # view (GitHub #33): taken as the same pick from the tree is
         plane = self.host.viewport.picked_plane()
+        if plane and (plane.startswith("work:")
+                      or plane in ("XY", "XZ", "YZ")):
+            # a work plane of the assembly, or its own origin plane, shown
+            # and clicked in the view (GitHub #46)
+            self._in_selection = True
+            try:
+                self.host.viewport.clear_selection()
+            finally:
+                self._in_selection = False
+            if plane.startswith("work:"):
+                return self.take_work(int(plane[5:]))
+            return self.take_origin(0, plane)
         if plane and plane.startswith("occ:"):
             _tag, oid, what = plane.split(":", 2)
             self._in_selection = True
@@ -332,6 +345,18 @@ class ConstraintDialog(QtWidgets.QDialog):
         field = getattr(self, "_armed", None)
         if field is None or self._closed:
             return False
+        if occurrence_id == 0:
+            # the assembly's own origin, which never moves (GitHub #46)
+            from ..core import asm_work
+            key = {"point": "Center"}.get(what, what)
+            frame = asm_work.ORIGIN_FRAMES.get(key)
+            if frame is None:
+                return False
+            attachment = Attachment(
+                occurrence=asm_work.ASSEMBLY,
+                kind="edge" if frame.kind == constraints3d.AXIS else "face",
+                ref=None, frame=frame, text="origin.%s" % key)
+            return self._take(field, 0, attachment)
         occurrence = self.doc.occurrence(occurrence_id)
         if occurrence is None:
             return False
@@ -357,6 +382,23 @@ class ConstraintDialog(QtWidgets.QDialog):
                                 ref=None, frame=frame,
                                 text="origin.%s" % what)
         return self._take(field, occurrence_id, attachment)
+
+    def take_work(self, item_id: int) -> bool:
+        """One of the assembly's work planes, axes or points, clicked in the
+        tree or the view, taken as a pick (GitHub #46)."""
+        field = getattr(self, "_armed", None)
+        if field is None or self._closed:
+            return False
+        from ..core import asm_work
+        item = self.doc.work_item(item_id)
+        frame = asm_work.world_frame(self.doc, item) if item else None
+        if frame is None:
+            return False
+        attachment = Attachment(
+            occurrence=asm_work.ASSEMBLY,
+            kind="edge" if frame.kind == constraints3d.AXIS else "face",
+            ref=None, frame=frame, text="work:%d" % item_id)
+        return self._take(field, 0, attachment)
 
     def _take(self, field, occurrence_id: int, attachment) -> bool:
         """One pick into the armed field: from the model or the tree."""
@@ -848,6 +890,8 @@ class AssemblyController(QtCore.QObject):
             lambda what, oid, ids: self.host.frame_action(what, oid, ids))
         b.hovered_changed.connect(self.show_hover)
         b.origin_clicked.connect(self.origin_clicked)
+        b.work_clicked.connect(self.work_clicked)
+        b.work_action_requested.connect(self.work_action)
         b.origin_visibility_toggled.connect(self.toggle_origin)
         b.item_clicked.connect(self._item_clicked)
         b.plane_action_requested.connect(
@@ -1248,6 +1292,10 @@ class AssemblyController(QtCore.QObject):
         elif doc is not None and kind == "frame_member":
             from .frames_ui import member_shapes
             shape = member_shapes(doc, owner).get(item_id)
+        elif doc is not None and kind == "work":
+            with vp.collecting() as drawn:
+                self._draw_work(doc.work_item(item_id), C.highlight)
+            self._hover_drawn = drawn
         elif doc is not None and kind.startswith("origin:"):
             # an origin's plane, axis or point, the assembly's or a part's,
             # shown where it is for as long as the pointer is on its row
@@ -1538,7 +1586,153 @@ class AssemblyController(QtCore.QObject):
                 h = size / 2.0
                 axes[key] = (tuple(o[k] - d[k] * h for k in range(3)),
                              tuple(o[k] + d[k] * h for k in range(3)))
+        from ..core import asm_work
+        for w in (getattr(doc, "work", None) or []) if doc else []:
+            if not w.visible:
+                continue
+            frame = asm_work.world_frame(doc, w)
+            if frame is None:
+                continue
+            key = "work:%d" % w.id
+            labels[key] = w.name
+            o, d = frame.origin, frame.direction
+            if w.kind == asm_work.PLANE_KIND:
+                planes[key] = SketchPlane(o, d, _square_to(d), key)
+            elif w.kind == asm_work.AXIS_KIND:
+                h = size / 2.0
+                axes[key] = (tuple(o[k] - d[k] * h for k in range(3)),
+                             tuple(o[k] + d[k] * h for k in range(3)))
+            else:
+                h = size / 20.0
+                for n, u in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
+                    axes["%s:%d" % (key, n)] = (
+                        tuple(o[k] - u[k] * h for k in range(3)),
+                        tuple(o[k] + u[k] * h for k in range(3)))
         self.viewport.show_planes(planes, size, labels, axes)
+
+    # ------------------------------------- the assembly's work features
+
+    def _draw_work(self, item, colour) -> None:
+        """One work plane, axis or point drawn lit up where it is."""
+        from ..core import asm_work
+        doc = self.document
+        frame = asm_work.world_frame(doc, item) if item else None
+        if frame is None:
+            return
+        vp = self.viewport
+        size = self._origin_size()
+        o, d = frame.origin, frame.direction
+        if item.kind == asm_work.PLANE_KIND:
+            u = _square_to(d)
+            v = (d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2],
+                 d[0] * u[1] - d[1] * u[0])
+            h = size / 2.0
+            corners = [tuple(o[k] + su * h * u[k] + sv * h * v[k]
+                             for k in range(3))
+                       for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            vp.draw_fill(corners, colour, 0.7, preview=False)
+        elif item.kind == asm_work.AXIS_KIND:
+            h = size / 2.0
+            vp.draw_edge(tuple(o[k] - d[k] * h for k in range(3)),
+                         tuple(o[k] + d[k] * h for k in range(3)),
+                         colour, 2.4)
+        else:
+            h = size / 16.0
+            for u in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+                vp.draw_edge(tuple(o[k] - u[k] * h for k in range(3)),
+                             tuple(o[k] + u[k] * h for k in range(3)),
+                             colour, 2.4)
+
+    def work_clicked(self, item_id: int) -> None:
+        """A work item clicked in the tree: into the constraint being made,
+        if one is."""
+        dialog = getattr(self, "dialog", None)
+        if dialog is not None and hasattr(dialog, "take_work"):
+            dialog.take_work(item_id)
+
+    def new_work(self, kind: str) -> None:
+        """Plane, Axis or Point on the Assemble tab (GitHub #46): from the
+        assembly's origin, a work item, or the face, edge or corner of a
+        component picked first."""
+        doc = self.document
+        if doc is None:
+            return
+        on = self._picked_for_work()
+        dialog = WorkItemDialog(self.host, doc, kind, on=on)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        from ..core import asm_work
+        doc.push_undo()
+        item = asm_work.add(doc, kind, base=dialog.base(), on=dialog.on(),
+                            offset=dialog.offset(), name=dialog.name())
+        doc.modified = True
+        self.rebuild()
+        self.show_planes()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "%s made%s." % (item.name, ": " + item.error if item.error
+                            else ", and can be picked in a constraint"))
+
+    def _picked_for_work(self):
+        """The component face, edge or corner picked in the view, as an
+        attachment a work item can be made on; None when nothing is."""
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
+        doc = self.document
+        try:
+            picked = self.viewport.selected_component_shapes()
+        except Exception:
+            picked = []
+        if not picked:
+            return None
+        occurrence_id, shape = picked[0]
+        occurrence = doc.occurrence(occurrence_id)
+        if occurrence is None or occurrence.shape is None:
+            return None
+        kind = {TopAbs_FACE: "face", TopAbs_EDGE: "edge",
+                TopAbs_VERTEX: "vertex"}.get(shape.ShapeType())
+        if kind is None:
+            return None
+        local = occurrence.unplaced(shape)
+        if kind == "vertex":
+            frame = constraints3d.frame_from_shape(local)
+            if frame is None:
+                return None
+            return Attachment(occurrence=occurrence_id, kind="face", ref=None,
+                              frame=frame, text="corner")
+        attachment = doc.attach(occurrence, kind, local)
+        if attachment is not None and not attachment.text:
+            attachment.text = kind
+        return attachment
+
+    def work_action(self, action: str, item_id: int) -> None:
+        from ..core import asm_work
+        doc = self.document
+        item = doc.work_item(item_id) if doc is not None else None
+        if item is None:
+            return
+        if action == "visible":
+            item.visible = not item.visible
+        elif action == "delete":
+            doc.push_undo()
+            took = asm_work.remove(doc, item_id)
+            self.host.status_message.setText(
+                "Deleted %s%s." % (item.name, (", with " + ", ".join(took))
+                                   if took else ""))
+            doc.modified = True
+            self.rebuild()
+        elif action == "edit":
+            dialog = WorkItemDialog(self.host, doc, item.kind, item=item)
+            if dialog.exec() != QtWidgets.QDialog.Accepted:
+                return
+            doc.push_undo()
+            item.name = dialog.name() or item.name
+            item.base = dialog.base()
+            item.offset = dialog.offset()
+            doc.modified = True
+            self.rebuild()
+        doc.modified = True
+        self.browser.refresh()
+        self.show_planes()
 
     def toggle_origin(self, occurrence_id: int, what: str) -> None:
         """A part's origin plane or axis shown in the view or hidden; with
@@ -3080,3 +3274,79 @@ class AssemblyController(QtCore.QObject):
             QtWidgets.QMessageBox.information(
                 self.host, "Move Component",
                 "Select a component first, in the browser or the view.")
+def _square_to(d):
+    """A direction square to ``d``: the x of a plane facing that way."""
+    a = (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0)
+    x = (a[1] * d[2] - a[2] * d[1], a[2] * d[0] - a[0] * d[2],
+         a[0] * d[1] - a[1] * d[0])
+    n = (x[0] ** 2 + x[1] ** 2 + x[2] ** 2) ** 0.5 or 1.0
+    return (x[0] / n, x[1] / n, x[2] / n)
+
+
+class WorkItemDialog(QtWidgets.QDialog):
+    """A work plane, axis or point of the assembly: what it is made from,
+    and how far off it stands (GitHub #46)."""
+
+    ORIGIN = {"plane": (("XY", "XY plane"), ("XZ", "XZ plane"),
+                        ("YZ", "YZ plane")),
+              "axis": (("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")),
+              "point": (("Center", "Center point"),)}
+
+    def __init__(self, parent, doc, kind: str, on=None, item=None) -> None:
+        super().__init__(parent)
+        from ..core import asm_work
+        self.doc, self.kind, self._on = doc, kind, (item.on if item else on)
+        title = {"plane": "Work Plane", "axis": "Work Axis",
+                 "point": "Work Point"}[kind]
+        self.setWindowTitle(("Edit %s" if item else "New %s") % title)
+        form = QtWidgets.QFormLayout(self)
+        self.name_edit = QtWidgets.QLineEdit(
+            item.name if item else asm_work.next_name(doc, kind))
+        form.addRow("Name", self.name_edit)
+        self.base_box = QtWidgets.QComboBox()
+        if self._on is not None:
+            self.base_box.addItem("The picked %s" % (
+                self._on.text or self._on.kind), "")
+            self.base_box.setEnabled(False)
+        else:
+            for key, label in self.ORIGIN[kind]:
+                self.base_box.addItem("Assembly %s" % label, key)
+            for other in doc.work:
+                if item is not None and other.id == item.id:
+                    continue
+                if other.kind == kind or kind == "point":
+                    self.base_box.addItem(other.name, "work:%d" % other.id)
+            if item is not None:
+                at = self.base_box.findData(item.base)
+                if at >= 0:
+                    self.base_box.setCurrentIndex(at)
+        form.addRow("From", self.base_box)
+        self.offset_edit = QtWidgets.QLineEdit(item.offset if item else "0")
+        self.offset_edit.setToolTip("How far along its normal it stands; a "
+                                    "number or a parameter")
+        if kind != "axis":
+            form.addRow("Offset", self.offset_edit)
+        note = QtWidgets.QLabel(
+            "To make it on a component, pick a face, edge or corner in the "
+            "view first, then the button." if self._on is None else
+            "It follows the component wherever it goes.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: %s;" % C.text_dim)
+        form.addRow(note)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def name(self) -> str:
+        return self.name_edit.text().strip()
+
+    def base(self) -> str:
+        return self.base_box.currentData() or "XY"
+
+    def on(self):
+        return self._on
+
+    def offset(self) -> str:
+        return self.offset_edit.text().strip() or "0"

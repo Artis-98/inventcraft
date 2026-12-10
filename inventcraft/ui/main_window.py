@@ -927,6 +927,19 @@ class MainWindow(QtWidgets.QMainWindow):
                       ).clicked.connect(
             lambda: self.explode_panel.make_manual())
 
+        # the assembly's own work features (GitHub #46)
+        panel = assemble.add_panel("Work Features")
+        panel.add_big("plane", "Plane",
+                      "A work plane of the assembly: off one of its origin "
+                      "planes, or pick a component's face first and it "
+                      "follows the component. Constraints can use it."
+                      ).clicked.connect(
+            lambda: self.assembly_ui.new_work("plane"))
+        panel.add_small("axis", "Axis").clicked.connect(
+            lambda: self.assembly_ui.new_work("axis"))
+        panel.add_small("point", "Point").clicked.connect(
+            lambda: self.assembly_ui.new_work("point"))
+
         panel = assemble.add_panel("Relationships")
         panel.add_big("c3d_insert", "Assemble",
                       "Pick a face on the part to move, then where it goes: "

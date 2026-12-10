@@ -250,6 +250,12 @@ class Attachment:
 
     @property
     def valid(self) -> bool:
+        if self.occurrence == 0:
+            # the assembly itself: its origin, or one of its work planes,
+            # axes or points (GitHub #46)
+            return self.frame is not None and (
+                self.text.startswith("origin.")
+                or self.text.startswith("work:"))
         return self.occurrence > 0 and self.frame is not None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -414,6 +420,8 @@ class AssemblyDocument:
     def __init__(self) -> None:
         self.occurrences: List[Occurrence] = []
         self.constraints: List[AssemblyConstraint] = []
+        # the assembly's own work planes, axes and points (asm_work)
+        self.work: List[Any] = []
         # Part parameters the assembly drives, by their qualified name,
         # box_d2, with the expression that drives each; see
         # assembly_params.  And the parts' values by the same names, for
@@ -936,6 +944,8 @@ class AssemblyDocument:
             constraint.error = saved.get(constraint.id, constraint.error)
         placements = {o.id: o.placement.copy() for o in self.active()
                       if o.shape is not None}
+        from .asm_work import fixed_placements
+        fixed_placements(placements, resolved)
         free = [o.id for o in self.active()
                 if o.shape is not None and not o.grounded]
         return constraints3d.freedom(placements, resolved, free)
@@ -949,6 +959,8 @@ class AssemblyDocument:
 
         placements = {o.id: o.placement.copy() for o in self.active()
                       if o.shape is not None}
+        from .asm_work import fixed_placements
+        fixed_placements(placements, resolved)
         free = [o.id for o in self.active()
                 if o.shape is not None and not o.grounded
                 and not o.pattern]
@@ -1020,6 +1032,17 @@ class AssemblyDocument:
             frames = []
             broken = False
             for attachment in (constraint.a, constraint.b):
+                if attachment.occurrence == 0:
+                    # the assembly itself, which never moves (GitHub #46)
+                    from .asm_work import assembly_frame
+                    frame = assembly_frame(self, attachment)
+                    if frame is None:
+                        constraint.error = ("%s is gone" % (
+                            attachment.text or "what it held on to"))
+                        broken = True
+                        break
+                    frames.append(frame)
+                    continue
                 occurrence = self.occurrence(attachment.occurrence)
                 if occurrence is None or occurrence.suppressed:
                     constraint.error = "a component it uses is not here"
@@ -1156,6 +1179,10 @@ class AssemblyDocument:
         """
         if not attachment or not attachment.valid:
             return None
+        if attachment.occurrence == 0:
+            # the assembly itself: already where it is (GitHub #46)
+            from .asm_work import assembly_frame
+            return assembly_frame(self, attachment)
         occurrence = self.occurrence(attachment.occurrence)
         if occurrence is None or occurrence.shape is None:
             return None
@@ -1167,6 +1194,13 @@ class AssemblyDocument:
                      placement.apply_point(local.origin),
                      placement.apply_direction(local.direction),
                      local.radius, local.label)
+
+    def work_item(self, item_id: int):
+        """One of the assembly's work planes, axes or points, by id."""
+        return next((w for w in self.work if w.id == item_id), None)
+
+    def _new_work_id(self) -> int:
+        return self.new_id()
 
     @staticmethod
     def _frame_for(attachment: Attachment,
@@ -1437,6 +1471,7 @@ class AssemblyDocument:
             "parameter_drivers": dict(self.drivers),
             "occurrences": [o.to_dict() for o in self.occurrences],
             "constraints": [c.to_dict() for c in self.constraints],
+            "work": [w.to_dict() for w in self.work],
             "material": self.material,
             "appearance": self.appearance,
             "density": self.density,
@@ -1502,6 +1537,8 @@ class AssemblyDocument:
         self.occurrences = [Occurrence.from_dict(o) for o in raw]
         self.constraints = [AssemblyConstraint.from_dict(c)
                             for c in data.get("constraints", [])]
+        from .asm_work import WorkItem
+        self.work = [WorkItem.from_dict(w) for w in data.get("work") or []]
         from .adaptive import AdaptiveLink
         self.adaptive = [AdaptiveLink.from_dict(a)
                          for a in data.get("adaptive") or []]
@@ -1527,7 +1564,8 @@ class AssemblyDocument:
                  + [link.id for link in self.adaptive]
                  + [p.id for p in self.patterns]
                  + [m.id for m in self.motions]
-                 + [c.id for c in self.cuts])
+                 + [c.id for c in self.cuts]
+                 + [w.id for w in self.work])
         self._next_id = max(int(data.get("next_id", 1)),
                             (max(known) + 1) if known else 1)
         for occurrence in self.occurrences:
