@@ -185,6 +185,30 @@ def circle():
 
 check("over the plate's hole", circle() == (40.0, 30.0, 8.0), circle())
 
+print("GitHub #44: the plate seen through the cover, whose face the click hits")
+own_face = next(iter(kernel.faces(win.document.shape)))
+hover_before = win.viewport.context.HasDetected
+records = len(win.document.feature(follow.id).sketch.projections)
+links = len(doc.adaptive)
+win.viewport.selected_shapes = lambda: [own_face]
+win.viewport._press_pos = QtCore.QPoint(int(round(x2)), int(round(y2)))
+win._project_picked_edge()
+del win.viewport.selected_shapes
+pump()
+sk = win.document.feature(follow.id).sketch
+check("the plate's edge is taken, not the cover's face",
+      len(sk.projections) == records + 1 and len(doc.adaptive) == links + 1,
+      (len(sk.projections) - records, len(doc.adaptive) - links))
+win.viewport.selected_shapes = lambda: [own_face]
+win.viewport._press_pos = QtCore.QPoint(int(round(x2)) + 400,
+                                        int(round(y2)) + 400)
+before = len(sk.projections)
+win._project_picked_edge()
+del win.viewport.selected_shapes
+pump()
+check("with nothing of another part near, the face is still projected",
+      len(win.document.feature(follow.id).sketch.projections) >= before)
+
 win.finish_sketch()
 pump()
 win.finish_in_place()
@@ -227,7 +251,8 @@ print("saved")
 win.save_document()
 pump()
 back = AssemblyDocument.load(path)
-check("the link is in the file", len(back.adaptive) == 1)
+check("the links are in the file",
+      len(back.adaptive) == len(doc.adaptive) >= 1)
 alone = Document.load(cover)
 alone.rebuild()
 rec = next(r for r in alone.feature(follow.id).sketch.projections

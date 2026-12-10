@@ -8663,12 +8663,31 @@ class MainWindow(QtWidgets.QMainWindow):
             "Projected it. Keep clicking, or Esc to finish." if made else
             "That is already on the sketch, or lies square to it.")
 
+    @staticmethod
+    def _is_face(shape) -> bool:
+        from OCP.TopAbs import TopAbs_FACE
+        try:
+            return shape.ShapeType() == TopAbs_FACE
+        except Exception:
+            return False
+
     def _project_picked_edge(self) -> None:
         """One model edge was clicked while Project Geometry is running."""
         if not self.editor.active or self.editor.tool != "project":
             return
         picked = self.viewport.selected_shapes()
         source = None
+        if picked and all(self._is_face(s) for s in picked):
+            # Only a face of this part under the click: a line of another
+            # sketch, or the edge of a part beside it, right there is what
+            # was meant.  A part inside a box is seen through the box's
+            # floor, and the floor took every click (GitHub #44).
+            pos = getattr(self.viewport, "_press_pos", None)
+            if pos is not None and (
+                    self._reference_edge_at(pos.x(), pos.y()) is not None
+                    or (self.in_place and self._neighbour_edge_at(
+                        pos.x(), pos.y()) is not None)):
+                picked = []
         if not picked:
             # not a model edge: a line of another sketch on show, which
             # Inventor projects the same way, kept tied to that line
@@ -8757,7 +8776,11 @@ class MainWindow(QtWidgets.QMainWindow):
             ctx = self.viewport.context
             on_model = False
             try:
-                on_model = ctx.HasDetected() and ctx.HasDetectedShape()
+                # an edge or a corner of this part under the pointer is
+                # lit by the view and wins; a face does not, or a part seen
+                # through it could never be reached (GitHub #44)
+                on_model = (ctx.HasDetected() and ctx.HasDetectedShape()
+                            and not self._is_face(ctx.DetectedShape()))
             except Exception:
                 pass
             if not on_model:
