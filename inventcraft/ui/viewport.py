@@ -204,6 +204,39 @@ def _linux_gl_advice(exc: Exception) -> str:
            os.environ.get("XDG_SESSION_TYPE", "?")))
 
 
+_MESH_ONLY: Dict[int, bool] = {}
+
+
+def _is_mesh_only(ais) -> bool:
+    """Whether what an AIS object draws holds a face with no surface: a
+    mesh imported as a mesh only (meshimport.to_mesh_shape)."""
+    try:
+        shape = ais.Shape()
+    except Exception:                                   # noqa: BLE001
+        return False
+    if shape is None or shape.IsNull():
+        return False
+    key = hash(shape)
+    held = _MESH_ONLY.get(key)
+    if held is not None:
+        return held
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+    found = False
+    explorer = TopExp_Explorer(shape, TopAbs_FACE)
+    while explorer.More():
+        if BRep_Tool.Surface_s(TopoDS.Face_s(explorer.Current())) is None:
+            found = True
+            break
+        explorer.Next()
+    if len(_MESH_ONLY) > 4096:
+        _MESH_ONLY.clear()
+    _MESH_ONLY[key] = found
+    return found
+
+
 def _hide_seams(drawer) -> None:
     """Draw the edges a person would call edges, and not a cylinder's seam.
 
@@ -1508,6 +1541,12 @@ class Viewport(QtWidgets.QWidget):
     def _activate(self, ais, index: int) -> None:
         """One body pickable in one mode; edges and corners from a few
         pixels off, so a thin line need not be hit exactly."""
+        if _is_mesh_only(ais):
+            # A mesh brought in as a mesh only is a face of triangles with
+            # no surface under it, and OpenCASCADE's picking of faces and
+            # edges reads the surface: the pointer passing over it took
+            # the whole program down.  It is seen, not picked.
+            return
         self.context.Activate(ais, index, True)
         if index in (SEL_EDGE, SEL_VERTEX):
             try:

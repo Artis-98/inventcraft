@@ -820,11 +820,28 @@ class Document:
                     if tool is not None and kernel.is_valid(tool):
                         tools.append((self.index_of(fid), fid, tool))
             tools.sort(key=lambda x: -x[0])          # the latest first
+            # A face the part still has exactly as a feature's solid made
+            # it is that feature's, found at once.  An imported mesh is
+            # all such faces, tens of thousands of them, and measuring
+            # each against every solid instead took minutes, the window
+            # frozen the first time the pointer crossed it.
+            made = {}
+            for _i, fid, tool in tools:
+                for face in kernel.faces(tool):
+                    made.setdefault(hash(face), []).append((face, fid))
             from . import provenance
             bodies = [b.shape for b in getattr(self, "bodies", [])
                       if b.shape is not None] or [shape]
+            # past this many faces left to place by measuring, they are
+            # left unplaced rather than the window held up
+            budget = 3000
             for body in bodies:
                 for face in kernel.faces(body):
+                    same = next((fid for other, fid in made.get(
+                        hash(face), []) if other.IsSame(face)), None)
+                    if same is not None:
+                        owners.setdefault(same, []).append(face)
+                        continue
                     # the roles the rebuild gave it name the features that
                     # made it: the latest of them is its owner
                     fids = []
@@ -839,6 +856,9 @@ class Document:
                         owners.setdefault(owner, []).append(face)
                         continue
                     # else the solid it added or cut away that it lies on
+                    budget -= 1
+                    if budget < 0:
+                        continue
                     point = kernel.point_on_face(face)
                     if point is None:
                         continue
