@@ -1489,7 +1489,11 @@ def decal_image_path(image: str, base_dir: str) -> str:
     if not image:
         return ""
     if os.path.isabs(image):
-        return image if os.path.exists(image) else ""
+        if os.path.exists(image):
+            return image
+        # moved with the part's folder, or its drive mounted elsewhere
+        from .fileformat import rebase_path
+        return (rebase_path(image, base_dir) or "") if base_dir else ""
     for root in (base_dir, os.getcwd()):
         if root:
             p = os.path.normpath(os.path.join(root, image))

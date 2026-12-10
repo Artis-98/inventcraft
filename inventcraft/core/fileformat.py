@@ -483,6 +483,27 @@ def rebase_path(stored: str, base_dir: str, levels: int = 4) -> Optional[str]:
     return None
 
 
+def find_moved(path: str, base_dir: str) -> str:
+    """A file a document points at, where it is now.
+
+    As written when it is there.  When it is not, because the folder moved
+    or the drive is mounted somewhere else (``/run/media/me/disk`` is now
+    ``/mnt/disk``), the end of its old path is looked for round the
+    document's own folder, the way a component's is (GitHub #36: a part's
+    imported STEP file).  The old path when nothing is found, so the error
+    still names it.
+    """
+    if not path:
+        return path
+    if not os.path.isabs(path) and base_dir:
+        candidate = os.path.normpath(os.path.join(base_dir, path))
+    else:
+        candidate = path
+    if os.path.exists(candidate) or not base_dir:
+        return candidate
+    return rebase_path(path, base_dir) or candidate
+
+
 def moved_roots(old_path: str, new_path: str) -> Optional[Tuple[str, str]]:
     """Where a folder went, from one file found again by hand.
 

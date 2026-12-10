@@ -98,6 +98,30 @@ check("Find Missing File on one entry finds all three", n == 3, n)
 check("and they exist", all(os.path.exists(e["path"])
                             for e in loaded.recent))
 
+print("a part's imported STEP file, by its full path, on a drive that moved")
+from inventcraft.core import fileio, kernel                              # noqa: E402
+from inventcraft.core.features import ImportFeature                      # noqa: E402
+disk = os.path.join(root, "run", "media", "user1", "Disk")
+os.makedirs(os.path.join(disk, "Watch", "downloaded components"))
+os.makedirs(os.path.join(disk, "Watch", "v1"))
+step = os.path.join(disk, "Watch", "downloaded components", "esp32.step")
+fileio.write_step(kernel.make_box(10, 20, 3) if hasattr(kernel, "make_box")
+                  else doc.occurrences[0].shape, step)
+part = Document()
+part.add_feature(ImportFeature(path=step))
+part.rebuild()
+saved = part.save(os.path.join(disk, "Watch", "v1", "esp32"))
+mounted = os.path.join(root, "mnt", "Disk")
+os.makedirs(os.path.dirname(mounted))
+shutil.move(disk, mounted)
+shutil.rmtree(os.path.join(root, "run"))
+fileio.forget()
+moved = Document.load(os.path.join(mounted, "Watch", "v1", "esp32.icpart"))
+moved.rebuild()
+errors = [f.error for f in moved.features if f.error]
+check("the import finds its STEP where the drive is now", not errors
+      and moved.shape is not None, errors)
+
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")
 sys.exit(1 if FAILS else 0)

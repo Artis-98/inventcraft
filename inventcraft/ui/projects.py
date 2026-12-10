@@ -254,8 +254,8 @@ class ProjectEditDialog(QtWidgets.QDialog):
         folder.setWordWrap(True)
         where.addWidget(folder, 1)
         show = QtWidgets.QPushButton("Open Folder")
-        show.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
-            QtCore.QUrl.fromLocalFile(project.folder)))
+        from .desktop import open_path
+        show.clicked.connect(lambda: open_path(project.folder))
         where.addWidget(show)
         form.addRow("Folder", where)
 

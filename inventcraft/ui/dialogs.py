@@ -5795,8 +5795,8 @@ class NewDocumentDialog(QtWidgets.QDialog):
                 grid.setCurrentRow(-1)
 
     def _open_folder(self) -> None:
-        QtGui.QDesktopServices.openUrl(
-            QtCore.QUrl.fromLocalFile(self.folder.text()))
+        from .desktop import open_path
+        open_path(self.folder.text())
 
     def accept(self) -> None:
         for grid in self.lists:

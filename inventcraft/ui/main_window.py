@@ -6875,8 +6875,8 @@ class MainWindow(QtWidgets.QMainWindow):
             import subprocess
             subprocess.Popen(["explorer", "/select,", path])
         else:
-            QtGui.QDesktopServices.openUrl(
-                QtCore.QUrl.fromLocalFile(os.path.dirname(path)))
+            from .desktop import open_folder
+            open_folder(path)
 
     def _title_changed(self) -> None:
         """A document property was edited, so the tab is out of date."""

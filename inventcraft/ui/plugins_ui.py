@@ -377,8 +377,8 @@ class ManageDialog(QtWidgets.QDialog):
         build_tabs(self.host)
         self.host._sync_plugin_tabs()
         self.fill()
-        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(
-            made.folder))
+        from .desktop import open_path
+        open_path(made.folder)
         self.host.status_message.setText(
             "%s made: change plugin.py, then Reload." % made.name)
         return made.folder
@@ -412,7 +412,8 @@ class ManageDialog(QtWidgets.QDialog):
         from ..core import plugins
         folder = plugins.user_folder()
         os.makedirs(folder, exist_ok=True)
-        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(folder))
+        from .desktop import open_path
+        open_path(folder)
         return folder
 
     def show_guide(self) -> QtWidgets.QDialog:

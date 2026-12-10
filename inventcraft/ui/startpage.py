@@ -368,8 +368,8 @@ class StartPage(QtWidgets.QWidget):
         path = item.data(QtCore.Qt.UserRole) or ""
         folder = os.path.dirname(path)
         if os.path.isdir(folder):
-            QtGui.QDesktopServices.openUrl(
-                QtCore.QUrl.fromLocalFile(folder))
+            from .desktop import open_path
+            open_path(folder)
 
     def _remove_selected(self) -> None:
         """The chosen documents off the list; the files stay where they

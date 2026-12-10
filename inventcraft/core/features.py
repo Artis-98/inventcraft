@@ -3272,10 +3272,10 @@ class ImportFeature(Feature):
         to the part, and names it from there, so the whole folder can be
         moved or sent without every part losing its body.
         """
-        import os
-        if not self.path or os.path.isabs(self.path) or not base_dir:
-            return self.path
-        return os.path.normpath(os.path.join(base_dir, self.path))
+        # and found again when its folder moved, or the drive it is on is
+        # mounted somewhere else (GitHub #36)
+        from .fileformat import find_moved
+        return find_moved(self.path, base_dir)
 
     def summary(self) -> str:
         import os
