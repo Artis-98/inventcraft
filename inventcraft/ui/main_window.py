@@ -6884,6 +6884,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if self._active_dialog is not None:
             self._active_dialog.on_selection()
+        elif (self.in_part and not self.editor.active
+              and not self.viewport.selected_shapes()
+              and self.browser.selectedItems()):
+            # a click on nothing, no command running: what was picked in
+            # the tree is let go, and the faces it lit up with it
+            self.browser.clearSelection()
 
     def open_measure(self) -> None:
         """Measure, the Inventor way: two picks (M)."""
