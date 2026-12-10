@@ -254,11 +254,27 @@ class StartPage(QtWidgets.QWidget):
         header.addWidget(self.clear_button)
         layout.addLayout(header)
 
+        # cards, each file's own picture big with its name under it, as
+        # the documents' pictures are worth looking at now they are cut
+        # round the model; the folder is in the tooltip
         self.recent_list = QtWidgets.QListWidget()
-        self.recent_list.setIconSize(QtCore.QSize(56, 56))
-        self.recent_list.setAlternatingRowColors(True)
+        self.recent_list.setViewMode(QtWidgets.QListView.IconMode)
+        self.recent_list.setIconSize(QtCore.QSize(self.CARD, self.CARD))
+        self.recent_list.setGridSize(QtCore.QSize(self.CARD + 26,
+                                                  self.CARD + 52))
+        self.recent_list.setResizeMode(QtWidgets.QListView.Adjust)
+        self.recent_list.setMovement(QtWidgets.QListView.Static)
+        self.recent_list.setWordWrap(True)
+        self.recent_list.setTextElideMode(QtCore.Qt.ElideRight)
         self.recent_list.setStyleSheet(
-            "QListWidget::item { padding: 6px; }")
+            "QListWidget { background: transparent; border: none; }"
+            "QListWidget::item { border: 1px solid %s; border-radius: 8px;"
+            " margin: 4px; background: %s; color: %s; }"
+            "QListWidget::item:hover { border: 1px solid %s; }"
+            "QListWidget::item:selected { border: 2px solid %s;"
+            " background: %s; color: %s; }"
+            % (C.border, C.panel, C.text, C.accent, C.accent,
+               C.accent_soft, C.text))
         self.recent_list.itemActivated.connect(self._activate)
         self.recent_list.itemClicked.connect(self._activate)
         # one or a few taken off the list, rather than Clear for all of them
@@ -298,10 +314,13 @@ class StartPage(QtWidgets.QWidget):
 
             name = os.path.basename(path)
             folder = os.path.dirname(path)
-            item.setText("%s\n%s" % (name, folder))
+            stem = os.path.splitext(name)[0]
+            item.setText(stem if exists else "%s\n(missing)" % stem)
+            item.setToolTip("%s\n%s" % (name, folder))
+            item.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop)
+            item.setSizeHint(QtCore.QSize(self.CARD + 18, self.CARD + 44))
             item.setIcon(self._icon_for(path, entry.get("type")))
             if not exists:
-                item.setText("%s  (missing)\n%s" % (name, folder))
                 item.setForeground(QtGui.QBrush(QtGui.QColor(C.text_dim)))
             self.recent_list.addItem(item)
 
@@ -309,18 +328,29 @@ class StartPage(QtWidgets.QWidget):
         self.empty_note.setVisible(not entries)
         self.clear_button.setVisible(bool(entries))
 
+    CARD = 140          # a card's picture, in pixels
+
     def _icon_for(self, path: str, doc_type: Optional[str]) -> QtGui.QIcon:
-        """Prefer the preview stored in the archive over a generic icon."""
+        """The preview stored in the archive, as a card's picture; a file
+        without one gets its kind's icon in the middle of a blank card."""
         data = fileformat.thumbnail_of(path) if os.path.exists(path) else None
         if data:
             pixmap = QtGui.QPixmap()
             if pixmap.loadFromData(data):
-                return QtGui.QIcon(pixmap)
+                return QtGui.QIcon(pixmap.scaled(
+                    self.CARD, self.CARD, QtCore.Qt.KeepAspectRatio,
+                    QtCore.Qt.SmoothTransformation))
         fallback = {fileformat.ASSEMBLY: "doc_assembly",
                     fileformat.CAM: "doc_cam",
                     fileformat.DRAWING: "doc_drawing"}.get(doc_type or "",
                                                            "doc_part")
-        return icons.icon(fallback, 40)
+        card = QtGui.QPixmap(self.CARD, self.CARD)
+        card.fill(QtCore.Qt.transparent)
+        p = QtGui.QPainter(card)
+        mark = icons.icon(fallback, 56).pixmap(56, 56)
+        p.drawPixmap((self.CARD - 56) // 2, (self.CARD - 56) // 2, mark)
+        p.end()
+        return QtGui.QIcon(card)
 
     def _activate(self, item: QtWidgets.QListWidgetItem) -> None:
         # a click with Ctrl or Shift is choosing rows, not opening one
