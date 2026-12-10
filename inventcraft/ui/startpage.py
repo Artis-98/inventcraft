@@ -265,7 +265,7 @@ class StartPage(QtWidgets.QWidget):
         self.recent_list.setResizeMode(QtWidgets.QListView.Adjust)
         self.recent_list.setMovement(QtWidgets.QListView.Static)
         self.recent_list.setWordWrap(True)
-        self.recent_list.setTextElideMode(QtCore.Qt.ElideRight)
+        self.recent_list.setTextElideMode(QtCore.Qt.ElideMiddle)
         self.recent_list.setStyleSheet(
             "QListWidget { background: transparent; border: none; }"
             "QListWidget::item { border: 1px solid %s; border-radius: 8px;"
@@ -316,7 +316,11 @@ class StartPage(QtWidgets.QWidget):
             folder = os.path.dirname(path)
             # the name with its ending, so a part and an assembly of the
             # same name are told apart at a glance
-            item.setText(name if exists else "%s\n(missing)" % name)
+            # one line, cut in the middle when it is long, so the ending
+            # still shows: Bucket wrap pl...rolled.icpart
+            shown = self.recent_list.fontMetrics().elidedText(
+                name, QtCore.Qt.ElideMiddle, self.CARD + 4)
+            item.setText(shown if exists else "%s\n(missing)" % shown)
             item.setToolTip("%s\n%s" % (name, folder))
             item.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop)
             item.setSizeHint(QtCore.QSize(self.CARD + 18, self.CARD + 44))
