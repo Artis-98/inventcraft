@@ -1729,7 +1729,8 @@ class MainWindow(QtWidgets.QMainWindow):
             [("shaded_edges", "shaded_edges", "Shaded", "with Edges"),
              ("shaded", "shaded", "Shaded", "no edges"),
              ("wireframe", "wireframe", "Wireframe", "edges only"),
-             ("xray", "xray", "X-Ray", "see through")],
+             ("xray", "xray", "X-Ray", "see through"),
+             ("realistic", "render", "Realistic", "shadows, glass")],
             "Visual style of the model")
         self.style_button.set_current(self.viewport.display_mode)
         self.style_button.chosen.connect(self.set_visual_style)

@@ -88,7 +88,8 @@ LIGHT = {
     "bg_top": _linear("#f8f9fa"),
     "bg_bottom": _linear("#c4ccd5"),
     "material": (0.700, 0.704, 0.708),
-    "material_edge": (0.0, 0.0, 0.0),
+    # a dark slate, not black: crisper and less heavy on a light backdrop
+    "material_edge": _linear("#26303b"),
     "highlight": _linear("#e8a020"),
     "preselect": (0.050, 0.350, 1.000),
     "paper_selected": "#5b6b7d",

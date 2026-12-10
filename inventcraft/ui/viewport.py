@@ -204,6 +204,10 @@ def _linux_gl_advice(exc: Exception) -> str:
            os.environ.get("XDG_SESSION_TYPE", "?")))
 
 
+# the outline round a model's faces, in pixels: 1.4 read heavy, thicker
+# than the eye expects of a crisp drawing
+EDGE_WIDTH = 1.1
+
 _MESH_ONLY: Dict[int, bool] = {}
 
 
@@ -908,7 +912,8 @@ class Viewport(QtWidgets.QWidget):
         drawer.SetFaceBoundaryDraw(True)
         _hide_seams(drawer)
         boundary = Prs3d_LineAspect(_col(C.material_edge),
-                                    Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.4)
+                                    Aspect_TypeOfLine.Aspect_TOL_SOLID,
+                                    EDGE_WIDTH)
         drawer.SetFaceBoundaryAspect(boundary)
         drawer.SetLineAspect(boundary)
         drawer.SetWireAspect(boundary)
@@ -1080,13 +1085,14 @@ class Viewport(QtWidgets.QWidget):
             transparency = float(item.get("transparency", 0.0))
 
             drawer = ais.Attributes()
-            drawer.SetFaceBoundaryDraw(self.display_mode != "shaded")
+            drawer.SetFaceBoundaryDraw(
+                self.display_mode not in self.EDGELESS_MODES)
             _hide_seams(drawer)
             edge_colour = _col(C.accent if item.get("highlight")
                                else C.material_edge)
             boundary = Prs3d_LineAspect(
                 edge_colour, Aspect_TypeOfLine.Aspect_TOL_SOLID,
-                2.4 if item.get("highlight") else 1.4)
+                2.4 if item.get("highlight") else EDGE_WIDTH)
             drawer.SetFaceBoundaryAspect(boundary)
             drawer.SetLineAspect(boundary)
             drawer.SetWireAspect(boundary)
@@ -1417,7 +1423,7 @@ class Viewport(QtWidgets.QWidget):
         alive = {id(ais) for ais in solids}
         self._own_alpha = {key: held for key, held in self._own_alpha.items()
                            if key in alive and held[0] is not None}
-        edges = self.display_mode != "shaded"
+        edges = self.display_mode not in self.EDGELESS_MODES
         for ais in solids:
             ctx.SetDisplayMode(ais, mode, False)
             drawer = ais.Attributes()
@@ -1447,9 +1453,16 @@ class Viewport(QtWidgets.QWidget):
             ais for key, ais in self._component_ais.items()
             if key not in self._component_wires]
 
+    # the looks drawn without the face edges outlined
+    EDGELESS_MODES = ("shaded", "realistic")
+    # how long the view rests before Realistic traces it again
+    REALISTIC_REST_MS = 350
+
     def set_display_mode(self, mode: str) -> None:
         self.display_mode = mode
         self._apply_display_mode()
+        self._realistic(mode == "realistic" and not getattr(
+            self, "_moving", False))
         # textures belong to the shaded looks: off in wireframe and back
         for owner, wanted in list(getattr(self, "_texture_wanted",
                                           {}).items()):
@@ -2256,6 +2269,7 @@ class Viewport(QtWidgets.QWidget):
         through OCCT's animation classes, which keeps this independent of the
         camera's internal state machine.
         """
+        self._realistic_hold()
         camera = self.view.Camera()
         try:
             start = (_vec3(camera.Eye()), _vec3(camera.Center()),
@@ -2587,10 +2601,53 @@ class Viewport(QtWidgets.QWidget):
         with self.one_frame(defer=True):
             yield
 
+    def _realistic(self, traced: bool) -> None:
+        """Realistic: the view ray traced, shadows and real glass, while
+        it rests; drawn the quick way while it moves, a moment after which
+        it is traced again (OpenCASCADE's ray tracer on the graphics card:
+        a frame of a big assembly takes a tenth of a second, too slow to
+        turn but fine to look at)."""
+        if not self._ready:
+            return
+        from OCP.Graphic3d import Graphic3d_RenderingMode
+        try:
+            params = self.view.ChangeRenderingParams()
+            want = (Graphic3d_RenderingMode.Graphic3d_RM_RAYTRACING if traced
+                    else Graphic3d_RenderingMode.Graphic3d_RM_RASTERIZATION)
+            if params.Method != want:
+                params.Method = want
+                if traced:
+                    params.RaytracingDepth = 2
+                    params.IsShadowEnabled = True
+                    params.IsTransparentShadowEnabled = True
+                    params.IsReflectionEnabled = False
+                    params.IsAntialiasingEnabled = True
+                self.view.Redraw()
+        except Exception:                               # noqa: BLE001
+            pass
+
+    def _realistic_hold(self) -> None:
+        """The view is being moved in Realistic: quick until it rests."""
+        if self.display_mode != "realistic":
+            return
+        self._realistic(False)
+        timer = getattr(self, "_realistic_timer", None)
+        if timer is None:
+            timer = self._realistic_timer = QtCore.QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._realistic_rest)
+        timer.start(self.REALISTIC_REST_MS)
+
+    def _realistic_rest(self) -> None:
+        if self.display_mode == "realistic" and not getattr(
+                self, "_moving", False):
+            self._realistic(True)
+
     def begin_moving(self) -> None:
         """The view starts moving: drawing gets lighter until it stops."""
         if getattr(self, "_moving", False) or not self._ready:
             return
+        self._realistic_hold()
         self._moving = True
         # a collection in the middle of a drag is a frame dropped for
         # nothing; it can wait until the hand stops
@@ -2622,6 +2679,7 @@ class Viewport(QtWidgets.QWidget):
             gc.enable()
         self.refresh_grid()
         self.redraw()
+        self._realistic_hold()
 
     @contextlib.contextmanager
     def one_frame(self, defer: bool = False):
@@ -3249,7 +3307,7 @@ class Viewport(QtWidgets.QWidget):
     TEXTURE_BUDGET = 8000
     # how see-through a texture is drawn never matters: it is skipped on
     # a see-through body, where its colour already says what it is
-    TEXTURE_MODES = ("shaded", "shaded_edges")
+    TEXTURE_MODES = ("shaded", "shaded_edges", "realistic")
 
     def _set_textures(self, owner: str, wanted) -> None:
         """Lay the textures of these (shape, appearance) pairs over them,
@@ -4284,6 +4342,7 @@ class Viewport(QtWidgets.QWidget):
         else:
             step = max(0.5, min(self.SPACEMOUSE_CATCH_UP,
                                 dt / self.SPACEMOUSE_FRAME))
+        self._realistic_hold()
         with self.one_frame():
             self._spacemouse_frame(tx * step, ty * step, tz * step,
                                    rx * step, ry * step, rz * step,
@@ -5139,6 +5198,7 @@ class Viewport(QtWidgets.QWidget):
             delta = -delta
         pos = event.position().toPoint()
         step = 60
+        self._realistic_hold()
         with self.camera_only():
             self.view.StartZoomAtPoint(*self._px(pos.x(), pos.y()))
             self.view.ZoomAtPoint(0, 0, int(step if delta > 0 else -step), 0)
