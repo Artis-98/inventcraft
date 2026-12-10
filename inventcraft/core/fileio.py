@@ -324,8 +324,10 @@ def write_brep(shape: TopoDS_Shape, path: str) -> None:
 
 
 IMPORT_FILTER = (
-    "CAD files (*.step *.stp *.iges *.igs *.brep *.kicad_pcb);;"
+    "CAD files (*.step *.stp *.iges *.igs *.brep *.kicad_pcb "
+    "*.stl *.obj *.3mf);;"
     "STEP (*.step *.stp);;IGES (*.iges *.igs);;BREP (*.brep);;"
+    "Meshes (*.stl *.obj *.3mf);;"
     "KiCad board (*.kicad_pcb);;All files (*)"
 )
 EXPORT_FILTER = (

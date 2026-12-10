@@ -3227,6 +3227,11 @@ class ImportFeature(Feature):
     # "Y" when the file stands Y up and this part Z up: turned a quarter
     # about X on the way in, its Y becoming Z
     up_from: str = ""
+    # a mesh (STL, OBJ, 3MF): simplified to about this many triangles
+    # first, 0 keeping them all; and as a solid that can be cut, or as
+    # the triangles only, to look at and measure (meshimport.py)
+    mesh_target: int = 0
+    mesh_only: bool = False
     _cache: Optional[TopoDS_Shape] = None
     _scaled: Optional[Tuple[float, TopoDS_Shape]] = None
 
@@ -3236,9 +3241,15 @@ class ImportFeature(Feature):
         if self._cache is None:
             if not self.path:
                 raise FeatureError("%s: no file path" % self.name)
+            source = self.resolved(ctx.base_dir)
             try:
-                self._cache = fileio.read_shape(
-                    self.resolved(ctx.base_dir))
+                from . import meshimport
+                if meshimport.is_mesh(source):
+                    self._cache = meshimport.load(
+                        source, int(self.mesh_target or 0),
+                        solid=not self.mesh_only)
+                else:
+                    self._cache = fileio.read_shape(source)
             except Exception as exc:
                 raise FeatureError("%s: %s" % (self.name, exc)) from exc
             if self.simplify:
@@ -3290,6 +3301,16 @@ class ImportFeature(Feature):
             # written only when it is not 1, so an ordinary import reads,
             # and fingerprints, exactly as it always did
             d["scale"] = self.scale
+        # these four likewise; "outside only" and "Y up" used not to be
+        # saved at all, so a part opened again lost them
+        if self.simplify:
+            d["simplify"] = True
+        if self.up_from:
+            d["up_from"] = self.up_from
+        if self.mesh_target:
+            d["mesh_target"] = int(self.mesh_target)
+        if self.mesh_only:
+            d["mesh_only"] = True
         return d
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3297,6 +3318,10 @@ class ImportFeature(Feature):
         self.operation = data.get("operation", JOIN)
         self.body_name = str(data.get("body_name", ""))
         self.scale = float(data.get("scale", 1.0) or 1.0)
+        self.simplify = bool(data.get("simplify", False))
+        self.up_from = str(data.get("up_from", "") or "")
+        self.mesh_target = int(data.get("mesh_target", 0) or 0)
+        self.mesh_only = bool(data.get("mesh_only", False))
 
 
 # ==========================================================================

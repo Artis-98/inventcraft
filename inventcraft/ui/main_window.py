@@ -3718,6 +3718,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return True
         if os.path.splitext(path)[1].lower() in stepimport.FOREIGN:
             return self.open_foreign(path)
+        from ..core import meshimport
+        if meshimport.is_mesh(path):
+            # an STL, OBJ or 3MF opened: a new part holding it, asked how
+            self.new_document(prompt=False)
+            return self.import_mesh(path) is not None
 
         try:
             manifest = fileformat.peek(path)
@@ -4169,6 +4174,10 @@ class MainWindow(QtWidgets.QMainWindow):
             fileio.IMPORT_FILTER)
         if not path:
             return
+        from ..core import meshimport
+        if meshimport.is_mesh(path):
+            self.import_mesh(path)
+            return
         placements, solids = stepimport.survey(path)
         if placements or solids > 1:
             answer = QtWidgets.QMessageBox.question(
@@ -4229,6 +4238,39 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Import", report.message)
             return
         self._check_import_size(feature)
+
+    def import_mesh(self, path: str) -> Optional[ImportFeature]:
+        """An STL, OBJ or 3MF into the part: how many triangles to keep, as
+        a solid or a mesh only, and its unit, asked first."""
+        from . import mesh_import_ui
+        asked = mesh_import_ui.ask(self, path)
+        if asked is None:
+            return None
+        target, mesh_only, scale = asked
+        self.document.push_undo()
+        feature = ImportFeature()
+        feature.path = path
+        feature.name = os.path.splitext(os.path.basename(path))[0]
+        feature.mesh_target = int(target)
+        feature.mesh_only = bool(mesh_only)
+        feature.scale = float(scale)
+        feature.operation = "new" if self.document.shape is None else "join"
+        if mesh_only:
+            # a mesh cannot be joined to anything: a body of its own
+            feature.operation = "new"
+        self.status_message.setStyleSheet("")
+        self.status_message.setText("Building %s..." % feature.name)
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            self.document.add_feature(feature)
+            report = self.rebuild(keep_camera=False)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if not report.ok:
+            QtWidgets.QMessageBox.warning(self, "Import", report.message)
+            return feature
+        self._check_import_size(feature)
+        return feature
 
     def _check_import_size(self, feature) -> None:
         """A model a few hundredths of a millimetre across was drawn in

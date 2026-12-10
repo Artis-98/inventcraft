@@ -134,10 +134,13 @@ def open_filter(doc_type: Optional[str] = None) -> str:
         return "%s;;All files (*)" % type_filter(doc_type)
     everything = patterns(*DOCUMENT_TYPES)
     foreign = "*.step *.stp *.iges *.igs"
-    parts = ["Everything InventCraft opens (%s %s)" % (everything, foreign),
+    meshes = "*.stl *.obj *.3mf"
+    parts = ["Everything InventCraft opens (%s %s %s)"
+             % (everything, foreign, meshes),
              "InventCraft documents (%s)" % everything]
     parts += [type_filter(k) for k in DOCUMENT_TYPES]
     parts.append("STEP and IGES, from other CAD systems (%s)" % foreign)
+    parts.append("Meshes: STL, OBJ, 3MF (%s)" % meshes)
     parts.append("All files (*)")
     return ";;".join(parts)
 
