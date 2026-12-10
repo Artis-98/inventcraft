@@ -40,6 +40,12 @@ MIME_TYPES: Dict[str, str] = {
 }
 
 
+# ProgIDs that are this program's, under its old name too: an extension a
+# DATUM copy registered is InventCraft's to take over, not "another
+# program's", or the file icons stay pointed at the old copy for good
+OURS = ("IITEG.InventCraft.", "IITEG.DATUM.")
+
+
 def icon_folder() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "assets", "filetypes")
@@ -81,7 +87,7 @@ def register(exe: str = "", folder: str = "",
         except OSError:
             current = None
         if key.startswith(".") and current and not current.startswith(
-                "IITEG.InventCraft."):
+                OURS):
             continue        # another program's: leave it be
         if current == value:
             continue
@@ -124,6 +130,13 @@ def register_if_installed() -> int:
     """On start, in an installed (frozen) copy only: running from the
     source tree must not point Explorer at a Python interpreter."""
     if not getattr(sys, "frozen", False):
+        return 0
+    # nor a copy run from the temp folder, an unpacked archive or a test,
+    # which would point every file's icon at a folder about to be deleted
+    import tempfile
+    here = os.path.normcase(os.path.abspath(sys.executable))
+    temp = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+    if here.startswith(temp + os.sep):
         return 0
     try:
         return register()
