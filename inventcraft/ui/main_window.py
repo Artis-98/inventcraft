@@ -2610,6 +2610,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_start_page(self) -> None:
         self.start_page.refresh()
         self.stack.setCurrentWidget(self.start_page)
+        # the icLogic panel is about a document, and Home has none: left
+        # open, it went on listing the rules of a file already closed
+        self.rules_panel.set_document(None)
+        self.rules_dock.hide()
+        self._rules_opened_itself = False
         self.ribbon.setEnabled(True)
         self.ribbon.set_pages_enabled(False)
         self.browser_dock.setVisible(False)
@@ -2815,6 +2820,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drawing = (entry.document
                         if entry.doc_type == fileformat.DRAWING else None)
         self.rules_panel.set_document(entry.document)
+        if getattr(self, "_rules_opened_itself", False) and not (
+                len(getattr(entry.document, "rules", None) or ())
+                or any(isinstance(f, CodeFeature) for f in getattr(
+                    entry.document, "features", ()) or ())):
+            self.rules_dock.hide()
+            self._rules_opened_itself = False
 
         self._set_workspace(entry.doc_type)
         self._activating = True
@@ -7939,6 +7950,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rules_panel.set_document(self.active_document)
         self.rules_dock.show()
         self.rules_dock.raise_()
+        # asked for: it stays open whatever is in front next
+        self._rules_opened_itself = False
 
     def _rules_changed(self) -> None:
         """A rule moved something, so the model has to catch up."""
@@ -8164,6 +8177,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._run_event_rules(document, "on_open")
             return
         self.show_rules()
+        # opened by the program, not asked for: it goes again when a file
+        # with no code in it is in front (see activate)
+        self._rules_opened_itself = True
 
         def warn() -> None:
             # after whatever the opener says, or "Opened ..." would hide it
