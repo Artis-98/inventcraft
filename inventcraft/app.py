@@ -390,6 +390,7 @@ def main(argv=None) -> int:
     # After the window is up, never before: a staged update or a check is
     # not worth delaying the thing the person actually asked for.
     QtCore.QTimer.singleShot(1200, window.updater.on_start)
+    window.news.on_start()
     # agents may drive the open documents, if the user allowed it last time
     QtCore.QTimer.singleShot(0, window.agent_bridge.apply_preferences)
     # each kind of file its own icon in Explorer, also for a copy that

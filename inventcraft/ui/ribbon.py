@@ -629,7 +629,23 @@ class Ribbon(QtWidgets.QWidget):
             " font-size: 11px; font-weight: 600; background: %s; }"
             "QToolButton:hover { color: %s; background: %s; }"
             % (C.text, C.accent, C.accent_soft, C.on_accent, C.accent))
+        # news from IITEG put off for later waits here, beside it, and is
+        # opened again from here (news_ui); hidden while there is none
+        self.news_button = QtWidgets.QToolButton(self.strip)
+        self.news_button.setText("1 news")
+        self.news_button.setToolTip("News from InventCraft, put off for "
+                                    "later")
+        self.news_button.setCursor(QtCore.Qt.PointingHandCursor)
+        self.news_button.setStyleSheet(
+            "QToolButton { color: %s; border: 1px solid %s;"
+            " border-radius: 9px; padding: 1px 9px;"
+            " font-size: 11px; font-weight: 600; background: %s; }"
+            "QToolButton:hover { color: %s; background: %s; }"
+            % (C.on_accent, C.accent, C.accent, C.on_accent, C.accent_dark))
+        self.news_button.setVisible(False)
         strip_layout.addSpacing(10)
+        strip_layout.addWidget(self.news_button)
+        strip_layout.addSpacing(6)
         strip_layout.addWidget(self.suggest_button)
 
         root.addWidget(self.strip)

@@ -448,6 +448,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # the update banner sits above everything and is hidden until it
         # has something to say, so it costs no space the rest of the time
         layout.addWidget(self.updater.banner, 0)
+        # news from IITEG: one notice at a start, in a bar under it
+        from .news_ui import NewsBar, NewsController
+        self.news_bar = NewsBar(centre)
+        layout.addWidget(self.news_bar, 0)
+        self.news = NewsController(self, self.ribbon.news_button,
+                                   self.news_bar)
         layout.addWidget(self.stack, 1)
         layout.addWidget(self.doc_tabs, 0)
         self.setCentralWidget(centre)
@@ -1884,6 +1890,11 @@ class MainWindow(QtWidgets.QMainWindow):
              self.document_settings)
         item("check_updates", "Check for Updates...", "",
              lambda: self.updater.check(quiet=False))
+        from .news_ui import news_enabled, set_news_enabled
+        shown = menu.addAction("Show News from InventCraft")
+        shown.setCheckable(True)
+        shown.setChecked(news_enabled())
+        shown.toggled.connect(set_news_enabled)
         item("file", "About %s..." % APP_NAME, "", self.show_about)
         item("template", "Save as Template...", "",
              self.save_as_template)
