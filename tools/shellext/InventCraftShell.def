@@ -1,0 +1,4 @@
+LIBRARY InventCraftShell
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

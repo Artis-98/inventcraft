@@ -1,0 +1,41 @@
+# InventCraft's Explorer extension: thumbnails for Large icons and a
+# picture in the preview pane (tools/shellext).  Built here, because the
+# Windows release is built on a machine without a C++ compiler; the DLL is
+# then copied into inventcraft/ui/assets/shell/ and ships with the app.
+#
+# Runs when its source changes, or by hand.  The check program loads the
+# DLL the way Explorer does and asks it for a thumbnail and a preview.
+
+name: Explorer extension
+
+on:
+  push:
+    paths: ["tools/shellext/**", ".github/workflows/shellext.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build
+        shell: cmd
+        working-directory: tools/shellext
+        run: |
+          cl /nologo /O2 /W4 /EHsc /MT /LD /DUNICODE /D_UNICODE InventCraftShell.cpp /link /DEF:InventCraftShell.def /OUT:InventCraftShell.dll ole32.lib user32.lib gdi32.lib shlwapi.lib windowscodecs.lib msimg32.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /W3 /EHsc /MT /DUNICODE /D_UNICODE check.cpp /link /OUT:check.exe ole32.lib user32.lib gdi32.lib shlwapi.lib
+          if errorlevel 1 exit /b 1
+      - name: Check
+        shell: cmd
+        working-directory: tools/shellext
+        run: check.exe InventCraftShell.dll test\picture.icpart test\none.icpart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InventCraftShell
+          path: |
+            tools/shellext/InventCraftShell.dll
+            tools/shellext/test/*.bmp
