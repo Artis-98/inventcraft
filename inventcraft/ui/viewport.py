@@ -633,7 +633,14 @@ class Viewport(QtWidgets.QWidget):
             # small chamfers, so it reads as a cube rather than a rounded
             # lump (OCCT's own are 15 % of the size); still wide enough to
             # click an edge or a corner for the view between two faces
-            cube.SetBoxFacetExtension(4.5 * ratio)
+            # GitHub #45: 4.5 made the edges and corners a sliver to hit;
+            # 8 keeps the faces a cube's and gives them room to be clicked
+            cube.SetBoxFacetExtension(8.0 * ratio)
+            try:
+                cube.SetBoxEdgeMinSize(6.0 * ratio)
+                cube.SetBoxCornerMinSize(6.0 * ratio)
+            except Exception:
+                pass
             cube.SetBoxColor(_col(C.cube_box))
             cube.SetTextColor(_col(C.cube_text))
             cube.SetFontHeight(12.0 * ratio)
