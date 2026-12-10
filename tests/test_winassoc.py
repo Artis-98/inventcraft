@@ -109,6 +109,24 @@ if sys.platform == "win32":
     finally:
         wipe(r"Software\IITEG-tests")
 
+print("Explorer is given a copy, never the installation's own DLL")
+import tempfile  # noqa: E402
+spot = tempfile.mkdtemp(prefix="ic_shellcopy_")
+copy = winassoc.shell_copy(winassoc.shell_dll(), spot)
+check("a copy outside the installation, by what is in it",
+      copy and os.path.isfile(copy) and copy.startswith(spot)
+      and open(copy, "rb").read() == open(winassoc.shell_dll(), "rb").read(),
+      copy)
+check("the same build gives the same copy",
+      winassoc.shell_copy(winassoc.shell_dll(), spot) == copy)
+other = os.path.join(spot, "other.dll")
+with open(other, "wb") as handle:
+    handle.write(b"a newer build")
+newer = winassoc.shell_copy(other, spot)
+check("a new build lands beside it, and the old one is cleared",
+      newer != copy and os.path.isfile(newer) and not os.path.exists(copy),
+      (newer, copy))
+
 print()
 if FAILS:
     print("%d FAILURES: %s" % (len(FAILS), ", ".join(FAILS)))

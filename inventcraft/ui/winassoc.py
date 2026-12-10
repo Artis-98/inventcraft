@@ -84,6 +84,41 @@ def shell_plan(dll: str) -> List[Tuple[str, str, str]]:
     return out
 
 
+def shell_copy(dll: str, folder: str = "") -> str:
+    """The extension as Explorer is given it: a copy kept outside the
+    installation, one folder per build of it.
+
+    Explorer loads the DLL into itself and holds it as long as it runs, and
+    a file held like that cannot be replaced, so an update writing a new
+    one over it in the installation would fail.  The copy is named by what
+    is in it, so a new build lands beside the old one and the old one is
+    let go of when Explorer next starts; ones no longer registered are
+    cleared away when they can be.  "" when it cannot be made.
+    """
+    import hashlib
+    import shutil
+    try:
+        with open(dll, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()[:16]
+    except OSError:
+        return ""
+    if not folder:
+        from ..core import prefs
+        folder = os.path.join(prefs.config_dir(), "shell")
+    target = os.path.join(folder, digest, os.path.basename(dll))
+    try:
+        if not os.path.isfile(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(dll, target + ".part")
+            os.replace(target + ".part", target)
+        for other in os.listdir(folder):
+            if other != digest:
+                shutil.rmtree(os.path.join(folder, other), ignore_errors=True)
+    except OSError:
+        return ""
+    return target
+
+
 def register_shell(dll: str = "", base: str = r"Software\Classes") -> int:
     """Put the Explorer extension in place for the current user, when the
     DLL is there.  How many values it wrote."""
@@ -93,6 +128,8 @@ def register_shell(dll: str = "", base: str = r"Software\Classes") -> int:
     dll = dll or shell_dll()
     if not os.path.isfile(dll):
         return 0
+    if base == r"Software\Classes":
+        dll = shell_copy(dll) or dll
     written = 0
     for key, name, value in shell_plan(dll):
         path = base + "\\" + key
