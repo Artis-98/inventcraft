@@ -314,8 +314,9 @@ class StartPage(QtWidgets.QWidget):
 
             name = os.path.basename(path)
             folder = os.path.dirname(path)
-            stem = os.path.splitext(name)[0]
-            item.setText(stem if exists else "%s\n(missing)" % stem)
+            # the name with its ending, so a part and an assembly of the
+            # same name are told apart at a glance
+            item.setText(name if exists else "%s\n(missing)" % name)
             item.setToolTip("%s\n%s" % (name, folder))
             item.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop)
             item.setSizeHint(QtCore.QSize(self.CARD + 18, self.CARD + 44))
