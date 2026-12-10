@@ -39,81 +39,89 @@ static HINSTANCE g_module = nullptr;
 
 // ------------------------------------------------------------------ reading
 
-// The whole stream, up to a limit: a document is a few megabytes at most,
-// and a thumbnail is never worth reading a gigabyte for.
-static bool read_stream(IStream *stream, std::vector<BYTE> &out) {
-    const ULONGLONG limit = 512ull * 1024 * 1024;
-    STATSTG stat = {};
-    if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME)) &&
-        stat.cbSize.QuadPart > limit)
-        return false;
-    LARGE_INTEGER zero = {};
-    stream->Seek(zero, STREAM_SEEK_SET, nullptr);
-    out.clear();
-    BYTE buffer[65536];
-    for (;;) {
-        ULONG got = 0;
-        HRESULT hr = stream->Read(buffer, sizeof(buffer), &got);
-        if (got)
-            out.insert(out.end(), buffer, buffer + got);
-        if (out.size() > limit)
-            return false;
-        if (FAILED(hr) || got == 0 || hr == S_FALSE)
-            break;
-    }
-    return !out.empty();
-}
-
 static unsigned u16(const BYTE *p) { return p[0] | (p[1] << 8); }
 static unsigned u32(const BYTE *p) {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24);
 }
 
-// thumbnail.png out of the archive, stored entries only (which is how
-// InventCraft writes it).  False when there is none.
-bool find_thumbnail(const std::vector<BYTE> &zip, const BYTE **data,
-                    size_t *size) {
-    const size_t n = zip.size();
-    if (n < 22)
+// ``len`` bytes of the stream from ``at``, all of them or nothing.
+static bool read_at(IStream *stream, ULONGLONG at, size_t len,
+                    std::vector<BYTE> &out) {
+    out.resize(len);
+    LARGE_INTEGER to;
+    to.QuadPart = (LONGLONG)at;
+    if (FAILED(stream->Seek(to, STREAM_SEEK_SET, nullptr)))
         return false;
-    // the end of central directory record, searched for from the end
+    size_t done = 0;
+    while (done < len) {
+        ULONG got = 0;
+        ULONG want = (ULONG)std::min<size_t>(len - done, 1 << 20);
+        HRESULT hr = stream->Read(out.data() + done, want, &got);
+        if (FAILED(hr) || got == 0)
+            return false;
+        done += got;
+    }
+    return true;
+}
+
+// The picture alone out of a document, without reading the rest of it:
+// the archive's directory from the end of the file, then thumbnail.png.
+// This runs inside Explorer, so it reads only what it needs, and an
+// assembly of hundreds of megabytes costs a few kilobytes.
+bool read_thumbnail(IStream *stream, std::vector<BYTE> &png) {
+    STATSTG stat = {};
+    if (FAILED(stream->Stat(&stat, STATFLAG_NONAME)))
+        return false;
+    const ULONGLONG size = stat.cbSize.QuadPart;
+    if (size < 22)
+        return false;
+    size_t tail = (size_t)std::min<ULONGLONG>(size, 22 + 65535);
+    std::vector<BYTE> end;
+    if (!read_at(stream, size - tail, tail, end))
+        return false;
     size_t eocd = (size_t)-1;
-    size_t lowest = n > 22 + 65535 ? n - 22 - 65535 : 0;
-    for (size_t i = n - 22 + 1; i-- > lowest;) {
-        if (u32(&zip[i]) == 0x06054b50) {
+    for (size_t i = tail - 22 + 1; i-- > 0;) {
+        if (u32(&end[i]) == 0x06054b50) {
             eocd = i;
             break;
         }
     }
     if (eocd == (size_t)-1)
         return false;
-    unsigned entries = u16(&zip[eocd + 10]);
-    size_t at = u32(&zip[eocd + 16]);
+    unsigned entries = u16(&end[eocd + 10]);
+    size_t dir_size = u32(&end[eocd + 12]);
+    ULONGLONG dir_at = u32(&end[eocd + 16]);
+    if (dir_size > (16u << 20) || dir_at + dir_size > size)
+        return false;
+    std::vector<BYTE> dir;
+    if (!read_at(stream, dir_at, dir_size, dir))
+        return false;
     static const char wanted[] = "thumbnail.png";
     const size_t wanted_len = sizeof(wanted) - 1;
+    size_t at = 0;
     for (unsigned e = 0; e < entries; ++e) {
-        if (at + 46 > n || u32(&zip[at]) != 0x02014b50)
+        if (at + 46 > dir_size || u32(&dir[at]) != 0x02014b50)
             return false;
-        unsigned method = u16(&zip[at + 10]);
-        size_t csize = u32(&zip[at + 20]);
-        size_t name_len = u16(&zip[at + 28]);
-        size_t extra_len = u16(&zip[at + 30]);
-        size_t comment_len = u16(&zip[at + 32]);
-        size_t local = u32(&zip[at + 42]);
-        if (at + 46 + name_len > n)
+        unsigned method = u16(&dir[at + 10]);
+        size_t csize = u32(&dir[at + 20]);
+        size_t name_len = u16(&dir[at + 28]);
+        size_t extra_len = u16(&dir[at + 30]);
+        size_t comment_len = u16(&dir[at + 32]);
+        ULONGLONG local = u32(&dir[at + 42]);
+        if (at + 46 + name_len > dir_size)
             return false;
         if (name_len == wanted_len &&
-            memcmp(&zip[at + 46], wanted, wanted_len) == 0) {
-            if (method != 0 || local + 30 > n ||
-                u32(&zip[local]) != 0x04034b50)
+            memcmp(&dir[at + 46], wanted, wanted_len) == 0) {
+            if (method != 0 || csize == 0 || csize > (32u << 20))
                 return false;
-            size_t start = local + 30 + u16(&zip[local + 26]) +
-                           u16(&zip[local + 28]);
-            if (start + csize > n || csize == 0)
+            std::vector<BYTE> head;
+            if (!read_at(stream, local, 30, head) ||
+                u32(&head[0]) != 0x04034b50)
                 return false;
-            *data = &zip[start];
-            *size = csize;
-            return true;
+            ULONGLONG start = local + 30 + u16(&head[26]) + u16(&head[28]);
+            if (start + csize > size)
+                return false;
+            return read_at(stream, start, csize, png);
         }
         at += 46 + name_len + extra_len + comment_len;
     }
@@ -204,7 +212,8 @@ HBITMAP png_bitmap(const BYTE *png, size_t len, UINT size, UINT *w_out,
 
 class Thumbnail : public IInitializeWithStream, public IThumbnailProvider {
     long refs_ = 1;
-    std::vector<BYTE> file_;
+    std::vector<BYTE> png_;
+    bool ready_ = false;
 
   public:
     Thumbnail() { InterlockedIncrement(&g_objects); }
@@ -227,20 +236,23 @@ class Thumbnail : public IInitializeWithStream, public IThumbnailProvider {
         return left;
     }
     IFACEMETHODIMP Initialize(IStream *stream, DWORD) override {
-        if (!file_.empty())
+        if (ready_)
             return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
-        return read_stream(stream, file_) ? S_OK : E_FAIL;
+        if (!stream)
+            return E_INVALIDARG;
+        ready_ = true;
+        if (!read_thumbnail(stream, png_))
+            png_.clear();           // none: Explorer shows the icon
+        return S_OK;
     }
     IFACEMETHODIMP GetThumbnail(UINT cx, HBITMAP *bitmap,
                                 WTS_ALPHATYPE *alpha) override {
         if (!bitmap)
             return E_POINTER;
         *bitmap = nullptr;
-        const BYTE *png = nullptr;
-        size_t len = 0;
-        if (!find_thumbnail(file_, &png, &len))
+        if (png_.empty())
             return E_FAIL;          // Explorer falls back to the icon
-        *bitmap = png_bitmap(png, len, cx, nullptr, nullptr);
+        *bitmap = png_bitmap(png_.data(), png_.size(), cx, nullptr, nullptr);
         if (alpha)
             *alpha = WTSAT_ARGB;
         return *bitmap ? S_OK : E_FAIL;
@@ -257,7 +269,7 @@ class Preview : public IInitializeWithStream,
                 public IOleWindow,
                 public IPreviewHandlerVisuals {
     long refs_ = 1;
-    std::vector<BYTE> file_;
+    std::vector<BYTE> png_;
     HWND parent_ = nullptr, window_ = nullptr;
     RECT rect_ = {};
     IUnknown *site_ = nullptr;
@@ -355,7 +367,11 @@ class Preview : public IInitializeWithStream,
     }
 
     IFACEMETHODIMP Initialize(IStream *stream, DWORD) override {
-        return read_stream(stream, file_) ? S_OK : E_FAIL;
+        if (!stream)
+            return E_INVALIDARG;
+        if (!read_thumbnail(stream, png_))
+            png_.clear();
+        return S_OK;
     }
 
     // IPreviewHandler
@@ -387,12 +403,10 @@ class Preview : public IInitializeWithStream,
     IFACEMETHODIMP DoPreview() override {
         if (window_)
             return E_FAIL;
-        const BYTE *png = nullptr;
-        size_t len = 0;
-        if (find_thumbnail(file_, &png, &len))
-            picture_ = png_bitmap(png, len, 0, &pw_, &ph_);
-        file_.clear();
-        file_.shrink_to_fit();
+        if (!png_.empty())
+            picture_ = png_bitmap(png_.data(), png_.size(), 0, &pw_, &ph_);
+        png_.clear();
+        png_.shrink_to_fit();
         if (!picture_)
             return E_FAIL;          // "no preview available"
         return make_window();
@@ -406,7 +420,7 @@ class Preview : public IInitializeWithStream,
             DeleteObject(picture_);
             picture_ = nullptr;
         }
-        file_.clear();
+        png_.clear();
         return S_OK;
     }
     IFACEMETHODIMP SetFocus() override { return S_FALSE; }
