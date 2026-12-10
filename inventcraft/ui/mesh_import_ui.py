@@ -16,7 +16,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import meshimport
-from .theme import C
+from .theme import C, qcolor
 
 UNITS = (("Millimetres", 1.0), ("Centimetres", 10.0), ("Metres", 1000.0),
          ("Inches", 25.4))
@@ -38,7 +38,7 @@ class MeshPreview(QtWidgets.QWidget):
     def paintEvent(self, _event) -> None:
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing, True)
-        p.fillRect(self.rect(), QtGui.QColor(C.bg_bottom))
+        p.fillRect(self.rect(), qcolor(C.bg_bottom))
         mesh = self.mesh
         if mesh is None or not mesh.triangles:
             p.end()

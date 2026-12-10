@@ -273,6 +273,10 @@ def apply(widget) -> None:
     elif isinstance(widget, QtWidgets.QLineEdit):
         _swap(widget, "_i18n_hint", widget.placeholderText,
               widget.setPlaceholderText)
+    elif isinstance(widget, (QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)):
+        # a box of several lines has a grey hint too
+        _swap(widget, "_i18n_hint", widget.placeholderText,
+              widget.setPlaceholderText)
     elif isinstance(widget, QtWidgets.QAbstractSpinBox):
         _swap(widget, "_i18n_special", widget.specialValueText,
               widget.setSpecialValueText)
