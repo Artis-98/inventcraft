@@ -584,6 +584,12 @@ class Document:
         # multi-material print's filaments, and the colours a STEP or 3MF
         # carries out
         self.body_colours: Dict[str, str] = {}
+        # an appearance of its own per solid, by body name, textures and
+        # all: what Save Copy As Part keeps of each component's look
+        self.body_appearances: Dict[str, str] = {}
+        # geometry kept inside this file, by key: the bodies of Stored Body
+        # features (binary BREP bytes)
+        self.stored: Dict[str, bytes] = {}
         # the places this part connects that it names itself, "shaft",
         # "mount": see ports.py.  Others are found on the body.
         self.ports: List[Any] = []
@@ -1352,6 +1358,8 @@ class Document:
         ctx.code_allowed = document_trusted(self)
         ctx.base_dir = (os.path.dirname(os.path.abspath(self.path))
                         if self.path else "")
+        ctx.stored = self.stored
+        ctx.path = self.path or ""
         try:
             from .materials import library as _materials
             offset = getattr(_materials().material(self.material),
@@ -1844,9 +1852,18 @@ class Document:
         self._density_override = max(0.0, float(value))
 
     def colour_of(self, body: str) -> str:
-        """A solid's colour: its own, else the part's appearance."""
-        return (self.body_colours.get(body)
-                or self.material_appearance.colour)
+        """A solid's colour: its own, its own appearance's, else the
+        part's appearance."""
+        if body in self.body_colours:
+            return self.body_colours[body]
+        look = self.appearance_of(body)
+        return look.colour if look is not None \
+            else self.material_appearance.colour
+
+    def appearance_of(self, body: str):
+        """A solid's own appearance, when it has one; else None."""
+        name = self.body_appearances.get(body)
+        return materials.library().appearance(name) if name else None
 
     def coloured_bodies(self):
         """(name, shape, colour) for every visible solid, for the coloured
@@ -1996,6 +2013,7 @@ class Document:
             "material": self.material,
             "appearance": self.appearance,
             "body_colours": dict(self.body_colours),
+            "body_appearances": dict(self.body_appearances),
             # written so a file still weighs the right thing on a machine
             # whose library does not have this material
             "density": self.density,
@@ -2048,6 +2066,8 @@ class Document:
         self.appearance = str(data.get("appearance", ""))
         self.body_colours = {str(k): str(v) for k, v in
                              (data.get("body_colours") or {}).items()}
+        self.body_appearances = {str(k): str(v) for k, v in
+                                 (data.get("body_appearances") or {}).items()}
         self._density_override = None
         stored = data.get("density")
         known = materials.library().materials.get(self.material)
@@ -2118,7 +2138,7 @@ class Document:
             path, self.doc_type, self.to_dict(), units=self.units,
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
-            blobs=self.image_blobs(),
+            blobs=self.file_blobs(),
         )
         self.path = written
         self.modified = False
@@ -2142,6 +2162,8 @@ class Document:
         doc.thumbnail = opened.thumbnail
         doc.images = {name[:-4]: data for name, data in opened.blobs.items()
                       if name.endswith(".png")}
+        doc.stored = {name[:-6]: data for name, data in opened.blobs.items()
+                      if name.endswith(".bbrep")}
         if build:
             doc.rebuild()
         return doc
@@ -2153,6 +2175,16 @@ class Document:
         key = hashlib.sha1(data).hexdigest()
         self.images[key] = data
         return key
+
+    def file_blobs(self) -> Dict[str, bytes]:
+        """Everything kept in the file beside its JSON: the pictures still
+        shown, and the geometry of the Stored Body features still there."""
+        out = self.image_blobs()
+        used = {getattr(f, "key", "") for f in self.features
+                if getattr(f, "type_name", "") == "stored_body"}
+        out.update({key + ".bbrep": data for key, data in self.stored.items()
+                    if key in used})
+        return out
 
     def image_blobs(self) -> Dict[str, bytes]:
         """The pictures some sketch still shows, for the file; one

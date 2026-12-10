@@ -372,6 +372,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.viewport = Viewport(self)
         self.viewport.body_colour_source = self._body_paint
+        self.viewport.body_texture_source = self._body_textures
         self.editor = SketchEditor(self.viewport, self)
         # the puck's settings as they were last left, not the defaults
         # every time the application starts
@@ -1869,6 +1870,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item("import", "Import...", "", self.import_geometry)
         item("export", "Export...", "", self.export_geometry)
         item("export", "Pack and Go...", "", self.pack_and_go)
+        item("save_as", "Save Copy As Part...", "", self.save_copy_as_part)
         menu.addSeparator()
         item("params", "Parameters...", "Ctrl+P", self.edit_parameters)
         item("properties", "icProperties...", "", self.show_properties)
@@ -3608,6 +3610,49 @@ class MainWindow(QtWidgets.QMainWindow):
             label = i18n.english(action.text()).split("\t")[0]
             if label in needs_document:
                 action.setEnabled(has)
+            elif label == "Save Copy As Part...":
+                # an assembly into one part: only with an assembly open
+                action.setEnabled(has and self.in_assembly)
+
+    def save_copy_as_part(self, path: str = "") -> str:
+        """The open assembly as one part, each component a body of it in
+        its own appearance (Inventor's Shrinkwrap): one file to send, to
+        render or to put on the loading screen.  The path written, or ""."""
+        from ..core import asm_to_part
+        asm = self.assembly if self.in_assembly else None
+        if asm is None:
+            QtWidgets.QMessageBox.information(
+                self, "Save Copy As Part",
+                "Open an assembly first: this saves an assembly as one "
+                "part, each of its components a body.")
+            return ""
+        if not path:
+            start = os.path.splitext(asm.path or self.project_folder())[0] \
+                if asm.path else self.project_folder()
+            suggested = (start + " (one part).icpart") if asm.path \
+                else os.path.join(start or "", "Assembly as part.icpart")
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Save Copy As Part", suggested,
+                fileformat.type_filter(fileformat.PART))
+            if not path:
+                return ""
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            doc = asm_to_part.as_part(asm)
+            doc.properties["Description"] = (
+                "Saved from the assembly %s" % asm.title)
+            written = doc.save(path, thumbnail=self._thumbnail())
+        except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QApplication.restoreOverrideCursor()
+            QtWidgets.QMessageBox.warning(self, "Save Copy As Part",
+                                          str(exc))
+            return ""
+        QtWidgets.QApplication.restoreOverrideCursor()
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(
+            "Saved %s: %d bodies, one file, no links back to the parts."
+            % (os.path.basename(written), len(doc.bodies)))
+        return written
 
     def pack_and_go(self) -> None:
         """Inventor's Pack and Go: the open file and everything it uses,
@@ -5009,11 +5054,30 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly or self.in_cam or self.in_drawing:
             return []
         document = self.active_document
-        own = getattr(document, "body_colours", None)
-        if not own:
+        own = getattr(document, "body_colours", None) or {}
+        looks = getattr(document, "body_appearances", None) or {}
+        if not own and not looks:
             return []
-        return [(b.shape, own[b.name]) for b in document.bodies
-                if b.name in own and b.valid]
+        # a colour of its own, or its own appearance's (Save Copy As Part)
+        return [(b.shape, document.colour_of(b.name))
+                for b in document.bodies
+                if b.valid and (b.name in own or b.name in looks)]
+
+    def _body_textures(self):
+        """Solids with an appearance of their own that has a picture, for
+        the viewport to lay it over each."""
+        if self.in_assembly or self.in_cam or self.in_drawing:
+            return []
+        document = self.active_document
+        looks = getattr(document, "body_appearances", None) or {}
+        out = []
+        for b in getattr(document, "bodies", []) or []:
+            if not b.valid or b.name not in looks:
+                continue
+            look = document.appearance_of(b.name)
+            if look is not None and look.texture:
+                out.append((b.shape, look))
+        return out
 
     def redisplay_body_colours(self) -> None:
         document = self.active_document

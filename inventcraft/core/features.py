@@ -137,6 +137,12 @@ class BuildContext:
         # the folder the document is saved in, which a relative path in it
         # is relative to
         self.base_dir = ""
+        # geometry kept inside the document's own file, by key, for the
+        # bodies a Stored Body feature brings in (bytes of a binary BREP)
+        self.stored: Dict[str, bytes] = {}
+        # the document's own file, for that geometry when a copy of the
+        # document (a worker's) was handed its text without it
+        self.path = ""
 
     def evaluate(self, expression: Any, what: str) -> float:
         try:
@@ -5469,12 +5475,123 @@ class MissingFeature(Feature):
         return out
 
 
+@dataclass
+class StoredBodyFeature(Feature):
+    """A body whose shape is kept inside the part's own file.
+
+    What Save Copy As Part makes of each component of an assembly: the
+    shape exactly as it was, no link back to where it came from, so the
+    one file opens anywhere.  It has no parameters; it is a body to build
+    on, as an imported one is.
+    """
+
+    type_name: str = "stored_body"
+    icon: str = "import"
+    name: str = "Stored Body"
+    key: str = ""
+    # where it sits: the 3 by 4 matrix of a placement, row by row; empty
+    # where it is stored where it sits.  A part placed many times in the
+    # assembly it came from is stored once and placed many times.
+    transform: List[float] = field(default_factory=list)
+    _cache: Optional[TopoDS_Shape] = None
+
+    def build(self, ctx: BuildContext) -> None:
+        if self._cache is None:
+            data = ctx.stored.get(self.key)
+            if not data and ctx.path:
+                try:
+                    from . import fileformat
+                    blobs = fileformat.read(ctx.path).blobs
+                    data = blobs.get(self.key + ".bbrep")
+                    if data:
+                        ctx.stored[self.key] = data
+                except Exception:                       # noqa: BLE001
+                    data = None
+            if not data:
+                raise FeatureError("%s: its geometry is not in the file"
+                                   % self.name)
+            shape = read_brep_bytes(data)
+            if len(self.transform) == 12:
+                from OCP.TopLoc import TopLoc_Location
+                from OCP.gp import gp_Trsf
+                m = self.transform
+                trsf = gp_Trsf()
+                trsf.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6],
+                               m[7], m[8], m[9], m[10], m[11])
+                shape = shape.Moved(TopLoc_Location(trsf))
+            self._cache = shape
+        ctx.apply(self._cache, NEW_BODY, self.id, name=self.name)
+
+    def summary(self) -> str:
+        return "%s: a body kept in this file" % self.name
+
+    def field_dict(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"key": self.key}
+        if self.transform:
+            out["transform"] = [round(float(v), 12) for v in self.transform]
+        return out
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.key = str(data.get("key", ""))
+        self.transform = [float(v) for v in data.get("transform") or []]
+
+
+_ZIPPED = b"ICZ1"
+
+
+def brep_bytes(shape: TopoDS_Shape) -> bytes:
+    """A shape as the bytes of a binary BREP file."""
+    import os
+    import tempfile
+    from OCP.BinTools import BinTools
+    handle, path = tempfile.mkstemp(suffix=".bbrep")
+    os.close(handle)
+    try:
+        BinTools.Write_s(shape, path)
+        with open(path, "rb") as f:
+            # compressed: a shape's binary BREP shrinks to about a quarter
+            import zlib
+            return _ZIPPED + zlib.compress(f.read(), 6)
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def read_brep_bytes(data: bytes) -> TopoDS_Shape:
+    """The shape a binary BREP's bytes hold."""
+    import os
+    import tempfile
+    from OCP.BinTools import BinTools
+    from OCP.TopoDS import TopoDS_Shape as _Shape
+    handle, path = tempfile.mkstemp(suffix=".bbrep")
+    os.close(handle)
+    try:
+        if data[:len(_ZIPPED)] == _ZIPPED:
+            import zlib
+            data = zlib.decompress(data[len(_ZIPPED):])
+        with open(path, "wb") as f:
+            f.write(data)
+        shape = _Shape()
+        BinTools.Read_s(shape, path)
+        if shape.IsNull():
+            raise FeatureError("the stored geometry could not be read")
+        return shape
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 FEATURE_TYPES: Dict[str, type] = {
     cls.type_name: cls for cls in (
         SketchFeature, WorkPlaneFeature, WorkAxisFeature,
         ExtrudeFeature, RevolveFeature,
         SweepFeature, LoftFeature, HoleFeature, PrimitiveFeature,
-        ShaftFeature, CoilFeature, ImportFeature, FilletFeature, ChamferFeature, ShellFeature,
+        ShaftFeature, CoilFeature, ImportFeature, StoredBodyFeature,
+        FilletFeature, ChamferFeature, ShellFeature,
         MirrorFeature, PatternFeature, MoveFeature, CodeFeature,
         SplitFeature, EmbossFeature, SheetFaceFeature, FlangeFeature,
         HemFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature,

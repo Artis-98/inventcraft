@@ -736,6 +736,12 @@ class Viewport(QtWidgets.QWidget):
         if shape is not None and not shape.IsNull() and appearance is not None \
                 and not getattr(self, "_paint", None):
             wanted.append((shape, appearance))
+        elif getattr(self, "_paint", None):
+            # each solid's own texture, where it has an appearance of its
+            # own (a part saved from an assembly)
+            source = getattr(self, "body_texture_source", None)
+            if source is not None:
+                wanted = list(source() or [])
         self._set_textures("model", wanted)
         if shape is not None:
             self._set_textures("components", [])
