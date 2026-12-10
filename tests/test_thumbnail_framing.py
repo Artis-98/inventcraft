@@ -91,6 +91,39 @@ check("zoomed out and panned away, the part still fills it",
 check("and sits in the middle of it",
       abs(cx - 0.5) < 0.12 and abs(cy - 0.5) < 0.12, (cx, cy))
 
+print("a long thin part, wider than the view is tall")
+win.new_document(prompt=False)
+win.document.add_feature(PrimitiveFeature(kind="box", a="600", b="25",
+                                          c="25"))
+win.rebuild()
+settle(400)
+vp = win.viewport
+vp.set_view("iso")
+vp.fit_all()
+settle(300)
+long_png = win._thumbnail()
+image = QtGui.QImage.fromData(long_png)
+
+
+def edge_hits(image):
+    """Rows where the left and right edges differ: the background is the
+    same on both sides of a row, a part touching one edge is not."""
+    hits = 0
+    for y in range(image.height()):
+        for k in (0, 1):
+            a = image.pixelColor(k, y)
+            b = image.pixelColor(image.width() - 1 - k, y)
+            if (abs(a.red() - b.red()) + abs(a.green() - b.green())
+                    + abs(a.blue() - b.blue())) > 30:
+                hits += 1
+    return hits
+
+
+check("it is not cut off at the sides", edge_hits(image) == 0,
+      edge_hits(image))
+check("and still fills the picture across", filled(long_png) > 0.05,
+      filled(long_png))
+
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")
 sys.exit(1 if FAILS else 0)

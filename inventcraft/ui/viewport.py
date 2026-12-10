@@ -5126,12 +5126,43 @@ class Viewport(QtWidgets.QWidget):
 
     # -------------------------------------------------------------- capture
 
-    def grab_image(self, path: str) -> bool:
-        """Render the current view straight to an image file."""
+    def grab_image(self, path: str, clean: bool = False) -> bool:
+        """Render the current view straight to an image file.  ``clean``
+        leaves out the cube, the navigation buttons, the origin and the
+        corner axes, as a document's own picture wants: the model alone."""
         if not self._ready:
             return False
-        self.view.Redraw()
-        return bool(self.view.Dump(path))
+        if not clean:
+            self.view.Redraw()
+            return bool(self.view.Dump(path))
+        ctx, view = self.context, self.view
+        hidden = []
+        try:
+            from OCP.AIS import AIS_ListOfInteractive
+            shown = AIS_ListOfInteractive()
+            ctx.DisplayedObjects(shown)
+            for obj in shown:
+                if obj.TransformPersistence() is not None \
+                        or obj in self._origin_ais:
+                    hidden.append(obj)
+        except Exception:
+            hidden = [o for o in [self._cube] + list(self._origin_ais)
+                      if o is not None]
+        try:
+            for obj in hidden:
+                ctx.Erase(obj, False)
+            view.TriedronErase()
+            view.Redraw()
+            return bool(view.Dump(path))
+        finally:
+            for obj in hidden:
+                ctx.Display(obj, False)
+            for obj in self._origin_ais:
+                ctx.Deactivate(obj)
+            view.TriedronDisplay(
+                Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
+                _col(C.axis_label), 0.09)
+            self.redraw()
 
     def render_image(self, path: str, width: int = 0, height: int = 0,
                      shadows: bool = True, reflections: bool = False,

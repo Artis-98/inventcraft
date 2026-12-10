@@ -4092,11 +4092,37 @@ class MainWindow(QtWidgets.QMainWindow):
             return middle               # off screen, or too small to frame
         span = max(right - left, bottom - top) * 1.12
         span = max(span, 64.0)
-        span = min(span, float(side))
         cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
-        x = int(round(min(max(cx - span / 2.0, 0.0), w - span)))
-        y = int(round(min(max(cy - span / 2.0, 0.0), h - span)))
-        return QtCore.QRect(x, y, int(span), int(span))
+        if span <= side:
+            x = min(max(cx - span / 2.0, 0.0), w - span)
+            y = min(max(cy - span / 2.0, 0.0), h - span)
+        else:
+            # wider than the view is tall: the square reaches past the
+            # view, and _square_crop fills the strip it has no picture for
+            x, y = cx - span / 2.0, cy - span / 2.0
+        return QtCore.QRect(int(round(x)), int(round(y)), int(span),
+                            int(span))
+
+    @staticmethod
+    def _square_crop(image, rect) -> "QtGui.QImage":
+        """``rect`` of the view's picture, any part of it past the edges
+        filled with the view's own background, top to bottom."""
+        inside = rect.intersected(image.rect())
+        if inside == rect:
+            return image.copy(rect)
+        out = QtGui.QImage(rect.size(), QtGui.QImage.Format_ARGB32)
+        x = min(max(inside.left(), 0), image.width() - 1)
+        top = image.pixelColor(x, 0)
+        bottom = image.pixelColor(x, image.height() - 1)
+        painter = QtGui.QPainter(out)
+        fade = QtGui.QLinearGradient(0, -rect.top(), 0,
+                                     image.height() - rect.top())
+        fade.setColorAt(0.0, top)
+        fade.setColorAt(1.0, bottom)
+        painter.fillRect(out.rect(), QtGui.QBrush(fade))
+        painter.drawImage(inside.topLeft() - rect.topLeft(), image, inside)
+        painter.end()
+        return out
 
     def _thumbnail(self) -> Optional[bytes]:
         """Render the viewport to a 256x256 PNG for the archive."""
@@ -4110,12 +4136,12 @@ class MainWindow(QtWidgets.QMainWindow):
         handle, temporary = tempfile.mkstemp(suffix=".png")
         os.close(handle)
         try:
-            if not self.viewport.grab_image(temporary):
+            if not self.viewport.grab_image(temporary, clean=True):
                 return None
             image = QtGui.QImage(temporary)
             if image.isNull():
                 return None
-            square = image.copy(self._thumbnail_crop(image))
+            square = self._square_crop(image, self._thumbnail_crop(image))
             preview = square.scaled(
                 fileformat.THUMBNAIL_SIZE, fileformat.THUMBNAIL_SIZE,
                 QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
