@@ -4249,6 +4249,13 @@ class Viewport(QtWidgets.QWidget):
 
     # ---------------------------------------------------------- 6DOF input
 
+    # the puck's frame, as it is read (spacemouse.POLL_MS); a gap longer
+    # than SPACEMOUSE_GAP is a new push, and a slow frame catches up at
+    # most SPACEMOUSE_CATCH_UP frames' worth, so a stall never lurches
+    SPACEMOUSE_FRAME = 0.016
+    SPACEMOUSE_GAP = 0.25
+    SPACEMOUSE_CATCH_UP = 4.0
+
     def apply_spacemouse(self, tx: float, ty: float, tz: float,
                          rx: float, ry: float, rz: float,
                          pan_speed: float = 1.0, zoom_speed: float = 1.0,
@@ -4262,9 +4269,25 @@ class Viewport(QtWidgets.QWidget):
         """
         if not self._ready:
             return
+        # Each frame moves the view by the time that passed since the last,
+        # not by a fixed step.  The puck is read sixty times a second, but
+        # a frame that pans, zooms and orbits at once on a big model takes
+        # longer than that to draw, fewer frames came, and the model crept
+        # along exactly when the puck was pushed hardest.
+        import time as _time
+        now = _time.perf_counter()
+        last = getattr(self, "_spacemouse_last", 0.0)
+        self._spacemouse_last = now
+        dt = now - last
+        if dt <= 0.0 or dt > self.SPACEMOUSE_GAP:
+            step = 1.0              # a new push: one frame's worth
+        else:
+            step = max(0.5, min(self.SPACEMOUSE_CATCH_UP,
+                                dt / self.SPACEMOUSE_FRAME))
         with self.one_frame():
-            self._spacemouse_frame(tx, ty, tz, rx, ry, rz, pan_speed,
-                                   zoom_speed, rotate_speed)
+            self._spacemouse_frame(tx * step, ty * step, tz * step,
+                                   rx * step, ry * step, rz * step,
+                                   pan_speed, zoom_speed, rotate_speed)
 
     def _spacemouse_frame(self, tx, ty, tz, rx, ry, rz, pan_speed,
                           zoom_speed, rotate_speed) -> None:
@@ -4433,13 +4456,23 @@ class Viewport(QtWidgets.QWidget):
             self.view.StartRotation(*self._px(pos.x(), pos.y()))
 
     def _orbit_centre(self) -> Tuple[float, float, float]:
-        """Rotate about the model, falling back to the view target."""
-        if self._model_shape is not None:
+        """Rotate about the model, falling back to the view target.
+
+        Kept for the model it was worked out for: the SpaceMouse asks for
+        it sixty times a second, and measuring a big model's box every
+        time was most of each frame."""
+        shape = self._model_shape
+        if shape is not None:
+            held = getattr(self, "_orbit_held", None)
+            if held is not None and held[0] is shape:
+                return held[1]
             try:
                 xmin, ymin, zmin, xmax, ymax, zmax = kernel.bounding_box(
-                    self._model_shape)
-                return ((xmin + xmax) / 2.0, (ymin + ymax) / 2.0,
-                        (zmin + zmax) / 2.0)
+                    shape)
+                centre = ((xmin + xmax) / 2.0, (ymin + ymax) / 2.0,
+                          (zmin + zmax) / 2.0)
+                self._orbit_held = (shape, centre)
+                return centre
             except Exception:
                 pass
         try:
