@@ -448,11 +448,12 @@ class FeatureDialog(QtWidgets.QDialog):
 
     # -- helpers ------------------------------------------------------------
 
-    def expression(self, value: str, unit: str = "mm") -> ExpressionEdit:
+    def expression(self, value: str, unit: str = "mm",
+                   optional: Optional[str] = None) -> ExpressionEdit:
         # every parameter of the part, dimensions and feature values too
         view = (self.doc.parameter_view()
                 if hasattr(self.doc, "parameter_view") else self.doc.params)
-        w = ExpressionEdit(value, view, unit)
+        w = ExpressionEdit(value, view, unit, optional=optional)
         self.bind(w)
         return w
 
@@ -2919,7 +2920,8 @@ class FilletDialog(EdgeOpDialog):
     def build(self):
         super().build()
         # Inventor's variable fillet at its simplest: start and end radius
-        self.end_radius = self.expression(self.feature.radius2 or "")
+        self.end_radius = self.expression(self.feature.radius2 or "",
+                                          optional="same as Radius")
         self.end_radius.setToolTip(
             "Leave empty for the same radius all along. A value makes the "
             "round grow from Radius at each edge's start to this at its end")
@@ -2956,7 +2958,8 @@ class ChamferDialog(EdgeOpDialog):
         self.bind(self.kind)
         self.form.add("Chamfer", self.kind)
         self.second = self.expression(self.feature.distance2
-                                      or self.feature.angle or "")
+                                      or self.feature.angle or "",
+                                      optional="same as Distance")
         self.form.add("Second", self.second)
         self.flip = QtWidgets.QCheckBox("Measure from the other face")
         self.bind(self.flip)

@@ -101,10 +101,19 @@ class ExpressionEdit(QtWidgets.QWidget):
     changed = QtCore.Signal()
 
     def __init__(self, value: str = "0", params: Optional[ParameterTable] = None,
-                 unit: str = "mm", parent=None) -> None:
+                 unit: str = "mm", parent=None, optional: Optional[str] = None
+                 ) -> None:
         super().__init__(parent)
         self.params = params
         self.unit = unit
+        # A field a feature leaves empty when it is not used (a fillet's
+        # End radius, a chamfer's second distance): empty is an answer
+        # there, said in grey, not an error in red.  A field that opens
+        # empty is one of those unless told otherwise; ``optional`` is
+        # what empty means, shown in the box.
+        if optional is None and str(value).strip() == "":
+            optional = "not used"
+        self.optional = optional or ""
         value = self._for_display(value)
 
         layout = QtWidgets.QHBoxLayout(self)
@@ -113,6 +122,8 @@ class ExpressionEdit(QtWidgets.QWidget):
 
         self.edit = QtWidgets.QLineEdit(str(value))
         self.edit.setMinimumWidth(96)
+        if self.optional:
+            self.edit.setPlaceholderText(self.optional)
         layout.addWidget(self.edit, 1)
         # the parameters' names offered as they are typed
         self.completer = NameCompleter(
@@ -146,6 +157,15 @@ class ExpressionEdit(QtWidgets.QWidget):
 
     def _validate(self) -> None:
         text = self.text()
+        if self.optional and not text.strip():
+            self.readout.setText("not used")
+            self.readout.setStyleSheet("color: %s;" % C.text_dim)
+            self.edit.setProperty("invalid", False)
+            self._valid = True
+            self.edit.style().unpolish(self.edit)
+            self.edit.style().polish(self.edit)
+            self.changed.emit()
+            return
         try:
             value = evaluate(text, self._scope())
             if self._length:
