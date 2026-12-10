@@ -48,20 +48,11 @@ def traced():
     return vp.view.ChangeRenderingParams().Method == TRACED
 
 
-def ambient():
-    from OCP.Graphic3d import Graphic3d_TypeOfLightSource as Kind
-    return [l.Intensity() for l in vp.viewer.ActiveLights()
-            if l.Type() == Kind.Graphic3d_TypeOfLightSource_Ambient][0]
-
-
-plain = ambient()
 check("Shaded with Edges is not traced", not traced())
 win.set_visual_style("realistic")
 settle(200)
 check("Realistic is traced at rest", traced())
 check("with shadows", vp.view.ChangeRenderingParams().IsShadowEnabled)
-check("softened: more light from all round", ambient() > plain * 2,
-      (ambient(), plain))
 check("and no outlines on the faces",
       all(not a.Attributes().FaceBoundaryDraw() for a in vp._solids()))
 vp.begin_moving()
@@ -76,8 +67,6 @@ settle(vp.REALISTIC_REST_MS + 250)
 check("and traced once it rests", traced())
 win.set_visual_style("shaded")
 check("another style is not traced", not traced())
-check("and its light is as it was", abs(ambient() - plain) < 1e-9,
-      (ambient(), plain))
 
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")

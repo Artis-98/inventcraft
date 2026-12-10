@@ -2622,37 +2622,9 @@ class Viewport(QtWidgets.QWidget):
                     params.IsTransparentShadowEnabled = True
                     params.IsReflectionEnabled = False
                     params.IsAntialiasingEnabled = True
-                self._soften_light(traced)
                 self.view.Redraw()
         except Exception:                               # noqa: BLE001
             pass
-
-    # Realistic's light: more from all round and less from the lamps, so
-    # the ray traced shadows are gentle rather than black-edged.  OCCT's
-    # ray tracer has no soft-edged shadows outside path tracing, which
-    # wants materials this program does not give its parts
-    SOFT_AMBIENT = 2.6
-    SOFT_DIRECT = 0.7
-
-    def _soften_light(self, on: bool) -> None:
-        from OCP.Graphic3d import Graphic3d_TypeOfLightSource as Kind
-        held = getattr(self, "_light_before", None)
-        try:
-            lights = list(self.viewer.ActiveLights())
-        except Exception:                               # noqa: BLE001
-            return
-        if on and held is None:
-            self._light_before = [(light, light.Intensity())
-                                  for light in lights]
-            for light in lights:
-                ambient = (light.Type()
-                           == Kind.Graphic3d_TypeOfLightSource_Ambient)
-                light.SetIntensity(light.Intensity() * (
-                    self.SOFT_AMBIENT if ambient else self.SOFT_DIRECT))
-        elif not on and held is not None:
-            for light, intensity in held:
-                light.SetIntensity(intensity)
-            self._light_before = None
 
     def _realistic_hold(self) -> None:
         """The view is being moved in Realistic: quick until it rests."""
