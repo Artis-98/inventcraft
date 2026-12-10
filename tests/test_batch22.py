@@ -71,6 +71,13 @@ def hover(x, y):
     timer.start()
     while timer.elapsed() < 400:
         QtWidgets.QApplication.processEvents(QtCore.QEventLoop.AllEvents, 20)
+    # and until the fade has run its course: one slow frame on a busy
+    # machine took the whole 400 ms, and the click came with the arrows
+    # barely showing, too faint yet to take it
+    fading = getattr(vp, "_fade_timer", None)
+    while (fading is not None and fading.isActive()
+           and timer.elapsed() < 3000):
+        QtWidgets.QApplication.processEvents(QtCore.QEventLoop.AllEvents, 20)
 
 
 def press(name):
