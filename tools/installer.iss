@@ -111,6 +111,16 @@ Root: HKA; Subkey: "Software\Classes\.icdraw"; ValueType: string; \
     ValueName: ""; ValueData: "IITEG.InventCraft.Drawing"; \
     Flags: uninsdeletevalue; Tasks: associate
 
+; the Explorer extension's classes, which the program registers itself
+; when it starts (winassoc.register_shell): gone with it on uninstall
+Root: HKA; Subkey: "Software\Classes\CLSID\{{6F2C3B9E-2D1A-4E57-9A43-1C8E5B7A1D01}"; \
+    ValueType: none; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\CLSID\{{6F2C3B9E-2D1A-4E57-9A43-1C8E5B7A1D02}"; \
+    ValueType: none; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\PreviewHandlers"; \
+    ValueType: none; ValueName: "{{6F2C3B9E-2D1A-4E57-9A43-1C8E5B7A1D02}"; \
+    Flags: uninsdeletevalue
+
 Root: HKA; Subkey: "Software\Classes\IITEG.InventCraft.Part"; ValueType: string; \
     ValueName: ""; ValueData: "InventCraft Part"; Flags: uninsdeletekey; \
     Tasks: associate

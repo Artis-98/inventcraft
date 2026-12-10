@@ -4037,6 +4037,67 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setStyleSheet("")
         self.status_message.setText("Updated with %s." % ", ".join(names))
 
+    def _model_corners(self) -> list:
+        """The eight corners of what is on show, the part or the whole
+        assembly, in the model's coordinates; [] when there is nothing."""
+        from OCP.Bnd import Bnd_Box
+        from OCP.BRepBndLib import BRepBndLib
+        box = Bnd_Box()
+        shapes = []
+        if self.in_assembly and self.assembly is not None:
+            for occurrence in self.assembly.occurrences:
+                if occurrence.suppressed or not occurrence.visible:
+                    continue
+                try:
+                    placed = occurrence.placed()
+                except Exception:
+                    placed = None
+                if placed is not None and not placed.IsNull():
+                    shapes.append(placed)
+        elif self.document is not None and self.document.shape is not None:
+            shapes.append(self.document.shape)
+        for shape in shapes:
+            try:
+                BRepBndLib.Add_s(shape, box, True)
+            except Exception:
+                pass
+        if box.IsVoid():
+            return []
+        x0, y0, z0, x1, y1, z1 = box.Get()
+        return [(x, y, z) for x in (x0, x1) for y in (y0, y1)
+                for z in (z0, z1)]
+
+    def _thumbnail_crop(self, image) -> "QtCore.QRect":
+        """The square of the view a thumbnail is cut from: round the model,
+        with a margin, wherever it has been panned or zoomed to, so the
+        picture Explorer shows is the model and not a corner of the window
+        it was saved from.  The middle of the view when that fails."""
+        w, h = image.width(), image.height()
+        side = min(w, h)
+        middle = QtCore.QRect((w - side) // 2, (h - side) // 2, side, side)
+        corners = self._model_corners()
+        vp = self.viewport
+        if not corners or vp.width() <= 0 or vp.height() <= 0:
+            return middle
+        sx, sy = w / float(vp.width()), h / float(vp.height())
+        try:
+            points = [vp.project(c) for c in corners]
+        except Exception:
+            return middle
+        xs = [p[0] * sx for p in points]
+        ys = [p[1] * sy for p in points]
+        left, right = max(0.0, min(xs)), min(float(w), max(xs))
+        top, bottom = max(0.0, min(ys)), min(float(h), max(ys))
+        if right - left < 8 or bottom - top < 8:
+            return middle               # off screen, or too small to frame
+        span = max(right - left, bottom - top) * 1.12
+        span = max(span, 64.0)
+        span = min(span, float(side))
+        cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
+        x = int(round(min(max(cx - span / 2.0, 0.0), w - span)))
+        y = int(round(min(max(cy - span / 2.0, 0.0), h - span)))
+        return QtCore.QRect(x, y, int(span), int(span))
+
     def _thumbnail(self) -> Optional[bytes]:
         """Render the viewport to a 256x256 PNG for the archive."""
         import tempfile
@@ -4054,9 +4115,7 @@ class MainWindow(QtWidgets.QMainWindow):
             image = QtGui.QImage(temporary)
             if image.isNull():
                 return None
-            side = min(image.width(), image.height())
-            square = image.copy((image.width() - side) // 2,
-                                (image.height() - side) // 2, side, side)
+            square = image.copy(self._thumbnail_crop(image))
             preview = square.scaled(
                 fileformat.THUMBNAIL_SIZE, fileformat.THUMBNAIL_SIZE,
                 QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)

@@ -46,6 +46,105 @@ MIME_TYPES: Dict[str, str] = {
 OURS = ("IITEG.InventCraft.", "IITEG.DATUM.")
 
 
+# the Explorer extension (tools/shellext): a thumbnail for Large icons and
+# a picture in the preview pane, both from the thumbnail.png every document
+# carries.  Its classes, and the slots Windows looks them up by.
+THUMBNAIL_CLSID = "{6F2C3B9E-2D1A-4E57-9A43-1C8E5B7A1D01}"
+PREVIEW_CLSID = "{6F2C3B9E-2D1A-4E57-9A43-1C8E5B7A1D02}"
+THUMBNAIL_SLOT = "{e357fccd-a995-4576-b01f-234630154e96}"
+PREVIEW_SLOT = "{8895b1c6-b41f-4c1c-a562-0d564250836f}"
+# Windows' own host for preview handlers, the 64 bit one
+PREVHOST_APPID = "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}"
+PREVIEW_HANDLERS = r"Software\Microsoft\Windows\CurrentVersion\PreviewHandlers"
+
+
+def shell_dll() -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "assets", "shell", "InventCraftShell.dll")
+
+
+def shell_plan(dll: str) -> List[Tuple[str, str, str]]:
+    """Every (key under Software\\Classes, value name, value) the Explorer
+    extension wants: its two classes, and the slots on each document kind
+    that point at them."""
+    out = []
+    for clsid, title in ((THUMBNAIL_CLSID, "InventCraft Thumbnail"),
+                         (PREVIEW_CLSID, "InventCraft Preview")):
+        key = "CLSID\\" + clsid
+        out.append((key, "", title))
+        out.append((key + "\\InprocServer32", "", dll))
+        out.append((key + "\\InprocServer32", "ThreadingModel", "Apartment"))
+    out.append(("CLSID\\" + PREVIEW_CLSID, "AppID", PREVHOST_APPID))
+    out.append(("CLSID\\" + PREVIEW_CLSID, "DisplayName",
+                "InventCraft Preview"))
+    for name in list(EXTENSIONS) + list(PROGIDS):
+        out.append((name + "\\ShellEx\\" + THUMBNAIL_SLOT, "",
+                    THUMBNAIL_CLSID))
+        out.append((name + "\\ShellEx\\" + PREVIEW_SLOT, "", PREVIEW_CLSID))
+    return out
+
+
+def register_shell(dll: str = "", base: str = r"Software\Classes") -> int:
+    """Put the Explorer extension in place for the current user, when the
+    DLL is there.  How many values it wrote."""
+    if sys.platform != "win32":
+        return 0
+    import winreg
+    dll = dll or shell_dll()
+    if not os.path.isfile(dll):
+        return 0
+    written = 0
+    for key, name, value in shell_plan(dll):
+        path = base + "\\" + key
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                if winreg.QueryValueEx(k, name)[0] == value:
+                    continue
+        except OSError:
+            pass
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0,
+                                winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
+        written += 1
+    # Windows runs a thumbnail provider in a separate process of its own,
+    # which does not see classes registered for one user only, so every
+    # thumbnail came back "class not registered".  In Explorer's own
+    # process it is found; the provider reads only the picture out of the
+    # document (tools/shellext), so it is safe to have there.
+    path = base + "\\CLSID\\" + THUMBNAIL_CLSID
+    try:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0,
+                                winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            try:
+                have = winreg.QueryValueEx(k, "DisableProcessIsolation")[0]
+            except OSError:
+                have = None
+            if have != 1:
+                winreg.SetValueEx(k, "DisableProcessIsolation", 0,
+                                  winreg.REG_DWORD, 1)
+                written += 1
+    except OSError:
+        pass
+    if base == r"Software\Classes":
+        # the preview pane lists the handlers it may use here
+        try:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER,
+                                    PREVIEW_HANDLERS, 0,
+                                    winreg.KEY_READ | winreg.KEY_SET_VALUE
+                                    ) as k:
+                try:
+                    have = winreg.QueryValueEx(k, PREVIEW_CLSID)[0]
+                except OSError:
+                    have = None
+                if have != "InventCraft Preview":
+                    winreg.SetValueEx(k, PREVIEW_CLSID, 0, winreg.REG_SZ,
+                                      "InventCraft Preview")
+                    written += 1
+        except OSError:
+            pass
+    return written
+
+
 def icon_folder() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "assets", "filetypes")
@@ -115,6 +214,10 @@ def register(exe: str = "", folder: str = "",
                     written += 1
         except OSError:
             continue
+    try:
+        written += register_shell(base=base)
+    except OSError:
+        pass
     if written and base == r"Software\Classes":
         # Explorer redraws file icons only once it is told they changed
         try:

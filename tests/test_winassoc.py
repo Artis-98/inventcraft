@@ -78,6 +78,34 @@ if sys.platform == "win32":
               owner == "SomeoneElse.Cam", owner)
         check("a second run writes nothing",
               winassoc.register(r"C:\Apps\InventCraft.exe", folder, base) == 0)
+
+        print("the Explorer extension")
+        check("its DLL ships with the program",
+              os.path.isfile(winassoc.shell_dll()))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + "\\CLSID\\"
+                            + winassoc.THUMBNAIL_CLSID
+                            + "\\InprocServer32") as k:
+            dll = winreg.QueryValueEx(k, "")[0]
+            model = winreg.QueryValueEx(k, "ThreadingModel")[0]
+        check("the thumbnail class is the DLL, apartment threaded",
+              dll == winassoc.shell_dll() and model == "Apartment",
+              (dll, model))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base
+                            + "\\.icpart\\ShellEx\\"
+                            + winassoc.THUMBNAIL_SLOT) as k:
+            thumb = winreg.QueryValueEx(k, "")[0]
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base
+                            + "\\IITEG.InventCraft.Drawing\\ShellEx\\"
+                            + winassoc.PREVIEW_SLOT) as k:
+            prev = winreg.QueryValueEx(k, "")[0]
+        check("a part asks it for thumbnails, a drawing for previews",
+              thumb == winassoc.THUMBNAIL_CLSID
+              and prev == winassoc.PREVIEW_CLSID, (thumb, prev))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + "\\CLSID\\"
+                            + winassoc.PREVIEW_CLSID) as k:
+            appid = winreg.QueryValueEx(k, "AppID")[0]
+        check("previews run in Windows' own preview host",
+              appid == winassoc.PREVHOST_APPID, appid)
     finally:
         wipe(r"Software\IITEG-tests")
 
