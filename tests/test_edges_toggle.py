@@ -48,7 +48,9 @@ def dark(tag):
     count = 0
     for y in range(0, image.height(), 2):
         for x in range(0, image.width(), 2):
-            if QtGui.QColor(image.pixel(x, y)).lightness() < 40:
+            # the outline is a dark slate since 0.6.0, not black: its
+            # darkest pixels read about 46
+            if QtGui.QColor(image.pixel(x, y)).lightness() < 70:
                 count += 1
     return count
 
