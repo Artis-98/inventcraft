@@ -45,6 +45,10 @@ FEED_NAME = "news.json"
 UPLOAD_ENDPOINT = "https://api.iiteg.com/inventcraft-news.php"
 STATE_FILE = "news-state.json"
 KINDS = ("info", "stars", "question", "project", "changelog")
+# pictures a notice can show without downloading anything: drawn by the
+# program itself ("app:splash" is the loading screen as it is now, with
+# where a community model and its credit would go marked on it)
+BUILT_IN_PICTURES = ("app:splash",)
 # a part sent in for the loading screen may be this big at most
 PROJECT_BYTES = 40 * 1024 * 1024
 PROJECT_TYPES = (".icpart",)
@@ -151,7 +155,8 @@ def parse(data: bytes) -> List[Notice]:
         notice = Notice.from_dict(item)
         if notice.link and not _safe_link(notice.link.get("url", "")):
             notice.link = {}
-        if notice.image and not _safe_link(notice.image):
+        if notice.image and notice.image not in BUILT_IN_PICTURES \
+                and not _safe_link(notice.image):
             notice.image = ""
         out.append(notice)
     return out

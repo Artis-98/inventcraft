@@ -32,6 +32,65 @@ def set_news_enabled(on: bool) -> None:
         state.save()
 
 
+def splash_picture(credit: str = "Model by @your-name") -> QtGui.QPixmap:
+    """The loading screen as it looks now, the machine on it outlined as
+    where a community model goes, and its credit under it."""
+    from .. import __version__
+    from .splash import Splash
+    splash = Splash(__version__)
+    splash.status = "Loading"
+    picture = splash.grab()
+    splash.deleteLater()
+    p = QtGui.QPainter(picture)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    # where the machine stands: right of the panel's middle, over its edge
+    spot = QtCore.QRectF(picture.width() * 0.47, picture.height() * 0.04,
+                         picture.width() * 0.51, picture.height() * 0.86)
+    pen = QtGui.QPen(QtGui.QColor("#f5b301"), 3, QtCore.Qt.DashLine)
+    p.setPen(pen)
+    p.setBrush(QtCore.Qt.NoBrush)
+    p.drawRoundedRect(spot, 14, 14)
+    font = QtGui.QFont("Segoe UI", 15)
+    font.setBold(True)
+    p.setFont(font)
+    text = "Your model here   \u2022   %s" % credit
+    width = QtGui.QFontMetricsF(font).horizontalAdvance(text) + 36
+    left = min(max(spot.center().x() - width / 2.0, 4.0),
+               picture.width() - width - 4.0)
+    label = QtCore.QRectF(left, spot.bottom() - 2, width, 34)
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QColor(20, 31, 53, 225))
+    p.drawRoundedRect(label, 8, 8)
+    p.setPen(QtGui.QColor("white"))
+    p.drawText(label, QtCore.Qt.AlignCenter, text)
+    p.end()
+    return picture
+
+
+def notice_picture(notice: news.Notice) -> Optional[QtGui.QPixmap]:
+    """A notice's picture: one the program draws, or one from IITEG's own
+    sites, fetched (a few seconds at most) and kept; None without one."""
+    if not notice.image:
+        return None
+    if notice.image == "app:splash":
+        return splash_picture()
+    import hashlib
+    from ..core import prefs, update
+    folder = prefs.config_path("news-pictures")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, hashlib.sha1(
+        notice.image.encode("utf-8")).hexdigest()[:16])
+    if not os.path.exists(path):
+        try:
+            data = update.fetch(notice.image, timeout=5.0)
+            with open(path, "wb") as handle:
+                handle.write(data)
+        except Exception:                               # noqa: BLE001
+            return None
+    picture = QtGui.QPixmap(path)
+    return None if picture.isNull() else picture
+
+
 class NewsBar(QtWidgets.QFrame):
     """The strip a notice comes up in, above the work, never in front."""
 
@@ -136,6 +195,13 @@ class NoticeDialog(QtWidgets.QDialog):
         title.setWordWrap(True)
         title.setStyleSheet("font-size: 17px; font-weight: 600;")
         layout.addWidget(title)
+        picture = notice_picture(notice)
+        if picture is not None and not picture.isNull():
+            shown = QtWidgets.QLabel()
+            shown.setPixmap(picture.scaledToWidth(
+                520, QtCore.Qt.SmoothTransformation))
+            shown.setAlignment(QtCore.Qt.AlignCenter)
+            layout.addWidget(shown)
         if notice.kind == "changelog":
             # the release notes in full, as written: headings, bold, lists
             self.resize(680, 620)
