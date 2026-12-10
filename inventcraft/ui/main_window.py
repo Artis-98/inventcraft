@@ -8168,14 +8168,21 @@ class MainWindow(QtWidgets.QMainWindow):
                                       if fit else ", exactly as it is"))
 
     def reset_home(self) -> None:
+        """Home back to the isometric, and the view taken there, so the
+        reset is seen and not only saved (GitHub #47)."""
         setup = self._view_setup()
-        if setup is None or not setup.home:
+        if setup is None:
             return
-        setup.home = None
-        self._view_document().modified = True
-        self._update_title()
+        changed = bool(setup.home)
+        if changed:
+            setup.home = None
+            self._view_document().modified = True
+            self._update_title()
+        self.go_home()
         self.status_message.setStyleSheet("")
-        self.status_message.setText("Home is the isometric again.")
+        self.status_message.setText(
+            "Home is the isometric again." if changed else
+            "Home is already the isometric; this is it.")
 
     def set_front(self, which: str = "front") -> None:
         """Set Current View as Front (or Top): the view exactly as it is,
@@ -8200,13 +8207,22 @@ class MainWindow(QtWidgets.QMainWindow):
             % ("Top" if which == "top" else "Front"))
 
     def reset_front(self) -> None:
+        """Front and Top back to the stock ones, and the view turned to the
+        Front they now are, so the reset is seen (GitHub #47)."""
         setup = self._view_setup()
-        if setup is None or setup.is_default():
+        if setup is None:
             return
-        setup.reset_front()
-        self._view_document().modified = True
+        changed = not setup.is_default()
+        if changed:
+            setup.reset_front()
+            self._view_document().modified = True
+            self._update_title()
         self.viewport.orient_cube()
-        self._update_title()
+        self.viewport.set_view("front")
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(
+            "Front and Top are the standard ones again." if changed else
+            "Front and Top are already the standard ones; this is Front.")
 
     def build_cube_menu(self, menu: QtWidgets.QMenu) -> QtWidgets.QMenu:
         """The view cube's menu, as Inventor has it under the little arrow
@@ -8223,8 +8239,9 @@ class MainWindow(QtWidgets.QMainWindow):
         fixed = home.addAction("Fixed Distance")
         fixed.setToolTip("Home is the view exactly as it is now")
         fixed.triggered.connect(lambda: self.set_home(False))
+        # always there to press: greyed out it looked no different in the
+        # dark theme, and pressing it did nothing (GitHub #47)
         reset = menu.addAction("Reset Home")
-        reset.setEnabled(bool(setup.home))
         reset.triggered.connect(self.reset_home)
         menu.addSeparator()
         menu.addAction(icons.icon("set_front", 16),
@@ -8234,7 +8251,6 @@ class MainWindow(QtWidgets.QMainWindow):
                        "Set Current View as Top").triggered.connect(
             lambda: self.set_front("top"))
         reset = menu.addAction("Reset Front")
-        reset.setEnabled(not setup.is_default())
         reset.triggered.connect(self.reset_front)
         return menu
 

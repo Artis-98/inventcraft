@@ -794,6 +794,8 @@ QMenu::item {{
     border-radius: 2px;
 }}
 QMenu::item:selected {{ background: {accent_soft}; }}
+/* a menu entry that cannot be used says so (GitHub #47) */
+QMenu::item:disabled {{ color: {text_dim}; }}
 QMenu::separator {{
     height: 1px;
     background: {border};
