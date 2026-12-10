@@ -1,0 +1,5 @@
+# uploads/news-projects/ on api.iiteg.com: models sent in from the News
+# popup, kept for IITEG to look at, never served to anyone. They are
+# fetched over FTP (tools/news.py inbox), which this does not touch.
+Options -Indexes
+Require all denied

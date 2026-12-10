@@ -1,0 +1,19 @@
+{
+  "notices": [
+    {
+      "id": "2027-01-community-models",
+      "kind": "project",
+      "title": "Your model on the loading screen",
+      "body": "Made something you are proud of in InventCraft? Send it in and it may be the model everyone sees while InventCraft starts, with your name beside it.",
+      "image": "app:splash",
+      "steps": [
+        "Save it as one part: File, Save Copy As Part.",
+        "Pick that .icpart below and say how to credit you.",
+        "Tick the box to say it may be shown, and send."
+      ],
+      "start": "2027-01-05",
+      "end": "2027-02-28",
+      "min_version": "0.6.0"
+    }
+  ]
+}

@@ -50,7 +50,7 @@ KINDS = ("info", "stars", "question", "project", "changelog")
 # where a community model and its credit would go marked on it)
 BUILT_IN_PICTURES = ("app:splash",)
 # a part sent in for the loading screen may be this big at most
-PROJECT_BYTES = 40 * 1024 * 1024
+PROJECT_BYTES = 25 * 1000 * 1000
 PROJECT_TYPES = (".icpart",)
 
 
@@ -369,5 +369,5 @@ def check_project(path: str) -> str:
     if not os.path.isfile(path):
         return "That file is not there."
     if os.path.getsize(path) > PROJECT_BYTES:
-        return "That file is over %d MB." % (PROJECT_BYTES // (1024 * 1024))
+        return "That file is over %d MB." % (PROJECT_BYTES // 1000000)
     return ""
