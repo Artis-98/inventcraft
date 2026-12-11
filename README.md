@@ -118,6 +118,9 @@ It updates itself.
 **Linux:** an AppImage and a tar archive on every release; see
 [docs/LINUX.md](docs/LINUX.md).
 
+**For users of Arch-based Linux distributions:**
+InventCraft is on the [AUR](https://aur.archlinux.org/packages/inventcraft-bin).
+
 **From source:**
 
 ```bash
@@ -889,4 +892,3 @@ moves the view:
 
 It tries both backends, prints every frame as it arrives, and says which one
 works. Axis directions are per-axis switches in the same dialog.
-
