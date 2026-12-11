@@ -1413,6 +1413,12 @@ class ExtrudeFeature(Feature):
     # picked in the view, which wins, or else a datum or work plane by name
     to_plane: str = ""
     to_ref: RefSet = field(default_factory=RefSet)
+    # extent "to_plane" on a face of another part, picked while this one
+    # was edited in place (GitHub #49): a copy of that face, in this part's
+    # frame, so the part builds the same opened on its own.  The assembly
+    # holds the link that keeps the copy up to date (see adaptive.py).
+    to_outside: str = ""
+    to_outside_label: str = ""
     # Extend Face: a picked face that stops short of the profile counts
     # as the whole of its surface
     extend_face: bool = False
@@ -1557,6 +1563,16 @@ class ExtrudeFeature(Feature):
         from OCP.BRep import BRep_Tool
         from OCP.TopAbs import TopAbs_VERTEX
 
+        if what == "runs to" and not len(ref) and self.to_outside:
+            face = self.outside_face()
+            if face is None:
+                raise FeatureError("%s: the face of %s it runs to cannot be "
+                                   "read" % (self.name, self.to_outside_label
+                                             or "another part"))
+            plane = plane_from_face(face)
+            if plane is not None:
+                return "plane", plane, face
+            return "face", None, face
         if len(ref):
             found = (ref.resolve_all(ctx.shape)[0]
                      if ctx.shape is not None else [])
@@ -1578,6 +1594,33 @@ class ExtrudeFeature(Feature):
                                    % (self.name, plane_name))
             return "plane", plane, None
         return None, None, None
+
+    def outside_face(self) -> Optional[TopoDS_Shape]:
+        """The other part's face it runs to, as kept, or None."""
+        if not self.to_outside:
+            return None
+        import base64
+        try:
+            shape = read_brep_bytes(base64.b64decode(self.to_outside))
+        except Exception:                                   # noqa: BLE001
+            return None
+        faces = kernel.faces(shape)
+        return faces[0] if faces else None
+
+    def set_outside_face(self, face: Optional[TopoDS_Shape],
+                         label: str = "") -> bool:
+        """Keep a copy of another part's face to run to; None lets it go.
+        Says whether that changed anything."""
+        import base64
+        text = (base64.b64encode(brep_bytes(face)).decode("ascii")
+                if face is not None else "")
+        changed = text != self.to_outside
+        self.to_outside = text
+        if face is None:
+            self.to_outside_label = ""
+        elif label:
+            self.to_outside_label = label
+        return changed
 
     def _to(self, ctx: BuildContext, profile: TopoDS_Shape,
             normal: Sequence[float], taper: float) -> TopoDS_Shape:
@@ -1893,6 +1936,9 @@ class ExtrudeFeature(Feature):
 
     def summary(self) -> str:
         def end(ref, name):
+            if ref is self.to_ref and not len(ref) and self.to_outside:
+                return "a face of %s" % (self.to_outside_label
+                                         or "another part")
             return ("a picked %s" % ref.refs[0].kind if len(ref)
                     else name or "?")
 
@@ -1926,6 +1972,9 @@ class ExtrudeFeature(Feature):
             "taper": self.taper,
             "to_plane": self.to_plane,
             "to_ref": self.to_ref.to_list(),
+            **({"to_outside": self.to_outside,
+                "to_outside_label": self.to_outside_label}
+               if self.to_outside else {}),
             "extend_face": self.extend_face,
             "from_plane": self.from_plane,
             "from_ref": self.from_ref.to_list(),
@@ -1949,6 +1998,8 @@ class ExtrudeFeature(Feature):
         self.reversed = bool(data.get("reversed", False))
         self.taper = str(data.get("taper", "0"))
         self.to_ref = RefSet.from_list(data.get("to_ref", []))
+        self.to_outside = str(data.get("to_outside", ""))
+        self.to_outside_label = str(data.get("to_outside_label", ""))
         self.extend_face = bool(data.get("extend_face", False))
         self.from_plane = str(data.get("from_plane", ""))
         self.from_ref = RefSet.from_list(data.get("from_ref", []))

@@ -2049,6 +2049,8 @@
 "Take preferences from a copy saved before": "Взять настройки из ранее сохранённой копии",
 "Save a Copy of the Preferences": "Сохранить копию настроек",
 "Load Preferences": "Загрузить настройки",
-"%s is not a copy of InventCraft's preferences.": "%s не является копией настроек InventCraft."
+"%s is not a copy of InventCraft's preferences.": "%s не является копией настроек InventCraft.",
+"a face of %s": "грань %s",
+"another part": "другой детали"
 }
 }

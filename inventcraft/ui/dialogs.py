@@ -209,7 +209,7 @@ class FeatureDialog(QtWidgets.QDialog):
         if field is None or self._in_selection:
             return
         shapes = self.host.viewport.selected_shapes()
-        if not shapes:
+        if not shapes and not getattr(field, "takes_misses", False):
             return
         self._in_selection = True
         try:
@@ -3489,6 +3489,11 @@ class EndField(QtWidgets.QWidget):
         self.pick = dialog.picker("Select", "face", mode, self._from_view,
                                   self._from_tree)
         self.pick.button.setMinimumWidth(72)
+        # editing in place, the To end may be a face of the part beside
+        # this one, which the view does not offer as a pick (GitHub #49)
+        self.outside = blank is None and hasattr(dialog.feature,
+                                                 "set_outside_face")
+        self.pick.takes_misses = self.outside
         self.pick.cleared.connect(self._clear)
         self.pick.setToolTip(
             "Pick %s in the view, or a plane in the tree" % (
@@ -3500,10 +3505,19 @@ class EndField(QtWidgets.QWidget):
 
     @property
     def name(self) -> str:
-        return "" if len(self.ref) else (self.combo.currentData() or "")
+        return "" if len(self.ref) or self._outside_on() \
+            else (self.combo.currentData() or "")
+
+    def _outside_on(self) -> bool:
+        return self.outside and bool(self.dialog.feature.to_outside)
+
+    def _drop_outside(self) -> None:
+        if self._outside_on():
+            self.dialog.feature.set_outside_face(None)
 
     def is_set(self) -> bool:
-        return bool(len(self.ref) or self.combo.currentData())
+        return bool(len(self.ref) or self._outside_on()
+                    or self.combo.currentData())
 
     def set_value(self, name: str, ref: Optional[RefSet]) -> None:
         self.ref = ref if ref is not None else RefSet()
@@ -3516,8 +3530,14 @@ class EndField(QtWidgets.QWidget):
 
     def _show(self) -> None:
         picked = bool(len(self.ref))
-        self.combo.setEnabled(not picked)
-        if picked:
+        outside = self._outside_on() and not picked
+        self.combo.setEnabled(not picked and not outside)
+        if outside:
+            self.pick.count.setText(
+                "a face of %s" % (self.dialog.feature.to_outside_label
+                                  or "another part"))
+            self.pick.count.setStyleSheet("color: %s;" % C.ok)
+        elif picked:
             kind = self.ref.refs[0].kind
             self.pick.count.setText("a picked %s" % (
                 "point" if kind == "vertex" else kind))
@@ -3527,15 +3547,40 @@ class EndField(QtWidgets.QWidget):
 
     def _clear(self) -> None:
         self.ref = RefSet()
+        self._drop_outside()
         self._show()
         self.changed.emit()
+
+    def _from_outside(self) -> bool:
+        """A face of a part beside this one, editing in place, under the
+        click and nearer than anything of this part."""
+        host = self.dialog.host
+        pos = getattr(host.viewport, "_press_pos", None)
+        finder = getattr(host, "neighbour_face_at", None)
+        if not self.outside or pos is None or finder is None:
+            return False
+        found = finder(pos.x(), pos.y())
+        if found is None:
+            return False
+        face, occurrence = found
+        if not host.take_outside_face(self.dialog.feature, face, occurrence):
+            return False
+        self.ref = RefSet()
+        self._show()
+        self.pick.set_picking(False)
+        self.changed.emit()
+        return True
 
     def _from_view(self, shapes) -> None:
         from ..core.features import plane_from_face
         from OCP.TopAbs import TopAbs_FACE, TopAbs_VERTEX
+        if self._from_outside():
+            return
         base = self.dialog.host.pick_shape()
         if base is None:
             return
+        if shapes:
+            self._drop_outside()
         for shape in shapes:
             if shape.ShapeType() == TopAbs_VERTEX and self.points:
                 kind = "vertex"
@@ -3568,6 +3613,7 @@ class EndField(QtWidgets.QWidget):
         pos = self.combo.findData(str(key))
         if pos < 0:
             return False
+        self._drop_outside()
         self.ref = RefSet()
         self.combo.setCurrentIndex(pos)
         self._show()

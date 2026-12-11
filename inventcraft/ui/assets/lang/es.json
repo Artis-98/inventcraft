@@ -2049,6 +2049,8 @@
 "Take preferences from a copy saved before": "Tomar las preferencias de una copia guardada antes",
 "Save a Copy of the Preferences": "Guardar una copia de las preferencias",
 "Load Preferences": "Cargar preferencias",
-"%s is not a copy of InventCraft's preferences.": "%s no es una copia de las preferencias de InventCraft."
+"%s is not a copy of InventCraft's preferences.": "%s no es una copia de las preferencias de InventCraft.",
+"a face of %s": "una cara de %s",
+"another part": "otra pieza"
 }
 }

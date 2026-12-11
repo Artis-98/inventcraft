@@ -231,6 +231,18 @@ def install() -> None:
     QtWidgets.QDialog.exec = lambda self, *a, **k: QtWidgets.QDialog.Rejected
     QtWidgets.QDialog.exec_ = QtWidgets.QDialog.exec
 
+    # A message box put together by hand, for a checkbox under it, is a
+    # question all the same: answered and recorded as one, its checkbox
+    # left as the program set it
+    def box_exec(self, *_a, **_k):
+        shown.append(("question", self.windowTitle(), self.text()))
+        if "question" in _answers:
+            return _answers["question"]
+        return _default_question(self.standardButtons())
+
+    box.exec = box_exec
+    box.exec_ = box_exec
+
 
 def shot_theme() -> None:
     """Screenshots in the colour scheme the program ships with.

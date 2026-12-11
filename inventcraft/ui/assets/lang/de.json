@@ -2049,6 +2049,8 @@
 "Take preferences from a copy saved before": "Einstellungen aus einer früher gespeicherten Kopie übernehmen",
 "Save a Copy of the Preferences": "Kopie der Einstellungen speichern",
 "Load Preferences": "Einstellungen laden",
-"%s is not a copy of InventCraft's preferences.": "%s ist keine Kopie der InventCraft-Einstellungen."
+"%s is not a copy of InventCraft's preferences.": "%s ist keine Kopie der InventCraft-Einstellungen.",
+"a face of %s": "eine Fläche von %s",
+"another part": "einem anderen Bauteil"
 }
 }

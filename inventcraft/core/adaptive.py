@@ -39,13 +39,17 @@ class AdaptiveLink:
     source: int = 0          # the occurrence the edge belongs to
     ref: Dict[str, Any] = field(default_factory=dict)   # ShapeRef, part frame
     adaptive: bool = True
+    # "sketch": a projection follows an edge; "extent": an extrusion's To
+    # follows a face (GitHub #49), and ``record`` is unused
+    kind: str = "sketch"
     # filled in by an update
     error: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "target": self.target, "feature": self.feature,
                 "record": self.record, "source": self.source,
-                "ref": dict(self.ref), "adaptive": self.adaptive}
+                "ref": dict(self.ref), "adaptive": self.adaptive,
+                **({"kind": self.kind} if self.kind != "sketch" else {})}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AdaptiveLink":
@@ -55,7 +59,8 @@ class AdaptiveLink:
                    record=int(data.get("record", 0)),
                    source=int(data.get("source", 0)),
                    ref=dict(data.get("ref") or {}),
-                   adaptive=bool(data.get("adaptive", True)))
+                   adaptive=bool(data.get("adaptive", True)),
+                   kind=str(data.get("kind", "sketch")))
 
 
 def is_adaptive_source(source: Optional[Dict[str, Any]]) -> bool:
@@ -122,6 +127,14 @@ def update(assembly, open_part: Callable[[str], Any]) -> List[Any]:
             continue
         feature = document.feature(link.feature) \
             if document is not None and hasattr(document, "feature") else None
+        if link.kind == "extent":
+            outcome = _update_extent(link, feature, source, target)
+            if outcome == "gone":
+                gone.append(link)
+            elif outcome == "changed" and document not in changed:
+                document.modified = True
+                changed.append(document)
+            continue
         if not isinstance(feature, SketchFeature):
             gone.append(link)       # the sketch was deleted: nothing to move
             continue
@@ -168,6 +181,47 @@ def update(assembly, open_part: Callable[[str], Any]) -> List[Any]:
     for document in changed:
         document.rebuild()
     return changed
+
+
+def _update_extent(link: AdaptiveLink, feature, source, target) -> str:
+    """An extrusion's To on another part's face, brought up to date:
+    "gone" when the extrusion or its To went, "changed" when the face
+    moved or changed, "" otherwise."""
+    from .naming import ShapeRef
+
+    if feature is None or not hasattr(feature, "set_outside_face") \
+            or not feature.to_outside:
+        return "gone"
+    try:
+        reference = ShapeRef.from_dict(link.ref)
+        face = reference.rebind(source.shape)
+    except Exception:                                       # noqa: BLE001
+        face = None
+    if face is None:
+        link.error = ("the face on %s cannot be found; frozen where it was"
+                      % source.label)
+        return ""
+    link.ref = reference.to_dict()
+    there = in_target_frame(face, source.placement, target.placement)
+    before = feature.outside_face()
+    if before is not None and _same_place(before, there):
+        return ""
+    feature.set_outside_face(there, source.label)
+    return "changed"
+
+
+def _same_place(a, b) -> bool:
+    """Two faces where nothing tells them apart: the same size, the same
+    middle and the same box."""
+    from . import kernel
+    try:
+        box_a, box_b = kernel.bounding_box(a), kernel.bounding_box(b)
+        mid_a, mid_b = kernel.shape_centre(a), kernel.shape_centre(b)
+    except Exception:                                       # noqa: BLE001
+        return False
+    return all(math.isclose(x, y, abs_tol=1e-7)
+               for x, y in zip(list(box_a) + list(mid_a),
+                               list(box_b) + list(mid_b)))
 
 
 def links_for(assembly, occurrence_id: int) -> List[AdaptiveLink]:

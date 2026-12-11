@@ -2049,6 +2049,8 @@
 "Take preferences from a copy saved before": "以前に保存したコピーから設定を読み込みます",
 "Save a Copy of the Preferences": "設定のコピーを保存",
 "Load Preferences": "設定を読み込み",
-"%s is not a copy of InventCraft's preferences.": "%s は InventCraft の設定のコピーではありません。"
+"%s is not a copy of InventCraft's preferences.": "%s は InventCraft の設定のコピーではありません。",
+"a face of %s": "%s の面",
+"another part": "別の部品"
 }
 }

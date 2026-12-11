@@ -5541,6 +5541,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _after_dialog(self, feature_id: Optional[int]) -> None:
         self.set_pick_mode(None)
+        self._link_outside(feature_id)
         # a feature dialog's OK has just built and drawn the part with the
         # dialog closed; doing it again here drew every OK twice
         if not getattr(self, "_rebuilt_on_commit", False):
@@ -9157,6 +9158,86 @@ class MainWindow(QtWidgets.QMainWindow):
                     if d < best_d:
                         best, best_d, which = edge, d, ghost["occurrence"]
         return None if best is None else (best, which)
+
+    def neighbour_face_at(self, x: int, y: int):
+        """Editing in place: the face of a part beside this one under the
+        pointer, when nothing of this part is nearer (GitHub #49).
+        (face as drawn here, the occurrence id), or None."""
+        if not self.in_place:
+            return None
+        ray = self.viewport.ray_at(x, y)
+        if ray is None:
+            return None
+        origin, way = ray
+        own = self.document.shape if self.in_part else None
+        nearest = math.inf
+        if own is not None and not own.IsNull():
+            hits = kernel.ray_hits(own, origin, way)
+            nearest = hits[0] if hits else math.inf
+        owner = id(self.in_place[-1]["document"])
+        best = None
+        for ghost in self._ghosts:
+            if ghost.get("owner") != owner or "occurrence" not in ghost:
+                continue
+            for face in kernel.faces(ghost["shape"]):
+                hits = kernel.ray_hits(face, origin, way)
+                if hits and hits[0] < nearest - 1e-6:
+                    nearest, best = hits[0], (face, ghost["occurrence"])
+        return best
+
+    def take_outside_face(self, feature, face, occurrence_id: int) -> str:
+        """A face of a part beside this one given to a feature dialog's
+        To: kept on the feature, and remembered for the link the assembly
+        makes when the feature is committed.  The part's label, or ""."""
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        source = parent.occurrence(occurrence_id) if parent else None
+        target = parent.occurrence(level["occurrence"]) if parent else None
+        if source is None or target is None or source.shape is None:
+            return ""
+        from ..core.adaptive import to_part_frame
+
+        refs = RefSet()
+        try:
+            refs.capture_from(source.shape, "face", [to_part_frame(
+                face, source.placement, target.placement)])
+        except Exception:                                   # noqa: BLE001
+            refs = RefSet()
+        feature.set_outside_face(face, source.label)
+        # with the face it was for, so a Cancel that put the old one back
+        # does not leave a link to be made by some later OK
+        feature._outside_link = ((parent, target.id, source.id,
+                                  refs.refs[0].to_dict(), feature.to_outside)
+                                 if refs.refs else None)
+        return source.label
+
+    def _link_outside(self, feature_id: Optional[int]) -> None:
+        """After OK: an extrusion run to another part's face is tied to
+        that face through the assembly, so it follows it; one no longer
+        run to another part's face lets its link go."""
+        feature = (self.document.feature(feature_id)
+                   if feature_id is not None and self.in_part else None)
+        if feature is None or not hasattr(feature, "to_outside"):
+            return
+        pending = getattr(feature, "_outside_link", None)
+        feature._outside_link = None
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        if parent is None:
+            return
+        if feature.to_outside and pending is not None \
+                and pending[0] is parent and pending[4] == feature.to_outside:
+            _parent, target, source, ref, _text = pending
+            parent.add_adaptive(target, feature.id, 0, source, ref,
+                                kind="extent")
+        elif not feature.to_outside:
+            before = len(parent.adaptive)
+            parent.adaptive = [
+                link for link in parent.adaptive
+                if not (link.kind == "extent" and link.feature == feature.id
+                        and link.target == level["occurrence"])]
+            if len(parent.adaptive) != before:
+                parent.modified = True
 
     def _clear_hovered_edge(self) -> None:
         if getattr(self, "_hovered_edge", None) is not None:
