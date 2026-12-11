@@ -42,9 +42,9 @@ def splash_picture(credit: str = "Model by @your-name") -> QtGui.QPixmap:
     picture = splash.grab()
     p = QtGui.QPainter(picture)
     p.setRenderHint(QtGui.QPainter.Antialiasing)
-    # where the machine stands: right of the panel's middle, over its edge
-    spot = QtCore.QRectF(picture.width() * 0.47, picture.height() * 0.04,
-                         picture.width() * 0.51, picture.height() * 0.86)
+    # where a model stands: the splash's own box for it, a little inside
+    # so the label under it stays on the picture
+    spot = QtCore.QRectF(splash.MODEL).adjusted(8, 6, -8, -44)
     pen = QtGui.QPen(splash.colour, 3, QtCore.Qt.DashLine)
     p.setPen(pen)
     p.setBrush(QtCore.Qt.NoBrush)

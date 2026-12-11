@@ -8,13 +8,12 @@ blender_render.py.  Nothing here needs the modeller: it shows before the
 heavy modules load, so it has something to say while they do.
 
 The rule along the top, the beaver and the version are in the colour
-scheme's own colour, as the rest of the window will be.  The panel behind
-is the machine's opposite: the hue across the colour wheel from the
-picture's main colour, kept dark and quiet, so whatever model stands in
-front of it, the excavator's yellow or a community model's red, is the
-thing that stands out.
+scheme's own colour, as the rest of the window will be, and the panel is
+that colour too, dark and quiet, so the model in front of it stands out
+whatever it is painted.  The model is fitted into a box right of the
+words, so a community model of any shape never covers them, and the panel
+fades out under it, so no hard corner shows beside an odd shape.
 """
-import colorsys
 import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -51,46 +50,78 @@ def beaver_file() -> str:
     return os.path.join(BRAND, "inventcraft-128.png")
 
 
-def main_hue(picture: QtGui.QImage):
-    """The hue most of the picture's coloured pixels have, 0 to 1, or
-    None for a picture of greys.  Weighed by how coloured each is, so a
-    yellow body counts and its black tyres and grey steel do not."""
+def trimmed(picture: QtGui.QImage):
+    """The picture cut down round the model, and where the model is in it.
+
+    A render's shadow is faint and wide: counted as model it made the
+    model small, and cut off square it left a hard edge.  So the model is
+    found by what is solid, sized by that, and its shadow is kept a little
+    way round it, fading out, rather than cut."""
     if picture.isNull():
-        return None
-    small = picture.scaled(96, 96, QtCore.Qt.KeepAspectRatio,
-                           QtCore.Qt.FastTransformation)
-    bins = [0.0] * 36
+        return picture, QtCore.QRectF()
+    image = picture.convertToFormat(QtGui.QImage.Format_ARGB32)
+    small = image.scaled(200, 200, QtCore.Qt.KeepAspectRatio,
+                         QtCore.Qt.FastTransformation)
+    xs, ys = [], []
     for y in range(small.height()):
         for x in range(small.width()):
-            c = small.pixelColor(x, y)
-            if c.alpha() < 128:
-                continue
-            h, s, v = c.hsvHueF(), c.hsvSaturationF(), c.valueF()
-            if h < 0 or s < 0.35 or v < 0.25:
-                continue
-            bins[int(h * 36) % 36] += s * v
-    best = max(range(36), key=lambda i: bins[i])
-    if bins[best] <= 0:
-        return None
-    return (best + 0.5) / 36.0
+            if small.pixelColor(x, y).alpha() > 150:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return image, QtCore.QRectF(image.rect())
+    fx = image.width() / small.width()
+    fy = image.height() / small.height()
+    solid = QtCore.QRectF(min(xs) * fx, min(ys) * fy,
+                          (max(xs) - min(xs) + 1) * fx,
+                          (max(ys) - min(ys) + 1) * fy)
+    feather = 0.25 * max(solid.width(), solid.height())
+    keep = solid.adjusted(-feather, -feather, feather, feather) \
+        .intersected(QtCore.QRectF(image.rect())).toAlignedRect()
+    out = image.copy(keep).convertToFormat(
+        QtGui.QImage.Format_ARGB32_Premultiplied)
+    inner = solid.translated(-keep.left(), -keep.top())
+    p = QtGui.QPainter(out)
+    p.setCompositionMode(QtGui.QPainter.CompositionMode_DestinationIn)
+    w, h = out.width(), out.height()
+    # each side: full beyond the model, to nothing at the edge kept
+    for start, stop in (((inner.left(), 0), (0, 0)),
+                        ((inner.right(), 0), (w, 0)),
+                        ((0, inner.top()), (0, 0)),
+                        ((0, inner.bottom()), (0, h))):
+        grad = QtGui.QLinearGradient(QtCore.QPointF(*start),
+                                     QtCore.QPointF(*stop))
+        grad.setColorAt(0.0, QtGui.QColor(0, 0, 0, 255))
+        grad.setColorAt(0.35, QtGui.QColor(0, 0, 0, 150))
+        grad.setColorAt(1.0, QtGui.QColor(0, 0, 0, 0))
+        p.fillRect(out.rect(), grad)
+    p.end()
+    return out, inner
 
 
-def panel_colours(hue):
-    """The panel's two tones: across the wheel from ``hue``, dark and
-    low in colour, never a shouting magenta or green."""
-    if hue is None:
-        return NAVY, NAVY.darker(140)
-    # straight across the wheel a warm yellow lands on violet; a few
-    # degrees back towards blue reads as the navy it is meant to be
-    opposite = (hue + 0.5 - 0.035) % 1.0
-    top = QtGui.QColor.fromRgbF(*colorsys.hls_to_rgb(opposite, 0.20, 0.36))
-    deep = QtGui.QColor.fromRgbF(*colorsys.hls_to_rgb(opposite, 0.13, 0.34))
+def panel_colours(colour: QtGui.QColor):
+    """The panel's two tones: the scheme's own colour, dark and quiet, so
+    the model in front is what stands out, whatever it is painted."""
+    h, _l, s = colour.hslHueF(), colour.lightnessF(), colour.hslSaturationF()
+    if h < 0:
+        h, s = 0.6, 0.0
+    sat = min(s, 0.45) * 0.75
+    top = QtGui.QColor.fromHslF(h, sat, 0.17)
+    deep = QtGui.QColor.fromHslF(h, sat, 0.11)
     return top, deep
 
 
 class Splash(QtWidgets.QWidget):
-    W, H = 860, 400                      # the window, panel and machine
-    PANEL = QtCore.QRectF(0, 72, 580, 256)
+    W, H = 860, 400                      # the window
+    PANEL = QtCore.QRectF(0, 104, 600, 196)
+    # where a model may stand: right of the words, out over the panel's
+    # top, bottom and end; whatever its shape, it is fitted inside this,
+    # standing at its left, close to the words, and short of the window's
+    # foot so its shadow has room to fade
+    MODEL = QtCore.QRectF(322, 0, 538, 372)
+    # the panel fades out from here to its end, so whatever model stands
+    # over it, no hard corner shows beside it
+    FADE_FROM = 0.55
 
     def __init__(self, version: str = "", machine: str = "",
                  credit: str = "Walking excavator designed in InventCraft"
@@ -104,12 +135,13 @@ class Splash(QtWidgets.QWidget):
         self.version = version
         self.status = "Starting"
         self.credit = credit
-        self.machine = QtGui.QPixmap(
+        picture = QtGui.QImage(
             machine or os.path.join(BRAND, "splash-excavator.png"))
+        self.machine, self.solid = trimmed(picture)
         self.logo = QtGui.QPixmap(beaver_file())
         self.maker = QtGui.QPixmap(os.path.join(BRAND, "iiteg-logo-white.png"))
         self.colour = scheme_colour()
-        self.top, self.deep = panel_colours(main_hue(self.machine.toImage()))
+        self.top, self.deep = panel_colours(self.colour)
         screen = QtGui.QGuiApplication.primaryScreen()
         if screen is not None:
             box = screen.availableGeometry()
@@ -126,12 +158,39 @@ class Splash(QtWidgets.QWidget):
         """Go once the main window is up."""
         QtCore.QTimer.singleShot(250, self.close)
 
-    def paintEvent(self, event) -> None:
-        p = QtGui.QPainter(self)
+    def model_rect(self) -> QtCore.QRectF:
+        """Where the model itself is drawn: as big as fits the model's
+        box, its foot on the box's floor, at its left by the words."""
+        box = self.MODEL
+        if self.machine.isNull() or self.solid.isEmpty():
+            return QtCore.QRectF()
+        ratio = self.solid.width() / max(1.0, self.solid.height())
+        w = min(box.width(), box.height() * ratio)
+        h = w / ratio
+        return QtCore.QRectF(box.left(), box.bottom() - h, w, h)
+
+    def picture_rect(self) -> QtCore.QRectF:
+        """Where the whole picture goes, its shadow round the model."""
+        model = self.model_rect()
+        if model.isEmpty():
+            return model
+        k = model.width() / self.solid.width()
+        return QtCore.QRectF(model.left() - self.solid.left() * k,
+                             model.top() - self.solid.top() * k,
+                             self.machine.width() * k,
+                             self.machine.height() * k)
+
+    def _panel_layer(self) -> QtGui.QImage:
+        """The panel, its shadow and its rule, going to nothing along the
+        last part of its length, under the model."""
+        ratio = self.devicePixelRatioF() or 1.0
+        layer = QtGui.QImage(int(self.W * ratio), int(self.H * ratio),
+                             QtGui.QImage.Format_ARGB32_Premultiplied)
+        layer.setDevicePixelRatio(ratio)
+        layer.fill(QtCore.Qt.transparent)
+        p = QtGui.QPainter(layer)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
-        p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
         panel = self.PANEL
-        # a soft shadow under the panel, then the panel
         for k in range(10, 0, -1):
             p.setPen(QtCore.Qt.NoPen)
             p.setBrush(QtGui.QColor(0, 0, 0, 5))
@@ -148,44 +207,71 @@ class Splash(QtWidgets.QWidget):
         clip = QtGui.QPainterPath()
         clip.addRect(panel.adjusted(0, 0, 0, -(panel.height() - 5)))
         p.drawPath(rule.intersected(clip))
-        # beaver, name, version
-        x, y = panel.left() + 32, panel.top() + 30
-        if not self.logo.isNull():
-            p.drawPixmap(QtCore.QRectF(x, y, 60, 60), self.logo,
-                         QtCore.QRectF(self.logo.rect()))
-        p.setPen(QtGui.QColor("white"))
+        # and the end of it all faded out
+        p.setCompositionMode(QtGui.QPainter.CompositionMode_DestinationIn)
+        fade = QtGui.QLinearGradient(
+            QtCore.QPointF(panel.left() + panel.width() * self.FADE_FROM, 0),
+            QtCore.QPointF(panel.right() + 12, 0))
+        fade.setColorAt(0.0, QtGui.QColor(0, 0, 0, 255))
+        fade.setColorAt(1.0, QtGui.QColor(0, 0, 0, 0))
+        p.fillRect(QtCore.QRectF(0, 0, self.W, self.H), fade)
+        p.end()
+        return layer
+
+    def paintEvent(self, event) -> None:
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+        panel = self.PANEL
+        p.drawImage(QtCore.QPointF(0, 0), self._panel_layer())
+        # the name, and under it, quietly, who made it
+        x = panel.left() + 28
         name = QtGui.QFont("Segoe UI", 26)
         name.setWeight(QtGui.QFont.DemiBold)
+        name_metrics = QtGui.QFontMetricsF(name)
+        by_font = QtGui.QFont("Segoe UI", 8)
+        by_metrics = QtGui.QFontMetricsF(by_font)
+        name_base = panel.top() + 26 + name_metrics.capHeight()
+        by_base = name_base + 20
+        # the beaver as tall as the two lines: from the name's capitals to
+        # the foot of "by IITEG"
+        lines_top = name_base - name_metrics.capHeight()
+        lines = by_base + by_metrics.descent() - lines_top
+        # a little bigger than the two lines, standing out past them
+        size = lines * 1.3
+        top = lines_top - (size - lines) / 2
+        if not self.logo.isNull():
+            p.drawPixmap(QtCore.QRectF(x, top, size, size), self.logo,
+                         QtCore.QRectF(self.logo.rect()))
+        tx = x + size + 12
         p.setFont(name)
-        p.drawText(QtCore.QPointF(x + 76, y + 40), "InventCraft")
-        # "by IITEG", quietly: smaller and dimmer than the name
-        p.setFont(QtGui.QFont("Segoe UI", 8))
+        p.setPen(QtGui.QColor("white"))
+        p.drawText(QtCore.QPointF(tx, name_base), "InventCraft")
+        p.setFont(by_font)
         p.setPen(QtGui.QColor(255, 255, 255, 110))
-        p.drawText(QtCore.QPointF(x + 78, y + 62), "by")
+        p.drawText(QtCore.QPointF(tx + 2, by_base), "by")
         if not self.maker.isNull():
             # the IITEG wordmark itself, not the name set in a font
             lh = 9.0
             lw = lh * self.maker.width() / self.maker.height()
             p.setOpacity(0.5)
-            p.drawPixmap(QtCore.QRectF(x + 93, y + 54, lw, lh), self.maker,
-                         QtCore.QRectF(self.maker.rect()))
+            p.drawPixmap(QtCore.QRectF(tx + 17, by_base - 8, lw, lh),
+                         self.maker, QtCore.QRectF(self.maker.rect()))
             p.setOpacity(1.0)
         ver = QtGui.QFont("Segoe UI", 13)
         ver.setWeight(QtGui.QFont.DemiBold)
         p.setFont(ver)
         p.setPen(self.colour)
-        p.drawText(QtCore.QPointF(x, y + 104), self.version)
+        p.drawText(QtCore.QPointF(x, top + size + 34), self.version)
         # what is loading, and whose machine this is
         p.setFont(QtGui.QFont("Segoe UI", 10))
         p.setPen(QtGui.QColor(255, 255, 255, 200))
-        p.drawText(QtCore.QPointF(x, panel.bottom() - 48), self.status + "…")
+        p.drawText(QtCore.QPointF(x, panel.bottom() - 42), self.status + "\u2026")
         p.setPen(QtGui.QColor(255, 255, 255, 110))
         p.setFont(QtGui.QFont("Segoe UI", 8))
-        p.drawText(QtCore.QPointF(x, panel.bottom() - 22), self.credit)
-        # the machine, in front of the panel and out over its edge
+        p.drawText(QtCore.QPointF(x, panel.bottom() - 18), self.credit)
+        # the model, in front of the panel and out over its edges
         if not self.machine.isNull():
-            h = self.H - 6
-            w = h * self.machine.width() / self.machine.height()
-            p.drawPixmap(QtCore.QRectF(self.W - w, 0, w, h), self.machine,
-                         QtCore.QRectF(self.machine.rect()))
+            p.drawImage(self.picture_rect(), self.machine,
+                        QtCore.QRectF(self.machine.rect()))
         p.end()
