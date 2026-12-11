@@ -2051,6 +2051,8 @@
 "Load Preferences": "Загрузить настройки",
 "%s is not a copy of InventCraft's preferences.": "%s не является копией настроек InventCraft.",
 "a face of %s": "грань %s",
-"another part": "другой детали"
+"another part": "другой детали",
+"Stop at Other Parts": "Остановиться на других деталях",
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "«До следующего» останавливается на том, что встретит первым: на этой детали или на соседней детали сборки. Следует за этими деталями, когда они двигаются или меняются."
 }
 }

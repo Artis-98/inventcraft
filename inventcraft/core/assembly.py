@@ -697,9 +697,9 @@ class AssemblyDocument:
         extrusion has one To, so a new one takes the old one's place."""
         from .adaptive import AdaptiveLink
 
-        if kind == "extent":
+        if kind in ("extent", "next"):
             self.adaptive = [link for link in self.adaptive
-                             if not (link.kind == "extent"
+                             if not (link.kind == kind
                                      and link.target == target
                                      and link.feature == feature)]
         link = AdaptiveLink(id=self.new_id(), target=target, feature=feature,

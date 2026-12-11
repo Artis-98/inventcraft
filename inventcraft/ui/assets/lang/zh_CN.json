@@ -2051,6 +2051,8 @@
 "Load Preferences": "加载首选项",
 "%s is not a copy of InventCraft's preferences.": "%s 不是 InventCraft 首选项的副本。",
 "a face of %s": "%s 的一个面",
-"another part": "另一个零件"
+"another part": "另一个零件",
+"Stop at Other Parts": "在其他零件处停止",
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "到下一个会停在最先遇到的地方：本零件或装配体中它周围的零件。那些零件移动或改变时会随之更新。"
 }
 }

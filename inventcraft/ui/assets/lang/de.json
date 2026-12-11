@@ -2051,6 +2051,8 @@
 "Load Preferences": "Einstellungen laden",
 "%s is not a copy of InventCraft's preferences.": "%s ist keine Kopie der InventCraft-Einstellungen.",
 "a face of %s": "eine Fläche von %s",
-"another part": "einem anderen Bauteil"
+"another part": "einem anderen Bauteil",
+"Stop at Other Parts": "An anderen Bauteilen stoppen",
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Bis Nächste stoppt an dem, was zuerst getroffen wird: an diesem Bauteil oder an einem Bauteil daneben in der Baugruppe. Es folgt diesen Bauteilen, wenn sie sich bewegen oder ändern."
 }
 }

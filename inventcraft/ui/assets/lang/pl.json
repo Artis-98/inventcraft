@@ -2051,6 +2051,8 @@
 "Load Preferences": "Wczytaj preferencje",
 "%s is not a copy of InventCraft's preferences.": "%s nie jest kopią preferencji InventCraft.",
 "a face of %s": "ściana z %s",
-"another part": "innej części"
+"another part": "innej części",
+"Stop at Other Parts": "Zatrzymaj na innych częściach",
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Do następnej zatrzymuje się na tym, co napotka pierwsze: tej części lub części obok niej w zespole. Podąża za tymi częściami, gdy się przesuwają lub zmieniają."
 }
 }

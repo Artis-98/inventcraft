@@ -2051,6 +2051,8 @@
 "Load Preferences": "Charger les préférences",
 "%s is not a copy of InventCraft's preferences.": "%s n'est pas une copie des préférences d'InventCraft.",
 "a face of %s": "une face de %s",
-"another part": "une autre pièce"
+"another part": "une autre pièce",
+"Stop at Other Parts": "S'arrêter aux autres pièces",
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Jusqu'au suivant s'arrête à ce qu'il rencontre en premier : cette pièce, ou une pièce voisine dans l'ensemble. Il suit ces pièces quand elles bougent ou changent."
 }
 }

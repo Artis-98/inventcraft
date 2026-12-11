@@ -2051,6 +2051,8 @@
 "Load Preferences": "設定を読み込み",
 "%s is not a copy of InventCraft's preferences.": "%s は InventCraft の設定のコピーではありません。",
 "a face of %s": "%s の面",
-"another part": "別の部品"
+"another part": "別の部品",
+"Stop at Other Parts": "他の部品で止める",
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "次まで は最初に当たったもので止まります。この部品か、アセンブリ内の周りの部品です。それらが動いたり変わったりすると追従します。"
 }
 }

@@ -1419,6 +1419,11 @@ class ExtrudeFeature(Feature):
     # holds the link that keeps the copy up to date (see adaptive.py).
     to_outside: str = ""
     to_outside_label: str = ""
+    # To Next, edited in place, stopping at the parts round this one too
+    # (GitHub #49): copies of the ones in its way, in this part's frame,
+    # kept up to date by the assembly the same way
+    next_others: bool = False
+    next_outside: str = ""
     # Extend Face: a picked face that stops short of the profile counts
     # as the whole of its surface
     extend_face: bool = False
@@ -1595,6 +1600,21 @@ class ExtrudeFeature(Feature):
             return "plane", plane, None
         return None, None, None
 
+    def next_obstacles(self) -> Optional[TopoDS_Shape]:
+        """The other parts To Next may stop at, as kept, or None."""
+        if not (self.next_others and self.next_outside):
+            return None
+        import base64
+        try:
+            return read_brep_bytes(base64.b64decode(self.next_outside))
+        except Exception:                                   # noqa: BLE001
+            return None
+
+    def set_next_obstacles(self, shape: Optional[TopoDS_Shape]) -> None:
+        import base64
+        self.next_outside = (base64.b64encode(brep_bytes(shape))
+                             .decode("ascii") if shape is not None else "")
+
     def outside_face(self) -> Optional[TopoDS_Shape]:
         """The other part's face it runs to, as kept, or None."""
         if not self.to_outside:
@@ -1678,14 +1698,38 @@ class ExtrudeFeature(Feature):
         """Up to the next face it meets: Inventor's To Next.  A join runs
         until it meets the part; a cut goes through the material it starts
         in, or the first it comes to, and stops where that ends."""
-        if ctx.shape is None:
+        removing = self.operation in (CUT, INTERSECT)
+        others = None if removing else self.next_obstacles()
+        if ctx.shape is None and others is None:
             raise FeatureError("%s: To Next needs a solid ahead for it to "
                                "stop at" % self.name)
         n = _unit(normal)
         way = [sign * c for c in n]
+        if others is not None:
+            # a join stops at the part itself or at a part round it,
+            # whichever it meets first
+            blockers = others if ctx.shape is None else kernel.compound(
+                [ctx.shape, others])
+            reach = _through_all_reach(blockers, plane)
+            centre = kernel.shape_centre(profile)
+            kept: List[TopoDS_Shape] = []
+            for face in kernel.faces(profile) or [profile]:
+                far = kernel.extrude(face, n, sign * reach, 0.0)
+                rest = far
+                for solid in ([ctx.shape] if ctx.shape is not None else []) \
+                        + kernel.explore(others, kernel.TopAbs_SOLID):
+                    rest = kernel.boolean(rest, solid, "cut")
+                for piece in kernel.explore(rest, kernel.TopAbs_SOLID):
+                    lo, hi = kernel.depth_range(piece, centre, way)
+                    if lo < 1e-6 and hi < reach - 1e-6:
+                        kept.append(piece)
+            if not kept:
+                raise FeatureError("%s: there is nothing that way for it to "
+                                   "stop at; try the other direction"
+                                   % self.name)
+            return kept[0] if len(kept) == 1 else kernel.fuse_all(kept)
         reach = _through_all_reach(ctx.shape, plane)
         centre = kernel.shape_centre(profile)
-        removing = self.operation in (CUT, INTERSECT)
         kept: List[TopoDS_Shape] = []
         for face in kernel.faces(profile) or [profile]:
             far = kernel.extrude(face, n, sign * reach, 0.0)
@@ -1975,6 +2019,8 @@ class ExtrudeFeature(Feature):
             **({"to_outside": self.to_outside,
                 "to_outside_label": self.to_outside_label}
                if self.to_outside else {}),
+            **({"next_others": True, "next_outside": self.next_outside}
+               if self.next_others else {}),
             "extend_face": self.extend_face,
             "from_plane": self.from_plane,
             "from_ref": self.from_ref.to_list(),
@@ -2000,6 +2046,8 @@ class ExtrudeFeature(Feature):
         self.to_ref = RefSet.from_list(data.get("to_ref", []))
         self.to_outside = str(data.get("to_outside", ""))
         self.to_outside_label = str(data.get("to_outside_label", ""))
+        self.next_others = bool(data.get("next_others", False))
+        self.next_outside = str(data.get("next_outside", ""))
         self.extend_face = bool(data.get("extend_face", False))
         self.from_plane = str(data.get("from_plane", ""))
         self.from_ref = RefSet.from_list(data.get("from_ref", []))

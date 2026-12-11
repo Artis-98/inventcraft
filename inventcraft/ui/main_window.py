@@ -9211,6 +9211,23 @@ class MainWindow(QtWidgets.QMainWindow):
                                  if refs.refs else None)
         return source.label
 
+    def collect_next_obstacles(self, feature) -> None:
+        """To Next stopping at the parts round the one edited in place:
+        copies of those in its way kept on the feature, and the link the
+        assembly keeps them up to date by made on OK."""
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        target = parent.occurrence(level["occurrence"]) if parent else None
+        if target is None:
+            return
+        from ..core.adaptive import next_obstacles
+        try:
+            shape = next_obstacles(parent, target, self.document, feature)
+        except Exception:                                   # noqa: BLE001
+            shape = None
+        feature.set_next_obstacles(shape)
+        feature._next_link = (parent, target.id)
+
     def _link_outside(self, feature_id: Optional[int]) -> None:
         """After OK: an extrusion run to another part's face is tied to
         that face through the assembly, so it follows it; one no longer
@@ -9225,6 +9242,21 @@ class MainWindow(QtWidgets.QMainWindow):
         parent = level["document"] if level else None
         if parent is None:
             return
+        waiting = getattr(feature, "_next_link", None)
+        feature._next_link = None
+        has_next = any(link.kind == "next" and link.feature == feature.id
+                       and link.target == level["occurrence"]
+                       for link in parent.adaptive)
+        if feature.next_others and feature.extent == "to_next":
+            if not has_next and (waiting is None or waiting[0] is parent):
+                parent.add_adaptive(level["occurrence"], feature.id, 0, 0,
+                                    {}, kind="next")
+        elif has_next:
+            parent.adaptive = [
+                link for link in parent.adaptive
+                if not (link.kind == "next" and link.feature == feature.id
+                        and link.target == level["occurrence"])]
+            parent.modified = True
         if feature.to_outside and pending is not None \
                 and pending[0] is parent and pending[4] == feature.to_outside:
             _parent, target, source, ref, _text = pending

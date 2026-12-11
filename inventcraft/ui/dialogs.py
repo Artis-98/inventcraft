@@ -965,6 +965,16 @@ class ExtrudeDialog(FeatureDialog):
         self.bind(self.extend_face)
         self.form.add("", self.extend_face)
 
+        # editing in place, To Next may stop at the parts round this one
+        # as well as at the part itself (GitHub #49)
+        self.next_others = QtWidgets.QCheckBox("Stop at Other Parts")
+        self.next_others.setToolTip(
+            "To Next stops at whatever it meets first: this part, or a part "
+            "around it in the assembly.  It follows those parts when they "
+            "move or change.")
+        self.bind(self.next_others)
+        self.form.add("", self.next_others)
+
         self.form.add_section("Output")
         self.boolean_row()
         self._open_sketch = self._find_open_sketch()
@@ -1061,6 +1071,8 @@ class ExtrudeDialog(FeatureDialog):
         self.distance.setEnabled(mode == "distance")
         self.to_end.setVisible(ending)
         self.form.set_visible(self.extend_face, ending)
+        self.form.set_visible(self.next_others, mode == "to_next" and bool(
+            getattr(self.host, "in_place", None)))
         # Distance and To Next go one way or the other; Distance can go
         # both, the same or each its own.  Through All already runs both
         # ways, and a face or a plane decides the way for itself.
@@ -1118,6 +1130,10 @@ class ExtrudeDialog(FeatureDialog):
         self.from_end.set_value(self.feature.from_plane,
                                 self.feature.from_ref)
         self.extend_face.setChecked(self.feature.extend_face)
+        # on by itself for a new extrusion made in place, as one would
+        # expect "the next thing" to mean there; an old one keeps its own
+        self.next_others.setChecked(self.feature.next_others or (
+            self.is_new and bool(getattr(self.host, "in_place", None))))
         self.match.setChecked(self.feature.match_shape
                               and bool(self._open_sketch))
         self.match_side.setChecked(self.feature.match_flip)
@@ -1146,6 +1162,17 @@ class ExtrudeDialog(FeatureDialog):
         self.feature.from_plane = self.from_end.name
         self.feature.from_ref = self.from_end.ref
         self.feature.extend_face = self.extend_face.isChecked()
+        others = (mode == "to_next" and self.next_others.isChecked()
+                  and bool(getattr(self.host, "in_place", None)))
+        if others and not self.feature.next_others:
+            self.feature.next_others = True
+            collect = getattr(self.host, "collect_next_obstacles", None)
+            if collect is not None:
+                collect(self.feature)
+        elif not others and self.feature.next_others \
+                and getattr(self.host, "in_place", None):
+            self.feature.next_others = False
+            self.feature.set_next_obstacles(None)
         self.feature.taper = self.taper.text()
         self.feature.taper2 = self.taper2.text()
         self.feature.fit = self.fit.text()

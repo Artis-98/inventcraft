@@ -40,7 +40,9 @@ class AdaptiveLink:
     ref: Dict[str, Any] = field(default_factory=dict)   # ShapeRef, part frame
     adaptive: bool = True
     # "sketch": a projection follows an edge; "extent": an extrusion's To
-    # follows a face (GitHub #49), and ``record`` is unused
+    # follows a face (GitHub #49), and ``record`` is unused; "next": its
+    # To Next stops at the parts round it, and ``source`` and ``ref`` are
+    # unused
     kind: str = "sketch"
     # filled in by an update
     error: str = ""
@@ -114,7 +116,8 @@ def update(assembly, open_part: Callable[[str], Any]) -> List[Any]:
         source = assembly.occurrence(link.source)
         if target is None or target.suppressed:
             continue
-        if source is None or source.suppressed or source.shape is None:
+        if link.kind != "next" and (source is None or source.suppressed
+                                    or source.shape is None):
             link.error = "its source is gone; frozen where it was"
             continue
         path = assembly.component_path(target)
@@ -127,6 +130,14 @@ def update(assembly, open_part: Callable[[str], Any]) -> List[Any]:
             continue
         feature = document.feature(link.feature) \
             if document is not None and hasattr(document, "feature") else None
+        if link.kind == "next":
+            outcome = _update_next(link, assembly, target, document, feature)
+            if outcome == "gone":
+                gone.append(link)
+            elif outcome == "changed" and document not in changed:
+                document.modified = True
+                changed.append(document)
+            continue
         if link.kind == "extent":
             outcome = _update_extent(link, feature, source, target)
             if outcome == "gone":
@@ -208,6 +219,70 @@ def _update_extent(link: AdaptiveLink, feature, source, target) -> str:
         return ""
     feature.set_outside_face(there, source.label)
     return "changed"
+
+
+def next_obstacles(assembly, target, document, feature):
+    """The parts round ``target`` an extrusion's To Next could run into,
+    moved into its frame, as one compound; None when there are none.
+
+    Those beside the sketch's outline, carried both ways along its normal:
+    a box test, so a part only near the line may come along too, which
+    costs a little file and nothing else."""
+    from . import kernel
+
+    sketches = document.all_sketches() if hasattr(document,
+                                                  "all_sketches") else {}
+    sketch = sketches.get(feature.sketch_id)
+    if sketch is None:
+        made = document.feature(feature.sketch_id)
+        sketch = getattr(made, "sketch", None)
+    if sketch is None or not sketch.points:
+        return None
+    n = sketch.plane.normal
+    far = 1.0e5
+    lo, hi = [math.inf] * 3, [-math.inf] * 3
+    for point in sketch.points.values():
+        p = sketch.plane.to_3d(point.x, point.y)
+        for k in (-far, far):
+            for i in range(3):
+                v = p[i] + n[i] * k
+                lo[i], hi[i] = min(lo[i], v), max(hi[i], v)
+    found = []
+    for occurrence in assembly.occurrences:
+        if occurrence.id == target.id or occurrence.suppressed \
+                or not occurrence.visible or occurrence.shape is None:
+            continue
+        shape = in_target_frame(occurrence.shape, occurrence.placement,
+                                target.placement)
+        try:
+            box = kernel.bounding_box(shape)
+        except Exception:                                   # noqa: BLE001
+            continue
+        if all(box[i] <= hi[i] + 1e-6 and box[i + 3] >= lo[i] - 1e-6
+               for i in range(3)):
+            found.extend(kernel.explore(shape, kernel.TopAbs_SOLID))
+    return kernel.compound(found) if found else None
+
+
+def _update_next(link: AdaptiveLink, assembly, target, document,
+                 feature) -> str:
+    """An extrusion's To Next brought up to date with the parts round it."""
+    if feature is None or not getattr(feature, "next_others", False):
+        return "gone"
+    shape = next_obstacles(assembly, target, document, feature)
+    before = feature.next_obstacles()
+    if shape is None and before is None:
+        return ""
+    if shape is not None and before is not None and _same_place(
+            shape, before) and len(_solids(shape)) == len(_solids(before)):
+        return ""
+    feature.set_next_obstacles(shape)
+    return "changed"
+
+
+def _solids(shape):
+    from . import kernel
+    return kernel.explore(shape, kernel.TopAbs_SOLID)
 
 
 def _same_place(a, b) -> bool:
