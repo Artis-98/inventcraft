@@ -115,7 +115,7 @@ class SheetSketchSurface(QtCore.QObject):
                            width, dashed), preview)
 
     def draw_shape(self, shape, colour, width=1.8, preview=False,
-                   dashed=False, fittable=False):
+                   dashed=False, fittable=False, on_top=False):
         from OCP.BRepAdaptor import BRepAdaptor_Curve
         from OCP.GeomAbs import GeomAbs_Line
         from OCP.TopAbs import TopAbs_EDGE
