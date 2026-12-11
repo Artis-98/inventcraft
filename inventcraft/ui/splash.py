@@ -113,15 +113,12 @@ def panel_colours(colour: QtGui.QColor):
 
 class Splash(QtWidgets.QWidget):
     W, H = 860, 400                      # the window
-    PANEL = QtCore.QRectF(0, 104, 600, 196)
+    PANEL = QtCore.QRectF(0, 104, 860, 196)
     # where a model may stand: right of the words, out over the panel's
     # top, bottom and end; whatever its shape, it is fitted inside this,
     # standing at its left, close to the words, and short of the window's
     # foot so its shadow has room to fade
     MODEL = QtCore.QRectF(322, 0, 538, 372)
-    # the panel fades out from here to its end, so whatever model stands
-    # over it, no hard corner shows beside it
-    FADE_FROM = 0.55
 
     def __init__(self, version: str = "", machine: str = "",
                  credit: str = "Walking excavator designed in InventCraft"
@@ -180,6 +177,27 @@ class Splash(QtWidgets.QWidget):
                              self.machine.width() * k,
                              self.machine.height() * k)
 
+    def _layout(self):
+        """Where the beaver, the name and "by IITEG" go: the name's left,
+        the two baselines, the beaver's top and size, and the fonts."""
+        panel = self.PANEL
+        x = panel.left() + 28
+        name = QtGui.QFont("Segoe UI", 26)
+        name.setWeight(QtGui.QFont.DemiBold)
+        name_metrics = QtGui.QFontMetricsF(name)
+        by_font = QtGui.QFont("Segoe UI", 8)
+        by_metrics = QtGui.QFontMetricsF(by_font)
+        name_base = panel.top() + 26 + name_metrics.capHeight()
+        by_base = name_base + 20
+        lines_top = name_base - name_metrics.capHeight()
+        lines = by_base + by_metrics.descent() - lines_top
+        # the beaver a little bigger than the two lines, standing out
+        size = lines * 1.3
+        top = lines_top - (size - lines) / 2
+        tx = x + size + 12
+        end = tx + name_metrics.horizontalAdvance("InventCraft")
+        return x, name, by_font, name_base, by_base, top, size, tx, end
+
     def _panel_layer(self) -> QtGui.QImage:
         """The panel, its shadow and its rule, going to nothing along the
         last part of its length, under the model."""
@@ -209,10 +227,16 @@ class Splash(QtWidgets.QWidget):
         p.drawPath(rule.intersected(clip))
         # and the end of it all faded out
         p.setCompositionMode(QtGui.QPainter.CompositionMode_DestinationIn)
-        fade = QtGui.QLinearGradient(
-            QtCore.QPointF(panel.left() + panel.width() * self.FADE_FROM, 0),
-            QtCore.QPointF(panel.right() + 12, 0))
+        # from the name's last letter to almost nothing by the middle of
+        # the model, so wherever the panel ends, it cannot be seen to
+        start = self._layout()[-1] + 6
+        model = self.model_rect()
+        stop = model.center().x() if not model.isEmpty() else panel.right()
+        stop = max(stop, start + 60)
+        fade = QtGui.QLinearGradient(QtCore.QPointF(start, 0),
+                                     QtCore.QPointF(stop, 0))
         fade.setColorAt(0.0, QtGui.QColor(0, 0, 0, 255))
+        fade.setColorAt(0.5, QtGui.QColor(0, 0, 0, 110))
         fade.setColorAt(1.0, QtGui.QColor(0, 0, 0, 0))
         p.fillRect(QtCore.QRectF(0, 0, self.W, self.H), fade)
         p.end()
@@ -225,25 +249,11 @@ class Splash(QtWidgets.QWidget):
         panel = self.PANEL
         p.drawImage(QtCore.QPointF(0, 0), self._panel_layer())
         # the name, and under it, quietly, who made it
-        x = panel.left() + 28
-        name = QtGui.QFont("Segoe UI", 26)
-        name.setWeight(QtGui.QFont.DemiBold)
-        name_metrics = QtGui.QFontMetricsF(name)
-        by_font = QtGui.QFont("Segoe UI", 8)
-        by_metrics = QtGui.QFontMetricsF(by_font)
-        name_base = panel.top() + 26 + name_metrics.capHeight()
-        by_base = name_base + 20
-        # the beaver as tall as the two lines: from the name's capitals to
-        # the foot of "by IITEG"
-        lines_top = name_base - name_metrics.capHeight()
-        lines = by_base + by_metrics.descent() - lines_top
-        # a little bigger than the two lines, standing out past them
-        size = lines * 1.3
-        top = lines_top - (size - lines) / 2
+        x, name, by_font, name_base, by_base, top, size, tx, _end = \
+            self._layout()
         if not self.logo.isNull():
             p.drawPixmap(QtCore.QRectF(x, top, size, size), self.logo,
                          QtCore.QRectF(self.logo.rect()))
-        tx = x + size + 12
         p.setFont(name)
         p.setPen(QtGui.QColor("white"))
         p.drawText(QtCore.QPointF(tx, name_base), "InventCraft")
