@@ -301,8 +301,8 @@ pump()          # the first preview runs on the next event-loop turn
 check("the dialog opened", dlg is not None)
 check("no sketch combo on the dialog", not hasattr(dlg, "sketch"))
 check("a profile field instead", hasattr(dlg, "profiles"))
-check("it starts with one proposed", len(dlg.feature.profiles) == 1,
-      len(dlg.feature.profiles))
+check("two regions side by side: none taken for you (GitHub #55)",
+      len(dlg.feature.profiles) == 0, len(dlg.feature.profiles))
 dlg._clear_profiles()
 pump()
 check("cleared, the feature reports no profile",

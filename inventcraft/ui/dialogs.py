@@ -462,9 +462,9 @@ class FeatureDialog(QtWidgets.QDialog):
 
         Clicking regions in the view adds and drops them, any closed region
         of any sketch in sight.  A new feature starts with one already
-        chosen, the biggest of the newest sketch's, which is the one wanted
-        most of the time and saves a click; when it is not, a click on it
-        drops it and a click on the right one takes that.
+        chosen, the newest sketch's only region, or a plate with the holes
+        in it, which saves a click; with regions side by side, none, so a
+        click always takes what it is on.
         """
         self.profiles = SelectionField("Select profiles")
         self.profiles.pick_toggled.connect(self._toggle_profile_pick)
@@ -505,6 +505,14 @@ class FeatureDialog(QtWidgets.QDialog):
             own = [r for r in regions
                    if r["sketch_id"] == newest["sketch_id"]]
         best = max(own, key=lambda r: r.get("area", 0.0))
+        if not all(r is best or _in_hole_of(r, best) for r in own):
+            # Regions side by side: nothing is taken for you, as in
+            # Inventor.  Taking the biggest meant that clicking both halves
+            # of a rectangle split by a line dropped the half already taken,
+            # and only the other was extruded - whichever half happened to
+            # be the bigger, which is why it came and went (GitHub #55).
+            # A plate and the holes in it still get the plate.
+            return
         self.on_profile_clicked(best["sketch_id"], best["centre"])
 
     def _toggle_profile_pick(self, on: bool) -> None:
@@ -5929,3 +5937,22 @@ class SketchTextDialog(QtWidgets.QDialog):
                 "angle": float(self.angle.value()),
                 "bold": self.bold.isChecked(),
                 "italic": self.italic.isChecked()}
+
+
+def _in_hole_of(region, plate) -> bool:
+    """Whether a sketch region sits in a hole of another: inside its
+    outline but not part of it, as a circle drawn in a rectangle is."""
+    try:
+        from ..core import kernel
+        sketch = plate["sketch"]
+        box = kernel.bounding_box(plate["face"])
+        corners = [sketch.plane.to_2d((x, y, z))
+                   for x in (box[0], box[3]) for y in (box[1], box[4])
+                   for z in (box[2], box[5])]
+        us = [c[0] for c in corners]
+        vs = [c[1] for c in corners]
+        u, v = region["centre"]
+        return min(us) < u < max(us) and min(vs) < v < max(vs) \
+            and region.get("area", 0.0) < plate.get("area", 0.0)
+    except Exception:                                    # noqa: BLE001
+        return False

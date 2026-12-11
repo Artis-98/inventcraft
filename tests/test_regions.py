@@ -228,8 +228,8 @@ win.new_feature(ExtrudeFeature)
 dlg = win._active_dialog
 pump()
 check("picking is armed as soon as the dialog opens", dlg.profiles.picking)
-check("with the biggest region proposed", len(dlg.feature.profiles) == 1,
-      len(dlg.feature.profiles))
+check("with several regions, none taken for you (GitHub #55)",
+      len(dlg.feature.profiles) == 0, len(dlg.feature.profiles))
 dlg._clear_profiles()          # the clicks below choose their own
 pump()
 check("regions are already on screen",
