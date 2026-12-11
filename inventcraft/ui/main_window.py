@@ -5740,9 +5740,34 @@ class MainWindow(QtWidgets.QMainWindow):
                                else "nested under the feature that uses it"))
 
     def move_feature(self, feature_id: int, delta: int) -> None:
-        self.document.push_undo()
-        if self.document.move_feature(feature_id, delta):
+        """A feature moved along the tree, if that leaves the part whole:
+        never above what it is made from, and put back if the rebuild
+        breaks a feature that was fine (GitHub #54)."""
+        doc = self.document
+        why = doc.move_blocked(feature_id, delta)
+        if why:
+            self.status_message.setStyleSheet("color: %s;" % C.warn)
+            self.status_message.setText("Not moved: %s." % why)
+            return
+        failing = {f.id for f in doc.features if f.error}
+        doc.push_undo()
+        if not doc.move_feature(feature_id, delta):
+            return
+        self.rebuild()
+        broken = [f.name for f in doc.features
+                  if f.error and f.id not in failing]
+        if broken:
+            # put back exactly as it was, with nothing left to redo, and
+            # say what the move would have broken
+            doc.undo()
+            if doc._redo:
+                doc._redo.pop()
             self.rebuild()
+            moved = doc.feature(feature_id)
+            self.status_message.setStyleSheet("color: %s;" % C.warn)
+            self.status_message.setText(
+                "Not moved: there it breaks %s, so %s stays where it was."
+                % (", ".join(broken[:3]), moved.name if moved else "it"))
 
     def reorder_feature(self, feature_id: int, new_index: int) -> None:
         current = self.document.index_of(feature_id)

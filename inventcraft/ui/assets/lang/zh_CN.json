@@ -2035,6 +2035,10 @@
 "a place of its own": "独立位置",
 "Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "旋转从当前位置开始，绕装配体的轴，按输入顺序依次进行。",
 "Sketch: projected from the model": "草图：从模型投影",
-"Also delete %s, which it was made from": "同时删除创建它所用的 %s"
+"Also delete %s, which it was made from": "同时删除创建它所用的 %s",
+"Not moved: %s.": "未移动：%s。",
+"%s is made from %s, so it stays below it": "%s 由 %s 创建，因此保持在其下方",
+"%s is made from %s, so %s stays above it": "%s 由 %s 创建，因此 %s 保持在其上方",
+"Not moved: there it breaks %s, so %s stays where it was.": "未移动：移到那里会破坏 %s，因此 %s 保持原位。"
 }
 }

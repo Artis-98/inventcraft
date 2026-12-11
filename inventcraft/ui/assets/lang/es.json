@@ -2035,6 +2035,10 @@
 "a place of its own": "un lugar propio",
 "Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Los giros parten de donde está ahora, alrededor de los ejes del ensamblaje, uno tras otro en el orden en que los escribe.",
 "Sketch: projected from the model": "Boceto: proyectado del modelo",
-"Also delete %s, which it was made from": "Eliminar también %s, a partir del cual se creó"
+"Also delete %s, which it was made from": "Eliminar también %s, a partir del cual se creó",
+"Not moved: %s.": "No movido: %s.",
+"%s is made from %s, so it stays below it": "%s se hizo a partir de %s, así que queda debajo",
+"%s is made from %s, so %s stays above it": "%s se hizo a partir de %s, así que %s queda encima",
+"Not moved: there it breaks %s, so %s stays where it was.": "No movido: ahí rompería %s, así que %s queda donde estaba."
 }
 }

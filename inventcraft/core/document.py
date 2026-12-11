@@ -1162,6 +1162,36 @@ class Document:
         self.modified = True
         return True
 
+    def move_blocked(self, feature_id: int, delta: int) -> str:
+        """Why a feature cannot go ``delta`` places along the tree, or ""
+        when it can: it may not go above anything it is made from, nor
+        below anything made from it (GitHub #54)."""
+        i = self.index_of(feature_id)
+        if i < 0:
+            return "it is not in the tree"
+        j = max(0, min(len(self.features) - 1, i + delta))
+        moved = self.features[i]
+        try:
+            needs = set(moved.depends_on())
+        except Exception:                                   # noqa: BLE001
+            needs = set()
+        if j < i:
+            passed = self.features[j:i]
+            for other in passed:
+                if other.id in needs:
+                    return "%s is made from %s, so it stays below it" % (
+                        moved.name, other.name)
+        elif j > i:
+            passed = self.features[i + 1:j + 1]
+            for other in passed:
+                try:
+                    if feature_id in other.depends_on():
+                        return "%s is made from %s, so %s stays above " \
+                               "it" % (other.name, moved.name, moved.name)
+                except Exception:                           # noqa: BLE001
+                    continue
+        return ""
+
     def sketch_features(self) -> List[SketchFeature]:
         return [f for f in self.features if isinstance(f, SketchFeature)]
 
