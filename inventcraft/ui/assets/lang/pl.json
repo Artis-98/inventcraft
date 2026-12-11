@@ -2032,6 +2032,7 @@
 "a line, at an angle to a plane": "linia, pod kątem do płaszczyzny",
 "where two planes meet": "przecięcie dwóch płaszczyzn",
 "two points": "dwa punkty",
-"a place of its own": "własne miejsce"
+"a place of its own": "własne miejsce",
+"Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Obroty liczą się od obecnego położenia, wokół osi zespołu, jeden po drugim w kolejności wpisywania."
 }
 }

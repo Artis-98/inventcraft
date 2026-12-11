@@ -2032,6 +2032,7 @@
 "a line, at an angle to a plane": "une ligne, en angle avec un plan",
 "where two planes meet": "intersection de deux plans",
 "two points": "deux points",
-"a place of its own": "un emplacement propre"
+"a place of its own": "un emplacement propre",
+"Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Les rotations partent de sa position actuelle, autour des axes de l'ensemble, l'une après l'autre dans l'ordre saisi."
 }
 }

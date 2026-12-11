@@ -2032,6 +2032,7 @@
 "a line, at an angle to a plane": "eine Linie, im Winkel zu einer Ebene",
 "where two planes meet": "Schnitt zweier Ebenen",
 "two points": "zwei Punkte",
-"a place of its own": "ein eigener Ort"
+"a place of its own": "ein eigener Ort",
+"Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Drehungen gehen von der jetzigen Lage aus, um die Achsen der Baugruppe, nacheinander in der eingegebenen Reihenfolge."
 }
 }

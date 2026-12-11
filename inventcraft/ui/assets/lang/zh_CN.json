@@ -2032,6 +2032,7 @@
 "a line, at an angle to a plane": "一条线，与平面成角度",
 "where two planes meet": "两平面交线",
 "two points": "两个点",
-"a place of its own": "独立位置"
+"a place of its own": "独立位置",
+"Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "旋转从当前位置开始，绕装配体的轴，按输入顺序依次进行。"
 }
 }

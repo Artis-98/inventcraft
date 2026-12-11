@@ -618,14 +618,21 @@ class PlacementDialog(QtWidgets.QDialog):
         root.addWidget(form)
 
         position = occurrence.placement.position
-        rotation = [math.degrees(v) for v in occurrence.placement.rotation]
+        # The turns are turns from where it sits now, about the assembly's
+        # axes, one after another in the order they are typed.  They used
+        # to be the three parts of one stored rotation, so 90 about Z and
+        # then 90 about Y made a single 127 degree turn about a slanted
+        # axis instead of the two turns asked for (GitHub #50).
+        self._orientation = constraints3d.rotation_matrix(
+            occurrence.placement.rotation)
+        self._turned = [0.0, 0.0, 0.0]
         self.fields: List[ExpressionEdit] = []
         for label, value, unit in (("X", position[0], "mm"),
                                    ("Y", position[1], "mm"),
                                    ("Z", position[2], "mm"),
-                                   ("Turn about X", rotation[0], "deg"),
-                                   ("Turn about Y", rotation[1], "deg"),
-                                   ("Turn about Z", rotation[2], "deg")):
+                                   ("Turn about X", 0.0, "deg"),
+                                   ("Turn about Y", 0.0, "deg"),
+                                   ("Turn about Z", 0.0, "deg")):
             edit = ExpressionEdit("%.4g" % value, DocumentView(self.doc),
                                   unit)
             edit.changed.connect(self._changed)
@@ -650,6 +657,12 @@ class PlacementDialog(QtWidgets.QDialog):
         ok.clicked.connect(self.commit)
         cancel.clicked.connect(self.cancel)
 
+        self.turn_hint = QtWidgets.QLabel(
+            "Turns are from where it sits now, about the assembly's axes, "
+            "one after another in the order you type them.")
+        self.turn_hint.setProperty("hint", True)
+        self.turn_hint.setWordWrap(True)
+        root.insertWidget(root.indexOf(self.note), self.turn_hint)
         if occurrence.grounded:
             self.note.setText(
                 "This component is grounded, so the solver will leave it "
@@ -660,8 +673,19 @@ class PlacementDialog(QtWidgets.QDialog):
             return
         values = [f.value() for f in self.fields]
         self.occurrence.placement.position = values[0:3]
-        self.occurrence.placement.rotation = [math.radians(v)
-                                              for v in values[3:6]]
+        # each turn box that changed turns it by the difference, about its
+        # own axis of the assembly, on top of the turns before it
+        import numpy as np
+        axes = np.eye(3)
+        for i in range(3):
+            delta = values[3 + i] - self._turned[i]
+            if abs(delta) > 1e-12:
+                turn = constraints3d.rotation_matrix(
+                    axes[i] * math.radians(delta))
+                self._orientation = turn @ self._orientation
+                self._turned[i] = values[3 + i]
+        self.occurrence.placement.rotation = list(
+            constraints3d.rotation_vector(self._orientation))
         report = self.controller.resolve()
         if not self.occurrence.grounded and report.dof:
             self.note.setText(
