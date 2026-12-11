@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..core import asm_work
 from ..core.assembly import AssemblyDocument
 from .browser import show_tree_menu  # noqa: E402
 from . import i18n, icons
@@ -105,6 +106,23 @@ ORIGIN_REST = (("X Axis", "X", "axis"), ("Y Axis", "Y", "axis"),
 # the frame that is the assembly open itself, as frames_ui.SELF
 SELF_FRAME = -1
 
+
+
+def relation_text(w) -> str:
+    """A work item as its row among a component's relationships says it:
+    "Work Plane1: offset 20 mm"."""
+    off = (w.offset or "0").strip()
+    try:
+        float(off)
+        off_text = "%s mm" % off
+    except ValueError:
+        off_text = off
+    if w.mode == asm_work.OFFSET:
+        if off not in ("", "0") and w.kind != "axis":
+            return "%s: offset %s" % (w.name, off_text)
+        return "%s: %s" % (w.name, "along it" if w.kind == "axis"
+                           else "on it")
+    return "%s: %s" % (w.name, asm_work.MADE_FROM.get(w.mode, w.mode))
 
 class AssemblyBrowser(QtWidgets.QTreeWidget):
     """Tree of placed components and the relationships between them."""
@@ -440,6 +458,23 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 else:
                     child.setForeground(0,
                                         QtGui.QBrush(QtGui.QColor(C.text_dim)))
+
+            # a work plane, axis or point made off this component, listed
+            # with its relationships: it follows the component, and never
+            # moves it, but is changed and let go of from here as one
+            for w in work:
+                if occurrence.id not in asm_work.followed(w):
+                    continue
+                child = QtWidgets.QTreeWidgetItem(
+                    item, [relation_text(w)])
+                child.setIcon(0, icons.icon(w.kind, 16))
+                child.setData(0, ROLE_ID, w.id)
+                child.setData(0, ROLE_KIND, "work_relation")
+                child.setToolTip(0, "%s follows %s: %s.\nDouble-click to "
+                                 "change it; right-click to let it go."
+                                 % (w.name, occurrence.label, w.describe()))
+                child.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                    C.error if w.error else C.text_dim)))
 
         self.expandItem(root)
         self._restore_expansion()
@@ -965,7 +1000,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             self.representation_requested.emit(
                 "activate", str(item.data(0, ROLE_ID)), "")
             return
-        if kind == "work":
+        if kind in ("work", "work_relation"):
             self.work_action_requested.emit("edit",
                                             int(item.data(0, ROLE_ID)))
             return
@@ -1014,13 +1049,17 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 show_tree_menu(menu, self, pos)
             return
 
-        if kind == "work" and self._doc is not None:
+        if kind in ("work", "work_relation") and self._doc is not None:
             wid = int(item.data(0, ROLE_ID))
             w = self._doc.work_item(wid)
             if w is not None:
                 menu.addAction(icons.icon("edit", 16), "Edit..."
                                ).triggered.connect(
                     lambda: self.work_action_requested.emit("edit", wid))
+                if asm_work.followed(w):
+                    menu.addAction(
+                        "Free: Keep It Where It Is").triggered.connect(
+                        lambda: self.work_action_requested.emit("free", wid))
                 shown = menu.addAction("Visible")
                 shown.setCheckable(True)
                 shown.setChecked(w.visible)

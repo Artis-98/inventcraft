@@ -937,15 +937,22 @@ class MainWindow(QtWidgets.QMainWindow):
         # the assembly's own work features (GitHub #46)
         panel = assemble.add_panel("Work Features")
         panel.add_big("plane", "Plane",
-                      "A work plane of the assembly: off one of its origin "
-                      "planes, or pick a component's face first and it "
-                      "follows the component. Constraints can use it."
+                      "A work plane of the assembly, made as a part's is: "
+                      "drag off a face or plane, or click edges and corners "
+                      "of components. It follows them. Constraints can use "
+                      "it."
                       ).clicked.connect(
-            lambda: self.assembly_ui.new_work("plane"))
-        panel.add_small("axis", "Axis").clicked.connect(
-            lambda: self.assembly_ui.new_work("axis"))
-        panel.add_small("point", "Point").clicked.connect(
-            lambda: self.assembly_ui.new_work("point"))
+            lambda: self.assembly_ui.start_work_tool("plane"))
+        panel.add_small("axis", "Axis",
+                        "A work axis: a straight edge or round face, where "
+                        "two planes meet, or through two corners"
+                        ).clicked.connect(
+            lambda: self.assembly_ui.start_work_tool("axis"))
+        panel.add_small("point", "Point",
+                        "A work point on a corner, or at the centre of a "
+                        "round edge"
+                        ).clicked.connect(
+            lambda: self.assembly_ui.start_work_tool("point"))
 
         panel = assemble.add_panel("Relationships")
         panel.add_big("c3d_insert", "Assemble",
@@ -6023,6 +6030,9 @@ class MainWindow(QtWidgets.QMainWindow):
         a point or line clicked, to work the plane out from."""
         if not self._plane_tool_active:
             return
+        if self.in_assembly and self.assembly_ui.work_tool_active():
+            self.assembly_ui.work_tool_pressed()
+            return
 
         pos = getattr(self.viewport, "_press_pos", None)
         pick = (self._plane_geometry_at(pos.x(), pos.y())
@@ -6079,6 +6089,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._plane_drag_moved(0.0)
 
     def _plane_drag_moved(self, distance: float) -> None:
+        if self.in_assembly and self.assembly_ui.work_tool_active():
+            self.assembly_ui.work_drag_moved(distance)
+            return
         if self._plane_base is None:
             return
         base, _ref, _datum, centre = self._plane_base
@@ -6105,6 +6118,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText("Offset %.2f mm - release to place." % distance)
 
     def _plane_drag_finished(self, distance: float) -> None:
+        if self.in_assembly and self.assembly_ui.work_tool_active():
+            self.assembly_ui.work_drag_finished(distance)
+            return
         if self._plane_base is None:
             return
         base, ref, datum, _centre = self._plane_base
@@ -6134,6 +6150,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._open_dialog(feature, is_new=True, snapshot=snapshot)
 
     def _end_plane_tool(self) -> None:
+        in_assembly = self.in_assembly
+        if in_assembly and self.assembly_ui.work_tool_active():
+            self.assembly_ui.end_work_tool()
         self._plane_tool_active = False
         self._plane_base = None
         self._plane_picks = []
@@ -6143,6 +6162,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.hide_plane_picker()
         self.viewport.clear_preview()
         self.set_pick_mode(None)
+        if in_assembly:
+            # an assembly picks faces and edges of its components at rest
+            self.viewport.set_selection_mode("assembly")
 
     # ================================================================ sketch
 

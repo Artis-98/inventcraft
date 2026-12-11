@@ -1673,6 +1673,323 @@ class AssemblyController(QtCore.QObject):
             "%s made%s." % (item.name, ": " + item.error if item.error
                             else ", and can be picked in a constraint"))
 
+    # ------------------------------------------------ the work feature tool
+
+    WORK_PROMPT = {
+        "plane": ("Work plane: drag off a face or plane for an offset, or "
+                  "click two edges, three corners, an edge and a corner, or "
+                  "an edge and then a face or plane to tilt from. Esc to "
+                  "cancel."),
+        "axis": ("Work axis: click a straight edge or a round face, two "
+                 "planes or faces for where they meet, or two corners. Esc "
+                 "to cancel."),
+        "point": ("Work point: click a corner, or a round edge for its "
+                  "centre. Esc to cancel."),
+    }
+
+    def start_work_tool(self, kind: str) -> None:
+        """Plane, Axis or Point on the Assemble tab, worked as the part's
+        own are: picks in the view, a drag for an offset, and what is made
+        follows the components it was made from."""
+        doc = self.document
+        if doc is None:
+            return
+        host = self.host
+        if getattr(host, "_plane_tool_active", False):
+            host._end_plane_tool()
+        self.close_dialogs()
+        self._work_kind = kind
+        self._work_picks = []
+        self._work_drag = None
+        host._plane_tool_active = True
+        vp = self.viewport
+        vp.plane_tool = True
+        # corners, edges and faces of every component, whichever is nearest
+        vp.set_selection_mode("project")
+        vp.clear_selection()
+        planes = dict(self.visible_planes())
+        for w in doc.work:
+            if w.kind != "plane" or not w.visible:
+                continue
+            frame = asm_work_frame(doc, w)
+            if frame is not None:
+                planes["work:%d" % w.id] = _sketch_plane(frame, w.name)
+        if kind != "point":
+            vp.show_plane_picker(planes, self._plane_size())
+        host.status_message.setStyleSheet("")
+        host.status_message.setText(self.WORK_PROMPT[kind])
+
+    def work_tool_active(self) -> bool:
+        return getattr(self, "_work_kind", None) is not None \
+            and getattr(self.host, "_plane_tool_active", False)
+
+    def end_work_tool(self) -> None:
+        self._work_kind = None
+        self._work_picks = []
+        self._work_drag = None
+        vp = self.viewport
+        vp.set_selection_mode("assembly")
+
+    def _ref_of_key(self, key: str):
+        """A plane or axis picked off the picker or the sheets on show, as
+        a work item keeps it."""
+        if key.startswith("work:") and key[5:].isdigit():
+            return {"work": int(key[5:])}
+        if key.startswith("occ:"):
+            _occ, oid, what = key.split(":", 2)
+            return {"part_origin": [int(oid), what]}
+        if key in ("XY", "XZ", "YZ", "X", "Y", "Z"):
+            return {"origin": key}
+        return None
+
+    # how near, on screen, a corner or a straight edge has to be to be the
+    # pick rather than the face or plane under it, as in a part
+    WORK_POINT_PIXELS = 9
+    WORK_LINE_PIXELS = 7
+
+    def _snapped_pick(self):
+        """A corner of a component within a few pixels of the press, or,
+        failing that, a straight edge: (occurrence id, placed sub-shape),
+        or None.  A corner beats the edge or face it ends, as in a part."""
+        from OCP.BRep import BRep_Tool
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.GeomAbs import GeomAbs_Line
+        from OCP.TopAbs import TopAbs_VERTEX
+        from OCP.TopoDS import TopoDS
+        vp = self.viewport
+        pos = getattr(vp, "_press_pos", None)
+        doc = self.document
+        if pos is None or doc is None:
+            return None
+        x, y = pos.x(), pos.y()
+        best, dp = None, self.WORK_POINT_PIXELS
+        line, dl = None, self.WORK_LINE_PIXELS
+        for occurrence in doc.occurrences:
+            if (occurrence.suppressed or not occurrence.visible
+                    or occurrence.shape is None):
+                continue
+            placed = occurrence.placed()
+            if placed is None or placed.IsNull():
+                continue
+            vertices = kernel.explore(placed, TopAbs_VERTEX)
+            if len(vertices) > 4000:
+                continue
+            for v in vertices:
+                p = BRep_Tool.Pnt_s(TopoDS.Vertex_s(v))
+                sx, sy = vp.project((p.X(), p.Y(), p.Z()))
+                d = math.hypot(sx - x, sy - y)
+                if d < dp:
+                    dp, best = d, (occurrence.id, v)
+            if best is not None:
+                continue
+            for e in kernel.edges(placed):
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(e))
+                if curve.GetType() != GeomAbs_Line:
+                    continue
+                a = curve.Value(curve.FirstParameter())
+                b = curve.Value(curve.LastParameter())
+                (ax, ay) = vp.project((a.X(), a.Y(), a.Z()))
+                (bx, by) = vp.project((b.X(), b.Y(), b.Z()))
+                dx, dy = bx - ax, by - ay
+                span = dx * dx + dy * dy
+                t = 0.0 if span == 0 else max(0.0, min(1.0, (
+                    (x - ax) * dx + (y - ay) * dy) / span))
+                d = math.hypot(x - (ax + t * dx), y - (ay + t * dy))
+                if d < dl:
+                    dl, line = d, (occurrence.id, e)
+        return best or line
+
+    def _attachment_of(self, occurrence_id: int, shape):
+        """A placed corner, edge or face of a component as an attachment
+        that finds it again however the part is remodelled."""
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id)
+        if occurrence is None or occurrence.shape is None:
+            return None
+        kind = {TopAbs_FACE: "face", TopAbs_EDGE: "edge",
+                TopAbs_VERTEX: "vertex"}.get(shape.ShapeType())
+        if kind is None:
+            return None
+        local = occurrence.unplaced(shape)
+        if kind == "vertex":
+            frame = constraints3d.frame_from_shape(local)
+            if frame is None:
+                return None
+            return Attachment(occurrence=occurrence_id, kind="face", ref=None,
+                              frame=frame, text="corner")
+        attachment = doc.attach(occurrence, kind, local)
+        if attachment is not None and not attachment.text:
+            attachment.text = kind
+        return attachment
+
+    def _ref_of_pick(self):
+        """What the press landed on, as (ref, frame), or (None, None)."""
+        from ..core import asm_work
+        doc = self.document
+        vp = self.viewport
+        snapped = self._snapped_pick()
+        if snapped is not None:
+            attachment = self._attachment_of(*snapped)
+            if attachment is not None:
+                ref = {"on": attachment.to_dict()}
+                frame = asm_work.ref_frame(doc, ref)
+                if frame is not None:
+                    return ref, frame
+        key = vp.picked_plane()
+        if key:
+            ref = self._ref_of_key(key)
+            frame = asm_work.ref_frame(doc, ref) if ref else None
+            return (ref, frame) if frame is not None else (None, None)
+        attachment = self._picked_for_work()
+        if attachment is None:
+            return None, None
+        ref = {"on": attachment.to_dict()}
+        frame = asm_work.ref_frame(doc, ref)
+        return (ref, frame) if frame is not None else (None, None)
+
+    def work_tool_pressed(self) -> None:
+        """A press in the view while the tool is up: a pick taken, an item
+        made once the picks say what it is, or a drag begun off a plane."""
+        from ..core import constraints3d as c3d
+        host = self.host
+        ref, frame = self._ref_of_pick()
+        self.viewport.clear_selection()
+        if ref is None:
+            return
+        what = ("plane" if frame.kind == c3d.PLANE else
+                "point" if frame.kind == c3d.POINT else "line")
+        picks = self._work_picks
+        picks.append((what, ref, frame))
+        kinds = [p[0] for p in picks]
+        refs = [p[1] for p in picks]
+        kind = self._work_kind
+        if kind == "plane":
+            if kinds == ["plane"]:
+                self._begin_work_drag(ref, frame)
+                return
+            if kinds == ["line", "line"]:
+                return self._make_work("two_lines", refs)
+            if kinds == ["point"] * 3:
+                return self._make_work("three_points", refs)
+            if sorted(kinds) == ["line", "point"]:
+                return self._make_work("line_point", refs)
+            if kinds == ["line", "plane"]:
+                return self._make_work("line_plane", refs, angle="90")
+            if kinds not in (["line"], ["point"], ["point", "point"]):
+                del picks[:-1]
+                if picks[0][0] == "plane":
+                    self._begin_work_drag(ref, frame)
+                    return
+        elif kind == "axis":
+            if kinds == ["line"]:
+                return self._make_work("offset", refs)
+            if kinds == ["plane", "plane"]:
+                return self._make_work("two_planes", refs)
+            if kinds == ["point", "point"]:
+                return self._make_work("two_points", refs)
+            if kinds not in (["plane"], ["point"]):
+                del picks[:-1]
+                if picks[0][0] == "line":
+                    return self._make_work("offset", [picks[0][1]])
+        else:
+            if what in ("point",) or frame.kind == c3d.CIRCLE:
+                return self._make_work("offset", [ref])
+            del picks[:]
+            host.status_message.setText(
+                "A work point goes on a corner, or the centre of a round "
+                "edge: click one of those.")
+            return
+        self._mark_work_picks()
+        host.status_message.setStyleSheet("")
+        if kinds[-1:] == ["line"] and kind == "plane" and len(picks) == 1:
+            host.status_message.setText(
+                "Edge picked: now another edge, a corner the plane goes "
+                "through square to it, or a face or plane to tilt from.")
+        else:
+            host.status_message.setText(
+                "%s picked: pick %s." % (", ".join(kinds), {
+                    "plane": "the rest of what the plane goes through",
+                    "axis": "the other one"}.get(kind, "")))
+
+    def _mark_work_picks(self) -> None:
+        from ..core import constraints3d as c3d
+        vp = self.viewport
+        vp.clear_preview()
+        for what, _ref, frame in self._work_picks:
+            if what == "point":
+                vp.draw_point(frame.origin, C.warn, 4.0, preview=True)
+            elif what == "line":
+                h = self._plane_size() * 0.5
+                d = frame.direction
+                a = tuple(frame.origin[i] - d[i] * h for i in range(3))
+                b = tuple(frame.origin[i] + d[i] * h for i in range(3))
+                vp.draw_edge(a, b, C.warn, 3.0, preview=True)
+            elif frame.kind == c3d.PLANE:
+                vp.draw_plane(_sketch_plane(frame, ""), self._plane_size()
+                              * 0.6, C.warn, preview=True, transparency=0.8)
+        vp.redraw()
+
+    def _begin_work_drag(self, ref, frame) -> None:
+        self._work_drag = (ref, frame)
+        vp = self.viewport
+        vp.hide_plane_picker()
+        vp.begin_axis_drag(tuple(frame.origin), tuple(frame.direction))
+        self.work_drag_moved(0.0)
+
+    def work_drag_moved(self, distance: float) -> None:
+        if self._work_drag is None:
+            return
+        _ref, frame = self._work_drag
+        n = frame.direction
+        moved = tuple(frame.origin[i] + n[i] * distance for i in range(3))
+        preview = _sketch_plane(type(frame)(frame.kind, moved, n), "")
+        size = self._plane_size() * 0.7
+        vp = self.viewport
+        vp.clear_preview()
+        vp.draw_plane(preview, size, C.warn, preview=True, transparency=0.82)
+        vp.draw_edge(tuple(frame.origin), moved, C.warn, 1.6, preview=True,
+                     dashed=True)
+        vp.draw_text("%.2f mm" % distance, preview.to_3d(size * 0.08,
+                                                         size * 0.08),
+                     C.warn, 16.0, preview=True)
+        vp.redraw()
+        self.host.status_message.setText(
+            "Offset %.2f mm - release to place." % distance)
+
+    def work_drag_finished(self, distance: float) -> None:
+        if self._work_drag is None:
+            return
+        ref, _frame = self._work_drag
+        self._work_drag = None
+        offset = "%.3g" % (distance if abs(distance) > 0.05 else 10.0)
+        self._make_work("offset", [ref], offset=offset)
+
+    def _make_work(self, mode: str, refs, angle: str = "0",
+                   offset: str = "0") -> None:
+        from ..core import asm_work
+        doc = self.document
+        kind = self._work_kind
+        self.host._end_plane_tool()
+        doc.push_undo()
+        item = asm_work.add(doc, kind, mode=mode, refs=refs, angle=angle,
+                            offset=offset)
+        doc.modified = True
+        self.rebuild()
+        self.show_planes()
+        host = self.host
+        if item.error:
+            host.status_message.setStyleSheet("color: %s;" % C.warn)
+            host.status_message.setText("%s: %s" % (item.name, item.error))
+            return
+        host.status_message.setStyleSheet("")
+        follows = asm_work.followed(item)
+        host.status_message.setText(
+            "%s made%s. Double-click it to change it." % (
+                item.name, ", following %s" % ", ".join(
+                    doc.occurrence(o).label for o in follows
+                    if doc.occurrence(o) is not None) if follows else ""))
+
     def _picked_for_work(self):
         """The component face, edge or corner picked in the view, as an
         attachment a work item can be made on; None when nothing is."""
@@ -1712,6 +2029,14 @@ class AssemblyController(QtCore.QObject):
             return
         if action == "visible":
             item.visible = not item.visible
+        elif action == "free":
+            # kept where it is now, following nothing; undone with Ctrl+Z
+            doc.push_undo()
+            if asm_work.set_free(doc, item):
+                self.host.status_message.setStyleSheet("")
+                self.host.status_message.setText(
+                    "%s stays where it is and no longer follows the "
+                    "components it was made from." % item.name)
         elif action == "delete":
             doc.push_undo()
             took = asm_work.remove(doc, item_id)
@@ -1726,8 +2051,10 @@ class AssemblyController(QtCore.QObject):
                 return
             doc.push_undo()
             item.name = dialog.name() or item.name
-            item.base = dialog.base()
+            if item.mode == "offset" and not item.refs:
+                item.base = dialog.base()
             item.offset = dialog.offset()
+            item.angle = dialog.angle()
             doc.modified = True
             self.rebuild()
         doc.modified = True
@@ -3283,6 +3610,21 @@ def _square_to(d):
     return (x[0] / n, x[1] / n, x[2] / n)
 
 
+def asm_work_frame(doc, item):
+    from ..core import asm_work
+    return asm_work.world_frame(doc, item)
+
+
+def _sketch_plane(frame, name: str):
+    """A constraint frame of a plane as a SketchPlane, for drawing it."""
+    from ..core.sketch import SketchPlane
+    n = frame.direction
+    seed = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    dot = sum(a * b for a, b in zip(seed, n))
+    x = tuple(seed[i] - dot * n[i] for i in range(3))
+    return SketchPlane(tuple(frame.origin), tuple(n), x, name or "Work Plane")
+
+
 class WorkItemDialog(QtWidgets.QDialog):
     """A work plane, axis or point of the assembly: what it is made from,
     and how far off it stands (GitHub #46)."""
@@ -3304,7 +3646,24 @@ class WorkItemDialog(QtWidgets.QDialog):
             item.name if item else asm_work.next_name(doc, kind))
         form.addRow("Name", self.name_edit)
         self.base_box = QtWidgets.QComboBox()
-        if self._on is not None:
+        self.angle_edit = QtWidgets.QLineEdit(item.angle if item else "0")
+        picked = item is not None and (item.mode != asm_work.OFFSET
+                                       or bool(item.refs))
+        if picked:
+            # made in the view from picks: what they were, said, and the
+            # numbers it has to change
+            made = QtWidgets.QLabel(
+                "%s: %s" % (asm_work.MADE_FROM.get(item.mode, "an offset"),
+                            ", ".join(asm_work.ref_label(doc, r)
+                                      for r in item.refs
+                                      if "frame" not in r) or "-"))
+            made.setWordWrap(True)
+            form.addRow("Made from", made)
+            if item.mode == "line_plane":
+                self.angle_edit.setToolTip(
+                    "Degrees from the plane it was tilted from")
+                form.addRow("Angle", self.angle_edit)
+        elif self._on is not None:
             self.base_box.addItem("The picked %s" % (
                 self._on.text or self._on.kind), "")
             self.base_box.setEnabled(False)
@@ -3320,16 +3679,18 @@ class WorkItemDialog(QtWidgets.QDialog):
                 at = self.base_box.findData(item.base)
                 if at >= 0:
                     self.base_box.setCurrentIndex(at)
-        form.addRow("From", self.base_box)
+        if not picked:
+            form.addRow("From", self.base_box)
         self.offset_edit = QtWidgets.QLineEdit(item.offset if item else "0")
         self.offset_edit.setToolTip("How far along its normal it stands; a "
                                     "number or a parameter")
         if kind != "axis":
             form.addRow("Offset", self.offset_edit)
         note = QtWidgets.QLabel(
+            "It follows the components it was made from wherever they go."
+            if picked or self._on is not None else
             "To make it on a component, pick a face, edge or corner in the "
-            "view first, then the button." if self._on is None else
-            "It follows the component wherever it goes.")
+            "view first, then the button.")
         note.setWordWrap(True)
         note.setStyleSheet("color: %s;" % C.text_dim)
         form.addRow(note)
@@ -3350,3 +3711,6 @@ class WorkItemDialog(QtWidgets.QDialog):
 
     def offset(self) -> str:
         return self.offset_edit.text().strip() or "0"
+
+    def angle(self) -> str:
+        return self.angle_edit.text().strip() or "0"
