@@ -359,6 +359,7 @@ def main(argv=None) -> int:
             from .ui.splash import Splash
             splash = Splash(__version__)
             splash.show()
+            splash.keep_moving()
             splash.message("Loading the modeller")
         except Exception:
             splash = None

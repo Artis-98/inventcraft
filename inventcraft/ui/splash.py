@@ -15,6 +15,7 @@ words, so a community model of any shape never covers them, and the panel
 fades out under it, so no hard corner shows beside an odd shape.
 """
 import os
+import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -143,6 +144,53 @@ class Splash(QtWidgets.QWidget):
         if screen is not None:
             box = screen.availableGeometry()
             self.move(box.center() - QtCore.QPoint(self.W // 2, self.H // 2))
+        # the glow running along the top rule, by the clock
+        self._clock = QtCore.QElapsedTimer()
+        self._clock.start()
+        self._drawn_at = -1000
+        self._painting = False
+        self._layer = None
+        self._model = None
+        self._ticker = None
+        self._timer = QtCore.QTimer(self)
+        self._timer.setInterval(self.FRAME_MS)
+        self._timer.timeout.connect(self.update)
+        self._timer.start()
+
+    # the glow: once along the rule in this long, and so wide
+    GLOW_MS = 1500
+    GLOW_WIDTH = 150
+    FRAME_MS = 33
+
+    def keep_moving(self) -> None:
+        """Keep the glow going while the modeller loads.  Loading holds
+        the event loop for seconds at a time, so no timer fires; what it
+        does do all the while is import modules, and each import now
+        nudges a frame onto the screen when one is due."""
+        if self._ticker is None:
+            self._ticker = _Ticker(self)
+            sys.meta_path.insert(0, self._ticker)
+
+    def stop_moving(self) -> None:
+        if self._ticker is not None:
+            try:
+                sys.meta_path.remove(self._ticker)
+            except ValueError:
+                pass
+            self._ticker = None
+        self._timer.stop()
+
+    def tick(self) -> None:
+        """A frame now, if one is due and none is being drawn."""
+        if self._painting or not self.isVisible():
+            return
+        if self._clock.elapsed() - self._drawn_at < self.FRAME_MS:
+            return
+        self.repaint()
+
+    def closeEvent(self, event) -> None:
+        self.stop_moving()
+        super().closeEvent(event)
 
     def message(self, text: str) -> None:
         """Say what is loading, and get it on screen now."""
@@ -153,6 +201,12 @@ class Splash(QtWidgets.QWidget):
 
     def finish(self, window: QtWidgets.QWidget) -> None:
         """Go once the main window is up."""
+        if self._ticker is not None:
+            try:
+                sys.meta_path.remove(self._ticker)
+            except ValueError:
+                pass
+            self._ticker = None
         QtCore.QTimer.singleShot(250, self.close)
 
     def model_rect(self) -> QtCore.QRectF:
@@ -198,6 +252,73 @@ class Splash(QtWidgets.QWidget):
         end = tx + name_metrics.horizontalAdvance("InventCraft")
         return x, name, by_font, name_base, by_base, top, size, tx, end
 
+    def _fade_span(self):
+        start = self._layout()[-1] + 6
+        model = self.model_rect()
+        stop = model.center().x() if not model.isEmpty() \
+            else self.PANEL.right()
+        return start, max(stop, start + 60)
+
+    def _fade_at(self, x: float) -> float:
+        """How much of the panel is left at x, as the fade has it."""
+        start, stop = self._fade_span()
+        if x <= start:
+            return 1.0
+        if x >= stop:
+            return 0.0
+        t = (x - start) / (stop - start)
+        mid = 110 / 255.0
+        return 1.0 + (mid - 1.0) * t * 2 if t < 0.5 else mid * (1 - t) * 2
+
+    def _glow(self, p: QtGui.QPainter) -> None:
+        """A light running along the top rule, left to right, again and
+        again, as a thing loading does."""
+        panel = self.PANEL
+        _start, stop = self._fade_span()
+        width = self.GLOW_WIDTH
+        t = (self._clock.elapsed() % self.GLOW_MS) / float(self.GLOW_MS)
+        # eased, so it gathers pace and settles rather than slides
+        t = t * t * (3 - 2 * t)
+        centre = panel.left() - width + t * (stop - panel.left() + width)
+        strength = max(0.0, min(1.0, self._fade_at(centre)))
+        if strength <= 0.01:
+            return
+        light = QtGui.QColor(self.colour).lighter(170)
+        grad = QtGui.QLinearGradient(QtCore.QPointF(centre - width / 2, 0),
+                                     QtCore.QPointF(centre + width / 2, 0))
+        for at, alpha in ((0.0, 0), (0.5, 230), (1.0, 0)):
+            c = QtGui.QColor(light)
+            c.setAlpha(int(alpha * strength))
+            grad.setColorAt(at, c)
+        p.save()
+        rule = QtGui.QPainterPath()
+        rule.addRoundedRect(panel.adjusted(0, 0, 0, -(panel.height() - 10)), 10, 10)
+        clip = QtGui.QPainterPath()
+        clip.addRect(panel.adjusted(0, 0, 0, -(panel.height() - 5)))
+        p.setClipPath(rule.intersected(clip))
+        p.fillRect(QtCore.QRectF(centre - width / 2, panel.top(), width, 5), grad)
+        p.restore()
+        # and a soft halo just under it, onto the panel
+        halo = QtGui.QLinearGradient(QtCore.QPointF(centre - width / 2, 0),
+                                     QtCore.QPointF(centre + width / 2, 0))
+        for at, alpha in ((0.0, 0), (0.5, 60), (1.0, 0)):
+            c = QtGui.QColor(light)
+            c.setAlpha(int(alpha * strength))
+            halo.setColorAt(at, c)
+        p.fillRect(QtCore.QRectF(centre - width / 2, panel.top() + 5, width, 3),
+                   halo)
+
+    def _model_pixmap(self) -> QtGui.QPixmap:
+        """The model, scaled once to where it stands."""
+        if self._model is None:
+            where = self.picture_rect()
+            ratio = self.devicePixelRatioF() or 1.0
+            self._model = QtGui.QPixmap.fromImage(self.machine.scaled(
+                int(where.width() * ratio), int(where.height() * ratio),
+                QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation))
+            self._model.setDevicePixelRatio(ratio)
+        return self._model
+
     def _panel_layer(self) -> QtGui.QImage:
         """The panel, its shadow and its rule, going to nothing along the
         last part of its length, under the model."""
@@ -229,10 +350,7 @@ class Splash(QtWidgets.QWidget):
         p.setCompositionMode(QtGui.QPainter.CompositionMode_DestinationIn)
         # from the name's last letter to almost nothing by the middle of
         # the model, so wherever the panel ends, it cannot be seen to
-        start = self._layout()[-1] + 6
-        model = self.model_rect()
-        stop = model.center().x() if not model.isEmpty() else panel.right()
-        stop = max(stop, start + 60)
+        start, stop = self._fade_span()
         fade = QtGui.QLinearGradient(QtCore.QPointF(start, 0),
                                      QtCore.QPointF(stop, 0))
         fade.setColorAt(0.0, QtGui.QColor(0, 0, 0, 255))
@@ -243,11 +361,22 @@ class Splash(QtWidgets.QWidget):
         return layer
 
     def paintEvent(self, event) -> None:
+        self._painting = True
+        try:
+            self._paint()
+        finally:
+            self._drawn_at = self._clock.elapsed()
+            self._painting = False
+
+    def _paint(self) -> None:
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
         panel = self.PANEL
-        p.drawImage(QtCore.QPointF(0, 0), self._panel_layer())
+        if self._layer is None:
+            self._layer = self._panel_layer()
+        p.drawImage(QtCore.QPointF(0, 0), self._layer)
+        self._glow(p)
         # the name, and under it, quietly, who made it
         x, name, by_font, name_base, by_base, top, size, tx, _end = \
             self._layout()
@@ -282,6 +411,20 @@ class Splash(QtWidgets.QWidget):
         p.drawText(QtCore.QPointF(x, panel.bottom() - 18), self.credit)
         # the model, in front of the panel and out over its edges
         if not self.machine.isNull():
-            p.drawImage(self.picture_rect(), self.machine,
-                        QtCore.QRectF(self.machine.rect()))
+            p.drawPixmap(self.picture_rect().topLeft(), self._model_pixmap())
         p.end()
+
+
+class _Ticker:
+    """Asked about every module imported, it finds none of them; it only
+    lets the splash draw its next frame, when one is due."""
+
+    def __init__(self, splash: Splash) -> None:
+        self.splash = splash
+
+    def find_spec(self, name, path=None, target=None):
+        try:
+            self.splash.tick()
+        except Exception:                                # noqa: BLE001
+            pass
+        return None
