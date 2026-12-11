@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d 个孔：位于其点和圆心",
 "Edit Sketch": "编辑草图",
 "Through All": "贯通",
-"Assembly Hole": "装配体孔"
+"Assembly Hole": "装配体孔",
+"End of Features": "特征结束",
+"Move End of Features Here": "将特征结束移到此处",
+"Move to End": "移到末尾",
+"Suppress Features": "压缩特征",
+"Drag it up or down: the features below it are left out": "上下拖动：其下方的特征被排除",
+"Below the End of Features: left out": "位于特征结束下方：已排除",
+"An assembly Extrude only cuts": "装配体拉伸只能切除",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "在零件所在位置切除其穿过的一切，零件自身文件不变。",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "在视图中单击装配体草图的封闭区域；再次单击可移除",
+"Click regions in the view": "在视图中单击区域",
+"%d picked": "已选 %d 个",
+"Pick the regions it cuts first.": "请先选择要切除的区域。",
+"Extruded, cut.": "已拉伸切除。",
+"Where it starts: the sketch, or a face of a component or a plane": "起点：草图、零部件的面或基准面",
+"What it runs to: a face of a component, or a plane": "终止于：零部件的面或基准面",
+"Clear it": "清除"
 }
 }

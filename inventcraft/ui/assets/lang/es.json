@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d agujero(s): en sus puntos y centros de círculo",
 "Edit Sketch": "Editar boceto",
 "Through All": "Por todo",
-"Assembly Hole": "Agujero de ensamblaje"
+"Assembly Hole": "Agujero de ensamblaje",
+"End of Features": "Fin de operaciones",
+"Move End of Features Here": "Mover fin de operaciones aquí",
+"Move to End": "Mover al final",
+"Suppress Features": "Suprimir operaciones",
+"Drag it up or down: the features below it are left out": "Arrástrelo arriba o abajo: las operaciones de debajo quedan fuera",
+"Below the End of Features: left out": "Debajo del fin de operaciones: fuera",
+"An assembly Extrude only cuts": "Una extrusión de ensamblaje solo corta",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "Corta todo lo que atraviesa, donde están las piezas; sus archivos no cambian.",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "Haga clic en regiones cerradas de los bocetos del ensamblaje en la vista; otro clic la quita",
+"Click regions in the view": "Haga clic en regiones en la vista",
+"%d picked": "%d elegidos",
+"Pick the regions it cuts first.": "Elija primero las regiones que corta.",
+"Extruded, cut.": "Extruido, cortado.",
+"Where it starts: the sketch, or a face of a component or a plane": "Dónde empieza: el boceto, una cara de un componente o un plano",
+"What it runs to: a face of a component, or a plane": "Hasta dónde llega: una cara de un componente o un plano",
+"Clear it": "Borrarlo"
 }
 }

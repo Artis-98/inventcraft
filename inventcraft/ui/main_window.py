@@ -7809,6 +7809,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.asm_sketch.editing:
                 return   # the editor handles its own Esc
+            if self.asm_sketch.dialog is not None:
+                self.asm_sketch.close_dialog()
+                return
             if self.asm_sketch.cancel_pick():
                 return
             if self.assembly_ui.on_escape():

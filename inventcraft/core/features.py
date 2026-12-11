@@ -1568,6 +1568,14 @@ class ExtrudeFeature(Feature):
         from OCP.BRep import BRep_Tool
         from OCP.TopAbs import TopAbs_VERTEX
 
+        held = getattr(ctx, "faces", None) or {}
+        key = "__to" if what == "runs to" else "__from"
+        if not len(ref) and plane_name == key and held.get(key) is not None:
+            # an assembly Extrude's end on a face of a component
+            face = held[key]
+            plane = plane_from_face(face)
+            return ("plane", plane, face) if plane is not None \
+                else ("face", None, face)
         if what == "runs to" and not len(ref) and self.to_outside:
             face = self.outside_face()
             if face is None:

@@ -504,6 +504,9 @@ class AssemblyDocument:
         # are, for laying out, for hole centres, and for cuts through the
         # parts made from them; see AssemblySketch
         self.sketches: List["AssemblySketch"] = []
+        # where the End of Features stands among the cuts: the index of the
+        # first one left out, or None for all of them
+        self.cuts_end: Optional[int] = None
         self.keepouts: List[Dict[str, Any]] = []
         self.representations: Dict[str, Dict[str, Any]] = {}
         self.representation = ""
@@ -761,6 +764,9 @@ class AssemblyDocument:
         of the cuts that went."""
         made = [c for c in self.cuts if c.kind in ("extrude", "sketch_holes")
                 and getattr(c, "sketch", 0) == sketch_id]
+        if self.cuts_end is not None:
+            self.cuts_end -= sum(1 for i, c in enumerate(self.cuts)
+                                 if c in made and i < self.cuts_end)
         self.cuts = [c for c in self.cuts if c not in made]
         self.sketches = [s for s in self.sketches if s.id != sketch_id]
         self.modified = True
@@ -1560,6 +1566,8 @@ class AssemblyDocument:
                if self.cuts else {}),
             **({"sketches": [s.to_dict() for s in self.sketches]}
                if self.sketches else {}),
+            **({"cuts_end": self.cuts_end}
+               if self.cuts_end is not None else {}),
             **({"keepouts": [dict(k) for k in self.keepouts]}
                if self.keepouts else {}),
             **({"representations": dict(self.representations),
@@ -1617,6 +1625,8 @@ class AssemblyDocument:
         self.cuts = [AssemblyCut.from_dict(c) for c in data.get("cuts") or []]
         self.sketches = [AssemblySketch.from_dict(s)
                          for s in data.get("sketches") or []]
+        end = data.get("cuts_end")
+        self.cuts_end = int(end) if end is not None else None
         self.keepouts = [dict(k) for k in data.get("keepouts") or []]
         self.representations = {str(k): dict(v) for k, v in
                                 (data.get("representations") or {}).items()}

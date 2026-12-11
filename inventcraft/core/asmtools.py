@@ -164,6 +164,15 @@ class AssemblyCut:
     sketch: int = 0
     profiles: List[Tuple[float, float]] = field(default_factory=list)
     flip: bool = False
+    # an Extrude of the assembly's: the part's own extrusion, every extent
+    # and direction it has, always a cut, as ExtrudeFeature.to_dict keeps
+    # it; its To and From when they are faces of components, as the
+    # attachments that find them where the components are now
+    feature: Dict[str, Any] = field(default_factory=dict)
+    to_on: Dict[str, Any] = field(default_factory=dict)
+    from_on: Dict[str, Any] = field(default_factory=dict)
+    # why it did not cut, from the last time the assembly was built
+    error: str = field(default="", compare=False)
 
     def tools(self, doc) -> List[Any]:
         """The cutting bodies in the assembly's space: the hole, or each
@@ -194,10 +203,43 @@ class AssemblyCut:
             self.diameter / 2.0, depth + (1e-3 if self.depth > 1e-9
                                           else 1e4)).Shape()]
 
+    def extrusion(self, doc):
+        """The part's ExtrudeFeature this cut is, ready to make its tool
+        in ``context_of(doc)``; None for the older kind with no feature."""
+        if not self.feature:
+            return None
+        from .features import ExtrudeFeature
+        f = ExtrudeFeature()
+        f.load_fields(dict(self.feature))
+        f.id, f.name, f.operation = self.id, self.name, "cut"
+        f.sketch_id = self.sketch
+        return f
+
+    def _extruded(self, doc) -> List[Any]:
+        """Its tool, made as a part's Extrude makes it, against the parts
+        where they sit now."""
+        from .features import FeatureError, resolve_profile
+        f = self.extrusion(doc)
+        ctx = context_of(doc, self)
+        if ctx is None:
+            return []
+        try:
+            profile, plane = resolve_profile(ctx, f.profiles, f.name,
+                                             f.sketch_id)
+            taper = ctx.evaluate(f.taper, "%s taper" % f.name)
+            sign = -1.0 if f.reversed else 1.0
+            return [f._tool(ctx, profile, plane, plane.normal, taper, sign)]
+        except FeatureError:
+            raise
+        except kernel.KernelError as exc:
+            raise FeatureError("%s: %s" % (f.name, exc)) from exc
+
     def _sketch_tools(self, doc) -> List[Any]:
         held = doc.sketch(self.sketch) if hasattr(doc, "sketch") else None
         if held is None or held.sketch is None:
             return []
+        if self.kind == "extrude" and self.feature:
+            return self._extruded(doc)
         sketch = held.sketch
         n = [float(c) for c in sketch.plane.normal]
         if self.flip:
@@ -245,7 +287,10 @@ class AssemblyCut:
                 **({"sketch": self.sketch,
                     "profiles": [list(p) for p in self.profiles],
                     "flip": self.flip}
-                   if self.kind in ("extrude", "sketch_holes") else {})}
+                   if self.kind in ("extrude", "sketch_holes") else {}),
+                **({"feature": dict(self.feature)} if self.feature else {}),
+                **({"to_on": dict(self.to_on)} if self.to_on else {}),
+                **({"from_on": dict(self.from_on)} if self.from_on else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "AssemblyCut":
@@ -263,7 +308,70 @@ class AssemblyCut:
                    int(d.get("sketch", 0)),
                    [(float(p[0]), float(p[1]))
                     for p in d.get("profiles") or []],
-                   bool(d.get("flip", False)))
+                   bool(d.get("flip", False)),
+                   dict(d.get("feature") or {}),
+                   dict(d.get("to_on") or {}),
+                   dict(d.get("from_on") or {}))
+
+
+def context_of(doc, cut: Optional["AssemblyCut"] = None):
+    """A part's build context standing in for the assembly, for an
+    assembly Extrude: the parts where they sit as the body it cuts and
+    stops at, the assembly's sketches, its origin and work planes, and the
+    faces of components its To and From were picked on."""
+    from .features import Body, BuildContext, plane_from_face
+    scope = dict(getattr(doc, "component_values", None) or {})
+    try:
+        scope.update(doc.params.scope())
+    except Exception:                                       # noqa: BLE001
+        pass
+    ctx = BuildContext(scope)
+    for held in getattr(doc, "sketches", None) or []:
+        if held.sketch is not None:
+            ctx.sketches[held.id] = held.sketch
+    placed = []
+    for occ in doc.active():
+        if occ.shape is None or not occ.visible:
+            continue
+        shape = occ.placed()
+        if shape is not None and not shape.IsNull():
+            placed.append(shape)
+    if placed:
+        ctx.bodies = [Body("Assembly", kernel.compound(placed))]
+    for item in getattr(doc, "work", None) or []:
+        if item.kind != "plane":
+            continue
+        try:
+            from . import asm_work
+            frame = asm_work.world_frame(doc, item)
+        except Exception:                                   # noqa: BLE001
+            frame = None
+        if frame is not None:
+            ctx.planes["work:%d" % item.id] = _frame_plane(frame, item.name)
+    if cut is not None:
+        from .assembly import Attachment
+        for key, on in (("__from", cut.from_on), ("__to", cut.to_on)):
+            if not on:
+                continue
+            try:
+                face = doc.world_shape(Attachment.from_dict(on))
+            except Exception:                               # noqa: BLE001
+                face = None
+            plane = plane_from_face(face) if face is not None else None
+            if plane is not None:
+                ctx.planes[key] = plane
+            ctx.faces = getattr(ctx, "faces", {})
+            ctx.faces[key] = face
+    return ctx
+
+
+def _frame_plane(frame, name: str):
+    from .sketch import SketchPlane
+    n = frame.direction
+    seed = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    dot = sum(a * b for a, b in zip(seed, n))
+    x = tuple(seed[i] - dot * n[i] for i in range(3))
+    return SketchPlane(tuple(frame.origin), tuple(n), x, name)
 
 
 def _cylinder(origin, direction, diameter: float, depth: float):
@@ -1047,6 +1155,11 @@ def _state(doc) -> Dict[str, Any]:
         "hidden": [o.id for o in doc.occurrences if not o.visible],
         "placements": {str(o.id): o.placement.to_dict()
                        for o in doc.occurrences},
+        # the assembly's features: which are off, and where the End of
+        # Features stands, kept with the rest of the representation
+        "suppressed_cuts": [c.id for c in getattr(doc, "cuts", [])
+                            if c.suppressed],
+        "cuts_end": getattr(doc, "cuts_end", None),
     }
 
 
@@ -1092,6 +1205,12 @@ def apply_state(doc, state: Dict[str, Any]) -> None:
         o.visible = o.id not in hidden
         if str(o.id) in placed:
             o.placement = Placement.from_dict(placed[str(o.id)])
+    if "suppressed_cuts" in state:
+        off_f = set(int(i) for i in state.get("suppressed_cuts") or [])
+        for cut in getattr(doc, "cuts", []):
+            cut.suppressed = cut.id in off_f
+        end = state.get("cuts_end")
+        doc.cuts_end = int(end) if end is not None else None
 
 
 def rename_representation(doc, name: str, new: str) -> None:
@@ -1141,13 +1260,18 @@ def read_flexible(state: str) -> Tuple[str, Dict[str, str]]:
 
 def apply_cuts(doc) -> List[str]:
     """Each assembly hole and cutout cut out of the components it meets,
-    where they sit.  Returns problems, by cut."""
+    where they sit, down to the End of Features.  Returns problems, by
+    cut."""
     problems = []
     for occ in doc.occurrences:
         if getattr(occ, "_uncut", None) is not None:
             occ.shape = occ._uncut
             occ._uncut = None
-    for cut in getattr(doc, "cuts", []):
+    end = getattr(doc, "cuts_end", None)
+    for index, cut in enumerate(getattr(doc, "cuts", [])):
+        cut.error = ""
+        if end is not None and index >= end:
+            break
         if cut.suppressed:
             continue
         if cut.kind == "joint":
@@ -1156,7 +1280,10 @@ def apply_cuts(doc) -> List[str]:
         try:
             tools = cut.tools(doc)
         except Exception as exc:
-            problems.append("%s: %s" % (cut.name, exc))
+            text = str(exc)
+            cut.error = text if text.startswith(cut.name) else "%s: %s" % (
+                cut.name, text)
+            problems.append(cut.error)
             continue
         if not tools:
             problems.append("%s: what it cuts with is not here" % cut.name)

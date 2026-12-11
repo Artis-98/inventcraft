@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d отверстие(й): в его точках и центрах окружностей",
 "Edit Sketch": "Редактировать эскиз",
 "Through All": "Через все",
-"Assembly Hole": "Отверстие сборки"
+"Assembly Hole": "Отверстие сборки",
+"End of Features": "Конец элементов",
+"Move End of Features Here": "Переместить конец элементов сюда",
+"Move to End": "Переместить в конец",
+"Suppress Features": "Подавить элементы",
+"Drag it up or down: the features below it are left out": "Перетащите вверх или вниз: элементы ниже исключаются",
+"Below the End of Features: left out": "Ниже конца элементов: исключён",
+"An assembly Extrude only cuts": "Выдавливание в сборке только вырезает",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "Вырезает всё, через что проходит, там, где стоят детали; их файлы не меняются.",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "Щёлкните замкнутые области эскизов сборки в виде; повторный щелчок убирает",
+"Click regions in the view": "Щёлкните области в виде",
+"%d picked": "выбрано: %d",
+"Pick the regions it cuts first.": "Сначала выберите вырезаемые области.",
+"Extruded, cut.": "Выдавлено, вырезано.",
+"Where it starts: the sketch, or a face of a component or a plane": "Где начинается: эскиз, грань компонента или плоскость",
+"What it runs to: a face of a component, or a plane": "До чего идёт: грань компонента или плоскость",
+"Clear it": "Очистить"
 }
 }

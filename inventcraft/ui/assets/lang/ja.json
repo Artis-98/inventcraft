@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d 個の穴: 点と円の中心に",
 "Edit Sketch": "スケッチを編集",
 "Through All": "すべて貫通",
-"Assembly Hole": "アセンブリ穴"
+"Assembly Hole": "アセンブリ穴",
+"End of Features": "フィーチャの終わり",
+"Move End of Features Here": "フィーチャの終わりをここへ移動",
+"Move to End": "最後へ移動",
+"Suppress Features": "フィーチャを抑制",
+"Drag it up or down: the features below it are left out": "上下にドラッグ: その下のフィーチャは除外されます",
+"Below the End of Features: left out": "フィーチャの終わりより下: 除外",
+"An assembly Extrude only cuts": "アセンブリの押し出しはカットのみ",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "通過するものすべてを部品の位置でカットし、部品自体のファイルは変わりません。",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "ビューでアセンブリのスケッチの閉じた領域をクリックします。もう一度クリックで外します",
+"Click regions in the view": "ビューで領域をクリック",
+"%d picked": "%d 個選択",
+"Pick the regions it cuts first.": "先にカットする領域を選んでください。",
+"Extruded, cut.": "押し出しでカットしました。",
+"Where it starts: the sketch, or a face of a component or a plane": "開始位置: スケッチ、コンポーネントの面、または平面",
+"What it runs to: a face of a component, or a plane": "到達先: コンポーネントの面または平面",
+"Clear it": "クリア"
 }
 }

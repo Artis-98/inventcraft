@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d otwór(ów): w jego punktach i środkach okręgów",
 "Edit Sketch": "Edytuj szkic",
 "Through All": "Przez wszystko",
-"Assembly Hole": "Otwór zespołu"
+"Assembly Hole": "Otwór zespołu",
+"End of Features": "Koniec operacji",
+"Move End of Features Here": "Przenieś koniec operacji tutaj",
+"Move to End": "Przenieś na koniec",
+"Suppress Features": "Wygaś operacje",
+"Drag it up or down: the features below it are left out": "Przeciągnij w górę lub w dół: operacje poniżej są pomijane",
+"Below the End of Features: left out": "Poniżej końca operacji: pominięta",
+"An assembly Extrude only cuts": "Wyciągnięcie w zespole tylko wycina",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "Wycina wszystko, przez co przechodzi, tam gdzie leżą części; ich pliki się nie zmieniają.",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "Kliknij zamknięte obszary szkiców zespołu w widoku; ponowne kliknięcie usuwa",
+"Click regions in the view": "Kliknij obszary w widoku",
+"%d picked": "%d wybrano",
+"Pick the regions it cuts first.": "Najpierw wybierz obszary do wycięcia.",
+"Extruded, cut.": "Wyciągnięto, wycięto.",
+"Where it starts: the sketch, or a face of a component or a plane": "Gdzie się zaczyna: szkic, ściana komponentu lub płaszczyzna",
+"What it runs to: a face of a component, or a plane": "Dokąd sięga: ściana komponentu lub płaszczyzna",
+"Clear it": "Wyczyść"
 }
 }

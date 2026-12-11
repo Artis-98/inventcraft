@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d trou(s) : à ses points et centres de cercle",
 "Edit Sketch": "Modifier l'esquisse",
 "Through All": "À travers tout",
-"Assembly Hole": "Trou d'ensemble"
+"Assembly Hole": "Trou d'ensemble",
+"End of Features": "Fin des fonctions",
+"Move End of Features Here": "Déplacer la fin des fonctions ici",
+"Move to End": "Déplacer à la fin",
+"Suppress Features": "Supprimer les fonctions",
+"Drag it up or down: the features below it are left out": "Faites-la glisser vers le haut ou le bas : les fonctions en dessous sont exclues",
+"Below the End of Features: left out": "Sous la fin des fonctions : exclue",
+"An assembly Extrude only cuts": "Une extrusion d'ensemble ne fait qu'enlever",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "Coupe tout ce qu'il traverse, là où sont les pièces ; leurs fichiers ne changent pas.",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "Cliquez les régions fermées des esquisses de l'ensemble dans la vue ; un autre clic la retire",
+"Click regions in the view": "Cliquez des régions dans la vue",
+"%d picked": "%d choisis",
+"Pick the regions it cuts first.": "Choisissez d'abord les régions à couper.",
+"Extruded, cut.": "Extrudé, enlevé.",
+"Where it starts: the sketch, or a face of a component or a plane": "Où il commence : l'esquisse, une face d'un composant ou un plan",
+"What it runs to: a face of a component, or a plane": "Jusqu'où il va : une face d'un composant ou un plan",
+"Clear it": "L'effacer"
 }
 }

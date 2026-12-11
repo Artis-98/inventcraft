@@ -2069,6 +2069,22 @@
 "%d hole(s): at its points and circle centres": "%d Bohrung(en): an seinen Punkten und Kreismitten",
 "Edit Sketch": "Skizze bearbeiten",
 "Through All": "Durch alles",
-"Assembly Hole": "Baugruppenbohrung"
+"Assembly Hole": "Baugruppenbohrung",
+"End of Features": "Ende der Elemente",
+"Move End of Features Here": "Ende der Elemente hierher verschieben",
+"Move to End": "An das Ende verschieben",
+"Suppress Features": "Elemente unterdrücken",
+"Drag it up or down: the features below it are left out": "Nach oben oder unten ziehen: Elemente darunter werden ausgelassen",
+"Below the End of Features: left out": "Unter dem Ende der Elemente: ausgelassen",
+"An assembly Extrude only cuts": "Eine Baugruppen-Extrusion schneidet nur",
+"Cuts whatever it passes through, where the parts sit; the parts' own files are not changed.": "Schneidet alles, was es durchläuft, dort wo die Bauteile sitzen; ihre Dateien bleiben unverändert.",
+"Click closed regions of the assembly's sketches in the view; click again to take one out": "Geschlossene Bereiche der Baugruppenskizzen in der Ansicht anklicken; erneut klicken entfernt sie",
+"Click regions in the view": "Bereiche in der Ansicht anklicken",
+"%d picked": "%d gewählt",
+"Pick the regions it cuts first.": "Zuerst die Bereiche wählen, die geschnitten werden.",
+"Extruded, cut.": "Extrudiert, geschnitten.",
+"Where it starts: the sketch, or a face of a component or a plane": "Wo es beginnt: die Skizze, eine Fläche einer Komponente oder eine Ebene",
+"What it runs to: a face of a component, or a plane": "Wohin es läuft: eine Fläche einer Komponente oder eine Ebene",
+"Clear it": "Leeren"
 }
 }

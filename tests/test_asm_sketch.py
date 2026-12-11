@@ -92,36 +92,115 @@ check("the sketcher is closed, the assembly's tab in front",
 tree = win.assembly_ui.browser
 rows = [it.text(0) for it in tree.findItems(
     "Sketch1", QtCore.Qt.MatchRecursive | QtCore.Qt.MatchExactly)]
-check("it is in the tree", rows == ["Sketch1"], rows)
+check("it is in the tree, at the top level", rows == ["Sketch1"], rows)
 check("its lines are drawn", len(win.asm_sketch.lines()) == 1)
 
-print("Extrude cuts its rectangle through both plates")
+print("Extrude: the part's own, always a cut, through whatever it meets")
 dialog = win.asm_sketch.extrude()
 check("the dialog opens", dialog is not None)
-dialog._ok()
+check("the one region is taken unasked",
+      len(dialog.profiles.to_list()) == 1, dialog.profiles.to_list())
+check("Direction and every extent of the part's Extrude",
+      [dialog.extent.itemData(i) for i in range(dialog.extent.count())]
+      == ["distance", "to_next", "to_plane", "from_to", "through_all"])
+check("Through All to start with",
+      dialog.extent.currentData() == "through_all")
+dialog.finish(True)
 pump()
 cut_area = 20 * 15
 check("both plates cut, through all",
       abs(kernel.volume(low.shape) - (FULL - cut_area * 6)) < 1e-3
       and abs(kernel.volume(high.shape) - (FULL - cut_area * 6)) < 1e-3,
       (kernel.volume(low.shape), kernel.volume(high.shape)))
+cut = doc.cuts[0]
+check("called Extrusion 1", cut.name == "Extrusion 1", cut.name)
 
-print("Hole at its point, the top plate only")
+print("edit it: 13 up from the sketch, only the top plate is reached")
+win.asm_sketch.action("edit_feature", cut.id)
+dialog = win.asm_sketch.dialog
+check("the dialog opens on it", dialog is not None and dialog.cut is cut)
+dialog.extent.setCurrentIndex(dialog.extent.findData("distance"))
+dialog.distance.setText("13")
+pump()
+check("its preview is drawn", bool(dialog._drawn))
+dialog.finish(True)
+pump()
+check("the bottom plate cut through, the top one 3 deep",
+      abs(kernel.volume(low.shape) - (FULL - cut_area * 6)) < 1e-3
+      and abs(kernel.volume(high.shape) - (FULL - cut_area * 3)) < 1e-3,
+      (kernel.volume(low.shape), kernel.volume(high.shape)))
+dialog = win.asm_sketch.extrude(cut.id)
+dialog.extent.setCurrentIndex(dialog.extent.findData("through_all"))
+dialog.finish(True)
+pump()
+
+print("the tree, as Inventor's")
+tree = win.assembly_ui.browser
+from inventcraft.ui.assembly_browser import ROLE_ID, ROLE_KIND  # noqa: E402
+top = tree.topLevelItem(0)
+kinds = [(top.child(i).data(0, ROLE_KIND), top.child(i).text(0))
+         for i in range(top.childCount())]
+names = [k for k in kinds if k[0] in ("asm_feature", "asm_end",
+                                      "asm_sketch")]
+check("Extrusion 1, then End of Features, at the top level",
+      names == [("asm_feature", "Extrusion 1"),
+                ("asm_end", "End of Features")], names)
+row = next(top.child(i) for i in range(top.childCount())
+           if top.child(i).data(0, ROLE_KIND) == "asm_feature")
+check("its sketch inside it", row.childCount() == 1
+      and row.child(0).text(0) == "Sketch1")
+check("only End of Features drags",
+      bool(next(top.child(i) for i in range(top.childCount())
+                if top.child(i).data(0, ROLE_KIND) == "asm_end").flags()
+           & QtCore.Qt.ItemIsDragEnabled)
+      and not row.flags() & QtCore.Qt.ItemIsDragEnabled)
+
+print("End of Features above it: the cut is left out")
+win.asm_sketch.action("end", 0)
+pump()
+check("the plates whole", abs(kernel.volume(low.shape) - FULL) < 1e-3)
+top = tree.topLevelItem(0)
+order = [top.child(i).data(0, ROLE_KIND) for i in range(top.childCount())
+         if top.child(i).data(0, ROLE_KIND) in ("asm_feature", "asm_end")]
+check("the marker above it in the tree", order == ["asm_end", "asm_feature"],
+      order)
+win.asm_sketch.action("end", -1)
+pump()
+check("back to the end: cut again",
+      abs(kernel.volume(low.shape) - (FULL - cut_area * 6)) < 1e-3)
+
+print("suppressed in one representation only")
+from inventcraft.core import asmtools  # noqa: E402
+asmtools.capture(doc, "Open")
+win.asm_sketch.action("suppress", cut.id)
+pump()
+check("suppressed: the plates whole", abs(kernel.volume(low.shape) - FULL)
+      < 1e-3)
+asmtools.capture(doc, "Open")
+asmtools.activate(doc, asmtools.MASTER)
+doc.rebuild()
+check("the Master keeps it", not cut.suppressed
+      and abs(kernel.volume(doc.occurrences[0].shape) - (FULL - cut_area * 6))
+      < 1e-3)
+asmtools.activate(doc, "Open")
+check("Open has it off", cut.suppressed)
+asmtools.activate(doc, asmtools.MASTER)
+doc.rebuild()
+win.assembly_ui.rebuild()
+pump()
+
+print("Hole at its point, through whatever it meets")
 dialog = win.asm_sketch.hole()
 check("the sketch's hole dialog", type(dialog).__name__ == "SketchHoleDialog",
       type(dialog).__name__)
 dialog.diameter.setText("6")
-for i in range(dialog.target_list.count()):
-    item = dialog.target_list.item(i)
-    item.setCheckState(QtCore.Qt.Checked if item.data(QtCore.Qt.UserRole)
-                       == high.id else QtCore.Qt.Unchecked)
 dialog._ok()
 pump()
 hole = math.pi * 9 * 6
-check("drilled in the top plate", abs(kernel.volume(high.shape) - (
-    FULL - cut_area * 6 - hole)) < 1e-3, kernel.volume(high.shape))
-check("not in the bottom one", abs(kernel.volume(low.shape) - (
-    FULL - cut_area * 6)) < 1e-3, kernel.volume(low.shape))
+check("drilled through both", abs(kernel.volume(high.shape) - (
+    FULL - cut_area * 6 - hole)) < 1e-3 and abs(kernel.volume(
+        low.shape) - (FULL - cut_area * 6 - hole)) < 1e-3,
+    (kernel.volume(low.shape), kernel.volume(high.shape)))
 check("the plate's file is untouched", open(plate, "rb").read()
       == plate_bytes)
 
@@ -136,13 +215,14 @@ for p in sk.points.values():
 win.finish_sketch()
 pump()
 check("the cut follows it", abs(kernel.volume(low.shape) - (
-    FULL - 40 * 15 * 6)) < 1e-3, kernel.volume(low.shape))
+    FULL - 40 * 15 * 6 - hole)) < 1e-3, kernel.volume(low.shape))
 
 print("Undo")
 win.undo()
 pump()
 check("the narrow cut back", abs(kernel.volume(win.assembly.occurrences[0]
-                                             .shape) - (FULL - cut_area * 6))
+                                             .shape) - (FULL - cut_area * 6
+                                                        - hole))
       < 1e-3, kernel.volume(win.assembly.occurrences[0].shape))
 win.redo()
 pump()

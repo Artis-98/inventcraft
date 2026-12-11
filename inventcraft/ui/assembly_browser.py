@@ -205,6 +205,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         self.setRootIsDecorated(True)
         self.setIndentation(14)
         self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+        # the assembly's End of Features is dragged up and down (#56)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setExpandsOnDoubleClick(False)
         self.setIconSize(QtCore.QSize(16, 16))
@@ -349,34 +354,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                     row.setForeground(0, QtGui.QBrush(QtGui.QColor(
                         C.tree_hidden)))
 
-        # the assembly's own sketches, and what is cut from them (#56)
-        sketches = list(getattr(doc, "sketches", None) or [])
-        if sketches:
-            folder = QtWidgets.QTreeWidgetItem(root, [i18n.tr("Sketches")])
-            folder.setIcon(0, icons.icon("sketch", 16))
-            folder.setData(0, ROLE_KIND, "asm_sketches")
-            for held in sketches:
-                row = QtWidgets.QTreeWidgetItem(folder, [held.name])
-                row.setIcon(0, icons.icon("sketch", 16))
-                row.setData(0, ROLE_KIND, "asm_sketch")
-                row.setData(0, ROLE_ID, held.id)
-                row.setToolTip(0, "Double-click to edit it")
-                if not held.visible:
-                    row.setText(0, "%s   (hidden)" % held.name)
-                    row.setForeground(0, QtGui.QBrush(QtGui.QColor(
-                        C.tree_hidden)))
-                for cut in getattr(doc, "cuts", None) or []:
-                    if getattr(cut, "sketch", 0) != held.id or cut.kind \
-                            not in ("extrude", "sketch_holes"):
-                        continue
-                    made = QtWidgets.QTreeWidgetItem(row, [cut.name])
-                    made.setIcon(0, icons.icon(
-                        "extrude" if cut.kind == "extrude" else "hole", 16))
-                    made.setData(0, ROLE_KIND, "asm_sketch_cut")
-                    made.setData(0, ROLE_ID, cut.id)
-                    if cut.suppressed:
-                        made.setForeground(0, QtGui.QBrush(QtGui.QColor(
-                            C.tree_hidden)))
+        # the assembly's own features, as Inventor lists them: each at the
+        # top of the tree with the sketch it was made from inside it, the
+        # sketches nothing uses yet, then End of Features, which drags up
+        # and down to leave the ones below it out (GitHub #56)
+        self._feature_rows(root, doc)
 
         # positional representations, Inventor's Representations folder:
         # the one in use in its name, each a double click to switch to
@@ -510,6 +492,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         self.expandItem(root)
         self._restore_expansion()
         self._focus_active()
+        # only the End of Features drags: every other row keeps a press and
+        # a pull meaning picking several, as it always did
+        for item in self._all_items():
+            if item.data(0, ROLE_KIND) != "asm_end":
+                item.setFlags(item.flags() & ~QtCore.Qt.ItemIsDragEnabled)
         self.blockSignals(False)
 
         self.select_occurrences(selected)
@@ -956,6 +943,114 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             yield item
             stack.extend(item.child(i) for i in range(item.childCount()))
 
+    FEATURE_ICONS = {"extrude": "extrude", "sketch_holes": "hole",
+                     "hole": "hole", "body": "cutout_for",
+                     "joint": "finger_joint"}
+
+    def _feature_rows(self, root, doc) -> None:
+        cuts = list(getattr(doc, "cuts", None) or [])
+        sketches = list(getattr(doc, "sketches", None) or [])
+        if not cuts and not sketches:
+            return
+        end = getattr(doc, "cuts_end", None)
+        made_from = {c.sketch for c in cuts
+                     if c.kind in ("extrude", "sketch_holes")}
+
+        def sketch_row(parent, held, dim=False):
+            row = QtWidgets.QTreeWidgetItem(parent, [held.name])
+            row.setIcon(0, icons.icon("sketch", 16))
+            row.setData(0, ROLE_KIND, "asm_sketch")
+            row.setData(0, ROLE_ID, held.id)
+            row.setToolTip(0, "Double-click to edit it")
+            if not held.visible or dim:
+                row.setText(0, "%s   (hidden)" % held.name
+                            if not held.visible else held.name)
+                row.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                    C.tree_hidden)))
+            return row
+
+        def feature_row(index, cut):
+            row = QtWidgets.QTreeWidgetItem(root, [cut.name])
+            row.setIcon(0, icons.icon(self.FEATURE_ICONS.get(
+                cut.kind, "extrude"), 16))
+            row.setData(0, ROLE_KIND, "asm_feature")
+            row.setData(0, ROLE_ID, cut.id)
+            out = end is not None and index >= end
+            error = getattr(cut, "error", "")
+            if error and not out and not cut.suppressed:
+                row.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
+                row.setToolTip(0, error)
+            elif cut.suppressed or out:
+                row.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                    C.tree_hidden)))
+                row.setToolTip(0, "Suppressed" if cut.suppressed else
+                               "Below the End of Features: left out")
+            else:
+                row.setToolTip(0, "Double-click to edit it"
+                               if cut.kind == "extrude" and cut.feature
+                               else cut.name)
+            if cut.kind in ("extrude", "sketch_holes"):
+                held = doc.sketch(cut.sketch)
+                if held is not None:
+                    sketch_row(row, held, dim=cut.suppressed or out)
+            return row
+
+        for index, cut in enumerate(cuts):
+            if end is None or index < end:
+                feature_row(index, cut)
+        for held in sketches:
+            if held.id not in made_from:
+                sketch_row(root, held)
+        marker = QtWidgets.QTreeWidgetItem(root, [i18n.tr("End of Features")])
+        marker.setIcon(0, icons.icon("rollback", 16))
+        marker.setData(0, ROLE_KIND, "asm_end")
+        marker.setToolTip(0, "Drag it up or down: the features below it are "
+                             "left out")
+        for index, cut in enumerate(cuts):
+            if end is not None and index >= end:
+                feature_row(index, cut)
+
+    def startDrag(self, actions) -> None:
+        """Only the End of Features is dragged about in this tree."""
+        item = self.currentItem()
+        if item is None or item.data(0, ROLE_KIND) != "asm_end":
+            return
+        super().startDrag(actions)
+
+    def dragMoveEvent(self, event) -> None:
+        item = self.currentItem()
+        if item is None or item.data(0, ROLE_KIND) != "asm_end":
+            event.ignore()
+            return
+        super().dragMoveEvent(event)
+
+    def dropEvent(self, event) -> None:
+        """The End of Features let go of: after the feature it lands on,
+        before it on the thin line above, at the end anywhere else."""
+        source = self.currentItem()
+        target = self.itemAt(event.position().toPoint())
+        event.setDropAction(QtCore.Qt.IgnoreAction)
+        event.accept()
+        if source is None or source.data(0, ROLE_KIND) != "asm_end" \
+                or self._doc is None:
+            return
+        cuts = list(getattr(self._doc, "cuts", None) or [])
+        while target is not None and target.data(0, ROLE_KIND) == \
+                "asm_sketch" and target.parent() is not None:
+            target = target.parent()
+        if target is None or target.data(0, ROLE_KIND) != "asm_feature":
+            self.sketch_action_requested.emit("end", -1)
+            return
+        index = next((i for i, c in enumerate(cuts)
+                      if c.id == int(target.data(0, ROLE_ID))), -1)
+        if index < 0:
+            return
+        above = self.dropIndicatorPosition() == \
+            QtWidgets.QAbstractItemView.AboveItem
+        new_end = index if above else index + 1
+        self.sketch_action_requested.emit(
+            "end", -1 if new_end >= len(cuts) else new_end)
+
     def _clicked(self, item: QtWidgets.QTreeWidgetItem, _col: int) -> None:
         """A feature of the part being edited in place, or an origin plane,
         clicked: passed on as the part's own tree passes it, so Pattern,
@@ -1039,6 +1134,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             self.sketch_action_requested.emit("edit",
                                               int(item.data(0, ROLE_ID)))
             return
+        if kind == "asm_feature":
+            self.sketch_action_requested.emit("edit_feature",
+                                              int(item.data(0, ROLE_ID)))
+            return
         if kind == "occurrence":
             self.occurrence_activated.emit(int(item.data(0, ROLE_ID)))
         elif kind == "frame_member":
@@ -1103,22 +1202,41 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 show_tree_menu(menu, self, pos)
             return
 
-        if kind == "asm_sketch_cut" and self._doc is not None:
+        if kind == "asm_feature" and self._doc is not None:
             cid = int(item.data(0, ROLE_ID))
-            cut = next((c for c in self._doc.cuts if c.id == cid), None)
+            cuts = list(self._doc.cuts)
+            cut = next((c for c in cuts if c.id == cid), None)
             if cut is not None:
-                off = menu.addAction("Suppressed")
+                if cut.kind == "extrude" and cut.feature:
+                    menu.addAction(icons.icon("edit", 16), "Edit Feature"
+                                   ).triggered.connect(
+                        lambda: self.sketch_action_requested.emit(
+                            "edit_feature", cid))
+                off = menu.addAction("Suppress Features")
                 off.setCheckable(True)
                 off.setChecked(cut.suppressed)
                 off.triggered.connect(
                     lambda: self.sketch_action_requested.emit("suppress",
                                                               cid))
+                index = cuts.index(cut)
+                menu.addAction(icons.icon("rollback", 16),
+                               "Move End of Features Here"
+                               ).triggered.connect(
+                    lambda: self.sketch_action_requested.emit(
+                        "end", -1 if index + 1 >= len(cuts) else index + 1))
                 menu.addSeparator()
                 menu.addAction(icons.icon("delete", 16), "Delete"
                                ).triggered.connect(
                     lambda: self.sketch_action_requested.emit("delete_cut",
                                                               cid))
                 show_tree_menu(menu, self, pos)
+            return
+
+        if kind == "asm_end" and self._doc is not None:
+            menu.addAction(icons.icon("rollback", 16), "Move to End"
+                           ).triggered.connect(
+                lambda: self.sketch_action_requested.emit("end", -1))
+            show_tree_menu(menu, self, pos)
             return
 
         if kind in ("work", "work_relation") and self._doc is not None:
