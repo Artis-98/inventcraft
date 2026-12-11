@@ -53,6 +53,9 @@ class OpenDocument:
     # what this document was built against, when it refers to others:
     # absolute path -> the revision of that document at the time
     sources: Dict[str, int] = field(default_factory=dict)
+    # absolute path -> when a file not open here was last written, at the
+    # time this was built
+    on_disk: Dict[str, float] = field(default_factory=dict)
 
     camera: Any = None
     # the Section View this document had when its tab was left, so each
@@ -91,8 +94,8 @@ class OpenDocument:
         return self.doc_type == fileformat.PART
 
     @property
-    def references(self) -> List[str]:
-        """Absolute paths of the files this document places, if any."""
+    def direct_references(self) -> List[str]:
+        """Absolute paths of the files this document itself places."""
         document = self.document
         base = getattr(document, "base_dir", "")
         out: List[str] = []
@@ -102,6 +105,30 @@ class OpenDocument:
             if resolved:
                 out.append(os.path.abspath(resolved))
         return out
+
+    @property
+    def references(self) -> List[str]:
+        """Absolute paths of the files this document places, and of the
+        parts inside the sub-assemblies it places: a part edited in its
+        own tab is behind an assembly that holds it two levels down just
+        as much as one that places it itself (GitHub #57)."""
+        out: List[str] = []
+        seen = set()
+        for path in self.direct_references:
+            for each in [path] + nested_parts(path):
+                key = os.path.normcase(each)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(each)
+        return out
+
+    def holders_of(self, part_path: str) -> List[str]:
+        """The sub-assemblies this document places that hold that part,
+        somewhere inside them."""
+        want = os.path.normcase(os.path.abspath(part_path))
+        return [path for path in self.direct_references
+                if any(os.path.normcase(p) == want
+                       for p in nested_parts(path))]
 
     def publish(self) -> None:
         """Make this document's current body the one others will see."""
@@ -140,6 +167,28 @@ class OpenDocument:
     def touch(self) -> None:
         self.revision += 1
         self.signature = self.digest()
+
+
+_NESTED: Dict[str, Any] = {}
+
+
+def nested_parts(path: str) -> List[str]:
+    """The part files inside an assembly file, all the way down; [] for a
+    part.  Read from the file, kept until it changes on disk."""
+    if not fileformat.is_assembly(path):
+        return []
+    key = os.path.normcase(os.path.abspath(path))
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return []
+    hit = _NESTED.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    from ..core.parts import leaf_parts
+    found = [os.path.abspath(p) for p in leaf_parts(path)]
+    _NESTED[key] = (stamp, found)
+    return found
 
 
 class Session:
@@ -222,12 +271,37 @@ class Session:
     # ---------------------------------------------------------- staleness
 
     def record_sources(self, entry: OpenDocument) -> None:
-        """Remember which revision of each referenced part this was built on."""
+        """Remember which revision of each referenced part this was built
+        on, and for a file not open here, when it was last written."""
         entry.sources = {}
+        entry.on_disk = {}
         for path in entry.references:
             source = self.by_path(path)
             if source is not None:
                 entry.sources[os.path.normcase(path)] = source.published
+            else:
+                try:
+                    entry.on_disk[os.path.normcase(path)] = \
+                        os.path.getmtime(path)
+                except OSError:
+                    pass
+
+    def changed_on_disk(self, entry: OpenDocument) -> List[str]:
+        """Files this document places, not open here, written since it was
+        built: saved by another copy of InventCraft, or from a tab since
+        closed (GitHub #57)."""
+        out: List[str] = []
+        for path in entry.references:
+            key = os.path.normcase(path)
+            seen = getattr(entry, "on_disk", {}).get(key)
+            if seen is None or self.by_path(path) is not None:
+                continue
+            try:
+                if os.path.getmtime(path) != seen:
+                    out.append(path)
+            except OSError:
+                pass
+        return out
 
     def stale_sources(self, entry: OpenDocument) -> List[OpenDocument]:
         """Open parts this document refers to that have been edited since."""
@@ -245,7 +319,8 @@ class Session:
         return out
 
     def is_stale(self, entry: OpenDocument) -> bool:
-        return bool(self.stale_sources(entry))
+        return bool(self.stale_sources(entry)) \
+            or bool(self.changed_on_disk(entry))
 
     def dependents_of(self, entry: OpenDocument) -> List[OpenDocument]:
         """Open assemblies and sheets that place this document."""

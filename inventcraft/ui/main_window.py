@@ -4047,6 +4047,21 @@ class MainWindow(QtWidgets.QMainWindow):
             library = getattr(other.document, "library", None)
             if library is not None and entry.path:
                 library.forget(entry.path)
+            # and from now on watches the file: up to date with the tab,
+            # it is up to date with the file as it is now; behind it, it
+            # is behind, and Local Update says so (GitHub #57)
+            if entry.path:
+                key = os.path.normcase(os.path.abspath(entry.path))
+                seen = other.sources.get(key)
+                try:
+                    stamp = os.path.getmtime(entry.path)
+                except OSError:
+                    stamp = None
+                current = (seen is not None and seen == entry.published
+                           and entry.revision == entry.published)
+                other.sources.pop(key, None)
+                if stamp is not None:
+                    other.on_disk[key] = stamp if current else -1.0
 
         if was_active:
             remaining = self.session.documents
@@ -4082,9 +4097,11 @@ class MainWindow(QtWidgets.QMainWindow):
         stale = (entry is not None and not entry.is_part
                  and self.session.is_stale(entry))
         self.qat_update.setEnabled(stale)
-        names = ", ".join(sorted({e.label
-                                  for e in self.session.stale_sources(entry)})
-                          ) if stale else ""
+        names = ", ".join(sorted(
+            {e.label for e in self.session.stale_sources(entry)}
+            | {os.path.basename(p)
+               for p in self.session.changed_on_disk(entry)})
+        ) if stale else ""
         self.qat_update.setToolTip(
             "Local Update - bring %s up to date with %s" % (
                 entry.label if entry else "this document", names)
@@ -4093,16 +4110,28 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_update.setText("Out of date: %s" % names if stale else "")
 
     def _take_part_edits(self, entry) -> List[str]:
-        """Let the edits of open parts into one document; their names."""
+        """Let the edits of open parts into one document, and files saved
+        since it was built; their names."""
         stale = self.session.stale_sources(entry)
+        on_disk = self.session.changed_on_disk(entry)
+        library = getattr(entry.document, "library", None)
+        if on_disk and library is not None:
+            for path in on_disk:
+                library.forget(path)
+                for holder in entry.holders_of(path):
+                    library.forget(holder)
         if not stale:
-            return []
+            return sorted({os.path.basename(p) for p in on_disk})
         self.session.publish_all()
         library = getattr(entry.document, "library", None)
         if library is not None:
             for source in stale:
                 if source.path:
                     library.forget(source.path)
+                    # and the sub-assemblies that hold it, which keep a
+                    # body of their own built from the part's old one
+                    for holder in entry.holders_of(source.path):
+                        library.forget(holder)
         return sorted({s.label for s in stale})
 
     def local_update(self) -> None:
@@ -9238,6 +9267,12 @@ class MainWindow(QtWidgets.QMainWindow):
         elif (event.type() == QtCore.QEvent.ActivationChange
               and self.isActiveWindow()):
             self._raise_dialogs()
+            # back from another program, perhaps another InventCraft that
+            # saved a part this assembly places: say so on the button
+            try:
+                self._sync_update_button()
+            except Exception:                           # noqa: BLE001
+                pass
         super().changeEvent(event)
 
     def showEvent(self, event: QtGui.QShowEvent) -> None:
