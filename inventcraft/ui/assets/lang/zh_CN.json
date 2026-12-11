@@ -2034,6 +2034,7 @@
 "two points": "两个点",
 "a place of its own": "独立位置",
 "Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "旋转从当前位置开始，绕装配体的轴，按输入顺序依次进行。",
-"Sketch: projected from the model": "草图：从模型投影"
+"Sketch: projected from the model": "草图：从模型投影",
+"Also delete %s, which it was made from": "同时删除创建它所用的 %s"
 }
 }

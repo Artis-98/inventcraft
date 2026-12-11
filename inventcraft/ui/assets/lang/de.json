@@ -2034,6 +2034,7 @@
 "two points": "zwei Punkte",
 "a place of its own": "ein eigener Ort",
 "Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Drehungen gehen von der jetzigen Lage aus, um die Achsen der Baugruppe, nacheinander in der eingegebenen Reihenfolge.",
-"Sketch: projected from the model": "Skizze: aus dem Modell projiziert"
+"Sketch: projected from the model": "Skizze: aus dem Modell projiziert",
+"Also delete %s, which it was made from": "Auch %s löschen, aus der es erstellt wurde"
 }
 }

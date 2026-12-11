@@ -2034,6 +2034,7 @@
 "two points": "2 点",
 "a place of its own": "独自の位置",
 "Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "回転は今の位置から、アセンブリの軸の周りに、入力した順に 1 つずつ行われます。",
-"Sketch: projected from the model": "スケッチ: モデルから投影"
+"Sketch: projected from the model": "スケッチ: モデルから投影",
+"Also delete %s, which it was made from": "作成元の %s も削除"
 }
 }

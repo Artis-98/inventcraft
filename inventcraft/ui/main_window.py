@@ -5544,12 +5544,49 @@ class MainWindow(QtWidgets.QMainWindow):
         if dependents:
             text += "\n\nThese features depend on it and will fail:\n  %s" % (
                 "\n  ".join(f.name for f in dependents))
-        if QtWidgets.QMessageBox.question(
-                self, "Delete", text) != QtWidgets.QMessageBox.Yes:
+        # the sketches it was made from, that nothing else uses: offered to
+        # go with it, ticked, as Inventor offers them (GitHub #51)
+        own = self._consumed_sketches(feature)
+        box = QtWidgets.QMessageBox(
+            QtWidgets.QMessageBox.Question, "Delete", text,
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, self)
+        also = None
+        if own:
+            also = QtWidgets.QCheckBox(
+                "Also delete %s, which it was made from"
+                % ", ".join(s.name for s in own))
+            also.setChecked(True)
+            box.setCheckBox(also)
+        if box.exec() != QtWidgets.QMessageBox.Yes:
             return
         self.document.push_undo()
         self.document.remove_feature(feature_id)
+        if also is not None and also.isChecked():
+            for sketch in own:
+                self.document.remove_feature(sketch.id)
         self.rebuild()
+
+    def _consumed_sketches(self, feature) -> list:
+        """The sketches a feature was made from that no other feature uses,
+        and that are not shared for others to use."""
+        from ..core.features import SketchFeature
+        doc = self.document
+        out = []
+        try:
+            used = feature.depends_on()
+        except Exception:                                  # noqa: BLE001
+            return out
+        for fid in used:
+            sketch = doc.feature(fid)
+            if not isinstance(sketch, SketchFeature):
+                continue
+            if getattr(sketch, "shared", False):
+                continue
+            others = [f for f in doc.dependents_of(fid)
+                      if f.id != feature.id]
+            if not others:
+                out.append(sketch)
+        return out
 
     def model_state_action(self, action: str, name: str = "",
                            new: str = "") -> None:

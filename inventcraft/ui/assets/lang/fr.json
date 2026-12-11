@@ -2034,6 +2034,7 @@
 "two points": "deux points",
 "a place of its own": "un emplacement propre",
 "Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Les rotations partent de sa position actuelle, autour des axes de l'ensemble, l'une après l'autre dans l'ordre saisi.",
-"Sketch: projected from the model": "Esquisse : projeté du modèle"
+"Sketch: projected from the model": "Esquisse : projeté du modèle",
+"Also delete %s, which it was made from": "Supprimer aussi %s, dont elle est issue"
 }
 }
