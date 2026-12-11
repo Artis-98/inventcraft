@@ -3546,10 +3546,15 @@ class Viewport(QtWidgets.QWidget):
 
     def draw_shape(self, shape: TopoDS_Shape, colour: str, width: float = 1.8,
                    preview: bool = False, dashed: bool = False,
-                   fittable: bool = False) -> AIS_InteractiveObject:
+                   fittable: bool = False,
+                   on_top: bool = False) -> AIS_InteractiveObject:
         ais = AIS_Shape(shape)
         ais.SetColor(_col(colour))
         ais.SetWidth(width)
+        if on_top:
+            # over the model's own edges: a line projected from an edge lies
+            # exactly on it, and drawn level with it, only a sliver showed
+            ais.SetZLayer(Graphic3d_ZLayerId_Top)
         if dashed:
             aspect = Prs3d_LineAspect(_col(colour),
                                       Aspect_TypeOfLine.Aspect_TOL_DASH, width)

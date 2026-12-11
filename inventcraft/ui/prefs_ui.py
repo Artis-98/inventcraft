@@ -69,6 +69,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         ("sketch_line", "Sketch: fully constrained"),
         ("sketch_free", "Sketch: still free to move"),
         ("sketch_construction", "Sketch: construction"),
+        ("sketch_projected", "Sketch: projected from the model"),
     )
 
     def __init__(self, parent=None) -> None:

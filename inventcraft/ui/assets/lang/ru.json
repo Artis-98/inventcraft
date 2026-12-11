@@ -2033,6 +2033,7 @@
 "where two planes meet": "пересечение двух плоскостей",
 "two points": "две точки",
 "a place of its own": "своё место",
-"Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Повороты отсчитываются от текущего положения, вокруг осей сборки, один за другим в порядке ввода."
+"Turns are from where it sits now, about the assembly's axes, one after another in the order you type them.": "Повороты отсчитываются от текущего положения, вокруг осей сборки, один за другим в порядке ввода.",
+"Sketch: projected from the model": "Эскиз: спроецировано с модели"
 }
 }

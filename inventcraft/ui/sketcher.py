@@ -4514,11 +4514,15 @@ class SketchEditor(QtCore.QObject):
             if c:
                 conflicting.update(c.entities)
 
+        projected = s.projected_entities()
         for eid, ent in s.entities.items():
             # white once the geometry is pinned down, purple while it can
-            # still move - the same convention Inventor uses
+            # still move - the same convention Inventor uses; and what came
+            # from the model in its own colour, as Inventor's yellow
             if ent.construction:
                 colour, width = C.sketch_construction, 1.4
+            elif eid in projected:
+                colour, width = C.sketch_projected, 2.4
             elif s.entity_constrained(eid):
                 colour, width = C.sketch_line, 2.0
             else:
@@ -4532,7 +4536,8 @@ class SketchEditor(QtCore.QObject):
                 colour, width = C.sketch_hover, 2.6
             edge = kernel._sketch_edge(s, eid)
             if edge is not None:
-                vp.draw_shape(edge, colour, width, dashed=ent.construction)
+                vp.draw_shape(edge, colour, width, dashed=ent.construction,
+                              on_top=eid in projected)
 
         piece = getattr(self, "_trim_piece", None)
         if piece and self.tool == "trim":

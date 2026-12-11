@@ -66,6 +66,9 @@ LIGHT = {
     "sketch_line": _screen("#1c2229"),
     "sketch_free": _screen("#6a4fd8"),
     "sketch_construction": _screen("#7c8691"),
+    # lines projected from the model, set apart as Inventor sets them in
+    # yellow (GitHub #48): a deep gold, to read on a light background
+    "sketch_projected": _screen("#b8860b"),
     "sketch_ground": _screen("#23944f"),
     "sketch_dim": _screen("#157a53"),
     "sketch_selected": _screen("#d08a00"),
@@ -124,6 +127,7 @@ DARK = {
     "sketch_line": "#e8ecef",
     "sketch_free": "#9a8cf2",
     "sketch_construction": "#8a93a0",
+    "sketch_projected": "#e9c15a",
     "sketch_ground": "#67d08a",
     "sketch_dim": "#78c8a0",
     "sketch_selected": "#ffcf4d",
