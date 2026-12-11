@@ -2039,6 +2039,9 @@
 "Not moved: %s.": "Nie przeniesiono: %s.",
 "%s is made from %s, so it stays below it": "%s powstał z %s, więc zostaje pod nim",
 "%s is made from %s, so %s stays above it": "%s powstał z %s, więc %s zostaje nad nim",
-"Not moved: there it breaks %s, so %s stays where it was.": "Nie przeniesiono: tam zepsułby %s, więc %s zostaje na miejscu."
+"Not moved: there it breaks %s, so %s stays where it was.": "Nie przeniesiono: tam zepsułby %s, więc %s zostaje na miejscu.",
+"Show or hide the picked components (assembly)": "Pokaż lub ukryj wybrane komponenty (zespół)",
+"See-through or solid, the picked components (assembly)": "Wybrane komponenty przezroczyste lub pełne (zespół)",
+"Pick components in the view or the tree first.": "Najpierw wybierz komponenty w widoku lub drzewie."
 }
 }

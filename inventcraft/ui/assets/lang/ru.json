@@ -2039,6 +2039,9 @@
 "Not moved: %s.": "Не перемещено: %s.",
 "%s is made from %s, so it stays below it": "%s создан из %s, поэтому остаётся ниже",
 "%s is made from %s, so %s stays above it": "%s создан из %s, поэтому %s остаётся выше",
-"Not moved: there it breaks %s, so %s stays where it was.": "Не перемещено: там это ломает %s, поэтому %s остаётся на месте."
+"Not moved: there it breaks %s, so %s stays where it was.": "Не перемещено: там это ломает %s, поэтому %s остаётся на месте.",
+"Show or hide the picked components (assembly)": "Показать или скрыть выбранные компоненты (сборка)",
+"See-through or solid, the picked components (assembly)": "Выбранные компоненты прозрачные или сплошные (сборка)",
+"Pick components in the view or the tree first.": "Сначала выберите компоненты в виде или дереве."
 }
 }

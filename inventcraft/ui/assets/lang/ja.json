@@ -2039,6 +2039,9 @@
 "Not moved: %s.": "移動しません: %s。",
 "%s is made from %s, so it stays below it": "%s は %s から作られているので、その下に残ります",
 "%s is made from %s, so %s stays above it": "%s は %s から作られているので、%s はその上に残ります",
-"Not moved: there it breaks %s, so %s stays where it was.": "移動しません: そこでは %s が壊れるため、%s は元の位置のままです。"
+"Not moved: there it breaks %s, so %s stays where it was.": "移動しません: そこでは %s が壊れるため、%s は元の位置のままです。",
+"Show or hide the picked components (assembly)": "選択したコンポーネントの表示/非表示（アセンブリ）",
+"See-through or solid, the picked components (assembly)": "選択したコンポーネントを透明/不透明（アセンブリ）",
+"Pick components in the view or the tree first.": "先にビューかツリーでコンポーネントを選択してください。"
 }
 }

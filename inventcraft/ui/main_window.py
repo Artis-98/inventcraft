@@ -2407,6 +2407,9 @@ class MainWindow(QtWidgets.QMainWindow):
             "redo_alt": self.redo,
             "parameters": self.edit_parameters,
             "local_update": self.local_update,
+            "visibility": lambda: self._on_picked_components("visible"),
+            "transparency": lambda: self._on_picked_components(
+                "transparent"),
             "next_document": lambda: self.cycle_documents(1),
             "previous_document": lambda: self.cycle_documents(-1),
             "copy": self._copy_shortcut,
@@ -4133,6 +4136,35 @@ class MainWindow(QtWidgets.QMainWindow):
                     for holder in entry.holders_of(source.path):
                         library.forget(holder)
         return sorted({s.label for s in stale})
+
+    def _on_picked_components(self, what: str) -> None:
+        """Alt+V and Alt+T: the picked components shown or hidden, drawn
+        see-through or solid, all one way, as the first of them goes."""
+        if not self.in_assembly:
+            return
+        ui = self.assembly_ui
+        ids = ui.selected_occurrences()
+        doc = self.assembly
+        chosen = [doc.occurrence(i) for i in ids] if doc else []
+        chosen = [o for o in chosen if o is not None]
+        if not chosen:
+            self.status_message.setStyleSheet("")
+            self.status_message.setText(
+                "Pick components in the view or the tree first.")
+            return
+        if what == "visible":
+            on = not chosen[0].visible
+            for each in chosen:
+                each.visible = on
+            ui._isolated = None
+        else:
+            on = not chosen[0].transparent
+            for each in chosen:
+                each.transparent = on
+        doc.modified = True
+        ui.show_components()
+        ui.browser.refresh()
+        self.update_title()
 
     def local_update(self) -> None:
         """Take the edits made in other tabs into this document.
