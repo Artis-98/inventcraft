@@ -916,6 +916,8 @@ class AssemblyController(QtCore.QObject):
         b.origin_clicked.connect(self.origin_clicked)
         b.work_clicked.connect(self.work_clicked)
         b.work_action_requested.connect(self.work_action)
+        b.sketch_action_requested.connect(
+            lambda what, i: self.host.asm_sketch.action(what, i))
         b.origin_visibility_toggled.connect(self.toggle_origin)
         b.item_clicked.connect(self._item_clicked)
         b.plane_action_requested.connect(
@@ -1519,6 +1521,11 @@ class AssemblyController(QtCore.QObject):
                 self.viewport.draw_shape(
                     compound.Moved(occurrence.placement.location()),
                     C.sketch_line, 1.6, fittable=True)
+        # the assembly's own sketches, where they are (GitHub #56)
+        sketching = getattr(self.host, "asm_sketch", None)
+        for compound in (sketching.lines() if sketching is not None else []):
+            self.viewport.draw_shape(compound, C.sketch_line, 1.6,
+                                     fittable=True)
         self.viewport.redraw()
 
     # ------------------------------------------------- which way a face looks

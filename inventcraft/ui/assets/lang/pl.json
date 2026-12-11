@@ -2053,6 +2053,22 @@
 "a face of %s": "ściana z %s",
 "another part": "innej części",
 "Stop at Other Parts": "Zatrzymaj na innych częściach",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Do następnej zatrzymuje się na tym, co napotka pierwsze: tej części lub części obok niej w zespole. Podąża za tymi częściami, gdy się przesuwają lub zmieniają."
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Do następnej zatrzymuje się na tym, co napotka pierwsze: tej części lub części obok niej w zespole. Podąża za tymi częściami, gdy się przesuwają lub zmieniają.",
+"Sketches": "Szkice",
+"Regions": "Obszary",
+"Only": "Tylko",
+"Assembly Extrude Cut": "Wycięcie wyciągnięte zespołu",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "Wybierz płaszczyznę do szkicu lub płaską ścianę komponentu. Esc anuluje.",
+"That is not a flat face: pick a plane or a flat face.": "To nie jest płaska ściana: wybierz płaszczyznę lub płaską ścianę.",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "Szkicowanie w zespole: narzędzia karty Szkic, na koniec Zakończ szkic.",
+"%s is in the assembly.": "%s jest w zespole.",
+"Nothing was drawn, so no sketch.": "Nic nie narysowano, więc nie ma szkicu.",
+"Make a 2D Sketch in the assembly first: this is made from one.": "Najpierw utwórz szkic 2D w zespole: to powstaje z niego.",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "Tnie tam, gdzie leżą części; ich pliki się nie zmieniają. Gdy nic nie zaznaczono w Tylko, tnie każdą napotkaną część.",
+"No points or circles in it to drill at": "Brak punktów lub okręgów do wiercenia",
+"%d hole(s): at its points and circle centres": "%d otwór(ów): w jego punktach i środkach okręgów",
+"Edit Sketch": "Edytuj szkic",
+"Through All": "Przez wszystko",
+"Assembly Hole": "Otwór zespołu"
 }
 }

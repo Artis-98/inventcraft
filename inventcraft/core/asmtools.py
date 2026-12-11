@@ -156,10 +156,20 @@ class AssemblyCut:
     tab: float = 10.0
     angle: float = 10.0
     turn: float = 30.0
+    # made from one of the assembly's own sketches (GitHub #56): kind
+    # "extrude", its closed regions run out square to the sketch, or kind
+    # "sketch_holes", a hole at each of its points and circle centres.
+    # ``profiles`` are points inside the regions taken, in the sketch's
+    # coordinates (none: every region); ``flip`` runs it the other way
+    sketch: int = 0
+    profiles: List[Tuple[float, float]] = field(default_factory=list)
+    flip: bool = False
 
     def tools(self, doc) -> List[Any]:
         """The cutting bodies in the assembly's space: the hole, or each
         solid of the component, grown by the clearance."""
+        if self.kind in ("extrude", "sketch_holes"):
+            return self._sketch_tools(doc)
         if self.kind == "body":
             occ = doc.occurrence(self.source)
             if occ is None:
@@ -184,6 +194,44 @@ class AssemblyCut:
             self.diameter / 2.0, depth + (1e-3 if self.depth > 1e-9
                                           else 1e4)).Shape()]
 
+    def _sketch_tools(self, doc) -> List[Any]:
+        held = doc.sketch(self.sketch) if hasattr(doc, "sketch") else None
+        if held is None or held.sketch is None:
+            return []
+        sketch = held.sketch
+        n = [float(c) for c in sketch.plane.normal]
+        if self.flip:
+            n = [-c for c in n]
+        if self.kind == "sketch_holes":
+            from .features import hole_centres
+            out = []
+            for pid, what in hole_centres(sketch).items():
+                if what == "arc":
+                    continue
+                p = sketch.points[pid]
+                out.append(_cylinder(sketch.plane.to_3d(p.x, p.y), n,
+                                     self.diameter, self.depth))
+            return out
+        regions = kernel.sketch_regions(sketch)
+        if self.profiles:
+            chosen = []
+            for u, v in self.profiles:
+                best = min(regions, default=None, key=lambda r: (
+                    (r["centre"][0] - u) ** 2 + (r["centre"][1] - v) ** 2))
+                if best is not None and best not in chosen:
+                    chosen.append(best)
+            regions = chosen
+        out = []
+        for region in regions:
+            face = region["face"]
+            if self.depth > 1e-9:
+                out.append(kernel.extrude(face, n, self.depth))
+            else:
+                # through everything, both ways from the sketch
+                out.append(kernel.extrude(face, n, 1e5))
+                out.append(kernel.extrude(face, n, -1e5))
+        return out
+
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "name": self.name, "kind": self.kind,
                 "origin": list(self.origin),
@@ -193,7 +241,11 @@ class AssemblyCut:
                 "targets": list(self.targets), "suppressed": self.suppressed,
                 **({"joint": self.joint, "count": int(self.count),
                     "tab": self.tab, "angle": self.angle, "turn": self.turn}
-                   if self.kind == "joint" else {})}
+                   if self.kind == "joint" else {}),
+                **({"sketch": self.sketch,
+                    "profiles": [list(p) for p in self.profiles],
+                    "flip": self.flip}
+                   if self.kind in ("extrude", "sketch_holes") else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "AssemblyCut":
@@ -207,7 +259,47 @@ class AssemblyCut:
                    bool(d.get("suppressed", False)),
                    str(d.get("joint", "finger")), int(d.get("count", 5)),
                    float(d.get("tab", 10.0)), float(d.get("angle", 10.0)),
-                   float(d.get("turn", 30.0)))
+                   float(d.get("turn", 30.0)),
+                   int(d.get("sketch", 0)),
+                   [(float(p[0]), float(p[1]))
+                    for p in d.get("profiles") or []],
+                   bool(d.get("flip", False)))
+
+
+def _cylinder(origin, direction, diameter: float, depth: float):
+    """A hole's body: ``depth`` along ``direction`` from ``origin``, or
+    with no depth right through everything, both ways."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    d = portlib._unit(direction)
+    start = np.asarray(origin, float) - np.asarray(d) * (
+        1e-3 if depth > 1e-9 else 1e4)
+    length = depth + 1e-3 if depth > 1e-9 else 2e4
+    return BRepPrimAPI_MakeCylinder(
+        gp_Ax2(gp_Pnt(*[float(c) for c in start]), gp_Dir(*d)),
+        diameter / 2.0, length).Shape()
+
+
+def add_sketch_cut(doc, sketch_id: int, kind: str = "extrude",
+                   profiles: Sequence[Tuple[float, float]] = (),
+                   depth: float = 0.0, flip: bool = False,
+                   diameter: float = 5.0, targets: Sequence[int] = (),
+                   name: str = "") -> AssemblyCut:
+    """A cut made from one of the assembly's sketches: its regions run
+    out square to it ("extrude"), or a hole at each of its points
+    ("sketch_holes"), through the parts where they sit (GitHub #56)."""
+    label = "Extrude Cut" if kind == "extrude" else "Hole"
+    count = sum(1 for c in doc.cuts if c.kind == kind) + 1
+    cut = AssemblyCut(doc.new_id(), name or "Assembly %s %d" % (label, count),
+                      kind, diameter=float(diameter), depth=float(depth),
+                      targets=[int(t) for t in targets],
+                      sketch=int(sketch_id),
+                      profiles=[(float(u), float(v)) for u, v in profiles],
+                      flip=bool(flip))
+    doc.cuts.append(cut)
+    doc.modified = True
+    return cut
 
 
 def _grown(solid, distance: float):

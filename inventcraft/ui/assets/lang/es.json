@@ -2053,6 +2053,22 @@
 "a face of %s": "una cara de %s",
 "another part": "otra pieza",
 "Stop at Other Parts": "Detener en otras piezas",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Hasta siguiente se detiene en lo primero que encuentre: esta pieza o una pieza a su alrededor en el ensamblaje. Sigue a esas piezas cuando se mueven o cambian."
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Hasta siguiente se detiene en lo primero que encuentre: esta pieza o una pieza a su alrededor en el ensamblaje. Sigue a esas piezas cuando se mueven o cambian.",
+"Sketches": "Bocetos",
+"Regions": "Regiones",
+"Only": "Solo",
+"Assembly Extrude Cut": "Corte extruido de ensamblaje",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "Elija un plano para bocetar, o una cara plana de un componente. Esc para cancelar.",
+"That is not a flat face: pick a plane or a flat face.": "No es una cara plana: elija un plano o una cara plana.",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "Bocetando en el ensamblaje: las herramientas de la pestaña Boceto, Terminar boceto al acabar.",
+"%s is in the assembly.": "%s está en el ensamblaje.",
+"Nothing was drawn, so no sketch.": "No se dibujó nada, así que no hay boceto.",
+"Make a 2D Sketch in the assembly first: this is made from one.": "Haga primero un boceto 2D en el ensamblaje: esto se hace a partir de uno.",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "Corta donde están las piezas; sus archivos no cambian. Sin nada marcado en Solo, corta todas las piezas que toca.",
+"No points or circles in it to drill at": "No hay puntos ni círculos donde taladrar",
+"%d hole(s): at its points and circle centres": "%d agujero(s): en sus puntos y centros de círculo",
+"Edit Sketch": "Editar boceto",
+"Through All": "Por todo",
+"Assembly Hole": "Agujero de ensamblaje"
 }
 }

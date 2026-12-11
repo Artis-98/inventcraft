@@ -2053,6 +2053,22 @@
 "a face of %s": "une face de %s",
 "another part": "une autre pièce",
 "Stop at Other Parts": "S'arrêter aux autres pièces",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Jusqu'au suivant s'arrête à ce qu'il rencontre en premier : cette pièce, ou une pièce voisine dans l'ensemble. Il suit ces pièces quand elles bougent ou changent."
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Jusqu'au suivant s'arrête à ce qu'il rencontre en premier : cette pièce, ou une pièce voisine dans l'ensemble. Il suit ces pièces quand elles bougent ou changent.",
+"Sketches": "Esquisses",
+"Regions": "Régions",
+"Only": "Seulement",
+"Assembly Extrude Cut": "Enlèvement extrudé d'ensemble",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "Choisissez un plan pour l'esquisse, ou une face plane d'un composant. Échap pour annuler.",
+"That is not a flat face: pick a plane or a flat face.": "Ce n'est pas une face plane : choisissez un plan ou une face plane.",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "Esquisse dans l'ensemble : les outils de l'onglet Esquisse, Terminer l'esquisse à la fin.",
+"%s is in the assembly.": "%s est dans l'ensemble.",
+"Nothing was drawn, so no sketch.": "Rien n'a été dessiné, donc pas d'esquisse.",
+"Make a 2D Sketch in the assembly first: this is made from one.": "Faites d'abord une esquisse 2D dans l'ensemble : ceci en est issu.",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "Coupe là où sont les pièces ; leurs fichiers ne changent pas. Rien de coché sous Seulement : chaque pièce touchée est coupée.",
+"No points or circles in it to drill at": "Aucun point ni cercle où percer",
+"%d hole(s): at its points and circle centres": "%d trou(s) : à ses points et centres de cercle",
+"Edit Sketch": "Modifier l'esquisse",
+"Through All": "À travers tout",
+"Assembly Hole": "Trou d'ensemble"
 }
 }

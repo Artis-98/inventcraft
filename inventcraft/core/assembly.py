@@ -412,6 +412,32 @@ def in_frame_of(doc: "AssemblyDocument", occurrence_id: int
     return out
 
 
+@dataclass
+class AssemblySketch:
+    """A sketch of the assembly's own (GitHub #56), on one of its planes or
+    on a component's face where it was when the sketch was started.  It is
+    in the assembly's space, so it stays where it is when parts move."""
+
+    id: int = 0
+    name: str = "Sketch"
+    sketch: Any = None
+    visible: bool = True
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "name": self.name,
+                "sketch": self.sketch.to_dict() if self.sketch else None,
+                **({} if self.visible else {"visible": False})}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "AssemblySketch":
+        from .sketch import Sketch
+        raw = data.get("sketch")
+        return cls(id=int(data.get("id", 0)),
+                   name=str(data.get("name", "Sketch")),
+                   sketch=Sketch.from_dict(raw) if raw else None,
+                   visible=bool(data.get("visible", True)))
+
+
 class AssemblyDocument:
     """A set of placed components, referenced by relative path."""
 
@@ -474,6 +500,10 @@ class AssemblyDocument:
         self.patterns: List[Any] = []
         self.motions: List[Any] = []
         self.cuts: List[Any] = []
+        # the assembly's own sketches (GitHub #56): drawn where the parts
+        # are, for laying out, for hole centres, and for cuts through the
+        # parts made from them; see AssemblySketch
+        self.sketches: List["AssemblySketch"] = []
         self.keepouts: List[Dict[str, Any]] = []
         self.representations: Dict[str, Dict[str, Any]] = {}
         self.representation = ""
@@ -708,6 +738,33 @@ class AssemblyDocument:
         self.adaptive.append(link)
         self.modified = True
         return link
+
+    # -- the assembly's own sketches ---------------------------------------
+
+    def sketch(self, sketch_id: int) -> Optional["AssemblySketch"]:
+        return next((s for s in self.sketches if s.id == sketch_id), None)
+
+    def add_sketch(self, sketch, name: str = "") -> "AssemblySketch":
+        """A sketch kept in the assembly itself, not in any part."""
+        taken = {s.name for s in self.sketches}
+        n = 1
+        while not name and "Sketch%d" % n in taken:
+            n += 1
+        held = AssemblySketch(id=self.new_id(), name=name or "Sketch%d" % n,
+                              sketch=sketch)
+        self.sketches.append(held)
+        self.modified = True
+        return held
+
+    def remove_sketch(self, sketch_id: int) -> List[str]:
+        """A sketch gone, and the cuts made from it with it.  The names
+        of the cuts that went."""
+        made = [c for c in self.cuts if c.kind in ("extrude", "sketch_holes")
+                and getattr(c, "sketch", 0) == sketch_id]
+        self.cuts = [c for c in self.cuts if c not in made]
+        self.sketches = [s for s in self.sketches if s.id != sketch_id]
+        self.modified = True
+        return [c.name for c in made]
 
     def add_constraint(self, constraint: AssemblyConstraint
                        ) -> AssemblyConstraint:
@@ -1501,6 +1558,8 @@ class AssemblyDocument:
                if self.motions else {}),
             **({"cuts": [c.to_dict() for c in self.cuts]}
                if self.cuts else {}),
+            **({"sketches": [s.to_dict() for s in self.sketches]}
+               if self.sketches else {}),
             **({"keepouts": [dict(k) for k in self.keepouts]}
                if self.keepouts else {}),
             **({"representations": dict(self.representations),
@@ -1556,6 +1615,8 @@ class AssemblyDocument:
         self.motions = [MotionLink.from_dict(m)
                         for m in data.get("motions") or []]
         self.cuts = [AssemblyCut.from_dict(c) for c in data.get("cuts") or []]
+        self.sketches = [AssemblySketch.from_dict(s)
+                         for s in data.get("sketches") or []]
         self.keepouts = [dict(k) for k in data.get("keepouts") or []]
         self.representations = {str(k): dict(v) for k, v in
                                 (data.get("representations") or {}).items()}
@@ -1573,6 +1634,7 @@ class AssemblyDocument:
                  + [p.id for p in self.patterns]
                  + [m.id for m in self.motions]
                  + [c.id for c in self.cuts]
+                 + [s.id for s in self.sketches]
                  + [w.id for w in self.work])
         self._next_id = max(int(data.get("next_id", 1)),
                             (max(known) + 1) if known else 1)

@@ -2053,6 +2053,22 @@
 "a face of %s": "грань %s",
 "another part": "другой детали",
 "Stop at Other Parts": "Остановиться на других деталях",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "«До следующего» останавливается на том, что встретит первым: на этой детали или на соседней детали сборки. Следует за этими деталями, когда они двигаются или меняются."
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "«До следующего» останавливается на том, что встретит первым: на этой детали или на соседней детали сборки. Следует за этими деталями, когда они двигаются или меняются.",
+"Sketches": "Эскизы",
+"Regions": "Области",
+"Only": "Только",
+"Assembly Extrude Cut": "Вырез выдавливанием в сборке",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "Выберите плоскость для эскиза или плоскую грань компонента. Esc для отмены.",
+"That is not a flat face: pick a plane or a flat face.": "Это не плоская грань: выберите плоскость или плоскую грань.",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "Эскиз в сборке: инструменты вкладки «Эскиз», по окончании «Завершить эскиз».",
+"%s is in the assembly.": "%s в сборке.",
+"Nothing was drawn, so no sketch.": "Ничего не нарисовано, эскиза нет.",
+"Make a 2D Sketch in the assembly first: this is made from one.": "Сначала создайте 2D-эскиз в сборке: это строится из него.",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "Режет детали там, где они стоят; их файлы не меняются. Если в «Только» ничего не отмечено, режет все детали на пути.",
+"No points or circles in it to drill at": "Нет точек или окружностей для отверстий",
+"%d hole(s): at its points and circle centres": "%d отверстие(й): в его точках и центрах окружностей",
+"Edit Sketch": "Редактировать эскиз",
+"Through All": "Через все",
+"Assembly Hole": "Отверстие сборки"
 }
 }

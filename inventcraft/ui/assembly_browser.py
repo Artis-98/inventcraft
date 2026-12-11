@@ -173,6 +173,8 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     # clicked, and ("edit" | "visible" | "delete", its id)
     work_clicked = QtCore.Signal(int)
     work_action_requested = QtCore.Signal(str, int)
+    # the assembly's own sketches (GitHub #56): "edit", "visible", "delete"
+    sketch_action_requested = QtCore.Signal(str, int)
     # a placed part's origin plane or axis shown in the view, or hidden:
     # (occurrence, XY..Z), "" for all of them (GitHub #33)
     origin_visibility_toggled = QtCore.Signal(int, str)
@@ -346,6 +348,35 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                     row.setText(0, "%s   (hidden)" % w.name)
                     row.setForeground(0, QtGui.QBrush(QtGui.QColor(
                         C.tree_hidden)))
+
+        # the assembly's own sketches, and what is cut from them (#56)
+        sketches = list(getattr(doc, "sketches", None) or [])
+        if sketches:
+            folder = QtWidgets.QTreeWidgetItem(root, [i18n.tr("Sketches")])
+            folder.setIcon(0, icons.icon("sketch", 16))
+            folder.setData(0, ROLE_KIND, "asm_sketches")
+            for held in sketches:
+                row = QtWidgets.QTreeWidgetItem(folder, [held.name])
+                row.setIcon(0, icons.icon("sketch", 16))
+                row.setData(0, ROLE_KIND, "asm_sketch")
+                row.setData(0, ROLE_ID, held.id)
+                row.setToolTip(0, "Double-click to edit it")
+                if not held.visible:
+                    row.setText(0, "%s   (hidden)" % held.name)
+                    row.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                        C.tree_hidden)))
+                for cut in getattr(doc, "cuts", None) or []:
+                    if getattr(cut, "sketch", 0) != held.id or cut.kind \
+                            not in ("extrude", "sketch_holes"):
+                        continue
+                    made = QtWidgets.QTreeWidgetItem(row, [cut.name])
+                    made.setIcon(0, icons.icon(
+                        "extrude" if cut.kind == "extrude" else "hole", 16))
+                    made.setData(0, ROLE_KIND, "asm_sketch_cut")
+                    made.setData(0, ROLE_ID, cut.id)
+                    if cut.suppressed:
+                        made.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                            C.tree_hidden)))
 
         # positional representations, Inventor's Representations folder:
         # the one in use in its name, each a double click to switch to
@@ -1004,6 +1035,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             self.work_action_requested.emit("edit",
                                             int(item.data(0, ROLE_ID)))
             return
+        if kind == "asm_sketch":
+            self.sketch_action_requested.emit("edit",
+                                              int(item.data(0, ROLE_ID)))
+            return
         if kind == "occurrence":
             self.occurrence_activated.emit(int(item.data(0, ROLE_ID)))
         elif kind == "frame_member":
@@ -1046,6 +1081,43 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 and self.active is not None
                 and item.data(0, ROLE_OWNER) == self.active):
             if self._part_folder_menu(menu, item, kind):
+                show_tree_menu(menu, self, pos)
+            return
+
+        if kind == "asm_sketch" and self._doc is not None:
+            sid = int(item.data(0, ROLE_ID))
+            held = self._doc.sketch(sid)
+            if held is not None:
+                menu.addAction(icons.icon("edit", 16), "Edit Sketch"
+                               ).triggered.connect(
+                    lambda: self.sketch_action_requested.emit("edit", sid))
+                shown = menu.addAction("Visible")
+                shown.setCheckable(True)
+                shown.setChecked(held.visible)
+                shown.triggered.connect(
+                    lambda: self.sketch_action_requested.emit("visible", sid))
+                menu.addSeparator()
+                menu.addAction(icons.icon("delete", 16), "Delete"
+                               ).triggered.connect(
+                    lambda: self.sketch_action_requested.emit("delete", sid))
+                show_tree_menu(menu, self, pos)
+            return
+
+        if kind == "asm_sketch_cut" and self._doc is not None:
+            cid = int(item.data(0, ROLE_ID))
+            cut = next((c for c in self._doc.cuts if c.id == cid), None)
+            if cut is not None:
+                off = menu.addAction("Suppressed")
+                off.setCheckable(True)
+                off.setChecked(cut.suppressed)
+                off.triggered.connect(
+                    lambda: self.sketch_action_requested.emit("suppress",
+                                                              cid))
+                menu.addSeparator()
+                menu.addAction(icons.icon("delete", 16), "Delete"
+                               ).triggered.connect(
+                    lambda: self.sketch_action_requested.emit("delete_cut",
+                                                              cid))
                 show_tree_menu(menu, self, pos)
             return
 

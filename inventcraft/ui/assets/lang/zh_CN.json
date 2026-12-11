@@ -2053,6 +2053,22 @@
 "a face of %s": "%s 的一个面",
 "another part": "另一个零件",
 "Stop at Other Parts": "在其他零件处停止",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "到下一个会停在最先遇到的地方：本零件或装配体中它周围的零件。那些零件移动或改变时会随之更新。"
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "到下一个会停在最先遇到的地方：本零件或装配体中它周围的零件。那些零件移动或改变时会随之更新。",
+"Sketches": "草图",
+"Regions": "区域",
+"Only": "仅",
+"Assembly Extrude Cut": "装配体拉伸切除",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "选择要绘制草图的平面，或零部件的平面。按 Esc 取消。",
+"That is not a flat face: pick a plane or a flat face.": "这不是平面：请选择一个基准面或平面。",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "在装配体中绘制草图：使用草图选项卡的工具，完成后点完成草图。",
+"%s is in the assembly.": "%s 已在装配体中。",
+"Nothing was drawn, so no sketch.": "没有绘制任何内容，因此没有草图。",
+"Make a 2D Sketch in the assembly first: this is made from one.": "请先在装配体中创建二维草图：此功能由它生成。",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "在零件所在位置切除，零件自身文件不变。仅中未勾选任何项时，切除它遇到的所有零件。",
+"No points or circles in it to drill at": "其中没有可钻孔的点或圆",
+"%d hole(s): at its points and circle centres": "%d 个孔：位于其点和圆心",
+"Edit Sketch": "编辑草图",
+"Through All": "贯通",
+"Assembly Hole": "装配体孔"
 }
 }

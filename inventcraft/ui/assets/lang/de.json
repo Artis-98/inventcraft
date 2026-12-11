@@ -2053,6 +2053,22 @@
 "a face of %s": "eine Fläche von %s",
 "another part": "einem anderen Bauteil",
 "Stop at Other Parts": "An anderen Bauteilen stoppen",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Bis Nächste stoppt an dem, was zuerst getroffen wird: an diesem Bauteil oder an einem Bauteil daneben in der Baugruppe. Es folgt diesen Bauteilen, wenn sie sich bewegen oder ändern."
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "Bis Nächste stoppt an dem, was zuerst getroffen wird: an diesem Bauteil oder an einem Bauteil daneben in der Baugruppe. Es folgt diesen Bauteilen, wenn sie sich bewegen oder ändern.",
+"Sketches": "Skizzen",
+"Regions": "Bereiche",
+"Only": "Nur",
+"Assembly Extrude Cut": "Baugruppen-Extrusionsschnitt",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "Eine Ebene zum Skizzieren wählen oder eine ebene Fläche einer Komponente. Esc bricht ab.",
+"That is not a flat face: pick a plane or a flat face.": "Das ist keine ebene Fläche: eine Ebene oder ebene Fläche wählen.",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "Skizzieren in der Baugruppe: die Werkzeuge der Registerkarte Skizze, danach Skizze beenden.",
+"%s is in the assembly.": "%s ist in der Baugruppe.",
+"Nothing was drawn, so no sketch.": "Nichts gezeichnet, also keine Skizze.",
+"Make a 2D Sketch in the assembly first: this is made from one.": "Zuerst eine 2D-Skizze in der Baugruppe erstellen: daraus wird dies gemacht.",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "Geschnitten, wo die Bauteile sitzen; ihre Dateien bleiben unverändert. Ist unter Nur nichts angehakt, wird jedes getroffene Bauteil geschnitten.",
+"No points or circles in it to drill at": "Keine Punkte oder Kreise zum Bohren darin",
+"%d hole(s): at its points and circle centres": "%d Bohrung(en): an seinen Punkten und Kreismitten",
+"Edit Sketch": "Skizze bearbeiten",
+"Through All": "Durch alles",
+"Assembly Hole": "Baugruppenbohrung"
 }
 }

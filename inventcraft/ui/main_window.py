@@ -126,6 +126,9 @@ TAB_MANAGE = "Manage"
 # an assembly's own Manage tab: the parts list, parameters, options and
 # Save and Replace, out of the Assemble tab; it reads "Manage" too
 TAB_ASM_MANAGE = "Manage Assembly"
+# an assembly's own 3D Model tab, sketches and features of the assembly
+# itself (GitHub #56); it reads "3D Model" as the part's does
+TAB_ASM_MODEL = "Assembly Model"
 TAB_VIEW = "View"
 # what plugins add: a panel per plugin with its builders
 TAB_PLUGINS = "Plugins"
@@ -133,11 +136,13 @@ TAB_PLUGINS = "Plugins"
 # which ribbon tabs belong to which kind of document
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
              TAB_MANAGE, TAB_PLUGINS, TAB_VIEW)
-ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME, TAB_DESIGN,
-                 TAB_INSPECT, TAB_ASM_MANAGE, TAB_PLUGINS, TAB_VIEW)
+ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE, TAB_FRAME,
+                 TAB_DESIGN, TAB_INSPECT, TAB_ASM_MANAGE, TAB_PLUGINS,
+                 TAB_VIEW)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
 DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS)
-ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_EXPLODE, TAB_FRAME,
+ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
+            TAB_FRAME,
             TAB_DESIGN, TAB_CAM, TAB_DRAWING,
             TAB_ANNOTATE, TAB_DRAWING_TOOLS,
             TAB_MODEL_ANNOTATE,
@@ -381,6 +386,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spacemouse = SpaceMouse(puck, self)
         self.spacemouse_dialog: Optional[SpaceMouseDialog] = None
         self.assembly_ui = AssemblyController(self)
+        from .asm_sketch_ui import AssemblySketching
+        self.asm_sketch = AssemblySketching(self)
         from .annotate3d import ModelAnnotateTool
         self.model_annotate = ModelAnnotateTool(self)
         self.cam_ui = CamController(self)
@@ -863,6 +870,45 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("c_fix", "Ground",
                         "Pin the selected component so the solver leaves it"
                         ).clicked.connect(self.ground_selected_component)
+
+        # ------------------------------------------- the assembly's 3D Model
+        # sketches of the assembly itself and features made from them,
+        # cutting the parts where they sit (GitHub #56)
+        asm_model = r.add_tab(TAB_ASM_MODEL, label="3D Model")
+        panel = asm_model.add_panel("Sketch")
+        panel.add_big("sketch", "Start\n2D Sketch",
+                      "A sketch kept in the assembly, not in any part: on an "
+                      "origin or work plane, or a flat face of a component. "
+                      "For laying things out and for hole centres"
+                      ).clicked.connect(lambda: self.asm_sketch.start())
+        panel = asm_model.add_panel("Modify")
+        panel.add_big("extrude", "Extrude",
+                      "Cut an assembly sketch's regions through the parts "
+                      "where they sit; their own files are not changed"
+                      ).clicked.connect(lambda: self.asm_sketch.extrude())
+        panel.add_big("hole", "Hole",
+                      "A hole at each point and circle centre of an assembly "
+                      "sketch, through the parts where they sit"
+                      ).clicked.connect(lambda: self.asm_sketch.hole())
+        panel.add_small("cutout_for", "Cutout For",
+                        "A component's shape, and a clearance, cut out of "
+                        "others").clicked.connect(
+            lambda: self.assembly_ui.tools.cutout())
+        panel.add_small("holes_from", "Holes From",
+                        "Holes where another part's holes are"
+                        ).clicked.connect(
+            lambda: self.assembly_ui.tools.holes_from())
+        panel = asm_model.add_panel("Work Features")
+        panel.add_big("plane", "Plane",
+                      "A work plane of the assembly, to sketch on"
+                      ).clicked.connect(
+            lambda: self.assembly_ui.start_work_tool("plane"))
+        panel.add_small("axis", "Axis", "A work axis of the assembly"
+                        ).clicked.connect(
+            lambda: self.assembly_ui.start_work_tool("axis"))
+        panel.add_small("point", "Point", "A work point of the assembly"
+                        ).clicked.connect(
+            lambda: self.assembly_ui.start_work_tool("point"))
 
         # exploded views, for drawings and instructions
         from .explode_ui import ExplodePanel
@@ -6512,6 +6558,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.status_sketch.setText("")
             self.status_fix.hide()
             return
+        if self.asm_sketch.editing:
+            # a sketch of the assembly's own: it goes into the assembly
+            self.asm_sketch.finish()
+            return
         # the sketch's own edits become the part's undo steps, one each, so
         # after Finish Sketch Ctrl+Z goes back through them one at a time
         # rather than taking the whole sketch away (or, for a sketch opened
@@ -7016,6 +7066,21 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.in_cam:
             self.cam_ui.on_selection()
+            return
+        if self.in_assembly and self.asm_sketch.on_selection():
+            return
+        if self.in_assembly and self.asm_sketch.editing:
+            # sketching in the assembly: Project Geometry takes the edges
+            # of the components where they sit, as plain lines
+            if self.editor.tool == "project":
+                made = 0
+                for _oid, shape in self.viewport.selected_component_shapes():
+                    made += self.editor.project_one(shape)
+                self.viewport.clear_selection()
+                if made:
+                    self.status_message.setText(
+                        "Projected %d edge(s). Keep clicking, or Esc to "
+                        "finish." % made)
             return
         if self.in_assembly:
             self.assembly_ui.on_selection()
@@ -7742,6 +7807,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.viewport.clear_selection()
             return
         if self.in_assembly:
+            if self.asm_sketch.editing:
+                return   # the editor handles its own Esc
+            if self.asm_sketch.cancel_pick():
+                return
             if self.assembly_ui.on_escape():
                 return
             self.viewport.clear_selection()

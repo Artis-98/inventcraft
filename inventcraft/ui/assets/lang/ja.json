@@ -2053,6 +2053,22 @@
 "a face of %s": "%s の面",
 "another part": "別の部品",
 "Stop at Other Parts": "他の部品で止める",
-"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "次まで は最初に当たったもので止まります。この部品か、アセンブリ内の周りの部品です。それらが動いたり変わったりすると追従します。"
+"To Next stops at whatever it meets first: this part, or a part around it in the assembly.  It follows those parts when they move or change.": "次まで は最初に当たったもので止まります。この部品か、アセンブリ内の周りの部品です。それらが動いたり変わったりすると追従します。",
+"Sketches": "スケッチ",
+"Regions": "領域",
+"Only": "のみ",
+"Assembly Extrude Cut": "アセンブリ押し出しカット",
+"Pick a plane to sketch on, or a flat face of a component. Esc to cancel.": "スケッチする平面、またはコンポーネントの平らな面を選択します。Esc でキャンセル。",
+"That is not a flat face: pick a plane or a flat face.": "平らな面ではありません。平面か平らな面を選択してください。",
+"Sketching in the assembly: the Sketch tab's tools, Finish Sketch when done.": "アセンブリでスケッチ中: スケッチタブのツールを使い、終わったらスケッチを終了。",
+"%s is in the assembly.": "%s はアセンブリにあります。",
+"Nothing was drawn, so no sketch.": "何も描かれていないため、スケッチはありません。",
+"Make a 2D Sketch in the assembly first: this is made from one.": "先にアセンブリで2Dスケッチを作成してください。これはそこから作られます。",
+"Cut where the parts sit; the parts' own files are not changed.  Nothing ticked under Only cuts every part it meets.": "部品がある位置でカットし、部品自体のファイルは変わりません。「のみ」に何もチェックがなければ、当たるすべての部品をカットします。",
+"No points or circles in it to drill at": "穴をあける点や円がありません",
+"%d hole(s): at its points and circle centres": "%d 個の穴: 点と円の中心に",
+"Edit Sketch": "スケッチを編集",
+"Through All": "すべて貫通",
+"Assembly Hole": "アセンブリ穴"
 }
 }
