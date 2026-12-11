@@ -64,7 +64,7 @@ tabs = [win.ribbon.stack.widget(i).title
         for i in range(win.ribbon.stack.count())]
 check("tab order matches Inventor",
       tabs == ["Sheet Metal", "Flat Pattern", "3D Model", "Fabricate",
-               "Sketch", "Assemble", "Explode", "Frame", "Design", "CAM",
+               "Sketch", "Assemble", "Assembly Model", "Explode", "Frame", "Design", "CAM",
                "Place Views", "Annotate", "Tools", "Annotate Model",
                "Inspect", "Manage", "Manage Assembly", "Plugins",
                "View"], tabs)
