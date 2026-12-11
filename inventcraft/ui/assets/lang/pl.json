@@ -2001,6 +2001,10 @@
 "What goes into the file: which sheets, black lines, resolution": "Co trafia do pliku: które arkusze, czarne linie, rozdzielczość",
 "Value": "Wartość",
 "Expression": "Wyrażenie",
-"Name and Value": "Nazwa i wartość"
+"Name and Value": "Nazwa i wartość",
+"The new language shows once InventCraft restarts.": "Nowy język pojawi się po ponownym uruchomieniu InventCraft.",
+"The new colour scheme shows once InventCraft restarts.": "Nowy schemat kolorów pojawi się po ponownym uruchomieniu InventCraft.",
+"Save these preferences and start InventCraft again; it asks about unsaved work first": "Zapisz te preferencje i uruchom InventCraft ponownie; najpierw zapyta o niezapisaną pracę",
+"InventCraft could not be started again. Close it and open it as usual.": "Nie udało się ponownie uruchomić InventCraft. Zamknij go i otwórz jak zwykle."
 }
 }

@@ -252,6 +252,12 @@ class PreferencesDialog(QtWidgets.QDialog):
             "The language of the window. It changes when InventCraft is "
             "started again; anything not yet translated stays in English.")
         form.addRow("Language", self.language_combo)
+        self.language_note = self._restart_note(
+            "The new language shows once InventCraft restarts.")
+        form.addRow("", self.language_note)
+        self.language_combo.currentIndexChanged.connect(
+            lambda _i: self._show_restart_notes())
+        self._show_restart_notes()
         return page
 
     def _file_page(self) -> QtWidgets.QWidget:
@@ -333,6 +339,12 @@ class PreferencesDialog(QtWidgets.QDialog):
             "below belong to the scheme in use now, and each scheme keeps "
             "its own.")
         form.addRow("Colour scheme", self.theme_combo)
+        self.theme_note = self._restart_note(
+            "The new colour scheme shows once InventCraft restarts.")
+        form.addRow("", self.theme_note)
+        self.theme_combo.currentIndexChanged.connect(
+            lambda _i: self._show_restart_notes())
+        self._show_restart_notes()
         self.colour_buttons: Dict[str, ColourButton] = {}
         for key, label in self.COLOURS:
             button = ColourButton(as_hex(getattr(C, key)))
@@ -603,6 +615,48 @@ class PreferencesDialog(QtWidgets.QDialog):
                 orbit = next(k for k in core_prefs.ORBIT_BUTTONS
                              if k != pan)
         self._set_mouse(orbit, pan)
+
+    # -- what needs a restart ------------------------------------------------
+
+    def _restart_note(self, text: str) -> QtWidgets.QWidget:
+        """A line saying a choice shows only after a restart, and a button
+        that restarts now: hidden until the choice differs from what the
+        window was started with."""
+        holder = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        label = QtWidgets.QLabel(text)
+        label.setWordWrap(True)
+        label.setStyleSheet("color: %s;" % C.warn)
+        button = QtWidgets.QPushButton("Restart Now")
+        button.setToolTip("Save these preferences and start InventCraft "
+                          "again; it asks about unsaved work first")
+        button.clicked.connect(self._restart_now)
+        row.addWidget(label, 1)
+        row.addWidget(button)
+        holder.setVisible(False)
+        return holder
+
+    def _show_restart_notes(self) -> None:
+        from . import i18n
+        theme_note = getattr(self, "theme_note", None)
+        if theme_note is not None:
+            theme_note.setVisible(
+                (self.theme_combo.currentData() or "") != current_theme())
+        language_note = getattr(self, "language_note", None)
+        if language_note is not None:
+            language_note.setVisible(
+                (self.language_combo.currentData() or "en") != i18n.current())
+
+    def _restart_now(self) -> None:
+        self.apply()
+        host = self.parent()
+        while host is not None and not hasattr(host, "restart_app"):
+            host = host.parent()
+        if host is None:
+            return
+        self.accept()
+        host.restart_app()
 
     # -- saving -------------------------------------------------------------
 

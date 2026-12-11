@@ -2001,6 +2001,10 @@
 "What goes into the file: which sheets, black lines, resolution": "Что попадёт в файл: какие листы, чёрные линии, разрешение",
 "Value": "Значение",
 "Expression": "Выражение",
-"Name and Value": "Имя и значение"
+"Name and Value": "Имя и значение",
+"The new language shows once InventCraft restarts.": "Новый язык появится после перезапуска InventCraft.",
+"The new colour scheme shows once InventCraft restarts.": "Новая цветовая схема появится после перезапуска InventCraft.",
+"Save these preferences and start InventCraft again; it asks about unsaved work first": "Сохранить эти настройки и перезапустить InventCraft; сначала спросит о несохранённой работе",
+"InventCraft could not be started again. Close it and open it as usual.": "Не удалось перезапустить InventCraft. Закройте его и откройте как обычно."
 }
 }

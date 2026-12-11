@@ -9262,6 +9262,27 @@ class MainWindow(QtWidgets.QMainWindow):
                 return True, handled
         return super().nativeEvent(event_type, message)
 
+    def restart_app(self) -> bool:
+        """Start InventCraft again: what a new colour scheme or language
+        waits for.  Unsaved work is asked about first, and Cancel keeps
+        this window as it is."""
+        if not self._confirm_discard():
+            return False
+        if getattr(sys, "frozen", False):
+            program, args = sys.executable, sys.argv[1:]
+        else:
+            program, args = sys.executable, list(sys.argv)
+        if not QtCore.QProcess.startDetached(program, args, os.getcwd()):
+            QtWidgets.QMessageBox.warning(
+                self, "Restart InventCraft",
+                "InventCraft could not be started again. Close it and "
+                "open it as usual.")
+            return False
+        # asked already, above: closing must not ask a second time
+        self._closing_for_update = True
+        self.close()
+        return True
+
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         # Restarting for an update has already asked about unsaved work,
         # and asking twice would be its own small insult.

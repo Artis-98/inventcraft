@@ -40,13 +40,12 @@ def splash_picture(credit: str = "Model by @your-name") -> QtGui.QPixmap:
     splash = Splash(__version__)
     splash.status = "Loading"
     picture = splash.grab()
-    splash.deleteLater()
     p = QtGui.QPainter(picture)
     p.setRenderHint(QtGui.QPainter.Antialiasing)
     # where the machine stands: right of the panel's middle, over its edge
     spot = QtCore.QRectF(picture.width() * 0.47, picture.height() * 0.04,
                          picture.width() * 0.51, picture.height() * 0.86)
-    pen = QtGui.QPen(QtGui.QColor("#f5b301"), 3, QtCore.Qt.DashLine)
+    pen = QtGui.QPen(splash.colour, 3, QtCore.Qt.DashLine)
     p.setPen(pen)
     p.setBrush(QtCore.Qt.NoBrush)
     p.drawRoundedRect(spot, 14, 14)
@@ -59,11 +58,14 @@ def splash_picture(credit: str = "Model by @your-name") -> QtGui.QPixmap:
                picture.width() - width - 4.0)
     label = QtCore.QRectF(left, spot.bottom() - 2, width, 34)
     p.setPen(QtCore.Qt.NoPen)
-    p.setBrush(QtGui.QColor(20, 31, 53, 225))
+    label_ground = QtGui.QColor(splash.deep)
+    label_ground.setAlpha(225)
+    p.setBrush(label_ground)
     p.drawRoundedRect(label, 8, 8)
     p.setPen(QtGui.QColor("white"))
     p.drawText(label, QtCore.Qt.AlignCenter, text)
     p.end()
+    splash.deleteLater()
     return picture
 
 

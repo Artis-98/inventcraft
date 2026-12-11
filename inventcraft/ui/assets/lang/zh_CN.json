@@ -2001,6 +2001,10 @@
 "What goes into the file: which sheets, black lines, resolution": "文件包含的内容：哪些图纸、黑色线条、分辨率",
 "Value": "值",
 "Expression": "表达式",
-"Name and Value": "名称和值"
+"Name and Value": "名称和值",
+"The new language shows once InventCraft restarts.": "重新启动 InventCraft 后显示新语言。",
+"The new colour scheme shows once InventCraft restarts.": "重新启动 InventCraft 后显示新配色方案。",
+"Save these preferences and start InventCraft again; it asks about unsaved work first": "保存这些首选项并重新启动 InventCraft；会先询问未保存的工作",
+"InventCraft could not be started again. Close it and open it as usual.": "无法重新启动 InventCraft。请关闭后照常打开。"
 }
 }

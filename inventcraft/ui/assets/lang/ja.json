@@ -2001,6 +2001,10 @@
 "What goes into the file: which sheets, black lines, resolution": "ファイルに含める内容: シート、黒線、解像度",
 "Value": "値",
 "Expression": "式",
-"Name and Value": "名前と値"
+"Name and Value": "名前と値",
+"The new language shows once InventCraft restarts.": "新しい言語は InventCraft の再起動後に表示されます。",
+"The new colour scheme shows once InventCraft restarts.": "新しい配色は InventCraft の再起動後に表示されます。",
+"Save these preferences and start InventCraft again; it asks about unsaved work first": "この設定を保存して InventCraft を再起動します。未保存の作業は先に確認します",
+"InventCraft could not be started again. Close it and open it as usual.": "InventCraft を再起動できませんでした。閉じてからいつもどおり開いてください。"
 }
 }
