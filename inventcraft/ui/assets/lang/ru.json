@@ -2042,6 +2042,13 @@
 "Not moved: there it breaks %s, so %s stays where it was.": "Не перемещено: там это ломает %s, поэтому %s остаётся на месте.",
 "Show or hide the picked components (assembly)": "Показать или скрыть выбранные компоненты (сборка)",
 "See-through or solid, the picked components (assembly)": "Выбранные компоненты прозрачные или сплошные (сборка)",
-"Pick components in the view or the tree first.": "Сначала выберите компоненты в виде или дереве."
+"Pick components in the view or the tree first.": "Сначала выберите компоненты в виде или дереве.",
+"Save a Copy...": "Сохранить копию...",
+"Load...": "Загрузить...",
+"Write these preferences to a file of your choice, to keep or to take to another computer": "Записать эти настройки в выбранный файл, чтобы сохранить или перенести на другой компьютер",
+"Take preferences from a copy saved before": "Взять настройки из ранее сохранённой копии",
+"Save a Copy of the Preferences": "Сохранить копию настроек",
+"Load Preferences": "Загрузить настройки",
+"%s is not a copy of InventCraft's preferences.": "%s не является копией настроек InventCraft."
 }
 }

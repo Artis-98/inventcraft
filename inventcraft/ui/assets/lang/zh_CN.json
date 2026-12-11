@@ -2042,6 +2042,13 @@
 "Not moved: there it breaks %s, so %s stays where it was.": "未移动：移到那里会破坏 %s，因此 %s 保持原位。",
 "Show or hide the picked components (assembly)": "显示或隐藏所选零部件（装配体）",
 "See-through or solid, the picked components (assembly)": "所选零部件透明或实体（装配体）",
-"Pick components in the view or the tree first.": "请先在视图或树中选择零部件。"
+"Pick components in the view or the tree first.": "请先在视图或树中选择零部件。",
+"Save a Copy...": "保存副本...",
+"Load...": "加载...",
+"Write these preferences to a file of your choice, to keep or to take to another computer": "将这些首选项写入您选择的文件，以便保存或带到另一台计算机",
+"Take preferences from a copy saved before": "从之前保存的副本读取首选项",
+"Save a Copy of the Preferences": "保存首选项副本",
+"Load Preferences": "加载首选项",
+"%s is not a copy of InventCraft's preferences.": "%s 不是 InventCraft 首选项的副本。"
 }
 }

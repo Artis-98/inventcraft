@@ -2042,6 +2042,13 @@
 "Not moved: there it breaks %s, so %s stays where it was.": "移動しません: そこでは %s が壊れるため、%s は元の位置のままです。",
 "Show or hide the picked components (assembly)": "選択したコンポーネントの表示/非表示（アセンブリ）",
 "See-through or solid, the picked components (assembly)": "選択したコンポーネントを透明/不透明（アセンブリ）",
-"Pick components in the view or the tree first.": "先にビューかツリーでコンポーネントを選択してください。"
+"Pick components in the view or the tree first.": "先にビューかツリーでコンポーネントを選択してください。",
+"Save a Copy...": "コピーを保存...",
+"Load...": "読み込み...",
+"Write these preferences to a file of your choice, to keep or to take to another computer": "この設定を任意のファイルに書き出し、保管や別のコンピュータへの移行に使います",
+"Take preferences from a copy saved before": "以前に保存したコピーから設定を読み込みます",
+"Save a Copy of the Preferences": "設定のコピーを保存",
+"Load Preferences": "設定を読み込み",
+"%s is not a copy of InventCraft's preferences.": "%s は InventCraft の設定のコピーではありません。"
 }
 }

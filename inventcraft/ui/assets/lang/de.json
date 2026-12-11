@@ -2042,6 +2042,13 @@
 "Not moved: there it breaks %s, so %s stays where it was.": "Nicht verschoben: dort würde es %s beschädigen, daher bleibt %s, wo es war.",
 "Show or hide the picked components (assembly)": "Gewählte Komponenten ein- oder ausblenden (Baugruppe)",
 "See-through or solid, the picked components (assembly)": "Gewählte Komponenten durchsichtig oder massiv (Baugruppe)",
-"Pick components in the view or the tree first.": "Zuerst Komponenten in der Ansicht oder im Baum wählen."
+"Pick components in the view or the tree first.": "Zuerst Komponenten in der Ansicht oder im Baum wählen.",
+"Save a Copy...": "Kopie speichern...",
+"Load...": "Laden...",
+"Write these preferences to a file of your choice, to keep or to take to another computer": "Diese Einstellungen in eine Datei Ihrer Wahl schreiben, zum Aufbewahren oder für einen anderen Computer",
+"Take preferences from a copy saved before": "Einstellungen aus einer früher gespeicherten Kopie übernehmen",
+"Save a Copy of the Preferences": "Kopie der Einstellungen speichern",
+"Load Preferences": "Einstellungen laden",
+"%s is not a copy of InventCraft's preferences.": "%s ist keine Kopie der InventCraft-Einstellungen."
 }
 }

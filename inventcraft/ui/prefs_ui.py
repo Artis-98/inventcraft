@@ -10,6 +10,8 @@ has no business travelling inside a file somebody else will open.
 
 from __future__ import annotations
 
+import os
+
 from typing import Dict
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -106,7 +108,21 @@ class PreferencesDialog(QtWidgets.QDialog):
         where = QtWidgets.QLabel("Kept in %s" % core_prefs.config_path())
         where.setProperty("hint", True)
         where.setWordWrap(True)
-        root.addWidget(where)
+        # a copy of them anywhere, and one read back: for a second computer,
+        # or a backup before trying things (GitHub #58)
+        kept = QtWidgets.QHBoxLayout()
+        kept.addWidget(where, 1)
+        save_copy = QtWidgets.QPushButton("Save a Copy...")
+        save_copy.setToolTip("Write these preferences to a file of your "
+                             "choice, to keep or to take to another "
+                             "computer")
+        save_copy.clicked.connect(self.save_copy)
+        load = QtWidgets.QPushButton("Load...")
+        load.setToolTip("Take preferences from a copy saved before")
+        load.clicked.connect(self.load_copy)
+        kept.addWidget(save_copy)
+        kept.addWidget(load)
+        root.addLayout(kept)
 
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
@@ -658,6 +674,68 @@ class PreferencesDialog(QtWidgets.QDialog):
             return
         self.accept()
         host.restart_app()
+
+    # -- a copy of them -----------------------------------------------------
+
+    def save_copy(self, path: str = "") -> str:
+        """These preferences, as set in the window now, written to a file
+        of the person's choosing; its path, or "" when cancelled."""
+        if not path:
+            start = os.path.join(QtCore.QStandardPaths.writableLocation(
+                QtCore.QStandardPaths.DocumentsLocation),
+                "InventCraft preferences.json")
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Save a Copy of the Preferences", start,
+                "Preferences (*.json)")
+        if not path:
+            return ""
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        self.apply()
+        try:
+            self.prefs.save(path)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(
+                self, "Save a Copy", "Could not write %s: %s" % (path, exc))
+            return ""
+        return path
+
+    def load_copy(self, path: str = "") -> bool:
+        """Preferences taken from a copy saved before: in use at once,
+        the colour scheme and language from the next start."""
+        import json
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Load Preferences", QtCore.QStandardPaths
+                .writableLocation(QtCore.QStandardPaths.DocumentsLocation),
+                "Preferences (*.json)")
+        if not path:
+            return False
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(
+                self, "Load Preferences", "Could not read %s: %s"
+                % (os.path.basename(path), exc))
+            return False
+        if not isinstance(data, dict) or not (
+                {"theme", "units", "shortcuts", "language"} & set(data)):
+            QtWidgets.QMessageBox.warning(
+                self, "Load Preferences",
+                "%s is not a copy of InventCraft's preferences."
+                % os.path.basename(path))
+            return False
+        loaded = core_prefs.Preferences.from_dict(data)
+        loaded.save()
+        core_prefs.reset()
+        self.prefs = core_prefs.prefs()
+        apply_colours(self.prefs.colours_for(current_theme()))
+        self.display_changed.emit()
+        # the window's fields hold the old values: closed without saving
+        # them over what was just loaded
+        self.reject()
+        return True
 
     # -- saving -------------------------------------------------------------
 
