@@ -2128,6 +2128,7 @@
 "Center Point of Torus": "圆环的中心点",
 "Grounded Point": "固定点",
 "Pick a corner or a point: the point stays there, grounded, whatever moves after": "选择一个角点或点：该点固定在那里，之后无论什么移动都不变",
-"grounded": "固定"
+"grounded": "固定",
+"Pick, and what is picked says which": "选择，所选内容决定方式"
 }
 }

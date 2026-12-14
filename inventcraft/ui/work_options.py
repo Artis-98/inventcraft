@@ -243,16 +243,49 @@ class PartWorkPick:
             feature.name, feature.summary().split(": ", 1)[-1]))
 
 
+# the menu's groups, as Inventor separates them
+GROUPS = {
+    "plane": [["offset", "plane_point", "midplane", "torus_mid"],
+              ["line_plane", "three_points", "two_lines"],
+              ["tangent_edge", "tangent_point", "tangent_plane"],
+              ["line_point", "normal_curve"]],
+    "axis": [["on_line", "line_point"],
+             ["two_points", "two_planes", "plane_point", "centre"]],
+    "point": [["grounded"], ["on_point"],
+              ["three_planes", "two_lines", "plane_line"],
+              ["centre", "torus_centre"]],
+}
+TITLES = {"plane": "Plane", "axis": "Axis", "point": "Point"}
+MENU_ICON = 32
+
+
 def option_menu(host, kind: str, starter) -> QtWidgets.QMenu:
-    """The drop-down of a Plane, Axis or Point button: Inventor's list."""
+    """The drop-down of a Plane, Axis or Point button, as Inventor's: the
+    button's own way first, then every option in its group, each with a
+    picture big enough to tell them apart."""
+    from PySide6 import QtCore
     from . import i18n, icons
     menu = QtWidgets.QMenu(host)
+    menu.setObjectName("WorkOptionMenu")
+    menu.setStyleSheet(
+        "QMenu#WorkOptionMenu { icon-size: %dpx; }"
+        "QMenu#WorkOptionMenu::item { padding: 7px 22px 7px 10px; }"
+        "QMenu#WorkOptionMenu::icon { padding-left: 8px; }" % MENU_ICON)
     prefix = {"plane": "wp_", "axis": "wa_", "point": "wpt_"}[kind]
-    for key, text, _needs, hint in workgeom.OPTIONS[kind]:
-        # a picture of each, rendered (tools/icons/models_work.py)
-        action = menu.addAction(icons.icon(prefix + key, 20), i18n.tr(text))
-        action.setToolTip(i18n.tr(hint))
-        action.triggered.connect(
-            lambda _=False, k=key: starter(kind, k))
+    first = menu.addAction(icons.icon(kind, MENU_ICON),
+                           i18n.tr(TITLES[kind]))
+    first.setToolTip(i18n.tr("Pick, and what is picked says which"))
+    first.triggered.connect(lambda _=False: starter(kind, ""))
+    texts = {o[0]: o for o in workgeom.OPTIONS[kind]}
+    for group in GROUPS[kind]:
+        menu.addSeparator()
+        for key in group:
+            _key, text, _needs, hint = texts[key]
+            # a picture of each, rendered (tools/icons/models_work.py)
+            action = menu.addAction(icons.icon(prefix + key, MENU_ICON),
+                                    i18n.tr(text))
+            action.setToolTip(i18n.tr(hint))
+            action.triggered.connect(
+                lambda _=False, k=key: starter(kind, k))
     menu.setToolTipsVisible(True)
     return menu

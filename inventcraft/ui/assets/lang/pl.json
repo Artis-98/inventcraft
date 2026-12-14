@@ -2128,6 +2128,7 @@
 "Center Point of Torus": "Środek torusa",
 "Grounded Point": "Punkt zakotwiczony",
 "Pick a corner or a point: the point stays there, grounded, whatever moves after": "Wybierz narożnik lub punkt: punkt zostaje tam zakotwiczony, cokolwiek się potem ruszy",
-"grounded": "zakotwiczony"
+"grounded": "zakotwiczony",
+"Pick, and what is picked says which": "Wybierz, a wybrane zdecyduje, który"
 }
 }

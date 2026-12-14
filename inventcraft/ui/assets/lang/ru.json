@@ -2128,6 +2128,7 @@
 "Center Point of Torus": "Центр тора",
 "Grounded Point": "Закреплённая точка",
 "Pick a corner or a point: the point stays there, grounded, whatever moves after": "Выберите угол или точку: точка останется там закреплённой, что бы ни двигалось",
-"grounded": "закреплён"
+"grounded": "закреплён",
+"Pick, and what is picked says which": "Выберите, и выбранное определит вариант"
 }
 }

@@ -2128,6 +2128,7 @@
 "Center Point of Torus": "トーラスの中心点",
 "Grounded Point": "固定点",
 "Pick a corner or a point: the point stays there, grounded, whatever moves after": "角か点を選びます。点はそこに固定され、後で何が動いてもそのままです",
-"grounded": "固定"
+"grounded": "固定",
+"Pick, and what is picked says which": "選択すると、選んだものから種類が決まります"
 }
 }

@@ -2128,6 +2128,7 @@
 "Center Point of Torus": "Mittelpunkt des Torus",
 "Grounded Point": "Fixierter Punkt",
 "Pick a corner or a point: the point stays there, grounded, whatever moves after": "Eine Ecke oder einen Punkt wählen: der Punkt bleibt dort fixiert, was sich danach auch bewegt",
-"grounded": "fixiert"
+"grounded": "fixiert",
+"Pick, and what is picked says which": "Wählen, und das Gewählte bestimmt die Art"
 }
 }

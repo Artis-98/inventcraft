@@ -7174,6 +7174,12 @@ class MainWindow(QtWidgets.QMainWindow):
         button.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
 
     def _part_work_option(self, kind: str, mode: str) -> None:
+        if not mode:
+            # the button's own way: the picks say which
+            {"plane": self.start_work_plane, "axis": self.start_work_axis,
+             "point": lambda: self.work_pick.start("point", "on_point")
+             }[kind]()
+            return
         if kind == "plane" and mode == "offset":
             self.start_work_plane()
             return

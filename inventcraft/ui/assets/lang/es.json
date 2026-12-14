@@ -2128,6 +2128,7 @@
 "Center Point of Torus": "Punto central del toro",
 "Grounded Point": "Punto fijo",
 "Pick a corner or a point: the point stays there, grounded, whatever moves after": "Elija una esquina o un punto: el punto queda fijo ahí, se mueva lo que se mueva",
-"grounded": "fijo"
+"grounded": "fijo",
+"Pick, and what is picked says which": "Elija, y lo elegido decide cuál"
 }
 }
