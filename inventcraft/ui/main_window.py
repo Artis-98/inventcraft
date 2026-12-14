@@ -5133,7 +5133,11 @@ class MainWindow(QtWidgets.QMainWindow):
         with self.viewport.collecting() as drawn:
             for p in (getattr(self.document, "work_points", {}) or
                       {}).values():
-                self.viewport.draw_point(tuple(p), C.accent, 6.0)
+                # a small dot, as Inventor's (no axes, no name)
+                from OCP.Aspect import Aspect_TypeOfMarker
+                self.viewport.draw_point(
+                    tuple(p), C.warn, 3.0,
+                    marker=Aspect_TypeOfMarker.Aspect_TOM_POINT)
         self._work_points_drawn = list(drawn)
 
     def _draw_decals(self) -> None:

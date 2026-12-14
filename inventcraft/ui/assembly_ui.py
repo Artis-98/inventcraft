@@ -1618,6 +1618,7 @@ class AssemblyController(QtCore.QObject):
                 axes[key] = (tuple(o[k] - d[k] * h for k in range(3)),
                              tuple(o[k] + d[k] * h for k in range(3)))
         from ..core import asm_work
+        dots = []
         for w in (getattr(doc, "work", None) or []) if doc else []:
             if not w.visible:
                 continue
@@ -1625,21 +1626,31 @@ class AssemblyController(QtCore.QObject):
             if frame is None:
                 continue
             key = "work:%d" % w.id
-            labels[key] = w.name
             o, d = frame.origin, frame.direction
+            if w.kind == asm_work.POINT_KIND:
+                # a work point is a small dot, as Inventor's: no axes through
+                # it and no name beside it
+                dots.append(o)
+                continue
+            labels[key] = w.name
             if w.kind == asm_work.PLANE_KIND:
                 planes[key] = SketchPlane(o, d, _square_to(d), key)
             elif w.kind == asm_work.AXIS_KIND:
                 h = size / 2.0
                 axes[key] = (tuple(o[k] - d[k] * h for k in range(3)),
                              tuple(o[k] + d[k] * h for k in range(3)))
-            else:
-                h = size / 20.0
-                for n, u in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
-                    axes["%s:%d" % (key, n)] = (
-                        tuple(o[k] - u[k] * h for k in range(3)),
-                        tuple(o[k] + u[k] * h for k in range(3)))
         self.viewport.show_planes(planes, size, labels, axes)
+        self._draw_work_dots(dots)
+
+    def _draw_work_dots(self, dots) -> None:
+        vp = self.viewport
+        vp.remove_drawn(getattr(self, "_work_dots", []))
+        with vp.collecting() as drawn:
+            for o in dots:
+                vp.draw_point(tuple(o), C.warn, 3.0,
+                              marker=_DOT)
+        self._work_dots = list(drawn)
+        vp.redraw()
 
     # ------------------------------------- the assembly's work features
 
@@ -1668,11 +1679,8 @@ class AssemblyController(QtCore.QObject):
                          tuple(o[k] + d[k] * h for k in range(3)),
                          colour, 2.4)
         else:
-            h = size / 16.0
-            for u in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
-                vp.draw_edge(tuple(o[k] - u[k] * h for k in range(3)),
-                             tuple(o[k] + u[k] * h for k in range(3)),
-                             colour, 2.4)
+            # lit up as a slightly bigger dot, not a cross
+            vp.draw_point(tuple(o), colour, 5.0, marker=_DOT)
 
     def work_clicked(self, item_id: int) -> None:
         """A work item clicked in the tree: into the constraint being made,
@@ -3688,6 +3696,14 @@ def _square_to(d):
 def asm_work_frame(doc, item):
     from ..core import asm_work
     return asm_work.world_frame(doc, item)
+
+
+def _dot_marker():
+    from OCP.Aspect import Aspect_TypeOfMarker
+    return Aspect_TypeOfMarker.Aspect_TOM_POINT
+
+
+_DOT = _dot_marker()
 
 
 def _sketch_plane(frame, name: str):
