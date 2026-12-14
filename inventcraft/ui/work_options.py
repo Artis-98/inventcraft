@@ -53,9 +53,6 @@ class PartWorkPick:
             host._end_plane_tool()
         host.close_dialogs()
         self.cancel(quiet=True)
-        if kind == "point" and mode == "grounded":
-            self._grounded()
-            return
         vp = host.viewport
         vp.clear_selection()
         self.kind, self.mode = kind, mode
@@ -201,6 +198,7 @@ class PartWorkPick:
         host = self.host
         doc = host.document
         kind, mode, refs = self.kind, self.mode, list(self.refs)
+        self.frames_made = list(self.frames)
         self.cancel(quiet=True)
         if kind == "plane":
             feature = WorkPlaneFeature()
@@ -213,24 +211,16 @@ class PartWorkPick:
             feature.mode = "picks"
             feature.pick_mode = mode
             feature.refs = refs
+        elif mode == "grounded":
+            # where the pick is now, and no longer tied to it
+            feature = WorkPointFeature()
+            feature.mode = "grounded"
+            feature.at = tuple("%g" % round(c, 9)
+                               for c in self.frames_made[0].origin)
         else:
             feature = WorkPointFeature()
             feature.pick_mode = mode
             feature.refs = refs
-        self._add(feature)
-
-    def _grounded(self) -> None:
-        from ..core.features import WorkPointFeature
-        text, ok = QtWidgets.QInputDialog.getText(
-            self.host, "Grounded Point", "X, Y, Z", text="0, 0, 0")
-        if not ok:
-            return
-        values = [v.strip() or "0" for v in text.replace(";", ",")
-                  .split(",")][:3]
-        values += ["0"] * (3 - len(values))
-        feature = WorkPointFeature()
-        feature.mode = "grounded"
-        feature.at = tuple(values)
         self._add(feature)
 
     def _add(self, feature) -> None:
@@ -262,9 +252,5 @@ def option_menu(host, kind: str, starter) -> QtWidgets.QMenu:
         action.setToolTip(i18n.tr(hint))
         action.triggered.connect(
             lambda _=False, k=key: starter(kind, k))
-    if kind == "point":
-        menu.addSeparator()
-        menu.addAction(i18n.tr("Grounded Point")).triggered.connect(
-            lambda: starter(kind, "grounded"))
     menu.setToolTipsVisible(True)
     return menu

@@ -2126,6 +2126,8 @@
 "Intersection of Plane and Line": "Intersection d'un plan et d'une ligne",
 "Center Point of Loop of Edges": "Centre d'une boucle d'arêtes",
 "Center Point of Torus": "Centre du tore",
-"Grounded Point": "Point fixe"
+"Grounded Point": "Point fixe",
+"Pick a corner or a point: the point stays there, grounded, whatever moves after": "Choisissez un coin ou un point : le point reste fixé là, quoi qu'il bouge ensuite",
+"grounded": "fixé"
 }
 }

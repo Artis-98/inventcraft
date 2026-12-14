@@ -68,6 +68,8 @@ def made_from(kind: str, mode: str) -> str:
     from . import workgeom
     found = workgeom.option(kind, mode) if kind in workgeom.OPTIONS \
         else None
+    if kind == "point" and mode == "fixed":
+        return "grounded"
     if found is not None and mode not in ("offset",):
         return found[1][0].lower() + found[1][1:]
     return MADE_FROM.get(mode, mode)

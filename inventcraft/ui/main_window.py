@@ -7177,27 +7177,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _asm_work_option(self, kind: str, mode: str) -> None:
         ui = self.assembly_ui
-        if mode == "grounded":
-            text, ok = QtWidgets.QInputDialog.getText(
-                self, "Grounded Point", "X, Y, Z", text="0, 0, 0")
-            if not ok or self.assembly is None:
-                return
-            try:
-                xyz = [float(v.strip() or 0) for v in text.replace(
-                    ";", ",").split(",")][:3]
-            except ValueError:
-                return
-            xyz += [0.0] * (3 - len(xyz))
-            from ..core import asm_work
-            doc = self.assembly
-            doc.push_undo()
-            asm_work.add(doc, "point", mode="fixed", refs=[{"frame": {
-                "kind": "point", "origin": xyz, "direction": [0, 0, 1],
-                "radius": 0.0, "label": ""}}])
-            doc.modified = True
-            ui.rebuild()
-            ui.show_planes()
-            return
         ui.start_work_tool(kind, "" if mode == "offset" else mode)
 
     def _on_viewport_selection(self) -> None:

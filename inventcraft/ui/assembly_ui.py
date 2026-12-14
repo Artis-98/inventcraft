@@ -1974,6 +1974,12 @@ class AssemblyController(QtCore.QObject):
         self._work_picks.append((what, ref, frame))
         if workgeom.complete(kind, mode, frames):
             refs = [p[1] for p in self._work_picks]
+            if mode == "grounded":
+                # put down where the corner is, then grounded there: it does
+                # not follow the part (Inventor's Grounded Point)
+                self._make_work("fixed", [{"frame": workgeom.make(
+                    kind, mode, frames).to_dict()}])
+                return
             self._make_work(mode, refs,
                             angle="90" if mode == "line_plane" else "0")
             return

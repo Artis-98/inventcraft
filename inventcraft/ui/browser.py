@@ -370,6 +370,10 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                 if isinstance(feature, SketchFeature) else None
             pinned = (sketch is not None and getattr(
                 sketch, "solve_message", "") == "fully constrained")
+            # and a grounded work point its pin too (GitHub #59)
+            pinned = pinned or (feature.type_name == "workpoint"
+                                and getattr(feature, "mode", "") ==
+                                "grounded")
             # a fully constrained sketch wears a pin, as in Inventor
             item.setIcon(0, icons.pinned(icon, 16) if pinned
                          else icons.icon(icon, 16))

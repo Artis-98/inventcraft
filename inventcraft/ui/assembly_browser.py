@@ -346,7 +346,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             folder.setData(0, ROLE_KIND, "work_folder")
             for w in work:
                 row = QtWidgets.QTreeWidgetItem(folder, [w.name])
-                row.setIcon(0, icons.icon(w.kind, 16))
+                # a grounded one wears a pin, as Inventor's (GitHub #59)
+                row.setIcon(0, icons.pinned(w.kind, 16) if w.mode == "fixed"
+                            else icons.icon(w.kind, 16))
                 row.setData(0, ROLE_KIND, "work")
                 row.setData(0, ROLE_ID, w.id)
                 row.setToolTip(0, w.describe() + (

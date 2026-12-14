@@ -2126,6 +2126,8 @@
 "Intersection of Plane and Line": "Intersección de plano y línea",
 "Center Point of Loop of Edges": "Punto central de bucle de aristas",
 "Center Point of Torus": "Punto central del toro",
-"Grounded Point": "Punto fijo"
+"Grounded Point": "Punto fijo",
+"Pick a corner or a point: the point stays there, grounded, whatever moves after": "Elija una esquina o un punto: el punto queda fijo ahí, se mueva lo que se mueva",
+"grounded": "fijo"
 }
 }

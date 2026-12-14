@@ -2126,6 +2126,8 @@
 "Intersection of Plane and Line": "Przecięcie płaszczyzny i linii",
 "Center Point of Loop of Edges": "Środek pętli krawędzi",
 "Center Point of Torus": "Środek torusa",
-"Grounded Point": "Punkt zakotwiczony"
+"Grounded Point": "Punkt zakotwiczony",
+"Pick a corner or a point: the point stays there, grounded, whatever moves after": "Wybierz narożnik lub punkt: punkt zostaje tam zakotwiczony, cokolwiek się potem ruszy",
+"grounded": "zakotwiczony"
 }
 }

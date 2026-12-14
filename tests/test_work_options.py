@@ -67,20 +67,26 @@ check("a plane where a point is wanted: refused", len(pick.frames) == before
       win.status_message.text())
 pick.cancel()
 
-print("Grounded point, then an axis Normal to Plane through it")
-QtWidgets.QInputDialog.getText = staticmethod(
-    lambda *a, **k: ("5, 6, 7", True))
+print("Grounded point on a corner, then an axis Normal to Plane through it")
+from OCP.BRep import BRep_Tool  # noqa: E402
+from OCP.TopoDS import TopoDS  # noqa: E402
+corner = next(v for v in kernel.explore(doc.shape, kernel.TopAbs_VERTEX)
+              if all(abs(a - b) < 1e-6 for a, b in zip(
+                  (lambda q: (q.X(), q.Y(), q.Z()))(
+                      BRep_Tool.Pnt_s(TopoDS.Vertex_s(v))), (40, 30, 20))))
 win._part_work_option("point", "grounded")
+pick._take(pick._captured("vertex", corner))
 point = doc.features[-1]
 check("a grounded work point", point.type_name == "workpoint"
-      and doc.work_points.get(point.name) == (5.0, 6.0, 7.0),
+      and point.mode == "grounded"
+      and doc.work_points.get(point.name) == (40.0, 30.0, 20.0),
       doc.work_points)
 win._part_work_option("axis", "plane_point")
 pick.on_tree("plane", "XY")
 pick.on_tree("feature", str(point.id))
 axis = doc.features[-1]
 check("an axis square to XY through it", axis.type_name == "workaxis"
-      and near(doc.axes[axis.name].origin, (5, 6, 7))
+      and near(doc.axes[axis.name].origin, (40, 30, 20))
       and near([abs(c) for c in doc.axes[axis.name].direction], (0, 0, 1)),
       (doc.axes.get(axis.name).origin if axis.name in doc.axes else None))
 
@@ -126,7 +132,21 @@ check("an assembly work point from three planes", items
       and items[-1].kind == "point" and items[-1].mode == "three_planes"
       and not items[-1].error, [(w.kind, w.mode, w.error) for w in items])
 win._asm_work_option("point", "grounded")
-check("and a grounded one", win.assembly.work[-1].mode == "fixed")
+occ = win.assembly.occurrences[0]
+ui._ref_of_pick = lambda: ({"on": {"occurrence": occ.id}},
+                           c3d.Frame(c3d.POINT, (40, 30, 20), (0, 0, 1), 0.0,
+                                     ""))
+ui.work_tool_pressed()
+del ui._ref_of_pick
+grounded = win.assembly.work[-1]
+check("a grounded one on the part's corner", grounded.mode == "fixed"
+      and grounded.kind == "point", (grounded.kind, grounded.mode))
+from inventcraft.core import asm_work  # noqa: E402
+occ.placement.position = [100.0, 0.0, 0.0]
+win.assembly_ui.rebuild()
+check("it stays put when the part moves", near(
+    asm_work.world_frame(win.assembly, grounded).origin, (40, 30, 20)),
+    asm_work.world_frame(win.assembly, grounded).origin)
 
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")

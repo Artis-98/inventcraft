@@ -2126,6 +2126,8 @@
 "Intersection of Plane and Line": "平面と線の交点",
 "Center Point of Loop of Edges": "エッジループの中心点",
 "Center Point of Torus": "トーラスの中心点",
-"Grounded Point": "固定点"
+"Grounded Point": "固定点",
+"Pick a corner or a point: the point stays there, grounded, whatever moves after": "角か点を選びます。点はそこに固定され、後で何が動いてもそのままです",
+"grounded": "固定"
 }
 }

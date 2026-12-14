@@ -93,6 +93,11 @@ OPTIONS = {
     "point": [
         ("on_point", "On Vertex, Sketch Point or Midpoint", ["point"],
          "Pick a corner or a sketch point"),
+        # Inventor's Grounded Point: put down on a corner as the other is,
+        # then grounded there, staying put whatever moves after
+        ("grounded", "Grounded Point", ["point"],
+         "Pick a corner or a point: the point stays there, grounded, "
+         "whatever moves after"),
         ("three_planes", "Intersection of Three Planes",
          ["plane", "plane", "plane"], "Pick three planes or flat faces"),
         ("two_lines", "Intersection of Two Lines", ["line", "line"],
@@ -307,7 +312,7 @@ def _axis(mode, f) -> Frame:
 
 
 def _point(mode, f) -> Frame:
-    if mode in ("on_point", "fixed", "centre", "torus_centre") \
+    if mode in ("on_point", "grounded", "fixed", "centre", "torus_centre") \
             and len(f) == 1:
         return Frame(POINT, f[0].origin, (0.0, 0.0, 1.0), 0.0, "")
     if mode == "three_planes":
