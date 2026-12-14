@@ -138,6 +138,7 @@ class ModelBrowser(QtWidgets.QTreeWidget):
     suppress_rule_requested = QtCore.Signal(int)
     share_toggled = QtCore.Signal(int)
     plane_visibility_toggled = QtCore.Signal(str)
+    planes_visibility_requested = QtCore.Signal(list, bool)
     # one click on a plane, axis, point or feature: (kind, id as text)
     item_clicked = QtCore.Signal(str, str)
     # "hide", "show", "others" or "all", and the body's name
@@ -408,10 +409,17 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                 item.setToolTip(0, "%s\n\nWhy: %s" % (item.toolTip(0),
                                                      feature.intent))
 
+            from ..core.features import WorkPlaneFeature
+            if (isinstance(feature, WorkPlaneFeature)
+                    and not feature.error and not feature.suppressed
+                    and not rolled_back):
+                self._mark_plane_visibility(item,
+                                            doc.plane_visible(feature.name))
             if (isinstance(feature, SketchFeature)
                     and feature.id in self._hidden_sketches
                     and consumers.get(feature.id) is None):
-                item.setText(0, item.text(0) + "  (hidden)")
+                item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.tree_hidden)))
+                item.setIcon(0, self._dimmed_icon(item.icon(0)))
             return item
 
         for index, feature in enumerate(doc.features):
@@ -482,15 +490,32 @@ class ModelBrowser(QtWidgets.QTreeWidget):
         self.verticalScrollBar().setValue(scroll)
 
     @staticmethod
-    def _mark_plane_visibility(item: QtWidgets.QTreeWidgetItem,
+    def _dimmed_icon(icon: QtGui.QIcon, size: int = 16) -> QtGui.QIcon:
+        """Grayscale, faded version of a tree icon for hidden objects."""
+        pix = icon.pixmap(size, size)
+        if pix.isNull():
+            return icon
+        gray = pix.toImage().convertToFormat(QtGui.QImage.Format_ARGB32)
+        for y in range(gray.height()):
+            for x in range(gray.width()):
+                col = gray.pixelColor(x, y)
+                if col.alpha():
+                    lum = int(0.299 * col.red() + 0.587 * col.green()
+                              + 0.114 * col.blue())
+                    col.setRgb(lum, lum, lum, int(col.alpha() * 0.45))
+                    gray.setPixelColor(x, y, col)
+        return QtGui.QIcon(QtGui.QPixmap.fromImage(gray))
+
+    @classmethod
+    def _mark_plane_visibility(cls, item: QtWidgets.QTreeWidgetItem,
                                visible: bool) -> None:
-        """Dim a plane row and tag it when it is switched off."""
+        """Dim a tree row's text and icon when it is hidden."""
         item.setData(0, ROLE_VISIBLE, visible)
         if visible:
             item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text)))
         else:
             item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.tree_hidden)))
-            item.setText(0, item.text(0) + "   (hidden)")
+            item.setIcon(0, cls._dimmed_icon(item.icon(0)))
 
     # ------------------------------------------------------- sketch nesting
 
@@ -872,6 +897,7 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             shown = self._doc.body_visible(name)
             vis = menu.addAction(icons.icon("hide", 16),
                                  "Hide" if shown else "Show")
+            self._set_visibility_shortcut(vis)
             vis.triggered.connect(
                 lambda: self.body_visibility_requested.emit(
                     "hide" if shown else "show", name))
@@ -931,6 +957,7 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                     icons.icon("sketch", 16),
                     "Show Sketch" if self.is_sketch_hidden(fid)
                     else "Hide Sketch")
+                self._set_visibility_shortcut(vis)
                 vis.triggered.connect(lambda: self.toggle_sketch_visibility(fid))
 
                 consumed = fid in self._consumers(self._doc)
@@ -1006,15 +1033,57 @@ class ModelBrowser(QtWidgets.QTreeWidget):
 
         return menu
 
+    def selected_plane_names(self) -> List[str]:
+        """Origin planes and work planes currently selected in the tree."""
+        if self._doc is None:
+            return []
+        from ..core.features import WorkPlaneFeature
+        names: List[str] = []
+        seen = set()
+        for item in self.selectedItems():
+            kind = item.data(0, ROLE_KIND)
+            name = None
+            if kind == "plane":
+                name = str(item.data(0, ROLE_ID))
+            elif kind == "feature":
+                feat = self._doc.feature(int(item.data(0, ROLE_ID)))
+                if isinstance(feat, WorkPlaneFeature):
+                    name = feat.name
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+        return names
+
+    @staticmethod
+    def _set_visibility_shortcut(action: QtGui.QAction) -> None:
+        """Show the configured visibility shortcut (Alt+V) on the menu row.
+
+        Qt hides QAction shortcuts inside context menus unless
+        shortcutVisibleInContextMenu is turned on explicitly.
+        """
+        from . import shortcuts
+        keys = shortcuts.effective().get("visibility", "")
+        if keys:
+            action.setShortcut(QtGui.QKeySequence(keys))
+            action.setShortcutVisibleInContextMenu(True)
+
     def _add_visibility_action(self, menu: QtWidgets.QMenu, name: str) -> None:
         """A checkable Visible entry - the tick shows the current state."""
         if self._doc is None:
             return
         action = menu.addAction("Visible")
         action.setCheckable(True)
-        action.setChecked(self._doc.plane_visible(name))
-        action.triggered.connect(
-            lambda: self.plane_visibility_toggled.emit(name))
+        visible = self._doc.plane_visible(name)
+        action.setChecked(visible)
+        self._set_visibility_shortcut(action)
+        selected = self.selected_plane_names()
+        if name in selected and len(selected) > 1:
+            target = not visible
+            action.triggered.connect(
+                lambda: self.planes_visibility_requested.emit(selected, target))
+        else:
+            action.triggered.connect(
+                lambda: self.plane_visibility_toggled.emit(name))
 
     def _rename_state(self, name: str) -> None:
         text, ok = QtWidgets.QInputDialog.getText(
