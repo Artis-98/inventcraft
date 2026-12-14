@@ -772,6 +772,22 @@ class MainWindow(QtWidgets.QMainWindow):
             btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
+        # copies of what is picked, as Inventor's sketch has (GitHub #63)
+        panel = sketch.add_panel("Pattern")
+        from .sketch_pattern import open_pattern
+        panel.add_small("pattern", "Rectangular",
+                        "Rows and columns of the picked sketch geometry"
+                        ).clicked.connect(
+            lambda: open_pattern(self, "rect"))
+        panel.add_small("pattern_circ", "Circular",
+                        "Copies of the picked sketch geometry round a centre"
+                        ).clicked.connect(
+            lambda: open_pattern(self, "circ"))
+        panel.add_small("mirror", "Mirror",
+                        "The picked sketch geometry reflected in a line, "
+                        "held symmetric to it").clicked.connect(
+            lambda: open_pattern(self, "mirror"))
+
         panel = sketch.add_panel("Constrain")
         btn = panel.add_big("dimension", "Dimension",
                             "Add a driving dimension (D)", checkable=True)

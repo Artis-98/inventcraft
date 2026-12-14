@@ -491,6 +491,108 @@ class Sketch:
         self.entities[eid] = Entity(eid, "line", [a, b], construction=construction)
         return eid
 
+    # -- copies: the sketch's Pattern panel (GitHub #63) ---------------------
+
+    def copy_entities(self, eids, move, mirrored: bool = False,
+                      keep=()) -> Tuple[List[int], Dict[int, int]]:
+        """Copies of entities, every point taken through ``move(x, y)``.
+        ``mirrored`` turns arcs the other way, as a reflection does.  Points
+        in ``keep`` are shared rather than copied: a point on a mirror line
+        is its own image.  The new entity ids, and old point -> new point.
+        """
+        mapping: Dict[int, int] = {}
+        made: List[int] = []
+        for eid in eids:
+            ent = self.entities.get(eid)
+            if ent is None:
+                continue
+            pts = []
+            for pid in ent.points:
+                if pid not in mapping:
+                    if pid in keep:
+                        mapping[pid] = pid
+                    else:
+                        p = self.points[pid]
+                        x, y = move(p.x, p.y)
+                        mapping[pid] = self.add_point(x, y)
+                pts.append(mapping[pid])
+            nid = self._new_id()
+            copy = Entity(nid, ent.kind, pts, radius=ent.radius,
+                          construction=ent.construction, ccw=ent.ccw,
+                          fit=ent.fit)
+            if mirrored and ent.kind == "arc":
+                copy.ccw = not ent.ccw
+            self.entities[nid] = copy
+            made.append(nid)
+        return made, mapping
+
+    def pattern_rect(self, eids, angle: float, count: int, spacing: float,
+                     count2: int = 1, spacing2: float = 0.0) -> List[int]:
+        """Rows and columns of copies: ``count`` along ``angle`` degrees,
+        ``count2`` square to it; the originals are the first of each."""
+        a = math.radians(angle)
+        d1 = (math.cos(a), math.sin(a))
+        d2 = (-d1[1], d1[0])
+        made: List[int] = []
+        for i in range(max(1, int(count))):
+            for j in range(max(1, int(count2))):
+                if i == 0 and j == 0:
+                    continue
+                dx = d1[0] * spacing * i + d2[0] * spacing2 * j
+                dy = d1[1] * spacing * i + d2[1] * spacing2 * j
+                made += self.copy_entities(
+                    eids, lambda x, y, dx=dx, dy=dy: (x + dx, y + dy))[0]
+        return made
+
+    def pattern_circ(self, eids, centre: Tuple[float, float], count: int,
+                     angle: float = 360.0) -> List[int]:
+        """Copies round a centre: ``count`` in all over ``angle`` degrees,
+        evenly, the last one short of the first when it goes all round."""
+        n = max(1, int(count))
+        full = abs(abs(angle) - 360.0) < 1e-9
+        step = math.radians(angle) / (n if full else max(1, n - 1))
+        cx, cy = centre
+        made: List[int] = []
+        for k in range(1, n):
+            c, s_ = math.cos(step * k), math.sin(step * k)
+            made += self.copy_entities(
+                eids, lambda x, y, c=c, s_=s_: (
+                    cx + (x - cx) * c - (y - cy) * s_,
+                    cy + (x - cx) * s_ + (y - cy) * c))[0]
+        return made
+
+    def mirror(self, eids, line: int) -> List[int]:
+        """Copies reflected in a line, each point held symmetric to its
+        original about it, as Inventor's sketch Mirror does."""
+        ent = self.entities[line]
+        a, b = (self.points[i] for i in ent.points[:2])
+        dx, dy = b.x - a.x, b.y - a.y
+        n2 = dx * dx + dy * dy
+        if n2 < 1e-18:
+            raise ValueError("the mirror line has no length")
+
+        def reflect(x, y):
+            t = ((x - a.x) * dx + (y - a.y) * dy) / n2
+            fx, fy = a.x + t * dx, a.y + t * dy
+            return 2 * fx - x, 2 * fy - y
+
+        on_line = set()
+        for eid in eids:
+            for pid in self.entities[eid].points if eid in self.entities \
+                    else []:
+                p = self.points[pid]
+                rx, ry = reflect(p.x, p.y)
+                if math.hypot(rx - p.x, ry - p.y) < 1e-7:
+                    on_line.add(pid)
+        made, mapping = self.copy_entities(
+            [e for e in eids if e != line], reflect, mirrored=True,
+            keep=on_line)
+        for old, new in mapping.items():
+            if old != new:
+                self.add_constraint("symmetric", points=[old, new],
+                                    entities=[line])
+        return made
+
     def add_line_ids(self, a: int, b: int, construction: bool = False) -> int:
         eid = self._new_id()
         self.entities[eid] = Entity(eid, "line", [a, b], construction=construction)

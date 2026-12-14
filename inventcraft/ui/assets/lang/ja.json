@@ -2087,6 +2087,20 @@
 "What it runs to: a face of a component, or a plane": "到達先: コンポーネントの面または平面",
 "Clear it": "クリア",
 "Visibility": "表示",
-"Drag this marker to roll the part back to any point in its tree": "このマーカーをドラッグすると、部品をツリーの任意の位置まで戻せます"
+"Drag this marker to roll the part back to any point in its tree": "このマーカーをドラッグすると、部品をツリーの任意の位置まで戻せます",
+"Rectangular": "矩形",
+"Circular": "円形",
+"Use Selection": "選択を使用",
+"Direction 2": "方向 2",
+"Count 2": "個数 2",
+"Spacing 2": "間隔 2",
+"Picked Point": "選択した点",
+"Selected Line": "選択した線",
+"Mirror Line": "対称線",
+"Pick geometry in the sketch, then Use Selection": "スケッチで形状を選び、「選択を使用」を押します",
+"Pick a line, then Selected Line": "線を選び、「選択した線」を押します",
+"Rows and columns of the picked sketch geometry": "選択したスケッチ形状の行と列",
+"Copies of the picked sketch geometry round a centre": "選択した形状を中心の周りに複製",
+"The picked sketch geometry reflected in a line, held symmetric to it": "選択した形状を線で反転し、対称に保ちます"
 }
 }

@@ -2087,6 +2087,20 @@
 "What it runs to: a face of a component, or a plane": "终止于：零部件的面或基准面",
 "Clear it": "清除",
 "Visibility": "可见性",
-"Drag this marker to roll the part back to any point in its tree": "拖动此标记可将零件回退到其树中的任意位置"
+"Drag this marker to roll the part back to any point in its tree": "拖动此标记可将零件回退到其树中的任意位置",
+"Rectangular": "矩形",
+"Circular": "环形",
+"Use Selection": "使用所选",
+"Direction 2": "方向 2",
+"Count 2": "数量 2",
+"Spacing 2": "间距 2",
+"Picked Point": "所选点",
+"Selected Line": "所选直线",
+"Mirror Line": "镜像线",
+"Pick geometry in the sketch, then Use Selection": "在草图中选择几何，然后点使用所选",
+"Pick a line, then Selected Line": "选择一条直线，然后点所选直线",
+"Rows and columns of the picked sketch geometry": "所选草图几何的行和列",
+"Copies of the picked sketch geometry round a centre": "所选草图几何绕中心的副本",
+"The picked sketch geometry reflected in a line, held symmetric to it": "所选草图几何沿直线镜像并保持对称"
 }
 }

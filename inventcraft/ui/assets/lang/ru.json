@@ -2087,6 +2087,20 @@
 "What it runs to: a face of a component, or a plane": "До чего идёт: грань компонента или плоскость",
 "Clear it": "Очистить",
 "Visibility": "Видимость",
-"Drag this marker to roll the part back to any point in its tree": "Перетащите этот маркер, чтобы откатить деталь к любой точке дерева"
+"Drag this marker to roll the part back to any point in its tree": "Перетащите этот маркер, чтобы откатить деталь к любой точке дерева",
+"Rectangular": "Прямоугольный",
+"Circular": "Круговой",
+"Use Selection": "Взять выделение",
+"Direction 2": "Направление 2",
+"Count 2": "Количество 2",
+"Spacing 2": "Шаг 2",
+"Picked Point": "Выбранная точка",
+"Selected Line": "Выбранная линия",
+"Mirror Line": "Линия зеркала",
+"Pick geometry in the sketch, then Use Selection": "Выберите геометрию в эскизе, затем «Взять выделение»",
+"Pick a line, then Selected Line": "Выберите линию, затем «Выбранная линия»",
+"Rows and columns of the picked sketch geometry": "Ряды и столбцы выбранной геометрии эскиза",
+"Copies of the picked sketch geometry round a centre": "Копии выбранной геометрии вокруг центра",
+"The picked sketch geometry reflected in a line, held symmetric to it": "Выбранная геометрия, отражённая относительно линии и связанная симметрией"
 }
 }

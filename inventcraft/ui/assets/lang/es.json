@@ -2087,6 +2087,20 @@
 "What it runs to: a face of a component, or a plane": "Hasta dónde llega: una cara de un componente o un plano",
 "Clear it": "Borrarlo",
 "Visibility": "Visibilidad",
-"Drag this marker to roll the part back to any point in its tree": "Arrastre este marcador para retroceder la pieza a cualquier punto de su árbol"
+"Drag this marker to roll the part back to any point in its tree": "Arrastre este marcador para retroceder la pieza a cualquier punto de su árbol",
+"Rectangular": "Rectangular",
+"Circular": "Circular",
+"Use Selection": "Usar selección",
+"Direction 2": "Dirección 2",
+"Count 2": "Cantidad 2",
+"Spacing 2": "Espaciado 2",
+"Picked Point": "Punto elegido",
+"Selected Line": "Línea elegida",
+"Mirror Line": "Línea de simetría",
+"Pick geometry in the sketch, then Use Selection": "Elija geometría en el boceto y luego Usar selección",
+"Pick a line, then Selected Line": "Elija una línea y luego Línea elegida",
+"Rows and columns of the picked sketch geometry": "Filas y columnas de la geometría elegida del boceto",
+"Copies of the picked sketch geometry round a centre": "Copias de la geometría elegida alrededor de un centro",
+"The picked sketch geometry reflected in a line, held symmetric to it": "La geometría elegida reflejada en una línea y mantenida simétrica"
 }
 }
