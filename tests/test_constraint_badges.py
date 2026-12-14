@@ -72,6 +72,23 @@ def spy(text, position, colour, size=14.0, preview=False, **kwargs):
 
 vp.draw_text = spy
 
+# constraints are drawn as glyphs now (GitHub #62): read each back as the
+# letter it stands for, so what is shown is checked the same way
+from inventcraft.ui.sketcher import CONSTRAINT_BADGES, CONSTRAINT_ICONS  # noqa: E402
+_LETTER = {icon: CONSTRAINT_BADGES[kind]
+           for kind, icon in CONSTRAINT_ICONS.items()}
+_real_draw_icon = vp.draw_icon
+
+
+def spy_icon(name, position, colour, size=15.0, preview=False):
+    if not preview:
+        TEXTS.append({"text": _LETTER.get(name, name),
+                      "pos": tuple(position), "colour": colour})
+    return _real_draw_icon(name, position, colour, size, preview=preview)
+
+
+vp.draw_icon = spy_icon
+
 
 def redraw():
     TEXTS.clear()

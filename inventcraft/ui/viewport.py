@@ -3641,6 +3641,74 @@ class Viewport(QtWidgets.QWidget):
                                                           size))
         return self._add(ais, preview)
 
+    _ICON_MARKERS: Dict[Tuple[str, str, int], Any] = {}
+
+    def _icon_marker(self, name: str, colour: str, size: int):
+        """An icon as a point marker's picture, in its own colours or, with
+        ``colour``, all in that one: a bare line glyph, as Inventor draws
+        its constraints, nothing behind it.  Kept, since a sketch shows the same few over and over."""
+        key = (name, colour, size)
+        held = self._ICON_MARKERS.get(key)
+        if held is not None:
+            return held
+        from OCP.Graphic3d import Graphic3d_AspectMarker3d
+        from OCP.Image import Image_Format_RGBA, Image_PixMap
+        from OCP.Quantity import Quantity_ColorRGBA
+        from . import icons
+
+        glyph = icons.pixmap(name, size, 1.0).toImage().convertToFormat(
+            QtGui.QImage.Format_ARGB32)
+        canvas = QtGui.QImage(size + 4, size + 4,
+                              QtGui.QImage.Format_ARGB32)
+        canvas.fill(QtCore.Qt.transparent)
+        painter = QtGui.QPainter(canvas)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        if colour:
+            # the glyph's own shape, in the colour asked for: hovered or
+            # picked
+            tinted = QtGui.QImage(glyph.size(), QtGui.QImage.Format_ARGB32)
+            tinted.fill(QtGui.QColor(colour))
+            mask = QtGui.QPainter(tinted)
+            mask.setCompositionMode(
+                QtGui.QPainter.CompositionMode_DestinationIn)
+            mask.drawImage(0, 0, glyph)
+            mask.end()
+            glyph = tinted
+        painter.drawImage(2, 2, glyph)
+        painter.end()
+        w, h = canvas.width(), canvas.height()
+        pix = Image_PixMap()
+        pix.InitZero(Image_Format_RGBA, w, h)
+        # row for row as Qt has it: OCCT's own order comes out the right
+        # way up on screen
+        for y in range(h):
+            row = y
+            for x in range(w):
+                c = QtGui.QColor.fromRgba(canvas.pixel(x, y))
+                pix.SetPixelColor(x, row, Quantity_ColorRGBA(
+                    c.redF(), c.greenF(), c.blueF(), c.alphaF()))
+        aspect = Graphic3d_AspectMarker3d(pix)
+        self._ICON_MARKERS[key] = aspect
+        return aspect
+
+    def draw_icon(self, name: str, position: Sequence[float], colour: str,
+                  size: float = 15.0,
+                  preview: bool = False) -> Optional[AIS_InteractiveObject]:
+        """An icon at a point, always facing the screen and the same size
+        on it: a sketch constraint's glyph (GitHub #62)."""
+        try:
+            ratio = self._occt_ratio()
+        except Exception:
+            ratio = 1.0
+        try:
+            aspect = self._icon_marker(name, colour,
+                                       int(round(size * ratio)))
+        except Exception:                                   # noqa: BLE001
+            return None
+        ais = AIS_Point(Geom_CartesianPoint(gp_Pnt(*position)))
+        ais.Attributes().SetPointAspect(Prs3d_PointAspect(aspect))
+        return self._add(ais, preview, Graphic3d_ZLayerId_TopOSD)
+
     def draw_text(self, text: str, position: Sequence[float], colour: str,
                   height: float = 14.0,
                   preview: bool = False) -> AIS_InteractiveObject:

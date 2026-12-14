@@ -86,7 +86,16 @@ CONSTRAINT_BADGES = {
     "ground": "X",
 }
 
-BADGE_PIXELS = 16.0          # how far apart the glyphs sit, on screen
+# a line glyph for each constraint, drawn on the sketch in place of its
+# letters, as Inventor shows them (GitHub #62); assets/icons/g_*.svg
+CONSTRAINT_ICONS = {
+    kind: "g_" + kind for kind in (
+        "coincident", "concentric", "horizontal", "vertical", "parallel",
+        "collinear", "perpendicular", "tangent", "equal", "midpoint",
+        "point_on", "symmetric", "fix")}
+CONSTRAINT_ICONS["ground"] = "g_fix"
+
+BADGE_PIXELS = 20.0          # how far apart the glyphs sit, on screen
 BADGE_PICK_PIXELS = 11.0     # how near the cursor has to be to grab one
 
 SNAP_PIXELS = 10.0
@@ -4635,7 +4644,16 @@ class SketchEditor(QtCore.QObject):
                 colour = C.sketch_hover
             else:
                 colour = C.sketch_dim
-            vp.draw_text(symbol, self._to3d(position), colour, 14.0)
+            kind = self.sketch.constraints[cid].kind \
+                if cid in self.sketch.constraints else ""
+            drawn = None
+            if kind in CONSTRAINT_ICONS and hasattr(vp, "draw_icon"):
+                # a line glyph in one colour, as Inventor's, the same
+                # colours the letters had: dim, hovered or picked
+                drawn = vp.draw_icon(CONSTRAINT_ICONS[kind],
+                                     self._to3d(position), colour, 20.0)
+            if drawn is None:
+                vp.draw_text(symbol, self._to3d(position), colour, 14.0)
 
         vp.redraw()
 
