@@ -330,8 +330,12 @@ def _wpt_torus_centre():
 
 @model("wpt_grounded")
 def _wpt_grounded():
-    box_object("Block", 1.8, 1.4, 0.8)
-    pin_ball("Point", (0.9, -0.7, 0.8), r=0.2)
-    # the pin that grounds it
-    cyl("Pin Head", 0.16, 0.18, at=(0.9, -0.7, 1.45), mat="dark")
-    rod("Pin", (0.9, -0.7, 1.45), (0.9, -0.7, 1.0), r=0.04)
+    # the point, pinned where it was put: a big pushpin pressed into it
+    box_object("Plate", 1.7, 1.7, 0.3)
+    p = Vector((0.0, 0.0, 0.3))
+    pin_ball("Point", tuple(p), r=0.24)
+    d = Vector((0.35, -0.25, 1.0)).normalized()
+    rod("Needle", p, p + d * 0.75, r=0.035, mat="dark")
+    rod("Flange", p + d * 0.7, p + d * 0.8, r=0.3, mat="dark")
+    rod("Body", p + d * 0.8, p + d * 1.25, r=0.15, mat="dark")
+    rod("Head", p + d * 1.25, p + d * 1.45, r=0.34, mat="dark")
