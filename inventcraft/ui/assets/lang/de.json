@@ -2085,6 +2085,8 @@
 "Extruded, cut.": "Extrudiert, geschnitten.",
 "Where it starts: the sketch, or a face of a component or a plane": "Wo es beginnt: die Skizze, eine Fläche einer Komponente oder eine Ebene",
 "What it runs to: a face of a component, or a plane": "Wohin es läuft: eine Fläche einer Komponente oder eine Ebene",
-"Clear it": "Leeren"
+"Clear it": "Leeren",
+"Visibility": "Sichtbarkeit",
+"Drag this marker to roll the part back to any point in its tree": "Diese Markierung ziehen, um das Bauteil an jede Stelle seines Baums zurückzusetzen"
 }
 }

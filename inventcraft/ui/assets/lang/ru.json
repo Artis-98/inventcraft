@@ -2085,6 +2085,8 @@
 "Extruded, cut.": "Выдавлено, вырезано.",
 "Where it starts: the sketch, or a face of a component or a plane": "Где начинается: эскиз, грань компонента или плоскость",
 "What it runs to: a face of a component, or a plane": "До чего идёт: грань компонента или плоскость",
-"Clear it": "Очистить"
+"Clear it": "Очистить",
+"Visibility": "Видимость",
+"Drag this marker to roll the part back to any point in its tree": "Перетащите этот маркер, чтобы откатить деталь к любой точке дерева"
 }
 }

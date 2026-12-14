@@ -2085,6 +2085,8 @@
 "Extruded, cut.": "押し出しでカットしました。",
 "Where it starts: the sketch, or a face of a component or a plane": "開始位置: スケッチ、コンポーネントの面、または平面",
 "What it runs to: a face of a component, or a plane": "到達先: コンポーネントの面または平面",
-"Clear it": "クリア"
+"Clear it": "クリア",
+"Visibility": "表示",
+"Drag this marker to roll the part back to any point in its tree": "このマーカーをドラッグすると、部品をツリーの任意の位置まで戻せます"
 }
 }

@@ -2085,6 +2085,8 @@
 "Extruded, cut.": "已拉伸切除。",
 "Where it starts: the sketch, or a face of a component or a plane": "起点：草图、零部件的面或基准面",
 "What it runs to: a face of a component, or a plane": "终止于：零部件的面或基准面",
-"Clear it": "清除"
+"Clear it": "清除",
+"Visibility": "可见性",
+"Drag this marker to roll the part back to any point in its tree": "拖动此标记可将零件回退到其树中的任意位置"
 }
 }

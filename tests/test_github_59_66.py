@@ -6,6 +6,8 @@
      points, and the point drawn there stays on the line
 #65  an appearance picked with a solid picked in the tree goes on that
      solid only
+#60  a part edited in place shows its Origin in the assembly's tree
+#53  and its End of Part, dragged to roll the part back
 """
 import os
 import sys
@@ -119,6 +121,64 @@ tree.clearSelection()
 win.set_appearance(look)
 pump()
 check("nothing picked: the whole part", doc.appearance == look)
+
+print("#60 and #53: a part edited in place")
+import tempfile  # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
+work = tempfile.mkdtemp(prefix="ic_inplace_tree_")
+part = Document()
+part.add_feature(PrimitiveFeature(kind="box", a="30", b="20", c="10"))
+cut = PrimitiveFeature(kind="cylinder", a="4", b="30", c="0")
+cut.operation = "cut"
+cut.name = "Bore"
+part.add_feature(cut)
+part.rebuild()
+path_part = part.save(os.path.join(work, "block.icpart"))
+asm = AssemblyDocument()
+asm.place(path_part)
+path_asm = asm.save(os.path.join(work, "holder.icasm"))
+win.open_assembly(path_asm)
+pump()
+occ = win.assembly.occurrences[0]
+win.edit_in_place(occ.id)
+pump()
+tree = win.assembly_ui.browser
+tree.set_mode("modeling")
+pump()
+from inventcraft.ui.assembly_browser import ROLE_KIND as AK  # noqa: E402
+
+
+def rows(kind):
+    return [it for it in tree._all_items() if it.data(0, AK) == kind]
+
+
+check("an Origin folder for the part", len(rows("part_origin")) == 1)
+check("its three planes, three axes and centre",
+      len(rows("part_plane")) == 3 and len(rows("part_axis")) == 3
+      and len(rows("part_origin_point")) == 1)
+win.assembly_ui.browser.part_plane_requested.emit("visible", "XY")
+pump()
+check("Visibility shows the part's XY plane",
+      win.document.plane_visible("XY"))
+ends = rows("part_end")
+check("an End of Part", len(ends) == 1)
+volume = lambda: __import__("inventcraft.core.kernel",  # noqa: E731
+                            fromlist=["x"]).volume(win.document.shape)
+full = volume()
+tree.part_rollback_requested.emit(1)
+pump()
+check("rolled back above the bore: the block whole",
+      win.document.rollback_index == 1 and volume() > full + 1,
+      (win.document.rollback_index, volume(), full))
+check("the bore is shown below the End of Part",
+      [it.data(0, AK) for it in tree._all_items()
+       if it.data(0, AK) in ("part_end", "feature")][-2:]
+      == ["part_end", "feature"])
+tree.part_rollback_requested.emit(-1)
+pump()
+check("rolled to the end again", win.document.rollback_index is None
+      and abs(volume() - full) < 1e-6)
 
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")

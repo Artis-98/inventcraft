@@ -2085,6 +2085,8 @@
 "Extruded, cut.": "Wyciągnięto, wycięto.",
 "Where it starts: the sketch, or a face of a component or a plane": "Gdzie się zaczyna: szkic, ściana komponentu lub płaszczyzna",
 "What it runs to: a face of a component, or a plane": "Dokąd sięga: ściana komponentu lub płaszczyzna",
-"Clear it": "Wyczyść"
+"Clear it": "Wyczyść",
+"Visibility": "Widoczność",
+"Drag this marker to roll the part back to any point in its tree": "Przeciągnij ten znacznik, aby cofnąć część do dowolnego miejsca w drzewie"
 }
 }

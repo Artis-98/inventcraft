@@ -1977,6 +1977,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.assembly_ui.browser.part_menu = self._in_place_feature_menu
         self.assembly_ui.browser.part_delete = self.delete_feature
         self.assembly_ui.browser.part_rename = self._in_place_rename
+        # its Origin and its End of Part too (GitHub #60, #53)
+        self.assembly_ui.browser.part_plane_requested.connect(
+            self._in_place_plane)
+        self.assembly_ui.browser.part_rollback_requested.connect(
+            lambda index: self._in_place_rollback(index))
         self.browser_stack.addWidget(self.assembly_panel)
         self.browser_stack.addWidget(self.cam_ui.browser)
         self.browser_stack.addWidget(self.drawing_ui.browser)
@@ -4929,6 +4934,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.browser.refresh()
         if self.in_place and self.in_part:
             self.assembly_ui.browser.refresh()
+
+    def _in_place_plane(self, what: str, key: str) -> None:
+        """An origin plane of the part edited in place, from the tree."""
+        if not (self.in_place and self.in_part):
+            return
+        if what == "visible":
+            self.toggle_plane_visibility(key)
+            self.assembly_ui.browser.refresh()
+        elif what == "sketch":
+            self.start_sketch_on_plane(key)
+
+    def _in_place_rollback(self, index: int) -> None:
+        if not (self.in_place and self.in_part):
+            return
+        self.set_rollback(None if index < 0 else index)
+        self.assembly_ui.browser.refresh()
 
     def toggle_plane_visibility(self, name: str) -> None:
         self.document.set_plane_visible(name,

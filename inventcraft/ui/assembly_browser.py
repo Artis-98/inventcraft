@@ -175,6 +175,11 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
     work_action_requested = QtCore.Signal(str, int)
     # the assembly's own sketches (GitHub #56): "edit", "visible", "delete"
     sketch_action_requested = QtCore.Signal(str, int)
+    # the part edited in place: its origin's planes ("visible" or "sketch",
+    # key), and where its End of Part goes (index, -1 for the end), as the
+    # part's own tree asks them (GitHub #60, #53)
+    part_plane_requested = QtCore.Signal(str, str)
+    part_rollback_requested = QtCore.Signal(int)
     # a placed part's origin plane or axis shown in the view, or hidden:
     # (occurrence, XY..Z), "" for all of them (GitHub #33)
     origin_visibility_toggled = QtCore.Signal(int, str)
@@ -495,7 +500,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         # only the End of Features drags: every other row keeps a press and
         # a pull meaning picking several, as it always did
         for item in self._all_items():
-            if item.data(0, ROLE_KIND) != "asm_end":
+            if item.data(0, ROLE_KIND) not in self.DRAGGED:
                 item.setFlags(item.flags() & ~QtCore.Qt.ItemIsDragEnabled)
         self.blockSignals(False)
 
@@ -640,6 +645,15 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             # what the part's own tree shows at the top, Solid Bodies and
             # Model States: stepping into a part in an assembly lost both
             self._add_part_folders(item, part, occurrence.id)
+            # and its Origin, as in the part's own tree (GitHub #60)
+            self._add_part_origin(item, part, occurrence.id)
+        rollback = getattr(part, "rollback_index", None) if live else None
+        marker = [None]
+        index_of = {f.id: i for i, f in enumerate(features)}
+
+        def end_marker():
+            if marker[0] is None:
+                marker[0] = self._part_end_row(item)
         # a sketch an extrude or the like used sits under it, as the
         # part's own tree has it (GitHub #39), unless it is shared
         from .browser import ModelBrowser
@@ -654,11 +668,98 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         for feature in features:
             if consumers.get(feature.id) is not None and not shared(feature):
                 continue                    # under the feature that used it
+            past = rollback is not None and index_of[feature.id] >= rollback
+            if past:
+                end_marker()
             row = self._feature_row(item, feature, occurrence.id, live)
             for child in features:
                 if (consumers.get(child.id) == feature.id
                         and not shared(child)):
                     self._feature_row(row, child, occurrence.id, live)
+            if past:
+                # rolled back past: there, and left out (GitHub #53)
+                for r in [row] + [row.child(i)
+                                  for i in range(row.childCount())]:
+                    r.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                        C.tree_hidden)))
+        if live:
+            # the End of Part, dragged up and down as in the part's own
+            # tree, now while it is edited in place too (GitHub #53)
+            end_marker()
+
+    def _part_end_row(self, parent):
+        row = QtWidgets.QTreeWidgetItem(parent, [i18n.tr("End of Part")])
+        row.setIcon(0, icons.icon("rollback", 16))
+        row.setData(0, ROLE_KIND, "part_end")
+        row.setData(0, ROLE_OWNER, self.active)
+        row.setForeground(0, QtGui.QBrush(QtGui.QColor(C.accent)))
+        f = row.font(0)
+        f.setBold(True)
+        row.setFont(0, f)
+        row.setToolTip(0, "Drag this marker to roll the part back to any "
+                          "point in its tree")
+        return row
+
+    def _add_part_origin(self, item, part, owner: int) -> None:
+        """The part's own Origin while it is edited in place: its planes to
+        sketch on, show and pick, its axes and its centre (GitHub #60)."""
+        from .browser import ORIGIN_AXES
+        folder = QtWidgets.QTreeWidgetItem(item, [i18n.tr("Origin")])
+        folder.setIcon(0, icons.icon("plane", 16))
+        folder.setData(0, ROLE_KIND, "part_origin")
+        folder.setData(0, ROLE_OWNER, owner)
+        folder.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+        for label, key in ORIGIN_PLANES:
+            row = QtWidgets.QTreeWidgetItem(folder, [i18n.tr(label)])
+            row.setIcon(0, icons.icon("plane", 16))
+            row.setData(0, ROLE_KIND, "part_plane")
+            row.setData(0, ROLE_ID, key)
+            row.setData(0, ROLE_OWNER, owner)
+            shown = part.plane_visible(key) \
+                if hasattr(part, "plane_visible") else False
+            if not shown:
+                row.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                    C.tree_hidden)))
+            row.setToolTip(0, "Double-click to start a sketch on %s\n"
+                              "Right-click to show or hide it"
+                           % i18n.tr(label))
+        for label, key in ORIGIN_AXES:
+            row = QtWidgets.QTreeWidgetItem(folder, [i18n.tr(label)])
+            row.setIcon(0, icons.icon("axis", 16))
+            row.setData(0, ROLE_KIND, "part_axis")
+            row.setData(0, ROLE_ID, key)
+            row.setData(0, ROLE_OWNER, owner)
+        row = QtWidgets.QTreeWidgetItem(folder, [i18n.tr("Center Point")])
+        row.setIcon(0, icons.icon("point", 16))
+        row.setData(0, ROLE_KIND, "part_origin_point")
+        row.setData(0, ROLE_ID, "O")
+        row.setData(0, ROLE_OWNER, owner)
+
+    def _drop_part_end(self, target) -> None:
+        """The End of Part let go of: after the feature it lands on, the
+        thin line above it puts it before, anywhere else the end."""
+        if target is not None and target.parent() is not None and \
+                target.parent().data(0, ROLE_KIND) == "feature":
+            target = target.parent()      # a sketch inside its feature
+        if target is None or target.data(0, ROLE_KIND) != "feature" or \
+                target.data(0, ROLE_OWNER) != self.active:
+            self.part_rollback_requested.emit(-1)
+            return
+        part = None
+        occurrence = self._doc.occurrence(self.active) if self._doc else None
+        if occurrence is not None and self.document_for is not None:
+            path = self._doc.component_path(occurrence)
+            part = self.document_for(path) if path else None
+        features = list(getattr(part, "features", ()) or ())
+        fid = int(target.data(0, ROLE_ID))
+        index = next((i for i, f in enumerate(features) if f.id == fid), -1)
+        if index < 0:
+            return
+        above = self.dropIndicatorPosition() == \
+            QtWidgets.QAbstractItemView.AboveItem
+        new = index if above else index + 1
+        self.part_rollback_requested.emit(-1 if new >= len(features)
+                                          else new)
 
     def _feature_row(self, parent, feature, owner: int, live: bool):
         """One feature of a component's part, as a row of the tree."""
@@ -1010,16 +1111,19 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             if end is not None and index >= end:
                 feature_row(index, cut)
 
+    DRAGGED = ("asm_end", "part_end")
+
     def startDrag(self, actions) -> None:
-        """Only the End of Features is dragged about in this tree."""
+        """Only the End of Features, and the End of Part of the part edited
+        in place, are dragged about in this tree."""
         item = self.currentItem()
-        if item is None or item.data(0, ROLE_KIND) != "asm_end":
+        if item is None or item.data(0, ROLE_KIND) not in self.DRAGGED:
             return
         super().startDrag(actions)
 
     def dragMoveEvent(self, event) -> None:
         item = self.currentItem()
-        if item is None or item.data(0, ROLE_KIND) != "asm_end":
+        if item is None or item.data(0, ROLE_KIND) not in self.DRAGGED:
             event.ignore()
             return
         super().dragMoveEvent(event)
@@ -1031,6 +1135,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         target = self.itemAt(event.position().toPoint())
         event.setDropAction(QtCore.Qt.IgnoreAction)
         event.accept()
+        if source is not None and source.data(0, ROLE_KIND) == "part_end":
+            self._drop_part_end(target)
+            return
         if source is None or source.data(0, ROLE_KIND) != "asm_end" \
                 or self._doc is None:
             return
@@ -1058,6 +1165,12 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         kind = item.data(0, ROLE_KIND)
         if kind == "work":
             self.work_clicked.emit(int(item.data(0, ROLE_ID)))
+            return
+        if kind in ("part_plane", "part_axis", "part_origin_point"):
+            self.item_clicked.emit({"part_plane": "plane",
+                                    "part_axis": "axis",
+                                    "part_origin_point": "origin_point"}[kind],
+                                   str(item.data(0, ROLE_ID)))
             return
         if kind == "feature" and self.active is not None \
                 and item.data(0, ROLE_OWNER) == self.active:
@@ -1133,6 +1246,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         if kind == "asm_sketch":
             self.sketch_action_requested.emit("edit",
                                               int(item.data(0, ROLE_ID)))
+            return
+        if kind == "part_plane":
+            self.part_plane_requested.emit("sketch",
+                                           str(item.data(0, ROLE_ID)))
             return
         if kind == "asm_feature":
             self.sketch_action_requested.emit("edit_feature",
@@ -1230,6 +1347,23 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                     lambda: self.sketch_action_requested.emit("delete_cut",
                                                               cid))
                 show_tree_menu(menu, self, pos)
+            return
+
+        if kind == "part_plane":
+            key = str(item.data(0, ROLE_ID))
+            menu.addAction(icons.icon("sketch", 16), "New Sketch"
+                           ).triggered.connect(
+                lambda: self.part_plane_requested.emit("sketch", key))
+            menu.addAction("Visibility").triggered.connect(
+                lambda: self.part_plane_requested.emit("visible", key))
+            show_tree_menu(menu, self, pos)
+            return
+
+        if kind == "part_end":
+            menu.addAction(icons.icon("rollback", 16), "Roll to End"
+                           ).triggered.connect(
+                lambda: self.part_rollback_requested.emit(-1))
+            show_tree_menu(menu, self, pos)
             return
 
         if kind == "asm_end" and self._doc is not None:
