@@ -59,7 +59,7 @@ FOLLOW_HOVER_SCROLL = False
 # under Origin instead of standing in the history between the features.
 # A choice of yours, kept on this computer; off, the tree is Inventor's.
 GROUP_KEY = "tree/group_sketches_and_work"
-WORK_TYPES = ("workplane", "workaxis")
+WORK_TYPES = ("workplane", "workaxis", "workpoint")
 
 
 def _settings() -> QtCore.QSettings:

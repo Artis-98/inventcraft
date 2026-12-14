@@ -111,6 +111,9 @@ class BuildContext:
         self.sketches: Dict[int, Sketch] = {}
         self.planes: Dict[int, SketchPlane] = dict(STANDARD_PLANES)
         self.axes: Dict[str, WorkAxis] = dict(STANDARD_AXES)
+        # work points by name (GitHub #59), and the origin's centre
+        self.points: Dict[str, Tuple[float, float, float]] = {
+            "O": (0.0, 0.0, 0.0)}
         # feature id -> (tool solid, operation) for pattern/mirror replay
         self.tools: Dict[int, Tuple[TopoDS_Shape, str]] = {}
         # feature id -> ("fillet" or "chamfer", size, edges it worked on),
@@ -1109,8 +1112,31 @@ class WorkPlaneFeature(Feature):
         # SketchPlane squares X up to the normal, and picks one if it cannot
         return SketchPlane(origin, normal, xdir, self.name)
 
+    # Inventor's options this file did not have before (GitHub #59): worked
+    # out from frames by workgeom, as an assembly's are
+    FRAME_MODES = ("plane_point", "midplane", "torus_mid", "tangent_edge",
+                   "tangent_point", "tangent_plane", "normal_curve")
+
     def _from_picks(self, ctx: BuildContext) -> SketchPlane:
         import numpy as np
+        if self.mode in self.FRAME_MODES or any(
+                "axis" in r or "wpoint" in r for r in self.refs):
+            # the newer options, and the older ones made off a work axis
+            # or point, which only a frame can stand for
+            from . import workgeom
+            frames = [pick_frame(ctx, r, self.name) for r in self.refs]
+            try:
+                made = workgeom.make(
+                    "plane", self.mode, frames,
+                    ctx.evaluate(self.angle or "0", "%s angle" % self.name))
+            except ValueError as exc:
+                raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            n = np.asarray(made.direction, float)
+            seed = (np.array([1.0, 0.0, 0.0]) if abs(n[0]) < 0.9
+                    else np.array([0.0, 1.0, 0.0]))
+            x = seed - (seed @ n) * n
+            return SketchPlane(tuple(made.origin), tuple(n), tuple(x),
+                               self.name)
         got = [self._resolve(ctx, r) for r in self.refs]
         kinds = [g[0] for g in got]
 
@@ -1174,6 +1200,10 @@ class WorkPlaneFeature(Feature):
 
     @property
     def made_from(self) -> str:
+        if self.mode in self.FRAME_MODES:
+            from . import workgeom
+            found = workgeom.option("plane", self.mode)
+            return found[1][0].lower() + found[1][1:]
         return {"two_lines": "two lines", "three_points": "three points",
                 "line_point": "square to a line through a point",
                 "line_plane": "a line at an angle to a plane",
@@ -1234,7 +1264,25 @@ class WorkAxisFeature(Feature):
     # or a revolve that turns about it
     flip: bool = False
 
+    # mode "picks": one of Inventor's options (GitHub #59), ``pick_mode``,
+    # made from ``refs`` as a work plane's picks are
+    pick_mode: str = ""
+    refs: List[Dict[str, Any]] = field(default_factory=list)
+
     def build(self, ctx: BuildContext) -> None:
+        if self.mode == "picks":
+            from . import workgeom
+            frames = [pick_frame(ctx, r, self.name) for r in self.refs]
+            try:
+                made = workgeom.make("axis", self.pick_mode, frames)
+            except ValueError as exc:
+                raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            d = made.direction
+            if self.flip:
+                d = tuple(-c for c in d)
+            ctx.axes[self.name] = WorkAxis(tuple(made.origin), tuple(d),
+                                           self.name)
+            return
         if self.mode == "origin":
             base = ctx.axes.get(self.origin_axis) or STANDARD_AXES["Z"]
             axis = WorkAxis(base.origin, base.direction, self.name)
@@ -1305,6 +1353,11 @@ class WorkAxisFeature(Feature):
                         self.name)
 
     def summary(self) -> str:
+        if self.mode == "picks":
+            from . import workgeom
+            found = workgeom.option("axis", self.pick_mode)
+            return "%s: %s" % (self.name, found[1] if found
+                               else self.pick_mode)
         if self.mode == "origin":
             what = "along %s" % self.origin_axis
         elif self.mode == "edge":
@@ -1321,9 +1374,14 @@ class WorkAxisFeature(Feature):
                              "flip": self.flip}
         if self.ref is not None:
             d["ref"] = self.ref.to_dict()
+        if self.mode == "picks":
+            d["pick_mode"] = self.pick_mode
+            d["refs"] = [dict(r) for r in self.refs]
         return d
 
     def load_fields(self, data: Dict[str, Any]) -> None:
+        self.pick_mode = str(data.get("pick_mode", ""))
+        self.refs = [dict(r) for r in data.get("refs", [])]
         self.mode = str(data.get("mode", "planes"))
         self.origin_axis = str(data.get("origin_axis", "Z"))
         self.plane_a = str(data.get("plane_a", "XZ"))
@@ -1331,6 +1389,113 @@ class WorkAxisFeature(Feature):
         self.flip = bool(data.get("flip", False))
         self.ref = (ShapeRef.from_dict(data["ref"]) if data.get("ref")
                     else None)
+
+
+@dataclass
+class WorkPointFeature(Feature):
+    """A construction point (GitHub #59): one of Inventor's options, made
+    from picks as a work plane is, or grounded at numbers.  Planes, axes
+    and other points can be made through it."""
+
+    type_name: str = "workpoint"
+    icon: str = "point"
+    name: str = "Work Point"
+    mode: str = "picks"                  # picks / grounded
+    pick_mode: str = "on_point"
+    refs: List[Dict[str, Any]] = field(default_factory=list)
+    at: Tuple[str, str, str] = ("0", "0", "0")
+
+    def build(self, ctx: BuildContext) -> None:
+        if self.mode == "grounded":
+            ctx.points[self.name] = tuple(
+                ctx.evaluate(v or "0", "%s %s" % (self.name, "XYZ"[i]))
+                for i, v in enumerate(self.at))
+            return
+        from . import workgeom
+        frames = [pick_frame(ctx, r, self.name) for r in self.refs]
+        try:
+            made = workgeom.make("point", self.pick_mode, frames)
+        except ValueError as exc:
+            raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        ctx.points[self.name] = tuple(made.origin)
+
+    def summary(self) -> str:
+        if self.mode == "grounded":
+            return "%s: grounded at %s" % (self.name, ", ".join(self.at))
+        from . import workgeom
+        found = workgeom.option("point", self.pick_mode)
+        return "%s: %s" % (self.name, found[1] if found else self.pick_mode)
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"mode": self.mode, "pick_mode": self.pick_mode,
+                "refs": [dict(r) for r in self.refs], "at": list(self.at)}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.mode = str(data.get("mode", "picks"))
+        self.pick_mode = str(data.get("pick_mode", "on_point"))
+        self.refs = [dict(r) for r in data.get("refs", [])]
+        self.at = tuple(str(v) for v in data.get("at", ("0", "0", "0")))
+
+
+def pick_frame(ctx: BuildContext, ref: Dict[str, Any], name: str):
+    """One pick as a constraint frame (workgeom), as it stands now: a
+    sketch's point, line or circle, an origin or work plane, axis or
+    point, or a face, edge or corner of the part, round ones included."""
+    from . import constraints3d as c3d
+    from . import workgeom
+    if "sketch" in ref:
+        sketch = ctx.sketches.get(int(ref["sketch"]))
+        if sketch is None:
+            raise FeatureError("%s: a sketch it was made from is gone"
+                               % name)
+        if "point" in ref:
+            p = sketch.points.get(int(ref["point"]))
+            if p is None:
+                raise FeatureError("%s: a point it was made from is gone"
+                                   % name)
+            return c3d.Frame(c3d.POINT, sketch.plane.to_3d(p.x, p.y),
+                             (0.0, 0.0, 1.0), 0.0, "")
+        ent = sketch.entities.get(int(ref.get("entity", 0)))
+        if ent is None:
+            raise FeatureError("%s: a line it was made from is gone" % name)
+        if ent.kind in ("circle", "arc"):
+            c = sketch.points[ent.points[0]]
+            return c3d.Frame(c3d.CIRCLE, sketch.plane.to_3d(c.x, c.y),
+                             tuple(sketch.plane.normal), ent.radius, "")
+        a, b = (sketch.points[p] for p in ent.points[:2])
+        pa, pb = sketch.plane.to_3d(a.x, a.y), sketch.plane.to_3d(b.x, b.y)
+        return c3d.Frame(c3d.AXIS, pa, _unit([pb[i] - pa[i]
+                                              for i in range(3)]), 0.0, "")
+    if "plane" in ref:
+        plane = ctx.planes.get(ref["plane"])
+        if plane is None:
+            raise FeatureError("%s: plane %s is gone" % (name, ref["plane"]))
+        return c3d.Frame(c3d.PLANE, tuple(plane.origin),
+                         tuple(plane.normal), 0.0, "")
+    if "axis" in ref:
+        axis = ctx.axes.get(ref["axis"])
+        if axis is None:
+            raise FeatureError("%s: axis %s is gone" % (name, ref["axis"]))
+        return c3d.Frame(c3d.AXIS, tuple(axis.origin),
+                         tuple(axis.direction), 0.0, "")
+    if "wpoint" in ref:
+        point = ctx.points.get(ref["wpoint"])
+        if point is None:
+            raise FeatureError("%s: point %s is gone"
+                               % (name, ref["wpoint"]))
+        return c3d.Frame(c3d.POINT, tuple(point), (0.0, 0.0, 1.0), 0.0, "")
+    kind = next((k for k in ("edge", "vertex", "face") if k in ref), None)
+    if kind is None or ctx.shape is None:
+        raise FeatureError("%s: what it was made from is gone" % name)
+    found = ShapeRef.from_dict(ref[kind]).rebind(ctx.shape)
+    if found is None:
+        raise FeatureError("%s: the %s it was made from is gone"
+                           % (name, kind))
+    frame = workgeom.frame_of(found)
+    if frame is None:
+        raise FeatureError("%s: nothing can be taken from that %s"
+                           % (name, kind))
+    return frame
 
 
 def _unit(v: Sequence[float]) -> Tuple[float, float, float]:
@@ -5694,7 +5859,7 @@ def read_brep_bytes(data: bytes) -> TopoDS_Shape:
 
 FEATURE_TYPES: Dict[str, type] = {
     cls.type_name: cls for cls in (
-        SketchFeature, WorkPlaneFeature, WorkAxisFeature,
+        SketchFeature, WorkPlaneFeature, WorkAxisFeature, WorkPointFeature,
         ExtrudeFeature, RevolveFeature,
         SweepFeature, LoftFeature, HoleFeature, PrimitiveFeature,
         ShaftFeature, CoilFeature, ImportFeature, StoredBodyFeature,

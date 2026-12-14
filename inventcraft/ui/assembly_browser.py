@@ -122,7 +122,7 @@ def relation_text(w) -> str:
             return "%s: offset %s" % (w.name, off_text)
         return "%s: %s" % (w.name, "along it" if w.kind == "axis"
                            else "on it")
-    return "%s: %s" % (w.name, asm_work.MADE_FROM.get(w.mode, w.mode))
+    return "%s: %s" % (w.name, asm_work.made_from(w.kind, w.mode))
 
 class AssemblyBrowser(QtWidgets.QTreeWidget):
     """Tree of placed components and the relationships between them."""

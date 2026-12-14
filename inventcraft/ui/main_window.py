@@ -386,6 +386,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spacemouse = SpaceMouse(puck, self)
         self.spacemouse_dialog: Optional[SpaceMouseDialog] = None
         self.assembly_ui = AssemblyController(self)
+        from .work_options import PartWorkPick
+        self.work_pick = PartWorkPick(self)
         from .asm_sketch_ui import AssemblySketching
         self.asm_sketch = AssemblySketching(self)
         from .annotate3d import ModelAnnotateTool
@@ -700,15 +702,26 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: self.new_feature(CombineFeature))
 
         panel = model.add_panel("Work Features")
-        panel.add_big("plane", "Plane",
-                      "Click a flat face or datum plane and drag to pull an "
-                      "offset work plane off it"
-                      ).clicked.connect(self.start_work_plane)
-        panel.add_big("axis", "Axis",
-                      "A work axis: where two planes meet, an origin axis, "
-                      "or along a selected straight edge or round face. "
-                      "Revolve can turn about it."
-                      ).clicked.connect(self.start_work_axis)
+        btn = panel.add_big("plane", "Plane",
+                            "Click a flat face or datum plane and drag to "
+                            "pull an offset work plane off it; the arrow "
+                            "lists every way to make one")
+        btn.clicked.connect(self.start_work_plane)
+        self._work_menu(btn, "plane", self._part_work_option)
+        btn = panel.add_big("axis", "Axis",
+                            "A work axis: where two planes meet, an origin "
+                            "axis, or along a selected straight edge or "
+                            "round face. Revolve can turn about it.")
+        btn.clicked.connect(self.start_work_axis)
+        self._work_menu(btn, "axis", self._part_work_option)
+        # a work point of the part's own (GitHub #59)
+        btn = panel.add_big("point", "Point",
+                            "A work point: on a corner or sketch point, "
+                            "where planes or lines meet, at a round edge's "
+                            "centre, or grounded at numbers")
+        btn.clicked.connect(lambda: self._part_work_option("point",
+                                                           "on_point"))
+        self._work_menu(btn, "point", self._part_work_option)
 
         panel = model.add_panel("Pattern")
         panel.add_small("pattern", "Rectangular Pattern").clicked.connect(
@@ -915,16 +928,22 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(
             lambda: self.assembly_ui.tools.holes_from())
         panel = asm_model.add_panel("Work Features")
-        panel.add_big("plane", "Plane",
+        btn = panel.add_big("plane", "Plane",
                       "A work plane of the assembly, to sketch on"
-                      ).clicked.connect(
+                      )
+        btn.clicked.connect(
             lambda: self.assembly_ui.start_work_tool("plane"))
-        panel.add_small("axis", "Axis", "A work axis of the assembly"
-                        ).clicked.connect(
+        self._work_menu(btn, "plane", self._asm_work_option)
+        btn = panel.add_small("axis", "Axis", "A work axis of the assembly"
+                        )
+        btn.clicked.connect(
             lambda: self.assembly_ui.start_work_tool("axis"))
-        panel.add_small("point", "Point", "A work point of the assembly"
-                        ).clicked.connect(
+        self._work_menu(btn, "axis", self._asm_work_option)
+        btn = panel.add_small("point", "Point", "A work point of the assembly"
+                        )
+        btn.clicked.connect(
             lambda: self.assembly_ui.start_work_tool("point"))
+        self._work_menu(btn, "point", self._asm_work_option)
 
         # exploded views, for drawings and instructions
         from .explode_ui import ExplodePanel
@@ -998,23 +1017,29 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # the assembly's own work features (GitHub #46)
         panel = assemble.add_panel("Work Features")
-        panel.add_big("plane", "Plane",
+        btn = panel.add_big("plane", "Plane",
                       "A work plane of the assembly, made as a part's is: "
                       "drag off a face or plane, or click edges and corners "
                       "of components. It follows them. Constraints can use "
                       "it."
-                      ).clicked.connect(
+                      )
+        btn.clicked.connect(
             lambda: self.assembly_ui.start_work_tool("plane"))
-        panel.add_small("axis", "Axis",
+        self._work_menu(btn, "plane", self._asm_work_option)
+        btn = panel.add_small("axis", "Axis",
                         "A work axis: a straight edge or round face, where "
                         "two planes meet, or through two corners"
-                        ).clicked.connect(
+                        )
+        btn.clicked.connect(
             lambda: self.assembly_ui.start_work_tool("axis"))
-        panel.add_small("point", "Point",
+        self._work_menu(btn, "axis", self._asm_work_option)
+        btn = panel.add_small("point", "Point",
                         "A work point on a corner, or at the centre of a "
                         "round edge"
-                        ).clicked.connect(
+                        )
+        btn.clicked.connect(
             lambda: self.assembly_ui.start_work_tool("point"))
+        self._work_menu(btn, "point", self._asm_work_option)
 
         panel = assemble.add_panel("Relationships")
         panel.add_big("c3d_insert", "Assemble",
@@ -5103,6 +5128,13 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.viewport.show_planes(self.document.visible_planes(),
                                   self._picker_size())
+        # and the part's work points, each a marker where it is (#59)
+        self.viewport.remove_drawn(getattr(self, "_work_points_drawn", []))
+        with self.viewport.collecting() as drawn:
+            for p in (getattr(self.document, "work_points", {}) or
+                      {}).values():
+                self.viewport.draw_point(tuple(p), C.accent, 6.0)
+        self._work_points_drawn = list(drawn)
 
     def _draw_decals(self) -> None:
         """The part's decals, their pictures on their faces."""
@@ -7130,8 +7162,49 @@ class MainWindow(QtWidgets.QMainWindow):
             button.setChecked(bool(self.editor.construction))
             button.blockSignals(False)
 
+    def _work_menu(self, button, kind: str, starter) -> None:
+        """Inventor's list of ways to make a plane, axis or point, on the
+        button's arrow (GitHub #59); the click itself is unchanged."""
+        from .work_options import option_menu
+        button.setMenu(option_menu(self, kind, starter))
+        button.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
+
+    def _part_work_option(self, kind: str, mode: str) -> None:
+        if kind == "plane" and mode == "offset":
+            self.start_work_plane()
+            return
+        self.work_pick.start(kind, mode)
+
+    def _asm_work_option(self, kind: str, mode: str) -> None:
+        ui = self.assembly_ui
+        if mode == "grounded":
+            text, ok = QtWidgets.QInputDialog.getText(
+                self, "Grounded Point", "X, Y, Z", text="0, 0, 0")
+            if not ok or self.assembly is None:
+                return
+            try:
+                xyz = [float(v.strip() or 0) for v in text.replace(
+                    ";", ",").split(",")][:3]
+            except ValueError:
+                return
+            xyz += [0.0] * (3 - len(xyz))
+            from ..core import asm_work
+            doc = self.assembly
+            doc.push_undo()
+            asm_work.add(doc, "point", mode="fixed", refs=[{"frame": {
+                "kind": "point", "origin": xyz, "direction": [0, 0, 1],
+                "radius": 0.0, "label": ""}}])
+            doc.modified = True
+            ui.rebuild()
+            ui.show_planes()
+            return
+        ui.start_work_tool(kind, "" if mode == "offset" else mode)
+
     def _on_viewport_selection(self) -> None:
         if self._section_picked():
+            return
+        # an option off a work feature's menu, picking (GitHub #59)
+        if self.in_part and self.work_pick.on_selection():
             return
         # a panel that asked for a pick in the view (a generator's hole)
         picker = getattr(self, "view_picker", None)
@@ -7908,6 +7981,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.model_annotate.active:
             self.model_annotate.cancel()
+            return
+        if self.work_pick.cancel():
             return
         if self._plane_tool_active:
             self._end_plane_tool()
@@ -9169,6 +9244,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _tree_item_clicked(self, kind: str, key: str) -> None:
         """A click in the tree: projects it, if Project Geometry is on, or
         goes to the open feature dialog's pick field."""
+        if self.work_pick.on_tree(kind, key):
+            return
         dialog = self._active_dialog
         if dialog is not None and hasattr(dialog, "on_tree_pick"):
             if dialog.on_tree_pick(kind, key):

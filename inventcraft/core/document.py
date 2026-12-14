@@ -226,6 +226,8 @@ def _results_to_disk(chain: str, ctx: "BuildContext") -> None:
                 "planes": {str(k): v.to_dict()
                            for k, v in ctx.planes.items()},
                 "axes": {str(k): v.to_dict() for k, v in ctx.axes.items()},
+                "points": {str(k): list(v) for k, v in
+                           getattr(ctx, "points", {}).items() if k != "O"},
                 "log": list(ctx.log)}
         side = bodycache._file_for(key)[:-4] + ".json"
         os.makedirs(os.path.dirname(side), exist_ok=True)
@@ -437,7 +439,7 @@ def body_groups(document: "Document", most: int):
 class _Built:
     """What the rebuild held after one feature: enough to carry on from."""
 
-    __slots__ = ("bodies", "sketches", "planes", "axes", "tools",
+    __slots__ = ("bodies", "sketches", "planes", "axes", "points", "tools",
                  "edge_ops", "tool_bodies", "log", "error", "tags",
                  "tool_tags")
 
@@ -454,6 +456,7 @@ class _Built:
         built.sketches = dict(ctx.sketches)
         built.planes = dict(ctx.planes)
         built.axes = dict(ctx.axes)
+        built.points = dict(getattr(ctx, "points", {}))
         built.tools = dict(ctx.tools)
         built.edge_ops = dict(ctx.edge_ops)
         built.tool_bodies = dict(ctx.tool_bodies)
@@ -482,6 +485,8 @@ class _Built:
                     ctx.sketches[sid] = live[sid]
         ctx.planes = dict(self.planes)
         ctx.axes = dict(self.axes)
+        ctx.points = dict(getattr(self, "points", {}) or {"O": (0.0, 0.0,
+                                                                0.0)})
         ctx.tools = dict(self.tools)
         ctx.edge_ops = dict(self.edge_ops)
         ctx.tool_bodies = dict(self.tool_bodies)
@@ -526,6 +531,8 @@ class Document:
         self.bodies: List[Any] = []
         self.planes: Dict[str, Any] = dict(STANDARD_PLANES)
         self.axes: Dict[str, Any] = dict(STANDARD_AXES)
+        # the part's work points by name, from the last rebuild (GitHub #59)
+        self.work_points: Dict[str, Any] = {}
         self.path: str = ""
         # planes the user has switched off in the browser, by name; the three
         # origin planes start visible on a new part
@@ -1582,6 +1589,8 @@ class Document:
         self._sketch_cache = dict(ctx.sketches)
         self.planes = dict(ctx.planes)
         self.axes = dict(ctx.axes)
+        self.work_points = {k: v for k, v in
+                            getattr(ctx, "points", {}).items() if k != "O"}
         report.warnings = list(ctx.log)
         report.ok = not report.errors
         report.duration = time.perf_counter() - start
@@ -1772,6 +1781,8 @@ class Document:
         self.axes = dict(STANDARD_AXES)
         self.axes.update({name: WorkAxis.from_dict(data)
                           for name, data in result.get("axes", {}).items()})
+        self.work_points = {name: tuple(p) for name, p in
+                            result.get("points", {}).items()}
         report = RebuildReport()
         report.errors = [tuple(e) for e in result.get("errors", [])]
         report.warnings = list(result.get("warnings", []))

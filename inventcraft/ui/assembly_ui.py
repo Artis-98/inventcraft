@@ -1718,7 +1718,7 @@ class AssemblyController(QtCore.QObject):
                   "centre. Esc to cancel."),
     }
 
-    def start_work_tool(self, kind: str) -> None:
+    def start_work_tool(self, kind: str, mode: str = "") -> None:
         """Plane, Axis or Point on the Assemble tab, worked as the part's
         own are: picks in the view, a drag for an offset, and what is made
         follows the components it was made from."""
@@ -1730,6 +1730,9 @@ class AssemblyController(QtCore.QObject):
             host._end_plane_tool()
         self.close_dialogs()
         self._work_kind = kind
+        # an option off the button's menu (GitHub #59): the picks it needs,
+        # in order; none, and the picks say what is meant
+        self._work_mode = mode
         self._work_picks = []
         self._work_drag = None
         host._plane_tool_active = True
@@ -1748,7 +1751,11 @@ class AssemblyController(QtCore.QObject):
         if kind != "point":
             vp.show_plane_picker(planes, self._plane_size())
         host.status_message.setStyleSheet("")
-        host.status_message.setText(self.WORK_PROMPT[kind])
+        from ..core import workgeom
+        found = workgeom.option(kind, mode) if mode else None
+        host.status_message.setText(
+            "%s: %s. Esc to cancel." % (found[1], found[3]) if found
+            else self.WORK_PROMPT[kind])
 
     def work_tool_active(self) -> bool:
         return getattr(self, "_work_kind", None) is not None \
@@ -1890,6 +1897,10 @@ class AssemblyController(QtCore.QObject):
             return
         what = ("plane" if frame.kind == c3d.PLANE else
                 "point" if frame.kind == c3d.POINT else "line")
+        mode = getattr(self, "_work_mode", "")
+        if mode and mode != "offset":
+            self._guided_pick(ref, frame, what)
+            return
         picks = self._work_picks
         picks.append((what, ref, frame))
         kinds = [p[0] for p in picks]
@@ -1942,6 +1953,33 @@ class AssemblyController(QtCore.QObject):
                 "%s picked: pick %s." % (", ".join(kinds), {
                     "plane": "the rest of what the plane goes through",
                     "axis": "the other one"}.get(kind, "")))
+
+    def _guided_pick(self, ref, frame, what) -> None:
+        """A pick for an option chosen off the menu: kept when it is what
+        the option needs next, and the item made once it has them all."""
+        from ..core import workgeom
+        kind, mode = self._work_kind, self._work_mode
+        frames = [p[2] for p in self._work_picks] + [frame]
+        needs = workgeom.option(kind, mode)[2]
+        host = self.host
+        host.status_message.setStyleSheet("")
+        if not workgeom.fits(kind, mode, frames):
+            wanted = needs[len(frames) - 1] if len(frames) <= len(needs) \
+                else needs[-1]
+            host.status_message.setText(
+                "That is not %s: pick %s." % (
+                    workgeom.NEEDS_LABEL[wanted],
+                    workgeom.NEEDS_LABEL[wanted]))
+            return
+        self._work_picks.append((what, ref, frame))
+        if workgeom.complete(kind, mode, frames):
+            refs = [p[1] for p in self._work_picks]
+            self._make_work(mode, refs,
+                            angle="90" if mode == "line_plane" else "0")
+            return
+        self._mark_work_picks()
+        host.status_message.setText(
+            "Now %s." % workgeom.NEEDS_LABEL[needs[len(frames)]])
 
     def _mark_work_picks(self) -> None:
         from ..core import constraints3d as c3d
@@ -3684,7 +3722,7 @@ class WorkItemDialog(QtWidgets.QDialog):
             # made in the view from picks: what they were, said, and the
             # numbers it has to change
             made = QtWidgets.QLabel(
-                "%s: %s" % (asm_work.MADE_FROM.get(item.mode, "an offset"),
+                "%s: %s" % ((asm_work.made_from(item.kind, item.mode) if item.mode != "offset" else "an offset"),
                             ", ".join(asm_work.ref_label(doc, r)
                                       for r in item.refs
                                       if "frame" not in r) or "-"))

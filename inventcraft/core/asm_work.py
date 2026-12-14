@@ -60,6 +60,19 @@ MADE_FROM = {"two_lines": "two lines", "three_points": "three points",
              "two_planes": "where two planes meet",
              "two_points": "two points",
              "fixed": "a place of its own"}
+
+
+def made_from(kind: str, mode: str) -> str:
+    """What an item was made from, in words: Inventor's option's name
+    (GitHub #59), else the older words."""
+    from . import workgeom
+    found = workgeom.option(kind, mode) if kind in workgeom.OPTIONS \
+        else None
+    if found is not None and mode not in ("offset",):
+        return found[1][0].lower() + found[1][1:]
+    return MADE_FROM.get(mode, mode)
+
+
 # a work item set free of what it was made from keeps where it was:
 #   "fixed"         refs [{"frame": {...}}], the frame it had
 
@@ -120,7 +133,7 @@ class WorkItem:
         if self.mode != OFFSET:
             off = self.offset.strip()
             return "%s from %s%s" % (
-                self.kind.capitalize(), MADE_FROM.get(self.mode, self.mode),
+                self.kind.capitalize(), made_from(self.kind, self.mode),
                 "" if off in ("", "0") else ", " + off)
         what = ("%s of %s" % (self.on.text or self.on.kind, "a component")
                 if self.on is not None else self.base)
@@ -232,76 +245,13 @@ def _sub(a, b):
 
 def _from_picks(kind: str, mode: str, frames: List[Frame],
                 angle_deg: float) -> Frame:
-    """The plane or axis the picks make.  ValueError says why not."""
-    kinds = [("plane" if f.kind == PLANE else
-              "point" if f.kind == POINT else "line") for f in frames]
+    """The plane, axis or point the picks make, by Inventor's options
+    (workgeom.OPTIONS, GitHub #59).  ValueError says why not."""
     if mode == "fixed" and len(frames) == 1:
         return frames[0]
-    if kind == PLANE_KIND:
-        if mode == "two_lines" and kinds == ["line", "line"]:
-            a, b = frames
-            d1, d2 = _unit(a.direction), _unit(b.direction)
-            across = _cross(d1, d2)
-            if math.sqrt(_dot(across, across)) < 1e-9:
-                try:
-                    n = _unit(_cross(d1, _sub(b.origin, a.origin)))
-                except ValueError:
-                    raise ValueError("the two lines are one line: pick "
-                                     "another")
-            else:
-                n = _unit(across)
-                if abs(_dot(_sub(b.origin, a.origin), n)) > 1e-6:
-                    raise ValueError("the two lines do not lie in one plane")
-            return Frame(PLANE, a.origin, n, 0.0, "")
-        if mode == "three_points" and kinds == ["point"] * 3:
-            p = [f.origin for f in frames]
-            try:
-                n = _unit(_cross(_sub(p[1], p[0]), _sub(p[2], p[0])))
-            except ValueError:
-                raise ValueError("the three points are in a line")
-            return Frame(PLANE, p[0], n, 0.0, "")
-        if mode == "line_point" and sorted(kinds) == ["line", "point"]:
-            line = frames[kinds.index("line")]
-            point = frames[kinds.index("point")]
-            return Frame(PLANE, point.origin, _unit(line.direction), 0.0, "")
-        if mode == "line_plane" and sorted(kinds) == ["line", "plane"]:
-            line = frames[kinds.index("line")]
-            base = frames[kinds.index("plane")]
-            d, m = _unit(line.direction), _unit(base.direction)
-            if abs(_dot(d, m)) > 1e-6:
-                raise ValueError("the line does not run alongside the "
-                                 "plane, so there is no angle to it")
-            t = math.radians(angle_deg)
-            c = _cross(d, m)
-            n = _unit(tuple(m[i] * math.cos(t) + c[i] * math.sin(t)
-                            for i in range(3)))
-            return Frame(PLANE, line.origin, n, 0.0, "")
-        raise ValueError("those picks do not make a plane")
-    if kind == AXIS_KIND:
-        if mode == "two_planes" and kinds == ["plane", "plane"]:
-            a, b = frames
-            n1, n2 = _unit(a.direction), _unit(b.direction)
-            d = _cross(n1, n2)
-            if math.sqrt(_dot(d, d)) < 1e-9:
-                raise ValueError("the two planes are parallel, so they "
-                                 "never meet")
-            d = _unit(d)
-            # the point on the line nearest the first plane's origin
-            h1, h2 = _dot(n1, a.origin), _dot(n2, b.origin)
-            k = _dot(n1, n2)
-            det = 1 - k * k
-            c1, c2 = (h1 - h2 * k) / det, (h2 - h1 * k) / det
-            o = tuple(c1 * n1[i] + c2 * n2[i] for i in range(3))
-            return Frame(AXIS, o, d, 0.0, "")
-        if mode == "two_points" and kinds == ["point", "point"]:
-            a, b = frames
-            try:
-                d = _unit(_sub(b.origin, a.origin))
-            except ValueError:
-                raise ValueError("the two points are the same point")
-            return Frame(AXIS, a.origin, d, 0.0, "")
-        raise ValueError("those picks do not make an axis")
-    raise ValueError("a work point is made from one pick")
+    from . import workgeom
+    what = {PLANE_KIND: "plane", AXIS_KIND: "axis"}.get(kind, "point")
+    return workgeom.make(what, mode, frames, angle_deg)
 
 
 def world_frame(doc, item: WorkItem, depth: int = 0) -> Optional[Frame]:
