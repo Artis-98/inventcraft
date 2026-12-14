@@ -5136,7 +5136,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 # a small dot, as Inventor's (no axes, no name)
                 from OCP.Aspect import Aspect_TypeOfMarker
                 self.viewport.draw_point(
-                    tuple(p), C.warn, 3.0,
+                    tuple(p), C.warn, 9.0,
                     marker=Aspect_TypeOfMarker.Aspect_TOM_POINT)
         self._work_points_drawn = list(drawn)
 

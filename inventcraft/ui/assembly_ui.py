@@ -1647,7 +1647,7 @@ class AssemblyController(QtCore.QObject):
         vp.remove_drawn(getattr(self, "_work_dots", []))
         with vp.collecting() as drawn:
             for o in dots:
-                vp.draw_point(tuple(o), C.warn, 3.0,
+                vp.draw_point(tuple(o), C.warn, 9.0,
                               marker=_DOT)
         self._work_dots = list(drawn)
         vp.redraw()
@@ -1680,7 +1680,7 @@ class AssemblyController(QtCore.QObject):
                          colour, 2.4)
         else:
             # lit up as a slightly bigger dot, not a cross
-            vp.draw_point(tuple(o), colour, 5.0, marker=_DOT)
+            vp.draw_point(tuple(o), colour, 12.0, marker=_DOT)
 
     def work_clicked(self, item_id: int) -> None:
         """A work item clicked in the tree: into the constraint being made,
