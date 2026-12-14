@@ -78,9 +78,9 @@ check("the assembly has a work plane", len(a.work) == 1
 item = a.work[0]
 rows = [i for i in ui.browser._iter_items()
         if i.data(0, ROLE_KIND) == "work"]
-check("listed under Work Features in the tree",
-      len(rows) == 1 and rows[0].text(0) == item.name
-      and rows[0].parent().text(0) == "Work Features")
+check("listed in the tree on its own, among the components, as Inventor "
+      "lists it", len(rows) == 1 and rows[0].text(0) == item.name
+      and rows[0].parent().data(0, ROLE_KIND) == "root")
 check("and on show in the view",
       "work:%d" % item.id in getattr(win.viewport, "_plane_display", {}),
       list(getattr(win.viewport, "_plane_display", {}))[:8])

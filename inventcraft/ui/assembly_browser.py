@@ -337,29 +337,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             item.setData(0, ROLE_OWNER, 0)
             item.setToolTip(0, "Point at it to see it in the view")
 
-        # the assembly's own work planes, axes and points (GitHub #46)
+        # the assembly's own work planes, axes and points (GitHub #46):
+        # each a row of its own among the components, in the order it was
+        # made, its relationships under it, as Inventor lists them
         work = list(getattr(doc, "work", None) or [])
-        if work:
-            folder = QtWidgets.QTreeWidgetItem(root,
-                                               [i18n.tr("Work Features")])
-            folder.setIcon(0, icons.icon("plane", 16))
-            folder.setData(0, ROLE_KIND, "work_folder")
-            for w in work:
-                row = QtWidgets.QTreeWidgetItem(folder, [w.name])
-                # a grounded one wears a pin, as Inventor's (GitHub #59)
-                row.setIcon(0, icons.pinned(w.kind, 16) if w.mode == "fixed"
-                            else icons.icon(w.kind, 16))
-                row.setData(0, ROLE_KIND, "work")
-                row.setData(0, ROLE_ID, w.id)
-                row.setToolTip(0, w.describe() + (
-                    "\n" + w.error if w.error else "")
-                    + "\nClick it while making a constraint to pick it")
-                if w.error:
-                    row.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
-                elif not w.visible:
-                    row.setText(0, "%s   (hidden)" % w.name)
-                    row.setForeground(0, QtGui.QBrush(QtGui.QColor(
-                        C.tree_hidden)))
 
         # the assembly's own features, as Inventor lists them: each at the
         # top of the tree with the sketch it was made from inside it, the
@@ -400,7 +381,10 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             empty.setFont(0, f)
 
         freedom = self._freedom(doc)
+        pending = sorted(work, key=lambda w: w.id)
         for occurrence in doc.occurrences:
+            while pending and pending[0].id < occurrence.id:
+                self._work_row(root, doc, pending.pop(0))
             item = QtWidgets.QTreeWidgetItem(root, [occurrence.label])
             # grounded wears a pin, as in Inventor, rather than saying so
             item.setIcon(0, (icons.pinned if occurrence.grounded
@@ -496,6 +480,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 child.setForeground(0, QtGui.QBrush(QtGui.QColor(
                     C.error if w.error else C.text_dim)))
 
+        for w in pending:
+            self._work_row(root, doc, w)
+
         self.expandItem(root)
         self._restore_expansion()
         self._focus_active()
@@ -508,6 +495,36 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
 
         self.select_occurrences(selected)
         self.verticalScrollBar().setValue(scroll)
+
+    def _work_row(self, root, doc, w) -> None:
+        """One work plane, axis or point, at the top of the tree with the
+        constraints that hold on to it under it."""
+        row = QtWidgets.QTreeWidgetItem(root, [w.name])
+        # a grounded one wears a pin, as Inventor's (GitHub #59)
+        row.setIcon(0, icons.pinned(w.kind, 16) if w.mode == "fixed"
+                    else icons.icon(w.kind, 16))
+        row.setData(0, ROLE_KIND, "work")
+        row.setData(0, ROLE_ID, w.id)
+        row.setToolTip(0, w.describe() + ("\n" + w.error if w.error else "")
+                       + "\nClick it while making a constraint to pick it")
+        if w.error:
+            row.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
+        elif not w.visible:
+            row.setText(0, "%s   (hidden)" % w.name)
+            row.setForeground(0, QtGui.QBrush(QtGui.QColor(C.tree_hidden)))
+        tag = "work:%d" % w.id
+        for constraint in doc.constraints:
+            if not any(a.occurrence == 0 and a.text == tag
+                       for a in (constraint.a, constraint.b)):
+                continue
+            child = QtWidgets.QTreeWidgetItem(row, [constraint.name])
+            child.setIcon(0, icons.icon(constraint.icon, 16))
+            child.setData(0, ROLE_ID, constraint.id)
+            child.setData(0, ROLE_KIND, "constraint")
+            child.setToolTip(0, "%s\n%s" % (constraint.name,
+                                            constraint.summary()))
+            child.setForeground(0, QtGui.QBrush(QtGui.QColor(
+                C.error if constraint.error else C.text_dim)))
 
     def _add_origin(self, item, occurrence) -> None:
         """The part's own origin, its planes, axes and point, under it as
