@@ -1029,6 +1029,10 @@ class SketchEditor(QtCore.QObject):
     LABEL_HEIGHT = 15.0
     LABEL_CHAR = 0.62
     LABEL_PAD = 5.0
+    # Distance dimension values sit roughly one and a half characters clear of
+    # their dimension line so the digits do not collide with it and are easier
+    # to pick.
+    LABEL_CLEARANCE = 1.5 * LABEL_HEIGHT * LABEL_CHAR
 
     def _dimension_label_hit(self, u: float, v: float) -> Optional[int]:
         """The dimension whose written value is under (u, v), anywhere on
@@ -1100,11 +1104,48 @@ class SketchEditor(QtCore.QObject):
 
     def _dimension_label_at(self, c) -> Optional[Tuple[float, float]]:
         """Where a dimension's label sits on the sketch."""
+        rendered = (self.__dict__.get("_dim_labels") or {}).get(c.id)
+        if rendered is not None:
+            return rendered[1]
         anchor = self._dimension_anchor(c)
         if anchor is None:
             return None
         off = self._square_offset(c)
         return (anchor[0] + off[0], anchor[1] + off[1])
+
+    def _offset_dimension_label(
+            self, label_pos: Tuple[float, float],
+            first: Tuple[float, float], second: Tuple[float, float],
+            off: Tuple[float, float], text: str) -> Tuple[float, float]:
+        """Nudge a linear distance label perpendicular to its dimension line.
+
+        The clearance is measured in screen pixels (converted via pixel_scale)
+        so the gap stays roughly one and a half characters wide at any zoom.
+        Because AIS_TextLabel grows right and up from its anchor, labels pushed
+        below or left of a line also clear the text box itself.
+        """
+        try:
+            scale = float(self.viewport.pixel_scale())
+        except Exception:
+            return label_pos
+        if scale <= 0.0:
+            return label_pos
+        dx = second[0] - first[0]
+        dy = second[1] - first[1]
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            return label_pos
+        nx, ny = -dy / length, dx / length
+        dot = nx * off[0] + ny * off[1]
+        if dot < -1e-9 or (abs(dot) <= 1e-9
+                           and (ny < -1e-9 or (abs(ny) <= 1e-9 and nx < 0))):
+            nx, ny = -nx, -ny
+        gap = self.LABEL_CLEARANCE * scale
+        w_px = max(1, len(text)) * self.LABEL_HEIGHT * self.LABEL_CHAR
+        extra_x = (w_px * scale) if nx < -0.5 else 0.0
+        extra_y = (self.LABEL_HEIGHT * scale) if ny < -0.5 else 0.0
+        return (label_pos[0] + nx * gap - extra_x,
+                label_pos[1] + ny * gap - extra_y)
 
     def delete_dimensions(self, cids) -> int:
         """Drop several dimensions in one step, leaving the geometry."""
@@ -4765,6 +4806,7 @@ class SketchEditor(QtCore.QObject):
             return None
         off = offset if offset is not None else self._square_offset(c)
         label_pos = (anchor[0] + off[0], anchor[1] + off[1])
+        dim_line = None
         colour = colour or (C.sketch_preview if preview else C.sketch_dim)
 
         if c.kind in ("radius", "diameter"):
@@ -4854,6 +4896,7 @@ class SketchEditor(QtCore.QObject):
                          colour, 0.9, preview=preview, dashed=True)
             vp.draw_edge(self._to3d(first), self._to3d(second),
                          colour, 1.3, preview=preview)
+            dim_line = (first, second)
             prefix = ""
 
         value = self._dimension_value(c)
@@ -4880,6 +4923,9 @@ class SketchEditor(QtCore.QObject):
             # driven: it reads the geometry rather than holding it, and
             # says so the way Inventor does, in brackets
             text = "(%s)" % text
+        if dim_line is not None:
+            label_pos = self._offset_dimension_label(
+                label_pos, dim_line[0], dim_line[1], off, text)
         where = self._to3d(label_pos)
         vp.draw_text(text, where, colour, 15.0, preview=preview)
         if not preview:
