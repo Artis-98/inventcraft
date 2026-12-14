@@ -3866,7 +3866,8 @@ class SketchEditor(QtCore.QObject):
     text_prompt: Optional[Callable[[Optional[Dict[str, Any]]],
                                    Optional[Dict[str, Any]]]] = None
 
-    def _ask_text(self, current: Optional[Dict[str, Any]]):
+    def _ask_text(self, current: Optional[Dict[str, Any]],
+                  on_change: Optional[Callable[[Dict[str, Any]], None]] = None):
         if self.text_prompt is not None:
             return self.text_prompt(current)
         if current is None and getattr(self, "property_fields", False):
@@ -3881,6 +3882,8 @@ class SketchEditor(QtCore.QObject):
                                   self.viewport.window(),
                                   properties=getattr(self, "property_fields",
                                                      False) or "model")
+        if on_change is not None:
+            dialog.changed.connect(on_change)
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return None
         return dialog.values()
@@ -3897,11 +3900,26 @@ class SketchEditor(QtCore.QObject):
         record = self.sketch.texts.get(tid) if self.sketch else None
         if record is None:
             return False
-        current = {k: v for k, v in record.to_dict().items()
-                   if k not in ("id", "point")}
-        values = self._ask_text(current)
+        original = {k: v for k, v in record.to_dict().items()
+                    if k not in ("id", "point")}
+
+        def preview(vals: Dict[str, Any]) -> None:
+            if not str(vals.get("text", "")).strip():
+                return
+            for key, value in vals.items():
+                setattr(record, key, value)
+            self.render()
+
+        values = self._ask_text(original, on_change=preview)
         if not values or not str(values.get("text", "")).strip():
+            for key, value in original.items():
+                setattr(record, key, value)
+            self.render()
             return False
+        # Restore the pre-edit state before begin_change() so Undo captures
+        # what the text looked like before the live preview mutated it.
+        for key, value in original.items():
+            setattr(record, key, value)
         self.begin_change()
         for key, value in values.items():
             setattr(record, key, value)
