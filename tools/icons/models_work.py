@@ -1,0 +1,337 @@
+# The work plane, axis and point options' icons (GitHub #59), run inside
+# render3d.py after the other models, so its helpers are to hand.
+#
+# One look for all 26: what the option makes is the accent (an orange
+# sheet for a plane, an orange rod for an axis, an orange ball for a
+# point); what is picked is dark (rods for edges and lines, balls for
+# points) or a see-through sheet for a plane; a grey part where a face of
+# one is picked.
+
+
+def rod(name, a, b, r=0.045, mat="dark"):
+    """A round bar from ``a`` to ``b``."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=r,
+                          radius2=r, depth=d.length)
+    bmesh.ops.translate(bm, vec=(0, 0, d.length / 2.0), verts=bm.verts)
+    ob = mesh_object(name, bm, [mat])
+    ob.matrix_world = Matrix.Translation(a) @ d.to_track_quat(
+        "Z", "Y").to_matrix().to_4x4()
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
+def slab(name, centre, normal, sx=1.9, sy=1.5, t=0.05, mat="accent"):
+    """A thin sheet square to ``normal``, centred on ``centre``."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=(sx, sy, t), verts=bm.verts)
+    ob = mesh_object(name, bm, [mat])
+    ob.matrix_world = Matrix.Translation(Vector(centre)) @ Vector(
+        normal).to_track_quat("Z", "Y").to_matrix().to_4x4()
+    return ob
+
+
+def angle_arc(centre, radius, a0, a1, y, thick=0.035, head=0.09,
+              mat="dark"):
+    """A thin arc in the XZ plane at ``y``, round ``centre``, from ``a0``
+    to ``a1`` degrees (from +X toward +Z), a slim head at each end: an
+    angle's dimension, not a motion."""
+    def p3(deg):
+        t = math.radians(deg)
+        return Vector((centre[0] + radius * math.cos(t), y,
+                       centre[2] + radius * math.sin(t)))
+    gap = math.degrees(head * 2.2 / radius)
+    cu = bpy.data.curves.new("Angle", "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = thick
+    cu.bevel_resolution = 3
+    sp = cu.splines.new("POLY")
+    n = 32
+    sp.points.add(n)
+    for i in range(n + 1):
+        deg = a0 + gap + (a1 - a0 - 2 * gap) * i / n
+        sp.points[i].co = tuple(p3(deg)) + (1.0,)
+    ob = bpy.data.objects.new("Angle", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    cu.materials.append(MATS[mat])
+    for tip, back in ((a0, a0 + gap), (a1, a1 - gap)):
+        start, end = p3(back), p3(tip)
+        d = end - start
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=head,
+                              radius2=0.0, depth=d.length)
+        bmesh.ops.translate(bm, vec=(0, 0, d.length / 2.0), verts=bm.verts)
+        cone = mesh_object("Tip", bm, [mat])
+        cone.matrix_world = Matrix.Translation(start) @ d.to_track_quat(
+            "Z", "Y").to_matrix().to_4x4()
+    return ob
+
+
+def turn_round(deg=180.0):
+    """Every object so far turned about the vertical, so the side that
+    says what the icon is faces the camera."""
+    m = Matrix.Rotation(math.radians(deg), 4, "Z")
+    for ob in bpy.context.scene.objects:
+        ob.matrix_world = m @ ob.matrix_world
+
+
+def dot(name, at, r=0.13, mat="dark"):
+    return ball(name, r, at=at, mat=mat)
+
+
+def pin_ball(name, at, r=0.16):
+    """The made point: an orange ball."""
+    return ball(name, r, at=at, mat="accent")
+
+
+def lying_cylinder(r=0.55, length=2.0, z=0.0):
+    return cyl("Cylinder", r, length, at=(-length / 2, 0, z + r),
+               mat="grey", axis="X")
+
+
+def torus_obj(name="Torus", R=0.85, r=0.28, z=0.0, mat="grey"):
+    bm = bmesh.new()
+    n, m = 48, 20
+    verts = []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        row = []
+        for j in range(m):
+            b = 2 * math.pi * j / m
+            x = (R + r * math.cos(b)) * math.cos(a)
+            y = (R + r * math.cos(b)) * math.sin(a)
+            row.append(bm.verts.new((x, y, z + r * math.sin(b))))
+        verts.append(row)
+    for i in range(n):
+        for j in range(m):
+            bm.faces.new((verts[i][j], verts[(i + 1) % n][j],
+                          verts[(i + 1) % n][(j + 1) % m],
+                          verts[i][(j + 1) % m]))
+    ob = mesh_object(name, bm, [mat])
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
+# ------------------------------------------------------------------- planes
+
+@model("wp_offset")
+def _wp_offset():
+    box_object("Block", 1.8, 1.4, 0.5)
+    slab("Plane", (0, 0, 1.35), (0, 0, 1), 1.8, 1.4)
+    arrow((0.55, -0.45, 0.55), (0.55, -0.45, 1.25), radius=0.05, head=0.14)
+
+
+@model("wp_plane_point")
+def _wp_plane_point():
+    slab("Base", (0, 0, 0), (0, 0, 1), 2.0, 1.6, mat="plane")
+    dot("Point", (0.45, 0.25, 1.05))
+    slab("Plane", (0, 0, 1.05), (0, 0, 1), 2.0, 1.6)
+
+
+@model("wp_midplane")
+def _wp_midplane():
+    slab("Low", (0, 0, 0), (0, 0, 1), 2.0, 1.6, mat="plane")
+    slab("High", (0, 0, 1.5), (0, 0, 1), 2.0, 1.6, mat="plane")
+    slab("Plane", (0, 0, 0.75), (0, 0, 1), 2.0, 1.6)
+
+
+@model("wp_torus_mid")
+def _wp_torus_mid():
+    torus_obj(z=0.0)
+    slab("Plane", (0, 0, 0.0), (0, 0, 1), 2.5, 2.5, t=0.04)
+
+
+@model("wp_line_plane")
+def _wp_line_plane():
+    # the edge picked is the block's front left top edge (the camera looks
+    # from +X +Y); the plane is hinged on it and raised back over the
+    # block, and the angle between plane and top face is marked both ways
+    box_object("Block", 1.6, 1.6, 0.5)
+    hinge_x, top = 0.8, 0.5
+    a = math.radians(48)
+    length = 1.55
+    d = (-math.cos(a), 0, math.sin(a))
+    slab("Plane", (hinge_x + d[0] * length / 2, -0.15,
+                   top + d[2] * length / 2),
+         (math.sin(a), 0, math.cos(a)), length, 1.2)
+    rod("Edge", (hinge_x, -0.95, top), (hinge_x, 0.95, top), r=0.07)
+    angle_arc((hinge_x, 0, top), 1.0, 180.0 - math.degrees(a), 180.0,
+              y=0.6)
+
+
+@model("wp_three_points")
+def _wp_three_points():
+    # three points on a sheet that lies nearly flat, so it is seen, not
+    # edge on
+    pts = [(-0.75, -0.55, 0.1), (0.8, -0.45, 0.25), (0.05, 0.7, 0.55)]
+    a, b, c = (Vector(p) for p in pts)
+    n = (b - a).cross(c - a).normalized()
+    mid = (a + b + c) / 3.0
+    slab("Plane", mid, n, 2.1, 1.8, t=0.04)
+    for i, p in enumerate(pts):
+        dot("P%d" % i, Vector(p) + n * 0.05, r=0.17)
+
+
+@model("wp_two_lines")
+def _wp_two_lines():
+    rod("A", (-1.0, -0.5, 0.0), (1.0, -0.5, 0.0), r=0.06)
+    rod("B", (-0.6, 0.6, 0.0), (1.0, 0.1, 0.0), r=0.06)
+    slab("Plane", (0, 0, -0.04), (0, 0, 1), 2.2, 1.6, t=0.04)
+
+
+@model("wp_tangent_edge")
+def _wp_tangent_edge():
+    lying_cylinder()
+    rod("Edge", (-1.05, 0, 1.12), (1.05, 0, 1.12), r=0.06)
+    slab("Plane", (0, 0, 1.16), (0, 0, 1), 2.2, 1.6, t=0.04)
+
+
+@model("wp_tangent_point")
+def _wp_tangent_point():
+    lying_cylinder()
+    a = math.radians(50)
+    p = (0.2, -0.55 * math.sin(a), 0.55 + 0.55 * math.cos(a))
+    dot("Point", p)
+    slab("Plane", p, (0, -math.sin(a), math.cos(a)), 2.2, 1.3, t=0.04)
+    turn_round()
+
+
+@model("wp_tangent_plane")
+def _wp_tangent_plane():
+    slab("Base", (0, 0, 0), (0, 0, 1), 2.2, 1.6, mat="plane")
+    lying_cylinder(z=0.0)
+    slab("Plane", (0, 0, 1.12), (0, 0, 1), 2.2, 1.6, t=0.04)
+
+
+@model("wp_line_point")
+def _wp_line_point():
+    rod("Axis", (-1.1, 0, 0.6), (1.1, 0, 0.6), r=0.06)
+    dot("Point", (0.25, 0.4, 1.0))
+    slab("Plane", (0.25, 0, 0.6), (1, 0, 0), 1.6, 1.4)
+
+
+@model("wp_normal_curve")
+def _wp_normal_curve():
+    # an arc of edge, a point on it, the plane square to it there
+    cu = bpy.data.curves.new("Arc", "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = 0.06
+    sp = cu.splines.new("POLY")
+    n = 40
+    sp.points.add(n)
+    for i in range(n + 1):
+        t = math.radians(200 + 140 * i / n)
+        sp.points[i].co = (1.1 * math.cos(t), 1.1 * math.sin(t) + 0.9, 0, 1)
+    ob = bpy.data.objects.new("Arc", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    cu.materials.append(MATS["dark"])
+    t = math.radians(270)
+    p = (1.1 * math.cos(t), 1.1 * math.sin(t) + 0.9, 0)
+    dot("Point", p)
+    slab("Plane", p, (1, 0, 0), 1.4, 1.4)
+
+
+# --------------------------------------------------------------------- axes
+
+@model("wa_on_line")
+def _wa_on_line():
+    box_object("Block", 1.8, 1.4, 0.6)
+    rod("Axis", (-1.3, 0.7, 0.6), (1.3, 0.7, 0.6), r=0.07, mat="accent")
+
+
+@model("wa_line_point")
+def _wa_line_point():
+    box_object("Block", 1.8, 1.2, 0.45)
+    rod("Line", (-0.95, -0.6, 0.45), (0.95, -0.6, 0.45), r=0.08)
+    dot("Point", (0.0, 0.45, 1.05), r=0.18)
+    rod("Axis", (-1.2, 0.45, 1.05), (1.2, 0.45, 1.05), r=0.1, mat="accent")
+    turn_round()
+
+
+@model("wa_two_points")
+def _wa_two_points():
+    box_object("Block", 1.8, 1.2, 0.45)
+    a, b = (-0.9, -0.6, 0.45), (0.9, 0.6, 0.45)
+    dot("A", a, r=0.18)
+    dot("B", b, r=0.18)
+    d = Vector(b) - Vector(a)
+    rod("Axis", Vector(a) - d * 0.25, Vector(b) + d * 0.25, r=0.1,
+        mat="accent")
+
+
+@model("wa_two_planes")
+def _wa_two_planes():
+    slab("Flat", (0, 0, 0), (0, 0, 1), 2.0, 1.6, mat="plane")
+    slab("Up", (0, 0, 0.75), (0, 1, 0), 2.0, 1.5, mat="plane")
+    rod("Axis", (-1.25, 0, 0.0), (1.25, 0, 0.0), r=0.08, mat="accent")
+
+
+@model("wa_plane_point")
+def _wa_plane_point():
+    slab("Base", (0, 0, 0), (0, 0, 1), 2.0, 1.6, mat="plane")
+    dot("Point", (0.2, 0.1, 0.9))
+    rod("Axis", (0.2, 0.1, -0.3), (0.2, 0.1, 1.7), r=0.07, mat="accent")
+
+
+@model("wa_centre")
+def _wa_centre():
+    cyl("Cylinder", 0.65, 0.9, mat="grey")
+    rod("Axis", (0, 0, -0.5), (0, 0, 1.6), r=0.07, mat="accent")
+
+
+# ------------------------------------------------------------------- points
+
+@model("wpt_on_point")
+def _wpt_on_point():
+    box_object("Block", 1.8, 1.4, 0.8)
+    pin_ball("Point", (0.9, -0.7, 0.8), r=0.2)
+
+
+@model("wpt_three_planes")
+def _wpt_three_planes():
+    slab("XY", (0, 0, 0), (0, 0, 1), 1.6, 1.6, mat="plane")
+    slab("XZ", (0, -0.8, 0.8), (0, 1, 0), 1.6, 1.6, mat="plane")
+    slab("YZ", (-0.8, 0, 0.8), (1, 0, 0), 1.6, 1.6, mat="plane")
+    pin_ball("Point", (-0.8, -0.8, 0.0), r=0.2)
+
+
+@model("wpt_two_lines")
+def _wpt_two_lines():
+    rod("A", (-1.0, -0.6, 0), (1.0, 0.6, 0), r=0.06)
+    rod("B", (-1.0, 0.6, 0), (1.0, -0.6, 0), r=0.06)
+    pin_ball("Point", (0, 0, 0), r=0.2)
+
+
+@model("wpt_plane_line")
+def _wpt_plane_line():
+    slab("Base", (0, 0, 0), (0, 0, 1), 2.0, 1.6, mat="plane")
+    rod("Line", (-0.5, -0.2, -0.9), (0.5, 0.2, 0.9), r=0.06)
+    pin_ball("Point", (0, 0, 0), r=0.2)
+
+
+@model("wpt_centre")
+def _wpt_centre():
+    plate_with_holes("Plate", 2.0, 2.0, 0.35, [(0, 0)], 0.6,
+                     hole_mat="grey")
+    ring("Loop", 0.6, 0.35, thick=0.05, mat="dark")
+    pin_ball("Point", (0, 0, 0.35), r=0.2)
+
+
+@model("wpt_torus_centre")
+def _wpt_torus_centre():
+    torus_obj()
+    pin_ball("Point", (0, 0, 0), r=0.2)
+
+
+@model("wpt_grounded")
+def _wpt_grounded():
+    box_object("Block", 1.8, 1.4, 0.8)
+    pin_ball("Point", (0.9, -0.7, 0.8), r=0.2)
+    # the pin that grounds it
+    cyl("Pin Head", 0.16, 0.18, at=(0.9, -0.7, 1.45), mat="dark")
+    rod("Pin", (0.9, -0.7, 1.45), (0.9, -0.7, 1.0), r=0.04)

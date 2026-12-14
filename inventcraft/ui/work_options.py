@@ -245,10 +245,12 @@ class PartWorkPick:
 
 def option_menu(host, kind: str, starter) -> QtWidgets.QMenu:
     """The drop-down of a Plane, Axis or Point button: Inventor's list."""
-    from . import i18n
+    from . import i18n, icons
     menu = QtWidgets.QMenu(host)
+    prefix = {"plane": "wp_", "axis": "wa_", "point": "wpt_"}[kind]
     for key, text, _needs, hint in workgeom.OPTIONS[kind]:
-        action = menu.addAction(i18n.tr(text))
+        # a picture of each, rendered (tools/icons/models_work.py)
+        action = menu.addAction(icons.icon(prefix + key, 20), i18n.tr(text))
         action.setToolTip(i18n.tr(hint))
         action.triggered.connect(
             lambda _=False, k=key: starter(kind, k))
