@@ -1085,7 +1085,19 @@ class ModelBrowser(QtWidgets.QTreeWidget):
         event.setDropAction(QtCore.Qt.IgnoreAction)
         event.accept()
 
-        if source is None or target is None or self._doc is None:
+        if source is None or self._doc is None:
+            return
+        if target is None:
+            # let go of below everything: a sketch taken out of its
+            # feature is shared all the same (GitHub #66)
+            holder = source.parent()
+            fid = source.data(0, ROLE_ID)
+            feature = self._doc.feature(int(fid)) \
+                if source.data(0, ROLE_KIND) == "feature" else None
+            if isinstance(feature, SketchFeature) and holder is not None \
+                    and holder.data(0, ROLE_KIND) == "feature" \
+                    and not getattr(feature, "shared", False):
+                self.share_toggled.emit(feature.id)
             return
 
         row = self._feature_row(target)
@@ -1108,6 +1120,28 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             self.rollback_requested.emit(None if index >= total else index)
         elif kind == "feature":
             fid = int(source.data(0, ROLE_ID))
+            feature = self._doc.feature(fid)
+            holder = source.parent()
+            nested = (holder is not None
+                      and holder.data(0, ROLE_KIND) == "feature")
+            is_sketch = isinstance(feature, SketchFeature)
+            if is_sketch and nested and target is not holder \
+                    and target.parent() is not holder:
+                # Inventor's reference sketch: a sketch dragged out of the
+                # feature that used it is shared, on its own in the tree,
+                # for more features to use (GitHub #66)
+                if not getattr(feature, "shared", False):
+                    self.share_toggled.emit(fid)
+                return
+            if is_sketch and getattr(feature, "shared", False) \
+                    and target.data(0, ROLE_KIND) == "feature" \
+                    and position == QtWidgets.QAbstractItemView.OnItem:
+                user = self._doc.feature(int(target.data(0, ROLE_ID)))
+                if user is not None and fid in user.depends_on():
+                    # dropped back on a feature that uses it: inside it
+                    # again
+                    self.share_toggled.emit(fid)
+                    return
             if target.data(0, ROLE_KIND) == "end":
                 new_index = len(self._doc.features) - 1
             else:
