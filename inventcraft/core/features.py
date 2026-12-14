@@ -1203,7 +1203,7 @@ class WorkPlaneFeature(Feature):
         if self.mode in self.FRAME_MODES:
             from . import workgeom
             found = workgeom.option("plane", self.mode)
-            return found[1][0].lower() + found[1][1:]
+            return found[1].lower()
         return {"two_lines": "two lines", "three_points": "three points",
                 "line_point": "square to a line through a point",
                 "line_plane": "a line at an angle to a plane",

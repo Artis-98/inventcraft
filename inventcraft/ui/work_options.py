@@ -206,6 +206,17 @@ class PartWorkPick:
             feature.refs = refs
             feature.offset = "0"
             feature.angle = "90" if mode == "line_plane" else "0"
+            if mode not in ("midplane", "torus_mid", "three_points"):
+                # its offset, or its angle, typed in the plane's own dialog,
+                # as a dragged plane asks; Cancel takes it back out
+                self._name(feature)
+                doc = self.host.document
+                snapshot = doc.snapshot()
+                doc.push_undo()
+                doc.add_feature(feature, self.host._insert_index())
+                self.host._open_dialog(feature, is_new=True,
+                                       snapshot=snapshot)
+                return
         elif kind == "axis":
             feature = WorkAxisFeature()
             feature.mode = "picks"
@@ -223,9 +234,8 @@ class PartWorkPick:
             feature.refs = refs
         self._add(feature)
 
-    def _add(self, feature) -> None:
-        host = self.host
-        doc = host.document
+    def _name(self, feature) -> None:
+        doc = self.host.document
         base = {"workplane": "Work Plane", "workaxis": "Work Axis",
                 "workpoint": "Work Point"}[feature.type_name]
         taken = {f.name for f in doc.features}
@@ -233,6 +243,11 @@ class PartWorkPick:
         while "%s%d" % (base, n) in taken:
             n += 1
         feature.name = "%s%d" % (base, n)
+
+    def _add(self, feature) -> None:
+        host = self.host
+        doc = host.document
+        self._name(feature)
         doc.push_undo()
         doc.add_feature(feature)
         host.rebuild()

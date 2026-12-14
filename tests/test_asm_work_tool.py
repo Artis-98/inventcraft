@@ -11,6 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
+# the value popup after a plane is made (asked for 2026-12-14): OK'd as
+# typed, as a person would
+from PySide6 import QtWidgets as _QtW  # noqa: E402
+from inventcraft.ui import assembly_ui as _aui  # noqa: E402
+_aui.WorkItemDialog.exec = lambda self: _QtW.QDialog.Accepted
+
 from PySide6 import QtCore, QtGui, QtWidgets                       # noqa: E402
 
 from inventcraft.core import asm_work                                    # noqa: E402

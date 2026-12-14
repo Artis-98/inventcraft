@@ -71,7 +71,7 @@ def made_from(kind: str, mode: str) -> str:
     if kind == "point" and mode == "fixed":
         return "grounded"
     if found is not None and mode not in ("offset",):
-        return found[1][0].lower() + found[1][1:]
+        return found[1].lower()
     return MADE_FROM.get(mode, mode)
 
 

@@ -1989,7 +1989,8 @@ class AssemblyController(QtCore.QObject):
                     kind, mode, frames).to_dict()}])
                 return
             self._make_work(mode, refs,
-                            angle="90" if mode == "line_plane" else "0")
+                            angle="90" if mode == "line_plane" else "0",
+                            ask=kind == "plane" and mode not in NO_VALUES)
             return
         self._mark_work_picks()
         host.status_message.setText(
@@ -2046,10 +2047,10 @@ class AssemblyController(QtCore.QObject):
         ref, _frame = self._work_drag
         self._work_drag = None
         offset = "%.3g" % (distance if abs(distance) > 0.05 else 10.0)
-        self._make_work("offset", [ref], offset=offset)
+        self._make_work("offset", [ref], offset=offset, ask=True)
 
     def _make_work(self, mode: str, refs, angle: str = "0",
-                   offset: str = "0") -> None:
+                   offset: str = "0", ask: bool = False) -> None:
         from ..core import asm_work
         doc = self.document
         kind = self._work_kind
@@ -2061,6 +2062,8 @@ class AssemblyController(QtCore.QObject):
         self.rebuild()
         self.show_planes()
         host = self.host
+        if ask and not item.error and not self._ask_values(item):
+            return
         if item.error:
             host.status_message.setStyleSheet("color: %s;" % C.warn)
             host.status_message.setText("%s: %s" % (item.name, item.error))
@@ -2072,6 +2075,30 @@ class AssemblyController(QtCore.QObject):
                 item.name, ", following %s" % ", ".join(
                     doc.occurrence(o).label for o in follows
                     if doc.occurrence(o) is not None) if follows else ""))
+
+    def _ask_values(self, item) -> bool:
+        """The plane just made, its offset (and angle, for one at an angle
+        to a plane) typed in, as a part's plane asks.  Cancel takes it back
+        out; False then."""
+        from ..core import asm_work
+        doc = self.document
+        dialog = WorkItemDialog(self.host, doc, item.kind, item=item)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            asm_work.remove(doc, item.id)
+            doc.modified = True
+            self.rebuild()
+            self.show_planes()
+            self.browser.refresh()
+            self.host.status_message.setText("Cancelled.")
+            return False
+        item.name = dialog.name() or item.name
+        item.offset = dialog.offset()
+        item.angle = dialog.angle()
+        doc.modified = True
+        self.rebuild()
+        self.show_planes()
+        self.browser.refresh()
+        return True
 
     def _picked_for_work(self):
         """The component face, edge or corner picked in the view, as an
@@ -3696,6 +3723,10 @@ def _square_to(d):
 def asm_work_frame(doc, item):
     from ..core import asm_work
     return asm_work.world_frame(doc, item)
+
+
+# plane options with no value of their own to type: made at once
+NO_VALUES = ("midplane", "torus_mid", "three_points")
 
 
 def _dot_marker():

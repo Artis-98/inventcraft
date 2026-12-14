@@ -57,6 +57,21 @@ check("a work plane made", made.type_name == "workplane"
 check("half way up", abs(doc.planes[made.name].origin[2] - 10) < 1e-6,
       doc.planes[made.name].origin)
 
+print("Parallel to Plane through Point: its offset asked for, as a part's")
+win._part_work_option("plane", "plane_point")
+pick._take({"plane": "XY"})
+pick._take(pick._captured("vertex", next(
+    v for v in kernel.explore(doc.shape, kernel.TopAbs_VERTEX))))
+dialog = win._active_dialog
+check("the plane's own dialog opens to type the offset",
+      dialog is not None and type(dialog).__name__ == "WorkPlaneDialog",
+      type(dialog).__name__ if dialog else None)
+count = len(doc.features)
+dialog.cancel()
+app.processEvents()
+check("Cancel takes it back out", len(doc.features) == count - 1,
+      (len(doc.features), count))
+
 print("a pick that is not what is asked is refused")
 win._part_work_option("plane", "plane_point")
 pick._take({"plane": "XY"})
@@ -131,6 +146,20 @@ items = win.assembly.work
 check("an assembly work point from three planes", items
       and items[-1].kind == "point" and items[-1].mode == "three_planes"
       and not items[-1].error, [(w.kind, w.mode, w.error) for w in items])
+print("Delete on a work point in the assembly's tree")
+from inventcraft.ui.assembly_browser import ROLE_KIND as AK, ROLE_ID as AI  # noqa: E402,E501
+from PySide6 import QtCore, QtGui  # noqa: E402
+tree = ui.browser
+row = next(it for it in tree._all_items() if it.data(0, AK) == "work")
+gone = int(row.data(0, AI))
+tree.clearSelection()
+row.setSelected(True)
+QtWidgets.QApplication.sendEvent(tree, QtGui.QKeyEvent(
+    QtCore.QEvent.KeyPress, QtCore.Qt.Key_Delete, QtCore.Qt.NoModifier))
+app.processEvents()
+check("deleted", all(w.id != gone for w in win.assembly.work),
+      [w.id for w in win.assembly.work])
+
 win._asm_work_option("point", "grounded")
 occ = win.assembly.occurrences[0]
 ui._ref_of_pick = lambda: ({"on": {"occurrence": occ.id}},

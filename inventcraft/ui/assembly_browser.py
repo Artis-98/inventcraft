@@ -1733,6 +1733,20 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             if occurrences or constraints:
                 self.delete_requested.emit(occurrences, constraints)
                 return
+            # a work plane, axis or point, or one of the assembly's own
+            # sketches or features
+            for item in self.selectedItems():
+                kind = item.data(0, ROLE_KIND)
+                key = item.data(0, ROLE_ID)
+                if kind == "work":
+                    self.work_action_requested.emit("delete", int(key))
+                    return
+                if kind == "asm_sketch":
+                    self.sketch_action_requested.emit("delete", int(key))
+                    return
+                if kind == "asm_feature":
+                    self.sketch_action_requested.emit("delete_cut", int(key))
+                    return
         elif event.key() == QtCore.Qt.Key_F2:
             ids = self.selected_occurrence_ids()
             if ids and self._doc:
