@@ -95,9 +95,10 @@ pump()
 
 print("line drawing still lines up with the last point")
 ed.set_tool("line")
-ed._pending = [(0.0, 0.0)]
+# off the sketch's lines: on one, the cursor snaps onto it (GitHub #64)
+ed._pending = [(0.0, 37.0)]
 ed._snap_info = ""
-got = ed._snap(30.0, 0.05, NONE) if hasattr(ed, "_snap") else None
+got = ed._snap(30.0, 37.05, NONE) if hasattr(ed, "_snap") else None
 check("horizontal from the last point", ed._snap_info == "horizontal",
       (ed._snap_info, got))
 ed._pending = []

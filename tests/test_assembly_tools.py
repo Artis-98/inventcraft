@@ -431,9 +431,10 @@ check("and knows which component is live",
 live = next(r for r in rows if r.data(0, ROLE_ID) == first.id)
 child_rows = [live.child(i) for i in range(live.childCount())]
 feature_rows = [r for r in child_rows if r.data(0, ROLE_KIND) == "feature"]
-check("the live part shows its bodies, states and features in place",
+check("the live part shows its bodies, states, origin and features in "
+      "place, then its End of Part (GitHub #60, #53)",
       [r.data(0, ROLE_KIND) for r in child_rows]
-      == ["bodies", "states", "feature"],
+      == ["bodies", "states", "part_origin", "feature", "part_end"],
       [r.data(0, ROLE_KIND) for r in child_rows])
 check("and they know which component they belong to",
       feature_rows[0].data(0, ROLE_OWNER) == first.id if feature_rows else False)
