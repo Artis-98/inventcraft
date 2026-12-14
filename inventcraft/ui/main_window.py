@@ -736,7 +736,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ("line", "line", "Line", "Chained lines (L)"),
         ):
             btn = panel.add_big(icon_name, label, tip, checkable=True)
-            btn.clicked.connect(lambda _=False, k=key: self.set_sketch_tool(k))
+            btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
         # Rectangle, slot and polygon share one button with a drop-down, the
@@ -753,7 +753,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ("arc", "arc", "Arc", "Centre, start, end (A)"),
         ):
             btn = panel.add_big(icon_name, label, tip, checkable=True)
-            btn.clicked.connect(lambda _=False, k=key: self.set_sketch_tool(k))
+            btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
         for key, icon_name, label in (("ellipse", "ellipse", "Ellipse"),
@@ -761,7 +761,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                       ("point", "point", "Point"),
                                       ("text", "text", "Text")):
             btn = panel.add_small(icon_name, label, checkable=True)
-            btn.clicked.connect(lambda _=False, k=key: self.set_sketch_tool(k))
+            btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
         panel = sketch.add_panel("Modify")
@@ -769,13 +769,13 @@ class MainWindow(QtWidgets.QMainWindow):
                                       ("trim", "trim", "Trim"),
                                       ("offset", "offset", "Offset")):
             btn = panel.add_small(icon_name, label, checkable=True)
-            btn.clicked.connect(lambda _=False, k=key: self.set_sketch_tool(k))
+            btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
         panel = sketch.add_panel("Constrain")
         btn = panel.add_big("dimension", "Dimension",
                             "Add a driving dimension (D)", checkable=True)
-        btn.clicked.connect(lambda _=False: self.set_sketch_tool("dimension"))
+        btn.clicked.connect(lambda _=False: self._tool_button("dimension"))
         self.tool_buttons["dimension"] = btn
 
         for key, icon_name, label in (
@@ -2160,7 +2160,43 @@ class MainWindow(QtWidgets.QMainWindow):
             "Material: %s%s" % (name, ("  -  %.1f g" % mass)
                                 if mass else ""))
 
+    def _picked_bodies(self):
+        """The solids picked in a part's tree, by name: what an appearance
+        goes on when there are any (GitHub #65)."""
+        if self.in_assembly or not self.in_part:
+            return []
+        from .browser import ROLE_ID as _ID, ROLE_KIND as _KIND
+        names = []
+        for item in self.browser.selectedItems():
+            if item.data(0, _KIND) == "body":
+                names.append(str(item.data(0, _ID)))
+        known = {b.name for b in getattr(self.document, "bodies", [])}
+        return [n for n in names if n in known]
+
     def set_appearance(self, name: str) -> None:
+        bodies = self._picked_bodies()
+        if bodies:
+            # Inventor's way: with solids picked, their look changes and the
+            # rest of the part keeps its own
+            document = self.document
+            document.push_undo()
+            for body in bodies:
+                if name:
+                    document.body_appearances[body] = name
+                else:
+                    document.body_appearances.pop(body, None)
+                document.body_colours.pop(body, None)
+            document.modified = True
+            self._material_changed()
+            self.status_message.setStyleSheet("")
+            self.status_message.setText(
+                "Appearance: %s, on %s" % (name or "from the part",
+                                          ", ".join(
+                                              document.solid_label(b)
+                                              if hasattr(document,
+                                                         "solid_label")
+                                              else b for b in bodies)))
+            return
         targets = [(oid, d) for oid, d in self._material_targets()
                    if getattr(d, "appearance", "") != name]
         if not targets:
@@ -2606,6 +2642,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor.status_changed.connect(self._show_sketch_status)
         self.editor.hint_changed.connect(self.ribbon.set_hint)
         self.editor.tool_finished.connect(self._sync_tool_buttons)
+        self.editor.tool_changed.connect(
+            lambda _tool: self._sync_tool_buttons())
 
 
     def _on_viewport_ready(self) -> None:
@@ -6726,6 +6764,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self._clear_hovered_edge()
         self.editor.set_tool(tool)
         self._sync_tool_buttons()
+
+    def _tool_button(self, tool: str) -> None:
+        """A sketch tool's button: the tool, or, clicked while that tool is
+        already up, back to Select, as Inventor's buttons do (GitHub #61)."""
+        if self.editor.active and self.editor.tool == tool:
+            self.editor.set_tool("select")
+            self.editor.tool_finished.emit()
+            self._sync_tool_buttons()
+            return
+        self.set_sketch_tool(tool)
 
     def _sync_tool_buttons(self) -> None:
         # one button can stand for several tools, so work out each button's

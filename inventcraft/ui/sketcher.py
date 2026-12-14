@@ -228,6 +228,9 @@ class SketchEditor(QtCore.QObject):
     changed = QtCore.Signal()
     hint_changed = QtCore.Signal(str)
     status_changed = QtCore.Signal(str)
+    # any change of tool, Escape back to Select included, so the ribbon's
+    # buttons always show the one that is up (GitHub #61)
+    tool_changed = QtCore.Signal(str)
     tool_finished = QtCore.Signal()
     constraint_armed = QtCore.Signal(str)
     construction_mode_changed = QtCore.Signal(bool)
@@ -466,6 +469,7 @@ class SketchEditor(QtCore.QObject):
         self.live.dismiss()
         self.viewport.clear_preview()
         self.hint_changed.emit(TOOL_HINTS.get(tool, ""))
+        self.tool_changed.emit(tool)
         self.render()
 
     @property
@@ -752,6 +756,30 @@ class SketchEditor(QtCore.QObject):
                 d = math.hypot(mid[0] - u, mid[1] - v)
                 if d <= tol and d * 0.8 < best_score:
                     best, best_score = ("midpoint", eid, mid), d * 0.8
+                # anywhere along the line, as along a circle (GitHub #64)
+                dx, dy = b.x - a.x, b.y - a.y
+                span = dx * dx + dy * dy
+                if span > 1e-18:
+                    t = max(0.0, min(1.0, ((u - a.x) * dx + (v - a.y) * dy)
+                                     / span))
+                    cand = (a.x + t * dx, a.y + t * dy)
+                    dd = math.hypot(cand[0] - u, cand[1] - v)
+                    if dd <= tol and dd * 1.6 < best_score:
+                        best, best_score = ("on curve", eid, cand), dd * 1.6
+            elif ent.kind in ("ellipse", "spline", "conic", "polyline"):
+                poly = self.sketch.entity_polyline(eid, 64)
+                for i in range(len(poly) - 1):
+                    (ax, ay), (bx, by) = poly[i], poly[i + 1]
+                    dx, dy = bx - ax, by - ay
+                    span = dx * dx + dy * dy
+                    if span <= 1e-18:
+                        continue
+                    t = max(0.0, min(1.0, ((u - ax) * dx + (v - ay) * dy)
+                                     / span))
+                    cand = (ax + t * dx, ay + t * dy)
+                    dd = math.hypot(cand[0] - u, cand[1] - v)
+                    if dd <= tol and dd * 1.6 < best_score:
+                        best, best_score = ("on curve", eid, cand), dd * 1.6
             elif ent.kind in ("circle", "arc"):
                 c = self.sketch.points[ent.points[0]]
                 d = math.hypot(c.x - u, c.y - v)
