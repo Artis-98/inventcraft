@@ -9,7 +9,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# the real platform, as every window test here: Qt's offscreen platform
+# has no fonts at all on Windows, and the list came up empty
+import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets                               # noqa: E402
 

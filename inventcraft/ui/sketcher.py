@@ -3566,7 +3566,25 @@ class SketchEditor(QtCore.QObject):
             self._complain("That dimension conflicts with the constraints "
                            "already on the sketch, so it was not added.")
             return None
+        c = self.sketch.constraints[cid]
+        if kind in ("radius", "diameter") and \
+                math.hypot(*c.label_offset) < 1e-9:
+            # typed while drawing, it has no place yet: put it where a
+            # drag would, out past the rim (at the size it now has),
+            # rather than on the centre
+            c.label_offset = self._radial_offset(c)
         return cid
+
+    def _radial_offset(self, c: Constraint) -> Tuple[float, float]:
+        """Where a radius or diameter's value goes when nobody has placed
+        it: up and to the right, a little way out past the rim, as
+        Inventor puts it."""
+        try:
+            r = self.sketch.entities[c.entities[0]].radius
+        except (KeyError, IndexError):
+            return (0.0, 0.0)
+        reach = max(r, 1e-6) * 1.35
+        return (reach * math.cos(math.pi / 4), reach * math.sin(math.pi / 4))
 
     # -- the value popup ----------------------------------------------------
 
@@ -4830,6 +4848,11 @@ class SketchEditor(QtCore.QObject):
         if c.kind in ("radius", "diameter"):
             ent = s.entities[c.entities[0]]
             centre = s.points[ent.points[0]]
+            if math.hypot(off[0], off[1]) < 1e-9:
+                # never placed (a part saved before they were): out past
+                # the rim, not on the centre
+                off = self._radial_offset(c)
+                label_pos = (anchor[0] + off[0], anchor[1] + off[1])
             reach = math.hypot(off[0], off[1]) or ent.radius
             direction = (off[0] / reach, off[1] / reach) if reach else (1.0, 0.0)
             near = (centre.x + direction[0] * ent.radius,
