@@ -1546,6 +1546,116 @@ def _touches_border(face: TopoDS_Face, sketch: Sketch, cu: float, cv: float,
 # ---------------------------------------------------------------- text
 
 _TEXT_CACHE: Dict[Tuple, TopoDS_Shape] = {}
+_FONT_PATH_CACHE: Dict[Tuple[str, bool, bool], Optional[Tuple[str, int]]] = {}
+_OCCT_FONTS: Optional[List[Tuple[str, object]]] = None
+
+
+def _resolve_font_path(font: str, bold: bool,
+                       italic: bool) -> Optional[Tuple[str, int]]:
+    """Find a concrete font file and face index for ``font``.
+
+    OpenCASCADE's ``FindAndInit`` matches ``Font_FontMgr`` names strictly and
+    silently falls back to ``FreeSans`` when a family is registered under a
+    style-suffixed name (such as ``Z003 Medium``, ``URW Bookman Light``, or
+    ``Usuzi Bold Bold``) or lacks the exact requested aspect.  Resolving the
+    file path lets ``StdPrs_BRepFont.Init`` load the font the user picked.
+    """
+    import os
+    import re
+    import shutil
+    import subprocess
+    import sys
+    from OCP.Font import Font_FontAspect, Font_FontMgr
+
+    cleaned = re.sub(r"\s*\[[^\]]*\]$", "", (font or "").strip())
+    if not cleaned:
+        return None
+    key = (cleaned.lower(), bool(bold), bool(italic))
+    if key in _FONT_PATH_CACHE:
+        return _FONT_PATH_CACHE[key]
+
+    global _OCCT_FONTS
+    if _OCCT_FONTS is None:
+        mgr = Font_FontMgr.GetInstance_s()
+        _OCCT_FONTS = [(f.FontName().ToCString(), f)
+                       for f in mgr.GetAvailableFonts()]
+
+    # Order aspects from the requested one down to any available cut on the
+    # same family, so an italic-only font like Z003 still uses Z003.
+    all_aspects = (
+        Font_FontAspect.Font_FontAspect_Regular,
+        Font_FontAspect.Font_FontAspect_Bold,
+        Font_FontAspect.Font_FontAspect_Italic,
+        Font_FontAspect.Font_FontAspect_BoldItalic,
+    )
+    preferred = (
+        Font_FontAspect.Font_FontAspect_BoldItalic if bold and italic
+        else Font_FontAspect.Font_FontAspect_Bold if bold
+        else Font_FontAspect.Font_FontAspect_Italic if italic
+        else Font_FontAspect.Font_FontAspect_Regular
+    )
+    order = [preferred] + [a for a in all_aspects if a != preferred]
+
+    def _pick_from(sys_font) -> Optional[Tuple[str, int]]:
+        for asp in order:
+            if sys_font.HasFontAspect(asp):
+                path = sys_font.FontPath(asp).ToCString()
+                if path and os.path.isfile(path):
+                    face = int(sys_font.FontFaceId(asp))
+                    return (path, max(0, face))
+        return None
+
+    target = cleaned.lower()
+    # 1. Exact family match in Font_FontMgr
+    for name, sys_font in _OCCT_FONTS:
+        if name.lower() == target:
+            found = _pick_from(sys_font)
+            if found:
+                _FONT_PATH_CACHE[key] = found
+                return found
+
+    # 2. Style-suffixed family match (e.g. "Z003" -> "Z003 Medium",
+    #    "Usuzi Bold" -> "Usuzi Bold Bold")
+    prefix = target + " "
+    candidates = [(name, sys_font) for name, sys_font in _OCCT_FONTS
+                  if name.lower().startswith(prefix)]
+    if candidates:
+        candidates.sort(key=lambda pair: (
+            0 if pair[1].HasFontAspect(preferred) else 1,
+            len(pair[0]),
+        ))
+        for _name, sys_font in candidates:
+            found = _pick_from(sys_font)
+            if found:
+                _FONT_PATH_CACHE[key] = found
+                return found
+
+    # 3. On Linux, ask fontconfig for user-installed or alias-matched fonts
+    #    that Font_FontMgr did not index, accepting only a real family match.
+    if sys.platform.startswith("linux") and shutil.which("fc-match"):
+        pattern = cleaned
+        if bold:
+            pattern += ":weight=bold"
+        if italic:
+            pattern += ":slant=italic"
+        try:
+            out = subprocess.check_output(
+                ["fc-match", "-f", "%{family}\n%{file}\n%{index}\n", pattern],
+                text=True, timeout=2.0, stderr=subprocess.DEVNULL,
+            ).splitlines()
+            if len(out) >= 3:
+                matched_fams = {p.strip().lower() for p in out[0].split(",")}
+                path = out[1].strip()
+                face = int(out[2].strip() or 0)
+                if target in matched_fams and os.path.isfile(path):
+                    found = (path, max(0, face))
+                    _FONT_PATH_CACHE[key] = found
+                    return found
+        except Exception:
+            pass
+
+    _FONT_PATH_CACHE[key] = None
+    return None
 
 
 def _text_raw(text: str, font: str, size: float, bold: bool, italic: bool,
@@ -1564,8 +1674,13 @@ def _text_raw(text: str, font: str, size: float, bold: bool, italic: bool,
               else Font_FontAspect.Font_FontAspect_Italic if italic
               else Font_FontAspect.Font_FontAspect_Regular)
     brep_font = StdPrs_BRepFont()
-    if not brep_font.FindAndInit(TCollection_AsciiString(font or "Arial"),
-                                 aspect, float(size)):
+    resolved = _resolve_font_path(font or "Arial", bold, italic)
+    ready = False
+    if resolved is not None:
+        ready = brep_font.Init(NCollection_Utf8String(resolved[0]),
+                               float(size), resolved[1])
+    if not ready and not brep_font.FindAndInit(
+            TCollection_AsciiString(font or "Arial"), aspect, float(size)):
         return None
     try:
         shape = StdPrs_BRepTextBuilder().Perform(

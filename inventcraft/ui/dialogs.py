@@ -5904,18 +5904,18 @@ class NewDocumentDialog(QtWidgets.QDialog):
 class SketchTextDialog(QtWidgets.QDialog):
     """The text of a sketch Text, and how it looks."""
 
+    changed = QtCore.Signal(dict)
+
     def __init__(self, current: Optional[Dict[str, Any]] = None,
                  units: str = "mm", parent=None,
                  properties: bool = False) -> None:
         super().__init__(parent)
+        from .font_picker import FontPicker
         current = dict(current or {})
         self.setWindowTitle("Edit Text" if current else "Text")
         layout = QtWidgets.QVBoxLayout(self)
 
         row = QtWidgets.QHBoxLayout()
-        self.font = QtWidgets.QFontComboBox(self)
-        self.font.setCurrentFont(QtGui.QFont(current.get("font", "Arial")))
-        row.addWidget(self.font, 1)
         self.size = QtWidgets.QDoubleSpinBox(self)
         self.size.setRange(0.01, 100000.0)
         self.size.setDecimals(3)
@@ -5942,11 +5942,12 @@ class SketchTextDialog(QtWidgets.QDialog):
         self.angle.setValue(float(current.get("angle", 0.0)))
         self.angle.setToolTip("Turned anticlockwise from the sketch's X")
         row.addWidget(self.angle)
+        row.addStretch(1)
         layout.addLayout(row)
 
         self.text = QtWidgets.QPlainTextEdit(self)
         self.text.setPlainText(current.get("text", ""))
-        self.text.setMinimumSize(360, 110)
+        self.text.setMinimumSize(420, 90)
         self.text.setToolTip(
             "Parameters in braces are filled in and follow changes: "
             "\"W {width} mm\", \"{width*2}\". Write {{ for a brace.")
@@ -5995,17 +5996,59 @@ class SketchTextDialog(QtWidgets.QDialog):
             layout.addLayout(props)
         layout.addWidget(self.text)
 
+        self.font = FontPicker(
+            initial_font=current.get("font", "Arial"),
+            preview_text=current.get("text", ""),
+            bold=self.bold.isChecked(),
+            italic=self.italic.isChecked(),
+            parent=self,
+        )
+        layout.addWidget(self.font, 1)
+
+        self.text.textChanged.connect(self._text_changed)
+        self.font.currentFontChanged.connect(self._font_changed)
+        self.size.valueChanged.connect(lambda _v: self._emit_changed())
+        self.angle.valueChanged.connect(lambda _v: self._emit_changed())
+        self.bold.toggled.connect(lambda _b: self._style_changed())
+        self.italic.toggled.connect(lambda _i: self._style_changed())
+        self._look()
+
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel,
             self)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        self.resize(520, 480)
         self.text.setFocus()
+
+    def _emit_changed(self) -> None:
+        self.changed.emit(self.values())
+
+    def _text_changed(self) -> None:
+        self.font.set_preview_text(self.text.toPlainText())
+        self._emit_changed()
+
+    def _font_changed(self, _font: QtGui.QFont) -> None:
+        self._look()
+        self._emit_changed()
+
+    def _style_changed(self) -> None:
+        self.font.set_preview_style(self.bold.isChecked(),
+                                    self.italic.isChecked())
+        self._look()
+        self._emit_changed()
+
+    def _look(self) -> None:
+        font = QtGui.QFont(self.font.currentFont())
+        font.setPointSize(11)
+        font.setBold(self.bold.isChecked())
+        font.setItalic(self.italic.isChecked())
+        self.text.setFont(font)
 
     def values(self) -> Dict[str, Any]:
         return {"text": self.text.toPlainText(),
-                "font": self.font.currentFont().family(),
+                "font": self.font.current_family(),
                 "size": float(self.size.value()),
                 "angle": float(self.angle.value()),
                 "bold": self.bold.isChecked(),

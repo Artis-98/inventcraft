@@ -1595,14 +1595,12 @@ class FormatTextDialog(QtWidgets.QDialog):
     def __init__(self, parent, controller, sheet,
                  note: Optional[Annotation] = None) -> None:
         super().__init__(parent)
+        from .font_picker import FontPicker
         from .titleblock_ui import PROPERTY_GROUPS
         self.setWindowTitle("Format Text")
         layout = QtWidgets.QVBoxLayout(self)
 
         row = QtWidgets.QHBoxLayout()
-        self.font = QtWidgets.QFontComboBox()
-        self.font.setCurrentFont(QtGui.QFont(
-            (note.font if note and note.font else "Arial")))
         self.size = QtWidgets.QDoubleSpinBox()
         self.size.setRange(1.0, 50.0)
         self.size.setDecimals(1)
@@ -1634,9 +1632,10 @@ class FormatTextDialog(QtWidgets.QDialog):
         if note is not None:
             self.valign.setCurrentIndex(max(0, self.valign.findData(
                 getattr(note, "valign", "top") or "top")))
-        for widget in (self.font, self.size, self.bold, self.italic,
+        for widget in (self.size, self.bold, self.italic,
                        self.align, self.valign):
             row.addWidget(widget)
+        row.addStretch(1)
         layout.addLayout(row)
 
         props = QtWidgets.QHBoxLayout()
@@ -1667,11 +1666,23 @@ class FormatTextDialog(QtWidgets.QDialog):
         layout.addLayout(props)
 
         self.edit = QtWidgets.QPlainTextEdit(note.text if note else "")
-        self.edit.setMinimumSize(460, 160)
-        layout.addWidget(self.edit, 1)
+        self.edit.setMinimumSize(460, 100)
+        layout.addWidget(self.edit)
+
+        self.font = FontPicker(
+            initial_font=(note.font if note and note.font else "Arial"),
+            preview_text=(note.text if note else ""),
+            bold=self.bold.isChecked(),
+            italic=self.italic.isChecked(),
+            parent=self,
+        )
+        layout.addWidget(self.font, 1)
+
+        self.edit.textChanged.connect(
+            lambda: self.font.set_preview_text(self.edit.toPlainText()))
         self.font.currentFontChanged.connect(lambda _f: self._look())
-        self.bold.toggled.connect(lambda _b: self._look())
-        self.italic.toggled.connect(lambda _b: self._look())
+        self.bold.toggled.connect(lambda _b: self._style_changed())
+        self.italic.toggled.connect(lambda _b: self._style_changed())
         self._look()
 
         buttons = QtWidgets.QDialogButtonBox(
@@ -1679,7 +1690,13 @@ class FormatTextDialog(QtWidgets.QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        self.resize(540, 500)
         self.edit.setFocus()
+
+    def _style_changed(self) -> None:
+        self.font.set_preview_style(self.bold.isChecked(),
+                                    self.italic.isChecked())
+        self._look()
 
     def _fill(self, index: int) -> None:
         self.prop.clear()
@@ -1703,7 +1720,7 @@ class FormatTextDialog(QtWidgets.QDialog):
         return self.edit.toPlainText()
 
     def style_into(self, note: Annotation) -> None:
-        note.font = self.font.currentFont().family()
+        note.font = self.font.current_family()
         note.size = self.size.value()
         note.bold = self.bold.isChecked()
         note.italic = self.italic.isChecked()

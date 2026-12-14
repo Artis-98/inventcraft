@@ -628,21 +628,21 @@ QDockWidget::title {{
     color: {text};
 }}
 
-QTreeWidget, QTreeView, QListWidget, QTableWidget {{
+QTreeWidget, QTreeView, QListWidget, QListView, QTableWidget {{
     background: {panel};
     alternate-background-color: {panel_alt};
     border: none;
     outline: none;
     selection-background-color: {accent_soft};
 }}
-QTreeWidget::item, QListWidget::item {{
+QTreeWidget::item, QListWidget::item, QListView::item {{
     padding: 3px 2px;
     border: none;
 }}
-QTreeWidget::item:hover, QListWidget::item:hover {{
+QTreeWidget::item:hover, QListWidget::item:hover, QListView::item:hover {{
     background: {panel_alt};
 }}
-QTreeWidget::item:selected, QListWidget::item:selected {{
+QTreeWidget::item:selected, QListWidget::item:selected, QListView::item:selected {{
     background: {accent_soft};
     color: {text_bright};
 }}
