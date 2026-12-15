@@ -375,6 +375,43 @@ def _meshed(shape: TopoDS_Shape, apart: float
     return vol, area, (float(moment[0]), float(moment[1]), float(moment[2]))
 
 
+def _nurbs_safe(shape: TopoDS_Shape) -> bool:
+    """Whether every face and face-edge in ``shape`` can safely enter
+    ``BRepBuilderAPI_NurbsConvert``.
+
+    OpenCASCADE 7.9.3's ``BRepTools_NurbsConvertModification::NewCurve2d``
+    dereferences a null ``Geom2d_Curve`` handle (SIGSEGV, uncatchable from
+    Python) when any edge on a face has no 2D PCurve.
+    """
+    for f in explore(shape, TopAbs_FACE):
+        face = TopoDS.Face_s(f)
+        if BRep_Tool.Surface_s(face) is None:
+            return False
+        for e in explore(face, TopAbs_EDGE):
+            edge = TopoDS.Edge_s(e)
+            curve2d = BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0)
+            if curve2d is None:
+                return False
+    return True
+
+
+def _repair_pcurves(shape: TopoDS_Shape) -> Optional[TopoDS_Shape]:
+    """Return a copy of ``shape`` with missing 2D PCurves rebuilt, or None if
+    any face or face-edge is still unsafe for ``BRepBuilderAPI_NurbsConvert``."""
+    from OCP.ShapeFix import ShapeFix_Edge
+    work = BRepBuilderAPI_Copy(shape, True, False).Shape()
+    fixer = ShapeFix_Edge()
+    for f in explore(work, TopAbs_FACE):
+        face = TopoDS.Face_s(f)
+        if BRep_Tool.Surface_s(face) is None:
+            return None
+        for e in explore(face, TopAbs_EDGE):
+            edge = TopoDS.Edge_s(e)
+            if BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0) is None:
+                fixer.FixAddPCurve(edge, face, False)
+    return work if _nurbs_safe(work) else None
+
+
 def _integrate(shape: TopoDS_Shape, what: str) -> Tuple[Any, ...]:
     """One piece's ``(volume, first moments)``, or its ``(area,)``.
 
@@ -408,11 +445,22 @@ def _integrate(shape: TopoDS_Shape, what: str) -> Tuple[Any, ...]:
     kind = _freeform(shape)
     if not kind:
         return plain
+    work = shape
+    if kind == "swept" and not _nurbs_safe(shape):
+        # OpenCASCADE 7.9.3's NewCurve2d segfaults when a face edge has no 2D
+        # PCurve; rebuild missing PCurves on a copy first, and if still unsafe
+        # bypass NurbsConvert and measure from the mesh instead.
+        repaired = _repair_pcurves(shape)
+        if repaired is None:
+            net = _meshed(shape, 1.0)
+            if net is not None:
+                return (net[0], net[2]) if of_volume else (net[1],)
+            return plain
+        work = repaired
     try:
-        work = shape
         if kind == "swept":
             from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
-            work = BRepBuilderAPI_NurbsConvert(shape, True).Shape()
+            work = BRepBuilderAPI_NurbsConvert(work, True).Shape()
         props = GProp_GProps()
         call(work, props, 1e-5)
         fine = answer(props)
