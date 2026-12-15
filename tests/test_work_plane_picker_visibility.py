@@ -176,6 +176,9 @@ if dlg is not None and hasattr(dlg, "_handle_started"):
           vp.drag_handle is None and not getattr(dlg, "_handle_drawn", []))
 
 # Editing an existing work plane also shows and drags the 3D arrow
+from PySide6 import QtGui
+from inventcraft.ui.theme import C
+
 win.edit_feature(wp_a.id)
 settle(200)
 edlg = win._active_dialog
@@ -183,14 +186,76 @@ check("editing WorkPlaneDialog installs a 3D drag handle",
       edlg is not None and vp.drag_handle is not None
       and bool(getattr(edlg, "_handle_drawn", [])))
 if edlg is not None and hasattr(edlg, "_handle_started"):
-    edlg._handle_started(15.0)
-    edlg._handle_moved(42.0)
-    edlg._handle_finished(42.0)
-    settle(200)
+    check("idle arrow uses C.annotation colour",
+          edlg._handle_color == C.annotation, edlg._handle_color)
+    edlg._handle_hover_changed(True)
+    check("hovered arrow changes colour to C.sketch_hover",
+          edlg._handle_color == C.sketch_hover, edlg._handle_color)
+    edlg._handle_hover_changed(False)
+
+    # Dragging changes colour to C.sketch_picked and does NOT trigger full
+    # document rebuilds on every move (only once on release).
+    rebuild_count = [0]
+    orig_rebuild = win.rebuild
+
+    def _counted_rebuild(*args, **kwargs):
+        rebuild_count[0] += 1
+        return orig_rebuild(*args, **kwargs)
+
+    win.rebuild = _counted_rebuild
+    try:
+        edlg._handle_started(15.0)
+        check("clicked/dragged arrow changes colour to C.sketch_picked",
+              edlg._handle_color == C.sketch_picked, edlg._handle_color)
+        edlg._handle_moved(30.0)
+        settle(50)
+        edlg._handle_moved(42.0)
+        settle(50)
+        check("dragging uses lightweight preview with zero full rebuilds mid-drag",
+              rebuild_count[0] == 0 and bool(edlg._handle_preview_drawn),
+              (rebuild_count[0], len(edlg._handle_preview_drawn)))
+        edlg._handle_finished(42.0)
+        settle(150)
+        check("releasing arrow rebuilds once and returns colour to idle",
+              rebuild_count[0] == 1 and edlg._handle_color == C.annotation
+              and not edlg._handle_preview_drawn,
+              (rebuild_count[0], edlg._handle_color, edlg._handle_preview_drawn))
+    finally:
+        win.rebuild = orig_rebuild
+
     check("dragging arrow while editing updates offset and 3D plane live",
           abs(edlg.offset.value() - 42.0) < 1e-3
           and abs(doc.planes[wp_a.name].origin[2] - 42.0) < 1e-3,
           (edlg.offset.value(), doc.planes[wp_a.name].origin))
+
+    # Missed mouseReleaseEvent safeguard: if a mouse move arrives with no left
+    # button held while a handle drag is active, the viewport ends the drag
+    # immediately so the offset stops following the cursor.
+    axis, tip = edlg._handle_tip()
+    vp.begin_axis_drag(axis[0], axis[1])
+    vp._axis_is_handle = True
+    edlg._handle_started(42.0)
+    move_pos = QtCore.QPointF(vp.width() * 0.5, vp.height() * 0.5)
+    move_evt = QtGui.QMouseEvent(
+        QtCore.QEvent.MouseMove, move_pos, move_pos,
+        QtCore.Qt.NoButton, QtCore.Qt.NoButton, QtCore.Qt.NoModifier)
+    vp.mouseMoveEvent(move_evt)
+    settle(100)
+    released_offset = edlg.offset.value()
+    check("mouse move without LeftButton ends handle drag instead of sticking",
+          not vp.axis_dragging and not edlg._handle_dragging,
+          (vp.axis_dragging, edlg._handle_dragging))
+    # Subsequent moves must not change the offset
+    move_pos2 = QtCore.QPointF(vp.width() * 0.25, vp.height() * 0.25)
+    move_evt2 = QtGui.QMouseEvent(
+        QtCore.QEvent.MouseMove, move_pos2, move_pos2,
+        QtCore.Qt.NoButton, QtCore.Qt.NoButton, QtCore.Qt.NoModifier)
+    vp.mouseMoveEvent(move_evt2)
+    settle(50)
+    check("after release, moving mouse does not change offset",
+          abs(edlg.offset.value() - released_offset) < 1e-6,
+          (released_offset, edlg.offset.value()))
+
     edlg.reject()
     settle(150)
 

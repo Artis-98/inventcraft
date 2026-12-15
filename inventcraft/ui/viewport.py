@@ -419,6 +419,8 @@ class Viewport(QtWidgets.QWidget):
         # pulling a work plane off a face
         self.plane_tool = False
         self._axis_active = False
+        self._axis_is_handle = False
+        self._handle_hovered = False
         self._axis_origin = (0.0, 0.0, 0.0)
         self._axis_dir = (0.0, 0.0, 1.0)
 
@@ -2554,6 +2556,7 @@ class Viewport(QtWidgets.QWidget):
     # a press on whatever drag_handle says it is: an axis drag has begun,
     # and this is how far along the axis the press was
     handle_drag_started = QtCore.Signal(float)
+    handle_hover_changed = QtCore.Signal(bool)
 
     def redraw(self) -> None:
         if not self._ready or self.view is None:
@@ -3958,9 +3961,14 @@ class Viewport(QtWidgets.QWidget):
         length = math.sqrt(sum(c * c for c in direction)) or 1.0
         self._axis_dir = tuple(float(c) / length for c in direction)
         self._axis_active = True
+        self._axis_is_handle = False
 
     def end_axis_drag(self) -> None:
+        was_handle = self._axis_is_handle
         self._axis_active = False
+        self._axis_is_handle = False
+        if was_handle:
+            self.unsetCursor()
 
     def _handle_at(self, x: int, y: int):
         if self.drag_handle is None:
@@ -4015,12 +4023,26 @@ class Viewport(QtWidgets.QWidget):
                 for i in range(3)) / denom
         return tuple(origin[i] + direction[i] * t for i in range(3))
 
+    def _set_handle_hover(self, hovered: bool) -> None:
+        hovered = bool(hovered)
+        if hovered == self._handle_hovered:
+            return
+        self._handle_hovered = hovered
+        if not self._axis_is_handle:
+            if hovered:
+                self.setCursor(QtCore.Qt.OpenHandCursor)
+            else:
+                self.unsetCursor()
+        self.handle_hover_changed.emit(hovered)
+
     def _grab_handle(self, x: int, y: int) -> bool:
         """A press on the drag handle: start pulling it along its axis."""
         axis = self._handle_at(x, y)
         if axis is None:
             return False
         self.begin_axis_drag(axis[0], axis[1])
+        self._axis_is_handle = True
+        self.setCursor(QtCore.Qt.ClosedHandCursor)
         self.handle_drag_started.emit(self.axis_distance(x, y) or 0.0)
         return True
 
@@ -4959,6 +4981,7 @@ class Viewport(QtWidgets.QWidget):
         if self._arrows_near:
             self._arrows_near = False
             self._update_arrows()
+        self._set_handle_hover(False)
         super().leaveEvent(event)
 
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
@@ -4970,6 +4993,10 @@ class Viewport(QtWidgets.QWidget):
         mods = event.modifiers()
         if self._button == QtCore.Qt.NoButton:
             self._hover_buttons(pos)
+            if not self.plane_mode and not self._axis_active:
+                self._set_handle_hover(
+                    self.drag_handle is not None
+                    and self._handle_at(pos.x(), pos.y()) is not None)
 
         if (self._left_nav is not None and not self._navigating
                 and self._moved_enough(pos)):
@@ -5029,6 +5056,21 @@ class Viewport(QtWidgets.QWidget):
             return
 
         if self._axis_active:
+            if (self._axis_is_handle
+                    and not (event.buttons() & QtCore.Qt.LeftButton)):
+                # The left button was released outside the viewport or while
+                # a dialog held focus; finish the drag instead of sticking.
+                distance = self.axis_distance(pos.x(), pos.y()) or 0.0
+                self._axis_active = False
+                self._axis_is_handle = False
+                self._button = QtCore.Qt.NoButton
+                if self._handle_hovered:
+                    self.setCursor(QtCore.Qt.OpenHandCursor)
+                else:
+                    self.unsetCursor()
+                self.axis_drag_finished.emit(distance)
+                self._last_pos = pos
+                return
             distance = self.axis_distance(pos.x(), pos.y())
             if distance is not None:
                 self.axis_drag_moved.emit(distance)
@@ -5225,9 +5267,19 @@ class Viewport(QtWidgets.QWidget):
 
         if event.button() == QtCore.Qt.LeftButton and self._axis_active:
             distance = self.axis_distance(pos.x(), pos.y()) or 0.0
+            was_handle = self._axis_is_handle
             self._axis_active = False
-            self.axis_drag_finished.emit(distance)
+            self._axis_is_handle = False
             self._button = QtCore.Qt.NoButton
+            if was_handle:
+                still_over = (self.drag_handle is not None
+                              and self._handle_at(pos.x(), pos.y()) is not None)
+                self._handle_hovered = still_over
+                if still_over:
+                    self.setCursor(QtCore.Qt.OpenHandCursor)
+                else:
+                    self.unsetCursor()
+            self.axis_drag_finished.emit(distance)
             return
 
         if event.button() == QtCore.Qt.LeftButton:
