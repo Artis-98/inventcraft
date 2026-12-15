@@ -1491,7 +1491,21 @@ class Document:
                 restored = True
                 chain = final
 
+        parallel_done: set = set()
+        if (not restored and not self._built and limit > 0
+                and os.environ.get("INVENTCRAFT_NO_WORKERS") != "1"):
+            from . import compute, workers
+            if workers.is_enabled():
+                plan = compute.independent_body_branches(self, limit)
+                if plan is not None:
+                    branches, covered = plan
+                    if compute.rebuild_branches_parallel(
+                            self, ctx, branches, report):
+                        parallel_done = covered
+
         for i, feature in enumerate(self.features):
+            if feature.id in parallel_done:
+                continue
             feature.error = ""
             if restored:
                 # the bodies came off the disk without building, but a

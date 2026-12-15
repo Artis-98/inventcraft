@@ -104,6 +104,11 @@ def _environment() -> Dict[str, str]:
     # a worker never starts workers of its own: whatever it runs that would
     # use them, an import say, runs in it alone
     env["INVENTCRAFT_NO_WORKERS"] = "1"
+    # Prevent OpenMP/OpenBLAS thread oversubscription when many workers run
+    # concurrently (e.g. 8 workers x 22 threads = 176 threads thrashing L3).
+    env.setdefault("OMP_NUM_THREADS", "1")
+    env.setdefault("OPENBLAS_NUM_THREADS", "1")
+    env.setdefault("MKL_NUM_THREADS", "1")
     return env
 
 
@@ -453,10 +458,15 @@ class Pool:
 _POOL: Optional[Pool] = None
 
 
+def is_enabled() -> bool:
+    """True when background worker processes are allowed right now."""
+    return not os.environ.get("INVENTCRAFT_NO_WORKERS")
+
+
 def pool() -> Optional[Pool]:
     """The one pool, or None when workers are switched off."""
     global _POOL
-    if not ENABLED or capacity() < 1:
+    if not is_enabled() or capacity() < 1:
         return None
     if _POOL is None:
         _POOL = Pool()

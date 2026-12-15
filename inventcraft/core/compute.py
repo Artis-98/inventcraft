@@ -133,3 +133,241 @@ def aabb_overlaps(boxes_a: np.ndarray, boxes_b: np.ndarray,
     )
     ii, jj = np.nonzero(overlap)
     return np.column_stack((ii.astype(np.int32), jj.astype(np.int32)))
+
+
+def independent_body_branches(
+        doc, limit: int) -> Optional[Tuple[List[List[int]], Set[int]]]:
+    """Partition ``doc.features[:limit]`` into independent multi-body branches.
+
+    Returns ``(branches, covered_ids)`` when at least two heavy, non-overlapping
+    body sub-trees can be rebuilt concurrently in separate worker processes, or
+    ``None`` when the tree should rebuild sequentially.
+    """
+    from .features import (
+        CodeFeature, CombineFeature, ExtrudeFeature, ImportFeature,
+        LoftFeature, NEW_BODY, RevolveFeature, SketchFeature, SweepFeature,
+        WorkAxisFeature, WorkPlaneFeature, WorkPointFeature,
+    )
+
+    feats = doc.features[:limit]
+    if len(feats) < 4:
+        return None
+    if any(isinstance(f, (CodeFeature, ImportFeature)) for f in feats):
+        return None
+
+    # Disjoint-set union over feature IDs
+    parent: Dict[int, int] = {f.id: f.id for f in feats}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    by_id = {f.id: f for f in feats}
+    plane_by_name: Dict[str, int] = {}
+    body_owner: Dict[str, int] = {}
+    last_body_fid: Optional[int] = None
+    body_counter = 0
+
+    for f in feats:
+        if f.suppressed or getattr(f, "suppress_if", ""):
+            return None
+        if isinstance(f, WorkPlaneFeature):
+            plane_by_name[f.name] = f.id
+            if getattr(f, "face_ref", None) is not None:
+                return None
+            continue
+        if isinstance(f, (WorkAxisFeature, WorkPointFeature)):
+            return None
+        if isinstance(f, SketchFeature):
+            pref = getattr(f, "plane_ref", None)
+            if pref is not None and not isinstance(pref, str):
+                # Sketch on a 3D body face -> stay conservative/serial
+                return None
+            # Do NOT union sketches with shared WorkPlaneFeatures: work planes
+            # are read-only datum frames and are included in every branch.
+            continue
+
+        # Solid/feature dependencies via depends_on()
+        for dep in f.depends_on():
+            if dep in by_id:
+                union(f.id, dep)
+
+        # Named body ownership & references
+        op = getattr(f, "operation", None)
+        if isinstance(f, CombineFeature):
+            base = getattr(f, "base", "")
+            tools = list(getattr(f, "tools", ()) or ())
+            if not base or base not in body_owner:
+                return None
+            union(f.id, body_owner[base])
+            for t in tools:
+                if t not in body_owner:
+                    return None
+                union(f.id, body_owner[t])
+            last_body_fid = f.id
+        elif op == NEW_BODY:
+            body_counter += 1
+            bname = getattr(f, "body_name", "") or f"Solid{body_counter}"
+            body_owner[bname] = f.id
+            last_body_fid = f.id
+        else:
+            solids = list(getattr(f, "solids", ()) or ())
+            if solids:
+                for sname in solids:
+                    if sname not in body_owner:
+                        return None
+                    union(f.id, body_owner[sname])
+            elif last_body_fid is not None:
+                union(f.id, last_body_fid)
+            else:
+                return None
+            # Reject features with 3D face/edge refs (e.g. fillets/shells)
+            # unless we know they only touch one body; stay conservative.
+            for attr in ("edge_refs", "face_refs", "to_ref", "from_ref"):
+                val = getattr(f, attr, None)
+                if val:
+                    return None
+
+    # Group features by connected component in original tree order
+    groups: Dict[int, List[int]] = {}
+    for f in feats:
+        root = find(f.id)
+        groups.setdefault(root, []).append(f.id)
+
+    heavy_types = (LoftFeature, CombineFeature, SweepFeature)
+    solid_types = (LoftFeature, CombineFeature, SweepFeature,
+                   ExtrudeFeature, RevolveFeature)
+
+    # Keep only components that actually build solids; attach lone planes/sketches
+    # to the serial pass (they are tiny and fast).
+    solid_branches: List[List[int]] = []
+    heavy_branches = 0
+    total_solid_feats = 0
+    for fids in groups.values():
+        has_solid = any(isinstance(by_id[i], solid_types) for i in fids)
+        if not has_solid:
+            continue
+        solid_branches.append(fids)
+        total_solid_feats += sum(1 for i in fids
+                                 if isinstance(by_id[i], solid_types))
+        if any(isinstance(by_id[i], heavy_types) for i in fids):
+            heavy_branches += 1
+
+    # Worth parallelizing only when >=2 independent branches exist and the
+    # work justifies worker IPC (either >=2 heavy loft/combine/sweep branches
+    # or >=6 solid features across branches).
+    if len(solid_branches) < 2:
+        return None
+    if heavy_branches < 2 and total_solid_feats < 6:
+        return None
+
+    covered = {fid for branch in solid_branches for fid in branch}
+    return solid_branches, covered
+
+
+def rebuild_branches_parallel(doc, ctx, branches: List[List[int]],
+                              report) -> bool:
+    """Execute independent body branches concurrently on ``workers.pool()``.
+
+    Merges the resulting bodies into ``ctx.bodies`` in deterministic original
+    order and populates ``ctx.planes`` / ``ctx.sketches`` locally so downstream
+    code sees an identical ``BuildContext``.
+    """
+    from OCP.BinTools import BinTools
+    from OCP.TopoDS import TopoDS_Iterator, TopoDS_Shape
+    from .features import Body, SketchFeature, WorkPlaneFeature
+
+    helpers = workers.pool()
+    if helpers is None:
+        return False
+
+    # Ensure all needed workers are ready before submitting so the heaviest
+    # branches fan out 1-to-1 across distinct workers instead of sharing 2.
+    need = min(len(branches), workers.capacity())
+    helpers.start(need)
+    if helpers.ready < need:
+        helpers.wait_ready(timeout=30)
+
+    by_id = {f.id: f for f in doc.features}
+    full = doc.to_dict()
+    base_doc = {
+        "units": full.get("units", "mm"),
+        "parameters": full.get("parameters", {}),
+        "material": full.get("material", "Steel"),
+    }
+
+    # Include any work planes referenced by name in each branch so sketches
+    # on those planes resolve identically inside the worker.
+    all_workplanes = [f for f in doc.features if isinstance(f, WorkPlaneFeature)]
+
+    # Submit heaviest branches first (longest-first scheduling) while keeping
+    # original index to restore deterministic body order.
+    indexed = list(enumerate(branches))
+    indexed.sort(key=lambda pair: -len(pair[1]))
+    futures = []
+    for idx, fids in indexed:
+        fid_set = set(fids)
+        extra_wps = [wp.id for wp in all_workplanes if wp.id not in fid_set]
+        ordered = [f.to_dict() for f in doc.features
+                   if f.id in fid_set or f.id in extra_wps]
+        sub = dict(base_doc, features=ordered)
+        futures.append((idx, fids, helpers.submit(
+            "build_branch", data=sub, path=doc.path or "")))
+
+    # Restore original branch order before merging bodies into ctx.bodies
+    futures.sort(key=lambda item: item[0])
+
+    # Populate planes locally and register sketches in ctx without re-solving
+    # every sketch on the main thread (workers already solved them).
+    for branch in branches:
+        for fid in branch:
+            feat = by_id[fid]
+            if isinstance(feat, WorkPlaneFeature):
+                try:
+                    feat.build(ctx)
+                except Exception:
+                    pass
+            elif isinstance(feat, SketchFeature):
+                ctx.sketches[fid] = feat.sketch
+
+    # Collect results in deterministic original branch order
+    results = []
+    try:
+        for idx, fids, fut in futures:
+            results.append((idx, fids, fut.result(timeout=300)))
+    except Exception:
+        return False
+
+    for _idx, _fids, ans in results:
+        for err_fid, err_msg in ans.get("errors", ()):
+            if err_fid in by_id:
+                by_id[err_fid].error = err_msg
+            report.errors.append((err_fid, err_msg))
+        pack = ans.get("pack", "")
+        bodies_meta = ans.get("bodies", ())
+        if not pack or not bodies_meta:
+            continue
+        try:
+            comp = TopoDS_Shape()
+            BinTools.Read_s(comp, pack)
+            it = TopoDS_Iterator(comp)
+            shapes = []
+            while it.More():
+                shapes.append(it.Value())
+                it.Next()
+            for meta, shape in zip(bodies_meta, shapes):
+                ctx.bodies.append(Body(name=meta["name"], shape=shape))
+        finally:
+            try:
+                os.remove(pack)
+            except OSError:
+                pass
+
+    return True

@@ -441,12 +441,60 @@ def _forget(keys=()) -> Dict[str, Any]:
     return {"forgotten": gone}
 
 
+def _build_branch(data: Dict[str, Any], path: str = "") -> Dict[str, Any]:
+    """Rebuild an independent multi-body feature branch in this worker.
+
+    Returns a temp BinTools pack file holding one shape per built body in
+    order, plus body names and any feature errors.
+    """
+    import uuid
+    from OCP.BOPAlgo import BOPAlgo_Options
+    from OCP.BRep import BRep_Builder
+    from OCP.BinTools import BinTools
+    from OCP.TopoDS import TopoDS_Compound
+    from .document import Document
+
+    # Each branch runs in its own dedicated worker process; disable OCCT's
+    # internal BOP thread pool so concurrent workers do not oversubscribe cores.
+    prev_par = BOPAlgo_Options.GetParallelMode_s()
+    BOPAlgo_Options.SetParallelMode_s(False)
+    try:
+        doc = Document()
+        doc.path = path or ""
+        doc.load_dict(data)
+        report = doc._rebuild_here()
+    finally:
+        BOPAlgo_Options.SetParallelMode_s(prev_par)
+
+    builder = BRep_Builder()
+    comp = TopoDS_Compound()
+    builder.MakeCompound(comp)
+    bodies = []
+    for body in doc.bodies:
+        if body.shape is None or body.shape.IsNull():
+            continue
+        builder.Add(comp, body.shape)
+        bodies.append({"name": body.name})
+
+    pack = ""
+    if bodies:
+        pack = os.path.join(_bodies_folder(),
+                            "branch-%s.bin" % uuid.uuid4().hex)
+        BinTools.Write_s(comp, pack)
+    return {
+        "pack": pack,
+        "bodies": bodies,
+        "errors": list(report.errors),
+    }
+
+
 def _ping() -> Dict[str, Any]:
     return {"pid": os.getpid()}
 
 
 OPERATIONS: Dict[str, Callable[..., Dict[str, Any]]] = {
     "build": _build,
+    "build_branch": _build_branch,
     "project": _project,
     "hold": _hold,
     "rebuild": _rebuild,
