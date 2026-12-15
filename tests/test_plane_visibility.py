@@ -111,13 +111,18 @@ check("XZ removed from the view", shown() == {"XY", "YZ"}, shown())
 row = plane_row("XZ")
 check("browser marks it hidden", row is not None
       and row.data(0, ROLE_VISIBLE) is False)
-check("browser labels it", "(hidden)" in row.text(0), row.text(0))
+check("browser dims it without appending (hidden)",
+      "(hidden)" not in row.text(0)
+      and row.foreground(0).color().name().lower()
+      != win.browser.palette().text().color().name().lower(),
+      row.text(0))
 
 win.toggle_plane_visibility("XZ")
 pump()
 check("XZ visible again", win.document.plane_visible("XZ"))
 check("XZ back in the view", shown() == {"XY", "XZ", "YZ"}, shown())
-check("browser label restored", "(hidden)" not in plane_row("XZ").text(0))
+check("browser marks it visible again",
+      plane_row("XZ").data(0, ROLE_VISIBLE) is True)
 
 print("a user-created plane is visible until hidden")
 make_box()

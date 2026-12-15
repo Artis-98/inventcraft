@@ -2640,6 +2640,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.suppress_rule_requested.connect(self.edit_suppress_rule)
         b.share_toggled.connect(self.toggle_share)
         b.plane_visibility_toggled.connect(self.toggle_plane_visibility)
+        b.planes_visibility_requested.connect(self.set_planes_visibility)
         b.item_clicked.connect(self._tree_item_clicked)
         b.body_visibility_requested.connect(self.set_body_visibility)
         b.picked_changed.connect(self._tree_picked)
@@ -4271,6 +4272,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """Alt+V and Alt+T: the picked components shown or hidden, drawn
         see-through or solid, all one way, as the first of them goes."""
         if not self.in_assembly:
+            if what == "visible" and self.in_part:
+                self._toggle_selected_visibility()
             return
         ui = self.assembly_ui
         ids = ui.selected_occurrences()
@@ -4998,6 +5001,52 @@ class MainWindow(QtWidgets.QMainWindow):
         self._draw_visible_planes()
         self._refresh_trees()
         self._update_title()
+
+    def set_planes_visibility(self, names, visible: bool) -> None:
+        """Show or hide several origin/work planes together in one refresh."""
+        if not names:
+            return
+        for name in names:
+            self.document.set_plane_visible(name, bool(visible))
+        self._draw_visible_planes()
+        self._refresh_trees()
+        self._update_title()
+
+    def _toggle_selected_visibility(self) -> None:
+        """Alt+V in a part: toggle visibility of every plane, sketch, or body
+        selected in the model tree, all one way as the first selected goes."""
+        from .browser import ROLE_ID, ROLE_KIND
+        planes = self.browser.selected_plane_names()
+        sketches = []
+        bodies = []
+        for item in self.browser.selectedItems():
+            kind = item.data(0, ROLE_KIND)
+            if kind == "feature":
+                fid = int(item.data(0, ROLE_ID))
+                feat = self.document.feature(fid)
+                if isinstance(feat, SketchFeature) and fid not in sketches:
+                    sketches.append(fid)
+            elif kind == "body":
+                name = str(item.data(0, ROLE_ID))
+                if name not in bodies:
+                    bodies.append(name)
+        if not planes and not sketches and not bodies:
+            self.status_message.setStyleSheet("")
+            self.status_message.setText(
+                "Select planes, sketches, or bodies in the tree first.")
+            return
+        if planes:
+            target = not self.document.plane_visible(planes[0])
+            self.set_planes_visibility(planes, target)
+        if sketches:
+            want_hidden = not self.browser.is_sketch_hidden(sketches[0])
+            for fid in sketches:
+                if self.browser.is_sketch_hidden(fid) != want_hidden:
+                    self.browser.toggle_sketch_visibility(fid)
+        if bodies:
+            action = "hide" if self.document.body_visible(bodies[0]) else "show"
+            for name in bodies:
+                self.set_body_visibility(action, name)
 
     # the colours of what a feature does: green it adds, red it takes away
     PREVIEW_ADD = "#4ee08a"

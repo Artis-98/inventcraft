@@ -48,8 +48,9 @@ COMMANDS: List[Tuple[str, str, str]] = [
     ("place", "Place Component (assembly, CAM sheet)", "P"),
     ("free_move", "Free Move (assembly, CAM sheet)", "V"),
     ("free_rotate", "Free Rotate (assembly)", "G"),
-    # Inventor's, for the components picked (GitHub #52)
-    ("visibility", "Show or hide the picked components (assembly)", "Alt+V"),
+    # Inventor's, for the picked items (GitHub #52)
+    ("visibility", "Show or hide selected planes, sketches, bodies, or "
+     "components", "Alt+V"),
     ("transparency", "See-through or solid, the picked components "
      "(assembly)", "Alt+T"),
     ("cam_sheet", "CAM: Sheet settings", "Ctrl+E"),
