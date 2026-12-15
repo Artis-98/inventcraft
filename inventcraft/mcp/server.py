@@ -428,7 +428,10 @@ def new_document(type: str = "part", units: str = "mm",
 async def open_document(ctx: Context, path: str) -> Any:
     """Open a part (.icpart) or assembly (.icasm; the old .icpart and .icasm
     too) by absolute path and build
-    it. Returns its handle. Opening a file that is already open returns the
+    it. A file a plugin reads (Inventor & Fusion Import: Inventor .ipt and .iam,
+    Fusion .f3d) is first written out as InventCraft documents in a new
+    folder beside it; the answer adds that folder and the import report.
+    Returns its handle. Opening a file that is already open returns the
     handle it has. The path must lie in the client's roots or the project
     folder (PATH_NOT_ALLOWED lists them)."""
     bad = await _guard(ctx, path)

@@ -49,7 +49,7 @@ KINDS = tuple(CONSTRAINT_KINDS) + ("length", "diameter_about")
 ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
                  "polygon", "spline", "ellipse", "slot", "arc_slot",
                  "sector", "rounded_rect", "keyhole", "fill", "curve",
-                 "spiral", "dxf", "svg")
+                 "spiral", "dxf", "svg", "text")
 
 
 class SketchBuilder:
@@ -200,6 +200,37 @@ class SketchBuilder:
                                     self.num(y, "point y"))
         self.place(pid, x, y)
         self.name(key, "point", pid)
+
+    def _text(self, ent, t, construction, key) -> None:
+        """Text, its first line starting bottom left at ``at``:
+        {"text": "IITEG", "at": [x, y], "size": 5, "font": "Arial",
+        "bold": false, "italic": false, "angle": 0}.  Emboss or engrave
+        the sketch to put it on a part; its point is named ``key.at``."""
+        if isinstance(t, str):
+            t = {"text": t}
+        if not isinstance(t, dict) or not str(t.get("text", "")).strip():
+            raise BridgeError(
+                "BAD_OP", "a text needs its words",
+                ['{"text": {"text": "IITEG", "at": [0, 0], "size": 5, '
+                 '"font": "Arial"}}'])
+        extra = set(t) - {"text", "at", "size", "font", "bold", "italic",
+                          "angle"}
+        if extra:
+            raise BridgeError("BAD_OP", "text: unknown key(s) %s"
+                              % ", ".join(sorted(extra)))
+        x, y = t.get("at", [0, 0])
+        size = self.num(t.get("size", 5), "text size")
+        if size <= 0:
+            raise BridgeError("BAD_VALUE", "a text needs a positive size")
+        tid = self.sketch.add_text(
+            self.num(x, "text x"), self.num(y, "text y"), str(t["text"]),
+            str(t.get("font") or "Arial"), size,
+            float(self.num(t.get("angle", 0), "text angle")),
+            bool(t.get("bold", False)), bool(t.get("italic", False)))
+        pid = self.sketch.texts[tid].point
+        self.place(pid, x, y)
+        if key:
+            self.name("%s.at" % key, "point", pid)
 
     def _polygon(self, ent, g, construction, key) -> None:
         sides = int(g.get("sides", 6))

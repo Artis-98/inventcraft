@@ -323,6 +323,18 @@ def write_brep(shape: TopoDS_Shape, path: str) -> None:
         raise KernelError("could not write BREP file")
 
 
+def import_filter() -> str:
+    """IMPORT_FILTER with the formats plugins add."""
+    from .fileformat import plugin_patterns
+    added = plugin_patterns()
+    if not added:
+        return IMPORT_FILTER
+    head, rest = IMPORT_FILTER.split(";;", 1)
+    head = head[:-1] + "".join(" " + p for _t, p in added) + ")"
+    return ";;".join([head] + ["%s (%s)" % (t, p) for t, p in added]
+                     + [rest])
+
+
 IMPORT_FILTER = (
     "CAD files (*.step *.stp *.iges *.igs *.brep *.kicad_pcb "
     "*.stl *.obj *.3mf);;"

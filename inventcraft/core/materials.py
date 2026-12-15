@@ -38,9 +38,11 @@ DEFAULT_DENSITY = 1.0
 
 
 def plain_colour(name: str) -> str:
-    """"#rrggbb" when a name is a colour and nothing else, "" otherwise."""
+    """"#rrggbb" when a name is a colour and nothing else, "" otherwise;
+    "#rrggbbaa" too, a colour that is partly see-through (aa its
+    opacity, ff solid), as another system's clear plastic arrives."""
     text = (name or "").strip()
-    if len(text) == 7 and text.startswith("#") and all(
+    if len(text) in (7, 9) and text.startswith("#") and all(
             c in "0123456789abcdefABCDEF" for c in text[1:]):
         return text.lower()
     return ""
@@ -440,6 +442,9 @@ def builtin_materials() -> List[Material]:
                  notes="12 mm birch ply, the workshop default."),
         Material("MDF", "Wood", 0.75, "MDF", youngs_modulus=3.6),
         Material("Oak", "Wood", 0.74, "Oak", youngs_modulus=11.0),
+        Material("Timber, Pine", "Wood", 0.51, "Coated Pine",
+                 youngs_modulus=11.0,
+                 notes="Softwood framing timber, pine or spruce, dried."),
 
         Material("Glass", "Glass", 2.50, "Glass, Clear",
                  youngs_modulus=70.0, poisson_ratio=0.22),
@@ -537,8 +542,11 @@ class MaterialLibrary:
             # A colour on its own, "#83807d", as a part from another CAD
             # system arrives with: what it looked like there, without
             # adding a library entry for every shade of grey in the file.
+            opacity = int(colour[7:9], 16) / 255.0 if len(colour) == 9 \
+                else 1.0
             return Appearance(name=colour, category="Imported",
-                              colour=colour, roughness=0.5)
+                              colour=colour[:7], roughness=0.5,
+                              opacity=opacity)
         return self.appearances.get("Default") or Appearance()
 
     def appearance_for(self, material_name: str) -> Appearance:

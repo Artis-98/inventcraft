@@ -43,6 +43,17 @@ def dll_folder(name):
 binaries = dll_folder("vtk.libs") + dll_folder("cadquery_ocp.libs")
 binaries += collect_dynamic_libs("OCP")
 
+# the Inventor & Fusion reader (autodesk2sc, MIT or Apache-2.0) ships inside:
+# this platform's pinned release fetched, its SHA-256 checked, into the
+# plugin's bin folder, which the plugins entry below carries along
+import importlib.util as _ilu
+_reader = _ilu.spec_from_file_location(
+    "ic_reader_tool", str(ROOT / "inventcraft" / "plugins"
+                          / "inventor_fusion_import" / "tool.py"))
+_reader_tool = _ilu.module_from_spec(_reader)
+_reader.loader.exec_module(_reader_tool)
+_reader_tool.bundle()
+
 datas = [
     (str(ROOT / "inventcraft" / "templates"), "inventcraft/templates"),
     (str(ROOT / "inventcraft" / "ui" / "assets"), "inventcraft/ui/assets"),

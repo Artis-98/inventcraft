@@ -60,6 +60,7 @@ passed `keep_partial`.
 | `GUI_PAIRING_FAILED` | The app's bridge refused this server's secret. | Turn Allow agents off and on in the app to make a new pairing, then try again. |
 | `HAS_DEPENDENTS` | Removing a feature others use. | The error names them; pass delete_dependents, or "dependents":"remove" in a remove op. |
 | `HOST_LOST` | The geometry host crashed or was killed. | Open or create the document again; saved files are safe. |
+| `IMPORT_FAILED` | Another system's file a plugin reads (an Inventor part, say) could not be turned into InventCraft documents. | Read the message; a reader the plugin downloads is allowed in the app first (File > Open the file there once). |
 | `INTERNAL` | An unexpected error. | Report it, with the message. |
 | `KERNEL_FAILED` | The geometry kernel refused the operation. | Often a tangent or zero-thickness case; nudge a size. |
 | `MERGE_CONFLICT` | Both branches changed the same thing in different ways; nothing was merged. | The error lists each conflict. Change one branch so they agree, or merge the other way round. |
@@ -93,6 +94,7 @@ passed `keep_partial`.
 | `OVER_CONSTRAINED` | Two constraints or dimensions disagree. | The message names them; drop one. |
 | `PARTIAL_COVERAGE` | parametrize() found features, but the tree they make is not the body: the share of faces it reproduces is below the whole, or the boolean difference is over the tolerance. Nothing was changed. | The error carries the report: unexplained faces with handles. Rebuild those by hand, or pass plan={"ops": [...]}. |
 | `PATH_NOT_ALLOWED` | A file path outside the folders the server may touch: the client's MCP roots when it gives them, else the project folder and the --allow-dir folders. | Use a path inside one of the allowed folders (the error lists them), or ask the user to start the server with --allow-dir <folder>. |
+| `PLUGIN_OFF` | The file is opened by a plugin that comes with InventCraft and is switched off. | Ask the user to switch it on: Plugins tab > Manage Plugins > Switch On. Agents do not switch plugins. |
 | `PROFILE_NOT_CLOSED` | The sketch has no closed region. | Use rect, circle or polygon entities, or a closed polyline; sketch_status() lists regions. |
 | `RENDER_FAILED` | The drawing could not be made. | Is there a solid? inspect() says. |
 | `REPLACE_TREE_REQUIRED` | parametrize() on a part that already has a feature tree of its own, which it would delete. Nothing was changed. | Pass replace_tree=true only if the user wants that tree replaced. |

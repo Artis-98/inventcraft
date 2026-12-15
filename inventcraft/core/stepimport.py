@@ -257,8 +257,11 @@ def _stem(path: str) -> str:
     # they came from, not what they are called
     for tail in (".ipt", ".iam", ".sldprt", ".sldasm", ".prt", ".asm"):
         if stem.lower().endswith(tail):
-            return stem[:-len(tail)]
-    return stem
+            stem = stem[:-len(tail)]
+            break
+    # "Blower2 .ipt": Windows drops a folder name's trailing spaces and
+    # dots, so a folder named from it would not be where it was asked for
+    return stem.strip().rstrip(".") or "Imported"
 
 
 # ---------------------------------------------------------------- writing

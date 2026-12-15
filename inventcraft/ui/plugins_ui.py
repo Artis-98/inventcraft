@@ -136,6 +136,15 @@ class WindowRunner:
         self.host.status_message.setText(text)
 
 
+def ask_fields(host, title, fields, given=None
+               ) -> Optional[Dict[str, Any]]:
+    """A plugin's questions in a dialog; None when cancelled."""
+    dlg = FieldsForm(host, title, fields, "")
+    if dlg.exec() != QtWidgets.QDialog.Accepted:
+        return None
+    return dlg.values()
+
+
 def _folder_for(host, name: str) -> str:
     from ..core import plugins
     base = ""
@@ -306,19 +315,21 @@ class ManageDialog(QtWidgets.QDialog):
         super().__init__(host)
         self.host = host
         self.setWindowTitle("Manage Plugins")
-        self.resize(700, 400)
+        self.resize(760, 520)
         layout = QtWidgets.QVBoxLayout(self)
         note = QtWidgets.QLabel(
-            "Plugins add builders and commands for a kind of work. New "
-            "Plugin writes a working one to start from; change its "
-            "plugin.py and press Reload. Yours run Python on this "
-            "computer, so one from anyone else waits until you trust it.")
+            "Plugins add builders, commands and file types for a kind of "
+            "work. The ones built in start switched off: pick one and "
+            "Switch On to use it. New Plugin writes a working one to start "
+            "from; change its plugin.py and press Reload. Yours run Python "
+            "on this computer, so one from anyone else waits until you "
+            "trust it.")
         note.setWordWrap(True)
         note.setProperty("hint", True)
         layout.addWidget(note)
-        self.table = QtWidgets.QTableWidget(0, 4)
+        self.table = QtWidgets.QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Plugin", "Version", "From",
-                                              "State"])
+                                              "Author", "State"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(
@@ -326,7 +337,18 @@ class ManageDialog(QtWidgets.QDialog):
         self.table.setEditTriggers(
             QtWidgets.QAbstractItemView.NoEditTriggers)
         layout.addWidget(self.table, 1)
+        # the picked plugin: what it does, who made it, and whose work it
+        # is built on, with their links
+        self.details = QtWidgets.QTextBrowser()
+        self.details.setOpenExternalLinks(True)
+        self.details.setMinimumHeight(130)
+        layout.addWidget(self.details)
+        self.table.currentCellChanged.connect(
+            lambda *_a: self.show_details())
         row = QtWidgets.QHBoxLayout()
+        self.switch_button = QtWidgets.QPushButton("Switch On")
+        self.switch_button.clicked.connect(lambda _c=False: self.toggle())
+        row.addWidget(self.switch_button)
         for text, slot in (("New Plugin...", self.new_plugin),
                            ("Reload", self.reload),
                            ("Trust and Load", self.trust),
@@ -350,17 +372,78 @@ class ManageDialog(QtWidgets.QDialog):
         for r, pid in enumerate(self.ids):
             p = reg.plugins[pid]
             names = [reg.builders[b].title for b in p.builders] + [
-                reg.commands[c].title for c in p.commands]
-            state = ("loaded: %s" % ", ".join(names) if p.loaded
+                reg.commands[c].title for c in p.commands] + [
+                "opens " + reg.formats[f].title for f in p.formats
+                if f in reg.formats]
+            state = ("off" if not p.on
+                     else "on: %s" % ", ".join(names) if p.loaded
                      else p.error if p.error
                      else "waiting for you to trust it")
             for c, text in enumerate((p.name, p.version,
-                                      "InventCraft" if p.shipped else "yours",
-                                      state)):
+                                      "built in" if p.shipped else "yours",
+                                      p.author, state)):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setToolTip(p.description or p.folder)
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
+        if self.ids and self.table.currentRow() < 0:
+            self.table.setCurrentCell(0, 0)
+        self.show_details()
+
+    def show_details(self) -> str:
+        """The picked plugin's description, author and credits."""
+        import html
+        from ..core import plugins
+        r = self.table.currentRow()
+        if r < 0 or r >= len(self.ids):
+            self.details.setHtml("")
+            return ""
+        p = plugins.registry().plugins[self.ids[r]]
+        self.switch_button.setText("Switch Off" if p.on else "Switch On")
+
+        def link(text, url):
+            text = html.escape(text)
+            return '<a href="%s">%s</a>' % (html.escape(url), text) \
+                if url.startswith(("https://", "http://")) else text
+
+        parts = ["<b>%s</b> %s" % (html.escape(p.name),
+                                   html.escape(p.version))]
+        if p.description:
+            parts.append(html.escape(p.description))
+        if p.author or p.homepage:
+            parts.append("By " + link(p.author or p.homepage,
+                                      p.homepage))
+        if p.credits:
+            items = []
+            for c in p.credits:
+                line = link(c["name"], c["url"])
+                if c["what"]:
+                    line += ": " + html.escape(c["what"])
+                if c["licence"]:
+                    line += " (%s)" % html.escape(c["licence"])
+                items.append("<li>%s</li>" % line)
+            parts.append("Built on the work of:<ul>%s</ul>" % "".join(items))
+        text = "<p>" + "</p><p>".join(parts[:-1] if p.credits else parts) \
+            + "</p>" + (parts[-1] if p.credits else "")
+        self.details.setHtml(text)
+        return text
+
+    def toggle(self) -> None:
+        """The picked plugin switched on, or off."""
+        from ..core import plugins
+        r = self.table.currentRow()
+        if r < 0:
+            return
+        p = plugins.registry().plugins[self.ids[r]]
+        plugins.switch(p.id, not p.on)
+        build_tabs(self.host)
+        self.host._sync_plugin_tabs()
+        self.fill()
+        self.table.setCurrentCell(r, 0)
+        self.show_details()
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "%s switched %s." % (p.name, "off" if p.on else "on"))
 
     def new_plugin(self, name: str = "") -> Optional[str]:
         from ..core import plugins

@@ -5,12 +5,13 @@
 # InventCraft
 
 **Free, open source parametric CAD for people who make things.**<br>
-Sketch, model, assemble, draw, print and cut, in one desktop app.
+Sketch, model, assemble, draw, print and cut, in one desktop app, in your language.
 
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-e8702a)](LICENSE)
-![Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-5a6570)
+![Windows, Linux and macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-5a6570)
+![8 languages](https://img.shields.io/badge/languages-8-c0392b)
 [![MCP for AI agents](https://img.shields.io/badge/AI%20agents-MCP-7b4fd6)](docs/MCP.md)
 [![Kernel: OpenCASCADE](https://img.shields.io/badge/kernel-OpenCASCADE-0d807e)](https://dev.opencascade.org)
 
@@ -108,6 +109,7 @@ for the parts list, the cut list and the drawing.
 | 🖨️ **3D printing** | Print Check, snap fits, twist locks, print-in-place hinges, threads you can print, 3MF plates for several printers |
 | 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
+| 🌍 **Your language** | English, Deutsch, Español, Français, Polski, Русский, 简体中文 and 日本語: pick one in Application Options |
 
 ## Get it
 

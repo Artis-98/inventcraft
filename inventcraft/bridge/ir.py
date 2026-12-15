@@ -154,7 +154,9 @@ SUGAR: Dict[str, Dict[str, Any]] = {
                      "rect, circle, arc, line, polyline, point, polygon, "
                      "spline ([[x,y],..]; closed true = smooth all round, "
                      "\"line\" = shut by a straight line), ellipse "
-                     "({center, rx, ry, rotation}); "
+                     "({center, rx, ry, rotation}), text ({text, at, "
+                     "size, font, bold, italic, angle}: emboss or engrave "
+                     "the sketch to put it on a part); "
                      "each may have an id to name it"},
         "constraints": {"type": "array", "description":
                         "e.g. {\"perpendicular\": [\"l1\", \"l2\"]}"},

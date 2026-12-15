@@ -176,6 +176,21 @@ RECT_OPTIONS = [
 ]
 
 
+# Inventor's circles and arcs, behind one drop-down each (suggestion #454)
+CIRCLE_OPTIONS = [
+    ("circle", "circle", "Circle", "Center Point"),
+    ("circle_3pt", "circle", "Circle", "Three Point"),
+    ("circle_2pt", "circle", "Circle", "Two Point"),
+    ("circle_tangent", "circle", "Circle", "Tangent"),
+    ("circle_ttr", "circle", "Circle", "Tangent Tangent Radius"),
+]
+ARC_OPTIONS = [
+    ("arc", "arc", "Arc", "Center Point"),
+    ("arc_3pt", "arc", "Arc", "Three Point"),
+    ("arc_tangent", "arc", "Arc", "Tangent"),
+]
+
+
 class _Relay(QtCore.QObject):
     """Carries "the worker is done" from its thread to the window's."""
 
@@ -761,13 +776,14 @@ class MainWindow(QtWidgets.QMainWindow):
         for key in self.rect_button.keys:
             self.tool_buttons[key] = self.rect_button
 
-        for key, icon_name, label, tip in (
-                ("circle", "circle", "Circle", "Centre and radius (C)"),
-                ("arc", "arc", "Arc", "Centre, start, end (A)"),
-        ):
-            btn = panel.add_big(icon_name, label, tip, checkable=True)
-            btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
-            self.tool_buttons[key] = btn
+        # circle and arc each one button with their variants behind it, as
+        # Inventor has them; the button keeps the one last used
+        self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)")
+        self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)")
+        for split in (self.circle_button, self.arc_button):
+            split.chosen.connect(self.set_sketch_tool)
+            for key in split.keys:
+                self.tool_buttons[key] = split
 
         for key, icon_name, label in (("ellipse", "ellipse", "Ellipse"),
                                       ("spline", "spline", "Spline"),
@@ -3003,6 +3019,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rebuild(keep_camera=restored)
         self._restore_section(entry)
         self._show_as_kept()
+        # the material and look boxes show this document's, not the one
+        # that was in front before (a part opened with Oak said Generic)
+        try:
+            self.material_bar.set_document(self._material_target())
+        except Exception:                               # noqa: BLE001
+            pass
         if not restored:
             setup = self._view_setup()
             if self.in_cam:
@@ -3927,6 +3949,24 @@ class MainWindow(QtWidgets.QMainWindow):
             return True
         if os.path.splitext(path)[1].lower() in stepimport.FOREIGN:
             return self.open_foreign(path)
+        from ..core import plugins as _plugins
+        if _plugins.format_for(path) is None:
+            off = _plugins.registry().switched_off_for(path)
+            if off is not None and QtWidgets.QMessageBox.question(
+                    self, "Open %s" % os.path.basename(path),
+                    "%s files are opened by the %s plugin, which comes "
+                    "with InventCraft and is switched off.\n\nSwitch it "
+                    "on? (Plugins tab > Manage Plugins switches it off "
+                    "again.)" % (os.path.splitext(path)[1].lower(),
+                                 off.name),
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                    QtWidgets.QMessageBox.Yes) == QtWidgets.QMessageBox.Yes:
+                _plugins.switch(off.id, True)
+                from . import plugins_ui
+                plugins_ui.build_tabs(self)
+                self._sync_plugin_tabs()
+        if _plugins.format_for(path) is not None:
+            return self.open_plugin_format(path)
         from ..core import meshimport
         if meshimport.is_mesh(path):
             # an STL, OBJ or 3MF opened: a new part holding it, asked how
@@ -4456,8 +4496,14 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Import Geometry", self.project_folder(),
-            fileio.IMPORT_FILTER)
+            fileio.import_filter())
         if not path:
+            return
+        from ..core import plugins as _plugins
+        if _plugins.format_for(path) is not None:
+            # another system's part or assembly: written out as InventCraft
+            # documents, and opened beside this one
+            self.open_plugin_format(path)
             return
         from ..core import meshimport
         if meshimport.is_mesh(path):
@@ -4623,6 +4669,80 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(
             "Opened %s as a part. Save it to keep it." % os.path.basename(path))
         return True
+
+    def open_plugin_format(self, path: str) -> bool:
+        """A file a plugin reads (an Inventor part, say): written out as
+        InventCraft documents in a new folder, the top one opened, and
+        what could not come across said."""
+        from ..core import plugins as _plugins
+        fmt = _plugins.format_for(path)
+        folder = self._import_folder(path)
+        progress = QtWidgets.QProgressDialog(
+            "Reading %s" % os.path.basename(path), "", 0, 0, self)
+        progress.setWindowTitle("Opening %s" % os.path.basename(path))
+        progress.setCancelButton(None)
+        progress.setWindowModality(QtCore.Qt.WindowModal)
+        progress.setMinimumDuration(400)
+
+        def report(text: str, done: int, total: int) -> None:
+            progress.setLabelText("%s  %d of %d" % (text, done, total)
+                                  if total else text)
+            progress.setMaximum(total)
+            progress.setValue(done)
+            QtWidgets.QApplication.processEvents()
+
+        def confirm(question: str) -> bool:
+            progress.hide()
+            answer = QtWidgets.QMessageBox.question(
+                self, fmt.title, question,
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.Yes) == QtWidgets.QMessageBox.Yes
+            progress.show()
+            return answer
+
+        def ask(title, fields, given):
+            from . import plugins_ui
+            progress.hide()
+            try:
+                return plugins_ui.ask_fields(self, title, fields, given)
+            finally:
+                progress.show()
+
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            done = _plugins.open_foreign(path, folder, progress=report,
+                                         confirm=confirm, ask=ask)
+        except Exception as exc:
+            QtWidgets.QApplication.restoreOverrideCursor()
+            progress.close()
+            QtWidgets.QMessageBox.critical(
+                self, "Open failed", "%s could not be opened:\n\n%s"
+                % (os.path.basename(path), exc))
+            return False
+        QtWidgets.QApplication.restoreOverrideCursor()
+        progress.close()
+        if not self.open_path(done["path"]):
+            return False
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(
+            "Opened %s with %s, saved as InventCraft files in %s"
+            % (os.path.basename(path), fmt.panel or fmt.title, folder))
+        if done["notes"]:
+            self._show_import_report(path, done["notes"])
+        return True
+
+    def _show_import_report(self, path: str, notes) -> None:
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Information)
+        box.setWindowTitle("Import report")
+        box.setText("%s is open. What did not come across as it was:"
+                    % os.path.basename(path))
+        box.setDetailedText("\n".join(notes))
+        lines = list(notes[:8])
+        if len(notes) > 8:
+            lines.append("... and %d more (Show Details)" % (len(notes) - 8))
+        box.setInformativeText("\n".join(lines))
+        box.exec()
 
     def _import_folder(self, path: str) -> str:
         """A new folder for the parts an import makes: the project's, or
@@ -6907,8 +7027,10 @@ class MainWindow(QtWidgets.QMainWindow):
         for key, btn in self.tool_buttons.items():
             btn.setChecked(lit.get(id(btn), False))
         current = self.editor.tool if self.editor.active else ""
-        if current in self.rect_button.keys:
-            self.rect_button.set_current(current)
+        for split in (self.rect_button, getattr(self, "circle_button", None),
+                      getattr(self, "arc_button", None)):
+            if split is not None and current in split.keys:
+                split.set_current(current)
 
     def _set_snap(self, on: bool) -> None:
         self.editor.snap_grid = on

@@ -135,6 +135,33 @@ check("then the view", tool.escape() and tool.view is None)
 check("then lets go", not tool.escape())
 ui.end_placement()
 
+print("the section line drawn again (suggestion #457)")
+where = (section.x, section.y)
+old_cut = list(section.cut)
+old_n = (-(old_cut[3] - old_cut[1]), old_cut[2] - old_cut[0])
+ui.canvas.select([], [])
+ui.edit_section_line(section.id)
+tool = ui._placer
+check("Edit Section Line waits on the view it cuts, not a new one",
+      isinstance(tool, drawing_tools.SectionTool)
+      and tool.view is view and tool.editing is section, tool)
+# drawn back to front, three times as long
+tool.press((view.x + 150, view.y + mid_y), None)
+tool.press((view.x - 150, view.y + mid_y), None)
+pump(40)
+new_n = (-(section.cut[3] - section.cut[1]), section.cut[2] - section.cut[0])
+check("the cut is the new line",
+      abs(abs(section.cut[2] - section.cut[0]) - 300) < 1.0, section.cut)
+check("looked at from the same side as before",
+      old_n[0] * new_n[0] + old_n[1] * new_n[1] > 0, (old_cut, section.cut))
+check("the section stays where it was, and builds",
+      (section.x, section.y) == where and not section.error
+      and section.projection is not None, (where, section.error))
+check("and is as wide as its new line: 300 across",
+      abs((section.projection.box[2] - section.projection.box[0]) - 300)
+      < 0.5, section.projection.box)
+check("the tool has finished", ui._placer is None, ui._placer)
+
 print("crop")
 ui.add_crop()
 tool = ui._placer

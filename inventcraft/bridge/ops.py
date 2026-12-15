@@ -195,6 +195,16 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
                 "already_open": True, "type": held.doc_type}
     if not os.path.exists(path):
         raise BridgeError("NOT_FOUND", "no such file: %s" % path)
+    from ..core import plugins
+    if plugins.format_for(path) is not None:
+        return _open_with_plugin(ws, path)
+    off = plugins.registry().switched_off_for(path)
+    if off is not None:
+        raise BridgeError(
+            "PLUGIN_OFF", "%s files are opened by the %s plugin, which is "
+            "switched off" % (os.path.splitext(path)[1].lower(), off.name),
+            ["Ask the user to switch it on: Plugins tab > Manage Plugins > "
+             "Switch On; then call open_document again."])
     document = open_file(path)
     kind = fileformat.type_for_path(path) or "part"
     kind = {fileformat.PART: "part", fileformat.ASSEMBLY: "assembly",
@@ -215,6 +225,27 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
     if report is not None and getattr(report, "errors", None):
         out["rebuild_errors"] = [{"feature": fid, "error": msg}
                                  for fid, msg in report.errors]
+    return out
+
+
+def _open_with_plugin(ws: Workspace, path: str) -> Dict[str, Any]:
+    """Another system's file a plugin reads (an Inventor part, say):
+    written out as InventCraft documents in a new folder beside it, and
+    the top one opened.  A download the plugin needs is not asked for
+    here; the person allows it in the app once."""
+    from ..core import plugins, stepimport
+    folder = stepimport.default_folder(path)
+    try:
+        done = plugins.open_foreign(path, folder, confirm=lambda q: False)
+    except Exception as exc:                            # noqa: BLE001
+        raise BridgeError(
+            "IMPORT_FAILED", "%s could not be opened: %s"
+            % (os.path.basename(path), exc),
+            ["A reader a plugin downloads is allowed in the app: open one "
+             "such file there once (File > Open)."]) from exc
+    out = open_document(ws, done["path"])
+    out.update(imported_from=path, folder=folder, made=done["made"],
+               report=done["notes"])
     return out
 
 

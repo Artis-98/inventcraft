@@ -16,6 +16,8 @@ import harness  # noqa: E402,F401
 from inventcraft.bridge.errors import BridgeError  # noqa: E402
 from inventcraft.bridge.host import InProcessHost  # noqa: E402
 from inventcraft.core import features as F, plugins  # noqa: E402
+# the built-in plugins start switched off; these tests use Cabinet
+plugins.switch("cabinet", True)
 from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 

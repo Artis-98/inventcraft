@@ -836,6 +836,46 @@ class DrawingController(QtCore.QObject):
                 "Section %s-%s added." % (letter, letter))
         return section
 
+    def edit_section_line(self, section_id: Optional[int] = None) -> None:
+        """Draw a section's cut line again on its view, the section
+        staying where it is (suggestion #457: the line could not be
+        changed once placed)."""
+        doc, sheet, view = self._selected_view(section_id)
+        if view is None or view.kind != SECTION:
+            return
+        from . import drawing_tools
+        self.end_placement()
+        tool = drawing_tools.SectionTool(self, sheet, editing=view)
+        if tool.view is None:
+            return
+        self._start_placer(tool)
+
+    def recut_section(self, section_id: int, a, b) -> bool:
+        """A section's cut line moved to a to b, in its view's
+        millimetres, looking the way it looked before."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        section = sheet.view(section_id) if sheet else None
+        if section is None or section.kind != SECTION:
+            return False
+        old = section.cut or [0.0, 0.0, 1.0, 0.0]
+        old_n = (-(old[3] - old[1]), old[2] - old[0])
+        new_n = (-(b[1] - a[1]), b[0] - a[0])
+        if old_n[0] * new_n[0] + old_n[1] * new_n[1] < 0:
+            a, b = b, a        # the same side looked at as before
+        doc.push_undo()
+        section.cut = [float(a[0]), float(a[1]), float(b[0]), float(b[1])]
+        section.projection = None
+        doc.modified = True
+        self.rebuild(force=True)
+        if section.error:
+            self._complain("That cut did not work: %s" % section.error)
+            return False
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Section %s-%s cut again." % (section.letter, section.letter))
+        return True
+
     def add_crop(self) -> None:
         """Inventor's Crop: a rectangle on a view, and only what is in it."""
         self._start_tool("CropTool")
@@ -2342,6 +2382,12 @@ class DrawingController(QtCore.QObject):
         elif kind == "view":
             menu.addAction("Properties...",
                            lambda: self.view_properties(int(ident)))
+            doc = self.document
+            shown = doc.active().view(int(ident)) if doc and doc.active() \
+                else None
+            if shown is not None and shown.kind == SECTION:
+                menu.addAction("Edit Section Line",
+                               lambda: self.edit_section_line(int(ident)))
             menu.addAction("Open Model", lambda: self.open_model(int(ident)))
             menu.addSeparator()
             menu.addAction("Delete View", lambda: self.delete_view(int(ident)))
@@ -2410,6 +2456,9 @@ class DrawingController(QtCore.QObject):
                            lambda: self.arrange_balloons(view.id))
             menu.addAction("Parts List", self.add_parts_list)
             menu.addSeparator()
+            if view.kind == SECTION:
+                menu.addAction("Edit Section Line",
+                               lambda: self.edit_section_line(view.id))
             menu.addAction("Update View",
                            lambda: self.update_view(view.id))
             menu.addAction("View Properties...", self.view_properties)

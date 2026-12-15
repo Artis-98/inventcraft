@@ -219,6 +219,16 @@ KINDS: Dict[str, Tuple[str, str]] = {
                   "save_document() it first, then call again."),
     "NOT_FOUND": ("A file, feature or parameter of that name is not "
                   "there.", "Check the name with model_tree()."),
+    "PLUGIN_OFF": ("The file is opened by a plugin that comes with "
+                   "InventCraft and is switched off.",
+                   "Ask the user to switch it on: Plugins tab > Manage "
+                   "Plugins > Switch On. Agents do not switch plugins."),
+    "IMPORT_FAILED": ("Another system's file a plugin reads (an Inventor "
+                      "part, say) could not be turned into InventCraft "
+                      "documents.",
+                      "Read the message; a reader the plugin downloads is "
+                      "allowed in the app first (File > Open the file "
+                      "there once)."),
     "BAD_PATH": ("A path is relative or has the wrong extension.",
                  "Use an absolute path."),
     "FILE_IN_USE": ("A file to be written is open with unsaved changes.",

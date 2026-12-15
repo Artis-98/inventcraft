@@ -47,3 +47,6 @@ tests/tier2/runs/
 /.test-status.json.tmp
 /.test-pause
 /.test-panel.pid
+
+# the Inventor & Fusion reader, fetched into a build by the specs
+inventcraft/plugins/inventor_fusion_import/bin/

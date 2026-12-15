@@ -17,6 +17,8 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 QtGui.QDesktopServices.openUrl = staticmethod(lambda *_a: True)
 from inventcraft.core import plugins  # noqa: E402
+# the built-in plugins start switched off; these tests use Cabinet
+plugins.switch("cabinet", True)
 from inventcraft.ui import plugins_ui  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
 

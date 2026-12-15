@@ -115,10 +115,15 @@ SLOT_TOOLS = ("slot", "slot_overall", "slot_centre", "slot_arc3",
 VARIANT_PREVIEWS = ("rect3", "rect_centre", "rect3_centre", "slot_overall",
                     "slot_centre", "slot_arc3", "slot_arc_centre")
 
-TOOLS = (("select", "line", "circle", "ellipse", "arc", "spline", "point",
+# Inventor's other circles and arcs (suggestion #454)
+CIRCLE_TOOLS = ("circle", "circle_3pt", "circle_2pt", "circle_tangent",
+                "circle_ttr")
+ARC_TOOLS = ("arc", "arc_3pt", "arc_tangent")
+
+TOOLS = (("select", "line", "ellipse", "spline", "point",
           "fillet2d",
           "trim", "offset", "dimension", "polygon", "project", "text")
-         + RECT_TOOLS + SLOT_TOOLS)
+         + CIRCLE_TOOLS + ARC_TOOLS + RECT_TOOLS + SLOT_TOOLS)
 
 TOOL_HINTS = {
     "text": "Text: click where the text starts, bottom left. Extrude or "
@@ -136,6 +141,16 @@ TOOL_HINTS = {
     "ellipse": "Ellipse: click the centre, then the end of one axis, then a "
                "point setting the other.",
     "arc": "Arc: click the centre, then the start point, then the end point.",
+    "circle_3pt": "Circle, three point: click three points on the circle.",
+    "circle_2pt": "Circle, two point: click both ends of a diameter.",
+    "circle_tangent": "Tangent Circle: click three lines; the circle "
+                      "touches all three.",
+    "circle_ttr": "Circle, tangent tangent radius: click two lines, then "
+                  "type the radius.",
+    "arc_3pt": "Arc, three point: click the start, the end, then a point "
+               "on the arc.",
+    "arc_tangent": "Tangent Arc: click the end of a line or arc, then the "
+                   "arc's end; it leaves the line smoothly.",
     "polygon": "Polygon: click the centre, then a corner. Type the "
                "number of sides in the box (Tab for the size).",
     "slot": "Slot, centre to centre: click both centres, then a point "
@@ -2657,6 +2672,213 @@ class SketchEditor(QtCore.QObject):
         self._pending = []
         self._touch()
 
+    # -- Inventor's other circles and arcs (#454) ---------------------------
+
+    def _tool_circle_3pt(self, point, modifiers) -> None:
+        self._pending.append(point)
+        if len(self._pending) < 3:
+            return
+        a, b, c = self._pending[:3]
+        self._pending = []
+        found = _circle_through(a, b, c)
+        if found is None:
+            self.status_changed.emit("Circle: those three points are in a "
+                                     "straight line.")
+            return
+        self.sketch.add_circle(found[0], found[1])
+        self._touch()
+
+    def _tool_circle_2pt(self, point, modifiers) -> None:
+        self._pending.append(point)
+        if len(self._pending) < 2:
+            return
+        a, b = self._pending[:2]
+        self._pending = []
+        if math.dist(a, b) < 1e-7:
+            return
+        self.sketch.add_circle(((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0),
+                               math.dist(a, b) / 2.0)
+        self._touch()
+
+    def _picked_line(self, point) -> Optional[int]:
+        eid, _pid = self.pick(*point)
+        if eid is None or self.sketch.entities[eid].kind != "line":
+            self.status_changed.emit("Click a line.")
+            return None
+        return eid
+
+    def _line_form(self, eid: int):
+        """A line as a unit normal and offset, n . x = d, and its ends."""
+        a, b = (self.sketch.points[p] for p in self.sketch.entities[eid].points)
+        dx, dy = b.x - a.x, b.y - a.y
+        length = math.hypot(dx, dy) or 1.0
+        n = (-dy / length, dx / length)
+        return n, n[0] * a.x + n[1] * a.y, (a.x, a.y), (b.x, b.y)
+
+    def _tool_circle_tangent(self, point, modifiers) -> None:
+        eid = self._picked_line(point)
+        if eid is None or any(e == eid for e, _p in self._pending):
+            return
+        self._pending.append((eid, point))
+        if len(self._pending) < 3:
+            return
+        picks = self._pending[:3]
+        self._pending = []
+        forms = [self._line_form(e) for e, _p in picks]
+        best = None
+        import numpy as np
+        for s2 in (1.0, -1.0):
+            for s3 in (1.0, -1.0):
+                signs = (1.0, s2, s3)
+                m = np.array([[sg * f[0][0], sg * f[0][1], -1.0]
+                              for sg, f in zip(signs, forms)])
+                rhs = np.array([sg * f[1] for sg, f in zip(signs, forms)])
+                try:
+                    cx, cy, r = np.linalg.solve(m, rhs)
+                except np.linalg.LinAlgError:
+                    continue
+                r = abs(r)
+                if r < 1e-7:
+                    continue
+                # the circle whose touching points lie nearest the clicks
+                score = 0.0
+                for (n, d, _a, _b), (_e, click) in zip(forms, picks):
+                    off = n[0] * cx + n[1] * cy - d
+                    foot = (cx - n[0] * off, cy - n[1] * off)
+                    score += math.dist(foot, click)
+                if best is None or score < best[0]:
+                    best = (score, (cx, cy), r)
+        if best is None:
+            self.status_changed.emit("Tangent Circle: no circle touches "
+                                     "those three lines.")
+            return
+        cid = self.sketch.add_circle(best[1], best[2])
+        for e, _p in picks:
+            self.sketch.add_constraint("tangent", entities=[cid, e])
+        self._touch()
+
+    def _tool_circle_ttr(self, point, modifiers) -> None:
+        eid = self._picked_line(point)
+        if eid is None or any(e == eid for e, _p in self._pending):
+            return
+        self._pending.append((eid, point))
+        if len(self._pending) < 2:
+            return
+        (e1, p1), (e2, p2) = self._pending[:2]
+        self._pending = []
+        radius, ok = QtWidgets.QInputDialog.getDouble(
+            self.viewport, "Circle, tangent tangent radius", "Radius:",
+            5.0, 0.001, 1e6, 3)
+        if not ok:
+            return
+        (n1, d1, _a1, _b1), (n2, d2, _a2, _b2) = (self._line_form(e1),
+                                                  self._line_form(e2))
+        # the centre is the radius off each line, on the side of each that
+        # faces where the other line was clicked
+        s1 = 1.0 if n1[0] * p2[0] + n1[1] * p2[1] - d1 >= 0 else -1.0
+        s2 = 1.0 if n2[0] * p1[0] + n2[1] * p1[1] - d2 >= 0 else -1.0
+        det = n1[0] * n2[1] - n1[1] * n2[0]
+        if abs(det) < 1e-9:
+            self.status_changed.emit("Circle: those lines are parallel.")
+            return
+        r1, r2 = d1 + s1 * radius, d2 + s2 * radius
+        cx = (r1 * n2[1] - r2 * n1[1]) / det
+        cy = (n1[0] * r2 - n2[0] * r1) / det
+        cid = self.sketch.add_circle((cx, cy), radius)
+        for e in (e1, e2):
+            self.sketch.add_constraint("tangent", entities=[cid, e])
+        self.sketch.add_constraint("radius", entities=[cid], value=radius)
+        self._touch()
+
+    def _tool_arc_3pt(self, point, modifiers) -> None:
+        self._pending.append(point)
+        if len(self._pending) < 3:
+            return
+        start, end, through = self._pending[:3]
+        self._pending = []
+        found = _circle_through(start, through, end)
+        if found is None:
+            self.status_changed.emit("Arc: those three points are in a "
+                                     "straight line.")
+            return
+        centre, radius = found
+        a0 = math.atan2(start[1] - centre[1], start[0] - centre[0])
+        a1 = math.atan2(end[1] - centre[1], end[0] - centre[0])
+        at = math.atan2(through[1] - centre[1], through[0] - centre[0])
+        # anticlockwise from a0 to a1 must pass the third point; else the
+        # arc runs the other way round
+        if (at - a0) % (2 * math.pi) > (a1 - a0) % (2 * math.pi):
+            a0, a1 = a1, a0
+        self.sketch.add_arc(centre, radius, a0, a1)
+        self._touch()
+
+    def _tangent_start(self, point):
+        """The end of a line or arc clicked, and the way it runs out of
+        it there: (point id, (x, y), unit direction)."""
+        tol = PICK_PIXELS * self.viewport.pixel_scale()
+        s = self.sketch
+        for eid, ent in s.entities.items():
+            if ent.kind not in ("line", "arc"):
+                continue
+            ends = ent.points[:2] if ent.kind == "line" else ent.points[1:3]
+            for pid in ends:
+                q = s.points[pid]
+                if math.hypot(q.x - point[0], q.y - point[1]) > tol:
+                    continue
+                if ent.kind == "line":
+                    other = s.points[ent.points[1] if pid == ent.points[0]
+                                     else ent.points[0]]
+                    d = (q.x - other.x, q.y - other.y)
+                else:
+                    c = s.points[ent.points[0]]
+                    rx, ry = q.x - c.x, q.y - c.y
+                    # an arc runs anticlockwise from its start to its end
+                    d = (-ry, rx) if pid == ent.points[2] else (ry, -rx)
+                n = math.hypot(*d) or 1.0
+                return pid, eid, (q.x, q.y), (d[0] / n, d[1] / n)
+        return None
+
+    def _tool_arc_tangent(self, point, modifiers) -> None:
+        if not self._pending:
+            found = self._tangent_start(point)
+            if found is None:
+                self.status_changed.emit("Tangent Arc: click the end of a "
+                                         "line or an arc.")
+                return
+            self._pending = [found]
+            return
+        pid, eid, start, t = self._pending[0]
+        self._pending = []
+        arc = self._tangent_arc(start, t, point)
+        if arc is None:
+            return
+        centre, radius, a0, a1, from_start = arc
+        aid = self.sketch.add_arc(centre, radius, a0, a1)
+        ends = self.sketch.entities[aid].points
+        joint = ends[1] if from_start else ends[2]
+        self.sketch.add_constraint("coincident", points=[joint, pid])
+        self.sketch.add_constraint("tangent", entities=[aid, eid])
+        self._touch()
+
+    @staticmethod
+    def _tangent_arc(start, t, end):
+        """The arc leaving ``start`` along ``t`` and ending at ``end``:
+        (centre, radius, start angle, end angle, whether it starts at
+        ``start``), or None for an end straight ahead."""
+        ex, ey = end[0] - start[0], end[1] - start[1]
+        n = (-t[1], t[0])
+        along = n[0] * ex + n[1] * ey
+        if abs(along) < 1e-9:
+            return None
+        r = (ex * ex + ey * ey) / (2.0 * along)
+        centre = (start[0] + n[0] * r, start[1] + n[1] * r)
+        a_s = math.atan2(start[1] - centre[1], start[0] - centre[0])
+        a_e = math.atan2(end[1] - centre[1], end[0] - centre[0])
+        # turning left (centre on the left) runs anticlockwise from start
+        if r > 0:
+            return centre, abs(r), a_s, a_e, True
+        return centre, abs(r), a_e, a_s, False
+
     def _tool_polygon(self, point, modifiers) -> None:
         if not self._pending:
             self._pending = [point]
@@ -5116,6 +5338,33 @@ class SketchEditor(QtCore.QObject):
                 centre, start = self._pending[0], self._pending[1]
                 self._preview_arc(centre, math.dist(centre, start), start, cur,
                                   colour)
+        elif self.tool == "circle_2pt" and self._pending:
+            a = self._pending[0]
+            self._preview_circle(((a[0] + cur[0]) / 2.0, (a[1] + cur[1]) / 2.0),
+                                 math.dist(a, cur) / 2.0, colour)
+        elif self.tool in ("circle_3pt", "arc_3pt") and self._pending:
+            if len(self._pending) == 1:
+                vp.draw_edge(self._to3d(self._pending[0]), self._to3d(cur),
+                             colour, 1.4, preview=True)
+            else:
+                a, b = self._pending[0], self._pending[1]
+                found = _circle_through(a, cur, b) if self.tool == "arc_3pt" \
+                    else _circle_through(a, b, cur)
+                if found is not None and self.tool == "circle_3pt":
+                    self._preview_circle(found[0], found[1], colour)
+                elif found is not None:
+                    self._preview_arc_through(found[0], found[1], a, cur, b,
+                                              colour)
+        elif self.tool == "arc_tangent" and self._pending:
+            _pid, _eid, start, t = self._pending[0]
+            arc = self._tangent_arc(start, t, cur)
+            if arc is not None:
+                centre, radius, a0, a1, _f = arc
+                self._preview_arc(centre, radius,
+                                  (centre[0] + radius * math.cos(a0),
+                                   centre[1] + radius * math.sin(a0)),
+                                  (centre[0] + radius * math.cos(a1),
+                                   centre[1] + radius * math.sin(a1)), colour)
         elif self.tool == "slot" and self._pending:
             if len(self._pending) == 1:
                 vp.draw_edge(self._to3d(self._pending[0]), self._to3d(cur),

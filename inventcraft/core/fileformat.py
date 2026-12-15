@@ -128,6 +128,25 @@ def save_filter(doc_type: str) -> str:
                                      extension_for(doc_type))
 
 
+FOREIGN_OPENED = (".step", ".stp", ".iges", ".igs", ".brep", ".brp",
+                  ".stl", ".obj", ".3mf")
+
+
+def own_extensions() -> tuple:
+    """Every extension InventCraft opens by itself: a plugin's format
+    never takes one of these over."""
+    return tuple(EXTENSIONS.values()) + FOREIGN_OPENED
+
+
+def plugin_patterns() -> list:
+    """(title, patterns) of the formats plugins add."""
+    try:
+        from .plugins import format_patterns
+        return format_patterns()
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
 def open_filter(doc_type: Optional[str] = None) -> str:
     """Dialog filter, narrowed to one type or listing all of them."""
     if doc_type:
@@ -135,12 +154,15 @@ def open_filter(doc_type: Optional[str] = None) -> str:
     everything = patterns(*DOCUMENT_TYPES)
     foreign = "*.step *.stp *.iges *.igs"
     meshes = "*.stl *.obj *.3mf"
-    parts = ["Everything InventCraft opens (%s %s %s)"
-             % (everything, foreign, meshes),
+    added = plugin_patterns()
+    extra = "".join(" " + pats for _title, pats in added)
+    parts = ["Everything InventCraft opens (%s %s %s%s)"
+             % (everything, foreign, meshes, extra),
              "InventCraft documents (%s)" % everything]
     parts += [type_filter(k) for k in DOCUMENT_TYPES]
     parts.append("STEP and IGES, from other CAD systems (%s)" % foreign)
     parts.append("Meshes: STL, OBJ, 3MF (%s)" % meshes)
+    parts += ["%s (%s)" % (title, pats) for title, pats in added]
     parts.append("All files (*)")
     return ";;".join(parts)
 

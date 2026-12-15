@@ -255,7 +255,24 @@ class Build:
                 return []
         else:
             for v in (value if isinstance(value, list) else [value]):
-                if isinstance(v, list) and len(v) == 3:
+                if isinstance(v, dict) and "at" in v:
+                    # the region a point is inside: the smallest of those
+                    # whose outline holds it, so a point in a hole picks
+                    # the hole's region, not the plate round it
+                    sid = (self.feature_id(v["sketch"], "profile sketch")
+                           if v.get("sketch") else sketch_id)
+                    at = (float(v["at"][0]), float(v["at"][1]))
+                    holding = [r for r in self.regions(sid)
+                               if _outer_point_in(at, _outline(r))]
+                    if not holding:
+                        raise BridgeError(
+                            "NO_MATCH", "profiles: no closed region of the "
+                            "sketch holds %r" % (list(at),),
+                            ["sketch_status lists the regions with their "
+                             "centres."])
+                    best = min(holding, key=lambda r: r["area"])
+                    items.append((sid, best["centre"]))
+                elif isinstance(v, list) and len(v) == 3:
                     items.append((self.feature_id(v[0], "profile sketch"),
                                   (float(v[1]), float(v[2]))))
                 elif isinstance(v, int):
@@ -1338,10 +1355,20 @@ def _outline(region) -> List[Tuple[float, float]]:
         wire = BRepTools.OuterWire_s(TopoDS.Face_s(face))
     except Exception:
         return []
+    from OCP.BRepTools import BRepTools_WireExplorer
+    from OCP.TopAbs import TopAbs_REVERSED
     pts: List[Tuple[float, float]] = []
-    for edge in kernel.edges(wire):
-        for run in hlr._flatten_3d(edge):
-            pts.extend(sketch.plane.to_2d(p) for p in run)
+    # round the wire in order, each edge the way the wire runs it: the
+    # edges one after another as stored made a polygon that crossed
+    # itself, and a point inside it could test as outside
+    walk = BRepTools_WireExplorer(TopoDS.Wire_s(wire))
+    while walk.More():
+        edge = walk.Current()
+        run = [p for part in hlr._flatten_3d(edge) for p in part]
+        if edge.Orientation() == TopAbs_REVERSED:
+            run.reverse()
+        pts.extend(sketch.plane.to_2d(p) for p in run)
+        walk.Next()
     return pts
 
 

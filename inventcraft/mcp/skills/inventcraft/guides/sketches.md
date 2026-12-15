@@ -15,7 +15,7 @@ dimensions, so a parameter change later moves the geometry.
  {"op":"extrude","sketch":"$s1","distance":8}]
 ```
 
-Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `ellipse` `slot` `arc_slot` `sector` `rounded_rect` `keyhole` `fill` `curve` `spiral` `dxf` `svg`. Their parts are named after them: `r.top` `r.left`
+Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `ellipse` `slot` `arc_slot` `sector` `rounded_rect` `keyhole` `fill` `curve` `spiral` `dxf` `svg` `text`. Their parts are named after them: `r.top` `r.left`
 `r.bl` `r.tr`, `c.center`, `l.start` `l.end`, `p.s0` (a polyline side)
 `p.p0` (its points); `origin` is the sketch origin. rect, circle,
 polygon and point are fully dimensioned on their own. Lines and

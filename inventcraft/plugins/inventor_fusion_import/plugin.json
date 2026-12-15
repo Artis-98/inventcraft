@@ -1,0 +1,24 @@
+{
+ "id": "inventor_fusion_import",
+ "name": "Inventor & Fusion Import",
+ "version": "0.1",
+ "api": 1,
+ "entry": "plugin.py",
+ "description": "Opens Autodesk Inventor parts (.ipt) with their parameters, sketches and features, Inventor assemblies (.iam) with every part in place, and Fusion designs (.f3d, .f3z) as their solids. Includes the open source reader autodesk2sc by Patrick Demichiel. Not affiliated with or endorsed by Autodesk.",
+ "author": "IITEG",
+ "homepage": "https://ic.iiteg.com",
+ "credits": [
+  {
+   "name": "Patrick Demichiel, Autodesk Import for SolidCraft",
+   "what": "the autodesk2sc reader that decodes Inventor and Fusion files, and the format notes this plugin follows",
+   "url": "https://github.com/patrickiel/solidcraft-autodesk-import",
+   "licence": "MIT or Apache-2.0; docs CC BY 4.0"
+  }
+ ],
+ "opens": [
+  ".ipt",
+  ".iam",
+  ".f3d",
+  ".f3z"
+ ]
+}

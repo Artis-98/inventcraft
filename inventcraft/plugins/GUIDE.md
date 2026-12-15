@@ -26,8 +26,18 @@ A folder in your plugins folder (Manage Plugins > Open Plugins Folder):
 
 * `plugin.json`: `{"id": "gate", "name": "Gate Builder", "version":
   "1.0", "api": 1, "entry": "plugin.py", "description": "..."}`
-* `plugin.py`: a `setup(api)` function that adds things.
+  Optional: `"author"`, `"homepage"`, and `"credits"`, the work of
+  others the plugin is built on, each `{"name", "what", "url",
+  "licence"}`. Manage Plugins shows them with their links: give credit
+  where it is due. A plugin that opens files also lists them,
+  `"opens": [".myp"]`, so InventCraft can offer to switch it on when one
+  is opened while it is off.
+* `plugin.py`: a `setup(api)` function that adds things. It may be
+  split into more files beside it (`from . import helper`).
 * any icons it uses (`.svg` or `.png`, 32 x 32 is plenty).
+
+Every plugin has a switch in Manage Plugins. The ones that come with
+InventCraft start off; yours start on.
 
 A plugin of your own runs Python on your computer with your rights, so
 it waits until you press **Trust and Load**. One you make with New
@@ -125,6 +135,48 @@ def setup(api):
 
 The same command works for an agent: it runs it with the `plugins` tool
 (`action="command"`), `values` answering what `ask` asks.
+
+## File formats: opening another system's files
+
+A plugin can teach File > Open and Import a new kind of file. The
+plugin reads it and writes it out as ordinary InventCraft parts and
+assemblies; the window opens the one it answers with.
+
+```python
+from inventcraft.plugin_api import FileFormat
+
+def open_myp(path, ctx):
+    steps = read_my_format(path)        # build steps, as a builder makes
+    return ctx.part("Bracket", steps=steps)
+
+def setup(api):
+    api.add_format(FileFormat(id="myformat", title="My CAD",
+                              extensions=[".myp", ".mya"], open=open_myp))
+```
+
+Once the plugin is installed its files are listed in Open and Import
+every time InventCraft starts, next to InventCraft's own; nobody has to
+open the plugin first. `ctx` (an `ImportContext`) can:
+
+* `ctx.folder`: where the documents go (a new folder for each file)
+* `ctx.part(name, steps=[...])`: a part built from steps; or
+  `ctx.part(name, step_file="body.step")` when a STEP body is all
+  there is. A step that fails raises `ValueError` saying why.
+* `ctx.assembly(name, [{"file", "name", "rotation", "position"}])`:
+  parts (or assemblies) placed, grounded where they are put
+* `ctx.measure(path)`: a part's or STEP file's volume, area, solids and
+  box, to check what you built against what the file says it holds
+* `ctx.discard(path)`: a document you made and do not want after all
+* `ctx.note(text)`: a line for the import report shown afterwards
+* `ctx.progress(text, done, total)`, `ctx.confirm(question)`,
+  `ctx.ask(title, fields)`
+
+`api.data_folder` is a folder the plugin may write in, for a tool it
+downloads or a cache: the program's own folder may not be writable. An
+extension InventCraft reads itself (STEP, STL...) stays InventCraft's.
+
+Inventor & Fusion Import, shipped with InventCraft, is a whole example: it opens
+Inventor and Fusion files this way.
 
 ## Icons, tabs and panels
 

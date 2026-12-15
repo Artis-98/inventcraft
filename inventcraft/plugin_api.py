@@ -12,7 +12,7 @@ pressed:
         api.add_builder(Builder(...))
         api.add_command(Command(...))
 
-It can add three kinds of thing:
+It can add four kinds of thing:
 
 **Builders**: a few questions (fields) and ``make(values)``.  ``make``
 answers either with a list of build steps (the same steps an AI agent
@@ -36,6 +36,25 @@ questions in a dialog and say something in the status bar.
 **Feature types**: ``register_feature`` for a feature class of the
 plugin's own (see core/features.py).  Prefer builders: a part with a
 plugin's feature opened without the plugin keeps it but cannot build it.
+
+**File formats**: ``add_format`` for files of another CAD system that
+File > Open and Import then list beside InventCraft's own.  Its
+``open(path, ctx)`` gets an ``ImportContext`` and writes the file out
+as ordinary InventCraft parts and assemblies, answering with the one to
+open:
+
+    def open_ipt(path, ctx):
+        steps = read_my_format(path)            # build steps, as above
+        return ctx.part("Bracket", steps=steps)
+
+    api.add_format(FileFormat(id="myformat", title="My CAD",
+                              extensions=[".myp"], open=open_ipt))
+
+``ctx.part`` builds a part from steps, or from a STEP file when that is
+all there is; ``ctx.assembly`` places parts; ``ctx.measure`` tells a
+part's or a STEP file's volume, so a reader can check what it made
+against what the file stores.  ``api.data_folder`` is a folder the
+plugin may write in (a tool it downloads, a cache).
 
 Every builder and command can name its ``icon`` (a .png or .svg in the
 plugin's folder, or the name of one of InventCraft's own), its ``tab``
@@ -244,6 +263,106 @@ class Context:
         self._runner.say(str(text))
 
 
+@dataclass
+class FileFormat:
+    """Files of another system that File > Open and Import list:
+    ``open(path, ctx)`` writes them out as InventCraft documents in
+    ``ctx.folder`` and answers with the path of the one to open."""
+
+    id: str
+    title: str                          # "Inventor"
+    extensions: Sequence[str]           # [".ipt", ".iam"]
+    open: Callable[[str, "ImportContext"], str]
+    description: str = ""
+    icon: str = ""
+    tab: str = PLUGINS_TAB
+    panel: str = ""
+    plugin: str = ""
+
+    def patterns(self) -> str:
+        return " ".join("*" + e if e.startswith(".") else "*." + e
+                        for e in self.extensions)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "title": self.title,
+                "extensions": list(self.extensions),
+                "description": self.description, "plugin": self.plugin}
+
+
+class ImportContext:
+    """What a file format's ``open`` can do: write parts and assemblies
+    into ``folder``, measure them, ask, and say how far it has got.  The
+    same in the window and for an agent."""
+
+    def __init__(self, runner) -> None:
+        self._runner = runner
+
+    @property
+    def folder(self) -> str:
+        """Where the documents it makes go, made already."""
+        return self._runner.folder
+
+    def part(self, name: str, steps: Optional[List[Dict[str, Any]]] = None,
+             step_file: str = "", properties: Optional[Dict[str, Any]] = None,
+             colour: str = "", file_name: str = "",
+             hide_planes: bool = False, separate_bodies: bool = True,
+             sheet_metal: Optional[Dict[str, Any]] = None,
+             material: str = "") -> str:
+        """A part built from ``steps``, or holding the body of
+        ``step_file`` (copied beside it), saved in ``folder``; its path.
+        A step that fails raises ValueError saying which and why.
+        ``hide_planes``: the work planes it made start hidden (the
+        planes sketches were placed on, say).  ``separate_bodies``: each
+        solid of ``step_file`` a body of its own.  ``sheet_metal``: made a
+        sheet metal part, ready for its flat pattern: ``{"thickness",
+        "k_factor", "bend_radius"}`` as the file has them, or ``{"auto":
+        true}`` to convert only a body that really is an even sheet with
+        bends (a part modelled without the sheet metal tools).  What
+        happened is said with ``note``.  ``colour`` is an appearance of
+        InventCraft's by name ("Oak", "Glass, Clear") or "#rrggbb", with
+        two more digits for a see-through one ("#ecf1efa8");
+        ``material`` one of InventCraft's materials, by name."""
+        return self._runner.part(name, steps, step_file, properties or {},
+                                 colour, file_name, hide_planes,
+                                 separate_bodies, sheet_metal, material)
+
+    def assembly(self, name: str, components: List[Dict[str, Any]],
+                 properties: Optional[Dict[str, Any]] = None,
+                 file_name: str = "") -> str:
+        """An assembly placing ``components``: each ``{"file": a part or
+        assembly path, "name", "rotation": 3x3 by rows, "position":
+        [x, y, z] mm, "grounded": true}``; its path."""
+        return self._runner.assembly(name, components, properties or {},
+                                     file_name)
+
+    def measure(self, path: str) -> Dict[str, Any]:
+        """A part's or STEP file's ``volume`` (mm3), ``area``,
+        ``solids`` and ``bbox`` ([min xyz, max xyz])."""
+        return self._runner.measure(path)
+
+    def progress(self, text: str, done: int = 0, total: int = 0) -> None:
+        self._runner.progress(str(text), int(done), int(total))
+
+    def note(self, text: str) -> None:
+        """A line for the import report shown when it is done."""
+        self._runner.note(str(text))
+
+    def confirm(self, question: str) -> bool:
+        """Yes or no, in a dialog; an agent's run answers yes only when
+        it was told to (``confirm: true``)."""
+        return bool(self._runner.confirm(str(question)))
+
+    def ask(self, title: str, fields: Sequence[Field],
+            given: Optional[Dict[str, Any]] = None
+            ) -> Optional[Dict[str, Any]]:
+        return self._runner.ask(title, list(fields), dict(given or {}))
+
+    def discard(self, path: str) -> None:
+        """A document it made and does not want after all (a rebuilt
+        part that is not the stored solid), deleted with its name freed."""
+        self._runner.discard(path)
+
+
 class PluginAPI:
     """Handed to a plugin's ``setup``: what it may add."""
 
@@ -255,6 +374,15 @@ class PluginAPI:
         self._registry = registry
         self.folder = folder
         self.name = name or plugin_id
+
+    @property
+    def data_folder(self) -> str:
+        """A folder of the plugin's own to write in, made when asked
+        for: the program's folder may not be writable."""
+        from .core import prefs
+        out = os.path.join(prefs.config_dir(), "plugin-data", self._id)
+        os.makedirs(out, exist_ok=True)
+        return out
 
     def _own(self, item) -> None:
         item.plugin = self._id
@@ -275,6 +403,15 @@ class PluginAPI:
         self._own(command)
         self._registry.commands[command.id] = command
         return command
+
+    def add_format(self, fmt: FileFormat) -> FileFormat:
+        """Files File > Open and Import read with ``fmt.open``.  An
+        extension InventCraft reads itself stays InventCraft's."""
+        self._own(fmt)
+        fmt.extensions = [("." + e.lstrip(".")).lower()
+                          for e in fmt.extensions]
+        self._registry.formats[fmt.id] = fmt
+        return fmt
 
     def register_feature(self, cls) -> None:
         """A feature type of the plugin's own, saved in parts by its

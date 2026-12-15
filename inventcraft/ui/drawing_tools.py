@@ -974,9 +974,15 @@ class SectionTool(ViewTool):
     name = "Section View"
     SNAP_PIXELS = 8.0
 
-    def __init__(self, controller, sheet) -> None:
+    def __init__(self, controller, sheet, editing=None) -> None:
         self.points: List[Tuple[float, float]] = []
+        # a section whose line is drawn again: its view is the one cut
+        self.editing = editing
         super().__init__(controller, sheet)
+        if editing is not None:
+            self.name = "Edit Section Line"
+            self.view = sheet.view(editing.parent)
+            self.say()
 
     def prompt(self) -> str:
         if self.view is None:
@@ -988,6 +994,8 @@ class SectionTool(ViewTool):
         return "move the view to the side to look from, and click."
 
     def back(self) -> bool:
+        if self.editing is not None and not self.points:
+            return False
         if self.points:
             self.points.pop()
             return True
@@ -1045,6 +1053,11 @@ class SectionTool(ViewTool):
             if self.points and math.dist(p, self.points[0]) < 1.0:
                 return
             self.points.append(p)
+            if self.editing is not None and len(self.points) == 2:
+                a, b = self.points
+                self.points = []
+                if self.controller.recut_section(self.editing.id, a, b):
+                    self.controller.end_placement()
             return
         (a, b), (x, y) = self.spot(point)
         made = self.controller.create_section(self.view.id, a, b, x, y)

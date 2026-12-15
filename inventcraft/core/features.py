@@ -3510,6 +3510,9 @@ class ImportFeature(Feature):
     # the triangles only, to look at and measure (meshimport.py)
     mesh_target: int = 0
     mesh_only: bool = False
+    # every solid in the file a body of its own, as Inventor shows a
+    # multi-body part, rather than one body holding them all
+    split_bodies: bool = False
     _cache: Optional[TopoDS_Shape] = None
     _scaled: Optional[Tuple[float, TopoDS_Shape]] = None
 
@@ -3551,6 +3554,15 @@ class ImportFeature(Feature):
             if self._scaled is None or self._scaled[0] != self.scale:
                 self._scaled = (self.scale, kernel.scale(shape, self.scale))
             shape = self._scaled[1]
+        if self.split_bodies and self.operation == NEW_BODY:
+            from OCP.TopAbs import TopAbs_SOLID
+            solids = kernel.explore(shape, TopAbs_SOLID)
+            if len(solids) > 1:
+                for n, solid in enumerate(solids, start=1):
+                    ctx.apply(solid, NEW_BODY, self.id,
+                              name="%s %d" % (self.body_name, n)
+                              if self.body_name else "")
+                return
         ctx.apply(shape, self.operation, self.id,
                   name=self.body_name, targets=self.solids)
 
@@ -3589,6 +3601,8 @@ class ImportFeature(Feature):
             d["mesh_target"] = int(self.mesh_target)
         if self.mesh_only:
             d["mesh_only"] = True
+        if self.split_bodies:
+            d["split_bodies"] = True
         return d
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3598,6 +3612,7 @@ class ImportFeature(Feature):
         self.scale = float(data.get("scale", 1.0) or 1.0)
         self.simplify = bool(data.get("simplify", False))
         self.up_from = str(data.get("up_from", "") or "")
+        self.split_bodies = bool(data.get("split_bodies", False))
         self.mesh_target = int(data.get("mesh_target", 0) or 0)
         self.mesh_only = bool(data.get("mesh_only", False))
 
