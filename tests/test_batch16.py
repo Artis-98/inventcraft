@@ -583,8 +583,13 @@ if cover is not None:
     folder = next(root.child(i) for i in range(root.childCount())
                   if root.child(i).text(0).startswith("Solid Bodies"))
     names = [folder.child(i).text(0) for i in range(folder.childCount())]
-    check("and the tree says so", any("Cover" in n and "hidden" in n
-                                      for n in names), names)
+    from inventcraft.ui.theme import C as _C
+    grey = QtGui.QColor(_C.tree_hidden).name().lower()
+    # greyed out (GitHub #69), not labelled "(hidden)"
+    check("and the tree says so", any(
+        "Cover" in folder.child(i).text(0)
+        and folder.child(i).foreground(0).color().name().lower() == grey
+        for i in range(folder.childCount())), names)
     win.save_document() if hasattr(win, "save_document") else doc.save(
         doc.path)
     check("kept with the part", Document.load(twobody).hidden_bodies

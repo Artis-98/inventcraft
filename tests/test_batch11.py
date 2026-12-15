@@ -296,6 +296,9 @@ pump()
 check("dimensioning the new line asks for a value",
       ed.value_popup.isVisible())
 if width in labels and ed.value_popup.isVisible():
+    # where it is drawn now: its gap from its line is kept in screen
+    # pixels (GitHub #68), so the spot moves with the zoom
+    labels = {name: where for name, where, _text in ed._reference_labels}
     u, v = new.plane.to_2d(labels[width])
     click(u, v)
     check("clicking the old sketch's 30 writes its name in",

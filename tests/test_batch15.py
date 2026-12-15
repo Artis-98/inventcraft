@@ -558,8 +558,11 @@ pump()
 s = ed.sketch
 check("one Undo brings both back", all(c in s.constraints for c in dims))
 
-ed._box_start = (-5.0, 20.0)
-ed._box_end = (45.0, 26.0)
+# round where the label is drawn: clear of its line by a gap kept in
+# screen pixels (GitHub #68), so it is not at a fixed height any more
+lx, ly = label(dims[1])
+ed._box_start = (-5.0, ly - 3.0)
+ed._box_end = (45.0, ly + 3.0)
 ed._apply_box()
 check("a box over a label picks that dimension",
       ed.selected_dimensions == [dims[1]], ed.selected_dimensions)

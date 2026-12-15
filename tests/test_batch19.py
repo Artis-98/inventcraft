@@ -351,7 +351,11 @@ dialog.raise_ = lambda: raised.append(1)
 win._raise_dialogs()
 check("activating the window brings it back in front", raised)
 del dialog.raise_
-combo = win.findChildren(QtWidgets.QComboBox)[0]
+# a field of the window that can take the keyboard: the material box is
+# greyed out in an assembly with nothing picked, the command search is not
+combo = next(c for c in (win.findChildren(QtWidgets.QComboBox)
+                         + win.findChildren(QtWidgets.QLineEdit))
+             if c.isEnabled() and c.isVisible() and c.window() is win)
 combo.setFocus()
 pump(100)
 QTest.keyClick(combo, QtCore.Qt.Key_Escape)

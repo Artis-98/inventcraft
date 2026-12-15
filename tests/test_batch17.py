@@ -112,9 +112,12 @@ win.set_body_visibility("hide", win.document.bodies[0].name)
 pump()
 folder = next((r for r in tree_rows()
                if r.text(0).startswith("Solid Bodies")), None)
+from inventcraft.ui.theme import C as _C  # noqa: E402
+# a hidden row is greyed out (GitHub #69), not labelled "(hidden)"
 check("hidden, it still has its row to show it again from",
       folder is not None and folder.childCount() == 1
-      and "hidden" in folder.child(0).text(0))
+      and folder.child(0).foreground(0).color().name().lower()
+      == QtGui.QColor(_C.tree_hidden).name().lower())
 win.set_body_visibility("all", "")
 pump()
 
