@@ -420,7 +420,16 @@ class No:
 
 
 no = No()
-if not os.environ.get("INVENTCRAFT_AUTODESK2SC") and not shipped:
+if tool.describe() == "":
+    # no reader built for this computer (Linux on ARM): nothing is asked,
+    # and it says so
+    try:
+        tool.ensure(os.path.join(WORK, "nothing"), No())
+        check("with no reader for this computer, it says so", False)
+    except tool.ToolError as exc:
+        check("with no reader for this computer, it says so",
+              "no build" in str(exc), exc)
+elif not os.environ.get("INVENTCRAFT_AUTODESK2SC") and not shipped:
     try:
         tool.ensure(os.path.join(WORK, "nothing"), no)
         check("declined, nothing is downloaded", False)
