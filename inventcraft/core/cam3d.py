@@ -412,6 +412,14 @@ def cutter_field(H: np.ndarray, grid: Grid, tool: Tool,
     res = grid.res
     k, dx, dy, lift = _offsets(big, res)
     ny, nx = H.shape
+    if big.kind != "flat" and ny * nx * len(dx) >= 1_500_000:
+        from . import compute, gpu
+        if compute.choose_backend("CAM_HEIGHTFIELD",
+                                  ny * nx * len(dx)) == "gpu":
+            try:
+                return gpu.cutter_field_gpu(H, res, tool, allowance)
+            except Exception:
+                pass
     P = np.full((ny + 2 * k, nx + 2 * k), -np.inf)
     P[k:k + ny, k:k + nx] = H
     out = np.full_like(H, -np.inf)

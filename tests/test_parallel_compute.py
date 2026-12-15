@@ -1,0 +1,112 @@
+"""Correctness tests for Phase 1 (DAG scheduler & worker pool) and Phase 2
+(portable wgpu GPU compute kernels for 3D CAM drop-cutter and AABB overlaps).
+"""
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from inventcraft.core import cam3d, compute, gpu, workers           # noqa: E402
+from inventcraft.core.document import Document                      # noqa: E402
+from inventcraft.core.features import (                               # noqa: E402
+    ExtrudeFeature, JOIN, NEW_BODY, SketchFeature,
+)
+from inventcraft.core.sketch import SketchPlane                     # noqa: E402
+
+FAILS = []
+
+
+def check(name, cond, extra=""):
+    print(("  PASS  " if cond else "  FAIL  ") + name
+          + (("  " + str(extra)) if extra and not cond else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+print("hardware profile & routing")
+prof = compute.hardware_profile()
+check("hardware profile reports positive cores and RAM",
+      prof.cpu_cores >= 1 and prof.ram_gb > 0, prof)
+check("small CAM grid routes to CPU (avoids transfer overhead)",
+      compute.choose_backend("CAM_HEIGHTFIELD", 10_000) == "cpu")
+check("serial B-Rep always routes to CPU",
+      compute.choose_backend("BREP_SERIAL", 10_000_000) == "cpu")
+check("parallel B-Rep batch routes to worker pool when enabled",
+      compute.choose_backend("BREP_PARALLEL", 8)
+      == ("pool" if workers.ENABLED and workers.capacity() >= 2 else "cpu"))
+
+print("DAG dependency level grouping")
+doc = Document()
+sk_ids = []
+ext_ids = []
+for i in range(4):
+    sk = SketchFeature(name=f"S{i}")
+    sk.sketch.plane = SketchPlane((0, 0, i * 10.0), (0, 0, 1), (1, 0, 0), f"P{i}")
+    doc.add_feature(sk)
+    sk_ids.append(sk.id)
+    ex = ExtrudeFeature(name=f"E{i}", sketch_id=sk.id, distance="5",
+                        operation=NEW_BODY)
+    doc.add_feature(ex)
+    ext_ids.append(ex.id)
+join_ex = ExtrudeFeature(name="Join0", sketch_id=sk_ids[0], distance="3",
+                         operation=JOIN)
+doc.add_feature(join_ex)
+
+levels = compute.dag_levels(doc.features)
+check("all 4 independent sketches group into wave 0",
+      set(levels[0]) == set(sk_ids), levels)
+check("all 4 NEW_BODY extrudes group into wave 1",
+      set(levels[1]) == set(ext_ids), levels)
+check("serial JOIN mutation runs in its own wave",
+      levels[2] == [join_ex.id], levels)
+
+print("GPU compute kernels (equivalence vs CPU NumPy)")
+if gpu.available():
+    check("hardware GPU adapter detected", bool(prof.gpu_name), prof)
+    # 1. 3D CAM drop-cutter (ball & bull nose, including -inf cells & allowance)
+    rng = np.random.default_rng(42)
+    ny, nx, res = 160, 160, 0.25
+    grid = cam3d.Grid(0.0, 0.0, res, nx, ny)
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    H = (12.0 * np.exp(-((xx - 80) ** 2 + (yy - 80) ** 2) / 900.0)
+         + 2.0 * np.sin(xx * 0.1))
+    H[:5, :5] = -np.inf
+
+    for label, tool, allow in (
+        ("ball nose", cam3d.Tool("ball", 6.0), 0.0),
+        ("bull nose + allowance", cam3d.Tool("bull", 8.0, 1.5), 0.2),
+    ):
+        os.environ["INVENTCRAFT_NO_GPU"] = "1"
+        cpu_out = cam3d.cutter_field(H, grid, tool, allowance=allow)
+        os.environ.pop("INVENTCRAFT_NO_GPU", None)
+        gpu_out = gpu.cutter_field_gpu(H, res, tool, allowance=allow)
+        finite = np.isfinite(cpu_out) & np.isfinite(gpu_out)
+        err = float(np.max(np.abs(cpu_out[finite] - gpu_out[finite])))
+        check(f"GPU cutter_field matches CPU ({label})",
+              err < 1e-4 and np.array_equal(np.isfinite(cpu_out),
+                                            np.isfinite(gpu_out)),
+              f"max_err={err:.2e}")
+
+    # 2. Broad-phase AABB overlaps (300 x 300 = 90k pairs)
+    lo_a = rng.uniform(0, 100, size=(300, 3))
+    hi_a = lo_a + rng.uniform(1, 15, size=(300, 3))
+    boxes_a = np.hstack([lo_a, hi_a])
+    lo_b = rng.uniform(0, 100, size=(300, 3))
+    hi_b = lo_b + rng.uniform(1, 15, size=(300, 3))
+    boxes_b = np.hstack([lo_b, hi_b])
+
+    gpu_pairs = gpu.aabb_overlaps_gpu(boxes_a, boxes_b, tol=0.5)
+    os.environ["INVENTCRAFT_NO_GPU"] = "1"
+    cpu_pairs = compute.aabb_overlaps(boxes_a, boxes_b, tol=0.5)
+    os.environ.pop("INVENTCRAFT_NO_GPU", None)
+    check("GPU AABB overlaps match CPU exactly",
+          len(gpu_pairs) > 0 and np.array_equal(gpu_pairs, cpu_pairs),
+          (len(gpu_pairs), len(cpu_pairs)))
+else:
+    print("  SKIP  no hardware GPU available in this environment")
+
+print()
+print("all passed" if not FAILS else "FAILED: %s" % FAILS)
+sys.exit(1 if FAILS else 0)
