@@ -6007,6 +6007,29 @@ class MainWindow(QtWidgets.QMainWindow):
         preset["name"] = "Work Axis%d" % n
         self.new_feature(WorkAxisFeature, **preset)
 
+    def _pickable_planes(self) -> Dict[str, Any]:
+        """Planes offered in the 3D viewport when creating a new work plane.
+
+        Only planes currently visible in the document or currently selected in
+        the model tree are shown, so creating a plane never floods the viewport
+        with hidden planes (hidden planes can still be clicked in the tree).
+        """
+        from .browser import ROLE_ID, ROLE_KIND
+        doc = self.document
+        selected = set()
+        for item in self.browser.selectedItems():
+            kind = item.data(0, ROLE_KIND)
+            if kind == "plane":
+                selected.add(str(item.data(0, ROLE_ID)))
+            elif kind == "feature":
+                feat = doc.feature(int(item.data(0, ROLE_ID)))
+                if isinstance(feat, WorkPlaneFeature):
+                    selected.add(feat.name)
+        return {
+            name: plane for name, plane in doc.planes.items()
+            if doc.plane_visible(name) or name in selected
+        }
+
     def start_work_plane(self) -> None:
         """Pick a flat face or datum plane, then drag the new plane off it."""
         if not self.in_part:
@@ -6020,8 +6043,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._plane_tool_active = True
         self.viewport.plane_tool = True
         self.set_pick_mode("face")
-        self.viewport.show_plane_picker(self.document.planes,
-                                        self._picker_size())
+        planes = self._pickable_planes()
+        if planes:
+            self.viewport.show_plane_picker(planes, self._picker_size())
         self.status_message.setStyleSheet("")
         self.status_message.setText(
             "Work plane: drag off a face or plane for an offset, or click "
