@@ -5,6 +5,33 @@ trade's own brackets) without changing InventCraft. What it makes are
 ordinary parts and assemblies, so anyone can open and edit them, with
 the plugin or without it.
 
+## Plugins included with InventCraft
+
+Bundled plugins start switched off. Open **Plugins → Manage Plugins** and
+enable the ones you want. Supported file types are listed in **File → Open**
+and **Import**; opening one while its plugin is off offers to enable it.
+
+| Plugin | What it does |
+|---|---|
+| Cabinet Builder | Builds a parametric assembly of panels from cabinet sizes, shelf count and joint settings |
+| Inventor & Fusion Import | Opens Inventor `.ipt` parts and `.iam` assemblies, and Fusion `.f3d`/`.f3z` designs and archives |
+
+For Inventor parts, the importer translates parameters, sketches and
+supported features, checking the result against the stored solid when
+available. If that check fails or a feature is unsupported, it imports the
+stored solid and explains the fallback. Assemblies retain component
+placements; keep their referenced files together. Multiple bodies,
+sheet-metal settings and mapped looks/materials are retained where supported.
+Fusion files import as solids; their timeline is not transferred. Imported
+documents are saved in InventCraft's formats without changing the source.
+
+The importer uses Patrick Demichiel's **autodesk2sc** reader, bundled in
+supported packaged builds. Source runs can download the pinned release
+with confirmation. See the [credits and licence notice](../inventcraft/plugins/inventor_fusion_import/NOTICE.md).
+InventCraft is not affiliated with or endorsed by Autodesk.
+
+[Import guide and compatibility](https://ic.iiteg.com/import-inventor-fusion.html).
+
 ## The quickest way
 
 1. Plugins tab > **Manage Plugins** > **New Plugin...**, give it a name.

@@ -7,6 +7,9 @@
 **Free, open source parametric CAD for people who make things.**<br>
 Sketch, model, assemble, draw, print and cut, in one desktop app, in your language.
 
+**New in 0.6.2: open Autodesk Inventor and Fusion files with the bundled
+Inventor & Fusion Import plugin.** [Supported files and how to enable it](#open-inventor-and-fusion-files).
+
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-e8702a)](LICENSE)
@@ -108,6 +111,9 @@ for the parts list, the cut list and the drawing.
 | 🪚 **Metal** | Frame Generator, sheet metal with flat patterns, welds and weld symbols, piping, cut lists, 2D CAM for the plasma table |
 | 🖨️ **3D printing** | Print Check, snap fits, twist locks, print-in-place hinges, threads you can print, 3MF plates for several printers |
 | 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
+| 📂 **File import** | Inventor `.ipt`/`.iam` and Fusion `.f3d`/`.f3z` through the bundled import plugin; STEP, IGES, BREP, STL, OBJ and 3MF import |
+| ⚙️ **CAM** | Sheet nesting, plasma/laser cutting and G-code; 3-axis milling with roughing, waterline and raster finishing, simulation and G-code |
+| 🎨 **Display** | Realistic ray-traced view, textured materials, decals, sections and exploded assembly instructions |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
 | 🌍 **Your language** | English, Deutsch, Español, Français, Polski, Русский, 简体中文 and 日本語: pick one in Application Options |
 
@@ -135,6 +141,40 @@ or directly:
 .venv\Scripts\python.exe inventcraft.py
 ```
 
+## Open Inventor and Fusion files
+
+InventCraft 0.6.2 ships **Inventor & Fusion Import**. Enable it once in
+**Plugins → Manage Plugins**, then use **File → Open** or **Import**.
+Opening a supported file while the plugin is off offers to enable it.
+
+| File | What comes into InventCraft |
+|---|---|
+| Autodesk Inventor part (`.ipt`) | Parameters, sketches and supported features when the rebuilt shape passes the importer's checks; otherwise the stored solid, with a report explaining the fallback |
+| Autodesk Inventor assembly (`.iam`) | Referenced parts and subassemblies in their saved positions; keep the referenced files together |
+| Autodesk Fusion design/archive (`.f3d`, `.f3z`) | Solid geometry; the Fusion timeline is not imported |
+
+Imported Inventor parts can retain multiple bodies, sheet-metal settings,
+and mapped appearances and materials. The original Autodesk files are
+left unchanged. This is import into native InventCraft documents, not
+Autodesk-format export or a promise of complete feature compatibility.
+
+The plugin uses **autodesk2sc** by Patrick Demichiel, from
+[Autodesk Import for SolidCraft](https://github.com/patrickiel/solidcraft-autodesk-import).
+The reader is bundled in supported packaged builds (Windows x64, Linux x64
+and Apple Silicon macOS); source runs offer to download the pinned reader
+when needed. See the [plugin notice](inventcraft/plugins/inventor_fusion_import/NOTICE.md).
+InventCraft is not affiliated with or endorsed by Autodesk.
+
+STEP, IGES and BREP solid import and STL, OBJ and 3MF mesh import are also
+available. Mesh import offers simplification with a preview and a choice
+between a reference mesh and conversion to a solid.
+
+Other recent additions include assembly sketches and cut features,
+Realistic view, more work-plane/axis/point definitions, sketch patterns,
+new circle and arc tools, a font picker with live preview, F2 rename,
+multi-selection visibility and editable drawing section lines.
+[Read the current changelog](https://ic.iiteg.com/changelog.html).
+
 ## Use it from an AI agent (MCP)
 
 InventCraft ships an [MCP](https://modelcontextprotocol.io) server, so Claude
@@ -156,6 +196,11 @@ into a part or a whole assembly, and commands that run your own Python, each
 with its own icon and ribbon tab. **Manage Plugins → New Plugin** writes a
 working one to start from, and Reload picks up your edits at once. An AI
 agent can write one for you too. The guide: [docs/plugins.md](docs/plugins.md).
+
+The bundled **Cabinet Builder** makes panel assemblies. **Inventor & Fusion
+Import** adds `.ipt`, `.iam`, `.f3d` and `.f3z` to Open and Import. Bundled
+plugins start switched off; enable the ones you want in Manage Plugins.
+Plugins can register file formats as well as builders and commands.
 
 ---
 
@@ -350,10 +395,9 @@ project folder moves as a unit, and also store each referenced file's
 expected it, and why it could not be used. Save As into another folder
 rebases the links rather than breaking them.
 
-> Parts, assemblies and CAM sheets are editable. The drawing document is
-> complete as a document — it round-trips, validates, migrates, carries a
-> thumbnail and reports broken links — but there is no editor for it yet,
-> and InventCraft will tell you so if you try to open one.
+> Parts, assemblies, CAM sheets and drawings are editable in InventCraft.
+> Drawings retain their linked models, generated views, annotations and
+> a cached result so they can be opened and printed away from the models.
 
 ## Bodies and Booleans
 
@@ -447,10 +491,10 @@ body is reloaded from that file whenever it changes on disk.
 
 ## CAM
 
-Flat parts laid out on stock, offset for the cutter, exported as DXF. Built
-for **MyPlasm CNC**, which takes 2D paths and does its own depth stepping, so
-InventCraft exports geometry rather than G-code and applies the cutter
-compensation itself.
+Flat parts laid out on stock, offset for the cutter, exported as DXF or
+G-code. Plasma/laser workflows include nesting, lead-ins, cut sequencing,
+process settings and simulation. The DXF workflow supports **MyPlasm CNC**
+with cutter compensation applied by InventCraft.
 
 - A part is recognised as sheet stock by its **two opposed planar faces** —
   the largest such pair is the sheet, and their separation is the material
@@ -472,6 +516,11 @@ compensation itself.
   once offset, or stock whose thickness does not match the part
 - The toolpath is drawn over the parts in the viewport before it is exported;
   the operator imports the DXF with MyPlasm's own offset switched **off**
+
+**3D Milling** makes roughing, waterline and raster finishing paths for a
+3-axis mill, with stock-removal simulation and G-code export. The Machine
+panel can connect to supported GRBL-family and Marlin controllers, or a
+simulated controller; other machines use the exported file.
 
 **Planes**
 - The three origin planes are visible on a new part and stand down by
@@ -575,7 +624,7 @@ inventcraft/
     dialogs.py    feature dialogs with live preview
     panels.py     parameters, properties, measure
     main_window.py
-    icons.py      every icon drawn at runtime — no image assets
+    icons.py      themed toolbar icons and asset loading
     theme.py      palette and stylesheet
 ```
 
@@ -760,22 +809,18 @@ restores the harness rather than the blocking original.
 
 ## Limits
 
-Multibody part modelling. No sheet metal unfolding, no threads, no FEA. The
-sketch and assembly solvers are numeric, so a badly-posed system converges
-to *a* solution rather than refusing outright.
+Inventor and Fusion compatibility depends on what the reader and translator
+support. Inventor history can fall back to solid import; Fusion timelines
+and Autodesk-format export are not supported. An Inventor assembly needs
+its referenced component files. The import report records what was retained.
 
-Drawings do base, projected, section, detail and auxiliary views with hidden
-lines, hatched cut faces, dimensions, centre marks, text, balloons and parts
-lists. Not yet: break and break-out views, revision tables, surface finish
-and GD&T, baseline and ordinate chains, or shaded views. Auxiliary views
-work but have no button of their own yet. A dimension snapped to model
-vertices is bound to them by name and follows the model through edits; one
-dropped on empty paper is not, and stays where it was put.
+The sketch and assembly solvers are numeric. Check under-constrained or
+ambiguous mechanisms before relying on their motion. Engineering checks
+and visual simulations do not constitute a full finite-element analysis.
 
-CAM is 2D profile work only: no pocketing, no adaptive clearing, no 3D
-surfacing, no machine simulation, and no true nesting optimisation — layout is
-bounding-box grid plus hand adjustment. It exports DXF, not G-code, because
-the target machine wants 2D paths and does its own depth passes.
+3-axis milling uses height fields: geometry under an overhang cannot be
+reached from that setup. Machine control and post-processing depend on the
+controller; check the exported G-code against the machine's requirements.
 
 ## Releasing
 
