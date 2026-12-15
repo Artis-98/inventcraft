@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..core import drawing as dwg
 from ..core.drawing import DrawingDocument, Sheet, View
 from . import i18n, icons
+from .browser import InlineRenameMixin
 from .theme import C
 
 ROLE_KIND = QtCore.Qt.UserRole + 1      # sheet, view, note, resource, group
@@ -20,10 +21,11 @@ KIND_ICONS = {
 }
 
 
-class DrawingBrowser(QtWidgets.QTreeWidget):
+class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     """Mirrors the document, and is how sheets are switched."""
 
     sheet_activated = QtCore.Signal(int)
+    sheet_rename_requested = QtCore.Signal(int, str)
     view_selected = QtCore.Signal(int)
     view_activated = QtCore.Signal(int)
     annotation_selected = QtCore.Signal(int)
@@ -36,6 +38,7 @@ class DrawingBrowser(QtWidgets.QTreeWidget):
         self.setHeaderHidden(True)
         self.setIndentation(14)
         self.setExpandsOnDoubleClick(False)
+        self._init_inline_rename()
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self.context_requested.emit)
         self.itemSelectionChanged.connect(self._selected)
@@ -231,3 +234,23 @@ class DrawingBrowser(QtWidgets.QTreeWidget):
                 self.blockSignals(True)
                 self.setCurrentItem(item)
                 self.blockSignals(False)
+
+    def rename_sheet_inline(self, sheet_id: int,
+                            item: Optional[QtWidgets.QTreeWidgetItem] = None
+                            ) -> None:
+        sheet = self.doc.sheet(sheet_id) if self.doc else None
+        if sheet is None:
+            return
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "sheet", sheet_id)
+        self.begin_inline_rename(
+            item, sheet.name,
+            lambda text: self.sheet_rename_requested.emit(sheet_id, text))
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.key() == QtCore.Qt.Key_F2:
+            item = self.currentItem()
+            if item is not None and item.data(0, ROLE_KIND) == "sheet":
+                self.rename_sheet_inline(int(item.data(0, ROLE_ID)), item)
+                return
+        super().keyPressEvent(event)
