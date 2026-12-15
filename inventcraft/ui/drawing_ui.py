@@ -57,6 +57,7 @@ class DrawingController(QtCore.QObject):
     def _wire(self) -> None:
         b = self.browser
         b.sheet_activated.connect(self.activate_sheet)
+        b.sheet_rename_requested.connect(self._commit_sheet_rename)
         b.view_selected.connect(self._view_selected)
         b.view_activated.connect(self.open_model)
         b.context_requested.connect(self._browser_menu)
@@ -331,14 +332,17 @@ class DrawingController(QtCore.QObject):
         sheet = doc.sheet(sheet_id or doc.active_sheet) if doc else None
         if sheet is None:
             return
-        name, ok = QtWidgets.QInputDialog.getText(
-            self.host, "Rename sheet", "Name:",
-            QtWidgets.QLineEdit.Normal, sheet.name)
-        if ok and name.strip():
-            doc.push_undo()
-            sheet.name = name.strip()
-            doc.modified = True
-            self.rebuild()
+        self.browser.rename_sheet_inline(sheet.id)
+
+    def _commit_sheet_rename(self, sheet_id: int, new_name: str) -> None:
+        doc = self.document
+        sheet = doc.sheet(sheet_id) if doc else None
+        if sheet is None or not new_name.strip():
+            return
+        doc.push_undo()
+        sheet.name = new_name.strip()
+        doc.modified = True
+        self.rebuild()
 
     def sheet_setup(self) -> None:
         doc = self.document
@@ -2329,7 +2333,8 @@ class DrawingController(QtCore.QObject):
         if kind == "sheet":
             menu.addAction("Activate",
                            lambda: self.activate_sheet(int(ident)))
-            menu.addAction("Rename...", lambda: self.rename_sheet(int(ident)))
+            self.browser.add_rename_action(
+                menu, lambda: self.rename_sheet(int(ident)))
             menu.addAction("Duplicate", lambda: self.duplicate_sheet(int(ident)))
             menu.addAction("Sheet Setup...", self.sheet_setup)
             menu.addSeparator()

@@ -121,7 +121,85 @@ def fold_tree(tree, open_: bool) -> None:
         keep(open_)
 
 
-class ModelBrowser(QtWidgets.QTreeWidget):
+class InlineRenameMixin:
+    """In-place renaming on a QTreeWidget without a modal QInputDialog.
+
+    The tree keeps EditTriggers disabled so double-clicking still opens or
+    edits the item.  Calling ``begin_inline_rename(item, current, on_commit)``
+    temporarily marks that row editable, seeds the editor with the clean raw
+    name (without decorative suffixes like "!" or "(active)"), and commits or
+    restores the original display text in ``closeEditor``.
+    """
+
+    def _init_inline_rename(self) -> None:
+        self.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self._inline_edit = None
+
+    def _find_tree_item(self, kind_role: int, id_role: int,
+                        kind: str, ident) -> Optional[QtWidgets.QTreeWidgetItem]:
+        stack = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        while stack:
+            item = stack.pop()
+            if (item.data(0, kind_role) == kind
+                    and item.data(0, id_role) == ident):
+                return item
+            for i in range(item.childCount()):
+                stack.append(item.child(i))
+        return None
+
+    @staticmethod
+    def add_rename_action(menu: QtWidgets.QMenu, callback,
+                          enabled: bool = True) -> QtGui.QAction:
+        """Add a Rename menu item with the F2 shortcut hint."""
+        action = menu.addAction("Rename")
+        action.setShortcut(QtGui.QKeySequence(QtCore.Qt.Key_F2))
+        action.setShortcutVisibleInContextMenu(True)
+        action.setEnabled(enabled)
+        action.triggered.connect(callback)
+        return action
+
+    def begin_inline_rename(self, item: Optional[QtWidgets.QTreeWidgetItem],
+                            current: str, on_commit) -> bool:
+        if item is None:
+            return False
+        display = item.text(0)
+        self._inline_edit = (item, current, display, on_commit)
+        self.blockSignals(True)
+        try:
+            item.setFlags(item.flags() | QtCore.Qt.ItemIsEditable)
+            item.setText(0, current)
+        finally:
+            self.blockSignals(False)
+        self.setCurrentItem(item, 0, QtCore.QItemSelectionModel.NoUpdate)
+        self.editItem(item, 0)
+        return True
+
+    def closeEditor(self, editor: QtWidgets.QWidget,
+                    hint: QtWidgets.QAbstractItemDelegate.EndEditHint) -> None:
+        pending = getattr(self, "_inline_edit", None)
+        super().closeEditor(editor, hint)
+        if pending is None:
+            return
+        self._inline_edit = None
+        item, raw_name, display_text, on_commit = pending
+        cancelled = hint == QtWidgets.QAbstractItemDelegate.RevertModelCache
+        try:
+            new_text = item.text(0).strip() if not cancelled else ""
+            self.blockSignals(True)
+            try:
+                item.setFlags(item.flags() & ~QtCore.Qt.ItemIsEditable)
+                if cancelled or not new_text or new_text == raw_name:
+                    item.setText(0, display_text)
+            finally:
+                self.blockSignals(False)
+        except RuntimeError:
+            # The tree was rebuilt while the editor was open.
+            return
+        if not cancelled and new_text and new_text != raw_name:
+            on_commit(new_text)
+
+
+class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     """Feature tree with the usual right-click verbs."""
 
     feature_activated = QtCore.Signal(int)          # double-click -> edit
@@ -174,6 +252,7 @@ class ModelBrowser(QtWidgets.QTreeWidget):
         self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setExpandsOnDoubleClick(False)
+        self._init_inline_rename()
         self.setIconSize(QtCore.QSize(16, 16))
         self.setUniformRowHeights(True)
 
@@ -837,9 +916,9 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                 copy = menu.addAction("Copy")
                 copy.triggered.connect(lambda: self.model_state_requested.emit(
                     "copy", name, ""))
-                rename = menu.addAction("Rename...")
-                rename.setEnabled(name != "Primary")
-                rename.triggered.connect(lambda: self._rename_state(name))
+                self.add_rename_action(
+                    menu, lambda: self._rename_state(name, item),
+                    enabled=name != "Primary")
                 menu.addSeparator()
                 delete = menu.addAction(icons.icon("delete", 16), "Delete")
                 delete.setEnabled(name != "Primary")
@@ -910,8 +989,8 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             every.triggered.connect(
                 lambda: self.body_visibility_requested.emit("all", name))
             menu.addSeparator()
-            rename = menu.addAction("Rename...")
-            rename.triggered.connect(lambda: self._rename_solid(name))
+            self.add_rename_action(
+                menu, lambda: self._rename_solid(name, item))
             return menu
 
         if kind == "plane":
@@ -978,8 +1057,8 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                     lambda: self.plane_action_requested.emit(
                         "redefine_sketch", fid))
 
-            rename = menu.addAction("Rename...")
-            rename.triggered.connect(lambda: self._rename(fid, feature.name))
+            self.add_rename_action(
+                menu, lambda: self._rename(fid, feature.name, item))
 
             menu.addSeparator()
             label = "Unsuppress" if feature.suppressed else "Suppress"
@@ -1085,26 +1164,30 @@ class ModelBrowser(QtWidgets.QTreeWidget):
             action.triggered.connect(
                 lambda: self.plane_visibility_toggled.emit(name))
 
-    def _rename_state(self, name: str) -> None:
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Model State", "Name:", QtWidgets.QLineEdit.Normal,
-            name)
-        if ok and text.strip() and text.strip() != name:
-            self.model_state_requested.emit("rename", name, text.strip())
+    def _rename_state(self, name: str,
+                      item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "state", name)
+        self.begin_inline_rename(
+            item, name,
+            lambda text: self.model_state_requested.emit("rename", name, text))
 
-    def _rename_solid(self, name: str) -> None:
+    def _rename_solid(self, name: str,
+                      item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
         current = self._doc.solid_label(name)
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Solid", "Name:", QtWidgets.QLineEdit.Normal,
-            current)
-        if ok and text.strip() and text.strip() != current:
-            self.solid_rename_requested.emit(name, text.strip())
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "body", name)
+        self.begin_inline_rename(
+            item, current,
+            lambda text: self.solid_rename_requested.emit(name, text))
 
-    def _rename(self, fid: int, current: str) -> None:
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Feature", "Name:", QtWidgets.QLineEdit.Normal, current)
-        if ok and text.strip():
-            self.rename_requested.emit(fid, text.strip())
+    def _rename(self, fid: int, current: str,
+                item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "feature", fid)
+        self.begin_inline_rename(
+            item, current,
+            lambda text: self.rename_requested.emit(fid, text))
 
     # ---------------------------------------------------------- drag & drop
 
@@ -1229,10 +1312,19 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                 self.delete_requested.emit(fid)
                 return
         elif event.key() == QtCore.Qt.Key_F2:
-            ids = self.selected_feature_ids()
-            if ids and self._doc:
-                feature = self._doc.feature(ids[0])
-                if feature:
-                    self._rename(ids[0], feature.name)
+            item = self.currentItem()
+            if item is not None and self._doc is not None:
+                kind = item.data(0, ROLE_KIND)
+                if kind == "feature":
+                    fid = int(item.data(0, ROLE_ID))
+                    feature = self._doc.feature(fid)
+                    if feature:
+                        self._rename(fid, feature.name, item)
+                elif kind == "body":
+                    self._rename_solid(str(item.data(0, ROLE_ID)), item)
+                elif kind == "state":
+                    name = str(item.data(0, ROLE_ID) or "")
+                    if name and name != "Primary":
+                        self._rename_state(name, item)
             return
         super().keyPressEvent(event)

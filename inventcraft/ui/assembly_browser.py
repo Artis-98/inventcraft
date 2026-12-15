@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import asm_work
 from ..core.assembly import AssemblyDocument
-from .browser import show_tree_menu  # noqa: E402
+from .browser import InlineRenameMixin, show_tree_menu  # noqa: E402
 from . import i18n, icons
 from .theme import C
 
@@ -124,7 +124,7 @@ def relation_text(w) -> str:
                            else "on it")
     return "%s: %s" % (w.name, asm_work.made_from(w.kind, w.mode))
 
-class AssemblyBrowser(QtWidgets.QTreeWidget):
+class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     """Tree of placed components and the relationships between them."""
 
     occurrence_selected = QtCore.Signal(int)
@@ -217,6 +217,7 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         self.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setExpandsOnDoubleClick(False)
+        self._init_inline_rename()
         self.setIconSize(QtCore.QSize(16, 16))
         self.setUniformRowHeights(True)
         self.setItemDelegate(_BadgeDelegate(self))
@@ -885,9 +886,9 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
                 act.triggered.connect(lambda: emit("activate", name, ""))
                 menu.addAction("Copy").triggered.connect(
                     lambda: emit("copy", name, ""))
-                rename = menu.addAction("Rename...")
-                rename.setEnabled(name != "Primary")
-                rename.triggered.connect(lambda: self._rename_state(name))
+                self.add_rename_action(
+                    menu, lambda: self._rename_state(name, item),
+                    enabled=name != "Primary")
                 menu.addSeparator()
                 delete = menu.addAction(icons.icon("delete", 16), "Delete")
                 delete.setEnabled(name != "Primary")
@@ -910,25 +911,27 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             every.setEnabled(bool(part.hidden_bodies))
             every.triggered.connect(lambda: emit("all", name))
             menu.addSeparator()
-            menu.addAction("Rename...").triggered.connect(
-                lambda: self._rename_solid(part, name))
+            self.add_rename_action(
+                menu, lambda: self._rename_solid(part, name, item))
             return True
         return False
 
-    def _rename_state(self, name: str) -> None:
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Model State", "Name:", QtWidgets.QLineEdit.Normal,
-            name)
-        if ok and text.strip() and text.strip() != name:
-            self.model_state_requested.emit("rename", name, text.strip())
+    def _rename_state(self, name: str,
+                      item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "state", name)
+        self.begin_inline_rename(
+            item, name,
+            lambda text: self.model_state_requested.emit("rename", name, text))
 
-    def _rename_solid(self, part, name: str) -> None:
+    def _rename_solid(self, part, name: str,
+                      item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
         current = part.solid_label(name)
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Solid", "Name:", QtWidgets.QLineEdit.Normal,
-            current)
-        if ok and text.strip() and text.strip() != current:
-            self.solid_rename_requested.emit(name, text.strip())
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "body", name)
+        self.begin_inline_rename(
+            item, current,
+            lambda text: self.solid_rename_requested.emit(name, text))
 
     # -- expansion is remembered so a rebuild does not fold the tree up -----
 
@@ -1579,9 +1582,8 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
             suppress.triggered.connect(lambda: self.suppress_toggled.emit(oid))
 
             menu.addSeparator()
-            rename = menu.addAction("Rename...")
-            rename.triggered.connect(
-                lambda: self._rename(oid, occurrence.label))
+            self.add_rename_action(
+                menu, lambda: self._rename(oid, occurrence.label, item))
             delete = menu.addAction(icons.icon("delete", 16), "Delete")
             delete.triggered.connect(
                 lambda: self._delete_from_menu("occurrence", oid))
@@ -1681,22 +1683,21 @@ class AssemblyBrowser(QtWidgets.QTreeWidget):
         menu.addAction("Update from Now").triggered.connect(
             lambda: emit("update", name, ""))
         if name != MASTER:
-            def ask_rename():
-                text, ok = QtWidgets.QInputDialog.getText(
-                    self, "Rename Representation", "Name:",
-                    QtWidgets.QLineEdit.Normal, name)
-                if ok and text.strip() and text.strip() != name:
-                    emit("rename", name, text.strip())
-            menu.addAction("Rename...").triggered.connect(ask_rename)
+            self.add_rename_action(
+                menu, lambda: self.begin_inline_rename(
+                    item, name, lambda text: emit("rename", name, text)))
             menu.addAction(icons.icon("delete", 16), "Delete").triggered\
                 .connect(lambda: emit("delete", name, ""))
 
-    def _rename(self, occurrence_id: int, current: str) -> None:
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Component", "Name:", QtWidgets.QLineEdit.Normal,
-            current)
-        if ok and text.strip():
-            self.occurrence_rename_requested.emit(occurrence_id, text.strip())
+    def _rename(self, occurrence_id: int, current: str,
+                item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID,
+                                        "occurrence", occurrence_id)
+        self.begin_inline_rename(
+            item, current,
+            lambda text: self.occurrence_rename_requested.emit(
+                occurrence_id, text))
 
     def _delete_from_menu(self, kind: str, item_id: int) -> None:
         """Delete on a right click: the whole selection when the item is

@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core.cam import CamDocument
 from ..core.toolpath import INSIDE, OUTSIDE, SIDE_LABELS
-from .browser import show_tree_menu  # noqa: E402
+from .browser import InlineRenameMixin, show_tree_menu  # noqa: E402
 from . import icons
 from .theme import C
 
@@ -22,7 +22,7 @@ ROLE_KIND = QtCore.Qt.UserRole + 2
 ROLE_KEY = QtCore.Qt.UserRole + 3
 
 
-class CamBrowser(QtWidgets.QTreeWidget):
+class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     """Tree of the sheet, the tool and every part on it."""
 
     part_selected = QtCore.Signal(int)
@@ -50,6 +50,7 @@ class CamBrowser(QtWidgets.QTreeWidget):
         self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setExpandsOnDoubleClick(False)
+        self._init_inline_rename()
         self.setIconSize(QtCore.QSize(16, 16))
         self.setUniformRowHeights(True)
 
@@ -306,8 +307,8 @@ class CamBrowser(QtWidgets.QTreeWidget):
                 icons.icon("suppress", 16),
                 "Unsuppress" if placed.suppressed else "Suppress")
             suppress.triggered.connect(lambda: self.suppress_toggled.emit(pid))
-            rename = menu.addAction("Rename...")
-            rename.triggered.connect(lambda: self._rename(pid, placed.label))
+            self.add_rename_action(
+                menu, lambda: self._rename(pid, placed.label, item))
             delete = menu.addAction(icons.icon("delete", 16), "Delete")
             delete.triggered.connect(
                 lambda: self.part_delete_requested.emit(pid))
@@ -352,11 +353,13 @@ class CamBrowser(QtWidgets.QTreeWidget):
 
         show_tree_menu(menu, self, pos)
 
-    def _rename(self, part_id: int, current: str) -> None:
-        text, ok = QtWidgets.QInputDialog.getText(
-            self, "Rename Part", "Name:", QtWidgets.QLineEdit.Normal, current)
-        if ok and text.strip():
-            self.part_rename_requested.emit(part_id, text.strip())
+    def _rename(self, part_id: int, current: str,
+                item: Optional[QtWidgets.QTreeWidgetItem] = None) -> None:
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "part", part_id)
+        self.begin_inline_rename(
+            item, current,
+            lambda text: self.part_rename_requested.emit(part_id, text))
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         if event.key() == QtCore.Qt.Key_Delete:
