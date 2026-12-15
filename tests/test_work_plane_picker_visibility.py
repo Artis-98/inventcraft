@@ -142,6 +142,58 @@ if wp_b_item is not None:
           set(vp._plane_picker.keys()) == {wp_b.name}, list(vp._plane_picker))
     win.work_pick.cancel(quiet=True)
 
+# 4. WorkPlaneDialog shows a draggable 3D arrow when creating and editing
+win.new_feature(WorkPlaneFeature, name="WP_New", base="XY", offset="12")
+settle(200)
+dlg = win._active_dialog
+check("new WorkPlaneDialog installs a 3D drag handle on the viewport",
+      dlg is not None and vp.drag_handle is not None
+      and bool(getattr(dlg, "_handle_drawn", [])),
+      (type(dlg).__name__ if dlg else None, vp.drag_handle))
+if dlg is not None and hasattr(dlg, "_handle_started"):
+    dlg._handle_started(12.0)
+    dlg._handle_moved(27.5)
+    dlg._handle_finished(27.5)
+    settle(200)
+    check("dragging new plane arrow updates offset field and feature live",
+          abs(dlg.offset.value() - 27.5) < 1e-3
+          and abs(doc.planes["WP_New"].origin[2] - 27.5) < 1e-3,
+          (dlg.offset.value(),
+           doc.planes["WP_New"].origin if "WP_New" in doc.planes else None))
+    # Dragging across 0 flips the offset direction cleanly
+    dlg._handle_started(27.5)
+    dlg._handle_moved(-10.0)
+    dlg._handle_finished(-10.0)
+    settle(200)
+    check("dragging arrow past zero flips the plane to the other side",
+          dlg.flip.isChecked() and abs(dlg.offset.value() - 10.0) < 1e-3
+          and abs(doc.planes["WP_New"].origin[2] - (-10.0)) < 1e-3,
+          (dlg.flip.isChecked(), dlg.offset.value(),
+           doc.planes["WP_New"].origin if "WP_New" in doc.planes else None))
+    dlg.accept()
+    settle(150)
+    check("closing WorkPlaneDialog removes the drag handle",
+          vp.drag_handle is None and not getattr(dlg, "_handle_drawn", []))
+
+# Editing an existing work plane also shows and drags the 3D arrow
+win.edit_feature(wp_a.id)
+settle(200)
+edlg = win._active_dialog
+check("editing WorkPlaneDialog installs a 3D drag handle",
+      edlg is not None and vp.drag_handle is not None
+      and bool(getattr(edlg, "_handle_drawn", [])))
+if edlg is not None and hasattr(edlg, "_handle_started"):
+    edlg._handle_started(15.0)
+    edlg._handle_moved(42.0)
+    edlg._handle_finished(42.0)
+    settle(200)
+    check("dragging arrow while editing updates offset and 3D plane live",
+          abs(edlg.offset.value() - 42.0) < 1e-3
+          and abs(doc.planes[wp_a.name].origin[2] - 42.0) < 1e-3,
+          (edlg.offset.value(), doc.planes[wp_a.name].origin))
+    edlg.reject()
+    settle(150)
+
 print()
 print("all passed" if not FAILS else "FAILED: %s" % FAILS)
 sys.exit(1 if FAILS else 0)
