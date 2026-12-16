@@ -481,6 +481,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_material_bar()
         self._build_in_place_return()
         self._install_remote()
+        # Warm the worker pool shortly after startup so the first heavy file
+        # opened already has ready workers instead of falling back to the GUI
+        # thread.
+        QtCore.QTimer.singleShot(500, workers.warm)
         self._build_status_bar()
         # agents can drive the open documents when the user allows it:
         # nothing listens until Preferences > AI says so
@@ -2975,7 +2979,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._activating = False
 
         if entry.is_part:
-            self.browser.set_document(self.document)
+            # Point the browser at this document without doing a full refresh
+            # yet: self.rebuild() right below calls _refresh_trees().
+            self.browser._doc = self.document
         elif self.in_assembly:
             self.assembly_ui.browser.set_document(self.assembly)
         else:

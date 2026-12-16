@@ -149,6 +149,42 @@ check("cold Document.estimate() weights heavy unbuilt features >= REMOTE_AFTER",
       est >= core_doc.REMOTE_AFTER,
       f"est={est:.3f}, REMOTE_AFTER={core_doc.REMOTE_AFTER}")
 
+# ModelBrowser.refresh() must not synchronously call kernel.volume_and_centre
+# on uncached solid bodies (tooltip volume is lazy).
+from PySide6 import QtWidgets
+from inventcraft.core import kernel
+from inventcraft.ui.browser import ModelBrowser
+
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+box_doc = core_doc.Document()
+sk = SketchFeature(name="SkBox", plane_ref="XY")
+sk.sketch.add_rectangle((0.0, 0.0), (10.0, 10.0))
+box_doc.add_feature(sk)
+ext = ExtrudeFeature(name="ExtBox", operation=NEW_BODY, body_name="Solid1")
+ext.profiles.add(sk.id, (5.0, 5.0))
+ext.distance = "10"
+box_doc.add_feature(ext)
+box_doc.rebuild()
+kernel.forget()
+
+vol_calls = [0]
+orig_vc = kernel.volume_and_centre
+
+
+def _counted_vc(shape):
+    vol_calls[0] += 1
+    return orig_vc(shape)
+
+
+kernel.volume_and_centre = _counted_vc
+try:
+    browser = ModelBrowser()
+    browser.set_document(box_doc)
+    check("ModelBrowser.refresh() does not call volume_and_centre on uncached bodies",
+          vol_calls[0] == 0, f"calls={vol_calls[0]}")
+finally:
+    kernel.volume_and_centre = orig_vc
+
 print()
 print("all passed" if not FAILS else "FAILED: %s" % FAILS)
 sys.exit(1 if FAILS else 0)

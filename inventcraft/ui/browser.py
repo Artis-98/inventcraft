@@ -206,6 +206,48 @@ class ModelBrowser(QtWidgets.QTreeWidget):
 
     # ------------------------------------------------------------- building
 
+    @staticmethod
+    def _cached_body_volume(shape) -> Optional[float]:
+        """Return cached volume in mm3 if already measured, else None.
+
+        Avoids triggering expensive BRepGProp.VolumeProperties_s integration
+        over dense B-spline bodies on every tree refresh.
+        """
+        if shape is None:
+            return None
+        try:
+            parts = kernel._measured_pieces(shape)
+            total = 0.0
+            for part in parts:
+                ans = kernel._measured(part, "volume")
+                if ans is None:
+                    return None
+                total += ans[0]
+            return total
+        except Exception:
+            return None
+
+    def viewportEvent(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.ToolTip and self._doc is not None:
+            item = self.itemAt(event.pos())
+            if item is not None and item.data(0, ROLE_KIND) == "body":
+                tip = item.toolTip(0) or ""
+                if " cm3" not in tip:
+                    name = item.data(0, ROLE_ID)
+                    body = next((b for b in getattr(self._doc, "bodies", [])
+                                 if b.valid and b.name == name), None)
+                    if body is not None:
+                        label = (self._doc.solid_label(body.name)
+                                 if hasattr(self._doc, "solid_label")
+                                 else body.name)
+                        try:
+                            vol = kernel.volume_and_centre(body.shape)[0]
+                            item.setToolTip(
+                                0, "%s  -  %.3f cm3" % (label, vol / 1000.0))
+                        except Exception:
+                            item.setToolTip(0, label)
+        return super().viewportEvent(event)
+
     def set_document(self, doc: Document) -> None:
         self._doc = doc
         self.refresh()
@@ -250,15 +292,12 @@ class ModelBrowser(QtWidgets.QTreeWidget):
                 self._mark_plane_visibility(
                     item, doc.body_visible(body.name)
                     if hasattr(doc, "body_visible") else True)
-                try:
-                    # measured a piece at a time and remembered, so a
-                    # refresh after every rebuild does not integrate every
-                    # body again
-                    item.setToolTip(0, "%s  -  %.3f cm3" % (
-                        label,
-                        kernel.volume_and_centre(body.shape)[0] / 1000.0))
-                except Exception:
-                    item.setToolTip(0, body.name)
+                vol = self._cached_body_volume(body.shape)
+                if vol is not None:
+                    item.setToolTip(
+                        0, "%s  -  %.3f cm3" % (label, vol / 1000.0))
+                else:
+                    item.setToolTip(0, label)
             folder.setExpanded(True)
 
         self._add_model_states(root, doc)
