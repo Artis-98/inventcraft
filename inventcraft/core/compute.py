@@ -137,11 +137,15 @@ def aabb_overlaps(boxes_a: np.ndarray, boxes_b: np.ndarray,
 
 def independent_body_branches(
         doc, limit: int) -> Optional[Tuple[List[List[int]], Set[int]]]:
-    """Partition ``doc.features[:limit]`` into independent multi-body branches.
+    """Partition the parallelizable prefix of ``doc.features[:limit]`` into
+    independent multi-body branches.
 
-    Returns ``(branches, covered_ids)`` when at least two heavy, non-overlapping
-    body sub-trees can be rebuilt concurrently in separate worker processes, or
-    ``None`` when the tree should rebuild sequentially.
+    Scans from feature 0 until the first feature that requires full-model
+    context (e.g. a face-referenced work plane, face-mounted sketch, fillet,
+    shell, work axis/point, or code/import feature).  Any independent heavy
+    body branches before that barrier are returned as ``(branches, covered)``
+    so they can rebuild concurrently in worker processes, while the serial
+    tail runs afterward on top of the merged bodies.
     """
     from .features import (
         CodeFeature, CombineFeature, ExtrudeFeature, ImportFeature,
@@ -152,11 +156,11 @@ def independent_body_branches(
     feats = doc.features[:limit]
     if len(feats) < 4:
         return None
-    if any(isinstance(f, (CodeFeature, ImportFeature)) for f in feats):
-        return None
 
-    # Disjoint-set union over feature IDs
-    parent: Dict[int, int] = {f.id: f.id for f in feats}
+    # Find the longest prefix free of full-model serial barriers.
+    prefix: List[Any] = []
+    # Disjoint-set union over feature IDs in the prefix
+    parent: Dict[int, int] = {}
 
     def find(x: int) -> int:
         while parent[x] != x:
@@ -169,30 +173,65 @@ def independent_body_branches(
         if ra != rb:
             parent[rb] = ra
 
-    by_id = {f.id: f for f in feats}
+    by_id: Dict[int, Any] = {}
     plane_by_name: Dict[str, int] = {}
     body_owner: Dict[str, int] = {}
     last_body_fid: Optional[int] = None
     body_counter = 0
 
     for f in feats:
-        if f.suppressed or getattr(f, "suppress_if", ""):
-            return None
+        if f.suppressed:
+            continue
+        if getattr(f, "suppress_if", ""):
+            break
+        if isinstance(f, (CodeFeature, ImportFeature)):
+            break
         if isinstance(f, WorkPlaneFeature):
-            plane_by_name[f.name] = f.id
             if getattr(f, "face_ref", None) is not None:
-                return None
+                break
+            parent[f.id] = f.id
+            by_id[f.id] = f
+            prefix.append(f)
+            plane_by_name[f.name] = f.id
             continue
         if isinstance(f, (WorkAxisFeature, WorkPointFeature)):
-            return None
+            break
         if isinstance(f, SketchFeature):
             pref = getattr(f, "plane_ref", None)
             if pref is not None and not isinstance(pref, str):
-                # Sketch on a 3D body face -> stay conservative/serial
-                return None
+                # Sketch on a 3D body face -> serial barrier
+                break
             # Do NOT union sketches with shared WorkPlaneFeatures: work planes
             # are read-only datum frames and are included in every branch.
+            parent[f.id] = f.id
+            by_id[f.id] = f
+            prefix.append(f)
             continue
+
+        # Check for 3D face/edge refs or unresolved body references BEFORE
+        # mutating DSU state so breaking cleanly leaves the prefix intact.
+        op = getattr(f, "operation", None)
+        if isinstance(f, CombineFeature):
+            base = getattr(f, "base", "")
+            tools = list(getattr(f, "tools", ()) or ())
+            if not base or base not in body_owner or any(
+                    t not in body_owner for t in tools):
+                break
+        elif op != NEW_BODY:
+            solids = list(getattr(f, "solids", ()) or ())
+            if solids:
+                if any(sname not in body_owner for sname in solids):
+                    break
+            elif last_body_fid is None:
+                break
+            if any(getattr(f, attr, None)
+                   for attr in ("edge_refs", "face_refs", "to_ref",
+                                "from_ref")):
+                break
+
+        parent[f.id] = f.id
+        by_id[f.id] = f
+        prefix.append(f)
 
         # Solid/feature dependencies via depends_on()
         for dep in f.depends_on():
@@ -200,16 +239,11 @@ def independent_body_branches(
                 union(f.id, dep)
 
         # Named body ownership & references
-        op = getattr(f, "operation", None)
         if isinstance(f, CombineFeature):
             base = getattr(f, "base", "")
             tools = list(getattr(f, "tools", ()) or ())
-            if not base or base not in body_owner:
-                return None
             union(f.id, body_owner[base])
             for t in tools:
-                if t not in body_owner:
-                    return None
                 union(f.id, body_owner[t])
             last_body_fid = f.id
         elif op == NEW_BODY:
@@ -221,23 +255,16 @@ def independent_body_branches(
             solids = list(getattr(f, "solids", ()) or ())
             if solids:
                 for sname in solids:
-                    if sname not in body_owner:
-                        return None
                     union(f.id, body_owner[sname])
-            elif last_body_fid is not None:
-                union(f.id, last_body_fid)
             else:
-                return None
-            # Reject features with 3D face/edge refs (e.g. fillets/shells)
-            # unless we know they only touch one body; stay conservative.
-            for attr in ("edge_refs", "face_refs", "to_ref", "from_ref"):
-                val = getattr(f, attr, None)
-                if val:
-                    return None
+                union(f.id, last_body_fid)
+
+    if len(prefix) < 4:
+        return None
 
     # Group features by connected component in original tree order
     groups: Dict[int, List[int]] = {}
-    for f in feats:
+    for f in prefix:
         root = find(f.id)
         groups.setdefault(root, []).append(f.id)
 
@@ -273,12 +300,13 @@ def independent_body_branches(
 
 
 def rebuild_branches_parallel(doc, ctx, branches: List[List[int]],
-                              report) -> bool:
+                              report, wait=None) -> bool:
     """Execute independent body branches concurrently on ``workers.pool()``.
 
     Merges the resulting bodies into ``ctx.bodies`` in deterministic original
     order and populates ``ctx.planes`` / ``ctx.sketches`` locally so downstream
-    code sees an identical ``BuildContext``.
+    code sees an identical ``BuildContext``.  When ``wait`` is provided (e.g.
+    the GUI's responsive wait loop), collects futures without freezing the UI.
     """
     from OCP.BinTools import BinTools
     from OCP.TopoDS import TopoDS_Iterator, TopoDS_Shape
@@ -303,9 +331,14 @@ def rebuild_branches_parallel(doc, ctx, branches: List[List[int]],
         "material": full.get("material", "Steel"),
     }
 
-    # Include any work planes referenced by name in each branch so sketches
-    # on those planes resolve identically inside the worker.
-    all_workplanes = [f for f in doc.features if isinstance(f, WorkPlaneFeature)]
+    # Include any work planes referenced by name in each branch (excluding
+    # face-referenced planes from the serial tail) so sketches resolve
+    # identically inside the worker.
+    all_workplanes = [
+        f for f in doc.features
+        if isinstance(f, WorkPlaneFeature)
+        and getattr(f, "face_ref", None) is None
+    ]
 
     # Submit heaviest branches first (longest-first scheduling) while keeping
     # original index to restore deterministic body order.
@@ -341,7 +374,8 @@ def rebuild_branches_parallel(doc, ctx, branches: List[List[int]],
     results = []
     try:
         for idx, fids, fut in futures:
-            results.append((idx, fids, fut.result(timeout=300)))
+            ans = (wait(fut) if wait is not None else fut.result(timeout=300))
+            results.append((idx, fids, ans))
     except Exception:
         return False
 
@@ -370,4 +404,8 @@ def rebuild_branches_parallel(doc, ctx, branches: List[List[int]],
             except OSError:
                 pass
 
+    try:
+        ctx.settle()
+    except Exception:
+        pass
     return True

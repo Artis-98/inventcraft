@@ -107,6 +107,48 @@ if gpu.available():
 else:
     print("  SKIP  no hardware GPU available in this environment")
 
+# ---------------------------------------------------------------- prefix DAG & cold estimate
+from inventcraft.core import document as core_doc
+from inventcraft.core.features import (
+    CombineFeature, ExtrudeFeature, LoftFeature, NEW_BODY, SketchFeature,
+    WorkPlaneFeature,
+)
+
+# Build a synthetic multi-body document with 2 heavy branches followed by a
+# face-referenced WorkPlaneFeature at the end (like Adapter_Driver_v10 Limit_1).
+doc = core_doc.Document()
+for idx, (bname, x0) in enumerate((("BodyA", 0.0), ("BodyB", 40.0))):
+    wp = WorkPlaneFeature(name=f"WP_{bname}", base="XY", offset="10")
+    doc.add_feature(wp)
+    sk1 = SketchFeature(name=f"Sk1_{bname}", plane_ref="XY")
+    sk1.sketch.add_circle((x0, 0.0), 5.0)
+    doc.add_feature(sk1)
+    sk2 = SketchFeature(name=f"Sk2_{bname}", plane_ref=f"WP_{bname}")
+    sk2.sketch.add_circle((x0, 0.0), 4.0)
+    doc.add_feature(sk2)
+    loft = LoftFeature(name=f"Loft_{bname}", operation=NEW_BODY,
+                       body_name=bname)
+    loft.sections = [sk1.id, sk2.id]
+    doc.add_feature(loft)
+
+# Trailing face-referenced work plane (serial barrier)
+from inventcraft.core.naming import ShapeRef
+trailing = WorkPlaneFeature(name="Limit_1", base="XY", offset="5")
+trailing.face_ref = ShapeRef(kind="face")
+doc.add_feature(trailing)
+
+plan = compute.independent_body_branches(doc, len(doc.features))
+check("prefix DAG finds independent branches before trailing face_ref plane",
+      plan is not None and len(plan[0]) == 2
+      and trailing.id not in plan[1],
+      None if plan is None else (len(plan[0]), trailing.id in plan[1]))
+
+# Cold estimate() weights unbuilt heavy features above REMOTE_AFTER
+est = doc.estimate()
+check("cold Document.estimate() weights heavy unbuilt features >= REMOTE_AFTER",
+      est >= core_doc.REMOTE_AFTER,
+      f"est={est:.3f}, REMOTE_AFTER={core_doc.REMOTE_AFTER}")
+
 print()
 print("all passed" if not FAILS else "FAILED: %s" % FAILS)
 sys.exit(1 if FAILS else 0)
