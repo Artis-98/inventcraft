@@ -459,8 +459,10 @@ _POOL: Optional[Pool] = None
 
 
 def is_enabled() -> bool:
-    """True when background worker processes are allowed right now."""
-    return not os.environ.get("INVENTCRAFT_NO_WORKERS")
+    """True when background worker processes are allowed right now:
+    switched on (``ENABLED``, which the preferences and tests set) and
+    not forbidden for this process."""
+    return ENABLED and not os.environ.get("INVENTCRAFT_NO_WORKERS")
 
 
 def pool() -> Optional[Pool]:

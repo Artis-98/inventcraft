@@ -200,7 +200,15 @@ win.start_work_plane()
 pump()
 check("plane tool armed", win._plane_tool_active)
 check("viewport is in plane-tool mode", win.viewport.plane_tool)
-check("datum planes offered as bases", win.viewport.plane_picker_active)
+# the origin planes start hidden, and hidden planes stay hidden while a
+# plane is made (GitHub #72): none are offered until one is shown
+check("hidden datum planes are not offered", not win.viewport.plane_picker_active)
+win._end_plane_tool()
+win.document.set_plane_visible("XY", True)
+win.start_work_plane()
+pump()
+check("a datum plane shown is offered as a base",
+      win.viewport.plane_picker_active)
 
 # stand in for pressing on the top face
 face = top_face()
