@@ -26,17 +26,24 @@ if "INVENTCRAFT_SHARD" not in os.environ:
     import subprocess
     n = max(1, min(6, os.cpu_count() or 1))
     runs = []
+    # each shard writes to a file of its own: through pipes read one after
+    # another, a shard with more to say than a pipe holds stood still until
+    # the shards before it were done, and the run went one at a time
+    logs = tempfile.mkdtemp(prefix="ic_incremental_logs_")
     for i in range(n):
         env = dict(os.environ, INVENTCRAFT_SHARD="%d/%d" % (i, n))
-        runs.append(subprocess.Popen(
+        log = open(os.path.join(logs, "shard%d.txt" % i), "w+",
+                   encoding="utf-8", errors="replace")
+        runs.append((subprocess.Popen(
             [sys.executable, "-u", os.path.abspath(__file__)], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            errors="replace"))
+            stdout=log, stderr=subprocess.STDOUT), log))
     failed = 0
-    for i, run in enumerate(runs):
-        out, _ = run.communicate()
+    for i, (run, log) in enumerate(runs):
+        run.wait()
+        log.seek(0)
         print("--- shard %d of %d" % (i + 1, n))
-        print(out)
+        print(log.read())
+        log.close()
         failed += run.returncode != 0
     print("FAILED: %d shard(s)" % failed if failed else "all passed")
     sys.stdout.flush()
@@ -102,8 +109,14 @@ def counted(doc):
     return calls
 
 
-parts = sorted(glob.glob(os.path.join(ROOT, "examples", "**", "*.icpart"),
-                         recursive=True))
+# the brick examples (BrickBuilder output: hundreds of parts, each studded
+# with filleted studs that every edit rebuilds) are left out; their
+# features are the extrudes, chamfers and fillets the other examples
+# already put through every edit, and test_brick_builder checks the bricks
+BRICKS = ("orbital-survey-ship", "tiny-brick-house")
+parts = sorted(p for p in glob.glob(os.path.join(ROOT, "examples", "**", "*.icpart"),
+                                    recursive=True)
+               if not any(b in p.replace("\\", "/") for b in BRICKS))
 # INVENTCRAFT_SHARD=i/n takes every n-th part, the biggest files dealt out first
 # so the shares come out about even; shard 0 also does the second half
 SHARD, SHARDS = (int(v) for v in
