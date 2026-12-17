@@ -103,7 +103,11 @@ for label, text in texts.items():
     check("%s names only real tools" % label, not unknown, unknown)
 check("the instructions point at the guides",
       "ic://guide/workflow" in server.INSTRUCTIONS
-      and len(server.INSTRUCTIONS.splitlines()) < 25)
+      and len(server.INSTRUCTIONS.splitlines()) < 30)
+check("the connection instructions point to the assembly manual guide and opt-in group",
+      "making" in guides.TOPICS
+      and all(hint in server.INSTRUCTIONS for hint in
+              ("ic://guide/making", "--tools +making", "+drawing")))
 
 print("examples build")
 blocks = []
