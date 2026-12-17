@@ -26,9 +26,9 @@ STEP files out.
    per kind and colour, named like `Red Brick 4x1`) and the assembly.
 3. **`explode`** made the build steps: each group of pieces slides down
    onto the model in its own step, with a title.
-4. **`manual`** with `layout="cards"` and `font="Fredoka"` drew the
-   instructions: steps on coloured cards, several to a page, the
-   finished model and the parts list with counts. That is
+4. **`manual`** with `layout="single_page"` and `style="color"` drew
+   the instructions: all 7 steps on coloured cards, the finished model
+   and the parts with counts, on one page. That is
    `Brick Lighthouse manual.pdf`.
 5. **`export`** wrote a STEP file for the whole model and one for each
    part, ready to slice and print.
