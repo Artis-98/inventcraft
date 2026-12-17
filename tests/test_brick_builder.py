@@ -105,6 +105,14 @@ for family, title in PART_FAMILIES:
                   for y, z in ((0.05, 6), (width - 0.05, 6), (4, 0.5))]
         check("%s has flush sides and an open underside" % title,
               states == [TopAbs_IN, TopAbs_IN, TopAbs_OUT])
+        ceiling = 9.6 - options["roof_thickness"]
+        tube = 8 - options["body_gap"] / 2
+        points = [(4, 4, ceiling - 0.05), (4, 4, ceiling + 0.05),
+                  (tube - 2.9, tube, 7.5), (tube, tube, 1)]
+        states = [BRepClass3d_SolidClassifier(shape, gp_Pnt(*point), 1e-6).State()
+                  for point in points]
+        check("%s has a deep cavity and its clutch tube reaches the roof" % title,
+              states == [TopAbs_OUT, TopAbs_IN, TopAbs_IN, TopAbs_OUT])
     host.call("close_document", {"doc": doc})
 
 config = read_values([Field("parts", "List", TEXT), *catalog_fields()[3:]], {

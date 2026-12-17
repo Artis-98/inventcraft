@@ -15,6 +15,9 @@ Enter the fit dimensions directly. You can set body clearance, stud
 diameter, grip opening, wall and roof thickness, and grip ridge width.
 Pin-hole bricks have a separate opening diameter. Round bricks use a
 circular grip opening, with wall thickness as a minimum wall requirement.
+Ramp and stepped bricks are hollow beneath their full top profile.
+Their clutch tubes or posts join the roof, with the same openings and
+entry chamfers at the bottom.
 
 Use **Brick Part Set** to apply those settings to a full parts list,
 for example "brick:4x2*12, side_stud:2x1*4, tile:2x2". The builder places

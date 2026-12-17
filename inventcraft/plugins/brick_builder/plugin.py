@@ -2,7 +2,7 @@
 from collections import defaultdict
 from itertools import groupby
 import json
-from math import ceil, isfinite, isqrt, tau
+from math import ceil, hypot, isfinite, isqrt, tau
 import re
 
 from inventcraft.plugin_api import CHOICE, INTEGER, NUMBER, TEXT, Builder, Field
@@ -60,10 +60,43 @@ def circle_steps(name, tag, xy, radius, origin, distance, bore=None,
     ]
 
 
+def profile_cut(name, tag, points, y, depth):
+    """Cut an XZ profile across a part from its far side."""
+    return [
+        {"op": "sketch", "id": tag, "name": name + " section",
+         "plane": {"origin": [0, y, 0], "normal": [0, -1, 0], "x": [1, 0, 0]},
+         "entities": [{"line": [list(start), list(end)]}
+                      for start, end in zip(points, points[1:] + points[:1])]},
+        {"op": "extrude", "name": name, "sketch": "$" + tag,
+         "profiles": "outer", "distance": depth, "operation": "cut"},
+    ]
+
+
+def profiled_recess(profile, a, b, run, wall, roof):
+    """Follow the top while leaving the specified roof and walls."""
+    left, right = wall, a - wall
+    low = PLATE + 0.7
+    if profile == "step":
+        # Set the inside of the step back by one wall thickness.
+        rise = run - wall
+        ceiling = [(right, low - roof), (rise, low - roof),
+                   (rise, BRICK - roof), (left, BRICK - roof)]
+    else:
+        slope = (BRICK - low) / (a - run)
+        drop = roof * hypot(1.0, slope)
+        # Intersect the inward-offset slope with the flat ceiling.
+        knee = run + (roof - drop) / slope
+        ceiling = [(right, BRICK - (right - run) * slope - drop),
+                   (knee, BRICK - roof), (left, BRICK - roof)]
+    points = [(left, -0.1), (right, -0.1), *ceiling]
+    return profile_cut("Underside recess", "profile_recess", points,
+                       b - wall, b - 2*wall)
+
+
 def part_features(label, kind, w, d, h, paint, profile="reference",
                   stud_adjustment=0, grip_adjustment=0, *, wall_thickness=None,
                   roof_thickness=None, ridge_width=1.2, body_gap=None,
-                  exterior_height=None):
+                  top_profile=None):
     printing = profile == "print"
     gap = (PRINT_GAP if printing else 0) if body_gap is None else body_gap
     a, b = w * PITCH - gap, d * PITCH - gap
@@ -74,19 +107,23 @@ def part_features(label, kind, w, d, h, paint, profile="reference",
     if roof_thickness is not None:
         roof = roof_thickness
     pocket_depth = h - roof
+    support_depth = BRICK - roof if top_profile else pocket_depth
     stud_radius = ((5.0 if printing else 4.8) + stud_adjustment) / 2
     post_radius = POST_RADIUS if printing else 1.6
     steps = [
         {"op": "primitive", "kind": "box", "name": "Outer shell",
          "body_name": label, "a": a, "b": b,
-         "c": h if exterior_height is None else exterior_height},
+         "c": BRICK if top_profile else h},
         {"op": "fillet", "name": "Rounded outer corners",
          "radius": 0.25 if printing else 0.10, "edges": {"along": "z"}},
-        {"op": "primitive", "kind": "box", "name": "Underside recess",
-         "a": a - 2*wall, "b": b - 2*wall,
-         "c": pocket_depth + 0.1, "origin": [wall, wall, -0.1],
-         "operation": "cut"},
     ]
+    if top_profile:
+        steps.extend(profiled_recess(top_profile, a, b, PITCH - gap, wall, roof))
+    else:
+        steps.append({"op": "primitive", "kind": "box", "name": "Underside recess",
+                      "a": a - 2*wall, "b": b - 2*wall,
+                      "c": pocket_depth + 0.1, "origin": [wall, wall, -0.1],
+                      "operation": "cut"})
 
     def rings(name, tag, xy, radius, z, distance, bore=None):
         if xy:
@@ -97,7 +134,7 @@ def part_features(label, kind, w, d, h, paint, profile="reference",
                    for x in range(1, w) for y in range(1, d)]
         support_radius = TUBE_RADIUS
         rings("Underside tubes", "tubes", centers, support_radius, 0,
-              pocket_depth + 0.1, BORE_RADIUS)
+              support_depth + 0.1, BORE_RADIUS)
     else:
         middle = (PITCH - gap) / 2
         if w == 1:
@@ -107,7 +144,7 @@ def part_features(label, kind, w, d, h, paint, profile="reference",
         support_radius = post_radius
         reference_bore = 0.8 if not printing and kind == "Brick" and {w, d} == {1, 2} else None
         rings("Underside posts", "posts", centers, support_radius, 0,
-              pocket_depth + 0.1, reference_bore)
+              support_depth + 0.1, reference_bore)
 
     if printing and centers:
         perimeter = tau * support_radius
@@ -402,7 +439,7 @@ def make_catalog_part(values, *, paint=TRACK):
         label, kind, w, d, PLATE if thin else BRICK, paint, "print",
         values["stud_diameter"] - 5, grip - (PITCH - gap - 2*1.515),
         wall_thickness=wall, roof_thickness=roof, ridge_width=values["ridge_width"],
-        body_gap=gap, exterior_height=BRICK if family in {"ramp", "step"} else None,
+        body_gap=gap, top_profile=family if family in {"ramp", "step"} else None,
     )
 
     def add_studs(coordinates, origin, normal, horizontal, side):
@@ -430,14 +467,8 @@ def make_catalog_part(values, *, paint=TRACK):
             end_height = low - (BRICK - low) * (end - a) / (a - run)
             points = [(run, BRICK), (end, end_height), (end, BRICK + 0.1),
                       (run, BRICK + 0.1)]
-        steps.extend([
-            {"op": "sketch", "id": "profile_trim", "name": "Top profile trim",
-             "plane": {"origin": [0, b + 0.1, 0], "normal": [0, -1, 0], "x": [1, 0, 0]},
-             "entities": [{"line": [list(start), list(end)]}
-                          for start, end in zip(points, points[1:] + points[:1])]},
-            {"op": "extrude", "name": "Trim top profile", "sketch": "$profile_trim",
-             "profiles": "outer", "distance": b + 0.2, "operation": "cut"},
-        ])
+        steps.extend(profile_cut("Trim top profile", "profile_trim", points,
+                                 b + 0.1, b + 0.2))
         centers = [((PITCH - gap)/2, (y + 0.5)*PITCH - gap/2) for y in range(d)]
         add_studs(centers, (0, 0, BRICK - 0.1), (0, 0, 1), (1, 0, 0), "+z")
 
