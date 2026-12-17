@@ -4483,8 +4483,268 @@ class ShaftDialog(FeatureDialog):
 
 
 class WorkPlaneDialog(FeatureDialog):
+    HANDLE_PICK = 12            # how near the arrow a press grabs it, pixels
+
     def __init__(self, host, feature, is_new, snapshot=None):
+        self._handle_drawn = []
+        self._handle_preview_drawn = []
+        self._handle_axis = None
+        self._handle_dragging = False
+        self._handle_hovered = False
+        self._handle_connected = False
+        self._handle_color = C.annotation
+        self._handle_pending = False
+        self._grab_offset = 0.0
+        self._grab_flip = False
+        self._grab_origin = None
+        self._grab_normal = None
+        self._grab_xdir = None
         super().__init__(host, feature, "Work Plane", "plane", is_new, snapshot)
+        viewport = getattr(host, "viewport", None)
+        if viewport is not None:
+            viewport.drag_handle = self._handle_hit
+            viewport.handle_drag_started.connect(self._handle_started)
+            viewport.handle_hover_changed.connect(self._handle_hover_changed)
+            viewport.axis_drag_moved.connect(self._handle_moved)
+            viewport.axis_drag_finished.connect(self._handle_finished)
+            viewport.span_changed.connect(self._draw_handle)
+            self._handle_connected = True
+            self._draw_handle()
+
+    def _base_plane_frame(self):
+        """(base_origin, base_normal, base_xdir) for the plane, or None."""
+        if self.feature.mode == "placed":
+            return None
+        if self._grab_origin is not None and self._grab_normal is not None:
+            return self._grab_origin, self._grab_normal, self._grab_xdir
+        sign = -1.0 if self.flip.isChecked() else 1.0
+        if self.feature.face_ref is None and self.feature.mode == "offset":
+            base_name = self.base.currentData() or self.feature.base
+            base_plane = (self.doc.planes.get(base_name)
+                          or STANDARD_PLANES.get(base_name))
+            if base_plane is None:
+                return None
+            return base_plane.origin, base_plane.normal, base_plane.xdir
+        plane = self.doc.planes.get(self.feature.name)
+        if plane is None:
+            return None
+        reach = self.offset.value()
+        normal = plane.normal
+        origin = tuple(plane.origin[i] - sign * reach * normal[i]
+                       for i in range(3))
+        return origin, normal, plane.xdir
+
+    def _handle_geometry(self):
+        """(base_origin, direction) for the offset arrow, or None."""
+        frame = self._base_plane_frame()
+        if frame is None:
+            return None
+        origin, normal, _xdir = frame
+        sign = -1.0 if self.flip.isChecked() else 1.0
+        return origin, tuple(sign * n for n in normal)
+
+    def _handle_tip(self):
+        axis = self._handle_geometry()
+        if axis is None:
+            return None, None
+        origin, direction = axis
+        reach = self.offset.value()
+        return axis, tuple(origin[i] + direction[i] * reach for i in range(3))
+
+    def _handle_style(self):
+        """(colour, width) reflecting idle, hovered, and active drag states."""
+        if self._handle_dragging:
+            return C.sketch_picked, 3.8
+        if self._handle_hovered:
+            return C.sketch_hover, 3.2
+        return C.annotation, 2.5
+
+    def _clear_drag_preview(self) -> None:
+        viewport = getattr(self.host, "viewport", None)
+        if viewport is not None and self._handle_preview_drawn:
+            viewport.remove_drawn(self._handle_preview_drawn)
+        self._handle_preview_drawn = []
+
+    def _draw_drag_preview(self) -> None:
+        """Draw a lightweight plane ghost while dragging (no full rebuild)."""
+        viewport = getattr(self.host, "viewport", None)
+        if viewport is None:
+            return
+        self._clear_drag_preview()
+        if self._closed or not self._handle_dragging:
+            return
+        frame = self._base_plane_frame()
+        axis, tip = self._handle_tip()
+        if frame is None or axis is None or tip is None:
+            return
+        from ..core.sketch import SketchPlane
+        _origin, normal, xdir = frame
+        preview_plane = SketchPlane(tip, normal, xdir, self.feature.name)
+        size = (self.host._picker_size() * 0.7
+                if hasattr(self.host, "_picker_size")
+                else max(20.0, viewport.view_span() * 0.35))
+        with viewport.collecting() as drawn:
+            viewport.draw_plane(preview_plane, size, C.sketch_picked,
+                                preview=False, transparency=0.82)
+            viewport.draw_edge(axis[0], tip, C.sketch_picked, 1.5,
+                               preview=False, dashed=True)
+        self._handle_preview_drawn = drawn
+
+    def _draw_handle(self) -> None:
+        viewport = getattr(self.host, "viewport", None)
+        if viewport is None:
+            return
+        viewport.remove_drawn(self._handle_drawn)
+        self._handle_drawn = []
+        if self._closed:
+            return
+        axis, tip = self._handle_tip()
+        self._handle_axis = axis
+        if axis is None:
+            viewport.redraw()
+            return
+        colour, width = self._handle_style()
+        self._handle_color = colour
+        with viewport.collecting() as drawn:
+            viewport.draw_arrow(tip, axis[1], colour, preview=False,
+                                width=width)
+            label = unitlib.length_text(self.offset.value(),
+                                        self.offset.doc_unit)
+            length = max(2.0, viewport.view_span() * 0.11)
+            beside = tuple(tip[i] + axis[1][i] * length * 1.15
+                           for i in range(3))
+            viewport.draw_text(label, beside, colour, 16.0)
+        viewport.over_all(drawn)
+        self._handle_drawn = drawn
+        viewport.redraw()
+
+    def _handle_hit(self, x: int, y: int):
+        """Whether a press at (x, y) is on the offset arrow; its axis if so."""
+        if self._closed or self._handle_axis is None:
+            return None
+        viewport = self.host.viewport
+        axis, tip = self._handle_tip()
+        if axis is None:
+            return None
+        length = max(2.0, viewport.view_span() * 0.11)
+        end = tuple(tip[i] + axis[1][i] * length for i in range(3))
+        ax, ay = viewport.project(tip)
+        bx, by = viewport.project(end)
+        dx, dy = bx - ax, by - ay
+        span = dx * dx + dy * dy
+        t = 0.0 if span == 0 else max(0.0, min(1.0, (
+            (x - ax) * dx + (y - ay) * dy) / span))
+        px, py = ax + t * dx, ay + t * dy
+        if (x - px) ** 2 + (y - py) ** 2 > self.HANDLE_PICK ** 2:
+            return None
+        return axis[0], axis[1]
+
+    def _handle_hover_changed(self, hovered: bool) -> None:
+        if self._closed or self._handle_dragging:
+            return
+        hovered = bool(hovered)
+        if hovered != self._handle_hovered:
+            self._handle_hovered = hovered
+            self._draw_handle()
+
+    def _handle_started(self, along: float) -> None:
+        if self._closed or self._handle_axis is None:
+            return
+        frame = self._base_plane_frame()
+        if frame is not None:
+            self._grab_origin, self._grab_normal, self._grab_xdir = frame
+        self._grab_offset = along - self.offset.value()
+        self._grab_flip = self.flip.isChecked()
+        self._handle_dragging = True
+        self._draw_drag_preview()
+        self._draw_handle()
+
+    def _apply_drag_along(self, along: float) -> None:
+        value = along - self._grab_offset
+        wanted_flip = self._grab_flip if value >= 0 else not self._grab_flip
+        if self.flip.isChecked() != wanted_flip:
+            self.flip.blockSignals(True)
+            self.flip.setChecked(wanted_flip)
+            self.flip.blockSignals(False)
+        self.offset.blockSignals(True)
+        self.offset.set_text(_length_value(abs(value)))
+        self.offset.blockSignals(False)
+
+    def _handle_moved(self, along: float) -> None:
+        if not self._handle_dragging or self._closed:
+            return
+        self._apply_drag_along(along)
+        if not self._handle_pending:
+            self._handle_pending = True
+            QtCore.QTimer.singleShot(0, self._handle_catch_up)
+
+    def _handle_catch_up(self) -> None:
+        self._handle_pending = False
+        if self._closed or not self._handle_dragging:
+            return
+        self._draw_drag_preview()
+        self._draw_handle()
+
+    def _handle_finished(self, along: float) -> None:
+        if not self._handle_dragging:
+            return
+        self._apply_drag_along(along)
+        self._handle_dragging = False
+        self._handle_pending = False
+        self._grab_origin = None
+        self._grab_normal = None
+        self._grab_xdir = None
+        self._clear_drag_preview()
+        if not self._closed:
+            self.preview()
+
+    def _drop_handle(self) -> None:
+        viewport = getattr(self.host, "viewport", None)
+        if viewport is None:
+            return
+        self._handle_dragging = False
+        self._handle_hovered = False
+        self._handle_pending = False
+        self._grab_origin = None
+        self._grab_normal = None
+        self._grab_xdir = None
+        self._clear_drag_preview()
+        viewport.remove_drawn(self._handle_drawn)
+        self._handle_drawn = []
+        if viewport.drag_handle == self._handle_hit:
+            viewport.drag_handle = None
+            if viewport.axis_dragging:
+                viewport.end_axis_drag()
+            viewport._set_handle_hover(False)
+        if self._handle_connected:
+            self._handle_connected = False
+            for signal, slot in ((viewport.handle_drag_started,
+                                  self._handle_started),
+                                 (viewport.handle_hover_changed,
+                                  self._handle_hover_changed),
+                                 (viewport.axis_drag_moved,
+                                  self._handle_moved),
+                                 (viewport.axis_drag_finished,
+                                  self._handle_finished),
+                                 (viewport.span_changed, self._draw_handle)):
+                try:
+                    signal.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+        viewport.redraw()
+
+    def preview(self) -> None:
+        super().preview()
+        self._draw_handle()
+
+    def done(self, result: int) -> None:
+        self._drop_handle()
+        super().done(result)
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if self._closed:
+            self._drop_handle()
+        super().closeEvent(event)
 
     def build(self):
         row = QtWidgets.QWidget()

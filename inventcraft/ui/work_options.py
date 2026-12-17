@@ -53,13 +53,15 @@ class PartWorkPick:
             host._end_plane_tool()
         host.close_dialogs()
         self.cancel(quiet=True)
+        planes = (host._pickable_planes()
+                  if "plane" in workgeom.option(kind, mode)[2] else {})
         vp = host.viewport
         vp.clear_selection()
         self.kind, self.mode = kind, mode
         self.refs, self.frames = [], []
         vp.set_selection_mode("project")
-        if "plane" in workgeom.option(kind, mode)[2]:
-            vp.show_plane_picker(host.document.planes, host._picker_size())
+        if planes:
+            vp.show_plane_picker(planes, host._picker_size())
         self._say()
 
     def cancel(self, quiet: bool = False) -> bool:
