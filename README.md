@@ -95,6 +95,48 @@ for the parts list, the cut list and the drawing.
 </tr>
 </table>
 
+### Brick models, made by AI agents
+
+<img src="docs/readme/brick-ship.jpg" alt="An orbital survey ship of 3,518 stud bricks made with BrickBuilder" width="100%">
+
+<sub>The Orbital Survey Ship: 3,518 pieces, laid out by an agent and built by the BrickBuilder plugin.</sub>
+
+**BrickBuilder** (by Strutter_) ships with InventCraft and is built mostly
+for AI agents talking to InventCraft over [MCP](docs/MCP.md). Ask for a
+model in plain words and the agent does the rest through the tools: it
+lays out the pieces, BrickBuilder turns them into real, editable parts and
+an assembly, the agent adds the build steps, draws a fun instruction
+manual and exports a STEP file for every part so you can print them. The
+stud fit is adjustable, so the bricks you print actually click together.
+
+<table>
+<tr>
+<td width="38%" valign="top">
+
+<img src="docs/readme/brick-lighthouse.jpg" alt="A brick lighthouse made by an agent">
+
+**One prompt, start to finish.** "A small brick lighthouse on a sea plate,
+a manual for a kid and STEP files to print." 36 pieces, 12 steps, a
+manual and 13 printable parts, with nobody touching the app.
+[How the agent did it](examples/brick-lighthouse/README.md)
+
+</td>
+<td width="62%" valign="top">
+
+<img src="docs/readme/brick-manual.png" alt="The lighthouse instructions: steps on coloured cards in the Fredoka font">
+
+**Manuals that adapt.** The cards layout puts small early steps many to a
+page and gives big late steps more room, then the finished model and the
+parts with counts. Colourful with the bundled Fredoka font for bricks,
+plain black and white for cabinets and steel.
+
+</td>
+</tr>
+</table>
+
+The [examples](examples) hold the lighthouse, the ship and a tiny house,
+all ready to open and change.
+
 <div align="center">
 <img src="docs/readme/app.jpg" alt="InventCraft with the Kitchen builder open" width="100%">
 <sub>The workspace: ribbon, model browser, a plugin's own tab, and fuzzy command search (Ctrl+F finds "decal" when you type "dical").</sub>

@@ -113,7 +113,7 @@ def counted(doc):
 # with filleted studs that every edit rebuilds) are left out; their
 # features are the extrudes, chamfers and fillets the other examples
 # already put through every edit, and test_brick_builder checks the bricks
-BRICKS = ("orbital-survey-ship", "tiny-brick-house")
+BRICKS = ("orbital-survey-ship", "tiny-brick-house", "brick-lighthouse")
 parts = sorted(p for p in glob.glob(os.path.join(ROOT, "examples", "**", "*.icpart"),
                                     recursive=True)
                if not any(b in p.replace("\\", "/") for b in BRICKS))
