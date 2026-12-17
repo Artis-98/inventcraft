@@ -14,6 +14,7 @@ a five-part assembly projects in about fifty milliseconds.
 
 from __future__ import annotations
 
+import base64
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -151,6 +152,9 @@ class Projection:
     fills: List[Tuple[str, List[List[Tuple[float, float]]]]] = field(
         default_factory=list)
 
+    fill_image: str = ""  # base64 PNG of depth-tested shading
+    fill_bounds: Tuple[float, ...] = ()
+
     @property
     def ok(self) -> bool:
         return not self.error
@@ -168,6 +172,8 @@ class Projection:
 
     def to_dict(self) -> Dict:
         extra = {}
+        if self.fill_image:
+            extra.update(fill_image=self.fill_image, fill_bounds=list(self.fill_bounds))
         if self.fills:
             extra["fills"] = [{"c": colour, "t": [
                 [[round(x, 3), round(y, 3)] for x, y in tri]
@@ -206,6 +212,8 @@ class Projection:
                 fills.append((str(raw.get("c", TONES[1])), tris))
         return cls(lines=lines, hatch=str(data.get("hatch", "")),
                    fills=fills,
+                   fill_image=str(data.get("fill_image", "")),
+                   fill_bounds=tuple(data.get("fill_bounds", ())),
                    box=tuple(float(v) for v in box[:4]) if len(box) >= 4
                    else (0.0, 0.0, 0.0, 0.0),
                    centre=(float(middle[0]), float(middle[1]))
@@ -220,12 +228,13 @@ TONES = ("#f1f1f1", "#d9d9d9", "#bdbdbd")
 
 def shade_fills(shape, direction: Sequence[float], up: Sequence[float],
                 centre: Sequence[float] = (0.0, 0.0),
-                deflection: float = 0.0, coloured_shapes=()):
+                deflection: float = 0.0, coloured_shapes=(), depth_test=False):
     """Flat tones for a shaded line drawing: the faces turned towards the
     viewer, as triangles on the paper in one of three greys by how they
     face the light, grouped by face and tone, farthest first, so that
     painting them in order leaves the nearer faces on top. Coloured
-    shapes can supply one set of light, medium and dark tones per body."""
+    shapes can supply one set of light, medium and dark tones per body.
+    With depth_test, return a PNG and bounds instead of ordered fills."""
     import numpy as np
     from OCP.BRep import BRep_Tool
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
@@ -236,7 +245,7 @@ def shade_fills(shape, direction: Sequence[float], up: Sequence[float],
     from OCP.TopoDS import TopoDS
 
     if shape is None or shape.IsNull():
-        return []
+        return ("", ()) if depth_test else []
     frame = camera(direction, up)
     o = frame.Location()
     origin = np.array([o.X(), o.Y(), o.Z()])
@@ -292,11 +301,46 @@ def shade_fills(shape, direction: Sequence[float], up: Sequence[float],
                 pick = chosen[tone == level]
                 if not len(pick):
                     continue
-                tris = [[(float(u[i]), float(v[i])) for i in t3]
-                        for t3 in pick]
-                groups.append((float(depth[pick].mean()), tones[level], tris))
+                if depth_test:
+                    groups.append((tones[level], np.column_stack((u, v, depth))[pick]))
+                else:
+                    tris = [[(float(u[i]), float(v[i])) for i in t3] for t3 in pick]
+                    groups.append((float(depth[pick].mean()), tones[level], tris))
+    if depth_test:
+        return _shade_image(groups)
     groups.sort(key=lambda g: g[0])
     return [(colour, tris) for _d, colour, tris in groups]
+
+
+def _shade_image(groups):
+    """Render the nearest shaded surface at each pixel, preserving empty paper."""
+    import numpy as np
+
+    from .raster import Buffer, png
+
+    if not groups:
+        return "", ()
+    swatches = {}
+    for colour, triangles in groups:
+        swatches.setdefault(colour, []).append(triangles)
+    vertices = np.concatenate([triangles for _colour, triangles in groups]).reshape(-1, 3)
+    left, bottom = vertices[:, :2].min(axis=0)
+    right, top = vertices[:, :2].max(axis=0)
+    scale = 720.0 / max(right - left, top - bottom, 1e-6)
+    width = max(1, math.ceil((right - left) * scale))
+    height = max(1, math.ceil((top - bottom) * scale))
+    buffer = Buffer(width, height)
+    palette = np.zeros((len(swatches) + 1, 4), dtype=np.uint8)
+    for index, (colour, blocks) in enumerate(swatches.items()):
+        xyz = np.concatenate(blocks).reshape(-1, 3)
+        xyz[:, 0] = (xyz[:, 0] - left) * scale
+        xyz[:, 1] = (top - xyz[:, 1]) * scale
+        buffer.draw(xyz, np.zeros_like(xyz),
+                    np.arange(len(xyz)).reshape(-1, 3), index)
+        palette[index] = [*bytes.fromhex(colour[1:]), 255]
+    image = palette[buffer.who].reshape(height, width, 4)
+    bounds = (left, top - height / scale, left + width / scale, top)
+    return base64.b64encode(png(image)).decode("ascii"), bounds
 
 
 def camera(direction: Sequence[float],

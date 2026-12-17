@@ -1,4 +1,5 @@
 """MCP manual layouts, native drawing round trips, and part callouts."""
+import base64
 import os
 from pathlib import Path
 import sys
@@ -71,10 +72,17 @@ class ManualTest(unittest.TestCase):
         self.assertTrue(step.projection.of_kind(hlr.ARROW))
         finished = next(v for v in sheet.views if v.name == "Finished")
         for view in (step, finished):
-            self.assertEqual(view.shade_palette, "pastel")
-            self.assertTrue(view.projection.fills)
-            self.assertTrue(any(colour not in hlr.TONES
-                                for colour, _tris in view.projection.fills))
+            self.assertEqual(view.shade_palette, "color")
+            self.assertEqual(view.fill_opacity, 1.0)
+            self.assertTrue(base64.b64decode(view.projection.fill_image).startswith(b"\x89PNG"))
+            self.assertEqual(len(view.projection.fill_bounds), 4)
+        self.assertIn("#a05040", views._shade_tones("#a05040"))
+
+    def test_fill_opacity_is_optional_and_round_trips(self):
+        doc = self.manual(layout="single_page", style="pastel", fill_opacity=0.4)
+        self.assertTrue(all(v.fill_opacity == 0.4 for v in doc.sheets[0].views))
+        with self.assertRaisesRegex(BridgeError, "fill_opacity must be between"):
+            self.manual(fill_opacity=1.1, overwrite=True)
 
     def test_booklet_remains_default(self):
         doc = self.manual()

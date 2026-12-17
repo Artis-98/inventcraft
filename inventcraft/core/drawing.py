@@ -935,6 +935,7 @@ class View:
     up: List[float] = field(default_factory=list)
     display: str = ""           # "" means inherit
     shade_palette: str = ""     # optional colour for shaded line art
+    fill_opacity: float = 1.0    # opacity of shaded fills, independent of outlines
     label_visible: bool = True
     scale_visible: bool = False
 
@@ -986,6 +987,7 @@ class View:
             "direction": list(self.direction), "up": list(self.up),
             "display": self.display,
             **({"shade_palette": self.shade_palette} if self.shade_palette else {}),
+            **({"fill_opacity": self.fill_opacity} if self.fill_opacity != 1.0 else {}),
             "label_visible": self.label_visible,
             "scale_visible": self.scale_visible,
             "letter": self.letter, "cut": list(self.cut),
@@ -1018,6 +1020,7 @@ class View:
             up=[float(v) for v in d.get("up", [])],
             display=str(d.get("display", "")),
             shade_palette=str(d.get("shade_palette", "")),
+            fill_opacity=float(d.get("fill_opacity", 1.0)),
             label_visible=bool(d.get("label_visible", True)),
             scale_visible=bool(d.get("scale_visible", False)),
             letter=str(d.get("letter", "")),

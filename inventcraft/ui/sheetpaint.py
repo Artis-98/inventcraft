@@ -14,6 +14,7 @@ painter underneath is using.
 
 from __future__ import annotations
 
+import base64
 import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -544,7 +545,19 @@ def _view(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
             _placeholder(painter, doc, view, layout)
         return
 
-    # a shaded view's greys go down first of all, farthest first
+    # Depth-tested colour goes under the vector outlines.
+    if projection.fill_image and view.fill_opacity > 0 and not view.breaks:
+        image = QtGui.QImage.fromData(base64.b64decode(projection.fill_image), "PNG")
+        x0, y0, x1, y1 = projection.fill_bounds
+        left, top = layout.to_device(view.x + x0, view.y + y1)
+        right, bottom = layout.to_device(view.x + x1, view.y + y0)
+        painter.save()
+        painter.setOpacity(painter.opacity() * view.fill_opacity)
+        painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
+        painter.drawImage(QtCore.QRectF(left, top, right - left, bottom - top), image)
+        painter.restore()
+
+    # Classic opaque greys still use vector fills, farthest first.
     fills = getattr(projection, "fills", None)
     if fills and not view.breaks:
         painter.save()

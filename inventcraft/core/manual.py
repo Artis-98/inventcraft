@@ -141,7 +141,7 @@ def _step_items(assembly, view, step):
 
 
 def _compact_manual(doc, assembly, assembly_path, view, files, heading,
-                    parts_page, style, part_view, direction, up):
+                    parts_page, style, palette, fill_opacity, part_view, direction, up):
     steps = view.steps()
     if not files:
         raise ValueError("The assembly has no visible parts to show.")
@@ -169,7 +169,6 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
     card_w = (usable - (columns-1)*gap) / columns
     card_h = min(115.0, (top - bottom - (rows-1)*gap) / rows)
     panel_colours = PASTEL_PANELS if style == "pastel" else ("#f5f6f8",)
-    palette = "" if style == "classic" else style
     assembly_ref = _ref(doc, assembly_path)
     holder = None
 
@@ -196,7 +195,8 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
         main = View(kind=dwg.BASE, name="Step %d" % step if step is not None else "Finished",
                     orientation="iso", scale=scale,
                     x=x+card_w/2, y=y-card_h+strip+picture_h/2,
-                    display=SHADED, shade_palette=palette, label_visible=False,
+                    display=SHADED, shade_palette=palette, fill_opacity=fill_opacity,
+                    label_visible=False,
                     tangents=False, exploded=view.name if step is not None else "",
                     step=step or 0, arrows=True)
         main.ref = assembly_ref
@@ -260,7 +260,8 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
 
 def build(doc, assembly_path: str, view_name: str, library=None,
           parts_page: bool = True, title: str = "",
-          layout: str = "booklet", style: str = "classic") -> List:
+          layout: str = "booklet", style: str = "classic",
+          fill_opacity: float = 1.0) -> List:
     """Pages for an assembly manual, added to the drawing ``doc`` (whose
     path is set, so the model can be found from it): the parts page and
     one page per step of the exploded view. Returns the sheets made."""
@@ -271,7 +272,9 @@ def build(doc, assembly_path: str, view_name: str, library=None,
         raise ValueError("layout must be booklet or single_page")
     if style not in STYLES:
         raise ValueError("style must be classic, color or pastel")
-    palette = "" if style == "classic" else style
+    if not 0.0 <= fill_opacity <= 1.0:
+        raise ValueError("fill_opacity must be between 0.0 and 1.0")
+    palette = "" if style == "classic" else "color"
     library = library or PartLibrary()
     assembly = AssemblyDocument.load(assembly_path)
     assembly.library = library
@@ -302,15 +305,16 @@ def build(doc, assembly_path: str, view_name: str, library=None,
         else:
             scale = _fit(room_w, room_h, box, direction, up, exact=exact)
         v = View(kind=dwg.BASE, orientation="iso", scale=scale, x=x, y=y,
-                 display=SHADED, shade_palette=palette, label_visible=False,
-                 tangents=False)
+                 display=SHADED, shade_palette=palette, fill_opacity=fill_opacity,
+                 label_visible=False, tangents=False)
         v.ref = _ref(doc, path)
         doc.add_view(sheet, v)
         return v, scale
 
     if layout == "single_page":
         return _compact_manual(doc, assembly, assembly_path, view, files,
-                               heading, parts_page, style, part_view, direction, up)
+                               heading, parts_page, style, palette, fill_opacity,
+                               part_view, direction, up)
 
     # ------------------------------------------------------- the parts
     if parts_page:
@@ -384,7 +388,8 @@ def build(doc, assembly_path: str, view_name: str, library=None,
             pass
         main = View(kind=dwg.BASE, orientation="iso", scale=scale,
                     x=width / 2, y=MARGIN + room_h / 2,
-                    display=SHADED, shade_palette=palette, label_visible=False,
+                    display=SHADED, shade_palette=palette, fill_opacity=fill_opacity,
+                    label_visible=False,
                     tangents=False, exploded=view.name, step=step,
                     arrows=True)
         main.ref = _ref(doc, assembly_path)

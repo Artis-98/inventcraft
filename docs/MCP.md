@@ -313,7 +313,9 @@ a saved exploded view, the default makes an illustrated booklet. For a
 small assembly pass `layout="single_page"` to put the full sequence and
 each step's parts and quantities on one A4 sheet. The optional inventory
 shares that sheet. Choose `style="classic"`, `style="color"`, or
-`style="pastel"`. All styles produce an editable `.icdraw` and can
+`style="pastel"` (tinted panels with the original model colors).
+Set `fill_opacity` to 1.0 for opaque fills (the default), a fraction for
+translucent fills, or 0.0 for outlines only. All styles produce an editable `.icdraw` and can
 also export PDF. See `ic://guide/making`.
 
 ## Guidance for the agent
