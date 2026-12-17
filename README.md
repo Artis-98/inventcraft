@@ -111,24 +111,25 @@ stud fit is adjustable, so the bricks you print actually click together.
 
 <table>
 <tr>
-<td width="38%" valign="top">
+<td width="50%" valign="top">
 
 <img src="docs/readme/brick-lighthouse.jpg" alt="A brick lighthouse made by an agent">
 
 **One prompt, start to finish.** "A small brick lighthouse on a sea plate,
-a manual for a kid and STEP files to print." 36 pieces, 12 steps, a
-manual and 13 printable parts, with nobody touching the app.
+a manual for a kid and STEP files to print." 36 pieces, 7 steps, a
+one page manual and 13 printable parts, with nobody touching the app.
 [How the agent did it](examples/brick-lighthouse/README.md)
 
 </td>
-<td width="62%" valign="top">
+<td width="50%" valign="top">
 
-<img src="docs/readme/brick-manual.png" alt="The lighthouse instructions: steps on coloured cards in the Fredoka font">
+<img src="docs/readme/brick-manual.png" alt="The lighthouse instructions on one page: coloured step cards in the Fredoka font">
 
-**Manuals that adapt.** The cards layout puts small early steps many to a
-page and gives big late steps more room, then the finished model and the
-parts with counts. Colourful with the bundled Fredoka font for bricks,
-plain black and white for cabinets and steel.
+**The whole manual on one page.** Every step on its own coloured card,
+the finished model and the parts with counts, in the bundled Fredoka
+font. Bigger models get the cards layout, many small steps to a page and
+more room for the big ones, and cabinets or steel can be plain black and
+white.
 
 </td>
 </tr>
