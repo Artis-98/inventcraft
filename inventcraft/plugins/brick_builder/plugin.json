@@ -4,6 +4,6 @@
   "version": "0.6.0",
   "api": 1,
   "entry": "plugin.py",
-  "description": "Generate adjustable stud-grid parts, part sets, positioned models and a gift box.",
+  "description": "Generate adjustable stud-grid parts, part sets and positioned models.",
   "author": "Strutter_"
 }

@@ -2,10 +2,6 @@
 
 By Strutter_.
 
-Open **Plugins > Manage Plugins**, enable **BrickBuilder**, and choose **Brick Gift Box**. Enter the size of what the box should hold; measure it before ordering pieces. The defaults produce a 34 x 20 stud footprint and six brick courses. Dimensions in the dialog are in millimeters.
-
-The generated assembly includes a two-layer tray floor, staggered wall courses, a smooth rim, and a removable two-layer lid. Four plates under the lid locate it on the rim.
-
 ## Build individual parts or an inventory
 
 Enable **BrickBuilder** in **Plugins > Manage Plugins**, then pick
@@ -45,7 +41,7 @@ These are original CAD recipes with interchangeable stud spacing.
 The generated files still need a printed fit test for the chosen
 printer, material, and connection type.
 
-## Gift box dimensions
+## Fit dimensions
 
 Choose **Reference drawings** for the measured dimensions of the 1x1,
 1x2 and 1x4 bricks. The pitch is 8.00 mm, the body height is 9.60 mm, and the
@@ -62,11 +58,10 @@ adjustment tightens the fit. Check a printed specimen against a mating
 piece before printing a full assembly.
 
 In MCP, preview the selected dimensions with
-`plugins(action="steps", builder="brick_builder.gift_box", values={"profile":"print"})`.
+`plugins(action="steps", builder="brick_builder.catalog_part", values={"profile":"print"})`.
 Use `reference` for the default preset. The optional fields
 `stud_adjustment` and `grip_adjustment` are in millimeters.
 
 The output uses ordinary editable InventCraft parts, named by colour,
 kind and size.
 
-Each generated assembly includes **Build the tray and lid** and **Open the gift box** in the Exploded View controls. Select the build view and choose **Make Manual** for an editable assembly drawing.

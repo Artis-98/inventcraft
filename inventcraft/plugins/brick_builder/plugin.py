@@ -1,9 +1,6 @@
-"""BrickBuilder: stud-grid parts, part sets, positioned models and a
-gift box, for InventCraft's public builder API."""
-from collections import defaultdict
-from itertools import groupby
+"""BrickBuilder: stud-grid parts, part sets and positioned models, for InventCraft's public builder API."""
 import json
-from math import ceil, hypot, isfinite, isqrt, tau
+from math import hypot, isfinite, isqrt, tau
 import re
 
 from inventcraft.plugin_api import CHOICE, INTEGER, NUMBER, TEXT, Builder, Field
@@ -20,36 +17,8 @@ ENTRY_HEIGHT = 0.30
 TUBE_RADIUS = 3.25
 BORE_RADIUS = 2.45
 POST_RADIUS = 1.59
-BLACK = "#292d35"
 RED = "#bf282e"
-WHITE = "#f1f0eb"
-GREEN = "#317645"
 TRACK = "#575a60"
-GRAVEL = "#a0a4a8"
-
-# the lengths each kind of piece comes in, in studs; a piece is named by
-# its colour, kind and size, nothing else
-WALL = {8: "", 6: "", 4: "", 3: "", 2: "", 1: ""}
-RIM = {4: "", 2: "", 1: ""}
-STRIPS = {8: "", 6: "", 4: "", 3: "", 2: "", 1: ""}
-PLATES = {
-    (2, 2): "", (4, 2): "", (6, 2): "", (8, 2): "",
-    (2, 4): "", (4, 4): "", (6, 4): "", (8, 4): "",
-}
-
-
-def segments(length, sizes, first=0):
-    """Cover a run by the lengths pieces come in, optionally starting with
-    a short one."""
-    at = 0
-    if first and first <= length:
-        yield at, first
-        at += first
-    while at < length:
-        span = next(size for size in sizes if size <= length - at)
-        yield at, span
-        at += span
-
 
 def circle_steps(name, tag, xy, radius, origin, distance, bore=None,
                  normal=(0, 0, 1), horizontal=(1, 0, 0), operation="join"):
@@ -223,167 +192,6 @@ def part_features(label, kind, w, d, h, paint, profile="reference",
                       "edges": {"at": "+z", "kind": "circle"}})
     steps.append({"op": "properties", "appearance": paint})
     return steps
-
-
-def make(values):
-    profile = values.get("profile", "reference")
-    gap = PRINT_GAP if profile == "print" else 0
-    stud_adjustment = values.get("stud_adjustment", 0)
-    grip_adjustment = values.get("grip_adjustment", 0)
-    clearance = 2 * values["clearance"]
-    width = 2 + 2 * ceil((values["length"] + clearance) / (2 * PITCH))
-    depth = 2 + 2 * ceil((values["width"] + clearance) / (2 * PITCH))
-    courses = ceil((values["height"] + clearance + STUD_HEIGHT) / BRICK)
-    parts = []
-    groups = defaultdict(list)
-
-    def add(group, kind, design, x, y, z, w, d, h, color="Black", paint=BLACK):
-        label = f"{color} {kind} {min(w, d)}x{max(w, d)}"
-        name = f"{group} - {label} - {len(parts) + 1:03d}"
-        groups[group].append(name)
-        parts.append({
-            "name": name,
-            "part": label,
-            "position": [round(x * PITCH + gap / 2, 3),
-                         round(y * PITCH + gap / 2, 3), round(z, 3)],
-            "steps": part_features(label, kind, w, d, h, paint,
-                                   profile, stud_adjustment, grip_adjustment),
-        })
-
-    def deck(group, z, upper):
-        # Offset both sets of seams. The edge strips are two studs wide.
-        rows = segments(depth, (4, 2), 2 if upper else 0)
-        for row, (y, d) in enumerate(rows):
-            first = (2 if d == 2 else 4) if (row + upper) % 2 else 6
-            for x, w in segments(width, (8, 6, 4, 2), first):
-                add(group, "Plate", PLATES[w, d], x, y, z, w, d, PLATE)
-
-    def perimeter(group, z, alternate, tile=False, stripe=False):
-        catalog = RIM if tile else WALL
-        kind, height = ("Tile", PLATE) if tile else ("Brick", BRICK)
-        color, paint = ("Red", RED) if stripe else ("Black", BLACK)
-        for y in (0, depth - 1):
-            for x, span in segments(width - 2*alternate, tuple(catalog),
-                                    2 if tile else (3 if alternate else 0)):
-                add(group, kind, catalog[span], x + alternate, y, z,
-                    span, 1, height, color, paint)
-        for x in (0, width - 1):
-            for y, span in segments(depth - 2*(not alternate), tuple(catalog),
-                                    2 if tile else (0 if alternate else 3)):
-                add(group, kind, catalog[span], x, y + (not alternate), z,
-                    1, span, height, color, paint)
-
-    deck("Tray foundation", 0, False)
-    deck("Tray floor", PLATE, True)
-    for course in range(courses):
-        perimeter(f"Wall course {course + 1:02d}", 2*PLATE + course*BRICK,
-                  course % 2, stripe=course == courses - 2)
-
-    rim_z = 2*PLATE + courses*BRICK
-    perimeter("Smooth rim", rim_z, courses % 2, tile=True)
-    lid_z = rim_z + PLATE
-    # Four small underside stops locate the lift-off lid inside the rim.
-    for x in (1, width - 3):
-        for y in (1, depth - 3):
-            add("Lid locators", "Plate", "", x, y, rim_z, 2, 2, PLATE)
-    deck("Lid foundation", lid_z, False)
-    deck("Lid deck", lid_z + PLATE, True)
-
-    scenery_z = lid_z + 2*PLATE
-    for x, span in segments(width, (4, 2)):
-        add("Lid gravel and grass", "Tile", RIM[span], x, 0, scenery_z,
-            span, 1, PLATE, "Light Grey", GRAVEL)
-        for y in (1, depth - 2):
-            add("Lid gravel and grass", "Plate", STRIPS[span], x, y, scenery_z,
-                span, 1, PLATE, "Green", GREEN)
-        color, paint = ("Red", RED) if (x // 8) % 2 == 0 else ("White", WHITE)
-        add("Lid racing curb", "Tile", "",
-            x, 2, scenery_z, span, 2, PLATE, color, paint)
-    for row, y in enumerate(range(4, depth - 2, 2)):
-        for x, span in segments(width, (4, 2), 2 if row % 2 else 0):
-            add("Lid gray racing surface", "Tile", "",
-                x, y, scenery_z, span, 2, PLATE, "Dark Grey", TRACK)
-
-    wall_y = depth - 1
-    # A plain barrier: no lettering or marks on it.
-    flag_rows = ((0, 0), (0, 0), (0, 0), (0, 0), (0, 0))
-    bay_width = width // 2
-    inset = (bay_width - 15) // 2
-    separator_course = 3
-    for course, (shift, flag_width) in enumerate(flag_rows):
-        z = scenery_z + course*BRICK
-        if course == separator_course:
-            red_spans = ()
-            left = 0
-            for red_x in (*red_spans, width):
-                for x, span in segments(red_x - left, tuple(STRIPS)):
-                    add("Lid barrier plate", "Plate", STRIPS[span],
-                        left + x, wall_y, z, span, 1, PLATE)
-                if red_x < width:
-                    add("Lid barrier plate", "Plate", "", red_x, wall_y, z,
-                        2, 1, PLATE, "Red", RED)
-                left = red_x + 2
-        if course >= separator_course:
-            z += PLATE
-        if flag_width:
-            mark = "."*(inset + shift) + "##." + "#"*flag_width
-            mark += "."*(6 - flag_width) + "##"
-            pixels = mark.ljust(bay_width, ".") * 2
-        else:
-            pixels = ""
-        left = 0
-        for color_run, cells in groupby(pixels.ljust(width, ".")):
-            length = len(list(cells))
-            color, paint = ("Red", RED) if color_run == "#" else ("Black", BLACK)
-            for x, span in segments(length, tuple(WALL), 2 if course == 3 else 0):
-                add(f"Lid barrier course {course + 1}", "Brick", WALL[span],
-                    left + x, wall_y, z, span, 1, BRICK, color, paint)
-            left += length
-    fence_z = scenery_z + len(flag_rows)*BRICK + PLATE
-    for x, span in segments(width, tuple(STRIPS), 4):
-        add("Lid barrier cap", "Plate", STRIPS[span], x, wall_y, fence_z,
-            span, 1, PLATE)
-
-    # Each eight-stud rail overlaps two adjacent two-stud posts by one stud.
-    # Short end spans sit on the final post pair, including on wider presets.
-    bay_count = ceil((width - 2) / 8)
-    short_bay, wide_bays = divmod((width - 2)//2, bay_count)
-    posts = [0]
-    for bay in range(bay_count):
-        posts.append(posts[-1] + 2*(short_bay + (bay < wide_bays)))
-    for level in range(2):
-        z = fence_z + PLATE + level*(BRICK + PLATE)
-        for x in posts:
-            add(f"Lid fence posts {level + 1}", "Brick", "", x, wall_y, z,
-                2, 1, BRICK, "White", WHITE)
-        rail_z = z + BRICK
-        for left, right in zip(posts, posts[1:]):
-            span = right - left
-            add(f"Lid fence rail {level + 1}", "Plate", STRIPS[span],
-                left + 1, wall_y, rail_z, span, 1, PLATE, "White", WHITE)
-        for x in (0, width - 1):
-            add(f"Lid fence rail {level + 1}", "Plate", "", x, wall_y,
-                rail_z, 1, 1, PLATE, "White", WHITE)
-
-    lid = [name for group, names in groups.items()
-           if group.startswith("Lid") for name in names]
-    opening = {"name": "Open the gift box", "steps": [{
-        "title": "Lift the lid off; put it back to close the box.",
-        "moves": [{"parts": lid, "lift": 66}],
-    }]}
-    locators = groups.pop("Lid locators")
-    steps = []
-    for label, names in groups.items():
-        moves = [{"parts": names, "lift": 14 if steps else 0}]
-        if label == "Lid foundation":
-            moves.append({"parts": locators, "lift": 7})
-            label = "Attach the four underside lid locators"
-        steps.append({"title": label, "moves": moves})
-    return {
-        "name": "Brick Gift Box and Display Stand",
-        "parts": parts,
-        "presentations": [opening, {"name": "Build the tray and lid", "steps": steps}],
-    }
 
 
 PART_FAMILIES = (
@@ -607,22 +415,4 @@ def setup(api):
                 Field("layout", "Layout JSON", TEXT, "",
                       tip="Optional exact positions in millimeters and Euler angles in degrees."),
                 *catalog_fields()[3:]],
-    ))
-    api.add_builder(Builder(
-        id="gift_box",
-        title="Brick Gift Box",
-        description="A tray and lift-off display lid on an 8 mm stud grid.",
-        make=make,
-        fields=[
-            Field("profile", "Dimensions", CHOICE, "reference", choices=[
-                ("reference", "Reference drawings"), ("print", "Tighter-fit print")]),
-            Field("stud_adjustment", "Stud diameter adjustment", NUMBER, 0,
-                  low=-0.2, high=0.2),
-            Field("grip_adjustment", "Grip opening adjustment", NUMBER, 0,
-                  tip="Positive is looser, negative is tighter.", low=-0.2, high=0.2),
-            Field("length", "Inside length", NUMBER, 250, low=230, high=320),
-            Field("width", "Inside width", NUMBER, 140, low=105, high=200),
-            Field("height", "Inside height", NUMBER, 50, low=20, high=80),
-            Field("clearance", "Clearance per side", NUMBER, 1.5, low=0.5, high=5),
-        ],
     ))
