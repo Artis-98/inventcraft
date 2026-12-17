@@ -100,11 +100,20 @@ def make(v):
   and give `position`. Parts with the same steps share one file, so the
   parts list counts them: draw repeated pieces at their own origin, and
   give them a `part` name for the shared file ("Side 18x560x720").
+* Use `transform` in place of `position` for rotated components. For
+  example, `{"position": [16, 0, 0], "euler": [0, 0, 90]}` uses mm and
+  degrees, with the same format as `place_component`.
 * `joints` (optional): fingers, tabs and slots, dovetails or a twist
   lock where two parts meet, kinds `finger`, `tabs`, `dovetail`,
   `twist`.
 * Every part is grounded where it is drawn (`"grounded": false` leaves
   one free to move).
+* `presentations` (optional) creates native exploded views alongside the
+  assembly. Each view has a `name` and an ordered list of `steps`. A step
+  has a `title` and `moves`, each with the occurrence names in `parts`
+  and a vertical displacement in millimeters in `lift`. Set `trail`
+  to true to draw an arrow for a move. Open the view
+  and choose **Make Manual** to turn its steps into drawing sheets.
 
 ## Commands: a button that does anything
 

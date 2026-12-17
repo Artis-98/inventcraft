@@ -27,7 +27,11 @@ sends to ``build``), which make one part, or with an assembly:
 where every part is written to a file of its own and placed, so the
 parts list counts them and an exploded view pulls them apart.  Either
 way the result is ordinary features, which open and edit anywhere,
-plugin or not.
+plugin or not. An assembly can also supply ``presentations`` with names
+and ordered steps. Each step has a title and moves with occurrence
+names (``parts``) and vertical millimeter offsets (``lift``).
+Use ``transform`` instead of ``position`` when a part also needs a rotation.
+It accepts the same placement object as ``place_component``.
 
 **Commands**: a button that runs ``run(ctx)``; ``ctx`` (a ``Context``)
 can build into the open part, make a new one, run a builder, ask

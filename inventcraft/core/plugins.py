@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import os
 import re
 import sys
@@ -433,12 +434,68 @@ def guide() -> str:
 
 # --------------------------------------------------------- running them
 
+def _builder_presentations(made):
+    """Check occurrence references before the builder writes any files."""
+    presentations = made.get("presentations", [])
+    if not isinstance(presentations, list):
+        raise ValueError("presentations must be a list of named views")
+    if not presentations:
+        return []
+    part_names = {part["name"] for part in made["parts"]}
+    if len(part_names) != len(made["parts"]):
+        raise ValueError("presentations require unique part occurrence names")
+    view_names = set()
+    for view in presentations:
+        if not isinstance(view, dict) or not isinstance(view.get("name"), str) or not view["name"].strip():
+            raise ValueError("each presentation needs a name")
+        if view["name"] in view_names:
+            raise ValueError("duplicate presentation name: %s" % view["name"])
+        view_names.add(view["name"])
+        steps = view.get("steps")
+        if not isinstance(steps, list) or not steps:
+            raise ValueError("%s needs at least one step" % view["name"])
+        for step in steps:
+            if not isinstance(step, dict) or not isinstance(step.get("title"), str):
+                raise ValueError("%s: each presentation step needs a title" % view["name"])
+            moves = step.get("moves")
+            if not isinstance(moves, list) or not moves:
+                raise ValueError("%s: each step needs a list of moves" % view["name"])
+            for move in moves:
+                names = move.get("parts") if isinstance(move, dict) else None
+                if not isinstance(names, list) or not names:
+                    raise ValueError("%s: each move needs part names" % view["name"])
+                for name in names:
+                    if not isinstance(name, str) or name not in part_names:
+                        raise ValueError("%s: unknown part occurrence %r" % (view["name"], name))
+                try:
+                    valid_lift = math.isfinite(float(move["lift"]))
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    valid_lift = False
+                if not valid_lift:
+                    raise ValueError("%s: each move needs a finite lift in mm" % view["name"])
+    return presentations
+
+
 def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
     """An assembly builder's answer made real: each part built and
     saved in ``folder``, then placed in a new assembly saved beside them,
     joints between parts added; every part grounded where it was drawn
     unless it says "grounded": false."""
     from ..bridge import ops
+    from ..bridge import assembly_ops
+    from . import explode
+    presentations = _builder_presentations(made)
+    placements = []
+    for part in made["parts"]:
+        label = part["name"].strip()
+        if not label or not re.fullmatch(r"[^/\\]+", label):
+            raise ValueError("invalid part occurrence name %r" % part["name"])
+        transform = part.get("transform")
+        if transform is None:
+            transform = {"position": part.get("position") or [0, 0, 0]}
+        elif "position" in part:
+            raise ValueError("give position or transform for %s" % label)
+        placements.append(assembly_ops.parse_transform(transform))
     os.makedirs(folder, exist_ok=True)
     name = str(made.get("name") or "Assembly")
     placed = []
@@ -474,13 +531,32 @@ def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
     asm_path = os.path.join(folder, _file_name(name) + ".icasm")
     ops.call(ws, "save_document", {"doc": asm, "path": asm_path,
                                    "overwrite": True})
-    for n, (part, path) in enumerate(placed):
-        ops.call(ws, "place_component", {
-            "doc": asm, "file": path, "name": part["name"],
-            "transform": {"position": list(part.get("position")
-                                           or [0, 0, 0])},
-            # where the builder drew it, and held there
-            "grounded": bool(part.get("grounded", True))})
+    entry = ws.get(asm)
+    assembly = entry.document
+
+    def place_all():
+        occurrences = {}
+        for (part, path), placement in zip(placed, placements):
+            occurrence = assembly.place(path, label=part["name"].strip())
+            occurrence.placement = placement
+            occurrence.grounded = bool(part.get("grounded", True))
+            occurrences[part["name"]] = occurrence.id
+        for presentation in presentations:
+            view = explode.ExplodedView(presentation["name"])
+            for number, step in enumerate(presentation["steps"], 1):
+                view.titles[number] = step["title"]
+                for move in step["moves"]:
+                    view.add(explode.Move(
+                        step=number,
+                        occurrences=[occurrences[name] for name in move["parts"]],
+                        direction=[0, 0, 1], distance=float(move["lift"]),
+                        trail=bool(move.get("trail", False))))
+            assembly.exploded.append(view)
+
+    # A generated assembly may contain thousands of repeated pieces. Solve
+    # once after placing them, keeping the normal assembly rollback on error.
+    assembly_ops._apply(entry, place_all, lambda _made, _report: {},
+                        what="place builder parts")
     for joint in made.get("joints") or []:
         ops.call(ws, "assembly_tool", {
             "doc": asm, "action": "part_joint",

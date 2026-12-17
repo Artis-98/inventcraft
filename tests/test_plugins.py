@@ -3,6 +3,7 @@ agent as an assembly of panels and as one part; a plugin written by an
 agent, waiting until trusted, then its builder and command run; an edit
 picked up by Reload; a mistake said with its line; a part using a
 plugin's feature opened where the plugin is not."""
+import math
 import os
 import shutil
 import sys
@@ -276,6 +277,47 @@ back = Document.load(again).features[0]
 check("saved again, its data is as it was",
       back.data.get("type") == "demo_block"
       and back.data.get("size") == "25", back.data)
+
+
+print("an assembly builder with a placed layout and instructions")
+shape_steps = [{"op": "primitive", "kind": "box", "a": 8, "b": 12, "c": 2}]
+recipe = {
+    "name": "Panel pair",
+    "parts": [
+        {"name": "Base panel", "part": "Panel", "steps": shape_steps,
+         "position": [1, 2, 0]},
+        {"name": "Upper panel", "part": "Panel", "steps": shape_steps,
+         "transform": {"position": [19, 3, 5], "euler": [0, 0, 90]}},
+    ],
+    "presentations": [{"name": "Fit the upper panel", "steps": [
+        {"title": "Turn and place the upper panel",
+         "moves": [{"parts": ["Upper panel"], "lift": 22, "trail": True}]},
+    ]}],
+}
+folder = os.path.join(WORK, "Panel pair")
+built = plugins.make_assembly(h.workspace, recipe, folder)
+pair = AssemblyDocument.load(built["path"])
+base, upper = pair.occurrences
+check("builder placements preserve both the old position and the new rotation",
+      list(base.placement.position) == [1, 2, 0]
+      and list(upper.placement.position) == [19, 3, 5]
+      and math.isclose(upper.placement.rotation[2], math.pi / 2))
+check("rotating a repeated part still reuses one part file", built["files"] == 1)
+view = pair.exploded[0]
+move = view.moves[0]
+check("named occurrences persist as native exploded instructions",
+      view.name == "Fit the upper panel" and view.titles[1] == "Turn and place the upper panel"
+      and move.occurrences == [upper.id] and move.distance == 22 and move.trail)
+
+recipe["presentations"][0]["steps"][0]["moves"][0]["parts"] = ["Missing panel"]
+invalid_folder = os.path.join(WORK, "Invalid panel pair")
+try:
+    plugins.make_assembly(h.workspace, recipe, invalid_folder)
+except ValueError as exc:
+    check("a bad presentation reports the missing occurrence before writing files",
+          "Missing panel" in str(exc) and not os.path.exists(invalid_folder))
+else:
+    check("a bad presentation is refused", False)
 
 print("FAILED: %s" % FAILS if FAILS else "ALL PASS")
 sys.exit(1 if FAILS else 0)
