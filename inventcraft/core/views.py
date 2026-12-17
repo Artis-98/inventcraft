@@ -26,6 +26,15 @@ from .naming import ShapeRef
 from .parts import PartLibrary
 
 
+def _shade_tones(colour: str):
+    try:
+        rgb = tuple(int(colour[i:i+2], 16) for i in (1, 3, 5))
+    except (TypeError, ValueError):
+        return hlr.TONES
+    return tuple("#" + "".join("%02x" % round(c * light) for c in rgb)
+                 for light in (1.0, 0.89, 0.76))
+
+
 def _unit(v: Sequence[float]) -> Tuple[float, float, float]:
     n = math.sqrt(sum(float(c) * float(c) for c in v))
     if n < 1e-12:
@@ -1214,7 +1223,7 @@ class Generator:
             return
 
         self._add_threads(doc, sheet, view, document, projection)
-        self._add_fills(doc, sheet, view, shape, projection)
+        self._add_fills(doc, sheet, view, shape, projection, document, path)
         self._add_trails(doc, sheet, view, origin, projection)
         if len(view.crop) >= 4:
             cropped = cropped_projection(projection, view.crop)
@@ -1297,10 +1306,32 @@ class Generator:
         self._marks_now = marks
         return shape
 
+    def _fill_colours(self, shape, document, path, view):
+        """Read colours from the same occurrences used by an exploded view."""
+        from . import explode
+        if getattr(document, "occurrences", None) is None:
+            colour = self.library.appearance(path).colour
+            return [(shape, _shade_tones(colour))]
+        if not any(o.shape is not None for o in document.occurrences):
+            document.library = self.library
+            document.rebuild()
+        chosen = explode.find(document, view.exploded) if view.exploded else None
+        placed = explode.placed_shapes(document, chosen, view.step or None)
+        groups = []
+        for occurrence in document.occurrences:
+            body = placed.get(occurrence.id)
+            ref = document.component_path(occurrence)
+            if body is not None and ref:
+                colour = self.library.appearance(ref).colour
+                groups.append((body, _shade_tones(colour)))
+        return groups
+
     def _add_fills(self, doc: DrawingDocument, sheet: Sheet, view: View,
-                   shape, projection: hlr.Projection) -> None:
-        """A shaded view's flat greys under its lines."""
+                   shape, projection: hlr.Projection, document, path) -> None:
+        """A shaded view's flat tones under its lines."""
         projection.fills = []
+        projection.fill_image = ""
+        projection.fill_bounds = ()
         if doc.view_display(sheet, view) != drawing.SHADED:
             return
         if view.kind in (SECTION, DETAIL) or view.breakout or view.breaks:
@@ -1312,20 +1343,28 @@ class Generator:
         held = getattr(self, "_fill_cache", None)
         if held is None:
             held = self._fill_cache = {}
-        key = (id(shape), tuple(round(c, 9) for c in direction),
+        depth_test = bool(view.shade_palette) or view.fill_opacity != 1.0
+        key = (id(shape), view.shade_palette, depth_test, path, tuple(round(c, 9) for c in direction),
                tuple(round(c, 9) for c in up),
                tuple(round(c, 6) for c in projection.centre))
         found = held.get(key)
         if found is None:
             try:
+                colours = (self._fill_colours(shape, document, path, view)
+                           if view.shade_palette else ())
                 found = hlr.shade_fills(shape, direction, up,
-                                        projection.centre)
+                                        projection.centre, coloured_shapes=colours,
+                                        depth_test=depth_test)
             except Exception:
-                found = []
+                found = ("", ()) if depth_test else []
             held[key] = (shape, found)
         else:
             found = found[1]
         scale = doc.view_scale(sheet, view) or 1.0
+        if depth_test:
+            projection.fill_image, bounds = found
+            projection.fill_bounds = tuple(float(v * scale) for v in bounds)
+            return
         projection.fills = [(colour, [[(x * scale, y * scale)
                                        for x, y in tri] for tri in tris])
                             for colour, tris in found]

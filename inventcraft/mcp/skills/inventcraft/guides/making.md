@@ -40,6 +40,13 @@ are.
   drawing with a parts page (counts, small bought hardware at actual size)
   and a page per step (big number, a box of what goes on, the step with
   trails and arrows), plus the PDF. Open the .icdraw to refine any page.
+  For a small assembly, use `manual(layout="single_page", style="pastel", pdf=<path>)`.
+  One A4 carries every step, a parts-and-quantity strip per step, and an
+  optional inventory. Styles are `classic` (grayscale), `color` (model
+  colors), and `pastel` (model colors with tinted step panels). Fills are
+  opaque by default. Set `fill_opacity` from 0.0 (lines only) to 1.0
+  (opaque). Use the
+  booklet layout for more than 11 steps or crowded part callouts.
 
 ## How each part is made
 

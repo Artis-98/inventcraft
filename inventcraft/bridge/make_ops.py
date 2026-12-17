@@ -260,7 +260,8 @@ def explode(ws: Workspace, doc: str = "", action: str = "auto",
 @op
 def manual(ws: Workspace, doc: str = "", view: str = "", path: str = "",
            pdf: str = "", parts_page: bool = True, title: str = "",
-           overwrite: bool = False) -> Dict[str, Any]:
+           overwrite: bool = False, layout: str = "booklet",
+           style: str = "classic", fill_opacity: float = 1.0) -> Dict[str, Any]:
     """An assembly manual drawn from an exploded view; see the tool."""
     entry = ws.get(doc)
     d = need_assembly(entry)
@@ -292,13 +293,20 @@ def manual(ws: Workspace, doc: str = "", view: str = "", path: str = "",
     from ..core import manual as core_manual
     from ..core import views as viewgen
     from ..core.drawing import DrawingDocument
+    if layout not in core_manual.LAYOUTS or style not in core_manual.STYLES:
+        raise BridgeError("BAD_VALUE", "layout must be booklet or single_page; "
+                          "style must be classic, color or pastel")
     drawing = DrawingDocument()
     drawing.path = path
     stem = os.path.splitext(os.path.basename(d.path))[0]
     drawing.properties["Title"] = "%s, assembly" % stem
-    sheets = core_manual.build(drawing, d.path, chosen.name,
-                               library=d.library, parts_page=parts_page,
-                               title=title or stem)
+    try:
+        sheets = core_manual.build(drawing, d.path, chosen.name,
+                                   library=d.library, parts_page=parts_page,
+                                   title=title or stem, layout=layout, style=style,
+                                   fill_opacity=fill_opacity)
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc)) from exc
     report = viewgen.Generator().rebuild(drawing)
     drawing.save(path)
     out: Dict[str, Any] = {

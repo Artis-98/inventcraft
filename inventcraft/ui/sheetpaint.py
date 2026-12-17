@@ -14,6 +14,7 @@ painter underneath is using.
 
 from __future__ import annotations
 
+import base64
 import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -139,6 +140,15 @@ def paint(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     if phase in ("all", "under"):
         if with_paper:
             _paper(painter, layout, width, height)
+        for panel in sheet.panels:
+            left, top = layout.to_device(panel.x, panel.y + panel.height)
+            right, bottom = layout.to_device(panel.x + panel.width, panel.y)
+            painter.save()
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QColor(panel.colour))
+            painter.drawRoundedRect(QtCore.QRectF(left, top, right-left, bottom-top),
+                                    2.4 * layout.scale, 2.4 * layout.scale)
+            painter.restore()
         _border(painter, doc, sheet, layout, width, height)
         if title_block:
             _title_block(painter, doc, sheet, layout, width, height,
@@ -535,7 +545,19 @@ def _view(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
             _placeholder(painter, doc, view, layout)
         return
 
-    # a shaded view's greys go down first of all, farthest first
+    # Depth-tested colour goes under the vector outlines.
+    if projection.fill_image and view.fill_opacity > 0 and not view.breaks:
+        image = QtGui.QImage.fromData(base64.b64decode(projection.fill_image), "PNG")
+        x0, y0, x1, y1 = projection.fill_bounds
+        left, top = layout.to_device(view.x + x0, view.y + y1)
+        right, bottom = layout.to_device(view.x + x1, view.y + y0)
+        painter.save()
+        painter.setOpacity(painter.opacity() * view.fill_opacity)
+        painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
+        painter.drawImage(QtCore.QRectF(left, top, right - left, bottom - top), image)
+        painter.restore()
+
+    # Classic opaque greys still use vector fills, farthest first.
     fills = getattr(projection, "fills", None)
     if fills and not view.breaks:
         painter.save()
