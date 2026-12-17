@@ -139,6 +139,15 @@ def paint(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     if phase in ("all", "under"):
         if with_paper:
             _paper(painter, layout, width, height)
+        for panel in sheet.panels:
+            left, top = layout.to_device(panel.x, panel.y + panel.height)
+            right, bottom = layout.to_device(panel.x + panel.width, panel.y)
+            painter.save()
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QColor(panel.colour))
+            painter.drawRoundedRect(QtCore.QRectF(left, top, right-left, bottom-top),
+                                    2.4 * layout.scale, 2.4 * layout.scale)
+            painter.restore()
         _border(painter, doc, sheet, layout, width, height)
         if title_block:
             _title_block(painter, doc, sheet, layout, width, height,

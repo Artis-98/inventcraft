@@ -2187,7 +2187,8 @@ def manufacturing(doc: str = "",
 async def manual(ctx: Context, doc: str = "", view: str = "",
                  path: str = "", pdf: str = "", parts_page: bool = True,
                  title: str = "", overwrite: bool = False,
-                 confirm: bool = False) -> Any:
+                 confirm: bool = False, layout: str = "booklet",
+                 style: str = "classic") -> Any:
     """Assembly instructions, picture style, from an exploded view of the
     (saved) assembly: written as a drawing at path (an absolute .icdraw,
     default "<assembly> Manual.icdraw" beside it) and, with pdf, as a PDF.
@@ -2195,6 +2196,10 @@ async def manual(ctx: Context, doc: str = "", view: str = "",
     (every part with "4x", small bought hardware at actual size), then a
     page per step with a big step number, a box of what goes on and how
     many, and the assembly at that step with dashed trails and arrows.
+    layout="single_page" puts all steps, per-step part callouts and, when
+    parts_page is true, the inventory on one A4 for small assemblies.
+    style: classic is grayscale, color uses the model's colors, pastel
+    softens model colors and adds tinted panels to the compact layout.
     Make the steps first with explode(); open_document(path) and the
     drawing tools refine any page."""
     for target in [p for p in (path, pdf) if p]:
@@ -2204,7 +2209,7 @@ async def manual(ctx: Context, doc: str = "", view: str = "",
     return await _blocking(
         "manual", doc=doc or None, view=view or None, path=path or None,
         pdf=pdf or None, parts_page=parts_page, title=title or None,
-        overwrite=overwrite)
+        overwrite=overwrite, layout=layout, style=style)
 
 
 @server.tool(annotations=WRITE_FILE)

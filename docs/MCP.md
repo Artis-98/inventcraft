@@ -306,6 +306,16 @@ Resources: `ic://status`, `ic://selection`, `ic://documents`, `ic://doc/{doc}/tr
 reference grammar), `ic://schema/ops`, `ic://schema/op/{type}`, and the
 guides `ic://guide` (the list) and `ic://guide/{topic}`.
 
+### Assembly manuals
+
+Enable the `+making` tool group to use `manual`. Once an assembly has
+a saved exploded view, the default makes an illustrated booklet. For a
+small assembly pass `layout="single_page"` to put the full sequence and
+each step's parts and quantities on one A4 sheet. The optional inventory
+shares that sheet. Choose `style="classic"`, `style="color"`, or
+`style="pastel"`. All styles produce an editable `.icdraw` and can
+also export PDF. See `ic://guide/making`.
+
 ## Guidance for the agent
 
 **Guides** are short markdown pages the agent reads as resources:

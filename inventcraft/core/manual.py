@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import os
+import textwrap
 from collections import OrderedDict
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -36,6 +37,9 @@ ACTUAL_SIZE = 60.0        # hardware no longer than this is drawn 1:1
 NUMBER_SIZE = 16.0        # the step number's height, mm
 COUNT_SIZE = 5.0          # "4x"
 NAME_SIZE = 2.6
+LAYOUTS = ('booklet', 'single_page')
+STYLES = ('classic', 'color', 'pastel')
+PASTEL_PANELS = ('#f4edf9', '#ecf6f1', '#fff1e8', '#edf4fb')
 
 
 def _span(box, direction, up) -> Tuple[float, float]:
@@ -125,14 +129,149 @@ def _is_hardware(path: str, box) -> bool:
     return how == process.BOUGHT
 
 
+def _step_items(assembly, view, step):
+    going = OrderedDict()
+    for oid in view.in_step(step):
+        occurrence = assembly.occurrence(oid)
+        path = assembly.component_path(occurrence) if occurrence is not None else ""
+        if path:
+            key = os.path.normcase(os.path.abspath(path))
+            going.setdefault(key, [path, 0])[1] += 1
+    return list(going.values())
+
+
+def _compact_manual(doc, assembly, assembly_path, view, files, heading,
+                    parts_page, style, part_view, direction, up):
+    steps = view.steps()
+    if not files:
+        raise ValueError("The assembly has no visible parts to show.")
+    if len(steps) > 11:
+        raise ValueError("A single-page manual can show at most 11 steps. Use layout='booklet'.")
+    columns = 1 if len(steps) <= 2 else 2 if len(steps) <= 7 else 3
+    rows = math.ceil((len(steps) + 1) / columns)
+    parts_by_step = {step: _step_items(assembly, view, step) for step in steps}
+    step_limit = 8 if columns <= 2 else 5
+    if any(len(items) > step_limit for items in parts_by_step.values()):
+        raise ValueError("A step has too many part types for a readable single page. "
+                         "Split that step or use layout='booklet'.")
+    if parts_page and len(files) > 12:
+        raise ValueError("A single-page inventory can show at most 12 part types. "
+                         "Use parts_page=false or layout='booklet'.")
+
+    sheet = _new_page(doc, "Assembly")
+    for kind, width_mm in (("visible", 0.23), ("outline", 0.27), ("smooth", 0.17)):
+        doc.styles[kind].line_width = width_mm
+    width, height = sheet.extent()
+    margin, gap = 9.0, 3.0
+    top = height - margin - 14.0
+    bottom = margin + (24.0 if parts_page else 0.0)
+    usable = width - 2*margin
+    card_w = (usable - (columns-1)*gap) / columns
+    card_h = min(115.0, (top - bottom - (rows-1)*gap) / rows)
+    panel_colours = PASTEL_PANELS if style == "pastel" else ("#f5f6f8",)
+    palette = "" if style == "classic" else style
+    assembly_ref = _ref(doc, assembly_path)
+    holder = None
+
+    for index, step in enumerate([*steps, None]):
+        col, row = index % columns, index // columns
+        x = margin + col*(card_w+gap)
+        y = top - row*(card_h+gap)
+        sheet.panels.append(dwg.PaperPanel(x, y-card_h, card_w, card_h,
+                                          panel_colours[index % len(panel_colours)]))
+        items = parts_by_step.get(step, [])
+        strip = 15.0 if items else 0.0
+        picture_h = card_h-12.0-strip
+        shape = explode.exploded_shape(assembly, view, step) if step is not None else assembly.shape
+        box = kernel.bounding_box(shape)
+        projected = hlr.project(shape, direction, up, hidden=False,
+                                tangents=False, fast=True)
+        if projected.ok:
+            bx0, by0, bx1, by1 = projected.box
+            scale = min((card_w-12)/max(bx1-bx0, 1),
+                        (picture_h-4)/max(by1-by0, 1))
+        else:
+            scale = _fit(card_w-12, picture_h-4, box, direction, up, exact=True)
+
+        main = View(kind=dwg.BASE, name="Step %d" % step if step is not None else "Finished",
+                    orientation="iso", scale=scale,
+                    x=x+card_w/2, y=y-card_h+strip+picture_h/2,
+                    display=SHADED, shade_palette=palette, label_visible=False,
+                    tangents=False, exploded=view.name if step is not None else "",
+                    step=step or 0, arrows=True)
+        main.ref = assembly_ref
+        doc.add_view(sheet, main)
+        holder = holder or main
+        if step is None:
+            _note(doc,sheet,main,"Finished",x+4,y-8,3.8,bold=True)
+        else:
+            _note(doc,sheet,main,str(step),x+4,y-9.2,6.1,bold=True)
+            title = view.titles.get(step, "")
+            if title:
+                line_width = int((card_w-20)/1.44)
+                lines = textwrap.wrap(title, max(12, line_width))
+                if len(lines) > 2:
+                    lines[1] = textwrap.shorten(" ".join(lines[1:]), width=line_width,
+                                                placeholder="...")
+                _note(doc,sheet,main,"\n".join(lines[:2]),x+16,y-6,2.7,bold=True)
+
+        if not items:
+            continue
+        cell = min(23.0, (card_w-8)/len(items))
+        strip_x = x+4
+        strip_y = y-card_h+2.5
+        sheet.panels.append(dwg.PaperPanel(strip_x, strip_y-0.8, card_w-8,
+                                          strip-1.6, "#ffffff"))
+        for item, (path, count) in enumerate(items):
+            left = strip_x+item*cell
+            compact = cell < 17
+            thumb, _ = part_view(sheet, path,
+                                 left+cell*(0.5 if compact else 0.38),
+                                 strip_y+(8.3 if compact else 5.5),
+                                 cell*(0.82 if compact else 0.58),
+                                 6.0 if compact else 8.5, exact=True)
+            if thumb is not None:
+                count_text = "%dx" % count
+                if compact:
+                    _note(doc, sheet, thumb, count_text, left+cell/2,
+                          strip_y+0.7, min(2.4, cell/len(count_text)),
+                          bold=True, align="centre")
+                else:
+                    _note(doc, sheet, thumb, count_text, left+cell*0.76,
+                          strip_y+3.4, min(2.65, cell*0.36/len(count_text)), bold=True)
+
+    _note(doc,sheet,holder,heading,margin,height-margin-8,6.2,bold=True)
+    total = sum(len(ids) for ids in files.values())
+    _note(doc,sheet,holder,"%d pieces" % total,width-margin,height-margin-8,
+          3.1,align="right")
+    if parts_page:
+        sheet.panels.append(dwg.PaperPanel(margin,margin,usable,20.0,"#f5f6f8"))
+        _note(doc,sheet,holder,"Parts",margin+4,margin+15.0,3.3,bold=True)
+        cell = (usable-24)/len(files)
+        for index,(path,ids) in enumerate(files.items()):
+            left = margin+22+index*cell
+            thumb,_ = part_view(sheet,path,left+cell/2,margin+12.2,cell-3,8.8,exact=True)
+            if thumb is not None:
+                _note(doc,sheet,thumb,"%dx" % len(ids),left+cell/2,margin+2.5,
+                      2.5,bold=True,align="centre")
+    doc.modified = True
+    return [sheet]
+
+
 def build(doc, assembly_path: str, view_name: str, library=None,
-          parts_page: bool = True, title: str = "") -> List:
+          parts_page: bool = True, title: str = "",
+          layout: str = "booklet", style: str = "classic") -> List:
     """Pages for an assembly manual, added to the drawing ``doc`` (whose
     path is set, so the model can be found from it): the parts page and
     one page per step of the exploded view. Returns the sheets made."""
     from .assembly import AssemblyDocument
     from .parts import PartLibrary
 
+    if layout not in LAYOUTS:
+        raise ValueError("layout must be booklet or single_page")
+    if style not in STYLES:
+        raise ValueError("style must be classic, color or pastel")
+    palette = "" if style == "classic" else style
     library = library or PartLibrary()
     assembly = AssemblyDocument.load(assembly_path)
     assembly.library = library
@@ -163,11 +302,15 @@ def build(doc, assembly_path: str, view_name: str, library=None,
         else:
             scale = _fit(room_w, room_h, box, direction, up, exact=exact)
         v = View(kind=dwg.BASE, orientation="iso", scale=scale, x=x, y=y,
-                 display=SHADED, label_visible=False,
+                 display=SHADED, shade_palette=palette, label_visible=False,
                  tangents=False)
         v.ref = _ref(doc, path)
         doc.add_view(sheet, v)
         return v, scale
+
+    if layout == "single_page":
+        return _compact_manual(doc, assembly, assembly_path, view, files,
+                               heading, parts_page, style, part_view, direction, up)
 
     # ------------------------------------------------------- the parts
     if parts_page:
@@ -241,7 +384,7 @@ def build(doc, assembly_path: str, view_name: str, library=None,
             pass
         main = View(kind=dwg.BASE, orientation="iso", scale=scale,
                     x=width / 2, y=MARGIN + room_h / 2,
-                    display=SHADED, label_visible=False,
+                    display=SHADED, shade_palette=palette, label_visible=False,
                     tangents=False, exploded=view.name, step=step,
                     arrows=True)
         main.ref = _ref(doc, assembly_path)
@@ -254,20 +397,14 @@ def build(doc, assembly_path: str, view_name: str, library=None,
                   height - MARGIN - NUMBER_SIZE - 8.0, 3.5)
 
         # what goes on in this step, counted, in a box
-        going = OrderedDict()
-        for oid in view.in_step(step):
-            o = assembly.occurrence(oid)
-            path = assembly.component_path(o) if o is not None else ""
-            if path:
-                key = os.path.normcase(os.path.abspath(path))
-                going.setdefault(key, [path, 0])[1] += 1
+        going = _step_items(assembly, view, step)
         if going:
             # clear of the step's title, which runs out from under the
             # number (about 0.6 of its 3.5 mm height a character)
             title_w = 2.1 * len(view.titles.get(step) or "")
             left = MARGIN + max(30.0, title_w + 6.0)
             right = width - MARGIN
-            shown = list(going.values())
+            shown = going
             # narrower pictures when many parts go on at once
             cell = max(16.0, min(30.0, (right - left - 4.0) / len(shown)))
             shown = shown[:max(1, int((right - left - 4.0) // cell))]
@@ -286,7 +423,7 @@ def build(doc, assembly_path: str, view_name: str, library=None,
                       else COUNT_SIZE * 0.8, bold=True)
         # the tools this step takes, and how they are used (#136)
         tools = []
-        for path, _count in going.values():
+        for path, _count in going:
             t = tool_for(path)
             if t and t not in tools:
                 tools.append(t)

@@ -934,6 +934,7 @@ class View:
     direction: List[float] = field(default_factory=list)   # custom, if given
     up: List[float] = field(default_factory=list)
     display: str = ""           # "" means inherit
+    shade_palette: str = ""     # optional colour for shaded line art
     label_visible: bool = True
     scale_visible: bool = False
 
@@ -984,6 +985,7 @@ class View:
             "orientation": self.orientation,
             "direction": list(self.direction), "up": list(self.up),
             "display": self.display,
+            **({"shade_palette": self.shade_palette} if self.shade_palette else {}),
             "label_visible": self.label_visible,
             "scale_visible": self.scale_visible,
             "letter": self.letter, "cut": list(self.cut),
@@ -1015,6 +1017,7 @@ class View:
             direction=[float(v) for v in d.get("direction", [])],
             up=[float(v) for v in d.get("up", [])],
             display=str(d.get("display", "")),
+            shade_palette=str(d.get("shade_palette", "")),
             label_visible=bool(d.get("label_visible", True)),
             scale_visible=bool(d.get("scale_visible", False)),
             letter=str(d.get("letter", "")),
@@ -1928,6 +1931,26 @@ class DrawingSketch:
 
 
 @dataclass
+class PaperPanel:
+    """A rounded background behind drawing views, in sheet millimeters."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+    colour: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"x": self.x, "y": self.y, "width": self.width,
+                "height": self.height, "colour": self.colour}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "PaperPanel":
+        return cls(float(data["x"]), float(data["y"]), float(data["width"]),
+                   float(data["height"]), str(data["colour"]))
+
+
+@dataclass
 class Sheet:
     """One page, with everything on it."""
 
@@ -1944,6 +1967,7 @@ class Sheet:
     parts_lists: List[PartsList] = field(default_factory=list)
     sketches: List[DrawingSketch] = field(default_factory=list)
     revision_tables: List[RevisionTable] = field(default_factory=list)
+    panels: List[PaperPanel] = field(default_factory=list)
 
     def sketch_origin(self, item: DrawingSketch) -> Tuple[float, float]:
         """Where a sketch's 0, 0 is on the sheet: its view's middle, or
@@ -1975,6 +1999,7 @@ class Sheet:
                 "orientation": self.orientation, "custom": list(self.custom),
                 "border": self.border, "title_block": self.title_block,
                 "field_values": dict(self.field_values),
+                **({"panels": [p.to_dict() for p in self.panels]} if self.panels else {}),
                 "views": [v.to_dict() for v in self.views],
                 "annotations": [a.to_dict() for a in self.annotations],
                 "parts_lists": [p.to_dict() for p in self.parts_lists],
@@ -1993,6 +2018,7 @@ class Sheet:
                    title_block=str(d.get("title_block", "Standard")),
                    field_values={str(k): str(v) for k, v
                                  in (d.get("field_values") or {}).items()},
+                   panels=[PaperPanel.from_dict(p) for p in d.get("panels", [])],
                    views=[View.from_dict(v) for v in d.get("views", [])],
                    annotations=[Annotation.from_dict(a)
                                 for a in d.get("annotations", [])],

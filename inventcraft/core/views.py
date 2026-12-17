@@ -26,6 +26,16 @@ from .naming import ShapeRef
 from .parts import PartLibrary
 
 
+def _shade_tones(colour: str, palette: str):
+    try:
+        rgb = tuple(int(colour[i:i+2], 16) for i in (1, 3, 5))
+    except (TypeError, ValueError):
+        return hlr.TONES
+    amounts = (0.73, 0.56, 0.38) if palette == "pastel" else (0.37, 0.24, 0.12)
+    return tuple("#" + "".join("%02x" % round(c + (255-c)*light) for c in rgb)
+                 for light in amounts)
+
+
 def _unit(v: Sequence[float]) -> Tuple[float, float, float]:
     n = math.sqrt(sum(float(c) * float(c) for c in v))
     if n < 1e-12:
@@ -1214,7 +1224,7 @@ class Generator:
             return
 
         self._add_threads(doc, sheet, view, document, projection)
-        self._add_fills(doc, sheet, view, shape, projection)
+        self._add_fills(doc, sheet, view, shape, projection, document, path)
         self._add_trails(doc, sheet, view, origin, projection)
         if len(view.crop) >= 4:
             cropped = cropped_projection(projection, view.crop)
@@ -1297,9 +1307,29 @@ class Generator:
         self._marks_now = marks
         return shape
 
+    def _fill_colours(self, shape, document, path, view):
+        """Read colours from the same occurrences used by an exploded view."""
+        from . import explode
+        if getattr(document, "occurrences", None) is None:
+            colour = self.library.appearance(path).colour
+            return [(shape, _shade_tones(colour, view.shade_palette))]
+        if not any(o.shape is not None for o in document.occurrences):
+            document.library = self.library
+            document.rebuild()
+        chosen = explode.find(document, view.exploded) if view.exploded else None
+        placed = explode.placed_shapes(document, chosen, view.step or None)
+        groups = []
+        for occurrence in document.occurrences:
+            body = placed.get(occurrence.id)
+            ref = document.component_path(occurrence)
+            if body is not None and ref:
+                colour = self.library.appearance(ref).colour
+                groups.append((body, _shade_tones(colour, view.shade_palette)))
+        return groups
+
     def _add_fills(self, doc: DrawingDocument, sheet: Sheet, view: View,
-                   shape, projection: hlr.Projection) -> None:
-        """A shaded view's flat greys under its lines."""
+                   shape, projection: hlr.Projection, document, path) -> None:
+        """A shaded view's flat tones under its lines."""
         projection.fills = []
         if doc.view_display(sheet, view) != drawing.SHADED:
             return
@@ -1312,14 +1342,16 @@ class Generator:
         held = getattr(self, "_fill_cache", None)
         if held is None:
             held = self._fill_cache = {}
-        key = (id(shape), tuple(round(c, 9) for c in direction),
+        key = (id(shape), view.shade_palette, path, tuple(round(c, 9) for c in direction),
                tuple(round(c, 9) for c in up),
                tuple(round(c, 6) for c in projection.centre))
         found = held.get(key)
         if found is None:
             try:
+                colours = (self._fill_colours(shape, document, path, view)
+                           if view.shade_palette else ())
                 found = hlr.shade_fills(shape, direction, up,
-                                        projection.centre)
+                                        projection.centre, coloured_shapes=colours)
             except Exception:
                 found = []
             held[key] = (shape, found)

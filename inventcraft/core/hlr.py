@@ -220,11 +220,12 @@ TONES = ("#f1f1f1", "#d9d9d9", "#bdbdbd")
 
 def shade_fills(shape, direction: Sequence[float], up: Sequence[float],
                 centre: Sequence[float] = (0.0, 0.0),
-                deflection: float = 0.0):
+                deflection: float = 0.0, coloured_shapes=()):
     """Flat tones for a shaded line drawing: the faces turned towards the
     viewer, as triangles on the paper in one of three greys by how they
     face the light, grouped by face and tone, farthest first, so that
-    painting them in order leaves the nearer faces on top."""
+    painting them in order leaves the nearer faces on top. Coloured
+    shapes can supply one set of light, medium and dark tones per body."""
     import numpy as np
     from OCP.BRep import BRep_Tool
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
@@ -250,49 +251,50 @@ def shade_fills(shape, direction: Sequence[float], up: Sequence[float],
         box = kernel.bounding_box(shape)
         size = max(box[3] - box[0], box[4] - box[1], box[5] - box[2], 1.0)
         deflection = max(0.02, size / 600.0)
-    work = BRepBuilderAPI_Copy(shape, True, False).Shape()
-    BRepMesh_IncrementalMesh(work, deflection, False, 0.35, True)
     groups = []
-    explorer = TopExp_Explorer(work, TopAbs_FACE)
-    while explorer.More():
-        face = TopoDS.Face_s(explorer.Current())
-        explorer.Next()
-        loc = TopLoc_Location()
-        net = BRep_Tool.Triangulation_s(face, loc)
-        if net is None or not net.NbTriangles():
-            continue
-        move = loc.Transformation()
-        pts = np.array([(q.X(), q.Y(), q.Z()) for q in
-                        (net.Node(i).Transformed(move)
-                         for i in range(1, net.NbNodes() + 1))])
-        tri = np.array([net.Triangle(i).Get()
-                        for i in range(1, net.NbTriangles() + 1)],
-                       dtype=np.int64) - 1
-        if (face.Orientation() == TopAbs_REVERSED) != move.IsNegative():
-            tri = tri[:, [0, 2, 1]]
-        a, b, c = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
-        normal = np.cross(b - a, c - a)
-        length = np.linalg.norm(normal, axis=1)
-        keep = length > 1e-12
-        normal[keep] /= length[keep][:, None]
-        facing = (normal @ toward) > 1e-6
-        keep &= facing
-        if not keep.any():
-            continue
-        rel = pts - origin
-        u = rel @ right - centre[0]
-        v = rel @ upward - centre[1]
-        depth = rel @ toward
-        bright = normal[keep] @ light
-        tone = np.where(bright > 0.55, 0, np.where(bright > 0.15, 1, 2))
-        chosen = tri[keep]
-        for level in (0, 1, 2):
-            pick = chosen[tone == level]
-            if not len(pick):
+    for body, tones in coloured_shapes or ((shape, TONES),):
+        work = BRepBuilderAPI_Copy(body, True, False).Shape()
+        BRepMesh_IncrementalMesh(work, deflection, False, 0.35, True)
+        explorer = TopExp_Explorer(work, TopAbs_FACE)
+        while explorer.More():
+            face = TopoDS.Face_s(explorer.Current())
+            explorer.Next()
+            loc = TopLoc_Location()
+            net = BRep_Tool.Triangulation_s(face, loc)
+            if net is None or not net.NbTriangles():
                 continue
-            tris = [[(float(u[i]), float(v[i])) for i in t3]
-                    for t3 in pick]
-            groups.append((float(depth[pick].mean()), TONES[level], tris))
+            move = loc.Transformation()
+            pts = np.array([(q.X(), q.Y(), q.Z()) for q in
+                            (net.Node(i).Transformed(move)
+                             for i in range(1, net.NbNodes() + 1))])
+            tri = np.array([net.Triangle(i).Get()
+                            for i in range(1, net.NbTriangles() + 1)],
+                           dtype=np.int64) - 1
+            if (face.Orientation() == TopAbs_REVERSED) != move.IsNegative():
+                tri = tri[:, [0, 2, 1]]
+            a, b, c = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
+            normal = np.cross(b - a, c - a)
+            length = np.linalg.norm(normal, axis=1)
+            keep = length > 1e-12
+            normal[keep] /= length[keep][:, None]
+            facing = (normal @ toward) > 1e-6
+            keep &= facing
+            if not keep.any():
+                continue
+            rel = pts - origin
+            u = rel @ right - centre[0]
+            v = rel @ upward - centre[1]
+            depth = rel @ toward
+            bright = normal[keep] @ light
+            tone = np.where(bright > 0.55, 0, np.where(bright > 0.15, 1, 2))
+            chosen = tri[keep]
+            for level in (0, 1, 2):
+                pick = chosen[tone == level]
+                if not len(pick):
+                    continue
+                tris = [[(float(u[i]), float(v[i])) for i in t3]
+                        for t3 in pick]
+                groups.append((float(depth[pick].mean()), tones[level], tris))
     groups.sort(key=lambda g: g[0])
     return [(colour, tris) for _d, colour, tris in groups]
 

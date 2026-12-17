@@ -1,0 +1,97 @@
+"""MCP manual layouts, native drawing round trips, and part callouts."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from inventcraft.bridge.errors import BridgeError  # noqa: E402
+from inventcraft.bridge.host import InProcessHost  # noqa: E402
+from inventcraft.core import assembly, drawing, explode, hlr, views  # noqa: E402
+
+
+class ManualTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="ic-manual-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        config = patch.dict(os.environ, {"INVENTCRAFT_CONFIG_DIR": str(self.root / "cfg")})
+        config.start()
+        self.addCleanup(config.stop)
+        self.host = InProcessHost()
+
+        def part(name, colour):
+            doc = self.host.call("new_document")["doc"]
+            made = self.host.call("build", {"doc": doc, "ops": [
+                {"op": "primitive", "kind": "box", "a": 8, "b": 8, "c": 3},
+                {"op": "properties", "appearance": colour},
+            ]})
+            self.assertTrue(made["ok"], made)
+            path = str(self.root / (name + ".icpart"))
+            self.host.call("save_document", {"doc": doc, "path": path})
+            self.host.call("close_document", {"doc": doc})
+            return path
+
+        base = part("Base", "#408040")
+        cap = part("Cap", "#a05040")
+        model = assembly.AssemblyDocument()
+        base_id = model.place(base).id
+        top = model.place(cap)
+        top.placement.position = [0, 0, 3]
+        side = model.place(cap)
+        side.placement.position = [8, 0, 0]
+        self.view = explode.ExplodedView("Build")
+        self.view.titles = {1: "Set down the base", 2: "Add the two caps"}
+        self.view.add(explode.Move(step=1, occurrences=[base_id]))
+        self.view.add(explode.Move(step=2, occurrences=[top.id, side.id], distance=8))
+        model.exploded = [self.view]
+        self.path = str(self.root / "Model.icasm")
+        model.save(self.path)
+        self.doc = self.host.call("open_document", {"path": self.path})["doc"]
+
+    def manual(self, **args):
+        path = str(self.root / "Manual.icdraw")
+        result = self.host.call("manual", {"doc": self.doc, "path": path, **args})
+        self.assertEqual(result["errors"], [])
+        return drawing.DrawingDocument.load(path)
+
+    def test_compact_sheet_keeps_parts_arrows_and_colours(self):
+        doc = self.manual(layout="single_page", style="pastel")
+        self.assertEqual(len(doc.sheets), 1)
+        sheet = doc.sheets[0]
+        self.assertGreater(len(sheet.panels), 3)
+        self.assertEqual([v.step for v in sheet.views if v.exploded], [1, 2])
+        self.assertEqual([n.text for n in sheet.annotations].count("2x"), 2)
+        report = views.Generator().rebuild(doc)
+        self.assertEqual(report.errors, [])
+        step = next(v for v in sheet.views if v.step == 2)
+        self.assertTrue(step.projection.of_kind(hlr.ARROW))
+        finished = next(v for v in sheet.views if v.name == "Finished")
+        for view in (step, finished):
+            self.assertEqual(view.shade_palette, "pastel")
+            self.assertTrue(view.projection.fills)
+            self.assertTrue(any(colour not in hlr.TONES
+                                for colour, _tris in view.projection.fills))
+
+    def test_booklet_remains_default(self):
+        doc = self.manual()
+        self.assertEqual([s.name for s in doc.sheets], ["Parts", "Step 1", "Step 2"])
+        self.assertFalse(any(s.panels for s in doc.sheets))
+        self.assertFalse(any(v.shade_palette for s in doc.sheets for v in s.views))
+
+    def test_oversize_layout_explains_the_booklet_fallback(self):
+        book = assembly.AssemblyDocument.load(self.path)
+        for step in range(3, 13):
+            book.exploded[0].add(explode.Move(step=step, occurrences=[book.occurrences[0].id]))
+        book.save(self.path)
+        self.host.call("close_document", {"doc": self.doc})
+        self.doc = self.host.call("open_document", {"path": self.path})["doc"]
+        with self.assertRaisesRegex(BridgeError, "at most 11 steps"):
+            self.manual(layout="single_page")
+
+
+if __name__ == "__main__":
+    unittest.main()
