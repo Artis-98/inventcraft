@@ -5746,7 +5746,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.finish_sketch()
         needs_sketch = (ExtrudeFeature, RevolveFeature, HoleFeature,
                         SweepFeature, LoftFeature, CoilFeature)
-        if cls in needs_sketch:
+        # a Hole with a flat face picked makes its own sketch there, as
+        # Inventor's does (GitHub #76): it needs no sketch made first
+        hole_face = self._hole_face() if cls is HoleFeature else None
+        if cls in needs_sketch and hole_face is None:
             wanted = 2 if cls in (SweepFeature, LoftFeature) else 1
             if len(self.document.sketch_features()) < wanted:
                 QtWidgets.QMessageBox.information(
@@ -5772,7 +5775,17 @@ class MainWindow(QtWidgets.QMainWindow):
             # profile-driven features start blank on purpose - the user picks
             # the regions rather than the app guessing a sketch
             if cls is HoleFeature:
-                feature.sketch_id = sketches[-1].id
+                own = self._hole_sketch(hole_face) if hole_face is not None \
+                    else None
+                if own is not None:
+                    feature.sketch_id = own
+                else:
+                    # the newest sketch nothing uses yet: the newest of all
+                    # was often the one under the body the hole goes in,
+                    # which then belonged to both (GitHub #76)
+                    used = self._sketches_in_use()
+                    free = [k for k in sketches if k.id not in used]
+                    feature.sketch_id = (free or sketches)[-1].id
             # a sweep's path is picked in the view, curve by curve, as in
             # Inventor, rather than guessed as the newest sketch
             if cls is not HoleFeature and self.document.shape is not None:
@@ -5784,6 +5797,73 @@ class MainWindow(QtWidgets.QMainWindow):
                             else "Rectangular Pattern")
         self.document.add_feature(feature, self._insert_index())
         self._open_dialog(feature, is_new=True, snapshot=snapshot)
+
+    def _hole_face(self):
+        """The flat face picked when Hole starts, or None."""
+        try:
+            faces = self.viewport.selected_faces()
+        except Exception:                               # noqa: BLE001
+            return None
+        if len(faces) != 1 or self.document.shape is None:
+            return None
+        return faces[0] if plane_from_face(faces[0]) is not None else None
+
+    def _hole_sketch(self, face) -> Optional[int]:
+        """A sketch of the Hole's own on ``face``, with one centre point:
+        the middle of a round face, else the middle of the face.  It goes
+        just before the Hole, so the tree nests it under it."""
+        from ..core.features import reversed_plane
+        from ..core.naming import RefSet
+        plane = plane_from_face(face)
+        if plane is None:
+            return None
+        refs = RefSet()
+        refs.capture_from(self.document.shape, "face", [face])
+        ref = refs.refs[0] if refs.refs else None
+        behind = self.viewport.eye_side(plane) < 0
+        if behind:
+            plane = reversed_plane(plane)
+        plane.name = "Face"
+        centre = self._face_middle(face)
+        sketch = SketchFeature()
+        sketch.sketch = Sketch(plane, "Sketch")
+        sketch.face_ref = ref
+        sketch.reverse_face = behind
+        u, v = plane.to_2d(centre)
+        sketch.sketch.add_point(u, v)
+        self.document.add_feature(sketch, self._insert_index())
+        sketch.sketch.name = sketch.name
+        return sketch.id
+
+    @staticmethod
+    def _face_middle(face):
+        """The centre of a face's round outline, or of the face."""
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.BRepTools import BRepTools
+        from OCP.GeomAbs import GeomAbs_CurveType
+        try:
+            wire = BRepTools.OuterWire_s(face)
+            edges = kernel.edges(wire)
+            if edges:
+                curve = BRepAdaptor_Curve(edges[0])
+                if curve.GetType() == GeomAbs_CurveType.GeomAbs_Circle:
+                    c = curve.Circle().Location()
+                    return (c.X(), c.Y(), c.Z())
+        except Exception:                               # noqa: BLE001
+            pass
+        return kernel.shape_centre(face)
+
+    def _sketches_in_use(self) -> set:
+        """Sketches a feature already builds from."""
+        used = set()
+        for f in self.document.features:
+            sid = getattr(f, "sketch_id", 0)
+            if sid:
+                used.add(sid)
+            profiles = getattr(f, "profiles", None)
+            if profiles is not None and hasattr(profiles, "sketch_ids"):
+                used.update(profiles.sketch_ids())
+        return used
 
     def new_primitive(self, kind: str) -> None:
         if not self.in_part:
