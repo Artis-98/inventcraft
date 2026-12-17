@@ -1,4 +1,5 @@
-"""LEGO-compatible gift box layout for InventCraft's public builder API."""
+"""BrickBuilder: stud-grid parts, part sets, positioned models and a
+gift box, for InventCraft's public builder API."""
 from collections import defaultdict
 from itertools import groupby
 import json
@@ -26,17 +27,20 @@ GREEN = "#317645"
 TRACK = "#575a60"
 GRAVEL = "#a0a4a8"
 
-WALL = {8: 3008, 6: 3009, 4: 3010, 3: 3622, 2: 3004, 1: 3005}
-RIM = {4: 2431, 2: 3069, 1: 3070}
-STRIPS = {8: 3460, 6: 3666, 4: 3710, 3: 3623, 2: 3023, 1: 3024}
+# the lengths each kind of piece comes in, in studs; a piece is named by
+# its colour, kind and size, nothing else
+WALL = {8: "", 6: "", 4: "", 3: "", 2: "", 1: ""}
+RIM = {4: "", 2: "", 1: ""}
+STRIPS = {8: "", 6: "", 4: "", 3: "", 2: "", 1: ""}
 PLATES = {
-    (2, 2): 3022, (4, 2): 3020, (6, 2): 3795, (8, 2): 3034,
-    (2, 4): 3020, (4, 4): 3031, (6, 4): 3032, (8, 4): 3035,
+    (2, 2): "", (4, 2): "", (6, 2): "", (8, 2): "",
+    (2, 4): "", (4, 4): "", (6, 4): "", (8, 4): "",
 }
 
 
 def segments(length, sizes, first=0):
-    """Cover a run by catalog lengths, optionally starting with a short part."""
+    """Cover a run by the lengths pieces come in, optionally starting with
+    a short one."""
     at = 0
     if first and first <= length:
         yield at, first
@@ -234,7 +238,7 @@ def make(values):
     groups = defaultdict(list)
 
     def add(group, kind, design, x, y, z, w, d, h, color="Black", paint=BLACK):
-        label = f"{design} {color} {kind} {min(w, d)}x{max(w, d)}"
+        label = f"{color} {kind} {min(w, d)}x{max(w, d)}"
         name = f"{group} - {label} - {len(parts) + 1:03d}"
         groups[group].append(name)
         parts.append({
@@ -257,7 +261,7 @@ def make(values):
     def perimeter(group, z, alternate, tile=False, stripe=False):
         catalog = RIM if tile else WALL
         kind, height = ("Tile", PLATE) if tile else ("Brick", BRICK)
-        color, paint = ("Bright Red", RED) if stripe else ("Black", BLACK)
+        color, paint = ("Red", RED) if stripe else ("Black", BLACK)
         for y in (0, depth - 1):
             for x, span in segments(width - 2*alternate, tuple(catalog),
                                     2 if tile else (3 if alternate else 0)):
@@ -281,47 +285,43 @@ def make(values):
     # Four small underside stops locate the lift-off lid inside the rim.
     for x in (1, width - 3):
         for y in (1, depth - 3):
-            add("Lid locators", "Plate", 3022, x, y, rim_z, 2, 2, PLATE)
+            add("Lid locators", "Plate", "", x, y, rim_z, 2, 2, PLATE)
     deck("Lid foundation", lid_z, False)
     deck("Lid deck", lid_z + PLATE, True)
 
     scenery_z = lid_z + 2*PLATE
     for x, span in segments(width, (4, 2)):
         add("Lid gravel and grass", "Tile", RIM[span], x, 0, scenery_z,
-            span, 1, PLATE, "Light Bluish Gray", GRAVEL)
+            span, 1, PLATE, "Light Grey", GRAVEL)
         for y in (1, depth - 2):
             add("Lid gravel and grass", "Plate", STRIPS[span], x, y, scenery_z,
                 span, 1, PLATE, "Green", GREEN)
-        color, paint = ("Bright Red", RED) if (x // 8) % 2 == 0 else ("White", WHITE)
-        add("Lid racing curb", "Tile", 87079 if span == 4 else 3068,
+        color, paint = ("Red", RED) if (x // 8) % 2 == 0 else ("White", WHITE)
+        add("Lid racing curb", "Tile", "",
             x, 2, scenery_z, span, 2, PLATE, color, paint)
     for row, y in enumerate(range(4, depth - 2, 2)):
         for x, span in segments(width, (4, 2), 2 if row % 2 else 0):
-            add("Lid gray racing surface", "Tile", 87079 if span == 4 else 3068,
-                x, y, scenery_z, span, 2, PLATE, "Dark Bluish Gray", TRACK)
+            add("Lid gray racing surface", "Tile", "",
+                x, y, scenery_z, span, 2, PLATE, "Dark Grey", TRACK)
 
     wall_y = depth - 1
-    # Offset the rows to make diagonal strokes.
-    # The left slash and middle flag form the F, and the right slash forms the 1.
-    flag_rows = ((0, 0), (3, 2), (3, 4), (4, 5), (0, 0))
+    # A plain barrier: no lettering or marks on it.
+    flag_rows = ((0, 0), (0, 0), (0, 0), (0, 0), (0, 0))
     bay_width = width // 2
     inset = (bay_width - 15) // 2
     separator_course = 3
     for course, (shift, flag_width) in enumerate(flag_rows):
         z = scenery_z + course*BRICK
         if course == separator_course:
-            # Only bridge the outer strokes. The horizontal bars stay separated.
-            stroke_start = inset + flag_rows[course - 1][0]
-            red_spans = (stroke_start, stroke_start + 9,
-                         bay_width + stroke_start, bay_width + stroke_start + 9)
+            red_spans = ()
             left = 0
             for red_x in (*red_spans, width):
                 for x, span in segments(red_x - left, tuple(STRIPS)):
-                    add("Lid logo separator", "Plate", STRIPS[span],
+                    add("Lid barrier plate", "Plate", STRIPS[span],
                         left + x, wall_y, z, span, 1, PLATE)
                 if red_x < width:
-                    add("Lid logo separator", "Plate", 3023, red_x, wall_y, z,
-                        2, 1, PLATE, "Bright Red", RED)
+                    add("Lid barrier plate", "Plate", "", red_x, wall_y, z,
+                        2, 1, PLATE, "Red", RED)
                 left = red_x + 2
         if course >= separator_course:
             z += PLATE
@@ -334,7 +334,7 @@ def make(values):
         left = 0
         for color_run, cells in groupby(pixels.ljust(width, ".")):
             length = len(list(cells))
-            color, paint = ("Bright Red", RED) if color_run == "#" else ("Black", BLACK)
+            color, paint = ("Red", RED) if color_run == "#" else ("Black", BLACK)
             for x, span in segments(length, tuple(WALL), 2 if course == 3 else 0):
                 add(f"Lid barrier course {course + 1}", "Brick", WALL[span],
                     left + x, wall_y, z, span, 1, BRICK, color, paint)
@@ -354,7 +354,7 @@ def make(values):
     for level in range(2):
         z = fence_z + PLATE + level*(BRICK + PLATE)
         for x in posts:
-            add(f"Lid fence posts {level + 1}", "Brick", 3004, x, wall_y, z,
+            add(f"Lid fence posts {level + 1}", "Brick", "", x, wall_y, z,
                 2, 1, BRICK, "White", WHITE)
         rail_z = z + BRICK
         for left, right in zip(posts, posts[1:]):
@@ -362,13 +362,13 @@ def make(values):
             add(f"Lid fence rail {level + 1}", "Plate", STRIPS[span],
                 left + 1, wall_y, rail_z, span, 1, PLATE, "White", WHITE)
         for x in (0, width - 1):
-            add(f"Lid fence rail {level + 1}", "Plate", 3024, x, wall_y,
+            add(f"Lid fence rail {level + 1}", "Plate", "", x, wall_y,
                 rail_z, 1, 1, PLATE, "White", WHITE)
 
     lid = [name for group, names in groups.items()
            if group.startswith("Lid") for name in names]
     opening = {"name": "Open the gift box", "steps": [{
-        "title": "Lift the lid. Remove the carton, then replace the lid to display the car.",
+        "title": "Lift the lid off; put it back to close the box.",
         "moves": [{"parts": lid, "lift": 66}],
     }]}
     locators = groups.pop("Lid locators")
@@ -620,9 +620,9 @@ def setup(api):
                   low=-0.2, high=0.2),
             Field("grip_adjustment", "Grip opening adjustment", NUMBER, 0,
                   tip="Positive is looser, negative is tighter.", low=-0.2, high=0.2),
-            Field("length", "Carton length", NUMBER, 262, low=230, high=320),
-            Field("width", "Carton width", NUMBER, 141, low=105, high=200),
-            Field("height", "Carton thickness", NUMBER, 48, low=20, high=80),
+            Field("length", "Inside length", NUMBER, 250, low=230, high=320),
+            Field("width", "Inside width", NUMBER, 140, low=105, high=200),
+            Field("height", "Inside height", NUMBER, 50, low=20, high=80),
             Field("clearance", "Clearance per side", NUMBER, 1.5, low=0.5, high=5),
         ],
     ))

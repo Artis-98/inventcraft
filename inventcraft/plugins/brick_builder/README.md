@@ -1,12 +1,14 @@
-# Brick Builder
+# BrickBuilder
 
-Open **Plugins > Manage Plugins**, enable **Brick Builder**, and choose **Brick Gift Box**. The builder starts with the published dimensions of LEGO Speed Champions set 77243. Measure the actual carton before ordering pieces. The defaults produce a 36 x 20 stud footprint and six brick courses. Dimensions in the dialog are in millimeters.
+By Strutter_.
 
-The generated assembly includes a two-layer tray floor, staggered wall courses, a smooth rim, and a removable two-layer lid. Four plates under the lid locate it on the rim. Lift the lid, remove the retail carton, and replace the lid to display the assembled car on the gray track. The lid carries a red-and-white curb, green verges, and a five-course black barrier with two slanted red F1 marks and a white fence. The diagonal marks step across the courses and use ordinary red bricks. A plate course separates the horizontal red bars. Four red plates in that course connect the outer diagonal strokes.
+Open **Plugins > Manage Plugins**, enable **BrickBuilder**, and choose **Brick Gift Box**. Enter the size of what the box should hold; measure it before ordering pieces. The defaults produce a 34 x 20 stud footprint and six brick courses. Dimensions in the dialog are in millimeters.
+
+The generated assembly includes a two-layer tray floor, staggered wall courses, a smooth rim, and a removable two-layer lid. Four plates under the lid locate it on the rim.
 
 ## Build individual parts or an inventory
 
-Enable **Brick Builder** in **Plugins > Manage Plugins**, then pick
+Enable **BrickBuilder** in **Plugins > Manage Plugins**, then pick
 **Brick Part** to build an editable part. It supports bricks, plates,
 tiles, jumper plates, ramp and stepped bricks, side-stud bricks, bracket
 plates, pin-hole bricks, and round 1×1 bricks.
@@ -45,8 +47,8 @@ printer, material, and connection type.
 
 ## Gift box dimensions
 
-Choose **Reference drawings** for the measured 3005, 3004, and 3010 brick
-dimensions. The pitch is 8.00 mm, the body height is 9.60 mm, and the
+Choose **Reference drawings** for the measured dimensions of the 1x1,
+1x2 and 1x4 bricks. The pitch is 8.00 mm, the body height is 9.60 mm, and the
 studs are 4.80 mm in diameter. The supplied reference archive does not
 contain the plates and tiles in this build. Those use the nominal
 8.00 mm grid and 3.20 mm body thickness in this preset.
@@ -64,7 +66,7 @@ In MCP, preview the selected dimensions with
 Use `reference` for the default preset. The optional fields
 `stud_adjustment` and `grip_adjustment` are in millimeters.
 
-The output uses ordinary editable InventCraft parts with catalog design
-IDs and colors.
+The output uses ordinary editable InventCraft parts, named by colour,
+kind and size.
 
-Each generated assembly includes **Build the tray and lid** and **Open the gift box** in the Exploded View controls. Select the build view and choose **Make Manual** for an editable assembly drawing. The CSV supplied with the 77243 example combines identical design IDs and colors across orientations.
+Each generated assembly includes **Build the tray and lid** and **Open the gift box** in the Exploded View controls. Select the build view and choose **Make Manual** for an editable assembly drawing.
