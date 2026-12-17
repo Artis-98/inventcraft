@@ -320,6 +320,34 @@ def catalog_fields():
     ]
 
 
+# plain colour words for part names, so a red and a white brick of one size
+# are told apart in the parts list and the print files
+HUES = ((15, "Red"), (40, "Orange"), (65, "Yellow"), (85, "Lime"),
+        (165, "Green"), (200, "Light Blue"), (250, "Blue"),
+        (300, "Purple"), (340, "Pink"), (360, "Red"))
+
+
+def colour_word(paint):
+    """A plain colour word for a #RRGGBB colour, by hue and lightness."""
+    from colorsys import rgb_to_hsv
+    h, sat, v = rgb_to_hsv(*(int(paint[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    if sat < 0.18 or v < 0.25:
+        for top, word in ((0.25, "Black"), (0.45, "Dark Grey"), (0.7, "Grey"),
+                          (0.9, "Light Grey")):
+            if v < top:
+                return word
+        return "White"
+    word = next(w for top, w in HUES if h * 360 < top)
+    if word == "Orange":
+        if v < 0.55:
+            return "Brown"
+        if sat < 0.55:
+            return "Tan"
+    if word in ("Red", "Green", "Blue") and v < 0.6:
+        return "Dark " + word
+    return word
+
+
 def make_positioned_parts(values):
     try:
         layout = json.loads(values["layout"])
@@ -360,10 +388,10 @@ def make_positioned_parts(values):
         key = family, w, d, paint.lower()
         if key not in recipes:
             recipes[key] = make_catalog_part(options, paint=paint)
-        label = "%s %dx%d" % (names[family], w, d)
+        label = "%s %s %dx%d" % (colour_word(paint), names[family], w, d)
         parts.append({"part": label, "name": "%s %04d" % (label, number),
                       "steps": recipes[key], "transform": {"position": pos, "euler": euler}})
-    return {"name": "Brick Assembly", "parts": parts}
+    return {"name": model_name(values), "parts": parts}
 
 
 def make_catalog_set(values):
@@ -397,7 +425,12 @@ def make_catalog_set(values):
         y, x = divmod(i, columns)
         part.update(name="%s %03d" % (part["part"], i + 1),
                     position=[x*spacing, y*spacing, 0])
-    return {"name": "Brick Part Set", "parts": parts}
+    return {"name": model_name(values, "Brick Part Set"), "parts": parts}
+
+
+def model_name(values, default="Brick Model"):
+    name = re.sub(r'[\\/:*?"<>|]', "", str(values.get("name") or "")).strip()
+    return name or default
 
 
 def setup(api):
@@ -410,7 +443,9 @@ def setup(api):
     api.add_builder(Builder(
         id="catalog_set", title="Brick Part Set", make=make_catalog_set,
         description="Build a parts inventory with one set of fit dimensions.",
-        fields=[Field("parts", "Parts list", TEXT, "brick:2x4*4, plate:2x4*2, tile:2x2",
+        fields=[Field("name", "Model name", TEXT, "",
+                      tip="Names the assembly and its folder."),
+                Field("parts", "Parts list", TEXT, "brick:2x4*4, plate:2x4*2, tile:2x2",
                       tip="Use family:lengthxwidth*quantity, separated by commas."),
                 Field("layout", "Layout JSON", TEXT, "",
                       tip="Optional exact positions in millimeters and Euler angles in degrees."),

@@ -143,4 +143,15 @@ check("a layout keeps a rotation and shares the colored part recipe",
       and positioned[0]["steps"] is positioned[1]["steps"]
       and positioned[0]["steps"][-1]["appearance"] == "#dddddd")
 
+two = layout + [{"family": "plate", "length_studs": 4, "width_studs": 2,
+                 "position": [0, 0, 6.4], "color": "#b8322e"}]
+named = make_catalog_set(dict(config, layout=json.dumps(two), name="Test: Tower"))
+check("parts differing only in colour are named by colour",
+      [p["part"] for p in named["parts"]] ==
+      ["Light Grey Plate 4x2", "Light Grey Plate 4x2", "Red Plate 4x2"])
+check("the model name names the assembly, without characters a folder refuses",
+      named["name"] == "Test Tower"
+      and make_catalog_set(dict(config, layout=json.dumps(layout)))["name"]
+      == "Brick Model")
+
 sys.exit(bool(fails))
