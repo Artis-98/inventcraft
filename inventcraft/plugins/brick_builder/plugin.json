@@ -1,0 +1,9 @@
+{
+  "id": "brick_builder",
+  "name": "BrickBuilder",
+  "version": "0.6.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "description": "Generate adjustable stud-grid parts, part sets, positioned models and a gift box.",
+  "author": "Strutter_"
+}
