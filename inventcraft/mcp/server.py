@@ -2192,7 +2192,8 @@ async def manual(ctx: Context, doc: str = "", view: str = "",
                  path: str = "", pdf: str = "", parts_page: bool = True,
                  title: str = "", overwrite: bool = False,
                  confirm: bool = False, layout: str = "booklet",
-                 style: str = "classic", fill_opacity: float = 1.0) -> Any:
+                 style: str = "classic", fill_opacity: float = 1.0,
+                 font: str = "") -> Any:
     """Assembly instructions, picture style, from an exploded view of the
     (saved) assembly: written as a drawing at path (an absolute .icdraw,
     default "<assembly> Manual.icdraw" beside it) and, with pdf, as a PDF.
@@ -2208,6 +2209,10 @@ async def manual(ctx: Context, doc: str = "", view: str = "",
     adds tinted panels to the compact layout while keeping model colors.
     fill_opacity: 1.0 (default) is opaque; lower values let the background
     show through shaded fills. At 0.0 only the lines remain.
+    font: the lettering. "" is the drawing's technical lettering (right
+    for cabinets, frames, weldments); "Fredoka" ships with InventCraft and
+    is round and friendly, for brick models, toys and anything for kids;
+    any font installed on this computer also works by its family name.
     Make the steps first with explode(); open_document(path) and the
     drawing tools refine any page."""
     for target in [p for p in (path, pdf) if p]:
@@ -2218,7 +2223,7 @@ async def manual(ctx: Context, doc: str = "", view: str = "",
         "manual", doc=doc or None, view=view or None, path=path or None,
         pdf=pdf or None, parts_page=parts_page, title=title or None,
         overwrite=overwrite, layout=layout, style=style,
-        fill_opacity=fill_opacity)
+        fill_opacity=fill_opacity, font=font or None)
 
 
 @server.tool(annotations=WRITE_FILE)

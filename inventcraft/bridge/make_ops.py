@@ -261,7 +261,8 @@ def explode(ws: Workspace, doc: str = "", action: str = "auto",
 def manual(ws: Workspace, doc: str = "", view: str = "", path: str = "",
            pdf: str = "", parts_page: bool = True, title: str = "",
            overwrite: bool = False, layout: str = "booklet",
-           style: str = "classic", fill_opacity: float = 1.0) -> Dict[str, Any]:
+           style: str = "classic", fill_opacity: float = 1.0,
+           font: str = "") -> Dict[str, Any]:
     """An assembly manual drawn from an exploded view; see the tool."""
     entry = ws.get(doc)
     d = need_assembly(entry)
@@ -304,7 +305,7 @@ def manual(ws: Workspace, doc: str = "", view: str = "", path: str = "",
         sheets = core_manual.build(drawing, d.path, chosen.name,
                                    library=d.library, parts_page=parts_page,
                                    title=title or stem, layout=layout, style=style,
-                                   fill_opacity=fill_opacity)
+                                   fill_opacity=fill_opacity, font=font)
     except ValueError as exc:
         raise BridgeError("BAD_VALUE", str(exc)) from exc
     report = viewgen.Generator().rebuild(drawing)

@@ -527,7 +527,22 @@ def _cards_manual(doc, assembly, assembly_path, view, files, heading,
 def build(doc, assembly_path: str, view_name: str, library=None,
           parts_page: bool = True, title: str = "",
           layout: str = "booklet", style: str = "classic",
-          fill_opacity: float = 1.0) -> List:
+          fill_opacity: float = 1.0, font: str = "") -> List:
+    """As _build; ``font`` (a family name, "" for the drawing's own
+    lettering) is used for every word and number on the pages."""
+    sheets = _build(doc, assembly_path, view_name, library, parts_page,
+                    title, layout, style, fill_opacity)
+    if font:
+        for sheet in sheets:
+            for note in sheet.annotations:
+                note.font = font
+    return sheets
+
+
+def _build(doc, assembly_path: str, view_name: str, library=None,
+           parts_page: bool = True, title: str = "",
+           layout: str = "booklet", style: str = "classic",
+           fill_opacity: float = 1.0) -> List:
     """Pages for an assembly manual, added to the drawing ``doc`` (whose
     path is set, so the model can be found from it): the parts page and
     one page per step of the exploded view. Returns the sheets made."""

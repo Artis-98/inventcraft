@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import math
+import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -441,8 +442,32 @@ DRAWING_FONTS = ("ISOCPEUR", "osifont", "Arial")
 _FONT: Optional[str] = None
 
 
+# fonts shipped with InventCraft (open licences, see THIRD-PARTY-NOTICES):
+# every .ttf/.otf here can be named in a note or a manual like any font
+FONT_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "assets", "fonts")
+_BUNDLED: Optional[list] = None
+
+
+def bundled_fonts() -> list:
+    """Register the shipped fonts once; their family names."""
+    global _BUNDLED
+    if _BUNDLED is None:
+        _BUNDLED = []
+        if os.path.isdir(FONT_FOLDER):
+            for name in sorted(os.listdir(FONT_FOLDER)):
+                if name.lower().endswith((".ttf", ".otf")):
+                    found = QtGui.QFontDatabase.addApplicationFont(
+                        os.path.join(FONT_FOLDER, name))
+                    for family in QtGui.QFontDatabase.applicationFontFamilies(found):
+                        if family not in _BUNDLED:
+                            _BUNDLED.append(family)
+    return _BUNDLED
+
+
 def drawing_font() -> str:
     global _FONT
+    bundled_fonts()
     if _FONT is None:
         have = set(QtGui.QFontDatabase.families())
         _FONT = next((f for f in DRAWING_FONTS if f in have), "Arial")
@@ -451,6 +476,7 @@ def drawing_font() -> str:
 
 def cap_ratio(family: str) -> float:
     """How tall a font's capitals are, against its size."""
+    bundled_fonts()
     probe = QtGui.QFont(family or drawing_font())
     probe.setPixelSize(100)
     measured = QtGui.QFontMetricsF(probe).capHeight()

@@ -323,7 +323,7 @@ def catalog_fields():
 # plain colour words for part names, so a red and a white brick of one size
 # are told apart in the parts list and the print files
 HUES = ((15, "Red"), (40, "Orange"), (65, "Yellow"), (85, "Lime"),
-        (165, "Green"), (200, "Light Blue"), (250, "Blue"),
+        (165, "Green"), (200, "Teal"), (250, "Blue"),
         (300, "Purple"), (340, "Pink"), (360, "Red"))
 
 
@@ -339,11 +339,18 @@ def colour_word(paint):
         return "White"
     word = next(w for top, w in HUES if h * 360 < top)
     if word == "Orange":
-        if v < 0.55:
-            return "Brown"
-        if sat < 0.55:
+        if sat < 0.45:
             return "Tan"
-    if word in ("Red", "Green", "Blue") and v < 0.6:
+        if v < 0.8:
+            return "Brown"
+    if word == "Teal" and v > 0.85:
+        return "Light Blue"
+    if word == "Blue":
+        if v < 0.35:
+            return "Navy"
+        if sat < 0.4:
+            word = "Slate Blue"
+    if word in ("Red", "Green", "Blue", "Teal", "Slate Blue") and v < 0.6:
         return "Dark " + word
     return word
 

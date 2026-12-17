@@ -132,5 +132,18 @@ class ManualTest(unittest.TestCase):
         self.assertIn("Parts", [n.text for s in doc.sheets for n in s.annotations])
 
 
+    def test_font_letters_every_note_and_ships_fredoka(self):
+        doc = self.manual(layout="cards", style="pastel", font="Fredoka")
+        notes = [n for s in doc.sheets for n in s.annotations]
+        self.assertTrue(notes)
+        self.assertTrue(all(n.font == "Fredoka" for n in notes))
+        plain = self.manual(layout="cards", overwrite=True)
+        self.assertTrue(all(n.font == "" for s in plain.sheets for n in s.annotations))
+        from inventcraft.bridge.drawing_ops import qt_application
+        qt_application()
+        from inventcraft.ui import sheetpaint
+        self.assertIn("Fredoka", sheetpaint.bundled_fonts())
+
+
 if __name__ == "__main__":
     unittest.main()

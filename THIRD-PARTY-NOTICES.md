@@ -39,6 +39,15 @@ The exact versions are recorded in the `*.dist-info` folders under
 `_internal/`. Each project publishes its own source; if you would rather
 have it from us, write to <ic@iiteg.com>.
 
+## Fonts
+
+| Font | Used for | Licence |
+| --- | --- | --- |
+| **Fredoka** (The Fredoka Project Authors) | The friendly lettering of assembly manuals for brick models and toys (`font="Fredoka"`) | SIL Open Font License 1.1 |
+
+The font file is in `inventcraft/ui/assets/fonts`, unmodified, with its
+licence beside it (`Fredoka OFL.txt`).
+
 ## The standard parts library
 
 The fastener, bearing and profile tables in `inventcraft/stdlib` are not

@@ -42,6 +42,8 @@ are.
   trails and arrows), plus the PDF. Open the .icdraw to refine any page.
   For a small assembly, use `manual(layout="single_page", style="pastel", pdf=<path>)`;
   for a bigger one (more than 11 steps or 24 part types), `layout="cards"`.
+  For a fun manual (bricks, toys, kids) add `font="Fredoka"`; leave font
+  empty for the technical lettering of cabinets, frames and weldments.
   One A4 carries every step, a parts-and-quantity strip per step, and an
   optional inventory. Styles are `classic` (grayscale), `color` (model
   colors), and `pastel` (model colors with tinted step panels). Fills are
