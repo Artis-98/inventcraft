@@ -294,7 +294,7 @@ def manual(ws: Workspace, doc: str = "", view: str = "", path: str = "",
     from ..core import views as viewgen
     from ..core.drawing import DrawingDocument
     if layout not in core_manual.LAYOUTS or style not in core_manual.STYLES:
-        raise BridgeError("BAD_VALUE", "layout must be booklet or single_page; "
+        raise BridgeError("BAD_VALUE", "layout must be booklet, single_page or cards; "
                           "style must be classic, color or pastel")
     drawing = DrawingDocument()
     drawing.path = path

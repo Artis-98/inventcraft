@@ -101,5 +101,36 @@ class ManualTest(unittest.TestCase):
             self.manual(layout="single_page")
 
 
+    def test_cards_flow_over_pages_at_one_scale(self):
+        # one step per move: the two caps go on in steps of their own, and
+        # twelve more steps push the manual over several pages
+        book = assembly.AssemblyDocument.load(self.path)
+        view = book.exploded[0]
+        for step in range(3, 15):
+            view.add(explode.Move(step=step, occurrences=[book.occurrences[step % 3].id],
+                                  distance=8))
+        book.save(self.path)
+        self.host.call("close_document", {"doc": self.doc})
+        self.doc = self.host.call("open_document", {"path": self.path})["doc"]
+        doc = self.manual(layout="cards", style="classic")
+        self.assertGreater(len(doc.sheets), 1)
+        steps = [v for s in doc.sheets for v in s.views if v.exploded]
+        self.assertEqual(sorted(v.step for v in steps), list(range(1, 15)))
+        # a part is drawn the same size on every step that is not shrunk to
+        # fill a page end
+        scales = sorted(v.scale for v in steps)
+        self.assertAlmostEqual(scales[len(scales)//2], scales[-1], places=6)
+        self.assertGreaterEqual(scales[0], 0.79*scales[-1])
+        finished = [v for s in doc.sheets for v in s.views if v.name == "Finished"]
+        self.assertEqual(len(finished), 1)
+        self.assertGreater(finished[0].scale, scales[-1])
+        self.assertFalse(any(v.shade_palette for s in doc.sheets for v in s.views))
+        self.assertEqual(views.Generator().rebuild(doc).errors, [])
+
+    def test_cards_put_many_part_types_on_pages_of_their_own(self):
+        doc = self.manual(layout="cards", style="pastel")
+        self.assertIn("Parts", [n.text for s in doc.sheets for n in s.annotations])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,7 +37,9 @@ ACTUAL_SIZE = 60.0        # hardware no longer than this is drawn 1:1
 NUMBER_SIZE = 16.0        # the step number's height, mm
 COUNT_SIZE = 5.0          # "4x"
 NAME_SIZE = 2.6
-LAYOUTS = ('booklet', 'single_page')
+LAYOUTS = ('booklet', 'single_page', 'cards')
+# part types in one row of a single-page inventory; it wraps to two
+PARTS_PER_ROW = 12
 STYLES = ('classic', 'color', 'pastel')
 PASTEL_PANELS = ('#f4edf9', '#ecf6f1', '#fff1e8', '#edf4fb')
 
@@ -146,7 +148,8 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
     if not files:
         raise ValueError("The assembly has no visible parts to show.")
     if len(steps) > 11:
-        raise ValueError("A single-page manual can show at most 11 steps. Use layout='booklet'.")
+        raise ValueError("A single-page manual can show at most 11 steps. "
+                         "Use layout='cards' or layout='booklet'.")
     columns = 1 if len(steps) <= 2 else 2 if len(steps) <= 7 else 3
     rows = math.ceil((len(steps) + 1) / columns)
     parts_by_step = {step: _step_items(assembly, view, step) for step in steps}
@@ -154,9 +157,12 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
     if any(len(items) > step_limit for items in parts_by_step.values()):
         raise ValueError("A step has too many part types for a readable single page. "
                          "Split that step or use layout='booklet'.")
-    if parts_page and len(files) > 12:
-        raise ValueError("A single-page inventory can show at most 12 part types. "
-                         "Use parts_page=false or layout='booklet'.")
+    if parts_page and len(files) > 2*PARTS_PER_ROW:
+        raise ValueError("A single-page inventory can show at most %d part types. "
+                         "Use layout='cards', parts_page=false or layout='booklet'."
+                         % (2*PARTS_PER_ROW))
+    # the inventory wraps onto a second row past one row's worth
+    part_rows = 1 if len(files) <= PARTS_PER_ROW else 2
 
     sheet = _new_page(doc, "Assembly")
     for kind, width_mm in (("visible", 0.23), ("outline", 0.27), ("smooth", 0.17)):
@@ -164,7 +170,7 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
     width, height = sheet.extent()
     margin, gap = 9.0, 3.0
     top = height - margin - 14.0
-    bottom = margin + (24.0 if parts_page else 0.0)
+    bottom = margin + ((4.0 + 20.0*part_rows) if parts_page else 0.0)
     usable = width - 2*margin
     card_w = (usable - (columns-1)*gap) / columns
     card_h = min(115.0, (top - bottom - (rows-1)*gap) / rows)
@@ -245,17 +251,277 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
     _note(doc,sheet,holder,"%d pieces" % total,width-margin,height-margin-8,
           3.1,align="right")
     if parts_page:
-        sheet.panels.append(dwg.PaperPanel(margin,margin,usable,20.0,"#f5f6f8"))
-        _note(doc,sheet,holder,"Parts",margin+4,margin+15.0,3.3,bold=True)
-        cell = (usable-24)/len(files)
+        panel_h = 20.0*part_rows
+        sheet.panels.append(dwg.PaperPanel(margin,margin,usable,panel_h,"#f5f6f8"))
+        _note(doc,sheet,holder,"Parts",margin+4,margin+panel_h-5.0,3.3,bold=True)
+        per_row = math.ceil(len(files)/part_rows)
+        cell = min((usable-24)/per_row, 22.0)
         for index,(path,ids) in enumerate(files.items()):
-            left = margin+22+index*cell
-            thumb,_ = part_view(sheet,path,left+cell/2,margin+12.2,cell-3,8.8,exact=True)
+            row, col = divmod(index, per_row)
+            left = margin+22+col*cell
+            base = margin+20.0*(part_rows-1-row)
+            thumb,_ = part_view(sheet,path,left+cell/2,base+12.2,cell-3,8.8,exact=True)
             if thumb is not None:
-                _note(doc,sheet,thumb,"%dx" % len(ids),left+cell/2,margin+2.5,
+                _note(doc,sheet,thumb,"%dx" % len(ids),left+cell/2,base+2.5,
                       2.5,bold=True,align="centre")
     doc.modified = True
     return [sheet]
+
+
+# --------------------------------------------------- adaptive step cards
+# A page is a grid of 2 columns by 8 half rows. A card is one column or
+# both, and 2 to 8 half rows tall: whatever its step's picture needs at the
+# one scale the manual is drawn at, so a part is the same size on every
+# card and a card grows only because the model grows. Only a step too big
+# for a whole page is drawn smaller.
+CARD_SIZES = ((1, 2), (1, 3), (1, 4), (2, 2), (2, 3), (2, 4), (2, 5),
+              (2, 6), (2, 8))                     # (columns, half rows)
+HALF_ROWS = 8
+
+
+def _cards_manual(doc, assembly, assembly_path, view, files, heading,
+                  parts_page, style, palette, fill_opacity, part_view,
+                  direction, up):
+    steps = view.steps()
+    if not files:
+        raise ValueError("The assembly has no visible parts to show.")
+    for kind, width_mm in (("visible", 0.23), ("outline", 0.27), ("smooth", 0.17)):
+        doc.styles[kind].line_width = width_mm
+    first = _new_page(doc, "Assembly")
+    width, height = first.extent()
+    margin, gap, head, strip_h, label_h = 9.0, 3.0, 14.0, 15.0, 12.0
+    top = height - margin - head
+    usable = width - 2*margin
+    cell_w = (usable - gap) / 2
+    # a half row with its share of the gap under it
+    cell_h = (top - margin + gap) / HALF_ROWS
+
+    def card_box(cols, rows):
+        return (cols*cell_w + (cols-1)*gap, rows*cell_h - gap)
+
+    # every step's picture, its size on paper at scale 1
+    cards = []
+    for step in [*steps, None]:
+        shape = (explode.exploded_shape(assembly, view, step)
+                 if step is not None else assembly.shape)
+        projected = hlr.project(shape, direction, up, hidden=False,
+                                tangents=False, fast=True)
+        if projected.ok:
+            bx0, by0, bx1, by1 = projected.box
+            span = (max(bx1-bx0, 1.0), max(by1-by0, 1.0))
+        else:
+            box = kernel.bounding_box(shape)
+            span = _span(box, direction, up)
+        items = _step_items(assembly, view, step) if step is not None else []
+        cards.append({"step": step, "shape": shape, "span": span, "items": items})
+
+    def room(size, card):
+        w, h = card_box(*size)
+        strip = strip_h if card["items"] else 0.0
+        return w - 12.0, h - label_h - strip - 4.0
+
+    def fit(size, card):
+        rw, rh = room(size, card)
+        return min(rw/card["span"][0], rh/card["span"][1])
+
+    # the manual's one scale: what lets a typical step sit in one cell.
+    # A step too big for a whole page at it is drawn smaller, alone on its
+    # page; the steps before it keep their size (a big model's late steps)
+    small = sorted(fit(CARD_SIZES[0], c) for c in cards[:-1]) or [fit(CARD_SIZES[0], cards[-1])]
+    scale = small[len(small)//2]
+    for card in cards:
+        card["size"] = next((size for size in CARD_SIZES
+                             if fit(size, card) >= scale*0.999), CARD_SIZES[-1])
+        card["scale"] = min(scale, fit(card["size"], card))
+    # the finished model is the picture on the box: at least half a page,
+    # and drawn to fill its card
+    finished = cards[-1]
+    if finished["size"][0] < 2 or finished["size"][1] < 4:
+        finished["size"] = (2, max(4, finished["size"][1]))
+    finished["scale"] = fit(finished["size"], finished)
+
+    # place cards in reading order, each in the first free space at or
+    # after the one before it; a new page when it does not fit
+    pages, page, used, last = [], [], set(), 0
+
+    def cells(pos, size):
+        row, col = divmod(pos, 2)
+        cols, rows = size
+        if col + cols > 2 or row + rows > HALF_ROWS:
+            return None
+        return {(row + r, col + c) for r in range(rows) for c in range(cols)}
+
+    def first_free(size):
+        for pos in range(last, 2*HALF_ROWS):
+            want = cells(pos, size)
+            if want is not None and not want & used:
+                return pos, want
+        return None
+
+    for card in cards:
+        spot = first_free(card["size"])
+        if spot is None and page and card is not cards[-1]:
+            # rather than leave the end of a page empty, a step may be
+            # drawn up to a fifth smaller to fit what is left
+            for size in sorted(CARD_SIZES, key=lambda z: -z[0]*z[1]):
+                if (size[0]*size[1] < card["size"][0]*card["size"][1]
+                        and fit(size, card) >= 0.8*scale):
+                    spot = first_free(size)
+                    if spot is not None:
+                        card["size"] = size
+                        card["scale"] = min(card["scale"], fit(size, card))
+                        break
+        if spot is None:
+            pages.append(page)
+            page, used = [], set()
+            spot = 0, cells(0, card["size"])
+        last, want = spot
+        used |= want
+        page.append((card, last // 2, last % 2))
+    pages.append(page)
+    lowest = max(r for r, c in used) + 1
+    free_rows = HALF_ROWS - lowest      # half rows left on the last page
+
+    strip_parts = parts_page and len(files) <= 2*PARTS_PER_ROW
+    part_rows = (1 if len(files) <= PARTS_PER_ROW else 2) if strip_parts else 0
+    needed = math.ceil((20.0*part_rows + gap) / cell_h) if part_rows else 0
+    # the finished card gives up half rows (down to half a page) so the
+    # parts fit under it rather than on a page of their own
+    if part_rows and free_rows < needed and finished["size"][1] - (needed - free_rows) >= 4:
+        finished["size"] = (2, finished["size"][1] - (needed - free_rows))
+        finished["scale"] = fit(finished["size"], finished)
+        free_rows = needed
+    parts_fit_last = part_rows and free_rows >= needed
+    # and takes whatever the last page has left under it
+    spare = free_rows - (needed if parts_fit_last else 0)
+    if spare > 0 and pages[-1][-1][0] is finished:
+        finished["size"] = (2, finished["size"][1] + spare)
+        finished["scale"] = fit(finished["size"], finished)
+
+    panel_colours = PASTEL_PANELS if style == "pastel" else ("#f5f6f8",)
+    assembly_ref = _ref(doc, assembly_path)
+    total = sum(len(ids) for ids in files.values())
+    sheets, index = [], 0
+    for number, placed in enumerate(pages):
+        sheet = first if number == 0 else _new_page(doc, "Assembly %d" % (number + 1))
+        sheets.append(sheet)
+        holder = None
+        for card, row, col in placed:
+            w, h = card_box(*card["size"])
+            x = margin + col*(cell_w + gap)
+            y = top - row*cell_h
+            step, items = card["step"], card["items"]
+            sheet.panels.append(dwg.PaperPanel(
+                x, y-h, w, h, panel_colours[index % len(panel_colours)]))
+            index += 1
+            strip = strip_h if items else 0.0
+            picture_h = h - label_h - strip
+            main = View(kind=dwg.BASE,
+                        name="Step %d" % step if step is not None else "Finished",
+                        orientation="iso", scale=card["scale"],
+                        x=x+w/2, y=y-h+strip+picture_h/2,
+                        display=SHADED, shade_palette=palette,
+                        fill_opacity=fill_opacity, label_visible=False,
+                        tangents=False,
+                        exploded=view.name if step is not None else "",
+                        step=step or 0, arrows=True)
+            main.ref = assembly_ref
+            doc.add_view(sheet, main)
+            holder = holder or main
+            if step is None:
+                _note(doc, sheet, main, "Finished", x+4, y-8, 3.8, bold=True)
+            else:
+                _note(doc, sheet, main, str(step), x+4, y-9.2, 6.1, bold=True)
+                title = view.titles.get(step, "")
+                if title:
+                    line_width = int((w-20)/1.44)
+                    lines = textwrap.wrap(title, max(12, line_width))
+                    if len(lines) > 2:
+                        lines[1] = textwrap.shorten(" ".join(lines[1:]),
+                                                    width=line_width, placeholder="...")
+                    _note(doc, sheet, main, "\n".join(lines[:2]), x+16, y-6,
+                          2.7, bold=True)
+            if not items:
+                continue
+            per_row = max(len(items), 1)
+            cell = min(23.0, (w-8)/per_row)
+            strip_x, strip_y = x+4, y-h+2.5
+            sheet.panels.append(dwg.PaperPanel(strip_x, strip_y-0.8, w-8,
+                                              strip-1.6, "#ffffff"))
+            for item, (path, count) in enumerate(items):
+                left = strip_x + item*cell
+                compact = cell < 17
+                thumb, _ = part_view(sheet, path,
+                                     left+cell*(0.5 if compact else 0.38),
+                                     strip_y+(8.3 if compact else 5.5),
+                                     cell*(0.82 if compact else 0.58),
+                                     6.0 if compact else 8.5, exact=True)
+                if thumb is None:
+                    continue
+                text = "%dx" % count
+                if compact:
+                    _note(doc, sheet, thumb, text, left+cell/2, strip_y+0.7,
+                          min(2.4, cell/len(text)), bold=True, align="centre")
+                else:
+                    _note(doc, sheet, thumb, text, left+cell*0.76, strip_y+3.4,
+                          min(2.65, cell*0.36/len(text)), bold=True)
+        if number == 0:
+            _note(doc, sheet, holder, heading, margin, height-margin-8, 6.2, bold=True)
+            _note(doc, sheet, holder, "%d pieces" % total, width-margin,
+                  height-margin-8, 3.1, align="right")
+        else:
+            _note(doc, sheet, holder, heading, margin, height-margin-8, 3.6, bold=True)
+        _note(doc, sheet, holder, "%d" % (number + 1), width/2, margin-5.5,
+              2.8, align="centre")
+
+    if not parts_page:
+        doc.modified = True
+        return sheets
+    entries = list(files.items())
+    if parts_fit_last:
+        sheet = sheets[-1]
+        panel_h = 20.0*part_rows
+        holder = None
+        per_row = math.ceil(len(entries)/part_rows)
+        cell = min((usable-24)/per_row, 22.0)
+        sheet.panels.append(dwg.PaperPanel(margin, margin, usable, panel_h, "#f5f6f8"))
+        for i, (path, ids) in enumerate(entries):
+            r, c = divmod(i, per_row)
+            left = margin + 22 + c*cell
+            base = margin + 20.0*(part_rows-1-r)
+            thumb, _ = part_view(sheet, path, left+cell/2, base+12.2, cell-3, 8.8,
+                                 exact=True)
+            if thumb is not None:
+                holder = holder or thumb
+                _note(doc, sheet, thumb, "%dx" % len(ids), left+cell/2, base+2.5,
+                      2.5, bold=True, align="centre")
+        if holder is not None:
+            _note(doc, sheet, holder, "Parts", margin+4, margin+panel_h-5.0, 3.3,
+                  bold=True)
+    else:
+        # many part types: a grid on pages of their own
+        per_row, row_h = 8, 24.0
+        cell = usable/per_row
+        rows_fit = int((top - margin) // row_h)
+        for start in range(0, len(entries), per_row*rows_fit):
+            sheet = _new_page(doc, "Parts %d" % (start // (per_row*rows_fit) + 1))
+            sheets.append(sheet)
+            holder = None
+            for i, (path, ids) in enumerate(entries[start:start + per_row*rows_fit]):
+                r, c = divmod(i, per_row)
+                cx = margin + (c + 0.5)*cell
+                cy = top - r*row_h - row_h/2 + 2.0
+                thumb, _ = part_view(sheet, path, cx, cy, cell-4, row_h-9, exact=True)
+                if thumb is None:
+                    continue
+                holder = holder or thumb
+                _note(doc, sheet, thumb, "%dx" % len(ids), cx, cy-row_h/2+1.0,
+                      2.5, bold=True, align="centre")
+            if holder is not None:
+                _note(doc, sheet, holder, "Parts", margin, height-margin-8, 3.6,
+                      bold=True)
+    doc.modified = True
+    return sheets
 
 
 def build(doc, assembly_path: str, view_name: str, library=None,
@@ -269,7 +535,7 @@ def build(doc, assembly_path: str, view_name: str, library=None,
     from .parts import PartLibrary
 
     if layout not in LAYOUTS:
-        raise ValueError("layout must be booklet or single_page")
+        raise ValueError("layout must be booklet, single_page or cards")
     if style not in STYLES:
         raise ValueError("style must be classic, color or pastel")
     if not 0.0 <= fill_opacity <= 1.0:
@@ -311,6 +577,10 @@ def build(doc, assembly_path: str, view_name: str, library=None,
         doc.add_view(sheet, v)
         return v, scale
 
+    if layout == "cards":
+        return _cards_manual(doc, assembly, assembly_path, view, files,
+                             heading, parts_page, style, palette, fill_opacity,
+                             part_view, direction, up)
     if layout == "single_page":
         return _compact_manual(doc, assembly, assembly_path, view, files,
                                heading, parts_page, style, palette, fill_opacity,

@@ -2200,6 +2200,8 @@ async def manual(ctx: Context, doc: str = "", view: str = "",
     (every part with "4x", small bought hardware at actual size), then a
     page per step with a big step number, a box of what goes on and how
     many, and the assembly at that step with dashed trails and arrows.
+    layout="cards" is the same card style, eight steps to a page over as
+    many pages as needed, finished model last, for bigger models.
     layout="single_page" puts all steps, per-step part callouts and, when
     parts_page is true, the inventory on one A4 for small assemblies.
     style: classic is grayscale, color uses the model's colors, and pastel
