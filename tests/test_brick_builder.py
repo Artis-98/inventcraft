@@ -6,8 +6,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface  # noqa: E402
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier  # noqa: E402
 from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: E402
+from OCP.TopAbs import TopAbs_IN, TopAbs_OUT  # noqa: E402
 from OCP.TopoDS import TopoDS  # noqa: E402
+from OCP.gp import gp_Pnt  # noqa: E402
 
 from inventcraft.bridge.host import InProcessHost  # noqa: E402
 from inventcraft.core import kernel  # noqa: E402
@@ -96,6 +99,12 @@ for family, title in PART_FAMILIES:
     check("%s can be built as one valid solid" % title, result["ok"]
           and len(kernel.explore(shape, kernel.TopAbs_SOLID)) == 1
           and BRepCheck_Analyzer(shape).IsValid())
+    if family in {"ramp", "step"}:
+        width = 16 - options["body_gap"]
+        states = [BRepClass3d_SolidClassifier(shape, gp_Pnt(4, y, z), 1e-6).State()
+                  for y, z in ((0.05, 6), (width - 0.05, 6), (4, 0.5))]
+        check("%s has flush sides and an open underside" % title,
+              states == [TopAbs_IN, TopAbs_IN, TopAbs_OUT])
     host.call("close_document", {"doc": doc})
 
 config = read_values([Field("parts", "List", TEXT), *catalog_fields()[3:]], {

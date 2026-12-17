@@ -62,7 +62,8 @@ def circle_steps(name, tag, xy, radius, origin, distance, bore=None,
 
 def part_features(label, kind, w, d, h, paint, profile="reference",
                   stud_adjustment=0, grip_adjustment=0, *, wall_thickness=None,
-                  roof_thickness=None, ridge_width=1.2, body_gap=None):
+                  roof_thickness=None, ridge_width=1.2, body_gap=None,
+                  exterior_height=None):
     printing = profile == "print"
     gap = (PRINT_GAP if printing else 0) if body_gap is None else body_gap
     a, b = w * PITCH - gap, d * PITCH - gap
@@ -77,7 +78,8 @@ def part_features(label, kind, w, d, h, paint, profile="reference",
     post_radius = POST_RADIUS if printing else 1.6
     steps = [
         {"op": "primitive", "kind": "box", "name": "Outer shell",
-         "body_name": label, "a": a, "b": b, "c": h},
+         "body_name": label, "a": a, "b": b,
+         "c": h if exterior_height is None else exterior_height},
         {"op": "fillet", "name": "Rounded outer corners",
          "radius": 0.25 if printing else 0.10, "edges": {"along": "z"}},
         {"op": "primitive", "kind": "box", "name": "Underside recess",
@@ -400,7 +402,7 @@ def make_catalog_part(values, *, paint=TRACK):
         label, kind, w, d, PLATE if thin else BRICK, paint, "print",
         values["stud_diameter"] - 5, grip - (PITCH - gap - 2*1.515),
         wall_thickness=wall, roof_thickness=roof, ridge_width=values["ridge_width"],
-        body_gap=gap,
+        body_gap=gap, exterior_height=BRICK if family in {"ramp", "step"} else None,
     )
 
     def add_studs(coordinates, origin, normal, horizontal, side):
@@ -416,22 +418,25 @@ def make_catalog_part(values, *, paint=TRACK):
         add_studs(centers, (0, 0, PLATE - 0.1), (0, 0, 1), (1, 0, 0), "+z")
 
     if family in {"ramp", "step"}:
-        # The sloped or stepped cap leaves one flat stud row at the high end.
+        # Trim the full-height shell so the sides and rounded corners
+        # run continuously from the base to the ramp or step.
         run = PITCH - gap
-        points = [(0.1, PLATE - 0.1), (a - 0.1, PLATE - 0.1),
-                  (a - 0.1, PLATE + 0.7)]
+        low = PLATE + 0.7
+        end = a + 0.1
         if family == "step":
-            points += [(run, PLATE + 0.7), (run, BRICK)]
+            points = [(run, low), (end, low), (end, BRICK + 0.1),
+                      (run, BRICK + 0.1)]
         else:
-            points += [(run, BRICK)]
-        points.append((0.1, BRICK))
+            end_height = low - (BRICK - low) * (end - a) / (a - run)
+            points = [(run, BRICK), (end, end_height), (end, BRICK + 0.1),
+                      (run, BRICK + 0.1)]
         steps.extend([
-            {"op": "sketch", "id": "cap", "name": "Cap section",
-             "plane": {"origin": [0, b - 0.15, 0], "normal": [0, -1, 0], "x": [1, 0, 0]},
+            {"op": "sketch", "id": "profile_trim", "name": "Top profile trim",
+             "plane": {"origin": [0, b + 0.1, 0], "normal": [0, -1, 0], "x": [1, 0, 0]},
              "entities": [{"line": [list(start), list(end)]}
                           for start, end in zip(points, points[1:] + points[:1])]},
-            {"op": "extrude", "name": "Cap", "sketch": "$cap", "profiles": "outer",
-             "distance": b - 0.3, "operation": "join"},
+            {"op": "extrude", "name": "Trim top profile", "sketch": "$profile_trim",
+             "profiles": "outer", "distance": b + 0.2, "operation": "cut"},
         ])
         centers = [((PITCH - gap)/2, (y + 0.5)*PITCH - gap/2) for y in range(d)]
         add_studs(centers, (0, 0, BRICK - 0.1), (0, 0, 1), (1, 0, 0), "+z")
