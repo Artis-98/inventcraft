@@ -1287,17 +1287,32 @@ class Document:
             remote = REMOTE
             report = None
             if remote is not None and REUSE_RESULTS:
-                cost = (walked or self._walk())[1]
-                if cost >= REMOTE_AFTER or (ahead is not None
-                                            and ahead.holds(self)):
-                    self._again = False
-                    self._rebuilding = True
-                    try:
-                        report = remote(self)
-                    except Exception:
-                        report = None
-                    finally:
-                        self._rebuilding = False
+                # On a cold multi-body build that can fan out across multiple
+                # workers in parallel, run _rebuild_here() (which uses WAIT to
+                # keep the UI live while fanning out across all workers) rather
+                # than shipping the whole tree to a single serial worker.
+                use_parallel_here = False
+                if (not self._built
+                        and os.environ.get("INVENTCRAFT_NO_WORKERS") != "1"):
+                    from . import compute, workers
+                    if workers.is_enabled():
+                        lim = (len(self.features)
+                               if self.rollback_index is None
+                               else self.rollback_index)
+                        if compute.independent_body_branches(self, lim) is not None:
+                            use_parallel_here = True
+                if not use_parallel_here:
+                    cost = (walked or self._walk())[1]
+                    if cost >= REMOTE_AFTER or (ahead is not None
+                                                and ahead.holds(self)):
+                        self._again = False
+                        self._rebuilding = True
+                        try:
+                            report = remote(self)
+                        except Exception:
+                            report = None
+                        finally:
+                            self._rebuilding = False
             if report is None:
                 # Built here, but guarded all the same: a build here can
                 # wait for a worker too, a file being translated say, with
@@ -1352,9 +1367,25 @@ class Document:
                     k == key for k, _b in self._built.get(feature.id, ())):
                 missed = True
             if missed:
-                if feature.id not in self._costs and unknown is None:
-                    unknown = UNKNOWN_COST + self._weight() * 0.5 / 10000.0
-                cost += self._costs.get(feature.id, unknown)
+                if feature.id not in self._costs:
+                    if unknown is None:
+                        unknown = UNKNOWN_COST + self._weight() * 0.5 / 10000.0
+                    # Unbuilt heavy geometry ops (lofts, combines, sweeps,
+                    # shells, fillets) cost far more than a datum plane; give
+                    # them realistic weights so cold loads offload instead of
+                    # freezing the GUI main thread.
+                    ftype = getattr(feature, "type_name", "")
+                    heavy_guess = {
+                        "combine": 0.50,
+                        "loft": 0.25,
+                        "sweep": 0.25,
+                        "shell": 0.20,
+                        "fillet": 0.15,
+                        "chamfer": 0.10,
+                    }.get(ftype, unknown)
+                    cost += max(unknown, heavy_guess)
+                else:
+                    cost += self._costs[feature.id]
             chain = key
         return chain, cost
 
@@ -1491,7 +1522,24 @@ class Document:
                 restored = True
                 chain = final
 
+        parallel_done: set = set()
+        if (not restored and not self._built and limit > 0
+                and os.environ.get("INVENTCRAFT_NO_WORKERS") != "1"):
+            from . import compute, workers
+            if workers.is_enabled():
+                plan = compute.independent_body_branches(self, limit)
+                if plan is not None:
+                    branches, covered = plan
+                    if compute.rebuild_branches_parallel(
+                            self, ctx, branches, report, wait=WAIT):
+                        parallel_done = covered
+
         for i, feature in enumerate(self.features):
+            if feature.id in parallel_done:
+                if reuse and i < limit:
+                    chain = _fingerprint(chain, _definition(
+                        feature, scope, ctx.base_dir))
+                continue
             feature.error = ""
             if restored:
                 # the bodies came off the disk without building, but a
@@ -1570,10 +1618,14 @@ class Document:
                     if all(key != k for k, _b in entries):
                         entries.append((key, built))
             self._built = kept
-        if reuse and RESULTS_ON_DISK and not restored and self._built_now \
+        built_cost = (
+            sum(self._costs.get(fid, 0.0) for fid in self._built_now)
+            + ((time.perf_counter() - start) if parallel_done else 0.0)
+        )
+        if reuse and RESULTS_ON_DISK and not restored \
+                and (self._built_now or parallel_done) \
                 and limit == len(self.features) and not report.errors \
-                and sum(self._costs.get(fid, 0.0) for fid
-                        in self._built_now) > DISK_AFTER:
+                and built_cost > DISK_AFTER:
             _results_to_disk(chain, ctx)
         # sent back by a worker, so the window knows what its answer is for
         self._chain = chain if reuse else None
