@@ -5291,6 +5291,32 @@ class MainWindow(QtWidgets.QMainWindow):
         for shape in found:
             self.viewport.draw_shape(shape, C.highlight, 3.0)
 
+    def _follow_plane_picker(self) -> None:
+        """A plane tool's picker follows the part: a work plane deleted or
+        moved while it is up goes or moves with it, instead of staying on
+        screen to be clicked and sketched on (GitHub #76)."""
+        vp = self.viewport
+        planes = self.document.planes
+        shown = dict(vp._plane_picker)
+        keep = {key: planes[key] for key in shown if key in planes}
+
+        def same(key):
+            try:
+                return (vp._plane_picker_planes.get(key).to_dict()
+                        == keep[key].to_dict())
+            except Exception:
+                return False
+        if len(keep) == len(shown) and all(same(k) for k in keep):
+            return
+        vp.blockSignals(True)
+        try:
+            if keep:
+                vp.show_plane_picker(keep, self._picker_size())
+            else:
+                vp.hide_plane_picker()
+        finally:
+            vp.blockSignals(False)
+
     def _draw_visible_planes(self) -> None:
         """Keep the switched-on datum and work planes on screen.
 
@@ -5299,6 +5325,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         if self.editor.active or self.viewport.plane_picker_active:
             self.viewport.hide_planes()
+            if self.viewport.plane_picker_active:
+                self._follow_plane_picker()
             self.viewport.redraw()
             return
         self.viewport.show_planes(self.document.visible_planes(),

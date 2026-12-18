@@ -351,6 +351,7 @@ class Viewport(QtWidgets.QWidget):
         self._overlay: List[AIS_InteractiveObject] = []
         self._preview: List[AIS_InteractiveObject] = []
         self._plane_picker: Dict[str, AIS_Shape] = {}
+        self._plane_picker_planes: Dict[str, SketchPlane] = {}
         self._plane_labels: List[AIS_InteractiveObject] = []
         self._plane_display: Dict[str, AIS_Shape] = {}
         self._plane_display_labels: List[AIS_InteractiveObject] = []
@@ -2983,6 +2984,7 @@ class Viewport(QtWidgets.QWidget):
                 self._overlay.remove(ais)
             self.context.Activate(ais, SEL_SHAPE, True)
             self._plane_picker[key] = ais
+            self._plane_picker_planes[key] = plane
 
             label = plane.to_3d(size * 0.62, size * 0.78)
             suffix = " Plane" if key in colours else ""
@@ -3001,6 +3003,7 @@ class Viewport(QtWidgets.QWidget):
         for label in self._plane_labels:
             self.context.Remove(label, False)
         self._plane_picker = {}
+        self._plane_picker_planes = {}
         self._plane_labels = []
         self.plane_picker_dismissed.emit()
         self.redraw()
