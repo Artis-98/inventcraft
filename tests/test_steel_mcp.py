@@ -66,11 +66,25 @@ async def main(folder):
     cfg = str(folder/"config")
     os.environ["INVENTCRAFT_CONFIG_DIR"] = cfg
     from inventcraft.core import plugins
-    plugins.switch("steel_connections", True)
     params = StdioServerParameters(
         command=sys.executable, cwd=str(ROOT),
         args=["-m", "inventcraft.mcp", "--host", "headless", "--tools", "+frames"],
         env=dict(os.environ, PYTHONPATH=str(ROOT), INVENTCRAFT_ALLOW_DIRS=str(folder)))
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            reply = await session.call_tool("frame_railing", dict(
+                folder=str(folder/"standalone"), size="30 x 30 x 2", pickets=3))
+            assert not reply.is_error, str(reply.content)[:500]
+            result = json.loads(reply.content[-1].text)
+            assert len(result["ids"]["posts"]) == 4 and len(result["ids"]["pickets"]) == 9
+            assert Path(result["path"]).is_file()
+            frame_path = next((folder/"standalone").rglob("Frame0001.icasm"))
+            opened = await session.call_tool("open_document", dict(path=str(frame_path)))
+            frame_id = json.loads(opened.content[-1].text)["doc"]
+            checked = await session.call_tool("assembly_check", dict(doc=frame_id))
+            assert json.loads(checked.content[-1].text)["ok"], str(checked.content)[:500]
+    plugins.switch("steel_connections", True)
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()

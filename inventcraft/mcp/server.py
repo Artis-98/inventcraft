@@ -2823,11 +2823,12 @@ async def frame_railing(ctx: Context, length: float = 3000, height: float = 1100
             or 2+bays*(1+rail_count+pickets) > 100
             or not all(math.isfinite(x) and 0 < x <= 100000 for x in (length, height))):
         return _failed(dict(kind="BAD_VALUE", message="Check size and dimensions (max 100 members)."))
+    length, height = round(length, 3), round(height, 3)
     pitch = (length-width)/bays
     clear = pitch-width
     post = height-width
     spacing = post/(rail_count+1)
-    if clear <= pickets*width or spacing <= width:
+    if clear <= pickets*width+.1 or spacing <= width+.1:
         return _failed(dict(kind="BAD_VALUE", message="No clearance for these rails or pickets."))
     entities = []
     roles = []
@@ -2835,20 +2836,25 @@ async def frame_railing(ctx: Context, length: float = 3000, height: float = 1100
 
     def line(role, x, z, u, v):
         roles.append(role)
-        lengths[role] = round(math.hypot(u-x, v-z), 6)
+        lengths.setdefault(role, []).append(round(math.hypot(u-x, v-z), 3))
         entities.append({"line": [[x, z], [u, v]]})
 
-    for i in range(bays+1):
-        x = i*pitch+width/2
+    # Use shared endpoints on the member cut-length grid. Independently
+    # rounding repeated 1/3 mm spans produces interference at the posts.
+    posts = [round(i*pitch+width/2, 3) for i in range(bays+1)]
+    for x in posts:
         line("posts", x, 0, x, post)
     line("top", 0, post+width/2, length, post+width/2)
     for i in range(bays):
-        left = i*pitch+width
+        left, right = posts[i]+width/2, posts[i+1]-width/2
+        bottom = 0
         for j in range(1, rail_count+1):
-            line("rails", left, j*spacing, left+clear, j*spacing)
+            z = round(j*spacing, 3)
+            line("rails", left, z, right, z)
+            bottom = z+width/2
         for j in range(1, pickets+1):
-            x = left-width/2+j*pitch/(pickets+1)
-            line("pickets", x, rail_count*spacing+width/2 if rail_count else 0, x, post)
+            x = round(posts[i]+j*(posts[i+1]-posts[i])/(pickets+1), 3)
+            line("pickets", x, bottom, x, post)
     plan = dict(size=size, pitch_mm=pitch, lengths_mm=lengths,
                 counts={k: roles.count(k) for k in lengths},
                 note="Geometry only. Verify loads, openings and fixings separately.")
