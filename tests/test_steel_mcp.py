@@ -68,7 +68,7 @@ async def main(folder):
     from inventcraft.core import plugins
     params = StdioServerParameters(
         command=sys.executable, cwd=str(ROOT),
-        args=["-m", "inventcraft.mcp", "--host", "headless", "--tools", "+frames"],
+        args=["-m", "inventcraft.mcp", "--host", "headless", "--tools", "+frames,+sheetmetal"],
         env=dict(os.environ, PYTHONPATH=str(ROOT), INVENTCRAFT_ALLOW_DIRS=str(folder)))
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
@@ -79,6 +79,22 @@ async def main(folder):
             result = json.loads(reply.content[-1].text)
             assert len(result["ids"]["posts"]) == 4 and len(result["ids"]["pickets"]) == 9
             assert Path(result["path"]).is_file()
+            caps = dict(doc=result["doc"], action="end_plate", args=dict(
+                members=result["ids"]["top"], end="both", thickness=2.5, offset=-1,
+                pattern="single", diameter=12, corner="bottom_right"))
+            preview = await session.call_tool("frame_tool", dict(caps, dry_run=True))
+            assert not preview.is_error, str(preview.content)[:500]
+            assert len(json.loads(preview.content[-1].text)["plates"]) == 2
+            placed = await session.call_tool("frame_tool", caps)
+            assert not placed.is_error, str(placed.content)[:500]
+            assert (await session.call_tool("frame_tool", caps)).is_error
+            for plate in json.loads(placed.content[-1].text)["plates"]:
+                opened = await session.call_tool("open_document", dict(path=plate["path"]))
+                part = json.loads(opened.content[-1].text)["doc"]
+                flat = await session.call_tool("flat_pattern", dict(doc=part))
+                assert not flat.is_error, str(flat.content)[:500]
+                info = json.loads(flat.content[-1].text)
+                assert info["thickness"] == 2.5 and info["width"] == 28 and info["holes"] == 1, info
             frame_path = next((folder/"standalone").rglob("Frame0001.icasm"))
             opened = await session.call_tool("open_document", dict(path=str(frame_path)))
             frame_id = json.loads(opened.content[-1].text)["doc"]

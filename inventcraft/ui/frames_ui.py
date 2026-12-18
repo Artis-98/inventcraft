@@ -1110,6 +1110,134 @@ TREATMENT_SETUP = {
 }
 
 
+class EndPlateDialog(PickingDialog):
+    """Select members in one frame and preview native sheet-metal caps."""
+
+    def __init__(self, host, fid=0, members=()):
+        super().__init__(host)
+        from ..core import end_plates
+        self.setWindowTitle("End Plate")
+        self.original = self.doc
+        self._member_segments()
+        self.keys = [("m", fid, mid) for mid in members if ("m", fid, mid) in self._lines]
+        layout = QtWidgets.QVBoxLayout(self)
+        self.selection = QtWidgets.QLabel()
+        layout.addWidget(self.selection)
+        form = QtWidgets.QFormLayout()
+        layout.addLayout(form)
+
+        def choice(label, options):
+            box = QtWidgets.QComboBox()
+            for title, value in options:
+                box.addItem(title, value)
+            form.addRow(label, box)
+            return box
+
+        def mm(label, value, low=0.01):
+            field = QtWidgets.QDoubleSpinBox()
+            field.setRange(low, 1000)
+            field.setSuffix(" mm")
+            field.setValue(value)
+            field.setSingleStep(.5)
+            field.valueChanged.connect(self.schedule_preview)
+            form.addRow(label, field)
+            return field
+
+        self.end = choice("Member end", [("Both", "both"), ("Start", "start"), ("End", "end")])
+        self.thickness = mm("Sheet thickness", 3)
+        self.offset = mm("Edge offset (+ out / − in)", 0, -1000)
+        self.pattern = choice("Galvanizing holes", [("None", "none"), ("Inside corners", "corners"),
+                                                    ("One corner", "single")])
+        self.corner = choice("Section corner", [(k.replace("_", " ").title(), k)
+                                                 for k in end_plates.CORNERS])
+        self.diameter = mm("Hole diameter", 8)
+        self.clearance = mm("Clearance to profile", 1, 0)
+        self.end.currentIndexChanged.connect(self.schedule_preview)
+        self.corner.currentIndexChanged.connect(self.schedule_preview)
+        self.pattern.currentIndexChanged.connect(self.pattern_changed)
+        note = QtWidgets.QLabel("Channels use the web side. "+end_plates.NOTE)
+        note.setWordWrap(True)
+        note.setFixedWidth(350)
+        layout.addWidget(note)
+        buttons = QtWidgets.QDialogButtonBox()
+        self.create = buttons.addButton("Create and save", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.install)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self._listen()
+        self.pattern_changed()
+        self.changed()
+
+    def pattern_changed(self):
+        pattern = self.pattern.currentData()
+        self.corner.setEnabled(pattern == "single")
+        for field in (self.diameter, self.clearance):
+            field.setEnabled(pattern != "none")
+        if pattern != "none":
+            self.diameter.setValue(16 if pattern == "single" else 8)
+        self.schedule_preview()
+
+    def picked_keys(self):
+        return self.keys
+
+    def clicked(self, key, pos):
+        if key in self.keys:
+            self.keys.remove(key)
+            self.changed()
+        elif key:
+            self.boxed([key])
+
+    def boxed(self, keys):
+        for key in keys:
+            if key not in self.keys and (not self.keys or key[1] == self.keys[0][1]):
+                self.keys.append(key)
+        self.changed()
+
+    def changed(self):
+        self.selection.setText("%d selected. Click members to toggle." % len(self.keys))
+        self.create.setEnabled(bool(self.keys))
+        self._redraw()
+        self.schedule_preview()
+
+    def prepare(self):
+        from ..core import end_plates
+        if self.doc is not self.original or not self.keys:
+            raise ValueError("Select members in the original assembly.")
+        frame = load_frame(self.doc, self.keys[0][1])
+        args = dict(members=[k[2] for k in self.keys], end=self.end.currentData(),
+                    thickness=self.thickness.value(), offset=self.offset.value(),
+                    pattern=self.pattern.currentData(), corner=self.corner.currentData(),
+                    diameter=self.diameter.value(), clearance=self.clearance.value())
+        return frame, end_plates.plan(frame, args)
+
+    def preview_solids(self):
+        if not self.keys:
+            return []
+        _, parts = self.prepare()
+        location = frame_location(self.doc, self.keys[0][1])
+        return [part.shape.Moved(at.location()).Moved(location) for part, at, _ in parts]
+
+    def install(self):
+        from ..core import end_plates, plugins
+        try:
+            frame, parts = self.prepare()
+            if not frame.path or frame.modified:
+                raise ValueError("Save the frame before adding end plates.")
+            folder = plugins.unique_folder(frame.base_dir, "End plates")
+            frame_step(self.doc, self.keys[0][1], new_folders=[folder])
+            try:
+                end_plates.install(frame, parts, folder)
+            except Exception:
+                self.doc.undo()
+                self.host.assembly_ui.rebuild()
+                raise
+            frame_changed(self.host, frame)
+            self.accept()
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "End Plate", str(exc))
+
+
 class EndTreatmentDialog(PickingDialog):
     """Miter, Corner Joint, Trim - Extend To Face, Notch or Lengthen -
     Shorten: the members picked in the view (or the tree), what the

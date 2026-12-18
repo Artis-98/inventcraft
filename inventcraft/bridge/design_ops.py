@@ -1343,6 +1343,7 @@ def _connection_sites(entry, occ, frame_doc, args):
 
 FRAME_TOOL_ACTIONS = {
     "fit_connection": "Apply a plugin detail to ordered frame member IDs",
+    "end_plate": "Native sheet metal caps {members, end, thickness, offset, pattern, diameter, corner, clearance}",
     "connection_plan": "Preview a plugin detail against ordered frame member IDs",
     "connection_sites": "Straight member end transforms in assembly coordinates",
     "change": "Change Frame: {members, family?, size?, anchor?, offset_a?, "
@@ -1383,38 +1384,48 @@ def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
     entry = ws.get(doc)
     d = need_assembly(entry)
     occ, fpath = _frame_occurrence(d, frame)
-    if action in ("connection_plan", "fit_connection"):
-        from ..core import plugins
+    if action in ("connection_plan", "fit_connection", "end_plate"):
+        from ..core import plugins, end_plates
         try:
-            if set(args) - {"builder", "members", "values", "end"}:
-                raise ValueError("Expected builder, members, values and optional end.")
-            builder = plugins.registry().builder(args.get("builder", ""))
-            if not builder.frame_plan:
-                raise ValueError("This builder does not fit frame members.")
             frame_doc = AssemblyDocument.load(fpath)
-            made, placement, cuts, shift = builder.frame_plan(
-                frame_doc, builder, args.get("members", []),
-                args.get("values", {}), args.get("end", "start"))
-            result = {"doc": entry.handle, "revision": entry.revision,
-                      "frame": occ.name, "builder": builder.id,
-                    "settings": made["settings"], "schedule": made["schedule"],
-                    "placement_in_frame": placement.to_dict(), "cuts": cuts,
-                    "length_change": shift, "note": made["note"]}
+            if action == "end_plate":
+                parts = end_plates.plan(frame_doc, args)
+                name = "End plates"
+                result = dict(doc=entry.handle, revision=entry.revision, frame=occ.name,
+                              plates=[row for _, _, row in parts], note=end_plates.NOTE)
+            else:
+                if set(args) - {"builder", "members", "values", "end"}:
+                    raise ValueError("Expected builder, members, values and optional end.")
+                builder = plugins.registry().builder(args.get("builder", ""))
+                if not builder.frame_plan:
+                    raise ValueError("This builder does not fit frame members.")
+                made, placement, cuts, shift = builder.frame_plan(
+                    frame_doc, builder, args.get("members", []),
+                    args.get("values", {}), args.get("end", "start"))
+                result = {"doc": entry.handle, "revision": entry.revision,
+                          "frame": occ.name, "builder": builder.id,
+                          "settings": made["settings"], "schedule": made["schedule"],
+                          "placement_in_frame": placement.to_dict(), "cuts": cuts,
+                          "length_change": shift, "note": made["note"]}
+                name = made["name"]
             if action == "connection_plan" or dry_run:
                 return dict(result, dry_run=True)
             ops._check_revision(entry, expected_revision)
             ops._refuse_app_file(fpath, app_open, "fitting a connection")
-            if not builder.frame_apply or not d.path:
+            if not d.path or (action != "end_plate" and not builder.frame_apply):
                 raise ValueError("Fit requires a saved assembly and an enabled installer.")
             root = os.path.realpath(d.base_dir)
             base = os.path.realpath(frame_doc.base_dir)
             if base == root or os.path.commonpath([root, base]) != root:
                 raise ValueError("Fit requires a dedicated frame folder under the assembly.")
-            folder = plugins.unique_folder(base, made["name"])
+            folder = plugins.unique_folder(base, name)
             d.push_undo([base, folder])
             try:
-                result["path"] = builder.frame_apply(
-                    frame_doc, made, placement, cuts, shift, folder)
+                if action == "end_plate":
+                    end_plates.install(frame_doc, parts, folder)
+                else:
+                    result["path"] = builder.frame_apply(
+                        frame_doc, made, placement, cuts, shift, folder)
                 report = d.rebuild()
                 if not report.ok:
                     raise ValueError("Assembly rebuild failed: %s" % report.errors)

@@ -1,5 +1,13 @@
 # Frames and weldments
 
+Native sheet caps need no plugin. Use `frame_tool(action="end_plate",
+args={"members":[5],"end":"both","thickness":3,"offset":-1,
+"pattern":"corners","diameter":8,"clearance":1},dry_run=True)`.
+Use real IDs from ids.top. Offset per edge in mm (+out, -in). Patterns:
+none, corners or single with corner e.g. bottom_left in profile XY.
+Apply without dry_run, open plates[].path and call flat_pattern (+sheetmetal).
+Static geometry. Confirm venting and drainage with the galvanizer.
+
 For a straight railing use `frame_railing(length=3000, height=1100,
 bays=3, rail_count=1, pickets=2, dry_run=True)` with +frames. Supply a
 new absolute folder instead of dry_run for editable geometry and grouped

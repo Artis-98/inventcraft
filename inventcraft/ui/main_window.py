@@ -1190,6 +1190,9 @@ class MainWindow(QtWidgets.QMainWindow):
                       "meet: miters, a leg cut to two rails, ends on a side"
                       ).clicked.connect(
             lambda: _manufacture().corners_by_intent(self))
+        panel.add_small("sm_face", "End Plate",
+                        "Close member ends with sheet metal and optional galvanizing holes"
+                        ).clicked.connect(lambda: self.frame_end_plate())
         panel.add_small("frame_untreat", "Remove End Treatments",
                         "The picked members back as Insert Frame made them"
                         ).clicked.connect(lambda: self.frame_action("remove"))
@@ -3419,6 +3422,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.frame_dialog = dialog
         dialog.show()
         return dialog
+
+    def frame_end_plate(self):
+        from .frames_ui import EndPlateDialog
+        if self.assembly is None:
+            return None
+        self.frame_dialog = EndPlateDialog(self, *self._tree_frame_members())
+        self.frame_dialog.show()
+        return self.frame_dialog
 
     def end_treatment(self, kind: str, frame_oid: int = 0, member_ids=None):
         """Miter, Corner Joint, Trim - Extend, Notch or Lengthen - Shorten,

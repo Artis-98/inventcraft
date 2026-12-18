@@ -302,7 +302,7 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `sheet_check`, `sheet_tool` | `+sheetmetal`. Manufacturing rules with numbers: bend radius under 0.5 t, K-factor outside 0.25 to 0.5, flange under 4 t, hole within 2 t of a bend, a part that will not unfold (relief wanted: t wide, t + r deep) |
 | `frame_profiles` | `+frames`. The profile library: families, columns and sizes |
 | `frame_railing` | `+frames`. Preview a straight square tube railing or create it in a new folder with member IDs grouped by role |
-| `frame_tool` | `+frames`. Read end transforms with connection_sites. Optional [Steel Connections](../inventcraft/plugins/steel_connections/README.md) adds planning and fitting by ordered member IDs |
+| `frame_tool` | `+frames`. Native end_plate creates sheet metal caps with adjustable thickness, signed edge offset and optional corner vents. Preview with dry_run before saving. Read end transforms with connection_sites. Optional [Steel Connections](../inventcraft/plugins/steel_connections/README.md) adds planning and fitting by ordered member IDs |
 | `frame_insert` | `+frames`. Members of a library profile along a skeleton sketch's lines, one part each, in a frame beside the assembly that follows the skeleton; later inserts add to the same frame |
 | `frame_treat` | `+frames`. End treatments, kept in the frame and made again when the skeleton changes: `miter` (named pairs, or `corners` for every corner of a sketch), `corner`, `trim_face`, `notch`, `lengthen`; `remove` |
 | `cut_list` | `+frames`. Pieces grouped by profile, cut length (mitres included), end angles, quantity and mass, and totals; `path` writes a .csv; paged |

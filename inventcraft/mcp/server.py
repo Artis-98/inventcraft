@@ -2103,6 +2103,12 @@ def frame_tool(action: str, doc: str = "", frame: str = "",
                args: Optional[Dict[str, Any]] = None,
                dry_run: bool = False) -> Any:
     """The frame tools beyond frame_insert and frame_treat. action:
+    end_plate {members:[IDs], end:start|end|both, thickness:3, offset:0
+    per edge (+overhang, -inset), pattern:none|corners|single, diameter?,
+    clearance:1, corner:top_left|top_right|bottom_left|bottom_right}.
+    Native sheet metal caps in mm, no plugin. Section XY. Channel uses
+    web side. dry_run previews, otherwise saves the frame and part files.
+    Confirm venting with the galvanizer. Static after frame edits.
     connection_plan {builder, members, values, end?}: preview optional
     Steel Connections cuts and setback. Pick one post for a foot, or
     [HEB column, IPE beam] for a node with style=end_plate.
