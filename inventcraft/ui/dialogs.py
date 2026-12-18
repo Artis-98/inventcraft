@@ -1729,6 +1729,13 @@ class HoleDialog(FeatureDialog):
         self.sketch.currentIndexChanged.connect(self._sketch_changed)
         self._marks = []
         self._eaten = False
+        # the sketch made for this Hole on a picked face, replaced when
+        # another face is picked (GitHub #76)
+        self._own = 0
+        if not self.feature.sketch_id:
+            self.sketch.blockSignals(True)
+            self.sketch.setCurrentIndex(-1)
+            self.sketch.blockSignals(False)
         self.host.viewport.installEventFilter(self)
         self.solids_row()
 
@@ -1901,6 +1908,46 @@ class HoleDialog(FeatureDialog):
                 best, gap = pid, d
         return best
 
+    def placed(self, own: int) -> None:
+        """The sketch the window made for this Hole on a face, if any."""
+        self._own = own
+        self._draw_centres()
+
+    def _placing(self) -> bool:
+        """Whether a picked face places the Hole: it has no sketch yet,
+        or only the one made for it on a face."""
+        sid = int(self.sketch.currentData() or 0)
+        return sid == 0 or (self._own and sid == self._own)
+
+    def place_on(self, face) -> bool:
+        """Put the Hole on ``face``: a sketch of its own there, with a
+        point in the middle, in place of any made before."""
+        place = getattr(self.host, "place_hole", None)
+        if place is None:
+            return False
+        self.store()
+        made = place(self.feature, face, self._own)
+        if made is None:
+            return False
+        self._own = made
+        self._chosen = []
+        self._updating = True
+        try:
+            self.sketch.blockSignals(True)
+            self.sketch.clear()
+            index = self.doc.index_of(self.feature.id)
+            for f in self.doc.sketch_features():
+                if self.doc.index_of(f.id) < index:
+                    self.sketch.addItem(icons.icon("sketch", 15), f.name, f.id)
+            self.sketch.setCurrentIndex(self.sketch.findData(made))
+        finally:
+            self.sketch.blockSignals(False)
+            self._updating = False
+        if hasattr(self.host, "_refresh_trees"):
+            self.host._refresh_trees()
+        self.preview()
+        return True
+
     def eventFilter(self, watched, event) -> bool:
         kind = event.type()
         if (kind == QtCore.QEvent.MouseButtonPress
@@ -1912,6 +1959,12 @@ class HoleDialog(FeatureDialog):
                 self.toggle_centre(pid)
                 self._eaten = True
                 return True
+            if self._placing():
+                find = getattr(self.host, "hole_face_at", None)
+                face = find(pos.x(), pos.y()) if find is not None else None
+                if face is not None and self.place_on(face):
+                    self._eaten = True
+                    return True
         if kind == QtCore.QEvent.MouseButtonRelease and self._eaten:
             self._eaten = False
             return True
@@ -1943,9 +1996,15 @@ class HoleDialog(FeatureDialog):
                 vp._overlay.remove(ais)
             self._marks.append(ais)
         n = len(drilled)
-        self.centres_label.setText(
-            "%d hole%s. Click a point in the view to drill it or not."
-            % (n, "" if n == 1 else "s"))
+        if sketch is None:
+            self.centres_label.setText(
+                "Click a flat face in the view to place the hole.")
+        else:
+            self.centres_label.setText(
+                "%d hole%s. Click a point in the view to drill it or not."
+                % (n, "" if n == 1 else "s")
+                + (" Click another face to move it." if self._placing()
+                   else ""))
         vp.redraw()
 
     def preview(self):

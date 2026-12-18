@@ -5749,7 +5749,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # a Hole with a flat face picked makes its own sketch there, as
         # Inventor's does (GitHub #76): it needs no sketch made first
         hole_face = self._hole_face() if cls is HoleFeature else None
-        if cls in needs_sketch and hole_face is None:
+        # with a body to drill, Hole can start empty and be placed by
+        # picking a face in its dialog, as in Inventor (GitHub #76)
+        placing = cls is HoleFeature and self.document.shape is not None
+        if cls in needs_sketch and hole_face is None and not placing:
             wanted = 2 if cls in (SweepFeature, LoftFeature) else 1
             if len(self.document.sketch_features()) < wanted:
                 QtWidgets.QMessageBox.information(
@@ -5780,12 +5783,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 if own is not None:
                     feature.sketch_id = own
                 else:
-                    # the newest sketch nothing uses yet: the newest of all
-                    # was often the one under the body the hole goes in,
-                    # which then belonged to both (GitHub #76)
+                    # the newest sketch nothing uses yet; never one a
+                    # feature already builds from, such as the sketch under
+                    # the body the hole goes in, which then belonged to
+                    # both (GitHub #76).  With none free the Hole starts
+                    # empty and waits for a face to be picked.
                     used = self._sketches_in_use()
                     free = [k for k in sketches if k.id not in used]
-                    feature.sketch_id = (free or sketches)[-1].id
+                    feature.sketch_id = free[-1].id if free else 0
             # a sweep's path is picked in the view, curve by curve, as in
             # Inventor, rather than guessed as the newest sketch
             if cls is not HoleFeature and self.document.shape is not None:
@@ -5797,6 +5802,11 @@ class MainWindow(QtWidgets.QMainWindow):
                             else "Rectangular Pattern")
         self.document.add_feature(feature, self._insert_index())
         self._open_dialog(feature, is_new=True, snapshot=snapshot)
+        if cls is HoleFeature:
+            dialog = getattr(self, "_active_dialog", None)
+            if dialog is not None and hasattr(dialog, "placed"):
+                dialog.placed(feature.sketch_id if hole_face is not None
+                              else 0)
 
     def _hole_face(self):
         """The flat face picked when Hole starts, or None."""
@@ -5808,7 +5818,42 @@ class MainWindow(QtWidgets.QMainWindow):
             return None
         return faces[0] if plane_from_face(faces[0]) is not None else None
 
-    def _hole_sketch(self, face) -> Optional[int]:
+    def hole_face_at(self, x: int, y: int):
+        """The flat face of the body under the pointer, or None."""
+        shape = self.document.shape
+        ray = self.viewport.ray_at(x, y)
+        if shape is None or ray is None:
+            return None
+        origin, way = ray
+        try:
+            box = kernel.bounding_box(shape)
+            reach = 4.0 * math.dist(box[:3], box[3:]) + 1.0
+            middle = [(box[k] + box[k + 3]) / 2.0 for k in range(3)]
+            if sum((middle[k] - origin[k]) * way[k] for k in range(3)) < 0:
+                way = tuple(-c for c in way)
+            start = tuple(origin[k] - way[k] * reach for k in range(3))
+            hit = kernel.first_hit(shape, start, way)
+        except Exception:                               # noqa: BLE001
+            return None
+        if hit is None or plane_from_face(hit[0]) is None:
+            return None
+        return hit[0]
+
+    def place_hole(self, hole, face, previous: int = 0) -> Optional[int]:
+        """Give ``hole`` a sketch of its own on ``face``, picked after
+        Hole started, in place of ``previous``, the one made for it
+        before."""
+        if previous and self.document.feature(previous) is not None:
+            self.document.remove_feature(previous)
+            hole.sketch_id = 0
+            self.document.rebuild()
+        made = self._hole_sketch(face, self.document.index_of(hole.id))
+        if made is not None:
+            hole.sketch_id = made
+            hole.points = []
+        return made
+
+    def _hole_sketch(self, face, index=None) -> Optional[int]:
         """A sketch of the Hole's own on ``face``, with one centre point:
         the middle of a round face, else the middle of the face.  It goes
         just before the Hole, so the tree nests it under it."""
@@ -5831,7 +5876,8 @@ class MainWindow(QtWidgets.QMainWindow):
         sketch.reverse_face = behind
         u, v = plane.to_2d(centre)
         sketch.sketch.add_point(u, v)
-        self.document.add_feature(sketch, self._insert_index())
+        self.document.add_feature(
+            sketch, self._insert_index() if index is None else index)
         sketch.sketch.name = sketch.name
         return sketch.id
 

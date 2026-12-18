@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import harness  # noqa: E402,F401
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from inventcraft.core import kernel  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
@@ -106,6 +106,79 @@ top_rows = [win.browser.topLevelItem(0).child(i).text(0)
             for i in range(win.browser.topLevelItem(0).childCount())]
 check("no sketch stands alone in the tree", not any(
     t.startswith("Sketch") for t in top_rows), top_rows)
+
+print("Hole first, then the face (GitHub #76, second report)")
+win2 = MainWindow()
+win2.resize(1400, 900)
+win2.show()
+win2.open_path(path)
+settle(800)
+d2 = win2.document
+ring2 = next(f for f in d2.features if f.name == "Sketch1")
+faces2 = [f for f in kernel.faces(d2.shape) if plane_from_face(f) is not None]
+top2 = next(f for f in faces2 if abs(kernel.shape_centre(f)[2] - 30.0) < 1e-6)
+plate2 = next(f for f in faces2 if abs(kernel.shape_centre(f)[2] - 10.0) < 1e-6)
+win2.viewport.selected_faces = lambda: []
+win2.new_feature(HoleFeature)
+settle(400)
+dlg = win2._active_dialog
+hole2 = dlg.feature
+check("with no free sketch it borrows none, the cylinder's least of all",
+      hole2.sketch_id == 0 and dlg.sketch.currentIndex() == -1,
+      (hole2.sketch_id, dlg.sketch.currentIndex()))
+check("and asks for a face", "face" in dlg.centres_label.text(),
+      dlg.centres_label.text())
+sx, sy = win2.viewport.project((10.0, 0.0, 30.0))
+hit = win2.hole_face_at(int(round(sx)), int(round(sy)))
+check("the face under the pointer is found by a ray",
+      hit is not None and abs(kernel.shape_centre(hit)[2] - 30.0) < 1e-6,
+      None if hit is None else kernel.shape_centre(hit))
+win2.hole_face_at = lambda x, y: top2
+ev = QtGui.QMouseEvent(QtCore.QEvent.MouseButtonPress, QtCore.QPointF(5, 5),
+                       QtCore.QPointF(5, 5), QtCore.Qt.LeftButton,
+                       QtCore.Qt.LeftButton, QtCore.Qt.NoModifier)
+check("a click on a face is taken by the Hole",
+      dlg.eventFilter(win2.viewport, ev) is True)
+settle(300)
+own2 = d2.feature(hole2.sketch_id)
+check("which then has a sketch of its own on that face",
+      own2 is not None and own2.id != ring2.id
+      and d2.index_of(own2.id) == d2.index_of(hole2.id) - 1,
+      hole2.sketch_id)
+check("shown in the dialog", int(dlg.sketch.currentData() or 0) == hole2.sketch_id)
+first = hole2.sketch_id
+win2.hole_face_at = lambda x, y: plate2
+dlg.eventFilter(win2.viewport, ev)
+settle(300)
+check("another face moves it there, the first sketch gone",
+      d2.feature(first) is None and hole2.sketch_id not in (0, first)
+      and abs(d2.feature(hole2.sketch_id).sketch.plane.distance_to(
+          (0.0, 0.0, 10.0))) < 1e-6
+      if hasattr(d2.feature(hole2.sketch_id).sketch.plane, "distance_to")
+      else d2.feature(first) is None, hole2.sketch_id)
+win2.hole_face_at = lambda x, y: top2
+dlg.eventFilter(win2.viewport, ev)
+settle(300)
+dlg.commit()
+settle(500)
+check("the cylinder keeps its own sketch alone here too",
+      [f.name for f in d2.features if getattr(f, "sketch_id", 0) == ring2.id]
+      == ["Extrude1"])
+check("and the hole is cut", kernel.volume(d2.shape) < full - 1.0)
+rows2 = [win2.browser.topLevelItem(0).child(i).text(0)
+         for i in range(win2.browser.topLevelItem(0).childCount())]
+check("no sketch stands alone in the tree", not any(
+    t.startswith("Sketch") for t in rows2), rows2)
+sketches_before = len(d2.sketch_features())
+win2.new_feature(HoleFeature)
+settle(300)
+win2._active_dialog.cancel()
+settle(300)
+check("cancelling an empty Hole leaves nothing behind",
+      len(d2.sketch_features()) == sketches_before
+      and sum(isinstance(f, HoleFeature) for f in d2.features) == 1,
+      [f.name for f in d2.features])
+win2.close()
 
 print("with nothing picked")
 loose = SketchFeature(name="Points")
