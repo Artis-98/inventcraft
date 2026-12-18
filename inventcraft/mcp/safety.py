@@ -255,7 +255,7 @@ def page(result: Any, keys: Iterable[str], offset: int = 0,
         if offset or end < len(seq):
             out[k] = seq[offset:end]
             notes[k] = {"total": len(seq), "offset": offset,
-                        "returned": end - offset,
+                        "returned": len(out[k]),
                         "next_offset": end if end < len(seq) else None}
     paged = list(lists)
     lists += [k for k in also if isinstance(result.get(k), list)

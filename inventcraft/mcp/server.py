@@ -2108,9 +2108,12 @@ def bom(doc: str = "", structure: str = "both", offset: int = 0,
     material, mass per piece and in total (grams, from the body's volume
     and the material's density) and the occurrences it covers; totals and
     warnings (no part number set, Generic material) come with it. Long
-    lists are paged (200 lines; offset, limit, paging.next_offset)."""
+    lists are paged (200 top-level rows by default). For each list, use
+    paging.flat.next_offset or paging.structured.next_offset with the
+    corresponding structure. Children stay with their parent. Totals
+    cover the complete assembly."""
     return safety.page(_call("bom", doc=doc or None, structure=structure),
-                       ("flat",), offset, limit, 200, also=("structured",))
+                       ("flat", "structured"), offset, limit, 200)
 
 
 @server.tool(annotations=READ)

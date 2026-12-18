@@ -134,6 +134,20 @@ async def main():
                 for kind in ("revolve", "sheet_face", "pipe_fitting",
                              "thread", "ic://schema/op/")))
 
+            opened = payload(await session.call_tool("open_document", {
+                "path": EXAMPLES + "/weld-cart/Welding Cart.icasm"}))
+            doc = opened["doc"]
+            complete = payload(await session.call_tool("bom", {"doc": doc}))
+            for mode in ("structured", "both"):
+                part = payload(await session.call_tool("bom", {
+                    "doc": doc, "structure": mode, "offset": 1, "limit": 1}))
+                check("BOM pages structured rows in " + mode,
+                      len(complete["structured"]) > 2
+                      and part["structured"] == complete["structured"][1:2]
+                      and part["paging"]["structured"]["next_offset"] == 2
+                      and part["totals"] == complete["totals"])
+            await session.call_tool("close_document", {"doc": doc})
+
             print("resources")
             listed = await session.list_resources()
             uris = [str(r.uri) for r in listed.resources]

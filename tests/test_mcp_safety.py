@@ -133,6 +133,13 @@ check("the last page says there is no more", len(last["features"]) == 10
       and "truncated" not in last and last["paging"]["features"][
           "next_offset"] is None)
 small = {"summary": "s", "features": [{"id": 1}]}
+# BOM lists can have different lengths when a subassembly is expanded.
+mixed = safety.page({"flat": [1, 2, 3], "structured": [1]},
+                    ("flat", "structured"), 2, 1)
+check("a shorter list reports zero rows beyond its end",
+      mixed["flat"] == [3] and mixed["structured"] == []
+      and mixed["paging"]["structured"]["returned"] == 0
+      and mixed["paging"]["structured"]["next_offset"] is None)
 check("a small answer is returned unchanged", safety.page(
     small, ("features",), 0, 0, 200) == small)
 check("an error result is not touched", safety.page(
