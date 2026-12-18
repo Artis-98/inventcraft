@@ -93,16 +93,9 @@ def _workflow(f: Dict[str, Any]) -> str:
     return """\
 # Modelling workflow
 
-InventCraft is a parametric, history-based modeller. What you build
-becomes ordinary features in the part's tree, which a person can open
-and edit. So build a design someone can change, not only the right shape.
-
-Call `status(capabilities=True)` to see the workflows and which groups
-this session exposes. Use tools/list for the actual argument schemas.
-When self_check reports a free sketch, pass each `details.sketch_checks`
-entry to sketch_status. Fix the earliest feature error first and rebuild.
-For an assembly, check `details.free` against intended motion. Resume an
-incomplete search with assembly_check and keep findings from every page.
+Build editable features. Start with `status(capabilities=True)` for workflows
+and enabled groups. Pass `self_check` entries in `details.sketch_checks` to
+`sketch_status`. Fix the earliest feature error first and rebuild.
 
 ## The loop
 
@@ -664,14 +657,10 @@ def _assemblies(f: Dict[str, Any]) -> str:
     return """\
 # Assemblies
 
-An assembly holds **files**, not geometry: placed instances
-(*occurrences*, named `Wheel:1`, `Wheel:2`) of parts or sub-assemblies,
-and *constraints* between a face or edge of one and a face or edge of
-another. A solver turns the constraints into placements. It is made with
-`new_document(type="assembly")` and saved as `.icasm`. Needs the
-`+assembly` tool group (on by default; `--tools default,-assembly` turns
-it off). More than a few parts, modelled where they sit? build_project()
-builds, colours, saves and places them all in one call.
+An `.icasm` places saved models as occurrences (`Wheel:1`, `Wheel:2`).
+Constraints between faces and edges determine their positions.
+The assembly group is on by default. For many parts already modelled
+in place, build_project() builds, colours, saves and places them together.
 
 ## The loop
 
@@ -682,8 +671,7 @@ builds, colours, saves and places them all in one call.
 2. `new_document(type="assembly")`, then place_component(file=...) for
    each part. The first is **grounded** (fixed); later ones start at the
    origin or at `transform` and are free (6 degrees of freedom).
-3. constrain() each free part to the grounded one (or to a part already
-   placed): the answer says the DOF left on both. Repeat until 0.
+3. constrain() parts to the grounded one. Leave only intended motion.
 4. **assembly_check()**: DOF per component, failing or redundant
    constraints, interference (volume and the pair). Then bom(). List the
    overlaps that are meant in `allow`, never a moving part against what it
@@ -693,8 +681,8 @@ builds, colours, saves and places them all in one call.
 
 A new part in place: create_component(file=<new .icpart>, on=<face, part
 origin plane or "XY">), flush there; then sketch it on XY and save it.
-To run several reviews on one rebuild use
-`assembly_check(reviews=["play","order","fasteners","tool_access"])`.
+
+Batch checks with `assembly_check(reviews=["play","order","fasteners","tool_access"])`.
 Also available are `thermal` and `tip_over`. Read warnings and check
 assumptions about materials and loads even when the verdict passes.
 
