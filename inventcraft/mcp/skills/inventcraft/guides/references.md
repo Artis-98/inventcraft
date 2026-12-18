@@ -49,6 +49,12 @@ plate, answers `NO_MATCH`, never another face.
 
 ## find_geometry()
 
+When two picks look alike, use `find_geometry(previews=True, view="iso",
+where={"limit":3})`. Each picture highlights one candidate. Pass the
+matching `ref` to measure or build. Numbers only identify pictures in
+this query. Continue with `paging.items.next_offset` and the same filter.
+
+
 `what`: face, edge or vertex. `where` keys (all must hold): `type` `normal` `along` `at` `near` `count` `largest` `smallest` `area` `length` `radius` `created_by` `on` `hole` `limit`.
 Face types: `plane` `cylinder` `cone` `sphere` `torus` `bspline` `other`. Edge types: `line` `circle` `ellipse` `bspline` `other`.
 

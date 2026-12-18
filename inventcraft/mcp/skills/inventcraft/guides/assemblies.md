@@ -29,6 +29,11 @@ builds, colours, saves and places them all in one call.
 
 A new part in place: create_component(file=<new .icpart>, on=<face, part
 origin plane or "XY">), flush there; then sketch it on XY and save it.
+To run several reviews on one rebuild use
+`assembly_check(reviews=["play","order","fasteners","tool_access"])`.
+Also available are `thermal` and `tip_over`. Read warnings and check
+assumptions about materials and loads even when the verdict passes.
+
 ## Occurrence references
 
 `<occurrence>/<reference in that part>`, in the grammar of

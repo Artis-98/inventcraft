@@ -97,6 +97,13 @@ InventCraft is a parametric, history-based modeller. What you build
 becomes ordinary features in the part's tree, which a person can open
 and edit. So build a design someone can change, not only the right shape.
 
+Call `status(capabilities=True)` to see the workflows and which groups
+this session exposes. Use tools/list for the actual argument schemas.
+When self_check reports a free sketch, pass each `details.sketch_checks`
+entry to sketch_status. Fix the earliest feature error first and rebuild.
+For an assembly, check `details.free` against intended motion. Resume an
+incomplete search with assembly_check and keep findings from every page.
+
 ## The loop
 
 1. **Spec first.** Turn the request into named parameters, with units
@@ -305,6 +312,12 @@ a face a later feature cut away, or a hole that now lies outside the
 plate, answers `NO_MATCH`, never another face.
 
 ## find_geometry()
+
+When two picks look alike, use `find_geometry(previews=True, view="iso",
+where={"limit":3})`. Each picture highlights one candidate. Pass the
+matching `ref` to measure or build. Numbers only identify pictures in
+this query. Continue with `paging.items.next_offset` and the same filter.
+
 
 `what`: face, edge or vertex. `where` keys (all must hold): %s.
 Face types: %s. Edge types: %s.
@@ -680,6 +693,11 @@ builds, colours, saves and places them all in one call.
 
 A new part in place: create_component(file=<new .icpart>, on=<face, part
 origin plane or "XY">), flush there; then sketch it on XY and save it.
+To run several reviews on one rebuild use
+`assembly_check(reviews=["play","order","fasteners","tool_access"])`.
+Also available are `thermal` and `tip_over`. Read warnings and check
+assumptions about materials and loads even when the verdict passes.
+
 ## Occurrence references
 
 `<occurrence>/<reference in that part>`, in the grammar of
@@ -749,6 +767,22 @@ in the file, so it opens and prints without the model. Change the model
 and the drawing follows: views whose model changed are drawn again by
 drawing_render() and drawing_export(). The tools are the `+drawing` group,
 which is **off by default**: start the server with `--tools +drawing`.
+
+## Quick layouts
+
+`drawing_layout(source="d1", layout="part", isometric=True)` creates
+three aligned views, a corner iso, base annotations and side depth.
+By default it ranks directions by end-on bore candidates then projected
+box area. Inspect the same ranking and bore axes before drawing with
+`inspect(analysis={"kind":"view_plan"})`. Concave fillets can also
+appear. Set `preview=True` to include a picture. To force a top view,
+set `front="top"` to look down the bores.
+`layout="assembly"` makes an iso with a live parts list and balloons.
+Use `annotate=False` for a bare layout or `standard="ANSI"` for third angle.
+Use the returned doc for self_check and drawing_render. Check warnings,
+legibility, depth, holes, tolerances and missing dimensions before saving.
+An error after creation includes the partial drawing handle and completed
+steps. Continue there with the individual tools below.
 
 ## The loop
 

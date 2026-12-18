@@ -678,6 +678,10 @@ def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
     from ..core import inspection
     kind = str(a.pop("kind", ""))
     try:
+        if kind == "view_plan":
+            from .drawing_ops import view_plan
+            return {"kind": kind, **view_plan(shape, a.get("offset", 0),
+                                             a.get("limit", 30))}
         if kind == "draft":
             m = inspection.draft(shape, tuple(a.get("pull", (0, 0, 1))),
                                  float(a.get("minimum", 1.0)))
@@ -726,7 +730,8 @@ def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
                               "same": len(faces["same"])}}
         else:
             raise BridgeError("BAD_VALUE", "no analysis %r" % kind, [
-                "analysis kind: draft {pull, minimum}, thickness {minimum}, "
+                "analysis kind: view_plan {offset, limit}, draft {pull, minimum}, "
+                "thickness {minimum}, "
                 "curvature {type mean|gaussian}, section {origin, normal}, "
                 "region {face}, contents {name, mass}, compare {file}"])
     except (ValueError, KeyError) as exc:
@@ -1993,6 +1998,38 @@ from . import plugin_ops  # noqa: E402,F401
 # ---------------------------------------------------------------- self check
 
 
+def _assembly_review(check, findings, passed):
+    """Report partial searches separately from clean ones."""
+    inter = check.get("interference") or {}
+    rebuild = check["rebuild"]
+    detail = {"dof": check["dof"], "free": check.get("free", {}),
+              "redundant": check["redundant"], "rebuild": rebuild,
+              "failed": check["failed"], "clashes": inter.get("count"),
+              "untested": inter.get("not_tested", 0),
+              "failed_pairs": inter.get("failed", [])}
+    if not rebuild["ok"] or rebuild.get("missing"):
+        findings.append("Assembly rebuild failed. Review missing files and errors.")
+    if check["failed"]:
+        findings.append("Failed constraints: %s" % ", ".join(
+            c["name"] for c in check["failed"]))
+    elif rebuild["ok"]:
+        passed.append("every constraint holds")
+    if inter.get("count"):
+        findings.append("%d clash(es) between components: assembly_check "
+                        "lists them" % inter["count"])
+    if not inter.get("complete"):
+        findings.append("Incomplete interference search. Continue with assembly_check.")
+        detail["resume"] = {"doc": check["doc"], "start": inter.get("next_start", 0)}
+    if inter.get("failed"):
+        findings.append("Some interference pairs could not be tested.")
+    if check["ok"] and inter.get("complete") and not inter.get("failed") \
+            and not inter.get("count") and not rebuild.get("missing"):
+        passed.append("no clashes")
+    if not check["ok"] and not findings:
+        findings.append("Review assembly_check for unresolved errors.")
+    return detail
+
+
 @op
 def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
     """Everything worth checking before calling a design done, in one call:
@@ -2003,6 +2040,7 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
     entry = ws.get(doc)
     findings: List[str] = []
     passed: List[str] = []
+    detail = {}
     if entry.doc_type == "part":
         d = entry.document
         shape = d.shape
@@ -2044,24 +2082,25 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                     str(r.get("name", "?")) for r in bad))
             else:
                 passed.append("requirements met (%s)" % got["summary"])
+        detail = {
+            "feature_errors": [{"feature": f.name, "error": str(f.error)}
+                               for f in d.features if getattr(f, "error", "")],
+            "sketch_checks": [{"doc": entry.handle, "sketch": f.name}
+                              for f in d.features
+                              if getattr(getattr(f, "sketch", None), "dof", 0)],
+            "unmet": [r for r in got["results"] if not r.get("pass")]}
     elif entry.doc_type == "assembly":
         from .assembly_ops import assembly_check
-        check = assembly_check(ws, doc=entry.handle)
-        summary = check.get("summary", "")
-        hits = (check.get("interference") or {}).get("count", 0)
-        if hits:
-            findings.append("%d clash(es) between components: "
-                            "assembly_check lists them" % hits)
-        else:
-            passed.append("no clashes")
-        if " 0 failed" not in summary and "failed" in summary:
-            findings.append("constraints that fail: %s" % summary)
-        else:
-            passed.append("every constraint holds")
+        detail = _assembly_review(assembly_check(ws, doc=entry.handle),
+                                  findings, passed)
+    elif entry.doc_type == "drawing":
+        from .drawing_ops import review
+        detail = review(entry, findings, passed)
     else:
         passed.append("nothing to check for a %s yet" % entry.doc_type)
     return {"doc": entry.handle, "revision": entry.revision,
             "ok": not findings, "findings": findings, "passed": passed,
+            "details": detail,
             "summary": ("self check: all %d passed" % len(passed))
             if not findings else "self check: %d to look at | %s"
             % (len(findings), findings[0])}

@@ -1238,9 +1238,14 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
 def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
                    min_volume: float = 0.01, rebuild: bool = True,
                    interference_budget: float = 45.0, start: int = 0,
-                   allow: Any = None) -> Dict[str, Any]:
+                   allow: Any = None, reviews: Optional[List[str]] = None
+                   ) -> Dict[str, Any]:
     """Degrees of freedom per component, failing or redundant constraints,
     and interference between components."""
+    supported = ("play", "order", "fasteners", "tool_access", "thermal", "tip_over")
+    if reviews and (not isinstance(reviews, list)
+                    or any(name not in supported for name in reviews)):
+        raise BridgeError("BAD_VALUE", "Choose reviews from " + ", ".join(supported))
     entry = ws.get(doc)
     d = need_assembly(entry)
     report = d.rebuild() if rebuild else d.resolve()
@@ -1312,6 +1317,23 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
                  and (inter is None
                       or (inter["count"] == 0 and inter["complete"]
                           and not inter.get("failed"))))
+    if reviews:
+        from ..core import asmcheck
+        out["reviews"] = {}
+        for name in dict.fromkeys(reviews):
+            try:
+                result = asmcheck.CHECKS[name](d).to_dict()
+            except Exception as exc:  # retain completed checks on a partial failure
+                out["reviews"][name] = {"error": str(exc)}
+                out["ok"] = False
+                bits.append("%s incomplete" % name)
+                continue
+            out["reviews"][name] = result
+            warnings = sum(f["level"] == "warning" for f in result["findings"])
+            bits.append("%s: %d faults, %d warnings" % (
+                name, result["faults"], warnings))
+            if result["faults"]:
+                out["ok"] = False
     out["summary"] = "%s | %s" % ("ok" if out["ok"] else "attention",
                                   " | ".join(bits))
     return out

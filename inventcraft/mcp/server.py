@@ -43,6 +43,7 @@ InventCraft is a parametric, history-based solid modeller (Inventor-style).
 What you build lands in the part's feature tree as ordinary features that
 a person can open and edit, so build a design, not only a shape.
 
+Start with status(capabilities=True) for enabled groups and workflows.
 The loop: new_document() -> parameters and requirements() first ->
 build() (one call = one all-or-nothing change) -> read the summary line ->
 inspect(expected=...) -> render_view() -> refine with properties(),
@@ -396,15 +397,28 @@ def _status_data() -> Any:
 
 
 @server.tool(annotations=READ)
-def status() -> Any:
+def status(capabilities: bool = False) -> Any:
     """InventCraft version, the open documents (handle, path, units,
-    revision) and how the server is running. Start here.
+    revision) and how the server is running. Set capabilities for workflows.
 
     Documents open in the user's running InventCraft (when they have
     allowed agents there: Preferences > AI) have handles g1, g2... and
     show gui_host.connected; headless ones are d1, d2... The user sees
     changes to g documents live and undoes each with Ctrl+Z."""
-    return _status_data()
+    result = _status_data()
+    if capabilities and isinstance(result, dict):
+        result["groups"] = {
+            k: {"enabled": k in _enabled, "tools": v}
+            for k, v in GROUPS.items()}
+        result["enable"] = ("Restart with --tools default,+drawing or "
+                            "--tools all. Disabled tools cannot be called.")
+        result["workflows"] = {
+            "part": ["build", "find_geometry(previews=True)", "measure",
+                     "self_check", "sketch_status", "edit_feature"],
+            "assembly": ["assemble", "assembly_check", "assembly_tool", "bom"],
+            "drawing": ["drawing_layout", "self_check", "drawing_render",
+                        "save_document", "drawing_export"]}
+    return result
 
 
 @server.tool(annotations=CHANGE)
@@ -634,8 +648,10 @@ def self_check(doc: str = "") -> Any:
     """Before saying a design is done: every check that applies, in one
     call. A part: valid solid, one body, every feature builds, every sketch
     fully defined, requirements met. An assembly: no clashes, every
-    constraint holds. ok=true with the list of what passed, or findings
-    that each name what to look at."""
+    constraint holds. A drawing: sheet layout, links, annotations and GD&T.
+    Review remaining free motion and drawing completeness separately.
+    Returns ok, passed, findings and details with inputs for sketch_status
+    or a resume call for an incomplete interference search."""
     return _call("self_check", doc=doc or None)
 
 
@@ -657,7 +673,9 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
     overhangs, bridges, thin walls, holes on their side, time and grams,
     and the best way up with why.
 
-    analysis {kind, ...} looks closer: draft {pull [x,y,z], minimum deg}
+    analysis {kind, ...}: view_plan {offset?, limit?} ranks drawing views
+    by end-on bore candidates then projected box area. foot_mm is the point
+    on each axis nearest the origin, not a hole mouth. draft {pull [x,y,z], minimum deg}
     faces with too little draft or undercut; thickness {minimum} the
     thinnest wall and where; curvature {type mean|gaussian} the tightest
     radius; section {origin, normal} a cut's area, centroid, second
@@ -1075,7 +1093,8 @@ def model_states(doc: str = "", action: str = "list", name: str = "",
 
 @server.tool(annotations=READ)
 def find_geometry(what: str = "face", where: Optional[Dict[str, Any]] = None,
-                  doc: str = "", offset: int = 0) -> Any:
+                  doc: str = "", offset: int = 0, previews: bool = False,
+                  view: Any = "iso") -> Any:
     """Find faces, edges or vertices by what they are, never by index.
     Each comes back with a handle ("@F:3a7c0e", "@E:..", "@V:..") usable
     wherever a reference goes (build picks, measure, requirements,
@@ -1092,17 +1111,57 @@ def find_geometry(what: str = "face", where: Optional[Dict[str, Any]] = None,
       created_by: a feature (what it added that is still there)
       on: a reference (its edges or vertices)
       limit: how many to list (default 25; offset pages the rest)
+    previews gives up to six numbered highlight images per page from
+    view (as render_view). Use the matching ref, never the number.
     Handles are fingerprints: they follow ordinary edits and fail plainly
     (STALE_REF) after big ones; references by definition such as
     "Extrusion1.end" or "Hole1.wall[0]" follow parameters always."""
     where = dict(where or {})
-    limit = int(where.get("limit") or 25)
-    if offset:
-        # the host lists the first `limit`; to page, ask for offset+limit
-        where["limit"] = offset + limit
-    got = _call("find_geometry", what=what, where=where or None,
-                doc=doc or None)
-    return safety.page(got, ("items",), offset, limit, 100)
+    offset = max(0, offset)
+    try:
+        limit = int(where.get("limit") or 25)
+    except (TypeError, ValueError, OverflowError):
+        return _failed({"kind": "BAD_VALUE", "message": "Use an integer limit."})
+    limit = max(1, min(limit, 6) if previews else limit)
+    where["limit"] = offset + limit
+    got = _call("find_geometry", what=what, where=where, doc=doc or None)
+    if not isinstance(got, dict):
+        return got
+    total = got["found"]
+    result = safety.page(got, ("items",), offset, limit, 100)
+    items = result["items"]
+    end = offset + len(items)
+    result.pop("truncated", None)
+    if end < total:
+        result["truncated"] = ("%d more. Continue with paging.items.next_offset."
+                               % (total - end))
+    if offset or end < total:
+        result.setdefault("paging", {})["items"] = {
+            "total": total, "offset": offset, "returned": len(items),
+            "next_offset": end if end < total and items else None}
+    if not previews:
+        return result
+
+    blocks = []
+    remaining = safety.MAX_IMAGE_B64
+    for number, item in enumerate(items, offset + 1):
+        image = _call("render_view", doc=result["doc"], view=view,
+                      width=420, height=320, hidden=True, style="lines",
+                      highlight=[item["ref"]])
+        if not isinstance(image, dict):
+            return image
+        if image["revision"] != result["revision"]:
+            return _failed({"kind": "STALE_REF",
+                            "message": "Model changed. Repeat find_geometry."})
+        item["number"] = number
+        png = image["png_base64"]
+        if len(png) > remaining:
+            item["image_omitted"] = "Use render_view with this ref."
+            continue
+        remaining -= len(png)
+        blocks.extend([_text("%d. %s %s" % (number, item["ref"], item["what"])),
+                       ImageContent(type="image", data=png, mime_type="image/png")])
+    return CallToolResult(content=blocks + [_text(result)])
 
 
 @server.tool(annotations=READ)
@@ -1904,13 +1963,18 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
 def assembly_check(doc: str = "", interference: bool = True,
                    min_volume: float = 0.01, rebuild: bool = True,
                    allow: Optional[List[List[str]]] = None,
-                   budget: float = 45, start: int = 0) -> Any:
+                   budget: float = 45, start: int = 0,
+                   reviews: Optional[List[str]] = None) -> Any:
     """Is the assembly sound? Rebuilds it from its files, then reports per
     component the remaining degrees of freedom (0 = fully constrained;
     grounded ones are fixed), constraints that fail or conflict, constraints
     that add nothing (redundant), and interference: every pair of components
     whose volumes overlap, with the overlap's volume and place. min_volume
     (mm3) ignores slivers. Faces that only touch are not interference.
+
+    reviews adds named checks on the same rebuild: play, order, fasteners,
+    tool_access, thermal, tip_over. Faults and skipped checks fail the
+    verdict. Inspect warnings separately. Use assembly_tool for custom inputs.
 
     allow lists overlaps that are meant, as name pairs, * a wildcard:
     [["Wing:1","Fuselage:1"],["*rim*","*piston*"]]. Keep it narrow: never
@@ -1921,7 +1985,8 @@ def assembly_check(doc: str = "", interference: bool = True,
     return _call("assembly_check", doc=doc or None,
                  interference=interference, min_volume=min_volume,
                  interference_budget=max(1.0, min(float(budget), 280.0)),
-                 start=start or None, allow=allow, rebuild=rebuild)
+                 start=start or None, allow=allow, rebuild=rebuild,
+                 reviews=reviews or None)
 
 
 @server.tool(annotations=CHANGE)
@@ -2286,6 +2351,97 @@ def _source_path(source: str) -> Any:
 
 
 @server.tool(annotations=CHANGE)
+async def drawing_layout(ctx: Context, source: str, layout: str = "part",
+                         size: str = "A3", standard: str = "ISO",
+                         front: str = "auto", scale: Any = None,
+                         annotate: bool = True, isometric: bool = False,
+                         preview: bool = False,
+                         props: Optional[Dict[str, str]] = None) -> Any:
+    """Create an editable, unsaved drawing of a saved model (handle or path).
+    part: three aligned views, optional corner iso and automatic dimensions
+    on the base plus depth on the side. front=auto ranks by bore axes and
+    area. assembly: iso with parts list and balloons. annotate=false
+    skips dimensions or list. Projection follows ISO or ANSI. Each step is
+    undoable. preview includes the rendered sheet. Review before saving.
+    On failure keep the partial drawing and resume with individual tools."""
+    if layout not in ("part", "assembly"):
+        return _failed({"kind": "BAD_VALUE", "message": "Use part or assembly."})
+    if layout == "part" and front not in (
+            "auto", "front", "back", "top", "bottom", "left", "right"):
+        return _failed({"kind": "BAD_VIEW",
+                        "message": "Use auto or an orthographic direction."})
+    made = await drawing_create(ctx, source, size=size, standard=standard,
+                                props=props)
+    if not isinstance(made, dict):
+        return made
+    doc = made["doc"]
+    steps = []
+    warnings = []
+
+    def record(action, response):
+        if not isinstance(response, dict):
+            return CallToolResult(is_error=True, content=[
+                _text({"doc": doc, "failed": action, "completed": steps,
+                       "warnings": warnings, "saved": False,
+                       "resume": "Inspect model_tree and continue on this doc."}),
+                *response.content])
+        steps.append(action)
+        warnings.extend(response.get("warnings") or [])
+        return None
+
+    assembly = layout == "assembly"
+    base = await drawing_base_view(
+        ctx, doc=doc, orientation="iso" if assembly else front, scale=scale,
+        layout="single" if assembly else "dimensioned" if annotate else "three_view",
+        display="visible" if assembly else "hidden")
+    error = record("drawing_base_view", base)
+    if error:
+        return error
+    parent = base["view"]["name"]
+    views = [base["view"]]
+    if not assembly:
+        for place in ["right", "below"] + (["iso"] if isometric else []):
+            child = await asyncio.to_thread(drawing_projected_view,
+                                            parent, doc, place)
+            error = record("projection " + place, child)
+            if error:
+                return error
+            views.append(child["view"])
+    if annotate:
+        if assembly:
+            response = await asyncio.to_thread(drawing_parts_list, doc, parent)
+            error = record("drawing_parts_list", response)
+        else:
+            response = await asyncio.to_thread(drawing_tool, "auto_dimension",
+                                                doc, parent,
+                                                args={"outer_sizes": True})
+            error = record("auto_dimension", response)
+        if error:
+            return error
+        if not assembly:
+            depth = await asyncio.to_thread(
+                drawing_dimension, views[1]["name"], doc=doc, axis="x")
+            error = record("depth", depth)
+            if error:
+                return error
+    checks = await asyncio.to_thread(self_check, doc)
+    error = record("self_check", checks)
+    if error:
+        return error
+    result = {"doc": doc, "saved": False, "steps": steps, "views": views,
+              "warnings": warnings, "checks": checks,
+              "next": "Review the sheet and add missing dimensions."}
+    if preview:
+        image = await _blocking("drawing_render", doc=doc, width=1200)
+        error = record("drawing_render", image)
+        if error:
+            return error
+        result["png_base64"] = image["png_base64"]
+        return _picture(result)
+    return result
+
+
+@server.tool(annotations=CHANGE)
 async def drawing_create(ctx: Context, source: str, size: str = "A3",
                          orientation: str = "landscape", standard: str = "",
                          template: str = "", name: str = "", path: str = "",
@@ -2328,11 +2484,11 @@ async def drawing_base_view(ctx: Context, doc: str = "", source: str = "",
                       arrows: bool = True, dry_run: bool = False) -> Any:
     """Put a model on the sheet as a base view, as one undoable change.
     source defaults to the drawing's model (give another to draw a second
-    part). orientation: front, back, left, right, top, bottom, iso, or
-    [x, y, z] to look along. scale is a number or "1:2"; by default the
+    part). orientation: auto (rank by bore axes and area), front, back,
+    left, right, top, bottom, iso, or [x, y, z] to look along. scale is a number or "1:2"; by default the
     largest standard scale at which this view with a projection beside it
     and one below it fit the sheet clear of the title block
-    (layout="three_view", the default for an orthographic view) or, for
+    (layout="three_view", the default, or "dimensioned" for extra margins) or, for
     layout="single" (the default for iso), this view alone as big as fits
     (leaving room for a parts list when it is an assembly). at is the
     view's centre in sheet mm (default: top left of the free area).
@@ -2484,7 +2640,8 @@ def drawing_tool(action: str, doc: str = "", view: str = "",
                  dry_run: bool = False) -> Any:
     """The drawing tools beyond views, dimensions and notes, one undoable
     change each (positions in the view's model mm, as drawing_dimension):
-    auto_dimension {view}: overall sizes, hole positions and hole notes;
+    auto_dimension {view, outer_sizes?}: overall sizes (outside ordinate
+    rows if outer_sizes), hole positions and hole notes;
     hole_table {view, datum?}; bend_table {view} of sheet metal;
     weld_symbols {view} of a frame, one at every joint;
     symbol {view, kind surface|fcf|datum|weld, at [x, y], text?, shape?};
@@ -2792,13 +2949,14 @@ GROUPS: Dict[str, List[str]] = {
     # icLogic: rules kept in a document, run on its triggers
     "rules": ["rules"],
     "skeleton": ["skeleton_params", "derive_part", "skeleton_set"],
-    "drawing": ["drawing_create", "drawing_base_view",
+    "drawing": ["drawing_layout", "drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
                 "drawing_image", "drawing_parts_list", "drawing_render",
                 "drawing_export", "drawing_tool", "model_annotation"],
 }
 DEFAULT_GROUPS = ("assembly",)
+_enabled = set(GROUPS)
 
 
 def configure_tools(spec: str = "default") -> List[str]:
@@ -2828,7 +2986,8 @@ def configure_tools(spec: str = "default") -> List[str]:
                     server.remove_tool(tool)
                 except Exception:                          # noqa: BLE001
                     pass
-    return sorted(on)
+    _enabled.intersection_update(on)
+    return sorted(_enabled)
 
 
 # ---------------------------------------------------------------- resources

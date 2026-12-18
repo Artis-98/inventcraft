@@ -422,7 +422,7 @@ async def replays():
             await session.initialize()
             tools = {t.name for t in (await session.list_tools()).tools}
             check("--tools all adds the drawing group", {
-                "drawing_create", "drawing_base_view",
+                "drawing_layout", "drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
                 "drawing_parts_list", "drawing_render",
@@ -470,6 +470,11 @@ async def tools_flag():
                   not names & {"flat_pattern", "frame_insert",
                                "skeleton_set", "drawing_create"},
                   sorted(names))
+            info = payload(await session.call_tool("status", {"capabilities": True}))
+            check("discovery reflects disabled groups",
+                  not info["groups"]["assembly"]["enabled"]
+                  and not info["groups"]["drawing"]["enabled"]
+                  and "drawing_layout" in info["groups"]["drawing"]["tools"])
             check("--tools default,-assembly drops the assembly tools",
                   not names & {"place_component", "constrain",
                                "assembly_check", "bom"}, sorted(names))
