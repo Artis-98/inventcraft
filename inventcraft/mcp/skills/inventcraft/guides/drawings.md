@@ -7,6 +7,22 @@ and the drawing follows: views whose model changed are drawn again by
 drawing_render() and drawing_export(). The tools are the `+drawing` group,
 which is **off by default**: start the server with `--tools +drawing`.
 
+## Quick layouts
+
+`drawing_layout(source="d1", layout="part", isometric=True)` creates
+three aligned views, a corner iso, base annotations and side depth.
+By default it ranks directions by end-on bore candidates then projected
+box area. Inspect the same ranking and bore axes before drawing with
+`inspect(analysis={"kind":"view_plan"})`. Concave fillets can also
+appear. Set `preview=True` to include a picture. To force a top view,
+set `front="top"` to look down the bores.
+`layout="assembly"` makes an iso with a live parts list and balloons.
+Use `annotate=False` for a bare layout or `standard="ANSI"` for third angle.
+Use the returned doc for self_check and drawing_render. Check warnings,
+legibility, depth, holes, tolerances and missing dimensions before saving.
+An error after creation includes the partial drawing handle and completed
+steps. Continue there with the individual tools below.
+
 ## The loop
 
 1. Build the part, set its Part Number, description and material with

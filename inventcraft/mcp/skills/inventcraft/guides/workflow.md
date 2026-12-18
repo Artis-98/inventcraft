@@ -1,8 +1,8 @@
 # Modelling workflow
 
-InventCraft is a parametric, history-based modeller. What you build
-becomes ordinary features in the part's tree, which a person can open
-and edit. So build a design someone can change, not only the right shape.
+Build editable features. Start with `status(capabilities=True)` for workflows
+and enabled groups. Pass `self_check` entries in `details.sketch_checks` to
+`sketch_status`. Fix the earliest feature error first and rebuild.
 
 ## The loop
 

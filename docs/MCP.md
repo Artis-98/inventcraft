@@ -156,21 +156,48 @@ What you see and can do:
 ## Tool groups
 
 `--tools` chooses the optional groups: comma separated `default`, `all`,
-`none`, `+group` and `-group`. The default surface is **31 tools**:
+`none`, `+group` and `-group`. Call `status(capabilities=true)` for live group membership and workflow suggestions:
 
 | Group | On by default | Tools |
 |---|---|---|
-| (core) | yes | `status`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
-| `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `bom` |
-| `drawing` | no | `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
-| `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check` |
-| `frames` | no | `frame_profiles`, `frame_insert`, `frame_treat`, `cut_list` |
+| (core) | yes | `status`, `plugins`, `self_check`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
+| `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `assemble`, `assembly_tool`, `build_project`, `bom` |
+| `drawing` | no | `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
+| `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check`, `sheet_tool` |
+| `frames` | no | `frame_profiles`, `frame_insert`, `frame_treat`, `cut_list`, `frame_tool` |
+| `making` | no | `exploded_views`, `explode`, `manual`, `manufacturing`, `pack_and_go`, `mill`, `library`, `cam_sheet` |
+| `rules` | no | `rules` |
 | `skeleton` | no | `skeleton_params`, `derive_part`, `skeleton_set` |
 
-`--tools default,-assembly` leaves the four assembly tools out (documents of
+`--tools default,-assembly` leaves the assembly tools out (documents of
 type assembly still open and read); `--tools +drawing` adds a group; `--tools
-all` is every group (51 tools). `branch` and `model_states` are in no group.
+all` is every group. `branch` and `model_states` are in no group.
 Keeping the surface small is a benchmark result, not a taste.
+
+### From model to drawing
+
+1. Use `find_geometry(previews=true, where={"limit": 3})` on a part.
+   Use `inspect(analysis={"kind":"view_plan"})` for bore axes and ranked views.
+   Match the numbered orange highlight to its reference. Use that reference
+   with `measure` or `build`. Continue using `paging.items.next_offset`.
+2. Run `self_check`. On a part, inspect `details.feature_errors`,
+   `details.unmet` and the arguments in `details.sketch_checks` for
+   `sketch_status`. On an assembly, review remaining motion, rebuild errors
+   and failed pairs. Accumulate all `assembly_check` pages before declaring
+   clearance. Free motion may be intentional. To run additional checks on
+   the same rebuild, use `assembly_check(reviews=["play","order","fasteners",
+   "tool_access","thermal","tip_over"])`. Read warnings in each report.
+3. Save the source model. With `+drawing`, call
+   `drawing_layout(source="d1", layout="part", isometric=true, preview=true)`.
+   For an assembly use `layout="assembly"` for a parts list and balloons.
+   Set `annotate=false` for just views. A partial failure returns the
+   drawing handle and steps completed. Each edit can be undone separately.
+4. Review the returned checks and warnings. Use `drawing_render` to check
+   the sheet visually. Add sections, tolerances and missing dimensions as
+   needed. `self_check` inspects every sheet, including broken links,
+   layout, annotations and GD&T. It cannot certify manufacturing readiness.
+   Save and export explicitly after review.
+
 
 ## Safety model
 
@@ -272,11 +299,11 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `drawing_render`, `drawing_export` | `+drawing`. The sheet as a PNG; PDF (every sheet), DXF, DWG, SVG or PNG to a path (refuses to overwrite; `overwrite` plus the user's yes) |
 | `sheet_rules` | `+sheetmetal`. A part's sheet metal rules, read or set: thickness, bend radius, K-factor (0 to 1, default 0.44), corner gap; setting converts the part |
 | `flat_pattern` | `+sheetmetal`. A sheet metal part laid flat: size, area, blank mass and the bend list (angle, inside radius, line, allowance, which way it folds); `path` writes a DXF or DWG (outline and holes on `OUTER_PROFILE`, bend centre lines on `BEND_CENTERLINE`); `k_factor` tries another value |
-| `sheet_check` | `+sheetmetal`. Manufacturing rules with numbers: bend radius under 0.5 t, K-factor outside 0.25 to 0.5, flange under 4 t, hole within 2 t of a bend, a part that will not unfold (relief wanted: t wide, t + r deep) |
+| `sheet_check`, `sheet_tool` | `+sheetmetal`. Manufacturing rules with numbers: bend radius under 0.5 t, K-factor outside 0.25 to 0.5, flange under 4 t, hole within 2 t of a bend, a part that will not unfold (relief wanted: t wide, t + r deep) |
 | `frame_profiles` | `+frames`. The profile library: families, columns and sizes |
 | `frame_insert` | `+frames`. Members of a library profile along a skeleton sketch's lines, one part each, in a frame beside the assembly that follows the skeleton; later inserts add to the same frame |
 | `frame_treat` | `+frames`. End treatments, kept in the frame and made again when the skeleton changes: `miter` (named pairs, or `corners` for every corner of a sketch), `corner`, `trim_face`, `notch`, `lengthen`; `remove` |
-| `cut_list` | `+frames`. Pieces grouped by profile, cut length (mitres included), end angles, quantity and mass, and totals; `path` writes a .csv; paged |
+| `cut_list`, `frame_tool` | `+frames`. Pieces grouped by profile, cut length (mitres included), end angles, quantity and mass, and totals; `path` writes a .csv; paged |
 | `skeleton_params` | `+skeleton`. Retrieve every parameter of the assembly's parts by the name an expression reaches it with (`Skeleton_L`), the assembly's own, and which expression drives which part parameter |
 | `derive_part` | `+skeleton`. A part follows the skeleton: parameters set by expressions over the skeleton's and others', kept by the assembly (the part stays an ordinary part), written into the part's file |
 | `skeleton_set` | `+skeleton`. Change a master parameter: the skeleton and every derived part are rebuilt and saved, the frame follows its lines, constraints written over parameters move; refused whole if a part will not build |

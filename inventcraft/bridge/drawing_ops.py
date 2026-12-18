@@ -572,6 +572,37 @@ def _model_box(entry: Entry, sheet: Sheet, view: View):
     return shape, kernel.bounding_box(shape)
 
 
+def view_plan(shape, offset=0, limit=30):
+    """Rank orthographic directions using the same bore detection as requirements.
+
+    The foot is the point on the axis nearest the model origin, even for
+    oblique axes. It is not necessarily on the part or at a hole mouth.
+    """
+    from ..core.requirements import holes
+
+    box = kernel.bounding_box(shape)
+    spans = [box[i + 3] - box[i] for i in range(3)]
+    choices = []
+    rows = holes(shape)
+    for name, axis in (("front", 1), ("top", 2), ("right", 0)):
+        area = spans[(axis + 1) % 3] * spans[(axis + 2) % 3]
+        count = sum(abs(h["axis"][axis]) > 0.999999 for h in rows)
+        choices.append({"view": name, "end_on": count,
+                        "envelope_mm2": round(area, 4)})
+    choices.sort(key=lambda c: (-c["end_on"], -c["envelope_mm2"]))
+    first = max(0, int(offset))
+    stop = first + min(100, max(1, int(limit)))
+    return {"front": choices[0]["view"], "ranking": choices,
+            "total": len(rows), "offset": first,
+            "next_offset": stop if stop < len(rows) else None,
+            "bores": [{"diameter_mm": round(h["diameter"], 6),
+                       "axis": [round(c, 8) for c in h["axis"]],
+                       "foot_mm": [round(c, 6) for c in h["foot"]]}
+                      for h in rows[first:stop]],
+            "note": "Concave cylinder candidates by axis and diameter. "
+                    "Verify fillets, counterbores and blind hole visibility."}
+
+
 def _spans(box, direction, up) -> Tuple[float, float, float]:
     """How big a model looks across and up the page from this direction,
     and how deep it is along it."""
@@ -583,15 +614,16 @@ def _spans(box, direction, up) -> Tuple[float, float, float]:
     return across, upward, max(depths) - min(depths)
 
 
-def _three_view_scale(d: DrawingDocument, sheet: Sheet, spans) -> float:
+def _three_view_scale(d: DrawingDocument, sheet: Sheet, spans,
+                      margin=GAP) -> float:
     """The scale at which a base view with a view beside it and one below
     it, and the room an isometric wants, fit the sheet with the title
     block clear."""
     across, upward, depth = spans
     frame = frame_of(d, sheet)
     block = block_rect(d, sheet)
-    room_w = frame[2] - frame[0] - 2 * GAP
-    room_h = frame[3] - frame[1] - 2 * GAP
+    room_w = frame[2] - frame[0] - 2 * margin
+    room_h = frame[3] - frame[1] - 2 * margin
     need_w = across + depth
     need_h = upward + depth
     scale = dwg.fit_scale(room_w - GAP, room_h - GAP - 2 * LABEL, need_w,
@@ -600,11 +632,11 @@ def _three_view_scale(d: DrawingDocument, sheet: Sheet, spans) -> float:
         # a view that the block would cover is not a fit: the biggest
         # scale at which the lower row clears it, else the next down
         for candidate in [s for s in dwg.SCALES if s <= scale]:
-            x0 = frame[0] + GAP
-            y1 = frame[3] - GAP
+            x0 = frame[0] + margin
+            y1 = frame[3] - margin
             low = y1 - upward * candidate - GAP - LABEL - depth * candidate
             right = x0 + across * candidate + GAP + depth * candidate
-            if low >= frame[1] or right <= block[0]:
+            if low >= block[3] or right <= block[0]:
                 return candidate
         return min(dwg.SCALES[-1], scale)
     return scale
@@ -663,9 +695,9 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
         raise BridgeError("BAD_VALUE", "display is hidden (hidden edges "
                           "dashed), visible (visible lines only) or "
                           "shaded (visible lines over flat greys)")
-    if layout not in ("", "three_view", "single"):
+    if layout not in ("", "three_view", "dimensioned", "single"):
         raise BridgeError("BAD_VALUE", "layout is three_view (room for a "
-                          "view beside and below) or single (this view "
+                          "view beside and below), dimensioned or single (this view "
                           "alone, as big as fits)")
     direction = None
     if isinstance(orientation, (list, tuple)):
@@ -673,7 +705,7 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
         named = "front"
     else:
         named = str(orientation or "front").lower()
-        if named not in hlr.ORIENTATIONS:
+        if named != "auto" and named not in hlr.ORIENTATIONS:
             raise BridgeError("BAD_VIEW", "no orientation %r" % named,
                               ["One of %s, or [x, y, z] to look along."
                                % ", ".join(hlr.ORIENTATIONS)])
@@ -710,7 +742,8 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
                   else "three_view")
 
     def mutate():
-        view = View(kind=BASE, orientation=named, scale=asked or 1.0,
+        view = View(kind=BASE, orientation="front" if named == "auto" else named,
+                    scale=asked or 1.0,
                     display={"hidden": WITH_HIDDEN,
                              "shaded": dwg.SHADED}.get(
                         display, dwg.VISIBLE_ONLY),
@@ -724,8 +757,10 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
         view.ref = _reference(d, model)
         view.x, view.y = position or (0.0, 0.0)
         d.add_view(sh, view)
-        if asked is None or position is None:
+        if asked is None or position is None or named == "auto":
             shape, box = _model_box(entry, sh, view)
+            if named == "auto":
+                view.orientation = view_plan(shape)["front"]
             dr, upv = viewgen.orientation_of(view)
             spans = _spans(box, dr, upv)
             centre = None
@@ -733,15 +768,17 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
             if layout == "single":
                 one, centre = _single_layout(
                     d, sh, spans, fileformat.is_assembly(model))
+            # Leave space for ordinate labels and hole leaders.
+            margin = 2 * GAP if layout == "dimensioned" else GAP
             if asked is None:
                 view.scale = (others[0].scale if others and others[0].scale
                               else one if layout == "single"
-                              else _three_view_scale(d, sh, spans))
+                              else _three_view_scale(d, sh, spans, margin))
             if position is None:
                 frame = frame_of(d, sh)
                 s = view.scale
-                view.x = frame[0] + GAP + spans[0] * s / 2.0
-                view.y = frame[3] - GAP - spans[1] * s / 2.0
+                view.x = frame[0] + margin + spans[0] * s / 2.0
+                view.y = frame[3] - margin - spans[1] * s / 2.0
                 if centre is not None:
                     view.x, view.y = centre
                 if others and centre is None:
@@ -769,6 +806,47 @@ def drawing_base_view(ws: Workspace, doc: str = "", source: Any = "",
 
     return _apply(entry, mutate, finish, dry_run, "drawing_base_view",
                   expected_revision)
+
+
+def review(entry: Entry, findings: List[str], passed: List[str]) -> dict:
+    """Check all sheets, including inactive ones, without placing anything."""
+    from ..core import gdt, manual
+
+    d = need_drawing(entry)
+    _rebuild(entry)
+    sheets = []
+    for link in d.broken_links():
+        findings.append("Missing drawing model: " + link.describe())
+    overlaps = manual.overlaps(d)
+    if not d.sheets:
+        findings.append("Drawing has no sheets")
+    for sh in d.sheets:
+        issues = _overflow(d, sh)
+        if not sh.views:
+            issues.append("No views. Add a drawing_base_view.")
+        for v in sh.views:
+            if v.error:
+                issues.append("%s: %s" % (v.name, v.error))
+            elif v.stale or v.projection is None:
+                issues.append("%s needs regeneration" % v.name)
+        for note in sh.annotations:
+            if note.sick:
+                issues.append("Reattach annotation #%s" % note.id)
+        for table in sh.parts_lists:
+            if table.error or not table.rows:
+                issues.append(table.error or "Empty parts list")
+        report = gdt.check(sh, lambda i: getattr(sh.view(i), "scale", 1) or 1)
+        issues.extend(f.text for f in report.findings
+                      if f.level in ("warning", "fault"))
+        sheets.append({"sheet": sh.name, "views": len(sh.views),
+                       "annotations": len(sh.annotations),
+                       "parts_lists": len(sh.parts_lists)})
+        findings.extend("%s: %s" % (sh.name, issue) for issue in issues)
+    findings.extend("%s: %s overlaps %s" % row for row in overlaps)
+    if not findings:
+        passed.append("drawing links, views, layout, annotations and GD&T")
+    return {"sheets": sheets,
+            "review": "Check dimension coverage and legibility in drawing_render."}
 
 
 def _overflow(d: DrawingDocument, sh: Sheet) -> List[str]:
@@ -961,6 +1039,22 @@ def _place_iso(entry, sh, par, view, sx, sy, asked, position) -> None:
         chosen = (s, x, y)
         if position is not None or _free(d, sh, probe, ignore={view.id}):
             break
+        # A thin plate leaves a very narrow projected column. Try the
+        # unused area beyond it before dropping a whole scale.
+        if col is not None and row is not None:
+            frame = frame_of(d, sh)
+            block = block_rect(d, sh)
+            edge = col.x + col.projection.box[2 if sx > 0 else 0]
+            outside = frame[2 if sx > 0 else 0]
+            spare_x = (edge + outside) / 2 - (b[0] + b[2]) / 2
+            bottom = max(frame[1], block[3]) if block else frame[1]
+            spare_y = (bottom + frame[3] - b[1] - b[3]) / 2
+            if (spare_x - par.x) * sx > 0 and (spare_y - par.y) * sy > 0:
+                spare = (spare_x + b[0], spare_y + b[1] - LABEL,
+                         spare_x + b[2], spare_y + b[3])
+                if _free(d, sh, spare, ignore={view.id}):
+                    chosen = (s, spare_x, spare_y)
+                    break
     if chosen is None:
         return
     s, view.x, view.y = chosen
@@ -2080,7 +2174,16 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
         made: List[Any] = []
         if action == "auto_dimension":
             from ..core import autodim
-            for note in autodim.for_view(d, sh, v, generator(entry)):
+            notes = autodim.for_view(d, sh, v, generator(entry))
+            separate = args.get("outer_sizes") and any(
+                n.kind == dwg.ORDINATE for n in notes)
+            for note in notes:
+                # Keep the hole extension lines out of the overall size text.
+                if separate and note.kind in (dwg.LINEAR, dwg.ORDINATE):
+                    distance = (dwg.FIRST_ROW + 2 * dwg.ROW_STEP
+                                if note.kind == dwg.LINEAR else dwg.ROW_STEP)
+                    note.offset = ([0., -distance] if note.axis == "x"
+                                   else [-distance, 0.])
                 d.add_annotation(sh, note)
                 manual.keep_on_sheet(sh, note)
                 made.append(note)

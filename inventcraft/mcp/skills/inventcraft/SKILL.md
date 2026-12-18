@@ -239,7 +239,10 @@ started with --tools +drawing: if drawing_create() is not there, say so
 and stop). A drawing shows a SAVED part or assembly: if the model is not
 saved, or you are asked to make it first, build it as in the loop below
 and save_document() it, with its Part Number, description and material.
-Then:
+For a standard sheet use drawing_layout(source=..., layout="part" or
+"assembly", isometric=true). Inspect checks, views and warnings, then
+continue at step 3 below without repeating existing dimensions or tables.
+For a custom layout:
 1. drawing_create(source=..., size='<sheet>', props={"Title": ..., "Author":
    ...}). Note the sheet frame and title block it reports.
 2. drawing_base_view(orientation="front") (or the view that shows the
@@ -254,7 +257,7 @@ Then:
    "linear" for the rest; drawing_note(kind="hole_notes") and
    "centre_marks". For an assembly: drawing_parts_list(balloons=true)
    instead of single dimensions.
-5. drawing_render() and look: nothing overlapping, every dimension
+5. Run self_check() and drawing_render() and look: nothing overlapping, every dimension
    readable and not repeated, the views in the places the standard puts
    them. Fix with edit_feature(feature="View2", params={...}) (move,
    rescale) or delete=true.
@@ -266,8 +269,8 @@ Check the numbers, not only the picture: model_tree() lists each view's
 position, size and scale and each dimension's value; the overall
 dimensions must equal inspect()'s bbox of the part.
 
-Not yet: several sheets, auxiliary or broken views, GD&T and surface
-symbols, a revision table, sheet-metal flat patterns: say so if asked.
+Use drawing_tool for extra sheets, auxiliary views, breaks, symbols,
+GD&T checks and revisions. Never invent tolerance values.
 
 (the loop above)
 
