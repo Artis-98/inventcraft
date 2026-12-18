@@ -122,6 +122,8 @@ class WindowRunner:
             pass
         return result.get("summary", "")
 
+    interactive = True
+
     def run_builder(self, builder: str, values) -> Any:
         return run_builder(self.host, builder, values)
 

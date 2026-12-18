@@ -496,6 +496,9 @@ def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
         elif "position" in part:
             raise ValueError("give position or transform for %s" % label)
         placements.append(assembly_ops.parse_transform(transform))
+    if made.get("require_empty_folder") and os.path.exists(folder) and (
+            not os.path.isdir(folder) or os.listdir(folder)):
+        raise ValueError("Choose a new or empty folder for this assembly.")
     os.makedirs(folder, exist_ok=True)
     name = str(made.get("name") or "Assembly")
     placed = []

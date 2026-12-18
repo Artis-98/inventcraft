@@ -164,7 +164,7 @@ What you see and can do:
 | `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `assemble`, `assembly_tool`, `build_project`, `bom` |
 | `drawing` | no | `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
 | `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check`, `sheet_tool` |
-| `frames` | no | `frame_profiles`, `frame_insert`, `frame_treat`, `cut_list`, `frame_tool` |
+| `frames` | no | `frame_profiles`, `frame_railing`, `frame_insert`, `frame_treat`, `cut_list`, `frame_tool` |
 | `making` | no | `exploded_views`, `explode`, `manual`, `manufacturing`, `pack_and_go`, `mill`, `library`, `cam_sheet` |
 | `rules` | no | `rules` |
 | `skeleton` | no | `skeleton_params`, `derive_part`, `skeleton_set` |
@@ -301,9 +301,11 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `flat_pattern` | `+sheetmetal`. A sheet metal part laid flat: size, area, blank mass and the bend list (angle, inside radius, line, allowance, which way it folds); `path` writes a DXF or DWG (outline and holes on `OUTER_PROFILE`, bend centre lines on `BEND_CENTERLINE`); `k_factor` tries another value |
 | `sheet_check`, `sheet_tool` | `+sheetmetal`. Manufacturing rules with numbers: bend radius under 0.5 t, K-factor outside 0.25 to 0.5, flange under 4 t, hole within 2 t of a bend, a part that will not unfold (relief wanted: t wide, t + r deep) |
 | `frame_profiles` | `+frames`. The profile library: families, columns and sizes |
+| `frame_railing` | `+frames`. Preview a straight square tube railing or create it in a new folder with member IDs grouped by role |
+| `frame_tool` | `+frames`. Read end transforms with connection_sites. Optional [Steel Connections](../inventcraft/plugins/steel_connections/README.md) adds planning and fitting by ordered member IDs |
 | `frame_insert` | `+frames`. Members of a library profile along a skeleton sketch's lines, one part each, in a frame beside the assembly that follows the skeleton; later inserts add to the same frame |
 | `frame_treat` | `+frames`. End treatments, kept in the frame and made again when the skeleton changes: `miter` (named pairs, or `corners` for every corner of a sketch), `corner`, `trim_face`, `notch`, `lengthen`; `remove` |
-| `cut_list`, `frame_tool` | `+frames`. Pieces grouped by profile, cut length (mitres included), end angles, quantity and mass, and totals; `path` writes a .csv; paged |
+| `cut_list` | `+frames`. Pieces grouped by profile, cut length (mitres included), end angles, quantity and mass, and totals; `path` writes a .csv; paged |
 | `skeleton_params` | `+skeleton`. Retrieve every parameter of the assembly's parts by the name an expression reaches it with (`Skeleton_L`), the assembly's own, and which expression drives which part parameter |
 | `derive_part` | `+skeleton`. A part follows the skeleton: parameters set by expressions over the skeleton's and others', kept by the assembly (the part stays an ordinary part), written into the part's file |
 | `skeleton_set` | `+skeleton`. Change a master parameter: the skeleton and every derived part are rebuilt and saved, the frame follows its lines, constraints written over parameters move; refused whole if a part will not build |

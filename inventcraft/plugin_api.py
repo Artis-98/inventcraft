@@ -167,6 +167,9 @@ class Builder:
     panel: str = ""
     plugin: str = ""                    # filled in when it is added
 
+    frame_plan: Optional[Callable] = None
+    frame_apply: Optional[Callable] = None
+
     def values(self, given: Optional[Dict[str, Any]] = None
                ) -> Dict[str, Any]:
         return read_values(self.fields, given, self.title)
@@ -222,12 +225,28 @@ class Command:
                 "tab": self.tab}
 
 
+def frame_profile(family: str, size: str) -> Dict[str, float]:
+    """A copy of one Frame Generator profile row in the family units."""
+    from .core import frames
+    return dict(frames.family(family).row(size))
+
+
 class Context:
     """What a command can do; handed to ``Command.run``.  The same in the
     window and for an agent, so a command works for both."""
 
     def __init__(self, runner) -> None:
         self._runner = runner
+
+    @property
+    def window(self):
+        """Dialog parent for a desktop command. None for agents."""
+        return self._runner.host if self.interactive else None
+
+    @property
+    def interactive(self) -> bool:
+        """True only for a command started in the InventCraft window."""
+        return bool(getattr(self._runner, "interactive", False))
 
     @property
     def kind(self) -> str:

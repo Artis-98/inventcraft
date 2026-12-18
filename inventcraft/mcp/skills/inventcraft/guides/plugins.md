@@ -1,5 +1,10 @@
 # Plugins
 
+`plugins(action="plan",builder="steel_connections.node",
+values={"style":"four_braces"})` previews quantities without writing.
+Use action="run" with a new folder for the example assembly. For fitting
+members see ic://guide/frames. Details are geometric examples only.
+
 A plugin adds tools for one kind of work (cabinets, gates, a trade's
 brackets) without changing InventCraft; what it makes are ordinary parts
 and assemblies. The whole guide, with more examples:

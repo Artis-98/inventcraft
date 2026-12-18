@@ -562,6 +562,16 @@ def _frames(f: Dict[str, Any]) -> str:
     return """\
 # Frames and weldments
 
+For a straight railing use `frame_railing(length=3000, height=1100,
+bays=3, rail_count=1, pickets=2, dry_run=True)` with +frames. Supply a
+new absolute folder instead of dry_run for editable geometry and grouped
+member IDs. No plugin needed. `frame_tool(action="connection_sites")`
+lists end transforms. With Steel Connections enabled, preview with
+`frame_tool(action="connection_plan", args={"builder":"steel_connections.foot",
+"members":[1],"values":{"style":"base"}})` then use action="fit_connection"
+to save a static fit. For steel_connections.node use style end_plate and
+members [HEB column, IPE beam]. Check the cuts and setback before fitting.
+
 A frame is members of a library profile along the lines of a **skeleton**
 (sketches in a part, see ic://guide/skeleton), with end treatments and a
 cut list. `--tools +frames`:
@@ -1299,6 +1309,11 @@ Other guides: %s.
 
 def _plugins(f: Dict[str, Any]) -> str:
     return """# Plugins
+
+`plugins(action="plan",builder="steel_connections.node",
+values={"style":"four_braces"})` previews quantities without writing.
+Use action="run" with a new folder for the example assembly. For fitting
+members see ic://guide/frames. Details are geometric examples only.
 
 A plugin adds tools for one kind of work (cabinets, gates, a trade's
 brackets) without changing InventCraft; what it makes are ordinary parts

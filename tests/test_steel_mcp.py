@@ -1,0 +1,83 @@
+"""Exercise Steel Connections over MCP and render a six-detail sample."""
+import asyncio
+import base64
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from mcp import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+DETAILS = [("node", style) for style in (
+    "web_fin", "seat_angles", "haunched", "end_plate", "reinforced", "beam_splice")]
+
+
+async def sample(client, folder):
+    async def call(tool, **args):
+        reply = await client.call_tool(tool, args)
+        assert not reply.is_error, str(reply.content)[:500]
+        return json.loads(reply.content[-1].text)
+
+    rail = str(folder/"rail")
+    preview = await call("frame_railing", dry_run=True, bays=2, pickets=2)
+    assert preview["counts"] == dict(posts=3, top=1, rails=2, pickets=4)
+    railing = await call("frame_railing", folder=rail, bays=2, pickets=2)
+    assert {k: len(v) for k, v in railing["ids"].items()} == preview["counts"]
+    assert (await client.call_tool("frame_railing", {"folder": rail})).is_error
+    foot = await call("frame_tool", action="connection_plan", doc=railing["doc"],
+                      args=dict(builder="steel_connections.foot",
+                                members=railing["ids"]["posts"][:1], values={"style": "base"}))
+    assert foot["schedule"] and not foot["cuts"]
+    installed = await call("frame_tool", action="fit_connection", doc=railing["doc"],
+                           args=dict(builder="steel_connections.foot",
+                                     members=railing["ids"]["posts"][:1], values={"style": "base"}))
+    assert Path(installed["path"]).is_file()
+    model = (await call("new_document", type="assembly"))["doc"]
+    await call("save_document", doc=model, path=str(folder/"Connections.icasm"))
+    steps = []
+    for i, (family, style) in enumerate(DETAILS):
+        request = dict(builder="steel_connections."+family, values={"style": style})
+        plan = await call("plugins", action="plan", **request)
+        target = folder/style
+        assert not target.exists() and "parts" not in plan
+        made = await call("plugins", action="run", folder=str(target), **request)
+        assert len(made["parts"]) == plan["occurrences"]
+        shift = (i % 3 - 1)*990
+        centre = [shift, -.50*shift, (1-i//3)*1070]
+        orientation = [0, 0, 0]
+        steps.append({"place_component": {"file": made["path"], "grounded": True,
+                      "transform": {"position": centre, "euler": orientation}}})
+    await call("assemble", doc=model, steps=steps)
+    check = await call("assembly_check", doc=model)
+    assert check["ok"] and check["components"] == len(DETAILS)
+    await call("save_document", doc=model)
+    rendered = await client.call_tool("render_view", {
+        "doc": model, "view": [0.5, 1, -0.20], "style": "shaded_edges",
+        "width": 1880, "height": 1200})
+    assert not rendered.is_error, str(rendered.content)[:500]
+    (folder/"Connections.png").write_bytes(base64.b64decode(rendered.content[0].data))
+
+
+async def main(folder):
+    cfg = str(folder/"config")
+    os.environ["INVENTCRAFT_CONFIG_DIR"] = cfg
+    from inventcraft.core import plugins
+    plugins.switch("steel_connections", True)
+    params = StdioServerParameters(
+        command=sys.executable, cwd=str(ROOT),
+        args=["-m", "inventcraft.mcp", "--host", "headless", "--tools", "+frames"],
+        env=dict(os.environ, PYTHONPATH=str(ROOT), INVENTCRAFT_ALLOW_DIRS=str(folder)))
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            await sample(session, folder)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        asyncio.run(main(Path(folder)))
+    print("PASS connection catalog via stdio")
