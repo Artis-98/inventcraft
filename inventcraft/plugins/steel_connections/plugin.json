@@ -1,8 +1,8 @@
 {
   "id": "steel_connections",
-  "name": "Steel Connections",
+  "name": "Structural Steel",
   "version": "0.1.0",
   "api": 1,
   "entry": "plugin.py",
-  "description": "Steel frame and railing detail assemblies with editable plate profiles, hole patterns and schematic hardware. Geometry only."
+  "description": "Platforms, stairs, path railings, flooring and connection assemblies with editable plate profiles, hole patterns and schematic hardware. Geometry only."
 }

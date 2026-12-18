@@ -536,6 +536,8 @@ def make_assembly(ws, made: Dict[str, Any], folder: str) -> Dict[str, Any]:
                                    "overwrite": True})
     entry = ws.get(asm)
     assembly = entry.document
+    if "recipe" in made:
+        assembly.properties["InventCraftRecipe"] = json.dumps(made["recipe"], sort_keys=True)
 
     def place_all():
         occurrences = {}

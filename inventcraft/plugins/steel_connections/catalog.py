@@ -13,7 +13,7 @@ FAVORITES = "steel_connections/favorites"
 class Catalog(frames_ui.PickingDialog):
     def __init__(self, host, builders):
         super().__init__(host)
-        self.setWindowTitle("Steel Connections")
+        self.setWindowTitle("Structural Steel")
         self.setAttribute(QtCore.Qt.WA_DeleteOnClose)
         self.original = self.doc
         self.entries = []
@@ -200,7 +200,7 @@ class Catalog(frames_ui.PickingDialog):
             frames_ui.frame_changed(self.host, frame)
             self.accept()
         except Exception as exc:
-            W.QMessageBox.warning(self, "Steel Connections", str(exc))
+            W.QMessageBox.warning(self, "Structural Steel", str(exc))
 
 
 def show(host, builders):

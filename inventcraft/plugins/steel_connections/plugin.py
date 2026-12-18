@@ -253,6 +253,8 @@ def count(key, label, value, limit=8):
 def setup(api):
     from inventcraft.plugin_api import Command
     from . import fit
+    from . import access
+    access.setup(api)
     builders = []
 
     def browse(ctx):
@@ -262,12 +264,12 @@ def setup(api):
         from .catalog import show
         return show(ctx.window, builders)
 
-    api.add_command(Command("catalog", "Connections", browse, tab="Steel Connections",
+    api.add_command(Command("catalog", "Connections", browse, tab="Structural Steel",
                             panel="Browse", description="Choose a detail and pick frame members."))
 
     def register(key, title, make, styles, fields):
         builder = Builder(
-            id=key, title=title, make=make, tab="Steel Connections",
+            id=key, title=title, make=make, tab="Structural Steel",
             panel="Examples", frame_plan=fit.plan, frame_apply=fit.apply,
             description="Editable connection geometry. Example sizes only. "
                         "Use a new folder for each assembly.",

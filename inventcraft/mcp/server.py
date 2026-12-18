@@ -2001,6 +2001,8 @@ async def plugins(ctx: Context, action: str = "list", builder: str = "",
     makes ordinary features from the answers, a part or a whole assembly
     of parts; a command runs Python with a small context.
     action: list (plugins, builders with their fields, commands);
+    Structural Steel: steel_connections.platform, .stairs, .path_rail,
+    .flooring, .node. Call steel_connections.review on saved assemblies.
     plan {builder, values} previews settings and counts without writing
     files, including schedules and drilling patterns when supplied (e.g.
     steel_connections.foot). steps {builder, values} (what it would make: build steps, or
@@ -2110,14 +2112,14 @@ def frame_tool(action: str, doc: str = "", frame: str = "",
     web side. dry_run previews, otherwise saves the frame and part files.
     Confirm venting with the galvanizer. Static after frame edits.
     connection_plan {builder, members, values, end?}: preview optional
-    Steel Connections cuts and setback. Pick one post for a foot, or
+    Structural Steel cuts and setback. Pick one post for a foot, or
     [HEB column, IPE beam] for a node with style=end_plate.
     fit_connection with the same args writes the detail, holes and
     length treatment into the saved frame. dry_run only previews.
     connection_sites {members? [IDs], end? start|end|both, offset? mm,
     roll? degrees, start?, limit?}: read straight member ends. Use each
     transform with place_component for details built with the optional
-    Steel Connections plugin. Local +Z points outward. Check skipped ends.
+    Structural Steel plugin. Local +Z points outward. Check skipped ends.
     change {members, family?, size?, anchor?, offset_a?, offset_b?,
     rotate?, mirror?, material?, bend_radius?, insulation?,
     insulation_material?} (Change Frame); pipe_corners (every pipe corner,

@@ -76,7 +76,7 @@ def plugins(ws: Workspace, action: str = "list", builder: str = "",
                 result.update(kind="part", operations=len(made))
             else:
                 result.update(kind="assembly", occurrences=len(made["parts"]))
-                for key in ("name", "schedule", "patterns", "note", "require_empty_folder"):
+                for key in ("name", "schedule", "layout", "patterns", "note", "require_empty_folder"):
                     if key in made:
                         result[key] = made[key]
             return result

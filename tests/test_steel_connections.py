@@ -21,7 +21,7 @@ assert not any(k.startswith(prefix) for k in plugins.registry().builders)
 plugins.switch("steel_connections", True)
 builders = [b for b in call("plugins", {"action": "list"})["builders"]
             if b["id"].startswith(prefix)]
-assert len(builders) == 6, builders
+assert len(builders) == 10, builders
 built = {}
 
 
@@ -58,6 +58,8 @@ def run(builder, style, values=None):
 
 
 for builder in builders:
+    if builder["fields"][0]["key"] != "style":
+        continue
     for style in builder["fields"][0]["choices"]:
         run(builder["id"], style)
 
@@ -158,3 +160,23 @@ opened = call("open_document", dict(path=file))
 report = call("assembly_check", dict(doc=opened["doc"]))
 assert report["ok"], report
 print("PASS fitted end plate", report["summary"])
+
+
+import json
+
+for key, opts in [("flooring", {"floor": "grating"}), ("stairs", {"height": 2000}),
+                  ("path_rail", {"path": "2000,0,500;0,0,0;0,-1500,800", "toe": True}),
+                  ("platform", {"stair": False, "floor": "grating"})]:
+    req = dict(builder=prefix+key, values=opts)
+    result = call("plugins", dict(req, action="run", folder=str(root/key)))
+    saved = AssemblyDocument.load(result["path"])
+    recipe = json.loads(saved.properties["InventCraftRecipe"])
+    assert recipe["builder"] == prefix+key
+    plan = call("plugins", dict(recipe, action="plan"))
+    assert plan["occurrences"] == len(saved.occurrences)
+    check = call("assembly_check", dict(doc=result["doc"]))
+    assert check["ok"] and check["interference"]["complete"], check["summary"]
+    call("close_document", dict(doc=result["doc"]))
+for path in ["0,0;2,1", "0,0,0;100,100,0", "0,0,0;300,0,0;100,0,0", "0,0,0;inf,0,0"]:
+    reject("plugins", dict(action="plan", builder=prefix+"path_rail", values=dict(path=path)))
+reject("plugins", dict(action="plan", builder=prefix+"platform", values=dict(width=1800)))

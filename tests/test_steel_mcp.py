@@ -36,6 +36,20 @@ async def sample(client, folder):
                            args=dict(builder="steel_connections.foot",
                                      members=railing["ids"]["posts"][:1], values={"style": "base"}))
     assert Path(installed["path"]).is_file()
+    platform = "steel_connections.platform"
+    layout = await call("plugins", action="plan", builder=platform)
+    assert layout["layout"]["risers"] == 10 and layout["layout"]["treads"] == 9
+    made = await call("plugins", action="run", builder=platform, folder=str(folder/"access"))
+    reviewed = await call("plugins", action="command", command="steel_connections.review",
+                          doc=made["doc"])
+    report = json.loads(reviewed["said"][0])["reports"]["assembly"]
+    assert report["rebuilt"] and not report["interference"]["count"] and not report["isolated"]
+    props = await call("properties", doc=made["doc"])
+    saved = json.loads(props["properties"]["InventCraftRecipe"])
+    assert saved["builder"] == platform
+    saved["values"]["height"] = 2000
+    revised = await call("plugins", action="plan", **saved)
+    assert revised["layout"]["risers"] == 12
     model = (await call("new_document", type="assembly"))["doc"]
     await call("save_document", doc=model, path=str(folder/"Connections.icasm"))
     steps = []

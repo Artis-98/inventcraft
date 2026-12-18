@@ -2,7 +2,13 @@
 
 `plugins(action="plan",builder="steel_connections.node",
 values={"style":"four_braces"})` previews quantities without writing.
-Use action="run" with a new folder for the example assembly. For fitting
+Structural Steel also exposes steel_connections.platform, .stairs,
+.path_rail and .flooring. Example: plan platform with values={"height":1800,
+"floor":"grating","stair":true}. Path rail uses path="0,0,0;2400,0,0;2400,1800,900".
+Use action="run" with a new folder. Read properties().properties.InventCraftRecipe
+for saved inputs. Revise by running in another folder. Check the saved result
+with plugins(action="command",command="steel_connections.review",doc=...).
+Use assembly_check for detailed inspection. For fitting
 members see ic://guide/frames. Details are geometric examples only.
 
 A plugin adds tools for one kind of work (cabinets, gates, a trade's

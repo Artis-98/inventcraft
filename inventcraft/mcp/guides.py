@@ -574,7 +574,7 @@ For a straight railing use `frame_railing(length=3000, height=1100,
 bays=3, rail_count=1, pickets=2, dry_run=True)` with +frames. Supply a
 new absolute folder instead of dry_run for editable geometry and grouped
 member IDs. No plugin needed. `frame_tool(action="connection_sites")`
-lists end transforms. With Steel Connections enabled, preview with
+lists end transforms. With Structural Steel enabled, preview with
 `frame_tool(action="connection_plan", args={"builder":"steel_connections.foot",
 "members":[1],"values":{"style":"base"}})` then use action="fit_connection"
 to save a static fit. For steel_connections.node use style end_plate and
@@ -1320,7 +1320,13 @@ def _plugins(f: Dict[str, Any]) -> str:
 
 `plugins(action="plan",builder="steel_connections.node",
 values={"style":"four_braces"})` previews quantities without writing.
-Use action="run" with a new folder for the example assembly. For fitting
+Structural Steel also exposes steel_connections.platform, .stairs,
+.path_rail and .flooring. Example: plan platform with values={"height":1800,
+"floor":"grating","stair":true}. Path rail uses path="0,0,0;2400,0,0;2400,1800,900".
+Use action="run" with a new folder. Read properties().properties.InventCraftRecipe
+for saved inputs. Revise by running in another folder. Check the saved result
+with plugins(action="command",command="steel_connections.review",doc=...).
+Use assembly_check for detailed inspection. For fitting
 members see ic://guide/frames. Details are geometric examples only.
 
 A plugin adds tools for one kind of work (cabinets, gates, a trade's
