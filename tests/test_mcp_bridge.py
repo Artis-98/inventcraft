@@ -1526,8 +1526,10 @@ check("a linear dimension between two corners snaps and reads 108",
       and lin["dimensions"][0]["anchored"], lin["dimensions"])
 notes = dh.call("drawing_note", {"doc": dr, "view": top["name"],
                                  "kind": "hole_notes"})
-check("hole notes are automatic", notes["count"] >= 2
-      and any("THRU" in a["text"] for a in notes["annotations"]), notes)
+# The pattern and mirror produce eight equal holes. Neither the hollow
+# bracket's corner fillets nor the solid revolved boss are another bore.
+check("only the eight bolt holes get a grouped callout", notes["count"] == 1
+      and notes["annotations"][0]["text"].startswith("8x \u00d86.6 THRU"), notes)
 marks = dh.call("drawing_note", {"doc": dr, "view": top["name"],
                                  "kind": "centre_marks"})
 check("and so are centre marks", marks["count"] >= 8, marks)
