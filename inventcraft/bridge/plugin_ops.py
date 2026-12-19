@@ -16,7 +16,7 @@ from .workspace import Workspace
 
 op = ops.op
 
-ACTIONS = ("list", "steps", "run", "command", "guide", "create", "reload")
+ACTIONS = ("list", "plan", "steps", "run", "command", "guide", "create", "reload")
 
 
 @op
@@ -66,9 +66,20 @@ def plugins(ws: Workspace, action: str = "list", builder: str = "",
                         "listed but not loaded; trusting it is theirs to "
                         "do, in Manage Plugins"}
     try:
-        if action == "steps":
+        if action in ("plan", "steps"):
             found = reg.builder(builder)
-            return {"builder": found.id, "made": found.result(values)}
+            made = found.result(values)
+            if action == "steps":
+                return {"builder": found.id, "made": made}
+            result = {"builder": found.id, "settings": found.values(values)}
+            if isinstance(made, list):
+                result.update(kind="part", operations=len(made))
+            else:
+                result.update(kind="assembly", occurrences=len(made["parts"]))
+                for key in ("name", "schedule", "layout", "patterns", "note", "require_empty_folder"):
+                    if key in made:
+                        result[key] = made[key]
+            return result
         if action == "command":
             return core_plugins.run_command(ws, command, doc, values, folder)
         if doc and expected_revision is not None:

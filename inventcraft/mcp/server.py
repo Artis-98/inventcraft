@@ -340,7 +340,7 @@ def _call(method: str, _progress: Any = None, **params: Any) -> Any:
     if where == "headless" and method in (
             "save_document", "export", "drawing_export", "branch",
             "flat_pattern", "cut_list", "frame_insert", "frame_treat",
-            "derive_part", "skeleton_set"):
+            "derive_part", "skeleton_set", "frame_tool"):
         params["app_open"] = _app_files()
     return _call_on(where, method, params, _progress)
 
@@ -2001,7 +2001,11 @@ async def plugins(ctx: Context, action: str = "list", builder: str = "",
     makes ordinary features from the answers, a part or a whole assembly
     of parts; a command runs Python with a small context.
     action: list (plugins, builders with their fields, commands);
-    steps {builder, values} (what it would make: build steps, or
+    Structural Steel: steel_connections.platform, .stairs, .path_rail,
+    .flooring, .node. Call steel_connections.review on saved assemblies.
+    plan {builder, values} previews settings and counts without writing
+    files, including schedules and drilling patterns when supplied (e.g.
+    steel_connections.foot). steps {builder, values} (what it would make: build steps, or
     {name, parts [{name, steps, position}], joints}); run {builder,
     values, doc?, folder?} builds it: a part into doc or a new part; an
     assembly's parts and the assembly saved in folder (absolute, made if
@@ -2101,6 +2105,21 @@ def frame_tool(action: str, doc: str = "", frame: str = "",
                args: Optional[Dict[str, Any]] = None,
                dry_run: bool = False) -> Any:
     """The frame tools beyond frame_insert and frame_treat. action:
+    end_plate {members:[IDs], end:start|end|both, thickness:3, offset:0
+    per edge (+overhang, -inset), pattern:none|corners|single, diameter?,
+    clearance:1, corner:top_left|top_right|bottom_left|bottom_right}.
+    Native sheet metal caps in mm, no plugin. Section XY. Channel uses
+    web side. dry_run previews, otherwise saves the frame and part files.
+    Confirm venting with the galvanizer. Static after frame edits.
+    connection_plan {builder, members, values, end?}: preview optional
+    Structural Steel cuts and setback. Pick one post for a foot, or
+    [HEB column, IPE beam] for a node with style=end_plate.
+    fit_connection with the same args writes the detail, holes and
+    length treatment into the saved frame. dry_run only previews.
+    connection_sites {members? [IDs], end? start|end|both, offset? mm,
+    roll? degrees, start?, limit?}: read straight member ends. Use each
+    transform with place_component for details built with the optional
+    Structural Steel plugin. Local +Z points outward. Check skipped ends.
     change {members, family?, size?, anchor?, offset_a?, offset_b?,
     rotate?, mirror?, material?, bend_radius?, insulation?,
     insulation_material?} (Change Frame); pipe_corners (every pipe corner,
@@ -2111,7 +2130,7 @@ def frame_tool(action: str, doc: str = "", frame: str = "",
     return _call("frame_tool", action=action, doc=doc or None,
                  frame=frame, args=args or {}, dry_run=dry_run,
                  expected_revision=None if dry_run or action in (
-                     "pipe_corners", "spool_drawing", "profile_add")
+                     "connection_sites", "connection_plan", "pipe_corners", "spool_drawing", "profile_add")
                  else _changing(doc))
 
 
@@ -2796,6 +2815,103 @@ def frame_profiles(family: str = "") -> Any:
     return _call("frame_profiles", family=family or None)
 
 
+@server.tool(annotations=WRITE_FILE)
+async def frame_railing(ctx: Context, length: float = 3000, height: float = 1100,
+                        bays: int = 3, rail_count: int = 1, pickets: int = 0,
+                        size: str = "40 x 40 x 3", folder: str = "",
+                        dry_run: bool = False) -> Any:
+    """Straight square-tube railing in XZ, outside dimensions in mm.
+    rail_count intermediate rails per bay, pickets per upper opening.
+    Sizes 30 x 30 x 2 or 40 x 40 x 3. Preview lengths with dry_run,
+    otherwise supply a new absolute folder. Returns native member IDs
+    grouped for frame_tool. No plugin needed. Geometry only."""
+    import math
+    width = {"30 x 30 x 2": 30, "40 x 40 x 3": 40}.get(size)
+    if (not width or not 1 <= bays <= 49 or rail_count < 0 or pickets < 0
+            or 2+bays*(1+rail_count+pickets) > 100
+            or not all(math.isfinite(x) and 0 < x <= 100000 for x in (length, height))):
+        return _failed(dict(kind="BAD_VALUE", message="Check size and dimensions (max 100 members)."))
+    length, height = round(length, 3), round(height, 3)
+    pitch = (length-width)/bays
+    clear = pitch-width
+    post = height-width
+    spacing = post/(rail_count+1)
+    if clear <= pickets*width+.1 or spacing <= width+.1:
+        return _failed(dict(kind="BAD_VALUE", message="No clearance for these rails or pickets."))
+    entities = []
+    roles = []
+    lengths = {}
+
+    def line(role, x, z, u, v):
+        roles.append(role)
+        lengths.setdefault(role, []).append(round(math.hypot(u-x, v-z), 3))
+        entities.append({"line": [[x, z], [u, v]]})
+
+    # Use shared endpoints on the member cut-length grid. Independently
+    # rounding repeated 1/3 mm spans produces interference at the posts.
+    posts = [round(i*pitch+width/2, 3) for i in range(bays+1)]
+    for x in posts:
+        line("posts", x, 0, x, post)
+    line("top", 0, post+width/2, length, post+width/2)
+    for i in range(bays):
+        left, right = posts[i]+width/2, posts[i+1]-width/2
+        bottom = 0
+        for j in range(1, rail_count+1):
+            z = round(j*spacing, 3)
+            line("rails", left, z, right, z)
+            bottom = z+width/2
+        for j in range(1, pickets+1):
+            x = round(posts[i]+j*(posts[i+1]-posts[i])/(pickets+1), 3)
+            line("pickets", x, bottom, x, post)
+    plan = dict(size=size, pitch_mm=pitch, lengths_mm=lengths,
+                counts={k: roles.count(k) for k in lengths},
+                note="Geometry only. Verify loads, openings and fixings separately.")
+    if dry_run:
+        return plan
+    if not os.path.isabs(folder):
+        return _failed(dict(kind="BAD_VALUE", message="Supply a new absolute folder."))
+    bad = await _guard(ctx, folder)
+    if bad:
+        return bad
+    try:
+        os.makedirs(folder)
+    except OSError as exc:
+        return _failed(dict(kind="BAD_VALUE", message=str(exc)))
+    sk = await asyncio.to_thread(new_document)
+    if isinstance(sk, CallToolResult):
+        return sk
+    result = await _blocking("build", doc=sk["doc"], expected_revision=_changing(sk["doc"]),
+                             ops=[dict(op="sketch", name="Railing", plane="XZ", entities=entities)])
+    if isinstance(result, CallToolResult) or not result.get("applied"):
+        return _changed(result, False)
+    path = os.path.join(folder, "Skeleton.icpart")
+    saved = await save_document(ctx, doc=sk["doc"], path=path)
+    if isinstance(saved, CallToolResult):
+        return saved
+    asm = await asyncio.to_thread(new_document, "assembly")
+    if isinstance(asm, CallToolResult):
+        return asm
+    doc = asm["doc"]
+    target = os.path.join(folder, "Railing.icasm")
+    saved = await save_document(ctx, doc=doc, path=target)
+    if isinstance(saved, CallToolResult):
+        return saved
+    placed = await place_component(ctx, doc=doc, file=path, grounded=True)
+    if isinstance(placed, CallToolResult):
+        return placed
+    frame = await asyncio.to_thread(frame_insert, "Skeleton", "Railing",
+                                    "din-en-10219-2-square", size, doc=doc)
+    if isinstance(frame, CallToolResult):
+        return frame
+    saved = await save_document(ctx, doc=doc)
+    if isinstance(saved, CallToolResult):
+        return saved
+    ids = {k: [] for k in lengths}
+    for role, member in zip(roles, frame["members"]):
+        ids[role].append(member["id"])
+    return dict(plan, doc=doc, path=target, skeleton=sk["doc"], frame=frame["frame"], ids=ids)
+
+
 @server.tool(annotations=CHANGE)
 def frame_insert(skeleton: str, sketch: str, profile: str, size: str,
                  doc: str = "", lines: Any = "all", frame: str = "",
@@ -2944,7 +3060,7 @@ GROUPS: Dict[str, List[str]] = {
                "mill", "library", "cam_sheet"],
     "sheetmetal": ["sheet_rules", "flat_pattern", "sheet_check",
                    "sheet_tool"],
-    "frames": ["frame_profiles", "frame_insert", "frame_treat", "cut_list",
+    "frames": ["frame_profiles", "frame_railing", "frame_insert", "frame_treat", "cut_list",
                "frame_tool"],
     # icLogic: rules kept in a document, run on its triggers
     "rules": ["rules"],

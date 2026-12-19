@@ -1,5 +1,23 @@
 # Frames and weldments
 
+Native sheet caps need no plugin. Use `frame_tool(action="end_plate",
+args={"members":[5],"end":"both","thickness":3,"offset":-1,
+"pattern":"corners","diameter":8,"clearance":1},dry_run=True)`.
+Use real IDs from ids.top. Offset per edge in mm (+out, -in). Patterns:
+none, corners or single with corner e.g. bottom_left in profile XY.
+Apply without dry_run, open plates[].path and call flat_pattern (+sheetmetal).
+Static geometry. Confirm venting and drainage with the galvanizer.
+
+For a straight railing use `frame_railing(length=3000, height=1100,
+bays=3, rail_count=1, pickets=2, dry_run=True)` with +frames. Supply a
+new absolute folder instead of dry_run for editable geometry and grouped
+member IDs. No plugin needed. `frame_tool(action="connection_sites")`
+lists end transforms. With Structural Steel enabled, preview with
+`frame_tool(action="connection_plan", args={"builder":"steel_connections.foot",
+"members":[1],"values":{"style":"base"}})` then use action="fit_connection"
+to save a static fit. For steel_connections.node use style end_plate and
+members [HEB column, IPE beam]. Check the cuts and setback before fitting.
+
 A frame is members of a library profile along the lines of a **skeleton**
 (sketches in a part, see ic://guide/skeleton), with end treatments and a
 cut list. `--tools +frames`:

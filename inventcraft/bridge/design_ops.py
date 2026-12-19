@@ -1269,7 +1269,83 @@ def skeleton_set(ws: Workspace, doc: str = "", set: Optional[Dict[str, Any]
 _ = assembly_ops
 
 
+def _connection_sites(entry, occ, frame_doc, args):
+    """Report straight section centres in the parent assembly's coordinates."""
+    import numpy as np
+    from ..core.plugins import _axis_angle
+
+    extra = set(args) - {"members", "end", "offset", "roll", "start", "limit"}
+    if extra:
+        raise BridgeError("BAD_VALUE", "unknown site fields: " + ", ".join(sorted(extra)))
+    end = args.get("end", "both")
+    ids = args.get("members", [])
+    if end not in ("start", "end", "both") or not isinstance(ids, list) or any(
+            type(i) is not int for i in ids):
+        raise BridgeError("BAD_VALUE", "Use member IDs and end start, end or both.")
+    try:
+        extra_mm = float(args.get("offset", 0))
+        roll = math.radians(float(args.get("roll", 0)))
+        page = int(args.get("start", 0))
+        limit = int(args.get("limit", 40))
+        if not (math.isfinite(extra_mm) and math.isfinite(roll)
+                and page >= 0 and 1 <= limit <= 100):
+            raise ValueError()
+    except (ValueError, TypeError, OverflowError):
+        raise BridgeError("BAD_VALUE", "Use finite offset and roll, start >= 0, limit 1..100.")
+    fd = frame_doc.frame
+    unknown = set(ids) - {m.id for m in fd.members}
+    if unknown:
+        raise BridgeError("NOT_FOUND", "Unknown members: %s" % sorted(unknown))
+    problems = []
+    sketches = frames.skeleton_sketches(frames.skeleton_path(frame_doc))
+    geos = frames.straight(frames.member_geometries(fd, sketches, problems))
+    ends = frames.resolve(fd, geos, problems)
+    sites, skipped = [], []
+    c, s = math.cos(roll), math.sin(roll)
+    spin = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    selected = set(ids)
+    for member in fd.members:
+        mid = member.id
+        if selected and mid not in selected:
+            continue
+        geo, info = geos.get(mid), ends.get(mid)
+        if member.error or geo is None or info["cuts"] or info["notches"]:
+            skipped.append({"member": mid, "reason": member.error or
+                            ("not a straight run" if geo is None else
+                             "cut or notched member: inspect actual faces")})
+            continue
+        x0, y0, _, x1, y1, _ = kernel.bounding_box(geo.face)
+        z0, z1 = -info["extend_a"], geo.length + info["extend_b"]
+        if z0 >= z1:
+            skipped.append({"member": mid, "reason": "no remaining length"})
+            continue
+        for label, z, sign in (("start", z0, -1), ("end", z1, 1)):
+            if end not in ("both", label):
+                continue
+            centre = geo.to_world(((x0+x1)/2, (y0+y1)/2, z+sign*extra_mm))
+            position = occ.placement.apply_point(centre)
+            matrix = occ.placement.matrix() @ geo.m @ np.diag([1, sign, sign]) @ spin
+            transform = {"position": list(position)}
+            turn = _axis_angle(matrix.tolist())
+            if turn:
+                transform["rotate"] = {"axis": turn[0], "angle": turn[1]}
+            sites.append({"member": mid, "end": label, "profile": member.size,
+                          "family": member.family,
+                          "section_mm": [round(x1-x0, 4), round(y1-y0, 4)],
+                          "outward": matrix[:, 2].tolist(), "transform": transform})
+    return {"doc": entry.handle, "revision": entry.revision, "frame": occ.name,
+            "sites": sites[page:page+limit], "total": len(sites),
+            "next_start": page+limit if page+limit < len(sites) else None,
+            "skipped": skipped, "warnings": problems,
+            "note": "Local +Z points out. Static placements: check fit and interference "
+                    "after placement and re-query after any frame edit."}
+
+
 FRAME_TOOL_ACTIONS = {
+    "fit_connection": "Apply a plugin detail to ordered frame member IDs",
+    "end_plate": "Native sheet metal caps {members, end, thickness, offset, pattern, diameter, corner, clearance}",
+    "connection_plan": "Preview a plugin detail against ordered frame member IDs",
+    "connection_sites": "Straight member end transforms in assembly coordinates",
     "change": "Change Frame: {members, family?, size?, anchor?, offset_a?, "
               "offset_b?, rotate?, mirror?, material?, bend_radius?, "
               "insulation?, insulation_material?}",
@@ -1308,6 +1384,61 @@ def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
     entry = ws.get(doc)
     d = need_assembly(entry)
     occ, fpath = _frame_occurrence(d, frame)
+    if action in ("connection_plan", "fit_connection", "end_plate"):
+        from ..core import plugins, end_plates
+        try:
+            frame_doc = AssemblyDocument.load(fpath)
+            if action == "end_plate":
+                parts = end_plates.plan(frame_doc, args)
+                name = "End plates"
+                result = dict(doc=entry.handle, revision=entry.revision, frame=occ.name,
+                              plates=[row for _, _, row in parts], note=end_plates.NOTE)
+            else:
+                if set(args) - {"builder", "members", "values", "end"}:
+                    raise ValueError("Expected builder, members, values and optional end.")
+                builder = plugins.registry().builder(args.get("builder", ""))
+                if not builder.frame_plan:
+                    raise ValueError("This builder does not fit frame members.")
+                made, placement, cuts, shift = builder.frame_plan(
+                    frame_doc, builder, args.get("members", []),
+                    args.get("values", {}), args.get("end", "start"))
+                result = {"doc": entry.handle, "revision": entry.revision,
+                          "frame": occ.name, "builder": builder.id,
+                          "settings": made["settings"], "schedule": made["schedule"],
+                          "placement_in_frame": placement.to_dict(), "cuts": cuts,
+                          "length_change": shift, "note": made["note"]}
+                name = made["name"]
+            if action == "connection_plan" or dry_run:
+                return dict(result, dry_run=True)
+            ops._check_revision(entry, expected_revision)
+            ops._refuse_app_file(fpath, app_open, "fitting a connection")
+            if not d.path or (action != "end_plate" and not builder.frame_apply):
+                raise ValueError("Fit requires a saved assembly and an enabled installer.")
+            root = os.path.realpath(d.base_dir)
+            base = os.path.realpath(frame_doc.base_dir)
+            if base == root or os.path.commonpath([root, base]) != root:
+                raise ValueError("Fit requires a dedicated frame folder under the assembly.")
+            folder = plugins.unique_folder(base, name)
+            d.push_undo([base, folder])
+            try:
+                if action == "end_plate":
+                    end_plates.install(frame_doc, parts, folder)
+                else:
+                    result["path"] = builder.frame_apply(
+                        frame_doc, made, placement, cuts, shift, folder)
+                report = d.rebuild()
+                if not report.ok:
+                    raise ValueError("Assembly rebuild failed: %s" % report.errors)
+            except Exception:
+                d.undo()
+                raise
+            d.modified = True
+            entry.touch()
+            return dict(result, revision=entry.revision, dry_run=False)
+        except (TypeError, KeyError, ValueError) as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
+    if action == "connection_sites":
+        return _connection_sites(entry, occ, AssemblyDocument.load(fpath), args)
     if action == "pipe_corners":
         from ..core import pipe_corners
         frame_doc = AssemblyDocument.load(fpath)
