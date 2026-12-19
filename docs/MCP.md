@@ -162,7 +162,7 @@ What you see and can do:
 |---|---|---|
 | (core) | yes | `status`, `plugins`, `self_check`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
 | `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `assemble`, `assembly_tool`, `build_project`, `bom` |
-| `drawing` | no | `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
+| `drawing` | no | `drawing_package`, `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
 | `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check`, `sheet_tool` |
 | `frames` | no | `frame_profiles`, `frame_railing`, `frame_insert`, `frame_treat`, `cut_list`, `frame_tool` |
 | `making` | no | `exploded_views`, `explode`, `manual`, `manufacturing`, `pack_and_go`, `mill`, `library`, `cam_sheet` |
@@ -292,6 +292,7 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `pack_and_go` | A saved file and every file it uses, all the way down, in one zip laid out as on disk (making group); `include_drawings` adds the drawings of them; missing references are listed, not guessed |
 | `self_check` | Every check that applies before calling a design done: a part's valid solid, one body, every feature builds, every sketch fully defined, requirements; an assembly's clashes and constraints. Findings name what to look at |
 | `assemble` | Many placements and constraints as one change (assembly group): every step or none, one undo step |
+| `drawing_package` | `+drawing`. Plan or publish a saved part or assembly and its unique parts into a new folder |
 | `drawing_create` | `+drawing`. A new drawing (.icdraw) of a saved part or assembly: sheet size, standard, template, title block properties |
 | `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view` | `+drawing`. The views, laid out clear of each other and of the title block at a standard scale; a projection by `place` (right, below, iso...) or by the view you want (`shows`); a section by a vertical or horizontal cut; a detail by centre and radius |
 | `drawing_image` | `+drawing`. A picture (PNG, JPG) on a sheet, kept in the drawing: a logo, a photo |
@@ -313,6 +314,46 @@ Anything that can be undone runs freely; anything irreversible asks.
 `new_document(type="assembly")` makes an assembly; `edit_feature` edits
 its occurrences (`"Wheel:1"`) and constraints (`"Mate:2"`), and
 `properties` its parameters, so offsets can be expressions.
+
+### Publish drawings from saved models
+
+Choose **File → Drawing Package…** or enable `--tools +drawing`. Save all
+model edits first. The desktop and MCP use separate drawing workspaces and
+read the versions on disk. Existing tabs stay open.
+
+```python
+drawing_package(source="/project/Cart.icasm", dry_run=True)
+drawing_package(source="/project/Cart.icasm", folder="/project/Review-01",
+                size="A3", standard="ISO", section="auto",
+                formats=["pdf", "dxf", "png"], props={"Author": "Design"})
+```
+
+The plan lists the root and unique leaf files, counting active occurrences
+through nested assemblies. Two different files get separate sheets even if
+their shapes match. Use `include_parts=false` for the assembly only.
+Missing references and cycles stop planning. The destination must be a new
+folder under an existing parent. Keep the referenced models with the
+editable drawings. To share them, preserve their relative paths.
+
+- Each model gets an editable ICdraw file. Formats default to PDF and DXF.
+  Use an empty list for no sheet exports. SVG and PNG are also supported.
+  Sheet metal gets a separate flat DXF and bend data unless `flat=false`.
+- Parts use three views plus an isometric. The hole table uses projected
+  coordinates from the lower left of the base envelope. The section setting
+  accepts `auto` for a detected blind bore, `always` for a vertical cut
+  through a bore or the centre, or `never`. Set `detail=true` to enlarge
+  the first detected hole. Verify the cut, hole type and detail crop.
+- Use a named drawing template and title properties where needed.
+  `props.ManufacturingNote` adds supplied text to each part when space allows.
+  Bend notes are snapshots. Regenerate the package after a model change.
+- Check **manifest.json** for outputs and findings. A sketch-only reference
+  is skipped. A failed job leaves completed files in place. Desktop stop
+  takes effect between jobs and leaves remaining rows marked planned.
+  Review checks include view bounds, overall dimension presence and missing
+  balloons. A generated sheet still needs review for legibility, local
+  dimensions, tolerances, material, threads, fits and fabrication details.
+
+### Work with one drawing
 
 A drawing is a document like the others: `drawing_create` makes it (a new
 tab in the app), `open_document` opens an `.icdraw`, `save_document` saves

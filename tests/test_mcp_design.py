@@ -29,7 +29,7 @@ def interference():
             assert details["resume"] == {"doc": "d1", "start": 3}
 
 
-async def exercise(session):
+async def exercise(session, cfg):
     async def call(tool, **args):
         r = await session.call_tool(tool, args)
         assert not r.is_error, str(r.content)[:1000]
@@ -39,6 +39,15 @@ async def exercise(session):
     assert status["groups"]["drawing"]["enabled"]
     assert "drawing_layout" in status["groups"]["drawing"]["tools"]
     part = str(ROOT / "examples/weld-cart/Caster Plate.icpart")
+    plan = await call("drawing_package", source=part, dry_run=True)
+    assert plan["models"][0]["quantity"] == 1
+    target = Path(cfg) / "drawing-set"
+    published = await call("drawing_package", source=part, folder=str(target), formats=["pdf"])
+    assert published["counts"] == {"generated": 1}, published
+    assert (target / "manifest.json").is_file()
+    refused = await session.call_tool("drawing_package", {"source": part, "folder": str(target)})
+    assert refused.is_error
+    assert "drawing_package" in status["groups"]["drawing"]["tools"]
     doc = (await call("open_document", path=part))["doc"]
     assert "sketch_checks" in (await call("self_check", doc=doc))["details"]
     result = await session.call_tool("find_geometry", {
@@ -107,11 +116,12 @@ async def main():
         params = StdioServerParameters(
             command=sys.executable, cwd=str(ROOT),
             args=["-m", "inventcraft.mcp", "--host", "headless", "--tools", "all"],
-            env=dict(os.environ, PYTHONPATH=str(ROOT), INVENTCRAFT_CONFIG_DIR=cfg))
+            env=dict(os.environ, PYTHONPATH=str(ROOT), INVENTCRAFT_CONFIG_DIR=cfg,
+                     INVENTCRAFT_ALLOW_DIRS=cfg))
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                await exercise(session)
+                await exercise(session, cfg)
 
 
 if __name__ == "__main__":

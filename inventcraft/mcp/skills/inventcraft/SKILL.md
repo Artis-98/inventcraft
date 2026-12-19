@@ -239,6 +239,9 @@ started with --tools +drawing: if drawing_create() is not there, say so
 and stop). A drawing shows a SAVED part or assembly: if the model is not
 saved, or you are asked to make it first, build it as in the loop below
 and save_document() it, with its Part Number, description and material.
+For a batch use drawing_package(source=absolute_path, dry_run=true).
+Review quantities, then publish to a new folder with dry_run=false.
+Inspect manifest.json and the sheets, including failed and skipped models.
 For a standard sheet use drawing_layout(source=..., layout="part" or
 "assembly", isometric=true). Inspect checks, views and warnings, then
 continue at step 3 below without repeating existing dimensions or tables.

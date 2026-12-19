@@ -228,13 +228,44 @@ def cylinder_facts(face) -> Optional[Dict[str, Any]]:
             "hole": hole}
 
 
+def circular_faces(shape):
+    """Cylinders for drawing callouts. Ignore isolated bend and fillet arcs.
+
+    Match seams by radius and physical axis segment, including reversed
+    parameterisations. Angular span is a candidate filter, not a fit check.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.TopoDS import TopoDS
+    from . import kernel
+
+    groups = {}
+    for face in kernel.faces(shape):
+        surf = BRepAdaptor_Surface(TopoDS.Face_s(face))
+        if surf.GetType() != GeomAbs_Cylinder:
+            continue
+        cylinder = surf.Cylinder()
+        ax = cylinder.Axis()
+        origin, direction = ax.Location().Coord(), ax.Direction().Coord()
+        ends = sorted(tuple(round(o + v * d, 5) for o, d in zip(origin, direction))
+                      for v in (surf.FirstVParameter(), surf.LastVParameter()))
+        key = (round(cylinder.Radius(), 5), *ends)
+        span = surf.LastUParameter() - surf.FirstUParameter()
+        groups.setdefault(key, []).append((face, span))
+    for group in groups.values():
+        if sum(span for _, span in group) >= math.tau - 1e-5:
+            for face, _ in group:
+                yield face
+
+
 def holes(shape, diameter: Optional[float] = None,
-          tolerance: float = 0.01) -> List[Dict[str, Any]]:
+          tolerance: float = 0.01, *, closed_only: bool = False) -> List[Dict[str, Any]]:
     """Every hole in a body: concave cylinders, one per axis and size, so
     a bore OCC splits into two half faces counts once."""
     from . import kernel
     found: List[Dict[str, Any]] = []
-    for face in kernel.faces(shape):
+    candidates = circular_faces(shape) if closed_only else kernel.faces(shape)
+    for face in candidates:
         facts = cylinder_facts(face)
         if facts is None or not facts["hole"]:
             continue

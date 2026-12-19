@@ -217,7 +217,7 @@ def _gui_active() -> str:
 
 
 # what is true of the host's own facts, never of a document
-_STATIC = {"guide_facts", "op_schema", "materials", "ref_schema"}
+_STATIC = {"drawing_package", "guide_facts", "op_schema", "materials", "ref_schema"}
 
 
 def _new_target() -> str:
@@ -416,7 +416,7 @@ def status(capabilities: bool = False) -> Any:
             "part": ["build", "find_geometry(previews=True)", "measure",
                      "self_check", "sketch_status", "edit_feature"],
             "assembly": ["assemble", "assembly_check", "assembly_tool", "bom"],
-            "drawing": ["drawing_layout", "self_check", "drawing_render",
+            "drawing": ["drawing_package", "drawing_layout", "self_check", "drawing_render",
                         "save_document", "drawing_export"]}
     return result
 
@@ -2369,6 +2369,32 @@ def _source_path(source: str) -> Any:
     return source
 
 
+@server.tool(annotations=WRITE_FILE)
+async def drawing_package(ctx: Context, source: str, folder: str = "",
+                          include_parts: bool = True, size: str = "A3",
+                          standard: str = "ISO", template: str = "",
+                          props: Optional[Dict[str, str]] = None,
+                          section: str = "auto", detail: bool = False,
+                          formats: Optional[List[str]] = None,
+                          flat: bool = True, dry_run: bool = False) -> Any:
+    """Plan or publish drawings from a saved absolute .icpart or .icasm path.
+    Use dry_run=true first for quantities and dependencies. For publication
+    give a NEW absolute folder. Includes unique leaf parts by default.
+    Editable icdraw plus formats (default pdf,dxf; also png,svg), sheet
+    metal flat DXFs unless flat=false, and a review manifest. Section auto
+    targets blind holes, or always/never. Detail enlarges the first hole.
+    Uses saved geometry only. Check status and findings before release."""
+    roots = await safety.client_roots(ctx)
+    bad = safety.check_paths([source, folder], roots)
+    if bad:
+        return _failed(bad)
+    return await _blocking(
+        "drawing_package", source=source, folder=folder, include_parts=include_parts,
+        size=size, standard=standard, template=template, props=props, section=section,
+        detail=detail, formats=formats, flat=flat, dry_run=dry_run,
+        allowed_dirs=safety.allowed_folders(roots))
+
+
 @server.tool(annotations=CHANGE)
 async def drawing_layout(ctx: Context, source: str, layout: str = "part",
                          size: str = "A3", standard: str = "ISO",
@@ -3065,7 +3091,7 @@ GROUPS: Dict[str, List[str]] = {
     # icLogic: rules kept in a document, run on its triggers
     "rules": ["rules"],
     "skeleton": ["skeleton_params", "derive_part", "skeleton_set"],
-    "drawing": ["drawing_layout", "drawing_create", "drawing_base_view",
+    "drawing": ["drawing_package", "drawing_layout", "drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
                 "drawing_image", "drawing_parts_list", "drawing_render",
