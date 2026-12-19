@@ -1993,6 +1993,7 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         item("import", "Import...", "", self.import_geometry)
         item("export", "Export...", "", self.export_geometry)
+        item("export", "Drawing Package...", "", self.show_drawing_package)
         item("export", "Pack and Go...", "", self.pack_and_go)
         item("save_as", "Save Copy As Part...", "", self.save_copy_as_part)
         menu.addSeparator()
@@ -5649,6 +5650,10 @@ class MainWindow(QtWidgets.QMainWindow):
         dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
         dialog.show()
         return dialog
+
+    def show_drawing_package(self):
+        from .drawing_package import show
+        show(self)
 
     def show_export_all(self):
         from .print_ui import ExportAllDialog

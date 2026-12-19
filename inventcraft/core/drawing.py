@@ -1739,6 +1739,8 @@ class PartsList:
     rows: List[Any] = field(default_factory=list)
     error: str = ""
 
+    infer_fasteners: bool = True  # legacy hole tables suggest a screw by diameter
+
     def sections(self) -> List[List[Any]]:
         """The rows, in the sections the table is drawn in, the first
         section first."""
@@ -1792,6 +1794,7 @@ class PartsList:
                 "text_height": self.text_height, "heading": self.heading,
                 "recurse": self.recurse, "auto_width": self.auto_width,
                 "wrap_rows": self.wrap_rows, "kind": self.kind,
+                "infer_fasteners": self.infer_fasteners,
                 "datum": [float(c) for c in self.datum[:2]],
                 # written out so a drawing opened away from its models can
                 # still show the list it had when it was last built
@@ -1816,6 +1819,7 @@ class PartsList:
                    auto_width=bool(d.get("auto_width", False)),
                    wrap_rows=int(d.get("wrap_rows", 0) or 0),
                    kind=str(d.get("kind", "parts") or "parts"),
+                   infer_fasteners=bool(d.get("infer_fasteners", True)),
                    datum=[float(c) for c in (d.get("datum")
                                              or [0.0, 0.0])[:2]],
                    rows=[bom.Row.from_dict(r) for r in d.get("rows", [])])

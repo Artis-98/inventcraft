@@ -477,7 +477,7 @@ def fastener_callout(diameter: float, slack: float = 0.02) -> str:
 
 
 def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
-               centres_out=None):
+               centres_out=None, infer_fasteners=True):
     """Inventor's Hole Notes for one view, read off the model: every hole
     seen end on, grouped by size, with its note.
 
@@ -494,7 +494,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
     d = _unit(direction)
     frame = hlr.camera(direction, up)
     bores = []                  # (axis point, axis, radius, v0, v1)
-    for face in kernel.faces(shape):
+    from .requirements import circular_faces
+    for face in circular_faces(shape):
         try:
             surface = BRepAdaptor_Surface(TopoDS.Face_s(face))
             if surface.GetType() != GeomAbs_Cylinder:
@@ -546,7 +547,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             bore = wider[-1]
             text += "  CBORE %s%s DEPTH %s" % ("\u00d8", _mm(2 * bore[2]),
                                                _mm(bore[4] - bore[3]))
-        text += fastener_callout(2 * r)
+        if infer_fasteners:
+            text += fastener_callout(2 * r)
         centre = hlr.to_paper(loc, frame, middle)
         widest = max(b[2] for b in group)
         at = (centre[0] * scale + widest * scale * 0.7071,
@@ -987,7 +989,7 @@ class Generator:
         scale = doc.view_scale(sheet, view) or 1.0
         spots: List = []
         hole_notes(entry[0], direction, up, view.projection.centre, scale,
-                   centres_out=spots)
+                   centres_out=spots, infer_fasteners=table.infer_fasteners)
         groups: Dict[str, List] = {}
         for spot, label in spots:
             words = label.split("x ", 1)[1] if "x " in label.split(

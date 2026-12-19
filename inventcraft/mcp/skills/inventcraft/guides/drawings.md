@@ -9,6 +9,8 @@ which is **off by default**: start the server with `--tools +drawing`.
 
 ## Quick layouts
 
+Plan saved sets with `drawing_package(source=path, dry_run=True)`. Then give
+a new absolute folder, dry_run=False and review manifest.json before release.
 `drawing_layout(source="d1", layout="part", isometric=True)` creates
 three aligned views, a corner iso, base annotations and side depth.
 By default it ranks directions by end-on bore candidates then projected

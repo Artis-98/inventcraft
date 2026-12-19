@@ -583,7 +583,7 @@ def view_plan(shape, offset=0, limit=30):
     box = kernel.bounding_box(shape)
     spans = [box[i + 3] - box[i] for i in range(3)]
     choices = []
-    rows = holes(shape)
+    rows = holes(shape, closed_only=True)
     for name, axis in (("front", 1), ("top", 2), ("right", 0)):
         area = spans[(axis + 1) % 3] * spans[(axis + 2) % 3]
         count = sum(abs(h["axis"][axis]) > 0.999999 for h in rows)
@@ -1301,7 +1301,12 @@ def _overall(entry, sh, view, axis: str, gap: float):
     d = entry.document
     box = view.projection.box
     pair = _vertex_pair(entry, sh, view, axis)
-    if pair is not None:
+    # A vertex need not be an extremum (round profiles), and the source
+    # vertices of a section/detail are not the clipped outline.
+    k = 0 if axis == "x" else 1
+    if (pair is not None and view.kind not in (SECTION, DETAIL)
+            and abs(pair[0][0][k] - box[k]) < 0.05
+            and abs(pair[1][0][k] - box[k + 2]) < 0.05):
         (pa, ia), (pb, ib), shape = pair[0], pair[1], pair[2]
         points = [[pa[0], pa[1]], [pb[0], pb[1]]]
         anchors = [_ref(shape, ia), _ref(shape, ib)]
@@ -2193,6 +2198,7 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
             datum = ((datum[0] * scale, datum[1] * scale) if datum
                      else (box[0], box[1]))
             table = dwg.PartsList(view=v.id, kind="holes",
+                                  infer_fasteners=bool(args.get("infer_fasteners", True)),
                                   columns=list(dwg.HOLE_COLUMNS),
                                   datum=[float(datum[0]), float(datum[1])],
                                   corner="top-left",
@@ -2461,3 +2467,15 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
 
     return _apply(entry, mutate, finish, dry_run, "drawing_tool",
                   expected_revision)
+
+
+@op
+def drawing_package(ws: Workspace, source: str, folder: str = "",
+                    include_parts: bool = True, size: str = "A3", standard: str = "ISO",
+                    template: str = "", props: Optional[dict] = None, section: str = "auto",
+                    detail: bool = False, formats: Optional[list] = None, flat: bool = True,
+                    dry_run: bool = False, allowed_dirs: Optional[list] = None) -> dict:
+    """Generate an independent drawing workspace for each saved model."""
+    from .drawing_package import generate
+    return generate(source, folder, include_parts, size, standard, template, props,
+                    section, detail, formats, flat, dry_run, allowed_dirs)
