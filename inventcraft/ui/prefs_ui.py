@@ -476,6 +476,13 @@ class PreferencesDialog(QtWidgets.QDialog):
             "at whatever angle you are looking from")
         self.look_at_box.setChecked(self.prefs.sketch_look_at)
         outer.addWidget(self.look_at_box)
+        self.look_behavior = QtWidgets.QComboBox()
+        self.look_behavior.addItems(["Perform Minimum Rotation", "Align with Local Coordinate System"])
+        self.look_behavior.setCurrentIndex(0 if self.prefs.sketch_minimum_rotation else 1)
+        self.look_behavior.setEnabled(self.look_at_box.isChecked())
+        self.look_at_box.toggled.connect(self.look_behavior.setEnabled)
+        outer.addWidget(QtWidgets.QLabel("Look At Behavior"))
+        outer.addWidget(self.look_behavior)
         outer.addStretch(1)
         return page
 
@@ -763,6 +770,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_auto = {kind: box.isChecked()
                                   for kind, box in self.auto_boxes.items()}
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
+        self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0
         from . import shortcuts
         self.prefs.shortcuts = shortcuts.changes(self.shortcut_keys())
         # only what differs from the shipped palette is written, so a

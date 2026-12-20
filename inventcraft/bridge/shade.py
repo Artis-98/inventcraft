@@ -83,7 +83,7 @@ def mesh(shape, deflection: float, angle: float = 0.3):
 
 
 def light(normal: np.ndarray, looks: np.ndarray, who: np.ndarray,
-          up: np.ndarray) -> np.ndarray:
+          up: np.ndarray, lighting="default") -> np.ndarray:
     """Colour per pixel, from normals as the camera sees them."""
     n = _unit(normal.astype(np.float64))
     n[n[:, 2] < 0] *= -1.0              # both sides of a face are lit
@@ -95,6 +95,10 @@ def light(normal: np.ndarray, looks: np.ndarray, who: np.ndarray,
     lit = (0.22 + 0.2 * sky + 0.5 * np.clip(n.dot(key), 0, 1)
            + 0.2 * np.clip(n.dot(fill), 0, 1)
            + 0.07 * np.clip(n.dot(rim), 0, 1))
+    if lighting == "soft":
+        lit = 0.42 + 0.62 * lit
+    elif lighting == "contrast":
+        lit = np.clip(1.38 * lit - 0.25, 0.12, 1.15)
     half = _unit(key + np.array((0.0, 0.0, 1.0)))
     sharp = 6.0 + 110.0 * (1.0 - rough) ** 2
     shine = np.clip(n.dot(half), 0, 1) ** sharp * (0.08 + 0.38 * (1 - rough))
@@ -162,7 +166,7 @@ def section_plane(spec: Any, towards: np.ndarray
 def render_items(items: Sequence[Dict[str, Any]], direction, up,
                  size: Tuple[int, int] = (800, 600), edges: bool = True,
                  section: Any = None, highlight: Optional[Sequence] = None,
-                 focus: Optional[Sequence[float]] = None
+                 focus: Optional[Sequence[float]] = None, lighting="default"
                  ) -> Tuple[bytes, Dict[str, Any]]:
     """``items`` are {shape, look} (a materials.Appearance); ``focus`` is a
     box [x0, y0, z0, x1, y1, z1] to fill the picture with."""
@@ -263,7 +267,7 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
     seen = np.nonzero(solid.who >= 0)[0]
     if len(seen):
         image[seen] = light(solid.normal[seen], looks, solid.who[seen],
-                            world_up)
+                            world_up, lighting)
         if cut:
             shown = seen[solid.inside[seen]]
             stripe = ((shown % w + shown // w) // (4 * over)) % 2
@@ -278,7 +282,7 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
         layer.draw(*job, behind=solid, lift=lift)
         at = np.nonzero(layer.who >= 0)[0]
         if len(at):
-            colour = light(layer.normal[at], looks, layer.who[at], world_up)
+            colour = light(layer.normal[at], looks, layer.who[at], world_up, lighting)
             a = max(float(opacity), 0.12)
             image[at] = image[at] * (1 - a) + colour * a
             if edges:

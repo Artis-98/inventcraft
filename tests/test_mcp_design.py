@@ -49,6 +49,11 @@ async def exercise(session, cfg):
     assert refused.is_error
     assert "drawing_package" in status["groups"]["drawing"]["tools"]
     doc = (await call("open_document", path=part))["doc"]
+    multiple = await session.call_tool("render_views", dict(
+        doc=doc, views=["front", "right", "iso"], lighting="soft", width=300, height=240))
+    assert not multiple.is_error, str(multiple.content)[:200]
+    assert sum(c.type == "image" for c in multiple.content) == 3
+    assert (await session.call_tool("viewport_control", dict(doc=doc))).is_error
     assert "sketch_checks" in (await call("self_check", doc=doc))["details"]
     result = await session.call_tool("find_geometry", {
         "doc": doc, "previews": True, "where": {"limit": 2}})

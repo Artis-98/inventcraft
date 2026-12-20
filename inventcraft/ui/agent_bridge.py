@@ -63,6 +63,7 @@ from . import theme
 
 # code is never run here; the user's documents are theirs to close
 REFUSED = {
+    "studio_render": "Use a headless document or View > Render for Blender Cycles",
     "run_script": ("run_script does not run in the app: the server runs it "
                    "in a separate host and brings the result back as build "
                    "ops. Through the MCP server this is automatic."),
@@ -891,6 +892,10 @@ class AgentBridge(QtCore.QObject):
         routing asks this: a document open here is edited here)."""
         entry = self.workspace.by_path(path)
         return {"doc": entry.handle if entry else None}
+
+    def _op_viewport_control(self, doc: str, **params):
+        from .viewport_control import control
+        return control(self.window, self.workspace.get(doc), **params)
 
     def _op_get_selection(self, doc: str = "") -> Dict[str, Any]:
         """What the user has picked now, as references (see

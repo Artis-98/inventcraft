@@ -159,6 +159,7 @@ class Preferences:
     # sketch swings the view square onto it (FreeCAD #12895)
     sketch_auto: Dict[str, bool] = field(default_factory=dict)
     sketch_look_at: bool = True
+    sketch_minimum_rotation: bool = True
     # View, Centre of Gravity: its mark shown on whatever is open, kept on
     # through edits and from one session to the next
     show_cog: bool = False
@@ -191,6 +192,7 @@ class Preferences:
                 "allow_agents": self.allow_agents,
                 "sketch_auto": dict(self.sketch_auto),
                 "sketch_look_at": self.sketch_look_at,
+                "sketch_minimum_rotation": self.sketch_minimum_rotation,
                 "show_cog": self.show_cog}
 
     @classmethod
@@ -246,6 +248,7 @@ class Preferences:
                          if k in ("hv", "coincident", "midpoint",
                                   "on_curve")},
             sketch_look_at=data.get("sketch_look_at") is not False,
+            sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             show_cog=bool(data.get("show_cog", False)),
             old_versions=_count(data.get("old_versions"), 1),
             shortcuts={str(k): str(v) for k, v in

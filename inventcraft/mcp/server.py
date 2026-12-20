@@ -695,7 +695,8 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
                 highlight_edges: Any = None,
                 highlight: Optional[List[str]] = None,
                 style: str = "lines", section: Any = None,
-                focus: Any = None) -> Any:
+                focus: Any = None, up: Optional[List[float]] = None,
+                lighting: str = "default") -> Any:
     """A picture of the model, to look at what you built.
 
     style: lines (a hidden-line drawing: exact edges), shaded (in the
@@ -705,7 +706,9 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
     away the half towards you ("flip":true the other); focus zooms to
     component names or a box [x0,y0,z0,x1,y1,z1].
     view: iso, front, back, left, right, top, bottom, or a direction
-    [x, y, z] to look along. hidden draws hidden edges dashed.
+    [x, y, z] to look along. Names follow the document Front and Top.
+    Optional up vector sets screen vertical. Shaded lighting: default, soft,
+    contrast. hidden draws hidden edges dashed.
     highlight takes references ("Hole1.wall", "@F:...", "Extrusion1.end")
     and highlight_edges an edge query (as in fillet); what they name is
     drawn in orange: check a pick before you use it. Sizes above 2000
@@ -716,8 +719,91 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
                    height=height, hidden=hidden,
                    highlight_edges=highlight_edges, highlight=highlight,
                    style=style if style != "lines" else None,
-                   section=section, focus=focus)
+                   section=section, focus=focus, up=up, lighting=lighting)
     return _picture(result, capped_w or capped_h)
+
+
+@server.tool(annotations=READ)
+async def studio_render(doc: str, view: Any = "iso", up: Optional[List[float]] = None,
+                        scene: str = "studio", floor: str = "matte", samples: int = 16,
+                        width: int = 960, height: int = 640, lens: float = 55,
+                        exposure: float = 0, rotation: float = 0, transparent: bool = False,
+                        orthographic: bool = False, fov: Optional[float] = None) -> Any:
+    """Launch local Blender Cycles on a headless model handle, returning a PNG.
+    Auto-fit visible model geometry. Scenes: studio, daylight, midnight, warm.
+    Floors: matte, polished, none. Lens 18-200 mm or override with vertical
+    fov=10..100 degrees in perspective, light rotation +/-360 deg,
+    exposure +/-5 EV, samples 1-128. Transparent sky leaves the floor visible.
+    Component colours and finish only. No texture maps or per-face overrides."""
+    if not doc or _is_gui(doc) or HOST_MODE == "gui":
+        return _failed(dict(kind="BAD_VIEW", message="Use a headless part or assembly handle"))
+    width, cw = safety.clamp_side(width, 960)
+    height, ch = safety.clamp_side(height, 640)
+    result = await _blocking("studio_render", doc=doc, view=view, up=up, scene=scene,
+                             floor=floor, width=width, height=height, samples=samples,
+                             lens=lens, exposure=exposure, rotation=rotation,
+                             transparent=transparent, orthographic=orthographic, fov=fov)
+    return _picture(result, cw or ch)
+
+
+@server.tool(annotations=CHANGE)
+def viewport_control(doc: str, action: str = "state", view: Any = None,
+                     up: Optional[List[float]] = None, lighting: Optional[str] = None,
+                     style: Optional[str] = None, orthographic: Optional[bool] = None,
+                     shadows: Optional[bool] = None, capture: bool = False,
+                     clean: bool = True, quick: Optional[Dict[str, Any]] = None,
+                     fov: Optional[float] = None) -> Any:
+    """Live InventCraft window only. Use status to get the active g handle.
+    state reads the camera. capture=true returns the actual viewport, clean=false
+    retains the cube. apply takes a view name or look vector, optional up, lighting
+    (default, soft, contrast), orthographic, shadows (Realistic only), style
+    (shaded, shaded_edges, wireframe, xray, realistic). Style and projection
+    follow document preferences on save. Other actions: fit, home, previous,
+    next, look_at (selected flat face), zoom_selected. Never switches tabs.
+    quick={} ray traces the window in InventCraft. Optional scene current/studio/
+    daylight/midnight/warm, floor none/matte/polished for studio scenes,
+    rotation +/-360, exposure +/-3 EV, edges, reflections, shadows, white, smooth, soft_shadows,
+    width and height 128-2000, bump -2..2 (height from texture brightness).
+    fov=10..100 degrees vertical sets perspective in apply, or use quick.fov
+    for one render only. For a polished floor enable reflections."""
+    if HOST_MODE == "headless" or not _is_gui(doc):
+        return _failed(dict(kind="BAD_VIEW", message="Use the active GUI g handle or render_view"))
+    result = _call("viewport_control", doc=doc, action=action, view=view, up=up,
+                   lighting=lighting, style=style, orthographic=orthographic,
+                   shadows=shadows, capture=capture, clean=clean, quick=quick, fov=fov)
+    return _picture(result) if capture or quick is not None else result
+
+
+@server.tool(annotations=READ)
+def render_views(doc: str, views: Optional[List[str]] = None, style: str = "shaded_edges",
+                 width: int = 640, height: int = 480, lighting: str = "default",
+                 focus: Any = None, section: Any = None,
+                 highlight: Optional[List[str]] = None) -> Any:
+    """Return up to six labelled model pictures in one call, with document axes.
+    Default front, right, top and iso. Same styles, section, lighting, focus
+    and highlight as render_view. Up to 1024 px per side. Does not move the GUI."""
+    names = ["front", "right", "top", "iso"] if views is None else views
+    if not doc or not 1 <= len(names) <= 6 or not 64 <= min(width, height) <= max(width, height) <= 1024:
+        return _failed(dict(kind="BAD_VALUE", message="Use a doc, 1-6 views and 64-1024 px"))
+    content = []
+    first = None
+    size = 0
+    for name in names:
+        result = _call("render_view", doc=doc, view=name, width=width, height=height,
+                       style=style, lighting=lighting, focus=focus, section=section,
+                       highlight=highlight)
+        if not isinstance(result, dict):
+            return result
+        current = (result["doc"], result["revision"])
+        if first is not None and current != first:
+            return _failed(dict(kind="STALE_REVISION", message="Model changed. Render again."))
+        first = current
+        png = result.pop("png_base64")
+        size += len(png)
+        if size > safety.MAX_IMAGE_B64:
+            return _failed(dict(kind="BAD_VALUE", message="Use fewer views or smaller images"))
+        content.extend([_text(result), ImageContent(type="image", data=png, mime_type="image/png")])
+    return CallToolResult(content=content)
 
 
 def _picture(result: Any, capped: bool = False) -> Any:
@@ -3077,6 +3163,7 @@ def skeleton_set(set: Dict[str, Any], doc: str = "",
 # tool groups: the tools of a group are registered like any others and
 # removed again when the group is turned off (--tools)
 GROUPS: Dict[str, List[str]] = {
+    "viewport": ["viewport_control", "render_views", "studio_render"],
     "assembly": ["place_component", "create_component", "constrain",
                  "assemble", "assembly_tool",
                  "assembly_check", "bom", "build_project"],

@@ -800,10 +800,37 @@ def _verdict(found: Dict[str, Any], expected: Dict[str, Any]
 
 
 @op
+def studio_render(ws: Workspace, doc: str, view="iso", up=None, **options):
+    """Render a copy of the active geometry with local Blender Cycles."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    from . import studio, render
+    entry = ws.get(doc)
+    if entry.doc_type not in ("part", "assembly"):
+        raise BridgeError("WRONG_TYPE", "Use a part or assembly")
+    direction, vertical = render.view_direction(view, getattr(entry.document, "view", None), up)
+    with tempfile.TemporaryDirectory() as folder:
+        cmd = studio.prepare(entry, folder, direction, vertical, **options)
+        try:
+            run = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise BridgeError("RENDER_FAILED", str(exc)) from exc
+        image = Path(folder) / "render.png"
+        if run.returncode or not image.is_file():
+            raise BridgeError("RENDER_FAILED", "Blender Cycles failed to render this model")
+        return dict(doc=entry.handle, revision=entry.revision, direction=direction, up=vertical,
+                    png_base64=base64.b64encode(image.read_bytes()).decode("ascii"),
+                    engine="Blender Cycles", settings=options)
+
+
+@op
 def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
                 width: int = 800, height: int = 600, hidden: bool = True,
                 highlight_edges: Any = None, highlight: Any = None,
-                style: str = "lines", section: Any = None, focus: Any = None
+                style: str = "lines", section: Any = None, focus: Any = None,
+                up: Any = None, lighting: str = "default"
                 ) -> Dict[str, Any]:
     entry = ws.get(doc)
     if entry.doc_type == "drawing":
@@ -832,9 +859,12 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
             lit += r.shapes
             resolved.append(r.describe())
     lit = lit or None
+    direction, up = render.view_direction(view, getattr(entry.document, "view", None), up)
+    if lighting not in ("default", "soft", "contrast") or (style == "lines" and lighting != "default"):
+        raise BridgeError("BAD_VALUE", "Use default, soft or contrast lighting on shaded views")
     if style == "lines":
         png, info = render.render_shape(shape, view, (width, height), hidden,
-                                        lit)
+                                        lit, orientation=(direction, up))
     else:
         from . import shade
         items = _drawn_items(entry)
@@ -848,12 +878,12 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
             section = {k: v for k, v in section.items() if k != "through"}
             section["origin"] = [(through[i] + through[i + 3]) / 2.0
                                  for i in range(3)]
-        direction, up = render.view_direction(view)
         png, info = shade.render_items(
             items, direction, up, (width, height),
             edges=style == "shaded_edges", section=section, highlight=lit,
-            focus=box)
+            focus=box, lighting=lighting)
         info["view"] = view if isinstance(view, str) else list(view)
+    info.update(direction=list(direction), up=list(up), lighting=lighting)
     info["style"] = style
     info["png_base64"] = base64.b64encode(png).decode("ascii")
     info["doc"] = entry.handle

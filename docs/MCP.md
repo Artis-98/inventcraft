@@ -168,6 +168,7 @@ What you see and can do:
 | `making` | no | `exploded_views`, `explode`, `manual`, `manufacturing`, `pack_and_go`, `mill`, `library`, `cam_sheet` |
 | `rules` | no | `rules` |
 | `skeleton` | no | `skeleton_params`, `derive_part`, `skeleton_set` |
+| `viewport` | no | `viewport_control`, `render_views`, `studio_render` |
 
 `--tools default,-assembly` leaves the assembly tools out (documents of
 type assembly still open and read); `--tools +drawing` adds a group; `--tools
@@ -433,6 +434,50 @@ C:\InventCraft\.venv\Scripts\python.exe -m inventcraft.mcp install-skill --user 
 The skill is generated from the guides and prompts
 (`python -m inventcraft.mcp write-skill`), and a test fails if the shipped copy
 is out of date.
+
+## Cameras and quick renders
+
+Enable `--tools +viewport`. Use `status` for the active GUI handle. Calls to
+`viewport_control` operate only on that part or assembly outside sketch mode.
+They never switch tabs. Use the actual handle in place of `g1`.
+
+* Read the camera with `viewport_control(doc="g1")`. The direction points from
+  eye to target. Supply a nonparallel `up` with a view to control roll.
+* Set a perspective camera with
+  `viewport_control(doc="g1", action="apply", view="iso", fov=36, lighting="soft")`.
+  FOV is vertical in degrees, 10–100. It stays with the open tab. Style and
+  projection can be saved with the document. Use `orthographic=True` without FOV
+  for parallel projection.
+* Use the actions `home`, `fit`, `previous`, `next`, `zoom_selected` or `look_at`
+  (select a flat face first). Add `capture=True` for a screenshot.
+* To render from the window and return a PNG, call `viewport_control` with
+  the following arguments. Inside `quick`, FOV and lighting apply to one image.
+  Quick Render uses the local graphics card. Reduce dimensions if the encoded
+  image exceeds the response limit.
+
+```json
+{
+  "doc": "g1",
+  "quick": {
+    "scene": "studio", "floor": "matte", "rotation": 25,
+    "exposure": 0.25, "smooth": true, "shadows": true,
+    "width": 960, "height": 600, "fov": 36, "bump": 0.6
+  }
+}
+```
+
+Studio, daylight, warm and midnight support a ground plane and rotated lights.
+The default current scene keeps the viewport environment. Enable reflections
+for a polished floor. Soft shadows average six renders and take longer.
+Bump strength from −2 to 2 uses texture brightness on planar faces. Negative
+values invert height. A separate height image is available in the dialog.
+
+For a contact sheet of labelled views without moving the camera use
+`render_views(doc=handle, views=["front", "right", "iso"])`. It returns
+individual images and rejects mixed revisions. For optional local Blender
+Cycles use `studio_render(doc=handle, scene="warm", lens=55, samples=16)`
+with a headless document. It refits geometry and uses component finishes.
+See [View controls and rendering](viewport.md) for limitations.
 
 ## Evaluate and optimise
 
