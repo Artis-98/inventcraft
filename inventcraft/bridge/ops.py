@@ -1074,6 +1074,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     if waiting_names and not roll_back:
         result["waiting_for_trust"] = waiting_names
     if dry_run:
+        result["preview_report"] = _report(d)
         result["would_create"] = job.created
         result["would_change"] = job.changed
         result["would_remove"] = job.removed
@@ -1979,7 +1980,7 @@ def code_allow(ws: Workspace, hashes: Any = (), session: bool = False,
 
 # assemblies: place_component, constrain, assembly_check, bom, and the
 # assembly branches of model_tree, properties, edit_feature, measure
-from . import assembly_ops  # noqa: E402,F401
+from . import assembly_ops, part_assist  # noqa: E402,F401
 # drawings (the +drawing group), model states, branches
 from . import drawing_ops, state_ops  # noqa: E402,F401
 from . import branch_ops  # noqa: E402,F401

@@ -160,7 +160,7 @@ What you see and can do:
 
 | Group | On by default | Tools |
 |---|---|---|
-| (core) | yes | `status`, `plugins`, `self_check`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
+| (core) | yes | `status`, `plugins`, `self_check`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `part_assist`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
 | `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `assemble`, `assembly_tool`, `build_project`, `bom` |
 | `drawing` | no | `drawing_package`, `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
 | `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check`, `sheet_tool` |
@@ -269,6 +269,7 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `build` | A list of ops as **one** change, all or nothing; `dry_run`. Every core feature type is an op (31 types), plus the tree ops `parameter`, `edit`, `remove`, `move` |
 | `edit_feature` | Change one feature's fields, suppress, rename, move or delete it, as one undoable step; with no change, shows the feature and what depends on it |
 | `read_ir` | Any part's tree in exactly the op format `build` takes, so a part can be copied or used as a template. Paged |
+| `part_assist` | Review features, preview profile repairs and compare numeric edits |
 | `sketch_status` | A sketch's degrees of freedom, what can still move, conflicts, dimensions and regions |
 | `diff` | What changed between two revisions or snapshots: features added, removed, changed or moved, and parameters |
 | `snapshot` | Save, restore, list or drop named copies of a part (in memory) |
@@ -314,6 +315,41 @@ Anything that can be undone runs freely; anything irreversible asks.
 `new_document(type="assembly")` makes an assembly; `edit_feature` edits
 its occurrences (`"Wheel:1"`) and constraints (`"Mate:2"`), and
 `properties` its parameters, so offsets can be expressions.
+
+### Check a profile and try feature sizes
+
+In the sketch editor, use **Check Profile** to locate gaps, select proposed
+joins and review the largest point movement before accepting. Undo reverses
+the accepted group. Crossings and open paths can be intentional.
+
+For MCP, call `part_assist(action="review")`. Follow a sketch's `inspect`
+arguments with the same tool. Use `resume` for later pages. The profile check
+covers line and arc endpoints, repeated lines and circles, and interior line
+crossings. It skips construction geometry. A unique endpoint pair within
+0.1 mm can offer a `preview`. Inspect the movement and remaining open ends,
+then pass the returned `apply` arguments only for intended changes. A stale
+revision requires another review. Check closed regions with `sketch_status`.
+
+Try `part_assist(action="compare",feature="Corners",field="radius",values=[5,7,70])`.
+Each trial starts from the same model. Successful trials return geometry,
+deltas and an optional apply request. Applying replaces the field's expression
+with a literal. For a driven design, change the parameter with `properties`.
+
+Two sketch entity forms create native geometry in `build`.
+
+```json
+[
+  {"id":"m","hole_grid":{"columns":2,"rows":2,"pitch":["pitch",48]}},
+  {"id":"ring","bolt_circle":{"count":6,"pcd":"pcd","start":30,"d":5}}
+]
+```
+
+Define parameters `pitch` and `pcd` first. Both patterns default to center
+`[0,0]` and allow up to 100 positions each. With `d` they produce circles.
+Omit `d` and give an id for hole centres. A hole op on that sketch can use
+`"points":["m.*"]` or individual names like `m.p0`. Grid order is left to
+right then bottom to top. Bolt circles run counterclockwise from the start
+angle in degrees from +X. Counts are fixed at creation.
 
 ### Publish drawings from saved models
 

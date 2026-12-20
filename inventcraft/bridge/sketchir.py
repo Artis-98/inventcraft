@@ -49,7 +49,7 @@ KINDS = tuple(CONSTRAINT_KINDS) + ("length", "diameter_about")
 ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
                  "polygon", "spline", "ellipse", "slot", "arc_slot",
                  "sector", "rounded_rect", "keyhole", "fill", "curve",
-                 "spiral", "dxf", "svg", "text")
+                 "spiral", "dxf", "svg", "text", "hole_grid", "bolt_circle")
 
 
 class SketchBuilder:
@@ -147,6 +147,66 @@ class SketchBuilder:
                 self.name("%s.%s" % (key, side), "entity", eid)
             for corner, pid in zip(("bl", "br", "tr", "tl"), (a, b, c, d)):
                 self.name("%s.%s" % (key, corner), "point", pid)
+
+    def _hole_grid(self, ent, spec, construction, key):
+        self._hole_layout(spec, construction, key, circular=False)
+
+    def _bolt_circle(self, ent, spec, construction, key):
+        self._hole_layout(spec, construction, key, circular=True)
+
+    def _hole_layout(self, spec, construction, key, circular):
+        """Expand to normal, individually addressable sketch points or circles."""
+        if not isinstance(spec, dict):
+            raise BridgeError("BAD_OP", "Give a pattern object")
+        allowed = {"center", "d"} | ({"count", "pcd", "start"} if circular
+                                     else {"rows", "columns", "pitch"})
+        if set(spec) - allowed:
+            raise BridgeError("BAD_OP", "Pattern fields: " + ", ".join(sorted(allowed)))
+
+        def count(field):
+            value = spec.get(field)
+            if type(value) is not int or not 1 <= value <= 100:
+                raise BridgeError("BAD_VALUE", "%s must be an integer from 1 to 100" % field)
+            return value
+
+        def pair(value, field):
+            if not isinstance(value, (tuple, list)) or len(value) != 2:
+                raise BridgeError("BAD_VALUE", "%s is an [x, y] pair" % field)
+            return [self.text(v) for v in value]
+
+        cx, cy = pair(spec.get("center", [0, 0]), "center")
+        if "d" not in spec and (construction or not key):
+            raise BridgeError("BAD_OP", "A point pattern needs an id and no construction flag")
+        positions = []
+        if circular:
+            n = count("count")
+            if "pcd" not in spec or self.num(spec["pcd"], "pcd") <= 0:
+                raise BridgeError("BAD_VALUE", "Use a positive pitch circle diameter (pcd)")
+            pcd = self.text(spec["pcd"])
+            start = self.text(spec.get("start", 0), angle=True)
+            for i in range(n):
+                theta = "((%s) + 360 * %d / %d)" % (start, i, n)
+                positions.append(["(%s) + (%s) / 2 * %s%s" % (centre, pcd, fn, theta)
+                                  for centre, fn in ((cx, "cos"), (cy, "sin"))])
+        else:
+            rows, cols = count("rows"), count("columns")
+            if rows * cols > 100:
+                raise BridgeError("BAD_VALUE", "Use at most 100 positions in one pattern")
+            dx, dy = pair(spec.get("pitch"), "pitch")
+            if any(n > 1 and self.num(step, "pitch") <= 0
+                   for step, n in ((dx, cols), (dy, rows))):
+                raise BridgeError("BAD_VALUE", "Use positive spacing along each repeated axis")
+            for j in range(rows):
+                for i in range(cols):
+                    positions.append(["(%s) + (%s) * (%d) / 2" % (centre, step, 2 * k - n + 1)
+                                      for centre, step, k, n in
+                                      ((cx, dx, i, cols), (cy, dy, j, rows))])
+        for index, position in enumerate(positions):
+            name = "%s.p%d" % (key, index) if key else None
+            if "d" in spec:
+                self._circle({}, {"center": position, "d": spec["d"]}, construction, name)
+            else:
+                self._point({}, position, False, name)
 
     def _circle(self, ent, c, construction, key) -> None:
         cx, cy = c.get("center", [0, 0])

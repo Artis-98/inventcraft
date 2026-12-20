@@ -292,6 +292,16 @@ ctrl_z()
 fillet = [f for f in d.features if f.type_name.lower().startswith("fillet")][0]
 check("Ctrl+Z puts the radius back, keeps the plate",
       str(fillet.radius) == "5" and len(d.features) == 3, fillet.radius)
+trial = rpc(client, "part_assist", doc=doc, action="compare",
+            feature=names["fillet"], field="radius", values=[4])
+check("a comparison skips autosave and undo",
+      "autosave" not in trial and len(d._undo) == 1)
+edited = rpc(client, "part_assist", **trial["trials"][0]["apply"])
+check("applying a trial autosaves and adds one undo step",
+      edited["ok"] and os.path.exists(edited["autosave"]) and len(d._undo) == 2)
+ctrl_z()
+check("one undo restores the original fillet",
+      str(d.features[-1].radius) == "5" and len(d._undo) == 1)
 r3 = rpc(client, "properties", doc=doc, parameters={"w": 120})
 check("properties is one step", len(d._undo) == 2, len(d._undo))
 ctrl_z()
