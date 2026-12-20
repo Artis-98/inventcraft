@@ -675,10 +675,10 @@ def _assemblies(f: Dict[str, Any]) -> str:
     return """\
 # Assemblies
 
-An `.icasm` places saved models as occurrences (`Wheel:1`, `Wheel:2`).
-Constraints between faces and edges determine their positions.
-The assembly group is on by default. For many parts already modelled
-in place, build_project() builds, colours, saves and places them together.
+Start with `assembly_tool(action="overview")`, then suggest with args.component.
+Run a candidate's preview, check motion, repeat with dry_run=False, then verify.
+Follow resume across pages. Use bolt_plan before placing hardware.
+For parts modelled in place, build_project() saves and places them together.
 
 ## The loop
 

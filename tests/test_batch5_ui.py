@@ -115,6 +115,13 @@ dlg = tools.by_port()
 pump()
 check("By Port asks for the port to move at once",
       dlg.pick_moving.button.isChecked())
+dlg.moving.setCurrentIndex(dlg.moving.findData(p.id))
+dlg.target.setCurrentIndex(dlg.target.findData(b.id))
+check("matching ports offered before assembly", dlg.suggestions.count() > 1)
+dlg._select_pair(1)
+check("a suggested pair fills both ports without placing",
+      (dlg.moving_port.currentData(), dlg.target_port.currentData())
+      == tuple(dlg.suggestions.itemData(1)) and not dlg.doc.constraints)
 from inventcraft.core.features import _line_of  # noqa: E402
 round_peg = [f for f in kernel.faces(p.placed()) if _line_of(f) is not None]
 round_base = [f for f in kernel.faces(b.placed())

@@ -10,6 +10,7 @@ it in and apply it without clicking.
 from __future__ import annotations
 
 import csv
+import heapq
 import os
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -113,10 +114,18 @@ class PortDialog(_Form):
         self.moving_port = self.combo("Its port", [])
         self.target = self.components("Onto", self._other(moving))
         self.target_port = self.combo("Its port", [])
+        self.suggestions = self.combo("Suggested pairs", [])
+        self.suggestions.activated.connect(self._select_pair)
+        self.locator = self.combo("Second hole", [])
+        self.locator.addItem("Leave rotation free")
+        self.locator.setEnabled(False)
+        self.moving_port.currentIndexChanged.connect(self._second_holes)
+        self.target_port.currentIndexChanged.connect(self._second_holes)
         self.offset = self.line("Offset", "0", "How far apart the two are "
                                 "along the axis; in, for a positive value")
         self.flip = QtWidgets.QCheckBox("The other way round")
         self.form.addRow("", self.flip)
+        self.locator.currentIndexChanged.connect(self._lock_offset)
         fit = self.buttons.addButton("Fit Automatically",
                                      QtWidgets.QDialogButtonBox.ActionRole)
         fit.setToolTip("Put it where it fits, the closest free hole or "
@@ -177,8 +186,69 @@ class PortDialog(_Form):
     def _fill(self) -> None:
         self._ports(self.moving_port, self.moving.currentData())
         self._ports(self.target_port, self.target.currentData())
+        self.suggestions.clear()
+        moving, target = self.moving.currentData(), self.target.currentData()
+        self.suggestions.addItem("Select a pair to fill both ports")
+        if not moving or not target or moving == target:
+            return
+        pairs = asmtools.fit_candidates(self.doc, moving, target, align_bores=True)
+        for _, a, _, b, distance, dot in heapq.nsmallest(
+                12, pairs, key=lambda row: (row[0], row[5])):
+            label = "%s → %s   ·   %.2f mm apart" % (a.name, b.name, distance)
+            if a.kind == b.kind == portlib.BORE:
+                label += "   ·   align holes"
+            self.suggestions.addItem(label, (a.name, b.name))
+        if self.suggestions.count() == 1:
+            self.suggestions.setItemText(0, "No free round pairs within 1 mm")
+
+    def _lock_offset(self, index):
+        self.offset.setEnabled(index <= 0)
+        self.flip.setEnabled(index <= 0)
+
+    def _second_holes(self):
+        self.suggestions.setCurrentIndex(0)
+        self.locator.clear()
+        self.locator.addItem("Leave rotation free")
+        self.locator.setEnabled(False)
+        moving = self.doc.occurrence(self.moving.currentData())
+        target = self.doc.occurrence(self.target.currentData())
+        if not moving or not target or moving is target or moving.grounded or moving.follows:
+            return
+        a = portlib.find(asmtools.ports_of(self.doc, moving), self.moving_port.currentData() or "")
+        b = portlib.find(asmtools.ports_of(self.doc, target), self.target_port.currentData() or "")
+        if not a or not b or abs(a.diameter - b.diameter) > 1:
+            return
+        used = asmtools.used_ports(self.doc)
+        if a.name in used.get(moving.id, ()) or b.name in used.get(target.id, ()):
+            return
+        matches = asmtools.locating_pairs(self.doc, moving, a, target, b)
+        for p, q, pitch, _ in heapq.nlargest(12, matches, key=lambda x: (x[2], x[3])):
+            self.locator.addItem("%s → %s   ·   %.2f mm pitch" % (p.name, q.name, pitch),
+                                 (p.name, q.name))
+        self.locator.setEnabled(self.locator.count() > 1)
+
+    def _select_pair(self, index):
+        pair = self.suggestions.itemData(index)
+        if pair:
+            for combo, name in zip((self.moving_port, self.target_port), pair):
+                combo.setCurrentIndex(combo.findData(name))
+            self.suggestions.setCurrentIndex(index)
 
     def apply(self):
+        second = self.locator.currentData()
+        if second:
+            moving = self.doc.occurrence(self.moving.currentData())
+            target = self.doc.occurrence(self.target.currentData())
+            a = portlib.find(asmtools.ports_of(self.doc, moving), self.moving_port.currentData())
+            b = portlib.find(asmtools.ports_of(self.doc, target), self.target_port.currentData())
+            pairs = asmtools.locating_pairs(self.doc, moving, a, target, b)
+            match = next(((p, q) for p, q, _, _ in pairs if (p.name, q.name) == tuple(second)), None)
+            if not match:
+                raise ValueError("The pair changed. Select the ports again.")
+            self.doc.push_undo()
+            first, _ = asmtools.locate(self.doc, moving, a, target, b, *match)
+            self.tools.solved("Seated the first hole and aligned the second axis.")
+            return first
         self.doc.push_undo()
         c = asmtools.connect(self.doc, self.moving.currentData(),
                              self.moving_port.currentData(),

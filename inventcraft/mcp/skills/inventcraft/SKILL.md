@@ -176,7 +176,11 @@ constrains faces and edges of one to another, so:
    a folder of its own: the assembly places the files as last saved.
 2. new_document(type="assembly"). place_component() the part that should
    stay put first (it is grounded), then each other part, with a name.
-3. constrain() every free part until assembly_check() says DOF 0 for it:
+3. assembly_tool(action="overview", args={"motions": True}) shows what moves.
+   Use suggest with component and onto, align_bores=True for plates. Run
+   preview or pattern_preview first. Check the rotation and interference,
+   then apply the same request with dry_run=False. Use bolt_plan for hardware.
+   For manual mates use constrain() until only intended motion remains:
    mate or flush a face to a face, insert a shaft into a hole (the walls
    are cylinders), `offset` for gaps. References look like
    "Plate:1/Hole1.wall[0]"; the part's own feature names are in its

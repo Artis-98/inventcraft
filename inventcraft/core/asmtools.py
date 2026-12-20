@@ -580,37 +580,112 @@ def _pair_cost(pa, wa, pb, wb) -> float:
     return size * 10.0 + tip + math.dist(wa.origin, wb.origin) * 0.001
 
 
-def intent(doc, moving_id: int, target_id: int = 0,
-           slack: float = 1.0):
-    """Intent placement: the moving component goes where it fits, a
-    shaft into the bore its size, a bolt into its hole, a face onto a
-    face, without saying which.  The closest fitting pair of free ports
-    wins; returns the constraint, or None when nothing fits."""
+def fit_candidates(doc, moving_id: int, target_id: int = 0, slack: float = 1.0,
+                   align_bores: bool = False):
+    """Yield candidate costs without solving. Keep enumeration lazy for large sets.
+
+    Bore pairs are optional locating suggestions, never automatic shaft fits.
+    """
     moving = doc.occurrence(moving_id)
-    if moving is None:
-        return None
+    if moving is None or moving.suppressed:
+        return
     used = used_ports(doc)
-    mine = [p for p in ports_of(doc, moving)
-            if p.name not in used.get(moving_id, set())
-            and p.kind != portlib.FACE]
-    best = None
+    mine = [(p, world(moving, p)) for p in ports_of(doc, moving)
+            if p.name not in used.get(moving_id, set()) and p.kind != portlib.FACE]
+    if not mine:
+        return
+
+    def bore_centre(pairs):
+        points = [w.origin for p, w in pairs if p.kind == portlib.BORE]
+        return np.mean(points, axis=0) if points else None
+
+    centre = bore_centre(mine) if align_bores else None
     for other in doc.active():
         if other.id == moving_id or other.shape is None:
             continue
         if target_id and other.id != target_id:
             continue
-        theirs = [p for p in ports_of(doc, other)
+        theirs = [(p, world(other, p)) for p in ports_of(doc, other)
                   if p.name not in used.get(other.id, set())]
-        for pa in mine:
-            wa = world(moving, pa)
-            for pb in portlib.matching(theirs, pa, slack):
-                wb = world(other, pb)
+        destination = bore_centre(theirs) if align_bores else None
+        for pa, wa in mine:
+            for pb, wb in theirs:
+                locating = align_bores and pa.kind == pb.kind == portlib.BORE
+                if not locating and not portlib.fits(pa, pb):
+                    continue
+                if abs(pa.diameter - pb.diameter) > slack:
+                    continue
+                distance = math.dist(wa.origin, wb.origin)
+                facing = sum(a * b for a, b in zip(wa.direction, wb.direction))
                 cost = _pair_cost(pa, wa, pb, wb)
-                if best is None or cost < best[0]:
-                    best = (cost, pa, other, pb)
+                if locating:
+                    # Prefer opposing mouths at corresponding positions in
+                    # the pattern, even when the parts start far apart.
+                    delta = (wa.origin - centre) - (wb.origin - destination)
+                    normal = np.asarray(wa.direction)
+                    radial = delta - np.dot(delta, normal) * normal
+                    cost += (1 + facing) * 10 + float(np.linalg.norm(radial))
+                yield cost, pa, other, pb, distance, facing
+
+
+def locating_pairs(doc, moving, a, target, b, slack=1.0):
+    """Second datum holes on the same pair of faces, at equal pitch.
+
+    Rank the widest baseline first. For symmetric patterns, prefer the
+    smallest rotation after the initial snap. No changes to either part.
+    """
+    if not a or not b or a.kind != portlib.BORE or b.kind != portlib.BORE:
+        return
+    used = used_ports(doc)
+
+    def neighbours(occ, port):
+        for other in ports_of(doc, occ):
+            if other.kind != portlib.BORE or other.name in used.get(occ.id, ()):
+                continue
+            if np.dot(port.direction, other.direction) < 0.999999:
+                continue
+            delta = np.subtract(other.origin, port.origin)
+            length = float(np.linalg.norm(delta))
+            if length > 1e-4 and abs(np.dot(port.direction, delta)) < 1e-5:
+                yield other, length, occ.placement.matrix() @ (delta / length)
+
+    rotation = _rotation_between(world(moving, a).direction,
+                                 tuple(-x for x in world(target, b).direction))
+    by_pitch = {}
+    for q, pitch, vector in neighbours(target, b):
+        by_pitch.setdefault(round(pitch, 5), []).append((q, pitch, vector))
+    for p, pitch, vector in neighbours(moving, a):
+        for q, length, other in by_pitch.get(round(pitch, 5), ()):
+            if abs(p.diameter - q.diameter) <= slack and abs(pitch - length) < 1e-6:
+                yield p, q, pitch, float(np.dot(rotation @ vector, other))
+
+
+def locate(doc, moving, a, target, b, p, q):
+    """Seat the first bore, then align a second axis to remove spin."""
+    first = connect(doc, moving.id, a.name, target.id, b.name)
+    pivot = world(target, b)
+    normal = np.asarray(pivot.direction)
+    source = np.subtract(world(moving, p).origin, pivot.origin)
+    dest = np.subtract(world(target, q).origin, pivot.origin)
+    angle = math.atan2(np.dot(normal, np.cross(source, dest)), np.dot(source, dest))
+    matrix = constraints3d.rotation_matrix(normal * angle) @ moving.placement.matrix()
+    moving.placement = Placement(
+        list(map(float, np.asarray(pivot.origin) - matrix @ np.asarray(a.origin))),
+        list(constraints3d.rotation_vector(matrix)))
+    second = connect(doc, moving.id, p.name, target.id, q.name,
+                     name="Locate %s:%s" % (moving.label, p.name), move=False)
+    second.kind = MATE
+    return first, second
+
+
+def intent(doc, moving_id: int, target_id: int = 0,
+           slack: float = 1.0):
+    """Use the best free matching pair, as in the ranked suggestions."""
+    best = min(fit_candidates(doc, moving_id, target_id, slack),
+               key=lambda row: row[0], default=None)
     if best is None:
         return None
-    _cost, pa, other, pb = best
+    _, pa, other, pb, _, _ = best
     return connect(doc, moving_id, pa.name, other.id, pb.name)
 
 

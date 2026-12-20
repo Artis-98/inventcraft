@@ -1873,8 +1873,22 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
 @server.tool(annotations=CHANGE)
 def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
                   args: Optional[Dict[str, Any]] = None) -> Any:
-    """The assembly tools, one undoable change each (ports, drive,
-    keepouts and clashes only read). action and its args:
+    """Assembly tools. Read-only navigation, with args start, limit (1..100):
+    overview {issues_only?, motions?} status, repeated files, failed constraints and
+      free parts. With {component} show its links. motions adds axes of play.
+    suggest {component, onto?, slack? mm, align_bores?} ranked free port
+      pairs. Pass a candidate's preview directly to assembly_tool. Check
+      motion, then repeat with dry_run=false to connect at the same revision.
+    locate: use a suggestion's pattern_preview with align_bores=true.
+      It seats one hole and aligns a second matching pair to remove spin.
+      Symmetric patterns may have several valid orientations. Review first.
+    bolt_plan {component, port?, kind?, size?, washers?} plans only. Choose
+      one mouth per hole. Review the stack before using placement.
+    verify {component?, budget? seconds} interference on visible bodies. Follow resume
+      until complete. Collect failures and pairs from every page.
+    Pass args.revision to reject stale plans and args.compact=true for
+    before/after motion (first ten changed poses) instead of all components.
+    Existing actions (ports, drive, keepouts, clashes, check and calc read):
 
     ports {component}: its ports, where it connects: the end of a shaft,
       the mouth of a hole (bore), a face a library part names, each with
@@ -1955,6 +1969,7 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     return _call("assembly_tool", doc=doc or None, action=action,
                  dry_run=dry_run, **(args or {}),
                  expected_revision=None if dry_run or action in (
+                     "overview", "suggest", "bolt_plan", "verify",
                      "ports", "drive", "keepouts", "clashes", "check",
                      "calc") else _changing(doc))
 

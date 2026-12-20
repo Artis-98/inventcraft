@@ -281,6 +281,7 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `place_component` | `+assembly`. Place a saved part or sub-assembly file in an assembly, with a name and an optional `transform`; the first is grounded (`position [0,0,0]` with `grounded` is Place Grounded at Origin) |
 | `create_component` | `+assembly`. A new, empty part made in the assembly with its XY plane on a flat face, a part's origin plane or the assembly's own plane; held flush to the face, or grounded |
 | `constrain` | `+assembly`. Mate, flush, insert, tangent, angle or parallel between a face or edge of one occurrence and one of another; atomic, refused when nothing can satisfy it |
+| `assembly_tool` | Assembly overview, ranked port suggestions, two-hole registration, bolt planning, scoped verification and assembly edits |
 | `assembly_check` | `+assembly`. Degrees of freedom per component, failed and redundant constraints, interference (pair, volume, place) |
 | `bom` | `+assembly`. Flat and structured bill of materials: quantity, part number, description, material, mass. Paged |
 | `model_states` | A part's variations (a bolt at five lengths, with and without its holes): `list` (`measure` builds each and gives volume, mass and size), `create`, `activate`, `set`, `delete`; one tool because every action takes the same arguments |
@@ -309,6 +310,58 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `skeleton_params` | `+skeleton`. Retrieve every parameter of the assembly's parts by the name an expression reaches it with (`Skeleton_L`), the assembly's own, and which expression drives which part parameter |
 | `derive_part` | `+skeleton`. A part follows the skeleton: parameters set by expressions over the skeleton's and others', kept by the assembly (the part stays an ordinary part), written into the part's file |
 | `skeleton_set` | `+skeleton`. Change a master parameter: the skeleton and every derived part are rebuilt and saved, the frame follows its lines, constraints written over parameters move; refused whole if a part will not build |
+
+### Find and preview assembly connections
+
+In **Assemble by Port**, select the moving and target components. Suggested
+pairs fills both ports. For two plates the second hole list offers
+coplanar bores with matching pitch. A second axis removes rotation, so
+choose it only for a rigid connection. This option uses opposed faces
+and zero offset. Confirming creates an Insert and a concentric Mate.
+
+The same geometry is available through the default MCP assembly group.
+Here is a client-side example for two named parts in an open assembly.
+
+```python
+summary = assembly_tool(action="overview", doc=doc, args={"motions": True})
+matches = assembly_tool(action="suggest", doc=doc, args={
+    "component": "Cover:1", "onto": "Base:1", "align_bores": True})
+candidate = next(c for c in matches["candidates"] if "pattern_preview" in c)
+request = candidate["pattern_preview"]
+trial = assembly_tool(**request)
+# Inspect trial["motion"], trial["interference"] and the intended orientation.
+# After review, apply the same plan with dry_run=False.
+applied = assembly_tool(**dict(request, dry_run=False))
+page = assembly_tool(action="verify", doc=doc, args={"limit": 25})
+```
+
+- **overview** reports component IDs, status, remaining freedom, failed and
+  redundant constraints and repeated file paths. Use `issues_only` to
+  shorten the component list, `component` for direct constraint links and
+  `motions` to distinguish rotation from translation. Free motion can be
+  intentional.
+- **suggest** searches unused ports. `slack` is a diameter difference in
+  mm, default 1. Each `preview` is an Insert. With `align_bores`, a
+  `pattern_preview` can also seat the first pair and align one second pair.
+  Check remaining holes and orientation, particularly on symmetric parts.
+  The candidate ranking considers the initial placements. It does not
+  prove the full bolt pattern fits.
+- **bolt_plan** takes a component and optional bore port, kind, size and
+  washers. Inspect the proposed stack and grip before sending a returned
+  `placement`. Opposite mouths can refer to the same hole. A free port
+  means no port attachment was found. Check existing hardware, threads
+  and access separately. Planning writes no hardware files. Placement can
+  write library parts.
+- **verify** tests visible active bodies, optionally only pairs involving
+  `component`. The time budget in seconds bounds the narrow phase. Check
+  `excluded`, accumulate `pairs` and `failed` from all pages and follow
+  `assembly_tool(**page["resume"])` until complete. A preview checks at
+  most 25 candidate pairs involving the selected components for up to
+  three seconds. Run verify after applying, especially for linked parts.
+- Queries accept `start` and `limit` (1–100 entries per page). Plans and
+  continuations include a document revision. Requery on STALE_REVISION.
+  Use `args.compact=true` to receive up to ten changed poses and the
+  change count. Use assembly_check to reload changed external references.
 
 `new_document(type="assembly")` makes an assembly; `edit_feature` edits
 its occurrences (`"Wheel:1"`) and constraints (`"Mate:2"`), and
