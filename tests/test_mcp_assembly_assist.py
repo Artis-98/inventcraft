@@ -39,6 +39,15 @@ async def exercise(session, folder):
     assert stale.is_error and "STALE_REVISION" in str(stale.content)
     result = await call("assembly_tool", action="verify", doc=doc)
     assert result["complete"] and not result["count"] and not result["failed_constraints"]
+    mounted = (await call("new_document", type="assembly"))["doc"]
+    for name in ("Anchor", "Bracket"):
+        await call("place_component", doc=mounted, file=part, name=name, grounded=True,
+                   transform={} if name == "Anchor" else trial["motion"]["changed"][0]["after"])
+    test = await call("assembly_tool", action="adopt_mount", doc=mounted, dry_run=True,
+                      args=dict(component="Bracket", onto="Anchor"))
+    assert not test["motion"]["changed_count"]
+    placed = await call("assembly_tool", **test["apply"])
+    assert len(placed["constraints"]) == 2 and placed["interference"]["complete"]
     print("Two plates", trial["motion"], flush=True)
 
 

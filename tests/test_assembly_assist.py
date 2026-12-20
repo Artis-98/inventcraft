@@ -97,7 +97,57 @@ def exercise(root):
     assert not call("overview", component="Base:2")["component"]["links"]
 
 
+
+def follow_mount(root):
+    def plate(name, height, shift):
+        part = Document()
+        content._Part(part).polygon("Plate", 0, [(0, 0), (60, 0), (60, 40), (0, 40)],
+                                    height, holes=[((x + shift, 20), 5.5) for x in (15, 45)])
+        part.rebuild()
+        path = str(root / (name + ".icpart"))
+        part.save(path)
+        return path
+
+    host = InProcessHost()
+    doc = host.call("new_document", {"type": "assembly"})["doc"]
+    path = str(root / "Mount.icasm")
+    for name, z in (("Support", 0), ("Fan", 8)):
+        host.call("place_component", dict(doc=doc, file=plate(name, 8, 0), grounded=True,
+                                          transform=dict(position=[0, 0, z])))
+    d = host.workspace.get(doc).document
+    request = dict(doc=doc, action="adopt_mount", component="Fan", onto="Support")
+
+    def rejected(args, kind):
+        try:
+            host.call("assembly_tool", args)
+        except BridgeError as exc:
+            assert exc.kind == kind, exc
+        else:
+            raise AssertionError("Unexpectedly accepted a mount")
+
+    rejected(request, "BAD_VALUE")
+    trial = host.call("assembly_tool", dict(request, dry_run=True))
+    assert trial["mount"]["pitch_mm"] == 30 and trial["motion"]["changed_count"] == 0
+    assert d.occurrences[1].grounded and not d.constraints
+    apply = dict(request, **{k: v for k, v in trial["apply"]["args"].items()
+                             if k in ("revision", "datums")})
+    rejected(dict(apply, datums=[]), "BAD_VALUE")
+    host.call("assembly_tool", apply)
+    assert not d.occurrences[1].grounded and len(d.constraints) == 2
+    rejected(apply, "STALE_REVISION")
+    host.call("save_document", dict(doc=doc, path=path))
+    plate("Support", 11, 3)
+    other = InProcessHost()
+    reopened = other.call("open_document", dict(path=path))["doc"]
+    model = other.workspace.get(reopened).document
+    model.rebuild()
+    assert not model.last_report.errors
+    position = model.occurrences[1].placement.position
+    assert all(abs(a - b) < 1e-5 for a, b in zip(position, [3, 0, 11])), position
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         exercise(Path(work))
+        follow_mount(Path(work))
     print("PASS agent assembly plans")

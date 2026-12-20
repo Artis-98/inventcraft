@@ -1879,6 +1879,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     suggest {component, onto?, slack? mm, align_bores?} ranked free port
       pairs. Pass a candidate's preview directly to assembly_tool. Check
       motion, then repeat with dry_run=false to connect at the same revision.
+    adopt_mount {component, onto}: preview with dry_run=true to replace
+    grounding at two seated bores. Inspect the check and pass apply back.
     locate: use a suggestion's pattern_preview with align_bores=true.
       It seats one hole and aligns a second matching pair to remove spin.
       Symmetric patterns may have several valid orientations. Review first.

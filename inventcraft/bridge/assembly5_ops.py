@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from ..core import asmtools, kernel, libsearch, ports as portlib
 from . import ops, assembly_assist
-from .assembly_ops import (_apply, constraint_info, find_occurrence,
+from .assembly_ops import (_apply, find_interference, constraint_info, find_occurrence,
                            need_assembly, occurrence_info)
 from .errors import BridgeError
 from .workspace import Workspace
@@ -22,6 +22,7 @@ from .workspace import Workspace
 op = ops.op
 
 ACTIONS = {
+    "adopt_mount": "preview replacing grounding with two seated bores: {component, onto}",
     "locate": "two-hole registration: {component, onto, port, onto_port, second_port, second_onto_port}",
     "overview": "degrees of freedom, repeats, problems or links: {component?, issues_only?}",
     "suggest": "ranked free ports: {component, onto?, slack?, align_bores?}",
@@ -468,7 +469,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 "lines": report.lines()}
 
     # -- changes -----------------------------------------------------------
-    compact = args.get("compact", False)
+    compact = action == "adopt_mount" or args.get("compact", False)
     if compact:
         from .assembly_ops import transform_of
         before = {o.id: transform_of(o) for o in d.occurrences}
@@ -476,6 +477,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         old_ids = set(before)
 
     def mutate():
+        if action == "adopt_mount":
+            return assembly_assist.adopt_mount(d, occ(), occ("onto"), args, dry_run)
         if action == "locate":
             return assembly_assist.locate(d, occ(), occ("onto"), args)
         if action == "connect":
@@ -612,13 +615,30 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
     def finish(made, report):
         out: Dict[str, Any] = {"action": action,
                                "solver": report.message}
+        if action == "adopt_mount":
+            made, mount = made
+            moving = occ()
+            check = find_interference(d, budget=10, focus={moving.id},
+                                      cancelled=ws.should_cancel)
+            out.update(mount=mount, interference=check)
+            if (not check["complete"] or check.get("failed") or check["count"]
+                    or d.freedom().dof.get(moving.id) != 0
+                    or any(before[o.id] != transform_of(o) for o in d.occurrences)):
+                raise BridgeError("CONSTRAINT_FAILED", "Mount must preserve the pose, "
+                                  "remove all freedom and clear the visible clash check",
+                                  interference=check)
+            if dry_run:
+                out["apply"] = dict(doc=entry.handle, action=action, dry_run=False,
+                                    args=dict(component=moving.id, onto=occ("onto").id,
+                                              revision=entry.revision, datums=mount["datums"],
+                                              slack=args.get("slack", 0.1)))
         if action == "replace":
             out["kept"], out["lost"] = made
         elif action in ("bolted", "insert_fasteners"):
             out["joints"] = [{"lines": j.lines(), "placed": j.placed,
                               "size": j.size, "length": j.length}
                              for j in made]
-        elif action == "locate":
+        elif action in ("locate", "adopt_mount"):
             out["constraints"] = [constraint_info(d, c) for c in made]
         elif action == "generate":
             out.update(made)
@@ -635,7 +655,6 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         else:
             out["made"] = getattr(made, "name", str(made))
         if action in ("connect", "locate") and args.get("check_clashes"):
-            from .assembly_ops import find_interference
             primary = made[0] if action == "locate" else made
             touched = {primary.a.occurrence, primary.b.occurrence}
             out["interference"] = find_interference(

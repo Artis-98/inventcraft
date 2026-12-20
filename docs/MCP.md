@@ -335,6 +335,12 @@ applied = assembly_tool(**dict(request, dry_run=False))
 page = assembly_tool(action="verify", doc=doc, args={"limit": 25})
 ```
 
+- **adopt_mount** converts a positioned, grounded part to native insert and
+  mate constraints on another grounded part. Call with `dry_run=true` and
+  `args={"component":"Fan","onto":"Hood"}`, then review the matched holes,
+  pose and visible interference check before sending `apply` back. Two distinct
+  seated bore pairs on one plane are required. The widest pair locates the
+  part. Other holes are not constrained. Recheck alignment after geometry edits.
 - **overview** reports component IDs, status, remaining freedom, failed and
   redundant constraints and repeated file paths. Use `issues_only` to
   shorten the component list, `component` for direct constraint links and

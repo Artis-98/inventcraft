@@ -218,3 +218,50 @@ def locate(d, moving, target, args):
         if p.name == args.get("second_port") and q.name == args.get("second_onto_port"):
             return asmtools.locate(d, moving, a, target, b, p, q)
     raise BridgeError("NO_FIT", "The second holes must be coplanar and match in pitch")
+
+
+def adopt_mount(d, moving, target, args, dry_run):
+    """Replace grounding with two native references without guessing a new pose."""
+    if moving.id == target.id or any(
+            not o.grounded or o.suppressed or o.follows or not o.visible
+            or o.error or o.shape is None for o in (moving, target)):
+        raise BridgeError("BAD_VALUE", "Choose two distinct visible grounded parts")
+    if any(moving.id in (c.a.occurrence, c.b.occurrence) for c in d.constraints):
+        raise BridgeError("BAD_VALUE", "The moving part already has constraints")
+    used = asmtools.used_ports(d)
+
+    def mouths(o):
+        return [asmtools.world(o, p) for p in asmtools.ports_of(d, o)
+                if p.kind == ports.BORE and p.name not in used.get(o.id, ())]
+
+    slack = _number(args, "slack", 0.1, 1)
+    targets = mouths(target)
+    matches = [(a, b) for a in mouths(moving) for b in targets
+               if math.dist(a.origin, b.origin) < 1e-6
+               and math.dist(a.direction, [-x for x in b.direction]) < 1e-6
+               and abs(a.diameter - b.diameter) <= slack]
+    if len(matches) < 2:
+        raise BridgeError("NO_FIT", "Need two seated pairs of opposite, coaxial bore mouths")
+    for side in zip(*matches):
+        if len(set(p.name for p in side)) != len(side):
+            raise BridgeError("NO_FIT", "Ambiguous bore matches. Choose explicit locate ports.")
+    first = matches[0][0]
+    for p, _ in matches:
+        if (math.dist(first.direction, p.direction) > 1e-6 or
+                abs(sum((x-y)*z for x, y, z in zip(
+                    first.origin, p.origin, first.direction))) > 1e-6):
+            raise BridgeError("NO_FIT", "More than one mounting plane")
+    from itertools import combinations
+    (a, b), (p, q) = max(combinations(matches, 2),
+                         key=lambda pair: math.dist(pair[0][0].origin, pair[1][0].origin))
+    pitch = math.dist(a.origin, p.origin)
+    names = [a.name, b.name, p.name, q.name]
+    if pitch < 1e-4:
+        raise BridgeError("NO_FIT", "Need two distinct mounting axes")
+    if not dry_run and (args.get("datums") != names or "revision" not in args):
+        raise BridgeError("BAD_VALUE", "Preview this mount and send its apply arguments")
+    moving.grounded = False
+    primary = asmtools.connect(d, moving.id, a.name, target.id, b.name, move=False)
+    secondary = asmtools.connect(d, moving.id, p.name, target.id, q.name, move=False)
+    secondary.kind = asmtools.MATE
+    return [primary, secondary], dict(datums=names, pitch_mm=pitch, matched=len(matches))
