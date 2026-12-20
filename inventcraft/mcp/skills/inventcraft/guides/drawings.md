@@ -1,16 +1,15 @@
 # Drawings
 
-A drawing (`.icdraw`) holds no geometry: it references a **saved** part or
-assembly and shows lines generated from it (hidden line removal), cached
-in the file, so it opens and prints without the model. Change the model
-and the drawing follows: views whose model changed are drawn again by
-drawing_render() and drawing_export(). The tools are the `+drawing` group,
-which is **off by default**: start the server with `--tools +drawing`.
+An `.icdraw` references a saved model and caches projected lines for offline
+printing. drawing_render() and drawing_export() refresh changed views.
+Start the server with `--tools +drawing` to enable these tools.
 
 ## Quick layouts
 
 Plan saved sets with `drawing_package(source=path, dry_run=True)`. Then give
 a new absolute folder, dry_run=False and review manifest.json before release.
+Use manufacturing=True for native copies, root and sheet drawings, STEP,
+flat DXFs and CSVs. Check clearance_violations, counts and Review.csv.
 `drawing_layout(source="d1", layout="part", isometric=True)` creates
 three aligned views, a corner iso, base annotations and side depth.
 By default it ranks directions by end-on bore candidates then projected

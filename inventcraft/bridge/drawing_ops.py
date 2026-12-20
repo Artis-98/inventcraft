@@ -2474,8 +2474,10 @@ def drawing_package(ws: Workspace, source: str, folder: str = "",
                     include_parts: bool = True, size: str = "A3", standard: str = "ISO",
                     template: str = "", props: Optional[dict] = None, section: str = "auto",
                     detail: bool = False, formats: Optional[list] = None, flat: bool = True,
-                    dry_run: bool = False, allowed_dirs: Optional[list] = None) -> dict:
+                    dry_run: bool = False, allowed_dirs: Optional[list] = None,
+                    manufacturing: bool = False, limits: Optional[dict] = None) -> dict:
     """Generate an independent drawing workspace for each saved model."""
     from .drawing_package import generate
     return generate(source, folder, include_parts, size, standard, template, props,
-                    section, detail, formats, flat, dry_run, allowed_dirs)
+                    section, detail, formats, flat, dry_run, allowed_dirs,
+                    manufacturing=manufacturing, limits=limits)

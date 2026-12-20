@@ -1,6 +1,7 @@
 """Plan and publish editable drawing sets without touching the user's tabs."""
 from collections import Counter
 import json
+import os
 from pathlib import Path
 
 from ..core import drawing as dwg, fileformat, views
@@ -10,13 +11,15 @@ from .errors import BridgeError
 from .workspace import Workspace
 
 
-def plan(source, include_parts, roots=None):
+def plan(source, include_parts, roots=None, native=None):
     """Count repeated subtrees once per occurrence, with cycle detection."""
     cache = {}
 
     def walk(path, parents):
         if roots is not None and not any(path.is_relative_to(r) for r in roots):
             raise BridgeError("PATH_NOT_ALLOWED", "Model outside the allowed folders")
+        if native is not None:
+            native.add(path)
         if path in parents or len(parents) >= 64:
             raise BridgeError("BAD_REF", "Cyclic or too deep assembly: " + str(path))
         if path in cache:
@@ -31,6 +34,10 @@ def plan(source, include_parts, roots=None):
             ref = assembly.component_path(occ)
             if not ref:
                 raise BridgeError("BAD_REF", "Missing component: " + occ.ref.path)
+            if native is not None:
+                stored = Path(occ.ref.path)
+                if stored.anchor or Path(os.path.abspath(path.parent / stored)) != Path(ref).resolve():
+                    raise BridgeError("BAD_REF", "Save relative links before packaging: " + occ.ref.path)
             counts.update(walk(Path(ref).resolve(), parents + (path,)))
         cache[path] = counts
         return counts
@@ -260,7 +267,8 @@ def publish(row, target, size, standard, template, props, section, detail, forma
 
 def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
              template="", props=None, section="auto", detail=False, formats=None,
-             flat=True, dry_run=False, allowed_dirs=None, progress=None):
+             flat=True, dry_run=False, allowed_dirs=None, progress=None,
+             manufacturing=False, limits=None):
     source = Path(ops._absolute(source, "drawing_package")).resolve()
     formats = ["pdf", "dxf"] if formats is None else formats
     if not isinstance(formats, list) or any(
@@ -275,9 +283,28 @@ def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
         raise BridgeError("NOT_FOUND", str(source))
     if size not in dwg.SHEET_SIZES or standard not in dwg.STANDARDS:
         raise BridgeError("BAD_VALUE", "Use a supported sheet size and ISO or ANSI")
-    rows = plan(source, include_parts, roots)
+    from ..core import flat_clearance
+    from . import manufacturing as shop
+    if limits is not None and not manufacturing:
+        raise BridgeError("BAD_VALUE", "Use manufacturing=true with clearance limits")
+    try:
+        flat_clearance.validate(limits)
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc)) from exc
+    native = set()
+    rows = plan(source, include_parts or manufacturing, roots, native if manufacturing else None)
+    if manufacturing:
+        for i, row in enumerate(rows):
+            path = row["source"]
+            sheet = path.lower().endswith(".icpart") and bool(fileformat.read(path).geometry.get("sheet_metal"))
+            row["sheet_metal"] = sheet
+            row["draw"] = i == 0 or sheet
     result = {"dry_run": dry_run, "models": rows, "requires_review": True,
               "summary": "%d drawings planned. Verify dimensions, fits and notes." % len(rows)}
+    if manufacturing:
+        result["manufacturing"] = True
+        result["summary"] = "%d models, %d drawings with STEP and review tables" % (
+            len(rows), sum(row["draw"] for row in rows))
     if dry_run:
         return result
     out = Path(ops._absolute(folder, "drawing_package"))
@@ -288,18 +315,37 @@ def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
     except FileExistsError:
         raise BridgeError("WOULD_OVERWRITE", "Choose a new folder")
     result["folder"] = str(out)
+    if manufacturing:
+        copies = shop.copy_models(native, out)
+        for row in rows:
+            row["native"] = copies[row["source"]].relative_to(out).as_posix()
     for i, row in enumerate(rows, 1):
         if progress and not progress(i, len(rows), row["source"]):
             result["cancelled"] = True
             break
         target = out / ("%03d-%s" % (i, Path(row["source"]).stem))
         try:
+            if manufacturing:
+                if not row["draw"]:
+                    row["status"] = "listed"
+                    continue
+                row["source"] = str(out / row["native"])
+                shop.prepare(row, target, limits)
             publish(row, target, size, standard, template, props, section,
-                    detail, list(dict.fromkeys(formats)), flat)
+                    detail, list(dict.fromkeys(formats)), flat and not manufacturing)
         except Exception as exc:
             row["status"] = "failed"
             row["findings"].append(str(exc))
     result["counts"] = dict(Counter(r["status"] for r in rows))
     result["summary"] = "Drawing package %s. Verify dimensions, fits and notes." % result["counts"]
+    if manufacturing:
+        for row in rows:
+            row["source"] = row["native"]
+            if row["status"] == "planned":
+                row["status"] = "cancelled"
+                row["findings"].append("Cancelled before review")
+        result["counts"] = dict(Counter(r["status"] for r in rows))
+        result["summary"] = "Manufacturing review %s." % result["counts"]
+        shop.tables(out, result)
     (out / "manifest.json").write_text(json.dumps(result, indent=2), encoding="utf8")
     return result

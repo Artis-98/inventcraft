@@ -45,6 +45,11 @@ async def exercise(session, cfg):
     published = await call("drawing_package", source=part, folder=str(target), formats=["pdf"])
     assert published["counts"] == {"generated": 1}, published
     assert (target / "manifest.json").is_file()
+    tray = str(ROOT / "examples/weld-cart/Top Tray.icpart")
+    review = await call("drawing_package", source=tray, folder=str(Path(cfg) / "shop"),
+                        manufacturing=True, limits={"radius": 100}, formats=[])
+    assert review["models"][0]["clearances"]["violation_counts"]["radius"] > 0
+    assert review["review_items"] and "Bends.csv" in review["tables"]
     refused = await session.call_tool("drawing_package", {"source": part, "folder": str(target)})
     assert refused.is_error
     assert "drawing_package" in status["groups"]["drawing"]["tools"]

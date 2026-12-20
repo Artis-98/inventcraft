@@ -331,10 +331,15 @@ def _check(level: str, what: str, text: str, **more: Any) -> Dict[str, Any]:
 
 
 @op
-def sheet_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
+def sheet_check(ws: Workspace, doc: str = "", limits: Optional[dict] = None) -> Dict[str, Any]:
     """Manufacturing rules for a sheet metal part, reported as numbers."""
     from ..core.features import (ContourFlangeFeature, CornerSeamFeature,
                                  FlangeFeature, HemFeature)
+    from ..core import flat_clearance, sheetrules
+    try:
+        flat_clearance.validate(limits)
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc)) from exc
     entry = ws.get(doc)
     d = _need_part(entry)
     rules = _rules(d)
@@ -418,6 +423,9 @@ def sheet_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
     relief["min_width"] = _num(t, 4)
     relief["min_depth"] = _num(t + r0, 4)
     bends: List[Dict[str, Any]] = []
+    clearances = None
+    shop = sheetrules.load_shop()
+    shop_report = {"machines": shop.lines(), "checked": False, "findings": []}
     holes_near: List[Dict[str, Any]] = []
     if flat is not None:
         x0, y0, _x1, _y1 = flat.box()
@@ -430,38 +438,40 @@ def sheet_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                 findings.append(_check(
                     "error", "bend_radius", "bend %d has a radius of %.3g mm"
                     ", under 0.5 t" % (row["bend"], row["radius"])))
-        # a hole near a bend is stretched by it
-        for h in _holes(flat):
-            for i, (a, b, _ang) in enumerate(flat.bends):
-                info = flat.bend_info[i] if i < len(flat.bend_info) else {}
-                half_band = info.get("allowance", 0.0) / 2.0
-                ax, ay = a
-                bx, by = b
-                dx, dy = bx - ax, by - ay
-                span = dx * dx + dy * dy
-                s = 0.0 if span == 0 else max(0.0, min(1.0, (
-                    (h["centre"][0] - ax) * dx + (h["centre"][1] - ay) * dy)
-                    / span))
-                dist = math.dist(h["centre"], (ax + s * dx, ay + s * dy))
-                gap = dist - half_band - h["half"]
-                if gap < 2 * t - 1e-9:
-                    holes_near.append({
-                        "hole_at": [_num(h["centre"][0] - x0, 2),
-                                    _num(h["centre"][1] - y0, 2)],
-                        "bend": i + 1, "distance": _num(gap, 3),
-                        "minimum": _num(2 * t, 3)})
-                    findings.append(_check(
-                        "warning", "hole_to_bend", "a hole at (%.1f, %.1f) "
-                        "is %.2f mm from bend %d's tangent; keep 2 t = "
-                        "%.3g mm or it will stretch" % (
-                            h["centre"][0] - x0, h["centre"][1] - y0, gap,
-                            i + 1, 2 * t)))
+        try:
+            clearances = flat_clearance.measure(flat, d.material, limits)
+        except Exception as exc:
+            findings.append(_check("error", "clearance", "Incomplete clearance check: " + str(exc)))
+        else:
+            for v in clearances["violations"]:
+                kind = v["kind"]
+                message = "%s %.4g mm below minimum %.4g mm" % (
+                    kind, v["measured_mm"], v["minimum_mm"])
+                for key, label in (("cut", "cut"), ("other_cut", "other cut"), ("bend", "bend")):
+                    if key in v:
+                        message += ", %s %d" % (label, v[key])
+                if "at" in v:
+                    message += " at (%g, %g) to (%g, %g) mm" % (*v["at"], *v["nearest"])
+                if kind == "bend":
+                    holes_near.append(dict(hole_at=v["at"], bend=v["bend"],
+                                           distance=v["measured_mm"], minimum=v["minimum_mm"]))
+                findings.append(_check("warning", {"bend": "hole_to_bend", "edge": "hole_to_edge",
+                                                   "web": "web", "radius": "bend_radius"}[kind],
+                                       message, **v))
+            if clearances["truncated"]:
+                findings.append(_check("warning", "clearance", "Only the first 100 violations shown"))
+        shop_report["findings"] = [
+            {"level": f.level, "message": f.text}
+            for f in sheetrules.check(d, shop=shop, flat=flat)
+            if f.level in ("fault", "warning")]
+        shop_report["checked"] = True
     errors = [f for f in findings if f["level"] == "error"]
     warns = [f for f in findings if f["level"] == "warning"]
     out = {"doc": entry.handle, "revision": entry.revision,
            "ok": not errors, "rules": rules, "thresholds": RULES,
            "flanges": flanges, "bends": bends, "relief": relief,
-           "holes_near_bends": holes_near, "findings": findings}
+           "clearances": clearances, "holes_near_bends": holes_near,
+           "shop": shop_report, "findings": findings}
     out["summary"] = ("sheet check %s | t %.3g r %.3g K %s | %d bend%s | "
                       "%d error%s %d warning%s | rev %d" % (
                           "ok" if not errors else "FAILED", t, r0, k,
@@ -469,6 +479,8 @@ def sheet_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                           len(errors), "" if len(errors) == 1 else "s",
                           len(warns), "" if len(warns) == 1 else "s",
                           entry.revision))
+    out["summary"] += (" | %d shop findings" % len(shop_report["findings"])
+                       if shop_report["checked"] else " | shop not checked")
     return out
 
 
