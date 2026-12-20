@@ -174,6 +174,42 @@ type assembly still open and read); `--tools +drawing` adds a group; `--tools
 all` is every group. `branch` and `model_states` are in no group.
 Keeping the surface small is a benchmark result, not a taste.
 
+### Understand open projects and preview a new build
+
+Call `status(project=true, capabilities=true)` to see the available tool groups
+and a map of open documents. Each row lists the document revision, modified flag,
+direct assembly or drawing references and `affects` (open direct and indirect
+consumers). Repeated active occurrences share a reference with a quantity.
+Drawing rows include view names already flagged stale. The map uses recorded
+paths and flags. It does not open files, refresh projections or search closed
+projects. Save and rebuild affected documents before exporting.
+
+For a new project with native build ops, put every output in the same **new**
+directory under an existing parent. For example, with an allowed project root
+and a list of parts whose absolute filenames are in its Kit subdirectory:
+
+```python
+options = dict(parts=parts, assembly="/project/Kit/Kit.icasm",
+               atomic=True, check_clashes=True)
+plan = build_project(**options, dry_run=True)
+# Review the part dimensions, volumes, placement count and interference first.
+if plan["ok"]:
+    result = build_project(**options, plan_id=plan["plan_id"])
+```
+
+The preview runs in a temporary sibling folder in a separate workspace.
+Publication rebuilds the plan and checks the inputs and reported geometry
+metrics against the preview. Changed plans require another preview. On success
+a directory rename publishes the project. Open the saved files explicitly.
+A failed or cancelled build leaves the destination unpublished. Optional
+`check_clashes` requires a complete assembly check with no unexpected overlap
+above the check threshold. It does not certify fit.
+
+This mode excludes overwrites, reuse of existing parts, scripts, imports and
+sketch images. Existing projects still use the standard per-part behaviour.
+The plan ID detects changes to inputs and summary metrics. It is not a lock
+on other open documents.
+
 ### From model to drawing
 
 1. Use `find_geometry(previews=true, where={"limit": 3})` on a part.

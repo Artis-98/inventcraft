@@ -151,12 +151,15 @@ def ping(ws: Workspace) -> Dict[str, Any]:
 
 
 @op
-def status(ws: Workspace) -> Dict[str, Any]:
+def status(ws: Workspace, project: bool = False) -> Dict[str, Any]:
+    rows = ws.listing()
+    if project:
+        project_ops.project_rows(ws, rows)
     return {"app": APP_NAME, "version": __version__,
             "protocol": PROTOCOL_VERSION, "host": "headless",
             "pid": os.getpid(),
             "units": "API lengths are mm, angles degrees",
-            "documents": ws.listing()}
+            "documents": rows}
 
 
 @op

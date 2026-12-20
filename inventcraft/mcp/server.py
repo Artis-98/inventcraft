@@ -360,14 +360,38 @@ def _changing(doc: str) -> Optional[int]:
 # ---------------------------------------------------------------- session
 
 
-def _status_data() -> Any:
+def _impact(rows):
+    """Match open references across both hosts. Repeated placements share an edge."""
+    by_path = {}
+    consumers = {}
+    for row in rows:
+        if row.get("path"):
+            key = os.path.normcase(os.path.normpath(row["path"]))
+            by_path.setdefault(key, []).append(row["doc"])
+    for row in rows:
+        for ref in row.get("references", []):
+            ref["open_docs"] = by_path.get(os.path.normcase(ref["path"]), [])
+            for handle in ref["open_docs"]:
+                consumers.setdefault(handle, set()).add(row["doc"])
+    for row in rows:
+        seen = {row["doc"]}
+        queue = list(seen)
+        while queue:
+            for parent in consumers.get(queue.pop(), ()):
+                if parent not in seen:
+                    queue.append(parent)
+                    seen.add(parent)
+        row["affects"] = sorted(seen - {row["doc"]})
+
+
+def _status_data(project=False) -> Any:
     """Both hosts' documents, and whether the app is connected."""
     info = gui.probe() if HOST_MODE != "headless" else {
         "connected": False, "reason": "the server runs with --host headless"}
     docs_gui: List[Dict[str, Any]] = []
     gui_status: Any = None
     if info.get("connected"):
-        gui_status = _call_on("gui", "status", {})
+        gui_status = _call_on("gui", "status", {"project": True} if project else {})
         if isinstance(gui_status, dict):
             docs_gui = gui_status.get("documents", [])
             for d in docs_gui:
@@ -375,7 +399,7 @@ def _status_data() -> Any:
     if HOST_MODE == "gui" and isinstance(gui_status, dict):
         result = dict(gui_status)
     else:
-        result = _call_on("headless", "status", {})
+        result = _call_on("headless", "status", {"project": True} if project else {})
         if not isinstance(result, dict):
             return result
         result["host_restarts"] = host.restarts
@@ -384,6 +408,8 @@ def _status_data() -> Any:
         if docs_gui:
             result["documents"] = list(result.get("documents", [])) + [
                 dict(d, host="gui") for d in docs_gui]
+    if project:
+        _impact(result["documents"])
     result["host_mode"] = HOST_MODE
     if isinstance(gui_status, dict) and gui_status.get("selection"):
         result["selection"] = gui_status["selection"]
@@ -397,15 +423,17 @@ def _status_data() -> Any:
 
 
 @server.tool(annotations=READ)
-def status(capabilities: bool = False) -> Any:
+def status(capabilities: bool = False, project: bool = False) -> Any:
     """InventCraft version, the open documents (handle, path, units,
     revision) and how the server is running. Set capabilities for workflows.
 
+    project=true adds direct assembly and drawing links, unsaved flags,
+    stale view flags and affected open documents on either host.
     Documents open in the user's running InventCraft (when they have
     allowed agents there: Preferences > AI) have handles g1, g2... and
     show gui_host.connected; headless ones are d1, d2... The user sees
     changes to g documents live and undoes each with Ctrl+Z."""
-    result = _status_data()
+    result = _status_data(project)
     if capabilities and isinstance(result, dict):
         result["groups"] = {
             k: {"enabled": k in _enabled, "tools": v}
@@ -1740,7 +1768,9 @@ async def place_component(ctx: Context, doc: str = "", file: str = "",
 async def build_project(ctx: Context, parts: List[Dict[str, Any]],
                         assembly: str = "", shared: str = "",
                         overwrite: bool = False, confirm: bool = False,
-                        timeout: float = 60, safe_mode: bool = True) -> Any:
+                        timeout: float = 60, safe_mode: bool = True,
+                        atomic: bool = False, dry_run: bool = False, plan_id: str = "",
+                        check_clashes: bool = False) -> Any:
     """Build and save MANY parts, and place them in an assembly, in one
     call: the way to make a product of more than a few parts.
 
@@ -1752,7 +1782,13 @@ async def build_project(ctx: Context, parts: List[Dict[str, Any]],
     [{"name","transform","grounded"}] for several copies. A part with only
     file, that exists, is just placed.
 
-    Each part is all or nothing: one that fails is not written and is
+    For a new folder use atomic=true,dry_run=true with native ops only.
+    After review repeat with atomic=true,dry_run=false and returned plan_id.
+    All files must share one new folder under an existing parent.
+    No scripts, imports, images or overwrites. Open results explicitly.
+    Set check_clashes=true to require a completed, clean assembly check.
+
+    By default each part is all or nothing: one that fails is not written and is
     reported, the rest go on; send again only those, with overwrite=true.
     An assembly that exists is added to, never duplicating a part it
     places. code and shared run as run_script's do: in a separate process,
@@ -1816,6 +1852,7 @@ async def build_project(ctx: Context, parts: List[Dict[str, Any]],
     def work() -> Any:
         return _call_on("headless", "build_project", {
             "parts": parts, "assembly": assembly or None,
+            "check_clashes": check_clashes, "atomic": atomic, "dry_run": dry_run, "plan_id": plan_id,
             "shared": shared or None, "overwrite": overwrite,
             "timeout": timeout, "safe_mode": safe_mode,
             "code_allowed": seen, "app_open": _app_files()}, progress)

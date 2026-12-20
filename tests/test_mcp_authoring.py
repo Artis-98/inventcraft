@@ -246,6 +246,64 @@ def resumed():
           and first["count"] + rest["count"] == 2, (first, rest))
 
 
+
+async def transactions(call):
+    folder = TMP + "/staged"
+    top = folder + "/Kit.icasm"
+
+    def part(name, x):
+        return dict(file=folder + "/" + name + ".icpart", ops=[
+            dict(op="sketch", name="Base", plane="XY", entities=[dict(circle=dict(d=8))]),
+            dict(op="extrude", sketch="Base", distance=4)],
+            place=dict(transform=dict(position=[x, 0, 0])))
+
+    parts = [part("A", 0), part("B", 15)]
+    opts = dict(assembly=top, atomic=True, check_clashes=True)
+    before = payload(await call("status"))["documents"]
+    broken = dict(parts[1], ops=[dict(op="extrude", sketch="missing", distance=1)])
+    for last in (broken, part("B", 1)):
+        failed = await call("build_project", parts=[parts[0], last], dry_run=True, **opts)
+        assert failed.is_error and not os.path.exists(folder), text(failed)
+        assert not payload(failed)["published"]
+    r = await call("build_project", parts=parts, dry_run=True, **opts)
+    assert not r.is_error and not os.path.exists(folder), text(r)
+    plan = payload(r)
+    assert plan["interference"]["complete"] and not plan["published"]
+    assert before == payload(await call("status"))["documents"]
+    # A downstream error during publication must leave no earlier parts behind.
+    failed = await call("build_project", parts=[parts[0], part("B", 1)],
+                        plan_id=plan["plan_id"], **opts)
+    assert failed.is_error and not os.path.exists(folder)
+    assert payload(failed)["interference"]["count"] == 1
+    changed = await call("build_project", parts=[parts[0], part("B", 25)],
+                         plan_id=plan["plan_id"], **opts)
+    assert changed.is_error and "STALE_REVISION" in text(changed)
+    assert not os.path.exists(folder)
+    done = await call("build_project", parts=parts, plan_id=plan["plan_id"], **opts)
+    assert not done.is_error and payload(done)["published"], text(done)
+    assert sorted(os.listdir(folder)) == ["A.icpart", "B.icpart", "Kit.icasm"]
+    assembly = payload(await call("open_document", path=top))["doc"]
+    a = payload(await call("open_document", path=parts[0]["file"]))["doc"]
+    info = payload(await call("status", project=True, capabilities=True))
+    docs = {d["doc"]: d for d in info["documents"]}
+    assert docs[a]["affects"] == [assembly]
+    assert len(docs[assembly]["references"]) == 2 and not docs[a]["modified"]
+    assert not any(name.startswith(".ic-build-") for name in os.listdir(TMP))
+    print("PASS atomic preview, downstream failures, fresh plans and project status")
+
+
+def cancelled_build():
+    from inventcraft.bridge.project_ops import build_project
+    from inventcraft.bridge.workspace import Workspace
+    ws = Workspace()
+    ws.should_cancel = lambda: True
+    folder = TMP + "/cancelled"
+    answer = build_project(ws, [dict(file=folder + "/A.icpart", ops=[dict(op="sketch")])],
+                           atomic=True, dry_run=True)
+    assert not answer["ok"] and not os.path.exists(folder)
+    assert not any(name.startswith(".ic-build-") for name in os.listdir(TMP))
+
+
 async def main():
     env = dict(os.environ, PYTHONPATH=ROOT, INVENTCRAFT_ALLOW_DIRS=TMP,
                # never the real app's pairing
@@ -262,11 +320,13 @@ async def main():
 
             await freeform(call)
             await project(call)
+            await transactions(call)
 
 
 if __name__ == "__main__":
     asyncio.run(main())
     resumed()
+    cancelled_build()
     print()
     if FAILS:
         print("%d FAILURES: %s" % (len(FAILS), ", ".join(FAILS)))
