@@ -775,10 +775,11 @@ Start the server with `--tools +drawing` to enable these tools.
 
 ## Quick layouts
 
-Plan saved sets with `drawing_package(source=path, dry_run=True)`. Then give
-a new absolute folder, dry_run=False and review manifest.json before release.
-Use manufacturing=True for native copies, root and sheet drawings, STEP,
-flat DXFs and CSVs. Check clearance_violations, counts and Review.csv.
+Plan with `drawing_package(source=path, dry_run=True)`. For manufacturing run
+`manufacturing_preflight(source=path, preview=True)` and inspect findings.
+For staged STEP, drawings, flats, native copies and CSVs pass manufacturing=True,
+expected_review from preflight, the same limits and equipment and a new folder
+to drawing_package. Check Review.csv and manifest.json before release.
 `drawing_layout(source="d1", layout="part", isometric=True)` creates
 three aligned views, a corner iso, base annotations and side depth.
 By default it ranks directions by end-on bore candidates then projected

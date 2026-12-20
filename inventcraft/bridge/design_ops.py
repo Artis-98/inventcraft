@@ -333,6 +333,10 @@ def _check(level: str, what: str, text: str, **more: Any) -> Dict[str, Any]:
 @op
 def sheet_check(ws: Workspace, doc: str = "", limits: Optional[dict] = None) -> Dict[str, Any]:
     """Manufacturing rules for a sheet metal part, reported as numbers."""
+    return _sheet_report(ws, doc, limits)
+
+
+def _sheet_report(ws, doc, limits, shop=None, on_violation=None, on_flat=None):
     from ..core.features import (ContourFlangeFeature, CornerSeamFeature,
                                  FlangeFeature, HemFeature)
     from ..core import flat_clearance, sheetrules
@@ -424,7 +428,7 @@ def sheet_check(ws: Workspace, doc: str = "", limits: Optional[dict] = None) -> 
     relief["min_depth"] = _num(t + r0, 4)
     bends: List[Dict[str, Any]] = []
     clearances = None
-    shop = sheetrules.load_shop()
+    shop = shop or sheetrules.load_shop()
     shop_report = {"machines": shop.lines(), "checked": False, "findings": []}
     holes_near: List[Dict[str, Any]] = []
     if flat is not None:
@@ -439,7 +443,7 @@ def sheet_check(ws: Workspace, doc: str = "", limits: Optional[dict] = None) -> 
                     "error", "bend_radius", "bend %d has a radius of %.3g mm"
                     ", under 0.5 t" % (row["bend"], row["radius"])))
         try:
-            clearances = flat_clearance.measure(flat, d.material, limits)
+            clearances = flat_clearance.measure(flat, d.material, limits, on_violation)
         except Exception as exc:
             findings.append(_check("error", "clearance", "Incomplete clearance check: " + str(exc)))
         else:
@@ -460,6 +464,8 @@ def sheet_check(ws: Workspace, doc: str = "", limits: Optional[dict] = None) -> 
                                        message, **v))
             if clearances["truncated"]:
                 findings.append(_check("warning", "clearance", "Only the first 100 violations shown"))
+        if on_flat is not None:
+            on_flat(flat)
         shop_report["findings"] = [
             {"level": f.level, "message": f.text}
             for f in sheetrules.check(d, shop=shop, flat=flat)

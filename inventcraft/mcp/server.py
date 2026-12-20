@@ -217,7 +217,7 @@ def _gui_active() -> str:
 
 
 # what is true of the host's own facts, never of a document
-_STATIC = {"drawing_package", "guide_facts", "op_schema", "materials", "ref_schema"}
+_STATIC = {"manufacturing_preflight", "drawing_package", "guide_facts", "op_schema", "materials", "ref_schema"}
 
 
 def _new_target() -> str:
@@ -416,7 +416,7 @@ def status(capabilities: bool = False) -> Any:
             "part": ["build", "find_geometry(previews=True)", "measure",
                      "self_check", "sketch_status", "edit_feature"],
             "assembly": ["assemble", "assembly_check", "assembly_tool", "bom"],
-            "drawing": ["drawing_package", "drawing_layout", "self_check", "drawing_render",
+            "drawing": ["manufacturing_preflight", "drawing_package", "drawing_layout", "self_check", "drawing_render",
                         "save_document", "drawing_export"]}
     return result
 
@@ -2369,6 +2369,33 @@ def _source_path(source: str) -> Any:
     return source
 
 
+@server.tool(annotations=READ)
+async def manufacturing_preflight(ctx: Context, source: str,
+                                  limits: Optional[Dict[str, float]] = None,
+                                  equipment: Optional[Dict[str, float]] = None,
+                                  start: int = 0, count: int = 20, kind: str = "",
+                                  model: str = "", preview: bool = False,
+                                  expected_review: Optional[str] = None) -> Any:
+    """Check a saved absolute .icpart or .icasm and its active leaf parts without exports.
+    Use before drawing_package. limits in mm: web, edge, bend, radius. Compare with
+    temporary equipment overrides: table_x, table_y, max_cut, kerf, brake_length,
+    brake_max_thickness. No saved changes. Inspect levels and configured_findings.
+    Filter by relative model and kind (geometry, rule, shop, web, edge, bend, radius).
+    Use next_start with count 1..100 and expected_review=review_id for subsequent
+    pages. preview shows the first located finding on this page in a flat and zoom.
+    For staged publication pass the full check's expected_review and same limits
+    and equipment to drawing_package(manufacturing=true). Review warnings manually."""
+    roots = await safety.client_roots(ctx)
+    bad = safety.check_paths([source], roots)
+    if bad:
+        return _failed(bad)
+    result = await _blocking(
+        "manufacturing_preflight", source=source, limits=limits, equipment=equipment,
+        start=start, count=count, kind=kind, model=model, preview=preview,
+        expected_review=expected_review, allowed_dirs=safety.allowed_folders(roots))
+    return _picture(result) if isinstance(result, dict) and "png_base64" in result else result
+
+
 @server.tool(annotations=WRITE_FILE)
 async def drawing_package(ctx: Context, source: str, folder: str = "",
                           include_parts: bool = True, size: str = "A3",
@@ -2378,7 +2405,9 @@ async def drawing_package(ctx: Context, source: str, folder: str = "",
                           formats: Optional[List[str]] = None,
                           flat: bool = True, dry_run: bool = False,
                           manufacturing: bool = False,
-                          limits: Optional[Dict[str, float]] = None) -> Any:
+                          limits: Optional[Dict[str, float]] = None,
+                          equipment: Optional[Dict[str, float]] = None,
+                          expected_review: Optional[str] = None) -> Any:
     """Plan or publish drawings from a saved absolute .icpart or .icasm path.
     Use dry_run=true first for quantities and dependencies. For publication
     give a NEW absolute folder. Includes unique leaf parts by default.
@@ -2389,6 +2418,8 @@ async def drawing_package(ctx: Context, source: str, folder: str = "",
     the root and sheet parts with STEP, flat DXFs, BOM, bends and review CSVs.
     Overrides flat and include_parts. Optional limits in mm: web, edge, bend,
     radius. Review flags and verify tooling before using exports.
+    Pass expected_review from manufacturing_preflight with the same limits and
+    equipment to stage a package and reject stale inputs or failed exports.
     Uses saved geometry only. Check status and findings before release."""
     roots = await safety.client_roots(ctx)
     bad = safety.check_paths([source, folder], roots)
@@ -2398,7 +2429,8 @@ async def drawing_package(ctx: Context, source: str, folder: str = "",
         "drawing_package", source=source, folder=folder, include_parts=include_parts,
         size=size, standard=standard, template=template, props=props, section=section,
         detail=detail, formats=formats, flat=flat, dry_run=dry_run,
-        manufacturing=manufacturing, limits=limits, allowed_dirs=safety.allowed_folders(roots))
+        manufacturing=manufacturing, limits=limits, equipment=equipment,
+        expected_review=expected_review, allowed_dirs=safety.allowed_folders(roots))
 
 
 @server.tool(annotations=CHANGE)
@@ -3101,7 +3133,7 @@ GROUPS: Dict[str, List[str]] = {
     # icLogic: rules kept in a document, run on its triggers
     "rules": ["rules"],
     "skeleton": ["skeleton_params", "derive_part", "skeleton_set"],
-    "drawing": ["drawing_package", "drawing_layout", "drawing_create", "drawing_base_view",
+    "drawing": ["manufacturing_preflight", "drawing_package", "drawing_layout", "drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",
                 "drawing_detail_view", "drawing_dimension", "drawing_note",
                 "drawing_image", "drawing_parts_list", "drawing_render",

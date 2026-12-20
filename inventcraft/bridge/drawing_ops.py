@@ -2470,14 +2470,26 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
 
 
 @op
+def manufacturing_preflight(ws: Workspace, source: str, allowed_dirs=None, limits=None,
+                            equipment=None, start=0, count=20, kind="", model="",
+                            preview=False, expected_review=None):
+    """Inspect saved geometry without modifying active tabs."""
+    from .preflight import review
+    return review(source, allowed_dirs, limits, equipment, start, count, kind, model,
+                  preview, expected_review)
+
+
+@op
 def drawing_package(ws: Workspace, source: str, folder: str = "",
                     include_parts: bool = True, size: str = "A3", standard: str = "ISO",
                     template: str = "", props: Optional[dict] = None, section: str = "auto",
                     detail: bool = False, formats: Optional[list] = None, flat: bool = True,
                     dry_run: bool = False, allowed_dirs: Optional[list] = None,
-                    manufacturing: bool = False, limits: Optional[dict] = None) -> dict:
+                    manufacturing: bool = False, limits: Optional[dict] = None,
+                    equipment: Optional[dict] = None, expected_review: Optional[str] = None) -> dict:
     """Generate an independent drawing workspace for each saved model."""
     from .drawing_package import generate
     return generate(source, folder, include_parts, size, standard, template, props,
                     section, detail, formats, flat, dry_run, allowed_dirs,
-                    manufacturing=manufacturing, limits=limits)
+                    manufacturing=manufacturing, limits=limits, equipment=equipment,
+                    expected_review=expected_review)
