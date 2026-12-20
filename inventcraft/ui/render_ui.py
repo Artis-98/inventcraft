@@ -86,10 +86,220 @@ class RenderDialog(QtWidgets.QDialog):
             buttons.addWidget(b)
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.addLayout(options)
+        from .quick_scene import SCENES
+        self.quick_scene = QtWidgets.QComboBox()
+        self.quick_floor = QtWidgets.QComboBox()
+        for key in ("current", *SCENES):
+            self.quick_scene.addItem(key.title(), key)
+        for key in ("none", "matte", "polished"):
+            self.quick_floor.addItem(key.title(), key)
+        self.quick_rotation = QtWidgets.QSpinBox()
+        self.quick_rotation.setRange(-360, 360)
+        self.quick_rotation.setSuffix("°")
+        self.quick_exposure = QtWidgets.QDoubleSpinBox()
+        self.quick_exposure.setRange(-3, 3)
+        self.quick_exposure.setSingleStep(.25)
+        self.quick_exposure.setSuffix(" EV")
+        scene_row = QtWidgets.QHBoxLayout()
+        for label, field in (("Scene", self.quick_scene), ("Ground", self.quick_floor),
+                             ("Light rotation", self.quick_rotation), ("Exposure", self.quick_exposure)):
+            scene_row.addWidget(QtWidgets.QLabel(label))
+            scene_row.addWidget(field)
+        self.smooth = QtWidgets.QCheckBox("Smooth edges")
+        self.smooth.setToolTip("Twice the resolution on each axis up to 2.2 megapixels and 2048 per side")
+        self.smooth.setChecked(True)
+        self.smooth.toggled.connect(self.start)
+        scene_row.addWidget(self.smooth)
+        self.soft = QtWidgets.QCheckBox("Soft shadows")
+        self.soft.setToolTip("Blend six key light samples. Slower than a single preview.")
+        self.soft.toggled.connect(self.start)
+        scene_row.addWidget(self.soft)
+        self.quick_scene.currentIndexChanged.connect(self._change_scene)
+        self.quick_floor.currentIndexChanged.connect(self._change_floor)
+        self.quick_rotation.editingFinished.connect(self.start)
+        self.quick_exposure.editingFinished.connect(self.start)
+        self._change_scene(render=False)
+        self.engines = QtWidgets.QTabWidget()
+        quick = QtWidgets.QWidget()
+        native = QtWidgets.QVBoxLayout(quick)
+        native.addLayout(scene_row)
+        camera = QtWidgets.QHBoxLayout()
+        self.fov = QtWidgets.QDoubleSpinBox()
+        self.fov.setRange(9, 100)
+        self.fov.setDecimals(0)
+        self.fov.setSuffix("°")
+        self.fov.setSpecialValueText("As viewed")
+        self.fov.setValue(9)
+        self.fov.setToolTip("10–100° vertical. Temporarily use perspective for this image.")
+        self.fov.editingFinished.connect(self.start)
+        self.bump = QtWidgets.QDoubleSpinBox()
+        self.bump.setRange(-2, 2)
+        self.bump.setSingleStep(.1)
+        self.bump.setToolTip("Planar textures only. Zero is flat. Negative reverses the relief.")
+        self.bump.editingFinished.connect(self.start)
+        self.bump_map = QtWidgets.QLineEdit()
+        self.bump_map.setPlaceholderText("Use texture brightness")
+        self.bump_map.setClearButtonEnabled(True)
+        self.bump_map.editingFinished.connect(self.start)
+        pick = QtWidgets.QPushButton("Choose…")
+        pick.clicked.connect(self._pick_height)
+        for label, field in (("Vertical FOV", self.fov), ("Bump strength", self.bump),
+                             ("Height map", self.bump_map)):
+            camera.addWidget(QtWidgets.QLabel(label))
+            camera.addWidget(field)
+        camera.addWidget(pick)
+        native.addLayout(camera)
+        native.addLayout(options)
+        self.engines.addTab(quick, "InventCraft Quick Render")
+        self.engines.addTab(self._studio_options(), "Blender Cycles")
+        self.engines.currentChanged.connect(lambda index: again.setVisible(index == 0))
+        layout.addWidget(self.engines)
         layout.addWidget(self.picture, 1)
         layout.addLayout(buttons)
         self._image = QtGui.QImage()
+
+    def _pick_height(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Height map", "", "Height maps (*.png *.jpg *.jpeg *.bmp)")
+        if path:
+            self.bump_map.setText(path)
+            if not self.bump.value():
+                self.bump.setValue(.5)
+            self.start()
+
+    def _change_scene(self, *_a, render=True):
+        enabled = self.quick_scene.currentData() != "current"
+        for field in (self.quick_floor, self.quick_rotation, self.quick_exposure, self.soft):
+            field.setEnabled(enabled)
+        with QtCore.QSignalBlocker(self.white):
+            self.white.setChecked(not enabled)
+        if render:
+            self.start()
+
+    def _change_floor(self):
+        if self.quick_floor.currentData() == "polished":
+            with QtCore.QSignalBlocker(self.reflections):
+                self.reflections.setChecked(True)
+        self.start()
+
+    def _studio_options(self):
+        from ..bridge import studio
+
+        row = QtWidgets.QHBoxLayout()
+
+        def choice(values):
+            box = QtWidgets.QComboBox()
+            for value in values:
+                box.addItem(value.title(), value)
+            return box
+
+        def number(low, high, value, suffix):
+            field = QtWidgets.QSpinBox()
+            field.setRange(low, high)
+            field.setValue(value)
+            field.setSuffix(suffix)
+            return field
+
+        self.scene = choice(studio.SCENES)
+        self.floor = choice(studio.FLOORS)
+        self.lens = number(18, 200, 55, " mm")
+        self.samples = number(1, 128, 16, "")
+        self.rotation = number(-360, 360, 0, "°")
+        self.exposure = number(-5, 5, 0, " EV")
+        for label, field in (("Scene", self.scene), ("Floor", self.floor),
+                             ("Lens", self.lens), ("Samples", self.samples),
+                             ("Lights", self.rotation), ("Exposure", self.exposure)):
+            row.addWidget(QtWidgets.QLabel(label))
+            row.addWidget(field)
+        self.cycles_size = QtWidgets.QComboBox()
+        for label, _, _ in SIZES:
+            self.cycles_size.addItem(label)
+        self.transparent = QtWidgets.QCheckBox("Transparent sky")
+
+        self.cycles = QtWidgets.QPushButton("Render in Blender")
+        self.cycles.setEnabled(bool(studio.executable()))
+        self.cycles.setToolTip("Use the current model orientation and auto-fit the complete model. "
+                               "Requires local Blender. Lens applies in perspective.")
+        self.cycles.clicked.connect(self._render_cycles)
+        group = QtWidgets.QWidget()
+        form = QtWidgets.QVBoxLayout(group)
+        form.addLayout(row)
+        actions = QtWidgets.QHBoxLayout()
+        actions.addWidget(self.cycles_size)
+        actions.addWidget(self.transparent)
+        self.cycles_fov = number(9, 100, 9, "°")
+        self.cycles_fov.setSpecialValueText("Use lens")
+        self.cycles_fov.valueChanged.connect(lambda angle: self.lens.setEnabled(angle < 10))
+        actions.addWidget(QtWidgets.QLabel("Vertical FOV"))
+        actions.addWidget(self.cycles_fov)
+        actions.addStretch(1)
+        actions.addWidget(self.cycles)
+        form.addLayout(actions)
+        self._process = None
+        return group
+
+    def _render_cycles(self):
+        from ..bridge import studio
+        from ..bridge.workspace import Workspace
+        from pathlib import Path
+        if self._process:
+            self._process.kill()
+            return
+        host = self.parent()
+        if not host or host.in_cam or host.in_drawing or self.viewport.plane_mode:
+            self.status.setText("Open a part or assembly first.")
+            return
+        vp = self.viewport
+        _, w, h = SIZES[self.cycles_size.currentIndex()]
+        entry = Workspace().add(host._view_document(), "assembly" if host.in_assembly else "part")
+        self._temp = tempfile.TemporaryDirectory()
+        self._studio_path = Path(self._temp.name) / "render.png"
+        try:
+            cmd = studio.prepare(
+                entry, self._temp.name, [-x for x in vp.view_direction()], vp.camera_state()[2],
+                width=w or max(128, min(3840, vp.width())), height=h or max(128, min(3840, vp.height())),
+                scene=self.scene.currentData(), floor=self.floor.currentData(),
+                samples=self.samples.value(), lens=self.lens.value(), exposure=self.exposure.value(),
+                transparent=self.transparent.isChecked(),
+                orthographic=vp.is_orthographic() and self.cycles_fov.value() < 10,
+                fov=self.cycles_fov.value() if self.cycles_fov.value() >= 10 else None,
+                rotation=self.rotation.value())
+        except Exception as exc:
+            self._temp.cleanup()
+            self.status.setText(str(exc))
+            return
+        self.engines.setTabEnabled(0, False)
+        self._process = QtCore.QProcess(self)
+        self._process.finished.connect(self._cycles_done)
+        self._process.errorOccurred.connect(self._cycles_error)
+        self.status.setText("Rendering full model in Blender Cycles…")
+        self.cycles.setText("Cancel Render")
+        self._process.start(cmd[0], cmd[1:])
+
+    def _cycles_error(self, error):
+        if error == QtCore.QProcess.FailedToStart:
+            self._cycles_done(-1)
+
+    def _cycles_done(self, code, *_args):
+        self.engines.setTabEnabled(0, True)
+        process = self._process
+        self._process = None
+        self.cycles.setText("Render in Blender")
+        if not code and self._studio_path.is_file():
+            self._image = QtGui.QImage(str(self._studio_path))
+            self.status.setText("Cycles   %d × %d" % (self._image.width(), self._image.height()))
+            self.save_btn.setEnabled(not self._image.isNull())
+            self._show()
+        else:
+            self.status.setText("Cycles stopped or failed. Check your Blender installation.")
+        self._temp.cleanup()
+        process.deleteLater()
+
+    def done(self, result):
+        if self._process:
+            self._process.kill()
+            self._process.waitForFinished(3000)
+        super().done(result)
 
     def apply_preset(self, *_a) -> None:
         """Set the looks the preset asks for and render through it."""
@@ -191,7 +401,13 @@ class RenderDialog(QtWidgets.QDialog):
             ok = self.viewport.render_image(
                 path, w, h, shadows=self.shadows.isChecked(),
                 reflections=self.reflections.isChecked(),
-                edges=self.edges.isChecked(), white=self.white.isChecked())
+                edges=self.edges.isChecked(), white=self.white.isChecked(),
+                soft_shadows=self.soft.isChecked(), smooth=self.smooth.isChecked(),
+                fov=self.fov.value() if self.fov.value() >= 10 else None,
+                bump=self.bump.value(), bump_map=self.bump_map.text().strip(),
+                scene=self.quick_scene.currentData(),
+                floor=self.quick_floor.currentData(),
+                rotation=self.quick_rotation.value(), exposure=self.quick_exposure.value())
         except Exception as exc:                        # noqa: BLE001
             ok = False
             self.status.setText("Could not render: %s" % exc)

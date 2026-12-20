@@ -1827,19 +1827,23 @@ class MainWindow(QtWidgets.QMainWindow):
         view = r.add_tab(TAB_VIEW)
         panel = view.add_panel("Navigate")
         panel.add_big("fit", "Fit All", "Zoom to the whole model (Home)"
-                      ).clicked.connect(self.viewport.fit_all)
+                      ).clicked.connect(lambda: self.navigate_view("fit"))
         panel.add_big("iso", "Home", "Home view (F6): the isometric, or "
                       "wherever Home was set").clicked.connect(
-            lambda: self.go_home())
+            lambda: self.navigate_view("home"))
         panel.add_small("front", "Front").clicked.connect(
             lambda: self.viewport.set_view("front"))
         panel.add_small("top", "Top").clicked.connect(
             lambda: self.viewport.set_view("top"))
         panel.add_small("right", "Right").clicked.connect(
             lambda: self.viewport.set_view("right"))
-        panel.add_small("normal_to", "Normal To",
-                        "Look straight at the selected face"
-                        ).clicked.connect(self.normal_to_selected_face)
+        for icon, title, action, shortcut in (
+                ("normal_to", "Look At", "look_at", "Page Up"),
+                ("fit", "Zoom Selected", "zoom_selected", "End"),
+                ("undo", "Previous View", "previous", "F5"),
+                ("redo", "Next View", "next", "Shift+F5")):
+            panel.add_small(icon, title, f"{title} ({shortcut})").clicked.connect(
+                lambda checked=False, cmd=action: self.navigate_view(cmd))
 
         # One visual style at a time, picked from a list under one button,
         # as Inventor's Visual Style is: four toggles that could all be on
@@ -1858,11 +1862,26 @@ class MainWindow(QtWidgets.QMainWindow):
                                "A quick ray traced picture of the model")
         render.clicked.connect(self.render_picture)
 
-        panel = view.add_panel("Display")
+        self.light_button = panel.add_split(
+            [("default", "render", "Lighting", "Default"),
+             ("soft", "shaded", "Soft", "Diffuse lighting"),
+             ("contrast", "render", "Contrast", "Directional lighting")],
+            "Lighting Styles for this tab")
+        self.light_button.chosen.connect(self._lighting)
         self.ortho_btn = panel.add_small("ortho", "Orthographic", checkable=True)
         self.ortho_btn.setChecked(True)
-        self.ortho_btn.toggled.connect(self.viewport.set_projection)
+        self.perspective_btn = panel.add_small("iso", "Perspective", checkable=True)
+        self.perspective_btn.setToolTip("Perspective • Right-click for field of view")
+        self.perspective_btn.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.perspective_btn.customContextMenuRequested.connect(self._choose_fov)
+        self.perspective_btn.toggled.connect(lambda on: self.ortho_btn.setChecked(not on))
+        self.ortho_btn.toggled.connect(self._project_view)
         self.ortho_btn.toggled.connect(self._keep_projection)
+        self.shadow_btn = panel.add_small("render", "Object Shadows",
+                                          "Cast shadows in Realistic visual style", checkable=True)
+        self.shadow_btn.setChecked(True)
+        self.shadow_btn.toggled.connect(self._shadows)
+        panel = view.add_panel("Display")
         self.origin_btn = panel.add_small("origin", "Origin", checkable=True)
         self.origin_btn.setChecked(True)
         self.origin_btn.toggled.connect(self.viewport.set_show_origin)
@@ -1930,6 +1949,104 @@ class MainWindow(QtWidgets.QMainWindow):
         if setup is not None and not self.in_drawing:
             setup.style = key
 
+    def _remember_view(self):
+        """Only commit the preceding gesture if it actually moved the camera."""
+        import math
+        tab = self.session.active
+        if not tab or self.in_drawing or self.in_cam or self.viewport.plane_mode:
+            return
+        now = self.viewport.camera_state()
+        if not now:
+            return
+        now = (*now[:5], tab.fov)
+        old = tab.view_anchor
+        if old and (old[4:] != now[4:] or any(
+                not math.isclose(x, y, abs_tol=1e-8)
+                for x, y in zip((*old[0], *old[1], *old[2], old[3]),
+                                (*now[0], *now[1], *now[2], now[3])))):
+            tab.view_past.append(old)
+            del tab.view_past[:-32]
+            tab.view_future.clear()
+        tab.view_anchor = now
+
+    def navigate_view(self, command):
+        vp = self.viewport
+        tab = self.session.active
+        if command in ("home", "fit") and (not tab or self.in_cam or vp.plane_mode):
+            if command == "home":
+                self.go_home()
+            else:
+                vp.fit_all(animate=True)
+            return True
+        if not tab or self.in_drawing or self.in_cam or vp.plane_mode:
+            return False
+        vp.finish_animation()
+        self._remember_view()
+        if command in ("previous", "next"):
+            src, dst = tab.view_past, tab.view_future
+            if command == "next":
+                src, dst = dst, src
+            if not src or not tab.view_anchor:
+                return False
+            tab.fov = src[-1][5]
+            vp.set_fov(tab.fov)
+            if not vp.restore_camera(src[-1][:5]):
+                return False
+            dst.append(tab.view_anchor)
+            src.pop()
+            tab.view_anchor = (*vp.camera_state(), tab.fov)
+            self.ortho_btn.setChecked(vp.is_orthographic())
+            vp._wheel_stamp = 0
+        elif command == "home":
+            self.go_home()
+        elif command == "fit":
+            vp.fit_all(animate=True)
+        elif command == "zoom_selected":
+            if not vp.zoom_selected():
+                self.status_message.setText("Select geometry to zoom to.")
+                return False
+        elif command == "look_at":
+            if vp.selected_faces():
+                self.normal_to_selected_face()
+            else:
+                vp.set_nav_mode("look_at")
+        else:
+            return False
+        return True
+
+    def _choose_fov(self, *_):
+        if not self.viewport.camera_state() or self.viewport.plane_mode:
+            return
+        value, ok = QtWidgets.QInputDialog.getDouble(
+            self, "Perspective", "Vertical field of view (degrees)",
+            self.viewport.view.Camera().FOVy(), 10, 100, 1)
+        if ok:
+            self._remember_view()
+            self.set_view_fov(value)
+
+    def set_view_fov(self, value):
+        self.ortho_btn.setChecked(False)
+        self.viewport.set_fov(value)
+        if self.session.active:
+            self.session.active.fov = value
+
+    def _lighting(self, key):
+        self.viewport.set_lighting(key)
+        self.light_button.set_current(key)
+        if self.session.active:
+            self.session.active.lighting = key
+
+    def _shadows(self, enabled):
+        self.viewport.set_object_shadows(enabled)
+        if self.session.active:
+            self.session.active.object_shadows = enabled
+
+    def _project_view(self, ortho):
+        self._remember_view()
+        self.viewport.set_projection(ortho)
+        with QtCore.QSignalBlocker(self.perspective_btn):
+            self.perspective_btn.setChecked(not ortho)
+
     def _keep_projection(self, orthographic: bool) -> None:
         """Orthographic or perspective, kept with the file on screen."""
         setup = self._view_setup()
@@ -1955,7 +2072,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ortho_btn.blockSignals(True)
             self.ortho_btn.setChecked(ortho)
             self.ortho_btn.blockSignals(False)
+        with QtCore.QSignalBlocker(self.perspective_btn):
+            self.perspective_btn.setChecked(not ortho)
         self.viewport.set_projection(ortho)
+        tab = self.session.active
+        if tab:
+            self.viewport.set_fov(tab.fov)
+            self._lighting(tab.lighting)
+            self.shadow_btn.setChecked(tab.object_shadows)
+            state = self.viewport.camera_state()
+            tab.view_anchor = (*state, tab.fov) if state else None
 
     def render_picture(self) -> None:
         """Ray trace what is on screen into a picture, to look at and save."""
@@ -2700,7 +2826,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.enter_pressed.connect(self._viewport_enter)
         self.viewport.context_menu_requested.connect(self._viewport_menu)
         self.viewport.view_setup_of = self._view_setup
-        self.viewport.home_clicked.connect(lambda: self.go_home())
+        self.viewport.before_navigation.connect(self._remember_view)
+        self.viewport.view_command.connect(self.navigate_view)
+        self.viewport.home_clicked.connect(lambda: self.navigate_view("home"))
         self.viewport.cube_menu_requested.connect(self._cube_menu)
         self.viewport.component_activated.connect(self._component_activated)
         self.viewport.delete_pressed.connect(self._viewport_delete)

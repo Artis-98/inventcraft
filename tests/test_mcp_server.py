@@ -424,6 +424,8 @@ async def replays():
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = {t.name for t in (await session.list_tools()).tools}
+            check("--tools all adds the viewport group", {
+                "viewport_control", "render_views", "studio_render"} <= tools)
             check("--tools all adds the drawing group", {
                 "drawing_layout", "drawing_create", "drawing_base_view",
                 "drawing_projected_view", "drawing_section_view",

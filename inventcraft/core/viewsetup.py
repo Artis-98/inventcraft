@@ -75,6 +75,22 @@ def _frame(front: Sequence[float], top: Sequence[float]
     return f, t
 
 
+def sketch_orientation(plane, toward, up, minimum=True):
+    """Choose a square-on camera without changing the sketch coordinates."""
+    if not minimum:
+        return plane.normal, plane.ydir
+    side = -1 if _dot(toward, plane.normal) < -1e-9 else 1
+    normal = tuple(side * v for v in plane.normal)
+    right = _cross(up, toward)
+    candidates = (plane.ydir, plane.xdir, tuple(-v for v in plane.ydir),
+                  tuple(-v for v in plane.xdir))
+    # Maximise the trace of the relative rotation. The normal term is constant.
+    def score(y):
+        return _dot(y, up) + _dot(_cross(y, normal), right)
+
+    return normal, max(candidates, key=score)
+
+
 @dataclass
 class ViewSetup:
     front: Vec = DEFAULT_FRONT

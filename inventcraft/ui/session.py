@@ -58,6 +58,13 @@ class OpenDocument:
     on_disk: Dict[str, float] = field(default_factory=dict)
 
     camera: Any = None
+    # Navigation is per tab, independent of geometry undo and file contents.
+    view_past: list = field(default_factory=list)
+    view_future: list = field(default_factory=list)
+    view_anchor: Any = None
+    fov: float = 45.0
+    lighting: str = "default"
+    object_shadows: bool = True
     # the Section View this document had when its tab was left, so each
     # tab keeps its own cut and gets it back unchanged
     section: Any = None

@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from OCP.Graphic3d import Graphic3d_CLight
 from OCP.AIS import (
     AIS_DisplayMode, AIS_InteractiveContext, AIS_InteractiveObject, AIS_Line,
     AIS_ColoredShape, AIS_Plane, AIS_Point, AIS_SelectionScheme, AIS_Shape,
@@ -364,6 +365,10 @@ class Viewport(QtWidgets.QWidget):
         self._clip: Optional[Graphic3d_ClipPlane] = None
 
         self.display_mode = "shaded_edges"
+        self.lighting = "default"
+        self.object_shadows = True
+        self._scene_lights = []
+        self._wheel_stamp = 0.0
         # faces by default, so hovering the model highlights the individual
         # flat faces you can start a sketch on rather than the whole body
         self.selection_mode = "face"
@@ -615,21 +620,48 @@ class Viewport(QtWidgets.QWidget):
         orientation readable.
         """
         try:
-            self.viewer.SetLightOff()
-            for light in (
-                V3d_AmbientLight(_col((0.34, 0.35, 0.38))),
+            ambient, key, fill = {
+                "default": (0.34, 0.62, 0.32),
+                "soft": (0.54, 0.43, 0.29),
+                "contrast": (0.17, 0.91, 0.16),
+            }[self.lighting]
+            for index, light in enumerate((
+                V3d_AmbientLight(_col((ambient, ambient + 0.01, ambient + 0.04))),
                 V3d_DirectionalLight(gp_Dir(-0.35, -0.55, -0.75),
-                                     _col((0.62, 0.63, 0.66)), True),
+                                     _col((key, key + 0.01, key + 0.04)), True),
                 V3d_DirectionalLight(gp_Dir(0.7, -0.3, -0.4),
-                                     _col((0.32, 0.33, 0.36)), True),
+                                     _col((fill, fill + 0.01, fill + 0.04)), True),
                 V3d_DirectionalLight(gp_Dir(0.1, 0.8, 0.35),
                                      _col((0.22, 0.23, 0.26)), True),
-            ):
-                self.viewer.AddLight(light)
-                self.viewer.SetLightOn(light)
+            )):
+                if index < len(self._scene_lights):
+                    active = self._scene_lights[index]
+                    active.SetColor(light.Color())
+                    active.SetIntensity(light.Intensity())
+                    if index:
+                        Graphic3d_CLight.SetDirection(active, light.Direction())
+                else:
+                    self.viewer.AddLight(light)
+                    self._scene_lights.append(light)
+                    self.viewer.SetLightOn(light)
         except Exception:
             self.viewer.SetDefaultLights()
             self.viewer.SetLightOn()
+
+    def set_lighting(self, lighting):
+        if lighting != self.lighting:
+            self.lighting = lighting
+            if self._ready:
+                self._setup_lights()
+                self.redraw()
+
+    def set_object_shadows(self, enabled):
+        self.object_shadows = bool(enabled)
+        if self._ready and self.display_mode == "realistic":
+            params = self.view.ChangeRenderingParams()
+            params.IsShadowEnabled = self.object_shadows
+            params.IsTransparentShadowEnabled = self.object_shadows
+            self.redraw()
 
     def _style_highlights(self) -> None:
         """Recolour OCCT's built-in highlight styles rather than replacing them.
@@ -1647,9 +1679,30 @@ class Viewport(QtWidgets.QWidget):
 
     # ---------------------------------------------------------- camera work
 
+    def zoom_selected(self):
+        from OCP.Bnd import Bnd_Box
+        shapes = self.selected_shapes()
+        if not shapes:
+            return False
+        box = Bnd_Box()
+        for shape in shapes:
+            if shape is not None and not shape.IsNull():
+                box.Update(*kernel.bounding_box(shape))
+        if box.IsVoid():
+            return False
+        self.finish_animation()
+        self.before_navigation.emit()
+        box.Enlarge(0.1)
+        self.view.FitAll(box, 0.08, False)
+        self.view.ZFitAll()
+        self.refresh_grid()
+        self.redraw()
+        return True
+
     def set_view(self, name: str) -> None:
         if not self._ready:
             return
+        self.before_navigation.emit()
         setup = self.view_setup()
         if not setup.is_default() and name in VIEW_DIRECTIONS:
             # a document with a Front of its own: Front is where it says
@@ -2100,6 +2153,15 @@ class Viewport(QtWidgets.QWidget):
         else:
             QtWidgets.QToolTip.hideText()
 
+    def set_fov(self, degrees):
+        if self._ready:
+            camera = self.view.Camera()
+            scale = camera.Scale()
+            camera.SetFOVy(degrees)
+            camera.SetScale(scale)
+            self.view.ZFitAll()
+            self.redraw()
+
     def set_projection(self, orthographic: bool) -> None:
         if not self._ready:
             return
@@ -2220,9 +2282,15 @@ class Viewport(QtWidgets.QWidget):
         if not self._ready:
             return
 
+        from ..core import prefs, viewsetup
+        current = self.camera_state()
+        if not current:
+            return
+        n, y = viewsetup.sketch_orientation(
+            plane, self.view_direction(), current[2], prefs.prefs().sketch_minimum_rotation)
+
         def apply() -> None:
-            self._square_on(plane)
-            y = plane.ydir
+            self.view.SetProj(*n)
             try:
                 self.view.SetUp(y[0], y[1], y[2])
             except Exception:
@@ -2323,6 +2391,17 @@ class Viewport(QtWidgets.QWidget):
                                                   _unit3(end[2])))
                     > 1.0 - 1e-9)
 
+        if not straight:
+            from OCP.gp import gp_Mat, gp_Quaternion, gp_QuaternionSLerp
+
+            def rotation(cam):
+                back = tuple(-v for v in facing(cam))
+                right = _unit3(_cross3(cam[2], back))
+                up = _cross3(back, right)
+                return gp_Quaternion(gp_Mat(*right, *up, *back))
+
+            turn = gp_QuaternionSLerp(rotation(start), rotation(end))
+
         def tick() -> None:
             self._animation_step += 1
             t = clock.elapsed() / float(duration_ms)
@@ -2350,12 +2429,17 @@ class Viewport(QtWidgets.QWidget):
                 eye = tuple(centre[i] + back[i] for i in range(3))
                 self._set_camera(eye, centre, end[2], scale)
             else:
-                self._set_camera(
-                    _lerp3(start[0], end[0], e),
-                    _lerp3(start[1], end[1], e),
-                    _lerp3(start[2], end[2], e),
-                    scale,
-                )
+                # Interpolate a rotation, never two opposing up vectors or
+                # eye points through the centre of the model.
+                q = gp_Quaternion()
+                turn.Interpolate(e, q)
+                frame = q.GetMatrix()
+                up = tuple(frame.Value(2, j) for j in (1, 2, 3))
+                centre = _lerp3(start[1], end[1], e)
+                radius = (math.dist(start[0], start[1]) * (1 - e)
+                          + math.dist(end[0], end[1]) * e)
+                eye = tuple(centre[j] + radius * frame.Value(3, j + 1) for j in range(3))
+                self._set_camera(eye, centre, up, scale)
             try:
                 self.view.ZFitAll()      # nothing clipped on the way
             except Exception:
@@ -2622,8 +2706,8 @@ class Viewport(QtWidgets.QWidget):
                 params.Method = want
                 if traced:
                     params.RaytracingDepth = 2
-                    params.IsShadowEnabled = True
-                    params.IsTransparentShadowEnabled = True
+                    params.IsShadowEnabled = self.object_shadows
+                    params.IsTransparentShadowEnabled = self.object_shadows
                     params.IsReflectionEnabled = False
                     params.IsAntialiasingEnabled = True
                 self.view.Redraw()
@@ -4864,6 +4948,7 @@ class Viewport(QtWidgets.QWidget):
             self._finish_arming()
         self.setFocus()
         self.finish_animation()      # touching the mouse takes over the camera
+        self.before_navigation.emit()
         if getattr(self, "_moving", False) and not self._navigating:
             self.end_moving()        # a release that never arrived
         pos = event.position().toPoint()
@@ -5322,6 +5407,11 @@ class Viewport(QtWidgets.QWidget):
         if not delta:
             return
         from ..core import prefs as core_prefs
+        import time
+        now = time.monotonic()
+        if now - self._wheel_stamp > 0.35:
+            self.before_navigation.emit()
+        self._wheel_stamp = now
         if core_prefs.prefs().zoom_reversed:
             delta = -delta
         pos = event.position().toPoint()
@@ -5394,9 +5484,19 @@ class Viewport(QtWidgets.QWidget):
         elif key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
             self.enter_pressed.emit()
             super().keyPressEvent(event)
+        elif (not self.plane_mode and key in (QtCore.Qt.Key_F5, QtCore.Qt.Key_End,
+                                             QtCore.Qt.Key_PageUp)
+              and event.modifiers() in (QtCore.Qt.NoModifier, QtCore.Qt.ShiftModifier)):
+            if key == QtCore.Qt.Key_F5:
+                self.view_command.emit("next" if event.modifiers() else "previous")
+            elif event.modifiers() == QtCore.Qt.NoModifier:
+                self.view_command.emit("zoom_selected" if key == QtCore.Qt.Key_End else "look_at")
+            else:
+                super().keyPressEvent(event)
         elif key == QtCore.Qt.Key_F6:
             self.home_clicked.emit()
         elif key == QtCore.Qt.Key_Home:
+            self.before_navigation.emit()
             self.fit_all(animate=True)
         else:
             super().keyPressEvent(event)
@@ -5406,6 +5506,8 @@ class Viewport(QtWidgets.QWidget):
     context_menu_requested = QtCore.Signal(QtCore.QPoint)
     # the house goes home; the arrow beside the cube, or a right click on
     # the cube or the house, asks for the cube's menu
+    before_navigation = QtCore.Signal()
+    view_command = QtCore.Signal(str)
     home_clicked = QtCore.Signal()
     cube_menu_requested = QtCore.Signal(QtCore.QPoint)
 
@@ -5454,7 +5556,40 @@ class Viewport(QtWidgets.QWidget):
 
     def render_image(self, path: str, width: int = 0, height: int = 0,
                      shadows: bool = True, reflections: bool = False,
-                     edges: bool = False, white: bool = False) -> bool:
+                     edges: bool = False, white: bool = False,
+                     scene: str = "current", floor: str = "none",
+                     rotation: float = 0, exposure: float = 0, smooth: bool = False,
+                     soft_shadows: bool = False, fov=None, bump=0., bump_map="") -> bool:
+        from .quick_scene import scene as temporary_scene, perspective, textures
+        if not self._ready:
+            return False
+        with perspective(self, fov), temporary_scene(self, scene, floor, rotation, exposure), \
+                textures(self, bump, bump_map):
+
+            def render(target):
+                return self._render_sized(target, width, height, shadows, reflections, edges,
+                                          white, smooth)
+
+            if soft_shadows and shadows and scene != "current":
+                from .quick_scene import soft_render
+                return soft_render(self, path, render)
+            return render(path)
+
+    def _render_sized(self, path, width, height, shadows, reflections, edges, white, smooth):
+        if smooth:
+            w, h = self.view.Window().Size()
+            w, h = width or w, height or h
+            if max(w, h) <= 2048 and w*h <= 2200000:
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmp:
+                    target = os.path.join(tmp, "sample.png")
+                    if self._render_image(target, w*2, h*2, shadows, reflections, edges, white):
+                        source = QtGui.QImage(target)
+                        return source.scaled(w, h, QtCore.Qt.IgnoreAspectRatio,
+                                             QtCore.Qt.SmoothTransformation).save(path)
+        return self._render_image(path, width, height, shadows, reflections, edges, white)
+
+    def _render_image(self, path, width, height, shadows, reflections, edges, white):
         """A ray traced picture of the model as it is framed now.
 
         OpenCASCADE's own ray tracer on the graphics card: real shadows,

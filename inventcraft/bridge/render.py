@@ -159,36 +159,44 @@ def draw(lines: Sequence[Tuple[str, Sequence[Tuple[float, float]]]],
     return canvas.png(), scale
 
 
-def view_direction(view) -> Tuple[Tuple[float, float, float],
-                                  Tuple[float, float, float]]:
-    """A named view, or a direction to look along, as (direction, up)."""
-    from ..core import hlr  # the host has the kernel; the proxy never calls this
+def view_direction(view, setup=None, up=None):
+    """Use document axes for names and world axes for explicit vectors."""
+    from ..core import hlr
+    from .errors import BridgeError
+
+    def vector(v):
+        if (not isinstance(v, (list, tuple)) or len(v) != 3 or
+                not all(type(x) in (float, int) and math.isfinite(x) for x in v)):
+            raise BridgeError("BAD_VIEW", "Expected three finite vector coordinates")
+        length = math.hypot(*v)
+        if length < 1e-10 or not math.isfinite(length):
+            raise BridgeError("BAD_VIEW", "A view vector needs a direction")
+        return tuple(x / length for x in v)
 
     if isinstance(view, str):
         key = view.strip().lower()
-        if key == "isometric":
-            key = "iso"
+        key = {"isometric": "iso", "rear": "back"}.get(key, key)
         if key not in hlr.ORIENTATIONS:
-            from .errors import BridgeError
-            raise BridgeError(
-                "BAD_VIEW", "unknown view %r" % view,
-                ["Use one of: %s, or a direction [x, y, z] to look along."
-                 % ", ".join(sorted(hlr.ORIENTATIONS))])
-        return hlr.ORIENTATIONS[key]
-    d = [float(v) for v in view]
-    up = (0.0, 0.0, 1.0)
-    if abs(d[2]) > 0.95 * math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2):
-        up = (0.0, 1.0, 0.0)
-    return (d[0], d[1], d[2]), up
+            raise BridgeError("BAD_VIEW", "Unknown view %r" % view,
+                              ["Use one of: " + ", ".join(sorted(hlr.ORIENTATIONS))])
+        direction, default = (setup.orientation(key) if setup is not None
+                              else hlr.ORIENTATIONS[key])
+        direction = vector(direction)
+    else:
+        direction = vector(view)
+        default = (0, 1, 0) if abs(direction[2]) > 0.95 else (0, 0, 1)
+    vertical = vector(default if up is None else up)
+    dot = sum(x*y for x, y in zip(direction, vertical))
+    return direction, vector([y - dot*x for x, y in zip(direction, vertical)])
 
 
 def render_shape(shape, view="iso", size=(800, 600), hidden: bool = True,
-                 highlight: Optional[Sequence] = None) -> Tuple[bytes, Dict]:
+                 highlight: Optional[Sequence] = None, orientation=None) -> Tuple[bytes, Dict]:
     """A line picture of ``shape`` from ``view``; highlighted sub-shapes
     (edges or faces) are drawn on top in the accent colour."""
     from ..core import hlr, kernel
 
-    direction, up = view_direction(view)
+    direction, up = orientation or view_direction(view)
     projection = hlr.project(shape, direction, up, hidden=hidden)
     if projection.error:
         from .errors import BridgeError
