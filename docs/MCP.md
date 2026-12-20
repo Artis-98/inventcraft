@@ -353,6 +353,48 @@ editable drawings. To share them, preserve their relative paths.
   balloons. A generated sheet still needs review for legibility, local
   dimensions, tolerances, material, threads, fits and fabrication details.
 
+### Manufacturing review
+
+Save first. In **File > Drawing Package** enable **Manufacturing review**, or
+use the same options over MCP. Example limits below are illustrative, in mm.
+
+```python
+sheet_check(doc="d1", limits={"web": 2, "edge": 3, "bend": 4, "radius": 2})
+drawing_package(source="/project/Box.icasm", manufacturing=True, dry_run=True)
+drawing_package(source="/project/Box.icasm", folder="/project/review-01",
+                manufacturing=True, limits={"web": 2}, size="A2", formats=["pdf"])
+```
+
+The plan lists quantities and which models get drawings. It does not rebuild or
+validate geometry. Publication requires a new folder. Use relative component
+links. Models/ preserves the active assembly tree, including subassemblies.
+Suppressed components and unrelated external dependencies are outside its scope.
+Review native files before sharing. The root and each unique sheet part get an
+editable drawing and STEP with a solid count and validity check on reimport.
+Other leaf parts are listed only. This mode always includes components and flat
+DXFs for sheets that unfold, regardless of include_parts and flat. Set formats
+to control drawing exports independently of the cutting files.
+
+Read Parts.csv for quantities and flat sizes, Bends.csv for bend lines and
+allowances, Clearances.csv for closest pairs, and Review.csv for findings.
+Inspect manifest.json for failed, skipped or cancelled models and
+clearance_violations (counts across unique models, independent of quantity).
+Check findings even when sheet_check returns ok. Machine and material checks
+appear separately in shop.findings. Check shop.checked and shop.machines.
+Use sheet_tool(action="shop") to inspect the configured equipment.
+
+Web measures between separate internal contours on one face, edge to its
+outside boundary. Web defaults to one thickness. Material rules supply the
+other defaults. Bend clearance is distance to the finite centreline minus
+half the bend allowance, conservative near endpoints. Radius uses the inside
+bend radius. Locations use mm from the flat DXF lower left. For bends the
+second point is on the centreline. Cut IDs follow contour enumeration for
+that flat. The first 100 details are shared across categories with complete
+counts. Limits do not change the model or override hard geometry errors.
+These checks do not detect narrow necks within a single contour, establish
+tool access or certify a part. Verify tooling, material, K-factor, dimensions
+and the configured shop before releasing anything.
+
 ### Work with one drawing
 
 A drawing is a document like the others: `drawing_create` makes it (a new

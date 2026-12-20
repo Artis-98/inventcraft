@@ -58,6 +58,8 @@ A box open at the top, 200 x 120 x 60 in 1.5 mm sheet:
   than 2 t to a bend a warning, and a part that does not unfold is an error
   (corner relief at least t wide and t + r deep: flanges that meet relieve
   themselves, otherwise add a `corner_seam`). The answer quotes the rules.
+- For shop minima use `sheet_check(limits={"web":2,"edge":3,"bend":4,"radius":2})`.
+  Inspect clearances.closest, violation_counts and findings even when ok is true.
 - Order: set the rules, build, `sheet_check()`, fix what it finds,
   `flat_pattern(path=...)`, compare the flat's size with the blank you can
   cut. A flat size that moves when the K-factor does is expected: the bend

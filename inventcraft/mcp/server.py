@@ -2376,13 +2376,19 @@ async def drawing_package(ctx: Context, source: str, folder: str = "",
                           props: Optional[Dict[str, str]] = None,
                           section: str = "auto", detail: bool = False,
                           formats: Optional[List[str]] = None,
-                          flat: bool = True, dry_run: bool = False) -> Any:
+                          flat: bool = True, dry_run: bool = False,
+                          manufacturing: bool = False,
+                          limits: Optional[Dict[str, float]] = None) -> Any:
     """Plan or publish drawings from a saved absolute .icpart or .icasm path.
     Use dry_run=true first for quantities and dependencies. For publication
     give a NEW absolute folder. Includes unique leaf parts by default.
     Editable icdraw plus formats (default pdf,dxf; also png,svg), sheet
     metal flat DXFs unless flat=false, and a review manifest. Section auto
     targets blind holes, or always/never. Detail enlarges the first hole.
+    manufacturing=true lists all active parts, copies native models and draws
+    the root and sheet parts with STEP, flat DXFs, BOM, bends and review CSVs.
+    Overrides flat and include_parts. Optional limits in mm: web, edge, bend,
+    radius. Review flags and verify tooling before using exports.
     Uses saved geometry only. Check status and findings before release."""
     roots = await safety.client_roots(ctx)
     bad = safety.check_paths([source, folder], roots)
@@ -2392,7 +2398,7 @@ async def drawing_package(ctx: Context, source: str, folder: str = "",
         "drawing_package", source=source, folder=folder, include_parts=include_parts,
         size=size, standard=standard, template=template, props=props, section=section,
         detail=detail, formats=formats, flat=flat, dry_run=dry_run,
-        allowed_dirs=safety.allowed_folders(roots))
+        manufacturing=manufacturing, limits=limits, allowed_dirs=safety.allowed_folders(roots))
 
 
 @server.tool(annotations=CHANGE)
@@ -2820,7 +2826,7 @@ async def flat_pattern(ctx: Context, doc: str = "", path: str = "",
 
 
 @server.tool(annotations=READ)
-def sheet_check(doc: str = "") -> Any:
+def sheet_check(doc: str = "", limits: Optional[Dict[str, float]] = None) -> Any:
     """Manufacturing rules for a sheet metal part, with numbers: the
     sheet rules (thickness, bend radius, K-factor), bends under 0.5 t
     radius (error; under 1 t a note), K-factor outside 0.25 to 0.5, flanges
@@ -2828,8 +2834,12 @@ def sheet_check(doc: str = "") -> Any:
     closer than 2 t to a bend, and whether it unfolds at all (a corner
     between bends needs a relief of at least t wide and t + r deep; the
     answer says what the relief should be). `findings` has level, check
-    and message; `thresholds` quotes the rules."""
-    return _call("sheet_check", doc=doc or None)
+    and message. Optional limits in mm: web between distinct cutouts, edge,
+    bend (from centreline minus half allowance), radius. See clearances for
+    measured minima and closest points from the lower left of the flat.
+    Also check shop.checked and shop.findings for machine and material
+    limits separately. ok refers to geometry and sheet rules only."""
+    return _call("sheet_check", doc=doc or None, limits=limits)
 
 
 @server.tool(annotations=READ)

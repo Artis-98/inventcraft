@@ -548,6 +548,8 @@ A box open at the top, 200 x 120 x 60 in 1.5 mm sheet:
   than 2 t to a bend a warning, and a part that does not unfold is an error
   (corner relief at least t wide and t + r deep: flanges that meet relieve
   themselves, otherwise add a `corner_seam`). The answer quotes the rules.
+- For shop minima use `sheet_check(limits={"web":2,"edge":3,"bend":4,"radius":2})`.
+  Inspect clearances.closest, violation_counts and findings even when ok is true.
 - Order: set the rules, build, `sheet_check()`, fix what it finds,
   `flat_pattern(path=...)`, compare the flat's size with the blank you can
   cut. A flat size that moves when the K-factor does is expected: the bend
@@ -767,17 +769,16 @@ def _drawings(f: Dict[str, Any]) -> str:
     return """\
 # Drawings
 
-A drawing (`.icdraw`) holds no geometry: it references a **saved** part or
-assembly and shows lines generated from it (hidden line removal), cached
-in the file, so it opens and prints without the model. Change the model
-and the drawing follows: views whose model changed are drawn again by
-drawing_render() and drawing_export(). The tools are the `+drawing` group,
-which is **off by default**: start the server with `--tools +drawing`.
+An `.icdraw` references a saved model and caches projected lines for offline
+printing. drawing_render() and drawing_export() refresh changed views.
+Start the server with `--tools +drawing` to enable these tools.
 
 ## Quick layouts
 
 Plan saved sets with `drawing_package(source=path, dry_run=True)`. Then give
 a new absolute folder, dry_run=False and review manifest.json before release.
+Use manufacturing=True for native copies, root and sheet drawings, STEP,
+flat DXFs and CSVs. Check clearance_violations, counts and Review.csv.
 `drawing_layout(source="d1", layout="part", isometric=True)` creates
 three aligned views, a corner iso, base annotations and side depth.
 By default it ranks directions by end-on bore candidates then projected
