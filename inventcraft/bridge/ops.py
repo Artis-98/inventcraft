@@ -969,7 +969,7 @@ def _focus_box(items: List[Dict[str, Any]], focus: Any,
 @op
 def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
           dry_run: bool = False, keep_partial: bool = False,
-          expected_revision: Optional[int] = None) -> Dict[str, Any]:
+          expected_revision: Optional[int] = None, clear_path=None) -> Dict[str, Any]:
     """Apply a list of ops as one change."""
     entry = ws.get(doc)
     d = _need_part(entry)
@@ -980,6 +980,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     before = metrics(d.shape)
     known_errors = {fid for fid, _ in d.last_report.errors}
     known_warnings = set(d.last_report.warnings)
+    path_check = None
     job = Build(entry)
     waiting: Dict[int, str] = {}
     failure: Optional[Dict[str, Any]] = None
@@ -1028,6 +1029,10 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                     and _unchanged(last, now)):
                 no_effect.append({"index": i, "op": spec.get("op"),
                                   "name": spec.get("name") or spec.get("id")})
+            if clear_path is not None and i == len(ops) - 1:
+                path_check = part_assist.check_path(d.shape, clear_path)
+                if not path_check["clear"]:
+                    raise BridgeError("FEATURE_FAILED", "Rebuilt but the requested path is blocked")
             last = now
             done += 1
         except Exception as exc:
@@ -1051,6 +1056,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         "delta": _delta(before, after),
         "notes": job.notes, "units": _units(entry),
     }
+    if path_check is not None:
+        result["path_check"] = path_check
     if job.vias:
         result["refs"] = job.vias
     if getattr(job, "sketch_dof", None) and not roll_back:
@@ -1207,7 +1214,7 @@ def edit_feature(ws: Workspace, feature: Any, doc: str = "",
                  suppress: Optional[bool] = None, move_to: Any = None,
                  delete: bool = False, delete_dependents: bool = False,
                  rename: str = "", dry_run: bool = False,
-                 expected_revision: Optional[int] = None) -> Dict[str, Any]:
+                 expected_revision: Optional[int] = None, clear_path=None) -> Dict[str, Any]:
     """Change one feature: its fields, suppression, place or existence.
 
     With nothing to change it reports the feature, as the op ``build``
@@ -1256,7 +1263,7 @@ def edit_feature(ws: Workspace, feature: Any, doc: str = "",
                 "feature": read[0] if read else None,
                 "dependents": dep_list, "summary": f.summary()}
     result = build(ws, ops=ops, doc=entry.handle, dry_run=dry_run,
-                   expected_revision=expected_revision)
+                   expected_revision=expected_revision, clear_path=clear_path)
     result["dependents"] = dep_list
     return result
 

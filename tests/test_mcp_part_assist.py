@@ -43,6 +43,22 @@ async def exercise(session, cfg):
     assert [t["ok"] for t in result["trials"]] == [False, True, True]
     await call("part_assist", **result["trials"][2]["apply"])
     assert (await call("part_assist", doc=doc))["geometry"]["bbox"][2] == 8
+    # A shorter cut can rebuild cleanly yet leave material in the opening.
+    cut = [dict(op="sketch", plane="XY", name="Bore", entities=[
+        dict(circle=dict(center=[40, 25], d=8))]),
+        dict(op="extrude", sketch="Bore", name="Drill", distance=9, operation="cut")]
+    r = await session.call_tool("build", dict(doc=doc, ops=cut))
+    assert not r.is_error, r.content
+    path = [[40, 25, -1], [40, 25, 10]]
+    test = await call("part_assist", doc=doc, action="compare", feature="Drill",
+                      field="distance", values=[3, 10], clear_path=path)
+    blocked, clear = test["trials"]
+    assert blocked["rebuilt"] and not blocked["ok"] and "apply" not in blocked
+    assert abs(blocked["path_check"]["first_contact_mm"] - 4) < 1e-6
+    assert clear["ok"] and clear["apply"]["clear_path"] == path
+    refused = await session.call_tool("part_assist", dict(clear["apply"], values=[3]))
+    assert refused.is_error
+    await call("part_assist", **clear["apply"])
 
 
 async def main():

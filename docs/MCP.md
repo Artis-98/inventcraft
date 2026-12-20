@@ -335,6 +335,20 @@ Each trial starts from the same model. Successful trials return geometry,
 deltas and an optional apply request. Applying replaces the field's expression
 with a literal. For a driven design, change the parameter with `properties`.
 
+For cut trials, set `clear_path=[[40,25,-1],[40,25,10]]` on compare or
+set_value. Choose a line through the intended opening with both endpoints
+outside the wall, in part coordinates (mm). A blocked trial can have
+`rebuilt=true` but gets no apply request. Applying repeats the check.
+Only the specified segment is tested. A clear path alone cannot show
+that a whole profile is open or that the tool removed material.
+
+New inclined slots drive their angle. Arc slots drive their rail and cap
+positions from center, r, width, start and end. Use shared parameter names
+for a grille. At creation, overlapping or touching arc-slot caps in the
+same sketch report their names and signed clearance. Use `"drive":false`
+inside a slot specification for the older, looser behaviour. Existing
+sketches retain their constraints.
+
 Two sketch entity forms create native geometry in `build`.
 
 ```json

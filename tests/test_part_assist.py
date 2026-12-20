@@ -90,4 +90,26 @@ for pattern in [dict(hole_grid=dict(columns=11, rows=10, pitch=[5, 5])),
     assert not call("build", ops=[dict(op="sketch", plane="XY",
                                       entities=[dict(pattern, id="bad")])])["ok"]
     assert assist("review") == before
+
+# Both the caps and rails must follow parameter edits, with no free rotation.
+doc = h.call("new_document", {})["doc"]
+params = [("rad", 19), ("wid", 4.2), ("sweep", 80), ("tilt", 70)]
+ops = [dict(op="parameter", name=n, value=v) for n, v in params]
+ops.append(dict(op="sketch", name="Vent", plane="XY", entities=[
+    dict(arc_slot=dict(r="rad", start=9, end="sweep", width="wid")),
+    dict(slot=dict(center=[50, 0], length=22, width="wid", angle="tilt"))]))
+assert call("build", ops=ops)["ok"]
+assert assist("review")["features"][0]["dof"] == 0
+assert call("properties", parameters=dict(rad=23, wid=5, sweep=93, tilt=55))["rebuild"]["ok"]
+assert assist("review")["features"][0]["dof"] == 0
+regions = call("sketch_status", sketch="Vent")["regions"]
+assert len(regions) == 2 and abs(regions[0]["area"] - 188.2338) < 0.001
+for gap, expected in [(12, False), (18, True)]:
+    vents = [dict(id="arc%d" % a, arc_slot=dict(r=19, width=4.2, start=a + gap/2,
+                                               end=a + 90 - gap/2)) for a in (0, 90)]
+    result = call("build", ops=[dict(op="sketch", name="Caps", plane="XY", entities=vents)])
+    assert result["ok"] == expected
+    if not expected:
+        msg = result["error"]["message"]
+        assert "arc0" in msg and "arc90" in msg and "clearance" in msg
 print("PASS part assist")
