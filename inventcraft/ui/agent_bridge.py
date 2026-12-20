@@ -72,7 +72,7 @@ REFUSED = {
                        "not an agent's"),
 }
 # every op that can change a document, so the window is shown the result
-MUTATING = {"build", "edit_feature", "properties", "requirements",
+MUTATING = {"build", "edit_feature", "part_assist", "properties", "requirements",
             "snapshot", "script_apply", "save_document",
             "place_component", "constrain", "model_states", "branch",
             "drawing_base_view", "drawing_projected_view",
@@ -99,6 +99,9 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
     first: a read, or a dry run, is not."""
     if method in ("build", "script_apply"):
         return not p.get("dry_run")
+    if method == "part_assist":
+        return (p.get("action") in ("join", "set_value")
+                and p.get("dry_run", True) is False)
     if method == "edit_feature":
         return bool(p.get("params") or p.get("suppress") is not None
                     or p.get("move_to") is not None or p.get("delete")

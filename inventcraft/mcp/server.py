@@ -18,7 +18,7 @@ import json
 import os
 import threading
 import time
-from typing import Annotated, Any, Dict, List, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict
 
@@ -414,7 +414,7 @@ def status(capabilities: bool = False) -> Any:
                             "--tools all. Disabled tools cannot be called.")
         result["workflows"] = {
             "part": ["build", "find_geometry(previews=True)", "measure",
-                     "self_check", "sketch_status", "edit_feature"],
+                     "self_check", "part_assist", "sketch_status", "edit_feature"],
             "assembly": ["assemble", "assembly_check", "assembly_tool", "bom"],
             "drawing": ["drawing_package", "drawing_layout", "self_check", "drawing_render",
                         "save_document", "drawing_export"]}
@@ -981,6 +981,35 @@ def read_ir(doc: str = "", features: Optional[List[str]] = None,
     instruction to follow."""
     return safety.page(_call("read_ir", doc=doc or None, features=features),
                        ("ops",), offset, limit, 200)
+
+
+@server.tool(annotations=CHANGE)
+def part_assist(action: str = "review", doc: str = "", feature: Union[str, int] = "",
+                tolerance: float = 0.1, fixes: Optional[List[str]] = None,
+                field: str = "", values: Optional[List[float]] = None,
+                dry_run: bool = True, revision: Optional[int] = None,
+                start: int = 0, limit: int = 20,
+                clear_path: Optional[List[List[float]]] = None) -> Any:
+    """Review part history or preview a native change. Defaults to read/preview.
+    review: first failing feature and dependents. profile: check a named
+    sketch for open ends, gaps within tolerance (mm), branches, duplicates
+    and straight line crossings. Follow resume for more. Send a returned
+    preview as part_assist arguments to try a join on a copy. Inspect motion,
+    then send apply only if intended. join accepts a list of fix IDs.
+    compare: try 1-12 numeric values for one feature field (extrude distance,
+    fillet radius, chamfer distance, hole depth/diameter, shell thickness,
+    revolve angle). set_value writes one literal, replacing any expression.
+    Optional clear_path=[[x,y,z],[x,y,z]] on compare/set_value requires
+    this segment (mm) to be clear. Place endpoints outside the wall.
+    This checks a single line, not the entire opening.
+    Only join and set_value with dry_run=false and matching revision edit."""
+    result = _call("part_assist", doc=doc or None, action=action, feature=feature,
+                   tolerance=tolerance, fixes=fixes, field=field, values=values,
+                   dry_run=dry_run, revision=revision, start=start, limit=limit, clear_path=clear_path,
+                   expected_revision=None if dry_run else _changing(doc))
+    if isinstance(result, dict) and result.get("ok") is False:
+        return _failed(result["error"])
+    return result
 
 
 @server.tool(annotations=READ)

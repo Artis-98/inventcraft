@@ -49,7 +49,7 @@ KINDS = tuple(CONSTRAINT_KINDS) + ("length", "diameter_about")
 ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
                  "polygon", "spline", "ellipse", "slot", "arc_slot",
                  "sector", "rounded_rect", "keyhole", "fill", "curve",
-                 "spiral", "dxf", "svg", "text")
+                 "spiral", "dxf", "svg", "text", "hole_grid", "bolt_circle")
 
 
 class SketchBuilder:
@@ -63,6 +63,7 @@ class SketchBuilder:
         self.origin = sketch.ensure_origin_point()
         self.names.setdefault("origin", ("point", self.origin))
         self.dimensioned = {self.origin}
+        self.slot_caps = []
         self.loose = 0
         # dimensions the agent wrote out, checked for repeating others
         self.new_dims: List[int] = []
@@ -147,6 +148,66 @@ class SketchBuilder:
                 self.name("%s.%s" % (key, side), "entity", eid)
             for corner, pid in zip(("bl", "br", "tr", "tl"), (a, b, c, d)):
                 self.name("%s.%s" % (key, corner), "point", pid)
+
+    def _hole_grid(self, ent, spec, construction, key):
+        self._hole_layout(spec, construction, key, circular=False)
+
+    def _bolt_circle(self, ent, spec, construction, key):
+        self._hole_layout(spec, construction, key, circular=True)
+
+    def _hole_layout(self, spec, construction, key, circular):
+        """Expand to normal, individually addressable sketch points or circles."""
+        if not isinstance(spec, dict):
+            raise BridgeError("BAD_OP", "Give a pattern object")
+        allowed = {"center", "d"} | ({"count", "pcd", "start"} if circular
+                                     else {"rows", "columns", "pitch"})
+        if set(spec) - allowed:
+            raise BridgeError("BAD_OP", "Pattern fields: " + ", ".join(sorted(allowed)))
+
+        def count(field):
+            value = spec.get(field)
+            if type(value) is not int or not 1 <= value <= 100:
+                raise BridgeError("BAD_VALUE", "%s must be an integer from 1 to 100" % field)
+            return value
+
+        def pair(value, field):
+            if not isinstance(value, (tuple, list)) or len(value) != 2:
+                raise BridgeError("BAD_VALUE", "%s is an [x, y] pair" % field)
+            return [self.text(v) for v in value]
+
+        cx, cy = pair(spec.get("center", [0, 0]), "center")
+        if "d" not in spec and (construction or not key):
+            raise BridgeError("BAD_OP", "A point pattern needs an id and no construction flag")
+        positions = []
+        if circular:
+            n = count("count")
+            if "pcd" not in spec or self.num(spec["pcd"], "pcd") <= 0:
+                raise BridgeError("BAD_VALUE", "Use a positive pitch circle diameter (pcd)")
+            pcd = self.text(spec["pcd"])
+            start = self.text(spec.get("start", 0), angle=True)
+            for i in range(n):
+                theta = "((%s) + 360 * %d / %d)" % (start, i, n)
+                positions.append(["(%s) + (%s) / 2 * %s%s" % (centre, pcd, fn, theta)
+                                  for centre, fn in ((cx, "cos"), (cy, "sin"))])
+        else:
+            rows, cols = count("rows"), count("columns")
+            if rows * cols > 100:
+                raise BridgeError("BAD_VALUE", "Use at most 100 positions in one pattern")
+            dx, dy = pair(spec.get("pitch"), "pitch")
+            if any(n > 1 and self.num(step, "pitch") <= 0
+                   for step, n in ((dx, cols), (dy, rows))):
+                raise BridgeError("BAD_VALUE", "Use positive spacing along each repeated axis")
+            for j in range(rows):
+                for i in range(cols):
+                    positions.append(["(%s) + (%s) * (%d) / 2" % (centre, step, 2 * k - n + 1)
+                                      for centre, step, k, n in
+                                      ((cx, dx, i, cols), (cy, dy, j, rows))])
+        for index, position in enumerate(positions):
+            name = "%s.p%d" % (key, index) if key else None
+            if "d" in spec:
+                self._circle({}, {"center": position, "d": spec["d"]}, construction, name)
+            else:
+                self._point({}, position, False, name)
 
     def _circle(self, ent, c, construction, key) -> None:
         cx, cy = c.get("center", [0, 0])
@@ -321,6 +382,8 @@ class SketchBuilder:
         self.dim("distance", points=centres, value=g.get("length", 20))
         if not g.get("angle"):
             self.sketch.add_constraint("horizontal", entities=[ids[0]])
+        elif g.get("drive", True):
+            self.dim("angle", entities=[ids[4]], value=g["angle"])
         if key:
             self.name(key, "entity", ids[0])
             if middle is not None:
@@ -330,16 +393,45 @@ class SketchBuilder:
         """{"center", "r" (to the slot's middle), "start", "end" (deg),
         "width"}"""
         cx, cy, ux, uy = self._xy(g)
-        ids = self.sketch.add_arc_slot(
-            (ux, uy), self.num(g.get("r", 20), "arc slot radius"),
-            math.radians(self.num(g.get("start", 0), "start")),
-            math.radians(self.num(g.get("end", 90), "end")),
-            self.num(g.get("width", 6), "arc slot width"))
-        if not ids:
-            raise BridgeError("BAD_VALUE", "an arc slot needs r bigger "
-                              "than half its width")
-        centre = self.sketch.entities[ids[0]].points[0]
+        radius, width = g.get("r", 20), g.get("width", 6)
+        r, w = self.num(radius, "arc slot radius"), self.num(width, "arc slot width")
+        angles = [g.get("start", 0), g.get("end", 90)]
+        angles.sort(key=lambda t: self.num(t, "angle"))
+        start, end = [math.radians(self.num(t, "angle")) for t in angles]
+        driven = g.get("drive", True)
+        if not 0 < w < 2 * r or not 0 < end - start < math.tau:
+            raise BridgeError("BAD_VALUE", "Use 0 < width < diameter and a sweep under 360 degrees")
+        if driven and not construction:
+            label = str(key or "arc_slot %d" % (len(self.slot_caps) // 2 + 1))
+            for theta in (start, end):
+                cap = (ux + r * math.cos(theta), uy + r * math.sin(theta))
+                for other, centre_xy, half in self.slot_caps:
+                    gap = math.dist(cap, centre_xy) - w / 2 - half
+                    if gap <= 1e-6:
+                        raise BridgeError("BAD_VALUE", "%s and %s caps have %.6g mm clearance"
+                                          % (other, label, gap),
+                                          ["Increase spacing or decrease width."])
+                self.slot_caps.append((label, cap, w / 2))
+        ids = self.sketch.add_arc_slot((ux, uy), r, start, end, w)
+        outer, inner, first, last = [self.sketch.entities[i] for i in ids]
+        centre = outer.points[0]
         self.place(centre, cx, cy)
+        if driven:
+            self.place(inner.points[0], cx, cy)
+            # Locate the cap centres and both rail ends by polar dimensions.
+            # Arc radii follow from the sketch's native endpoint equations.
+            mid = self.job.text(radius)
+            half = "(%s) / 2" % self.job.text(width)
+            for i, cap in enumerate((first, last)):
+                theta = self.job.text(angles[i])
+                for pid, dist in ((cap.points[0], mid),
+                                  (outer.points[i+1], "(%s) + %s" % (mid, half)),
+                                  (inner.points[i+1], "(%s) - %s" % (mid, half))):
+                    self.place(pid, "(%s) + (%s) * cos(%s)" % (cx, dist, theta),
+                               "(%s) + (%s) * sin(%s)" % (cy, dist, theta))
+        if construction:
+            for eid in ids:
+                self.sketch.entities[eid].construction = True
         if key:
             self.name(key, "entity", ids[0])
             self.name("%s.center" % key, "point", centre)

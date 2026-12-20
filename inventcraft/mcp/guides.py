@@ -200,10 +200,10 @@ def _sketches(f: Dict[str, Any]) -> str:
     return """\
 # Sketches and constraints
 
-A sketch is a `sketch` op in build(): a plane, entities, then constraints
-and dimensions that refer to the entities by the names you give them.
-Sizes and positions written as numbers or expressions become driving
-dimensions, so a parameter change later moves the geometry.
+In build() a `sketch` names entities for constraints and dimensions.
+Numeric sizes and positions or expressions drive the geometry.
+{"hole_grid":{"columns":2,"rows":2,"pitch":[60,48]},"id":"m"} gives hole points ["m.*"].
+{"bolt_circle":{"count":6,"pcd":32,"d":5}} gives circles. Omit d for named points.
 
 ```json
 [{"op":"parameter","name":"w","value":120},
@@ -250,11 +250,11 @@ says so; an impossible one fails as `OVER_CONSTRAINED`, naming the rest.
 
 ## Checking a sketch
 
-sketch_status() gives the degrees of freedom (aim for 0), which entities
-can still move, conflicts, the dimensions, and the closed regions with
-index, area and centre (largest first). Extrude `profiles` takes
-`"outer"` (default: circles inside an outline become holes), `"all"`,
-`"largest"`, or region indices.
+part_assist(action="profile",feature="Profile") finds gaps. Inspect preview
+before apply. Use action="compare" for feature size trials without edits.
+sketch_status() gives DOF (aim for 0), loose entities, conflicts, dimensions
+and regions by index, area and centre (largest first). Extrude profiles take
+"outer" (default, inner circles cut holes), "all", "largest" or region indices.
 
 ## Lofts (wings, fuselages)
 

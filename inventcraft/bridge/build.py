@@ -568,7 +568,20 @@ class Build:
         if kind == "sketch":
             return self.raw_sketch(value)
         if type_name == "hole" and key == "points":
-            return [self.sketch_part(v, sid, what)[1] for v in value or []]
+            ids = []
+            for v in value or []:
+                if isinstance(v, str) and v.endswith(".*"):
+                    prefix = v[:-2] + ".p"
+                    matches = sorted((int(k[len(prefix):]), oid)
+                                     for k, (kind, oid) in self.sketch_names.get(sid, {}).items()
+                                     if kind == "point" and k.startswith(prefix)
+                                     and k[len(prefix):].isdigit())
+                    if not matches:
+                        raise BridgeError("BAD_REF", "No named hole centres for " + v)
+                    ids.extend(oid for _, oid in matches)
+                else:
+                    ids.append(self.sketch_part(v, sid, what)[1])
+            return ids
         if key == "point_ids":
             # sketch points by the names the build gave them, or their ids
             return [int(v) if isinstance(v, int) or str(v).isdigit()

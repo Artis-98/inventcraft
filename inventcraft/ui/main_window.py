@@ -845,6 +845,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # works either way round: pick geometry first, or the constraint
             b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
 
+        panel.add_small("c_coincident", "Check Profile",
+                        "Find open ends and preview joins before adding constraints"
+                        ).clicked.connect(self.check_sketch_profile)
         panel = sketch.add_panel("Reference")
         panel.add_big("project_geometry", "Project\nGeometry",
                       "Bring model edges onto this sketch plane"
@@ -6817,6 +6820,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.viewport.set_selection_mode("assembly")
 
     # ================================================================ sketch
+
+    def check_sketch_profile(self) -> None:
+        if self.editor.sketch is not None:
+            from .profile_check import ProfileCheck
+            ProfileCheck(self.editor, self).exec()
 
     def start_sketch(self) -> None:
         """Offer the datum planes (and any flat model face) to sketch on."""

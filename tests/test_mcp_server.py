@@ -254,7 +254,10 @@ async def main():
             # assembly actions and the library by need
             # 37 with plugins: builders from plugins (a cabinet from its
             # sizes), the one way agents reach what a plugin adds
-            check("the default surface stays small", len(tools) <= 37,
+            # One entry for part history, profile repair and numeric trials.
+            check("part_assist is available and declares writes",
+                  tools["part_assist"].annotations.read_only_hint is False)
+            check("the default surface stays small", len(set(tools) - {"part_assist"}) <= 37,
                   len(tools))
             check("the drawing tools are off by default (+drawing)",
                   not [n for n in tools if n.startswith("drawing_")],
