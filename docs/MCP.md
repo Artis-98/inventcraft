@@ -541,6 +541,46 @@ These checks do not detect narrow necks within a single contour, establish
 tool access or certify a part. Verify tooling, material, K-factor, dimensions
 and the configured shop before releasing anything.
 
+### Check a saved project before writing files
+
+Enable the drawing group. Save pending edits first. The headless check uses
+files on disk and the headless host's shop profile. It does not open tabs,
+write exports, save equipment changes or test interference.
+
+```python
+options = dict(source="/project/Box.icasm", limits={"web": 2},
+               equipment={"brake_length": 1000, "brake_max_thickness": 3})
+report = manufacturing_preflight(**options)
+# To inspect the first located gap, or page with start=next_start
+manufacturing_preflight(**options, kind="web", count=5, preview=True,
+                        expected_review=report["review_id"])
+# After reviewing all findings and only when expected_review is present
+drawing_package(**options, manufacturing=True, folder="/project/review-02",
+                expected_review=report["expected_review"])
+```
+
+- Checks the root and unique active leaf models for rebuild and solid problems.
+  Configured findings on sheet rows show what changes with temporary machine
+  overrides. Omitted dimensions inherit current settings. All dimensions use mm.
+  Kerf is profile data and does not automatically set minimum web.
+- Counts and levels refer to unique models. Sheet pieces, cutouts and bends in
+  totals include repeated placements. Maxima identify the controlling parts,
+  assuming blanks may rotate. They do not establish tooling feasibility.
+- The response includes at most 25 model summaries. Pass the relative model
+  name from a finding for a focused check. Finding pages are zero-based with
+  up to 100 rows. Keep filters and review_id unchanged between pages. For a
+  new filter restart at zero. Preview shows the first located finding on a
+  page, with highlighted contours and a zoom. For bend clearance the red
+  segment ends at the centreline before the allowance deduction.
+- A full run without errors or shop faults returns expected_review. Warnings
+  still need human review. The ID detects changes to saved inputs, active
+  dependencies, effective equipment and clearance limits. It is not approval.
+  With expected_review, publication stages the package next to the destination,
+  checks for failed or incomplete exports, verifies the copied inputs and
+  checks the ID again before renaming the folder. Cancelled or failed stages
+  are discarded. Ordinary publication without an ID keeps partial results.
+  Use a new folder under an existing parent. Repeat the check on STALE_REVISION.
+
 ### Work with one drawing
 
 A drawing is a document like the others: `drawing_create` makes it (a new

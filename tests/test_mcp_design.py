@@ -46,8 +46,15 @@ async def exercise(session, cfg):
     assert published["counts"] == {"generated": 1}, published
     assert (target / "manifest.json").is_file()
     tray = str(ROOT / "examples/weld-cart/Top Tray.icpart")
-    review = await call("drawing_package", source=tray, folder=str(Path(cfg) / "shop"),
-                        manufacturing=True, limits={"radius": 100}, formats=[])
+    assert "manufacturing_preflight" in status["groups"]["drawing"]["tools"]
+    options = dict(source=tray, limits={"radius": 100}, equipment={"brake_length": 3000})
+    checked = await session.call_tool("manufacturing_preflight", dict(options, preview=True))
+    assert not checked.is_error, str(checked.content)[:500]
+    assert checked.content[0].type == "image"
+    token = json.loads(checked.content[-1].text)["expected_review"]
+    review = await call("drawing_package", folder=str(Path(cfg) / "shop"), **options,
+                        manufacturing=True, expected_review=token, formats=[])
+    assert review["review_id"] == token
     assert review["models"][0]["clearances"]["violation_counts"]["radius"] > 0
     assert review["review_items"] and "Bends.csv" in review["tables"]
     refused = await session.call_tool("drawing_package", {"source": part, "folder": str(target)})

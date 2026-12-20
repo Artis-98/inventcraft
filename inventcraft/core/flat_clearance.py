@@ -14,7 +14,7 @@ def validate(limits):
             raise ValueError("Use finite, non-negative limits in mm")
 
 
-def measure(flat, material, limits=None):
+def measure(flat, material, limits=None, on_violation=None):
     """Minimum across distinct inner contours, outer wires and finite bend lines."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -40,6 +40,8 @@ def measure(flat, material, limits=None):
             worst[kind] = row
         if value < minimum[kind] - 1e-6:
             counts[kind] += 1
+            if on_violation is not None:
+                on_violation(row)
             if len(violations[kind]) < 100:
                 violations[kind].append(row)
 

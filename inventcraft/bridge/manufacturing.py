@@ -31,7 +31,7 @@ def copy_models(paths, out):
     return copies
 
 
-def prepare(row, target, limits):
+def prepare(row, target, limits, equipment=None):
     """Keep cut data independent of whether the drawing renderer succeeds."""
     source = row["source"]
     ws = Workspace()
@@ -52,11 +52,13 @@ def prepare(row, target, limits):
     row["files"].append(Path(step).name)
     check = kernel.solids(fileio.read_step(step))
     row["step_solids"] = len(check)
-    if len(check) != len(solids) or not all(kernel.is_valid(s) for s in check):
+    row["step_valid"] = len(check) == len(solids) and all(kernel.is_valid(s) for s in check)
+    if not row["step_valid"]:
         row["findings"].append("STEP reimport has missing or invalid solids")
     if entry.doc_type != "part" or not d.sheet_metal:
         return
-    report = ops.call(ws, "sheet_check", {"doc": handle, "limits": limits})
+    from .design_ops import _sheet_report
+    report = _sheet_report(ws, handle, limits, shop=equipment)
     row["clearances"] = report["clearances"]
     row["findings"].extend(f["message"] for f in report["findings"] if f["level"] != "note")
     if not report["relief"]["unfolds"]:

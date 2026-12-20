@@ -1,7 +1,9 @@
 """Plan and publish editable drawing sets without touching the user's tabs."""
 from collections import Counter
+import filecmp
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from ..core import drawing as dwg, fileformat, views
@@ -268,7 +270,7 @@ def publish(row, target, size, standard, template, props, section, detail, forma
 def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
              template="", props=None, section="auto", detail=False, formats=None,
              flat=True, dry_run=False, allowed_dirs=None, progress=None,
-             manufacturing=False, limits=None):
+             manufacturing=False, limits=None, equipment=None, expected_review=None):
     source = Path(ops._absolute(source, "drawing_package")).resolve()
     formats = ["pdf", "dxf"] if formats is None else formats
     if not isinstance(formats, list) or any(
@@ -284,9 +286,10 @@ def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
     if size not in dwg.SHEET_SIZES or standard not in dwg.STANDARDS:
         raise BridgeError("BAD_VALUE", "Use a supported sheet size and ISO or ANSI")
     from ..core import flat_clearance
-    from . import manufacturing as shop
-    if limits is not None and not manufacturing:
-        raise BridgeError("BAD_VALUE", "Use manufacturing=true with clearance limits")
+    from . import preflight
+    if not manufacturing and any(x is not None for x in (limits, equipment, expected_review)):
+        raise BridgeError("BAD_VALUE", "Use manufacturing=true with preflight options")
+    selected = preflight.machines(equipment)[1] if manufacturing else None
     try:
         flat_clearance.validate(limits)
     except ValueError as exc:
@@ -305,11 +308,52 @@ def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
         result["manufacturing"] = True
         result["summary"] = "%d models, %d drawings with STEP and review tables" % (
             len(rows), sum(row["draw"] for row in rows))
+    if expected_review is not None:
+        preflight.match(expected_review, preflight.fingerprint(source, native, limits, selected))
     if dry_run:
         return result
     out = Path(ops._absolute(folder, "drawing_package"))
     if roots is not None and not any(out.resolve().is_relative_to(r) for r in roots):
         raise BridgeError("PATH_NOT_ALLOWED", "Output outside the allowed folders")
+
+    def publish_to(directory):
+        return _publish_set(directory, result, rows, native, size, standard, template, props,
+                            section, detail, formats, flat, progress, manufacturing, limits, selected)
+
+    if expected_review is None:
+        return publish_to(out)
+    if out.exists() or out.is_symlink():
+        raise BridgeError("WOULD_OVERWRITE", "Choose a new folder")
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".ic-review-") as tmp:
+        stage = Path(tmp) / "package"
+        publish_to(stage)
+        if result.get("cancelled"):
+            raise BridgeError("CANCELLED", "Staged package discarded")
+        for row in rows:
+            if row["draw"] and (row["status"] not in ("generated", "review")
+                                or not row.get("step_valid")
+                                or (row["sheet_metal"] and not row.get("flat_pattern"))):
+                reason = " / ".join(row["findings"]) or "Incomplete output"
+                raise BridgeError("BUILD_FAILED", row["source"] + ": " + reason)
+        # Recheck the bytes actually packaged as well as the live inputs.
+        # A source may have been saved and reverted mid-copy.
+        root = Path(os.path.commonpath([str(p.parent) for p in native]))
+        for path in native:
+            if not filecmp.cmp(path, stage / "Models" / path.relative_to(root), shallow=False):
+                raise BridgeError("STALE_REVISION", "Packaged model changed: " + path.name)
+        current = preflight.machines(equipment)[1]
+        preflight.match(expected_review, preflight.fingerprint(source, native, limits, current))
+        result.update(folder=str(out), review_id=expected_review)
+        (stage / "manifest.json").write_text(json.dumps(result, indent=2), encoding="utf8")
+        if out.exists() or out.is_symlink():
+            raise BridgeError("WOULD_OVERWRITE", "Choose a new folder")
+        stage.rename(out)
+    return result
+
+
+def _publish_set(out, result, rows, native, size, standard, template, props, section, detail,
+                 formats, flat, progress, manufacturing, limits, selected):
+    from . import manufacturing as shop
     try:
         out.mkdir(exist_ok=False)
     except FileExistsError:
@@ -330,7 +374,7 @@ def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
                     row["status"] = "listed"
                     continue
                 row["source"] = str(out / row["native"])
-                shop.prepare(row, target, limits)
+                shop.prepare(row, target, limits, selected)
             publish(row, target, size, standard, template, props, section,
                     detail, list(dict.fromkeys(formats)), flat and not manufacturing)
         except Exception as exc:
