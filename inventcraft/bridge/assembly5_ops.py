@@ -13,8 +13,8 @@ import os
 from typing import Any, Dict, List, Optional
 
 from ..core import asmtools, kernel, libsearch, ports as portlib
-from . import ops
-from .assembly_ops import (_apply, constraint_info, find_occurrence,
+from . import ops, assembly_assist
+from .assembly_ops import (_apply, find_interference, constraint_info, find_occurrence,
                            need_assembly, occurrence_info)
 from .errors import BridgeError
 from .workspace import Workspace
@@ -22,6 +22,12 @@ from .workspace import Workspace
 op = ops.op
 
 ACTIONS = {
+    "adopt_mount": "preview replacing grounding with two seated bores: {component, onto}",
+    "locate": "two-hole registration: {component, onto, port, onto_port, second_port, second_onto_port}",
+    "overview": "degrees of freedom, repeats, problems or links: {component?, issues_only?}",
+    "suggest": "ranked free ports: {component, onto?, slack?, align_bores?}",
+    "bolt_plan": "hardware candidates without placing files: {component, port?, kind?, size?}",
+    "verify": "page through visible interference pairs: {budget?, start?, limit?}",
     "ports": "a component's ports: {component}",
     "connect": "port to port: {component, port, onto, onto_port, offset?, "
                "flip?}",
@@ -83,7 +89,7 @@ ACTIONS = {
     "generate": "a part made to size and placed: {part bearing|shaft|gear|"
                 "gear_pair|pulley|spring, ..., onto?, onto_port?}",
 }
-READ_ONLY = ("ports", "drive", "keepouts", "clashes", "check", "calc")
+READ_ONLY = assembly_assist.QUERIES + ("ports", "drive", "keepouts", "clashes", "check", "calc")
 
 
 def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
@@ -386,6 +392,11 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         return [find_occurrence(d, t, key).id for t in held]
 
     # -- read only ---------------------------------------------------------
+    if "revision" in args and type(args["revision"]) is not int:
+        raise BridgeError("BAD_VALUE", "revision must be an integer")
+    ops._check_revision(entry, args.get("revision"))
+    if action in assembly_assist.QUERIES:
+        return assembly_assist.query(ws, entry, action, args)
     if action == "ports":
         o = occ()
         return {"doc": entry.handle, "component": o.name,
@@ -458,7 +469,18 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 "lines": report.lines()}
 
     # -- changes -----------------------------------------------------------
+    compact = action == "adopt_mount" or args.get("compact", False)
+    if compact:
+        from .assembly_ops import transform_of
+        before = {o.id: transform_of(o) for o in d.occurrences}
+        old_dof = d.last_report.dof
+        old_ids = set(before)
+
     def mutate():
+        if action == "adopt_mount":
+            return assembly_assist.adopt_mount(d, occ(), occ("onto"), args, dry_run)
+        if action == "locate":
+            return assembly_assist.locate(d, occ(), occ("onto"), args)
         if action == "connect":
             o, onto = occ(), occ("onto")
             return asmtools.connect(d, o.id, str(args.get("port", "")),
@@ -593,12 +615,31 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
     def finish(made, report):
         out: Dict[str, Any] = {"action": action,
                                "solver": report.message}
+        if action == "adopt_mount":
+            made, mount = made
+            moving = occ()
+            check = find_interference(d, budget=10, focus={moving.id},
+                                      cancelled=ws.should_cancel)
+            out.update(mount=mount, interference=check)
+            if (not check["complete"] or check.get("failed") or check["count"]
+                    or d.freedom().dof.get(moving.id) != 0
+                    or any(before[o.id] != transform_of(o) for o in d.occurrences)):
+                raise BridgeError("CONSTRAINT_FAILED", "Mount must preserve the pose, "
+                                  "remove all freedom and clear the visible clash check",
+                                  interference=check)
+            if dry_run:
+                out["apply"] = dict(doc=entry.handle, action=action, dry_run=False,
+                                    args=dict(component=moving.id, onto=occ("onto").id,
+                                              revision=entry.revision, datums=mount["datums"],
+                                              slack=args.get("slack", 0.1)))
         if action == "replace":
             out["kept"], out["lost"] = made
         elif action in ("bolted", "insert_fasteners"):
             out["joints"] = [{"lines": j.lines(), "placed": j.placed,
                               "size": j.size, "length": j.length}
                              for j in made]
+        elif action in ("locate", "adopt_mount"):
+            out["constraints"] = [constraint_info(d, c) for c in made]
         elif action == "generate":
             out.update(made)
         elif hasattr(made, "kind") and hasattr(made, "a"):
@@ -613,7 +654,21 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             out["keepout"] = made
         else:
             out["made"] = getattr(made, "name", str(made))
-        out["components"] = [occurrence_info(d, o) for o in d.occurrences]
+        if action in ("connect", "locate") and args.get("check_clashes"):
+            primary = made[0] if action == "locate" else made
+            touched = {primary.a.occurrence, primary.b.occurrence}
+            out["interference"] = find_interference(
+                d, budget=3, pair_limit=25, focus=touched, cancelled=ws.should_cancel)
+            out["interference"]["scope"] = "visible pairs involving either selected part"
+        if compact:
+            moved = [o for o in d.occurrences if before.get(o.id) != transform_of(o)]
+            out["motion"] = dict(dof_before=old_dof, dof_after=report.dof,
+                                 changed_count=len(moved),
+                                 removed=sorted(old_ids - {o.id for o in d.occurrences}),
+                                 changed=[dict(id=o.id, name=o.name, before=before.get(o.id),
+                                               after=transform_of(o)) for o in moved[:10]])
+        else:
+            out["components"] = [occurrence_info(d, o) for o in d.occurrences]
         problems = asmtools.keepout_clashes(d) if d.keepouts or \
             action == "keepout" else []
         if problems:

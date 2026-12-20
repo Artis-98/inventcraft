@@ -1132,7 +1132,7 @@ def _pair_patterns(allow: Any) -> List[Tuple[str, str]]:
 def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
                       budget: float = 45.0, start: int = 0,
                       allow: Any = None, progress=None,
-                      cancelled=None) -> Dict[str, Any]:
+                      cancelled=None, pair_limit=None, focus=None) -> Dict[str, Any]:
     """Which placed components share volume, and how much.
 
     The pairs whose boxes meet are numbered in a fixed order. A check
@@ -1149,9 +1149,14 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     names = {o.id: o.name for o in live}
     ids = list(boxes)
     near: List[Tuple[Any, Any]] = []
+    # For single-component checks, only inspect the selected rows and
+    # columns. Preserve the same pair order so continuation stays stable.
+    selected = [i for i, oid in enumerate(ids) if focus and oid in focus]
     for i, a in enumerate(ids):
         ba = boxes[a]
-        for b in ids[i + 1:]:
+        later = (ids[i + 1:] if focus is None or a in focus else
+                 [ids[j] for j in selected if j > i])
+        for b in later:
             bb = boxes[b]
             if (ba[3] < bb[0] + 1e-6 or bb[3] < ba[0] + 1e-6
                     or ba[4] < bb[1] + 1e-6 or bb[4] < ba[1] + 1e-6
@@ -1168,6 +1173,8 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     failed: List[str] = []
     at = first
     while at < len(near):
+        if pair_limit and at - first >= pair_limit:
+            break
         # one at least, so a resumed check always gets further
         if at > first and (time.perf_counter() - started > budget
                            or (cancelled and cancelled())):
