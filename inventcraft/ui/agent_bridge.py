@@ -877,8 +877,8 @@ class AgentBridge(QtCore.QObject):
 
     # the bridge's own ops --------------------------------------------------
 
-    def _op_status(self) -> Dict[str, Any]:
-        out = ops.status(self.workspace)
+    def _op_status(self, project=False) -> Dict[str, Any]:
+        out = ops.status(self.workspace, project=project)
         out["host"] = "gui"
         out["pid"] = os.getpid()
         out["agent_busy"] = self.current is not None

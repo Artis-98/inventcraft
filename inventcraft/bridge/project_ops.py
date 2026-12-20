@@ -156,15 +156,131 @@ def _assemble(ws: Workspace, path: str,
             "already_there": kept, "moved": moved}
 
 
+def project_rows(ws, rows):
+    """Report links already held by each open document, without rebuilding."""
+    for row in rows:
+        entry = ws.get(row["doc"])
+        doc = entry.document
+        row["modified"] = bool(getattr(doc, "modified", False))
+        links = {}
+        if entry.doc_type == "assembly":
+            refs = [o.ref for o in doc.active()]
+        elif entry.doc_type == "drawing":
+            refs = doc.components
+            row["stale_views"] = [v.name for s in doc.sheets for v in s.views if v.stale]
+        else:
+            refs = []
+        for ref in refs:
+            if not ref.path:
+                continue
+            path = os.path.normpath(os.path.join(doc.base_dir or "", ref.path))
+            link = links.setdefault(os.path.normcase(path), dict(path=path, quantity=0))
+            link["quantity"] += 1
+        row["references"] = list(links.values())
+
+
+def staged_project(ws, parts, assembly, timeout, dry_run, plan_id, app_open, check_clashes):
+    """Build fresh native files in a sibling directory, never edit a live tab."""
+    import hashlib
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    if not isinstance(parts, list) or not parts:
+        raise BridgeError("BAD_VALUE", "Provide at least one new part")
+    outputs = []
+    for part in parts:
+        if (not isinstance(part, dict) or not isinstance(part.get("file"), str)
+                or not isinstance(part.get("ops"), list) or not part["ops"]
+                or part.get("code") or any(not isinstance(op, dict) or
+                    op.get("op") in ("code", "import") or op.get("images")
+                    for op in part["ops"])):
+            raise BridgeError("BAD_VALUE", "Atomic projects require native part ops without "
+                              "scripts, imports or sketch images")
+        outputs.append(Path(fileformat.ensure_extension(
+            ops._absolute(part["file"], "build_project"), "part")))
+    if assembly:
+        outputs.append(Path(fileformat.ensure_extension(
+            ops._absolute(assembly, "build_project"), "assembly")))
+    folder = outputs[0].parent
+    if not folder.parent.is_dir() or any(path.parent != folder for path in outputs):
+        raise BridgeError("BAD_PATH", "Use one new folder under an existing directory")
+    if os.path.lexists(folder):
+        raise BridgeError("WOULD_OVERWRITE", "Choose a new project folder")
+    for path in outputs:
+        _free_to_write(ws, str(path), False, app_open)
+        if ws.by_path(str(path)):
+            raise BridgeError("FILE_IN_USE", "An output is open in this workspace")
+    if assembly and not any(_placings(p.get("place"), "part") for p in parts):
+        raise BridgeError("BAD_VALUE", "The requested assembly needs a placement")
+
+    # The temporary host has its own entries and cannot evict the user's tabs.
+    scratch = Workspace()
+    scratch.progress = ws.progress
+    scratch.should_cancel = ws.should_cancel
+    with TemporaryDirectory(dir=folder.parent, prefix=".ic-build-") as temp:
+        items = [dict(p, file=str(Path(temp) / path.name)) for p, path in zip(parts, outputs)]
+        target = str(Path(temp) / outputs[-1].name) if assembly else ""
+        result = _build_project(scratch, items, target, "", False, timeout, None, True)
+        for row, path in zip(result["parts"], outputs):
+            row["file"] = str(path)
+        if "assembly" in result:
+            info = result["assembly"]
+            info["file"] = str(outputs[-1])
+            if check_clashes and result["ok"]:
+                from .assembly_ops import find_interference
+                model = scratch.get(info["doc"]).document
+                check = find_interference(model, cancelled=ws.should_cancel)
+                result["interference"] = check
+                if check["count"] or check.get("failed") or not check["complete"]:
+                    result["ok"] = False
+            info.pop("doc", None)
+            info.pop("revision", None)
+        result.update(atomic=True, dry_run=dry_run, published=False, folder=str(folder))
+        if not result["ok"] or ws.should_cancel() or (assembly and "assembly" not in result):
+            result.update(ok=False, summary="Project cancelled or failed. No outputs published.")
+            return result
+        if not all((Path(temp) / path.name).is_file() for path in outputs):
+            raise BridgeError("BUILD_FAILED", "A staged output is missing")
+        stamp = json.dumps([parts, assembly, check_clashes, result["parts"], result.get("assembly")],
+                           sort_keys=True, allow_nan=False).encode()
+        result["plan_id"] = hashlib.sha256(stamp).hexdigest()
+        if plan_id and plan_id != result["plan_id"]:
+            raise BridgeError("STALE_REVISION", "The project changed. Preview it again.")
+        if dry_run:
+            result["summary"] = "Preview passed. Repeat with dry_run=false and this plan_id."
+            return result
+        if os.path.lexists(folder):
+            raise BridgeError("WOULD_OVERWRITE", "Destination appeared during the build")
+        if ws.should_cancel():
+            raise BridgeError("CANCELLED", "Stopped before publishing")
+        os.rename(temp, folder)
+        result["published"] = True
+        result["summary"] = "Published %d files. Open the saved files with open_document." % len(outputs)
+        return result
+
+
 @ops.op
 def build_project(ws: Workspace, parts: List[Dict[str, Any]],
                   assembly: str = "", shared: str = "",
                   overwrite: bool = False, timeout: float = 60.0,
                   app_open: Any = None, safe_mode: bool = False,
-                  code_allowed: bool = False) -> Dict[str, Any]:
+                  code_allowed: bool = False, atomic: bool = False,
+                  dry_run: bool = False, plan_id: str = "",
+                  check_clashes: bool = False) -> Dict[str, Any]:
     """Build and save many parts, and place them in an assembly.
     ``code_allowed``: the user read and allowed the project's code, so
     the code features it makes run without asking again."""
+    if check_clashes and not (atomic and assembly):
+        raise BridgeError("BAD_VALUE", "check_clashes requires an atomic assembly build")
+    if atomic:
+        if shared or overwrite or (not dry_run and not plan_id):
+            raise BridgeError("BAD_VALUE", "Preview first using atomic=true and dry_run=true. "
+                              "No shared code or overwrites in this mode.")
+        return staged_project(ws, parts, assembly, timeout, dry_run, plan_id, app_open,
+                              check_clashes)
+    if dry_run or plan_id:
+        raise BridgeError("BAD_VALUE", "Use atomic=true for project previews")
     from . import codepolicy
     with codepolicy.allowing(code_allowed):
         return _build_project(ws, parts, assembly, shared, overwrite,
