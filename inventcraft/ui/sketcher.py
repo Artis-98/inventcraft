@@ -2007,6 +2007,18 @@ class SketchEditor(QtCore.QObject):
         self.live.dismiss()
         self._touch()
 
+    def _ordered_axis_points(self, a: int, b: int, axis: str) -> List[int]:
+        """Order two points low-to-high along ``axis`` ('x' or 'y').
+
+        ``distance_x`` and ``distance_y`` are signed (``p1 - p0 = value``),
+        so positive typed widths/heights must point from the lesser coordinate
+        to the greater one to keep the shape on the side the cursor chose.
+        """
+        pa, pb = self.sketch.points[a], self.sketch.points[b]
+        if (pb.x < pa.x) if axis == "x" else (pb.y < pa.y):
+            return [b, a]
+        return [a, b]
+
     def _dimension_created(self, tool: str, created: List[int],
                            start, end, locked: List[Optional[str]]) -> None:
         """Turn typed heads-up values into real driving dimensions."""
@@ -2015,11 +2027,15 @@ class SketchEditor(QtCore.QObject):
             bottom = s.entities[created[0]].points
             left = s.entities[created[3]].points
             if locked and locked[0]:
-                self._add_dimension("distance_x", [bottom[0], bottom[1]], [],
-                                    abs(end[0] - start[0]), locked[0])
+                self._add_dimension(
+                    "distance_x",
+                    self._ordered_axis_points(bottom[0], bottom[1], "x"), [],
+                    abs(end[0] - start[0]), locked[0])
             if len(locked) > 1 and locked[1]:
-                self._add_dimension("distance_y", [left[1], left[0]], [],
-                                    abs(end[1] - start[1]), locked[1])
+                self._add_dimension(
+                    "distance_y",
+                    self._ordered_axis_points(left[1], left[0], "y"), [],
+                    abs(end[1] - start[1]), locked[1])
         elif tool == "circle" and created:
             if locked and locked[0]:
                 self._add_dimension("diameter", [], [created[0]],
@@ -2068,11 +2084,15 @@ class SketchEditor(QtCore.QObject):
             bottom = s.entities[lines[0]].points
             left = s.entities[lines[3]].points
             if value(1, 0):
-                self._add_dimension("distance_x", [bottom[0], bottom[1]], [],
-                                    0.0, value(1, 0))
+                self._add_dimension(
+                    "distance_x",
+                    self._ordered_axis_points(bottom[0], bottom[1], "x"), [],
+                    0.0, value(1, 0))
             if value(1, 1):
-                self._add_dimension("distance_y", [left[1], left[0]], [],
-                                    0.0, value(1, 1))
+                self._add_dimension(
+                    "distance_y",
+                    self._ordered_axis_points(left[1], left[0], "y"), [],
+                    0.0, value(1, 1))
         elif tool in ("rect3", "rect3_centre") and len(lines) >= 4:
             first = s.entities[lines[0]].points
             second = s.entities[lines[1]].points
