@@ -122,6 +122,10 @@ def _slow_integrate(piece, what):
     return orig_integrate(piece, what)
 
 
+# the app has the workers loaded long before anything is selected, so
+# their one-off import is not part of what a click costs
+from inventcraft.core import workers  # noqa: E402,F401
+
 kernel._integrate = _slow_integrate
 try:
     t0 = time.perf_counter()

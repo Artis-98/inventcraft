@@ -1,12 +1,15 @@
 """Run with python -m unittest discover -s tests -p test_agent_setup.py."""
 import json
 from pathlib import Path
+import sys
 import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
 
-from inventcraft.mcp import setup
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from inventcraft.mcp import setup  # noqa: E402
 
 
 class SetupTests(unittest.TestCase):
