@@ -4888,6 +4888,9 @@ class SketchEditor(QtCore.QObject):
         # and a point placed on its own, which is nothing but its dot.
         centres = {ent.points[0] for ent in s.entities.values()
                    if ent.kind in ("circle", "arc", "ellipse") and ent.points}
+        spline_verts = {pid for ent in s.entities.values()
+                        if ent.kind in ("spline", "conic")
+                        for pid in ent.points}
         used = {pid for ent in s.entities.values() for pid in ent.points}
         for pid, p in s.points.items():
             colour, size = None, 3.2
@@ -4909,6 +4912,22 @@ class SketchEditor(QtCore.QObject):
                 colour = (C.sketch_line if s.point_constrained(pid)
                           else C.sketch_free)
                 size, marker = 3.5, Aspect_TypeOfMarker.Aspect_TOM_PLUS
+            elif pid in spline_verts:
+                # Smooth splines/conics have no visual corners at their fit
+                # vertices, so show a minimalistic handle in sketch edit mode
+                # that can be spotted and dragged directly.
+                owners = [eid for eid, ent in s.entities.items()
+                          if ent.kind in ("spline", "conic")
+                          and pid in ent.points]
+                if owners and all(s.entities[e].construction for e in owners):
+                    colour = C.sketch_construction
+                elif owners and all(e in projected for e in owners):
+                    colour = C.sketch_projected
+                elif s.point_constrained(pid):
+                    colour = C.sketch_line
+                else:
+                    colour = C.sketch_free
+                size, marker = 2.8, Aspect_TypeOfMarker.Aspect_TOM_O_POINT
             elif pid not in used:
                 colour = (C.sketch_line if s.point_constrained(pid)
                           else C.sketch_free)
