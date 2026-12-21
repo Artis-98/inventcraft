@@ -2478,6 +2478,53 @@ class SketchEditor(QtCore.QObject):
         self.solve()
         return not self.sketch.conflicting
 
+    def adjacent_spline_pair(self) -> Optional[Tuple[int, int]]:
+        """When exactly 2 adjacent vertices of a spline are selected, return
+        ``(spline_eid, first_index)`` so a new vertex can be inserted halfway
+        between them."""
+        if self.sketch is None or len(self.selected_points) != 2:
+            return None
+        pair = set(self.selected_points)
+        for eid, ent in self.sketch.entities.items():
+            if ent.kind != "spline" or len(ent.points) < 2:
+                continue
+            for i in range(len(ent.points) - 1):
+                if {ent.points[i], ent.points[i + 1]} == pair:
+                    return (eid, i)
+        return None
+
+    def insert_spline_vertex(
+        self, eid: int, uv: Optional[Tuple[float, float]] = None,
+        after_index: Optional[int] = None,
+    ) -> Optional[int]:
+        """Insert a fit vertex on spline ``eid`` with full undo/redo support."""
+        if not self.active or self.sketch is None:
+            return None
+        self.begin_change()
+        pid = self.sketch.insert_spline_vertex(
+            eid, position=uv, after_index=after_index)
+        if pid is None:
+            self.discard_change()
+            return None
+        self.selected_entities = []
+        self.selected_points = [pid]
+        self._touch()
+        return pid
+
+    def delete_spline_vertex(self, eid: int, pid: int) -> bool:
+        """Delete one fit vertex from spline ``eid`` with undo/redo support."""
+        if not self.active or self.sketch is None:
+            return False
+        if not self.sketch.can_remove_spline_vertex(eid, pid):
+            return False
+        self.begin_change()
+        if not self.sketch.remove_spline_vertex(eid, pid):
+            self.discard_change()
+            return False
+        self.selected_points = [p for p in self.selected_points if p != pid]
+        self._touch()
+        return True
+
     def delete_constraint(self, cid: int) -> bool:
         """Drop one constraint, leaving the geometry it held alone."""
         if self.sketch is None or cid not in self.sketch.constraints:

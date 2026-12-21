@@ -7285,6 +7285,39 @@ class MainWindow(QtWidgets.QMainWindow):
                 pick_geometry)
             menu.addSeparator()
 
+        # Right-clicking a spline (or having 2 adjacent spline vertices
+        # selected) offers Insert Vertex / Delete Vertex directly.
+        if cid is None and badge is None:
+            spline_hit = self._spline_under_menu()
+            adj_pair = self.editor.adjacent_spline_pair()
+            added_spline_action = False
+            if spline_hit is not None:
+                seid, spid, suv = spline_hit
+                if spid is not None and self.editor.sketch.can_remove_spline_vertex(seid, spid):
+                    menu.addAction(
+                        icons.icon("delete", 16), "Delete Vertex"
+                    ).triggered.connect(
+                        lambda _=False, e=seid, p=spid:
+                        self.editor.delete_spline_vertex(e, p))
+                    added_spline_action = True
+                if spid is None:
+                    menu.addAction(
+                        icons.icon("point", 16), "Insert Vertex"
+                    ).triggered.connect(
+                        lambda _=False, e=seid, uv=suv:
+                        self.editor.insert_spline_vertex(e, uv=uv))
+                    added_spline_action = True
+            elif adj_pair is not None:
+                seid, sidx = adj_pair
+                menu.addAction(
+                    icons.icon("point", 16), "Insert Vertex"
+                ).triggered.connect(
+                    lambda _=False, e=seid, idx=sidx:
+                    self.editor.insert_spline_vertex(e, after_index=idx))
+                added_spline_action = True
+            if added_spline_action:
+                menu.addSeparator()
+
         # OK comes first, because the common thing to want after drawing a
         # run of lines is to stop.  It is only offered when a tool is
         # actually running - with nothing going on there is nothing to OK.
@@ -7303,6 +7336,27 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addAction(icons.icon("finish", 16),
                        "Finish Sketch").triggered.connect(self.finish_sketch)
         return menu
+
+    def _spline_under_menu(self):
+        """``(spline_eid, vertex_pid_or_None, uv)`` under the right-click."""
+        editor = self.editor
+        if not editor.active or editor.sketch is None:
+            return None
+        where = getattr(self.viewport, "_menu_pos", None)
+        if where is None:
+            return None
+        uv = self.viewport.plane_point(where.x(), where.y())
+        if uv is None:
+            return None
+        eid, pid = editor.pick(uv[0], uv[1])
+        s = editor.sketch
+        if pid is not None:
+            for seid, ent in s.entities.items():
+                if ent.kind == "spline" and pid in ent.points:
+                    return (seid, pid, uv)
+        if eid is not None and eid in s.entities and s.entities[eid].kind == "spline":
+            return (eid, None, uv)
+        return None
 
     def _badge_under_menu(self) -> Optional[int]:
         """The constraint symbol the right click was on, if any."""

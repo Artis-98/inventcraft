@@ -102,6 +102,95 @@ check("dragging a fixed vertex does not push a no-op undo step",
       len(ed._undo_stack) == undo_len_before,
       (undo_len_before, len(ed._undo_stack)))
 
+# 4. Insert Vertex on a spline via right-click context menu (between vertices 1 and 2)
+from PySide6 import QtCore
+
+s.points[interior_pid].fixed = False
+win.resize(1000, 700)
+win.show()
+win.viewport.fit_all()
+for _ in range(5):
+    app.processEvents()
+
+# Pick a point on the spline between vertex 1 (30, 48) and vertex 2 (55, 20)
+poly = s.entity_polyline(sp_id, 64)
+mid_sample = poly[len(poly) // 2]
+sx, sy = win.viewport.project(s.plane.to_3d(mid_sample[0], mid_sample[1]))
+win.viewport._menu_pos = QtCore.QPoint(int(round(sx)), int(round(sy)))
+
+menu = win.build_sketch_menu(QtWidgets.QMenu())
+actions = {a.text(): a for a in menu.actions() if a.text()}
+check("right-clicking a spline offers 'Insert Vertex' in the context menu",
+      "Insert Vertex" in actions, list(actions))
+
+if "Insert Vertex" in actions:
+    before_count = len(s.entities[sp_id].points)
+    actions["Insert Vertex"].trigger()
+    after_pts = s.entities[sp_id].points
+    check("triggering 'Insert Vertex' adds a vertex between the surrounding vertices",
+          len(after_pts) == before_count + 1
+          and after_pts[2] in ed.selected_points,
+          (before_count, len(after_pts), ed.selected_points))
+    # Ctrl+Z undoes the inserted vertex and Ctrl+Y brings it back
+    win.undo()
+    check("Ctrl+Z undoes inserted spline vertex",
+          len(s.entities[sp_id].points) == before_count,
+          len(s.entities[sp_id].points))
+    win.redo()
+    check("Ctrl+Y redoes inserted spline vertex",
+          len(s.entities[sp_id].points) == before_count + 1,
+          len(s.entities[sp_id].points))
+
+# 5. Selecting 2 adjacent vertices and right-clicking offers 'Insert Vertex' between them
+win.viewport._menu_pos = None
+v0, v1 = s.entities[sp_id].points[0], s.entities[sp_id].points[1]
+ed.selected_points = [v0, v1]
+ed.selected_entities = []
+menu2 = win.build_sketch_menu(QtWidgets.QMenu())
+actions2 = {a.text(): a for a in menu2.actions() if a.text()}
+check("selecting 2 adjacent spline vertices offers 'Insert Vertex'",
+      "Insert Vertex" in actions2, list(actions2))
+if "Insert Vertex" in actions2:
+    before_count = len(s.entities[sp_id].points)
+    actions2["Insert Vertex"].trigger()
+    check("inserting between 2 selected vertices places new vertex at index 1",
+          len(s.entities[sp_id].points) == before_count + 1
+          and s.entities[sp_id].points[0] == v0
+          and s.entities[sp_id].points[2] == v1,
+          s.entities[sp_id].points)
+
+# 6. Right-clicking directly on an interior spline vertex offers 'Delete Vertex'
+del_pid = s.entities[sp_id].points[1]
+dp = s.points[del_pid]
+dx, dy = win.viewport.project(s.plane.to_3d(dp.x, dp.y))
+win.viewport._menu_pos = QtCore.QPoint(int(round(dx)), int(round(dy)))
+ed.selected_points = []
+menu3 = win.build_sketch_menu(QtWidgets.QMenu())
+actions3 = {a.text(): a for a in menu3.actions() if a.text()}
+check("right-clicking a spline vertex offers 'Delete Vertex'",
+      "Delete Vertex" in actions3, list(actions3))
+if "Delete Vertex" in actions3:
+    before_count = len(s.entities[sp_id].points)
+    actions3["Delete Vertex"].trigger()
+    check("triggering 'Delete Vertex' removes that vertex cleanly",
+          len(s.entities[sp_id].points) == before_count - 1
+          and del_pid not in s.entities[sp_id].points,
+          s.entities[sp_id].points)
+
+# 7. Inserting a vertex into a closed spline keeps it closed
+closed_id = s.add_spline([(0.0, -40.0), (20.0, -25.0), (40.0, -40.0), (20.0, -55.0)],
+                         closed=True)
+if hasattr(s, "insert_spline_vertex"):
+    c_before = len(s.entities[closed_id].points)
+    ins_pid = s.insert_spline_vertex(closed_id, (10.0, -30.0))
+    c_pts = s.entities[closed_id].points
+    check("inserting a vertex on a closed spline keeps it closed",
+          ins_pid is not None and len(c_pts) == c_before + 1
+          and c_pts[0] == c_pts[-1],
+          c_pts)
+else:
+    check("Sketch.insert_spline_vertex exists", False, "missing method")
+
 print()
 print("all passed" if not FAILS else f"FAILED: {FAILS}")
 sys.exit(1 if FAILS else 0)
