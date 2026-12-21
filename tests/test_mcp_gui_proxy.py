@@ -149,7 +149,7 @@ async def when_off(s):
     return st, payload(r)
 
 
-st, made = scenario([], when_off)
+st, made = scenario(["--host", "auto"], when_off)
 check("status says no app is connected",
       st["gui_host"]["connected"] is False, st.get("gui_host"))
 check("auto then makes the document headless", made.get("doc") == "d1", made)
@@ -185,7 +185,7 @@ async def with_app(s):
     return out
 
 
-out = scenario([], with_app)
+out = scenario(["--host", "auto"], with_app)
 check("status says the app is connected", out["status"]["gui_host"][
     "connected"] is True, out["status"].get("gui_host"))
 check("auto makes the new document in the app", out["new"].get("doc") == "g1",
@@ -213,7 +213,7 @@ async def script_and_more(s):
 
 
 n0 = len(d._undo)
-out = scenario([], script_and_more)
+out = scenario(["--host", "auto"], script_and_more)
 check("model_tree reads the app's document", out["tree"].get("doc") == "g1"
       and len(out["tree"]["features"]) == 2, out["tree"])
 check("run_script on an app document works", not out["script_error"]
@@ -430,7 +430,7 @@ async def selecting(s):
     return out
 
 
-out = scenario([], selecting, on_message)
+out = scenario(["--host", "auto"], selecting, on_message)
 check("the server advertises resource subscriptions", out["subscribe_cap"])
 check("nothing is announced while nothing happens", out["quiet"] == 0,
       updates)
@@ -470,7 +470,7 @@ from mcp.client.subscriptions import ResourceUpdated  # noqa: E402
 
 async def listening():
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "inventcraft.mcp"], cwd=ROOT,
+        command=sys.executable, args=["-m", "inventcraft.mcp", "--host", "auto"], cwd=ROOT,
         env=dict(os.environ, PYTHONPATH=ROOT))
     out = {}
     async with Client(params) as client:
@@ -505,6 +505,8 @@ async def headless_flag(s):
     return payload(r)
 
 
+made = scenario([], headless_flag)
+check("default stays headless even with the app there", made.get("doc") == "d1", made)
 made = scenario(["--host", "headless"], headless_flag)
 check("--host headless makes it headless even with the app there",
       made.get("doc") == "d1", made)

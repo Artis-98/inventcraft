@@ -2,7 +2,7 @@
   "mcpServers": {
     "inventcraft": {
       "command": "/path/to/inventcraft/.venv/bin/python",
-      "args": ["-m", "inventcraft.mcp"],
+      "args": ["-m", "inventcraft.mcp", "--host", "headless", "--tools", "all"],
       "cwd": "/path/to/inventcraft",
       "env": {"PYTHONPATH": "/path/to/inventcraft"}
     }

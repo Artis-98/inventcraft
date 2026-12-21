@@ -1,12 +1,22 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "inventcraft": {
-      "type": "local",
-      "command": ["/path/to/inventcraft/.venv/bin/python", "-m", "inventcraft.mcp"],
-      "enabled": true,
-      "timeout": 120000,
-      "environment": {"PYTHONPATH": "/path/to/inventcraft"}
+    "servers": {
+      "inventcraft": {
+        "type": "local",
+        "command": [
+          "/path/to/inventcraft/.venv/bin/python",
+          "-m",
+          "inventcraft.mcp",
+          "--host",
+          "headless",
+          "--tools",
+          "all"
+        ],
+        "environment": {
+          "PYTHONPATH": "/path/to/inventcraft"
+        }
+      }
     }
   }
 }

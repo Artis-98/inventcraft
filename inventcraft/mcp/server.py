@@ -44,6 +44,8 @@ What you build lands in the part's feature tree as ordinary features that
 a person can open and edit, so build a design, not only a shape.
 
 Start with status(capabilities=True) for enabled groups and workflows.
+In headless mode keep the desktop untouched. Use render_view for visual
+checks, save the native model and report its path and inspection results.
 The loop: new_document() -> parameters and requirements() first ->
 build() (one call = one all-or-nothing change) -> read the summary line ->
 inspect(expected=...) -> render_view() -> refine with properties(),
@@ -94,9 +96,9 @@ server = MCPServer(name=APP_NAME, instructions=INSTRUCTIONS,
 host = HostClient()
 # the running app, when it is there and paired (Preferences > AI)
 gui = GuiClient()
-# where NEW documents are made: auto (the app if it is connected, else a
+# where NEW documents are made: headless by default, auto (the app if it is connected, else a
 # headless host), headless, or gui (the app, or an error). Set by --host.
-HOST_MODE = "auto"
+HOST_MODE = "headless"
 # which host the last document call went to: what a call that names no
 # document means
 _last_where = ""
@@ -302,6 +304,9 @@ def _call_on(where: str, method: str, params: Dict[str, Any],
     params = {k: v for k, v in params.items() if v is not None}
     try:
         if where == "gui":
+            if HOST_MODE == "headless":
+                return _failed({"kind": "GUI_DISABLED",
+                                "message": "Desktop handles require --host gui or auto."})
             result = gui.call(method, params, progress=progress)
         else:
             result = host.call(method, params, progress=progress)
@@ -3705,12 +3710,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     if argv and argv[0] in ("install-skill", "write-skill"):
         from . import skills
         return skills.main(list(argv))
-    parser = argparse.ArgumentParser(prog="inventcraft-mcp")
+    if argv and argv[0] == "part":
+        from . import part_job
+        return part_job.main(argv[1:])
+    if argv and argv[0] == "setup":
+        from . import setup
+        return setup.main(argv[1:])
+    parser = argparse.ArgumentParser(
+        prog="inventcraft-mcp",
+        epilog="Use setup --help for client registration or part --help for a "
+               "one-shot background build without client configuration.")
     parser.add_argument("--transport", default="stdio",
                         choices=("stdio", "streamable-http"))
     parser.add_argument(
-        "--host", default="auto", choices=("auto", "headless", "gui"),
-        help="where NEW documents are made: auto (in the running "
+        "--host", default="headless", choices=("auto", "headless", "gui"),
+        help="where NEW documents are made: headless by default, auto (in the running "
              "InventCraft when it is connected and has agents allowed, "
              "else in a headless host), headless, or gui (the app, or an "
              "error). A document open in the app is always edited there.")
