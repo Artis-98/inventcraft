@@ -46,6 +46,7 @@ async def _run(steps: List[Tuple[str, float, str]], tmp: str) -> None:
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     exe, args = _command()
+    args += ["--host", "headless", "--tools", "all"]
     env = dict(os.environ)
     env["INVENTCRAFT_ALLOW_DIRS"] = tmp
     here = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -75,9 +76,14 @@ async def _run(steps: List[Tuple[str, float, str]], tmp: str) -> None:
                  need <= names, "missing %s" % sorted(need - names))
 
             t = time.time()
+            status = _payload(await session.call_tool("status", {}))
+            step("headless with desktop disconnected", t,
+                 status.get("host_mode") == "headless"
+                 and status.get("gui_host", {}).get("connected") is False)
+            t = time.time()
             made = _payload(await session.call_tool("new_document", {}))
             doc = made.get("doc", "")
-            step("new_document", t, bool(doc), json.dumps(made)[:200])
+            step("new_document", t, doc.startswith("d"), json.dumps(made)[:200])
 
             t = time.time()
             ops = [

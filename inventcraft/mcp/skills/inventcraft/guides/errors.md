@@ -56,6 +56,7 @@ passed `keep_partial`.
 | `FILE_IN_USE` | A file to be written is open with unsaved changes. | save_document() or close_document() it first. |
 | `FILE_OPEN_IN_APP` | A save or export from a headless host would write over a file the app has open. | Edit the app's copy (its g handle) and save from there, or use another path. |
 | `FLAT_FAILED` | The sheet cannot be laid flat: a bend that is not round, a corner between bends with no relief, or not one thickness throughout. | sheet_check() says what is wrong; let flanges that meet relieve themselves or add a corner_seam. |
+| `GUI_DISABLED` | This server runs headless (the default), so it does not touch documents open in the app. | Work on a headless document (new_document or open_document); for the user's window restart the server with --host gui or --host auto. |
 | `GUI_HOST_UNAVAILABLE` | The app's bridge is not reachable: the app is not running, or Preferences > AI > Allow agents is off. | Ask the user to start InventCraft and turn Allow agents on; or work headless (--host headless). |
 | `GUI_PAIRING_FAILED` | The app's bridge refused this server's secret. | Turn Allow agents off and on in the app to make a new pairing, then try again. |
 | `HAS_DEPENDENTS` | Removing a feature others use. | The error names them; pass delete_dependents, or "dependents":"remove" in a remove op. |

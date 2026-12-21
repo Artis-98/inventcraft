@@ -329,6 +329,11 @@ KINDS: Dict[str, Tuple[str, str]] = {
                              "Ask the user to start InventCraft and turn "
                              "Allow agents on; or work headless "
                              "(--host headless)."),
+    "GUI_DISABLED": ("This server runs headless (the default), so it "
+                     "does not touch documents open in the app.",
+                     "Work on a headless document (new_document or "
+                     "open_document); for the user's window restart "
+                     "the server with --host gui or --host auto."),
     "GUI_PAIRING_FAILED": ("The app's bridge refused this server's "
                            "secret.",
                            "Turn Allow agents off and on in the app to "

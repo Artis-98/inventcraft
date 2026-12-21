@@ -1,0 +1,46 @@
+{
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "s",
+      "plane": "XY",
+      "entities": [
+        {
+          "rect": {
+            "center": [
+              0,
+              0
+            ],
+            "size": [
+              40,
+              30
+            ]
+          }
+        },
+        {
+          "circle": {
+            "center": [
+              0,
+              0
+            ],
+            "d": 8
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "id": "e",
+      "sketch": "$s",
+      "distance": 5
+    }
+  ],
+  "expected": {
+    "bbox": [
+      40,
+      30,
+      5
+    ],
+    "solids": 1
+  }
+}

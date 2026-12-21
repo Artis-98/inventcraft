@@ -18,7 +18,7 @@ Inventor & Fusion Import plugin.** [Supported files and how to enable it](#open-
 [![MCP for AI agents](https://img.shields.io/badge/AI%20agents-MCP-7b4fd6)](docs/MCP.md)
 [![Kernel: OpenCASCADE](https://img.shields.io/badge/kernel-OpenCASCADE-0d807e)](https://dev.opencascade.org)
 
-### [Download](https://ic.iiteg.com) &nbsp;·&nbsp; [Website](https://ic.iiteg.com) &nbsp;·&nbsp; [Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp; [Plugins](docs/plugins.md) &nbsp;·&nbsp; [AI agents](docs/MCP.md) &nbsp;·&nbsp; [Examples](examples)
+### [Download](https://ic.iiteg.com) &nbsp;·&nbsp; [Website](https://ic.iiteg.com) &nbsp;·&nbsp; [Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp; [Plugins](docs/plugins.md) &nbsp;·&nbsp; [AI agents](docs/agent-quickstart.md) &nbsp;·&nbsp; [Examples](examples)
 
 <img src="docs/readme/excavator-block.jpg" alt="A four leg walking excavator designed in InventCraft, one wheel up on a block" width="100%">
 
@@ -219,6 +219,10 @@ multi-selection visibility and editable drawing section lines.
 [Read the current changelog](https://ic.iiteg.com/changelog.html).
 
 ## Use it from an AI agent (MCP)
+
+[Design a part from a desktop agent](docs/agent-quickstart.md) with a
+background build, editable model, inspection and preview. For interactive
+work use **Preferences → AI → Choose project and connect**.
 
 InventCraft ships an [MCP](https://modelcontextprotocol.io) server, so Claude
 Code, Claude Desktop, Cursor, OpenCode or any MCP client can design parts,

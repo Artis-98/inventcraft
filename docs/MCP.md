@@ -40,6 +40,10 @@ note; the pictures below came from `render_view`.
 
 ## Install
 
+[Quick start for desktop agents](agent-quickstart.md) covers installation,
+direct part jobs and project setup. The default host is now headless.
+Existing users who want automatic desktop pairing must add `--host auto`.
+
 From source: a Python 3.14 virtual environment with the project's
 requirements (`cadquery-ocp`, `PySide6`, `numpy`) plus the `mcp` SDK.
 Nothing else is needed: the server starts a windowless copy of InventCraft
@@ -67,7 +71,7 @@ paths. Add `"--tools", "all"` to `args` for the opt-in groups, `"--allow-dir",
 say where files may go: the client's *roots*, or `--allow-dir` (see
 [Safety model](#safety-model)).
 
-**OpenCode.** Copy [examples/mcp/opencode.json](../examples/mcp/opencode.json).
+**OpenCode.** Use [project setup](agent-quickstart.md) or the [examples](../examples/mcp/README.md).
 
 **Installed build.** `InventCraft.exe --mcp [options]` takes the same
 options.
@@ -107,7 +111,7 @@ Off by default. To let an agent edit what is open in InventCraft:
    and the pipe's name) to its config folder, `%APPDATA%\IITEG\InventCraft`;
    only your user can read it, and it is deleted when you untick the box
    or close the app. Each time it is switched on the secret is new.
-2. Run the server as usual. It finds the file and pairs by itself. The
+2. Run the server with `--host gui` or `--host auto`. It finds the file and pairs by itself. The
    `status` tool then shows `gui_host.connected`, and the app's documents
    have handles `g1`, `g2`... (headless ones `d1`...).
 

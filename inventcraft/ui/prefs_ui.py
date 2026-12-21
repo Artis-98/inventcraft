@@ -510,6 +510,67 @@ class PreferencesDialog(QtWidgets.QDialog):
             "Off by default. Turning it on makes a new secret each time, "
             "in the file below; only programs that can read it can pair.")
         outer.addWidget(self.agents_box)
+        clients = QtWidgets.QComboBox()
+        for label, key in [("OpenCode 2", "opencode"), ("Claude Code", "claude"),
+                           ("Codex", "codex"), ("Cursor", "cursor"),
+                           ("OpenCode (legacy)", "opencode-legacy")]:
+            clients.addItem(label, key)
+        live = QtWidgets.QCheckBox("Work in this window (requires Allow agents)")
+        connect = QtWidgets.QPushButton("Choose project and connect…")
+        result = QtWidgets.QLabel("Background modelling works with Allow agents off.")
+        result.setWordWrap(True)
+        result.setTextFormat(QtCore.Qt.PlainText)
+        result.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(clients)
+        row.addWidget(connect)
+        outer.addLayout(row)
+        outer.addWidget(live)
+        outer.addWidget(result)
+
+        def start():
+            from concurrent.futures import ThreadPoolExecutor
+            from ..mcp.setup import CLIENTS, configure
+
+            folder = QtWidgets.QFileDialog.getExistingDirectory(page, "Choose CAD project")
+            if not folder:
+                return
+            client = clients.currentData()
+            mode = "live desktop" if live.isChecked() else "background"
+            answer = QtWidgets.QMessageBox.question(
+                page, "Connect " + clients.currentText(),
+                f"Test CAD and add a {mode} server with all tool groups to\n"
+                f"{os.path.join(folder, CLIENTS[client])}?\n\n"
+                "This grants access to the project. Only use a trusted folder.",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No)
+            if answer != QtWidgets.QMessageBox.Yes:
+                return
+            for widget in (clients, live, connect):
+                widget.setEnabled(False)
+            result.setText("Testing a sample part in the background…")
+            pool = ThreadPoolExecutor(max_workers=1)
+            future = pool.submit(configure, client, folder, live.isChecked())
+            pool.shutdown(wait=False)
+            timer = QtCore.QTimer(page)
+
+            def done():
+                if not future.done():
+                    return
+                timer.stop()
+                timer.deleteLater()
+                for widget in (clients, live, connect):
+                    widget.setEnabled(True)
+                try:
+                    result.setText(future.result())
+                except Exception as exc:
+                    result.setText(f"Setup failed. {exc}")
+
+            timer.timeout.connect(done)
+            timer.start(200)
+
+        connect.clicked.connect(start)
+
         where = QtWidgets.QLabel(
             "Pairing secret, readable only by you, removed when this is "
             "turned off or the program closes:\n%s" % pairing.pairing_path())

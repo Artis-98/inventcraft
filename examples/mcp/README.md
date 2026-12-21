@@ -9,6 +9,8 @@ claude mcp add inventcraft -- /path/to/inventcraft/.venv/bin/python -m inventcra
 ```
 
 - `mcp.json`: Claude Code (`.mcp.json`), Claude Desktop, Cursor, any `mcpServers` client.
-- `opencode.json`: OpenCode.
+- `opencode.json`: OpenCode 2 (mcp.servers).
+- `opencode-legacy.json`: older clients with entries directly under mcp.
+- `plate.json`: [direct background build](../../docs/agent-quickstart.md).
 
 Full guide: [docs/MCP.md](../../docs/MCP.md).
