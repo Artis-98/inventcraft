@@ -1781,20 +1781,26 @@ class Sketch:
 
     # -- offsetting ---------------------------------------------------------
 
-    def offset_chain(self, eid: int) -> Tuple[List[Tuple[int, bool]], bool]:
+    def offset_chain(
+        self, eid: int, allowed: Optional[Set[int]] = None,
+    ) -> Tuple[List[Tuple[int, bool]], bool]:
         """The run of connected lines and arcs ``eid`` is part of, in order.
 
         Inventor offsets the whole loop a curve belongs to, so a rectangle
         comes out as a rectangle rather than as one loose side.  Each entry
         is an entity and whether the run goes through it in its own
         direction, start to end; the flag says whether the run closes.
-        Ends meeting at the same spot count as joined, whether they share a
-        point or are held together by a coincident constraint.  The run
-        stops where three or more curves meet, as there is no saying which
-        way it would go on.
+        At a corner, curves that share the exact same point ID are followed
+        first so unrelated geometry snapped to that corner via a coincident
+        constraint (such as a smaller corner rectangle or branch line) does
+        not break the loop.  If a junction still has multiple candidates and
+        the greedy walk cannot close, a bounded cycle search finds the
+        cleanest closed loop containing ``eid``.
         """
         picked = self.entities.get(eid)
         if picked is None:
+            return [], False
+        if allowed is not None and eid not in allowed:
             return [], False
         if picked.kind == "circle":
             return [(eid, True)], True
@@ -1806,11 +1812,14 @@ class Sketch:
                 return entity.points[0], entity.points[1]
             return entity.points[1], entity.points[2]
 
-        usable = {i: ends(e) for i, e in self.entities.items()
-                  if e.kind in ("line", "arc")
-                  and e.construction == picked.construction}
+        usable = {
+            i: ends(e) for i, e in self.entities.items()
+            if e.kind in ("line", "arc")
+            and e.construction == picked.construction
+            and (allowed is None or i in allowed)
+        }
 
-        def meeting(pid: int, skip: int) -> List[Tuple[int, int]]:
+        def spatial_meeting(pid: int, skip: int) -> List[Tuple[int, int]]:
             here = self.points[pid]
             out = []
             for other, pair in usable.items():
@@ -1823,14 +1832,61 @@ class Sketch:
                         out.append((other, which))
             return out
 
+        def meeting(pid: int, skip: int) -> List[Tuple[int, int]]:
+            # Prefer exact shared Point.id connectivity: a rectangle's sides
+            # share their corner Point.ids, while a second rectangle or line
+            # snapped to that corner gets new Point.ids tied by coincident.
+            exact = [
+                (other, which)
+                for other, pair in usable.items()
+                if other != skip
+                for which in (0, 1)
+                if pair[which] == pid
+            ]
+            if len(exact) == 1:
+                return exact
+            return spatial_meeting(pid, skip)
+
+        def tangent_dir(ent_id: int, fwd: bool, at_end: bool
+                        ) -> Optional[Tuple[float, float]]:
+            poly = self.entity_polyline(ent_id, 16)
+            if len(poly) < 2:
+                return None
+            if not fwd:
+                poly = list(reversed(poly))
+            a, b = (poly[-2], poly[-1]) if at_end else (poly[0], poly[1])
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            n = math.hypot(dx, dy)
+            return (dx / n, dy / n) if n > 1e-12 else None
+
+        def loop_area(run: List[Tuple[int, bool]]) -> float:
+            pts = []
+            for ent_id, fwd in run:
+                poly = self.entity_polyline(ent_id, 8)
+                if not fwd:
+                    poly = list(reversed(poly))
+                if poly:
+                    pts.extend(poly[:-1])
+            if len(pts) < 3:
+                return 0.0
+            area = 0.0
+            for i in range(len(pts)):
+                x1, y1 = pts[i]
+                x2, y2 = pts[(i + 1) % len(pts)]
+                area += x1 * y2 - x2 * y1
+            return abs(area) * 0.5
+
         chain: List[Tuple[int, bool]] = [(eid, True)]
         seen = {eid}
         closed = False
+        hit_junction = False
         current, forward = eid, True
         while True:
             tail = usable[current][1 if forward else 0]
             found = meeting(tail, current)
             if len(found) != 1:
+                if len(found) > 1:
+                    hit_junction = True
                 break
             other, which = found[0]
             if other == eid:
@@ -1848,6 +1904,8 @@ class Sketch:
                 head = usable[current][0 if forward else 1]
                 found = meeting(head, current)
                 if len(found) != 1:
+                    if len(found) > 1:
+                        hit_junction = True
                     break
                 other, which = found[0]
                 if other in seen:
@@ -1856,6 +1914,55 @@ class Sketch:
                 chain.insert(0, (other, forward))
                 seen.add(other)
                 current = other
+
+        # Fallback: when a multi-way junction broke the greedy walk, search for
+        # a clean closed cycle containing ``eid`` (preferring fewest edges,
+        # tie-broken by largest enclosed area).
+        if not closed and hit_junction:
+            start_head = self.points[usable[eid][0]]
+            best_loop: Optional[List[Tuple[int, bool]]] = None
+            best_key = None
+            visits = [0]
+
+            def dfs(run: List[Tuple[int, bool]], used: Set[int]) -> None:
+                nonlocal best_loop, best_key
+                if visits[0] >= 512 or len(run) > 64:
+                    return
+                visits[0] += 1
+                cur_id, cur_fwd = run[-1]
+                tail_pid = usable[cur_id][1 if cur_fwd else 0]
+                tail_pt = self.points[tail_pid]
+                if (len(run) >= 2
+                        and math.hypot(tail_pt.x - start_head.x,
+                                       tail_pt.y - start_head.y) <= POINT_MERGE_TOL):
+                    key = (len(run), -loop_area(run))
+                    if best_key is None or key < best_key:
+                        best_key = key
+                        best_loop = list(run)
+                    return
+                if best_key is not None and len(run) >= best_key[0]:
+                    return
+                in_dir = tangent_dir(cur_id, cur_fwd, at_end=True)
+                for nxt_id, which in spatial_meeting(tail_pid, cur_id):
+                    if nxt_id in used:
+                        continue
+                    nxt_fwd = which == 0
+                    # Reject exact 180-degree collinear backtracking
+                    if in_dir is not None:
+                        out_dir = tangent_dir(nxt_id, nxt_fwd, at_end=False)
+                        if (out_dir is not None
+                                and in_dir[0] * out_dir[0] + in_dir[1] * out_dir[1] < -0.999):
+                            continue
+                    used.add(nxt_id)
+                    run.append((nxt_id, nxt_fwd))
+                    dfs(run, used)
+                    run.pop()
+                    used.remove(nxt_id)
+
+            dfs([(eid, True)], {eid})
+            if best_loop is not None:
+                return best_loop, True
+
         return chain, closed
 
     def _run_piece(self, eid: int, forward: bool) -> Dict[str, Any]:

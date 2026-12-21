@@ -488,13 +488,30 @@ class SketchEditor(QtCore.QObject):
         self.viewport.set_edge_picking(tool == "project")
         self._pending = []
         self._chain_from = None
+        self._offset_chain = None
         self._dim_target = None
         self._dim_picks = []
         self.live.dismiss()
         self.viewport.clear_preview()
+        if tool == "offset" and self.sketch is not None and self.selected_entities:
+            picked = [
+                eid for eid in self.selected_entities
+                if eid in self.sketch.entities
+                and self.sketch.entities[eid].kind in ("line", "arc", "circle")
+            ]
+            if picked:
+                chain, closed = self.sketch.offset_chain(
+                    picked[0], allowed=set(picked))
+                if chain and len(chain) == len(picked):
+                    self._offset_chain = (chain, closed)
+                    self._pending = [self._cursor]
+                    self.selected_entities = []
+                    self._update_live()
         self.hint_changed.emit(TOOL_HINTS.get(tool, ""))
         self.tool_changed.emit(tool)
         self.render()
+        if self._offset_chain is not None:
+            self._render_preview()
 
     @property
     def busy(self) -> bool:
