@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections import OrderedDict
 import os
+import threading
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -496,7 +497,7 @@ def _quick_size(shape: TopoDS_Shape, solid: bool = True) -> float:
 
 
 def volume(shape: TopoDS_Shape) -> float:
-    return sum(_integrate(part, "volume")[0]
+    return sum(_measure(part, "volume")[0]
                for part in _measured_pieces(shape))
 
 
@@ -506,7 +507,7 @@ def surface_area(shape: TopoDS_Shape) -> float:
     :func:`face_area` is quicker and is what names, sorts and matches faces.
     Saved references hold its answers, so it stays as it is.
     """
-    return sum(_integrate(part, "area")[0]
+    return sum(_measure(part, "area")[0]
                for part in _measured_pieces(shape))
 
 
@@ -545,6 +546,7 @@ def total_area(shape: TopoDS_Shape) -> float:
 # Pieces already integrated, by what was asked of them: hash -> entries of
 # (piece, what, answer). Kept to a size, oldest first out.
 _MEASURES: "OrderedDict[int, list]" = OrderedDict()
+_MEASURES_LOCK = threading.RLock()
 _MEASURES_KEEP = 8192
 
 
@@ -556,7 +558,8 @@ def forget() -> None:
     out. They are worked out again when asked for.
     """
     _BOXES.clear()
-    _MEASURES.clear()
+    with _MEASURES_LOCK:
+        _MEASURES.clear()
 
 
 def _measured_pieces(shape: TopoDS_Shape) -> List[TopoDS_Shape]:
@@ -568,7 +571,9 @@ def _measured_pieces(shape: TopoDS_Shape) -> List[TopoDS_Shape]:
 
 
 def _measured(piece: TopoDS_Shape, what: str):
-    for held, kind, answer in _MEASURES.get(hash(piece), ()):
+    with _MEASURES_LOCK:
+        entries = list(_MEASURES.get(hash(piece), ()))
+    for held, kind, answer in entries:
         if kind == what and held.IsEqual(piece):
             return answer
     return None
@@ -590,10 +595,11 @@ def remember_measure(piece: TopoDS_Shape, what: str, answer) -> None:
 
 def _keep_measure(piece: TopoDS_Shape, what: str, answer) -> None:
     key = hash(piece)
-    _MEASURES.setdefault(key, []).append((piece, what, answer))
-    _MEASURES.move_to_end(key)
-    while len(_MEASURES) > _MEASURES_KEEP:
-        _MEASURES.popitem(last=False)
+    with _MEASURES_LOCK:
+        _MEASURES.setdefault(key, []).append((piece, what, answer))
+        _MEASURES.move_to_end(key)
+        while len(_MEASURES) > _MEASURES_KEEP:
+            _MEASURES.popitem(last=False)
 
 
 def _measure(piece: TopoDS_Shape, what: str):
