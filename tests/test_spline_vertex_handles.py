@@ -66,15 +66,41 @@ line_hits = [d for d in drawn if math.hypot(d[0][0] - (-30.0), d[0][1] - (-10.0)
 check("regular line endpoints remain hidden at rest",
       not line_hits, line_hits)
 
-# 3. Dragging an interior spline vertex updates the spline smoothly
+# 3. Dragging an interior spline vertex updates the spline and supports Ctrl+Z / Ctrl+Y
 interior_pid = s.entities[sp_id].points[1]
-ed._drag_point = interior_pid
-ed._drag_offset = (0.0, 0.0)
+orig_xy = (s.points[interior_pid].x, s.points[interior_pid].y)
+ed.set_tool("select")
+ed._on_drag_start(orig_xy[0], orig_xy[1])
 ed._on_drag_move(30.0, 48.0)
+ed._on_drag_end()
 moved = s.points[interior_pid]
 check("dragging interior spline vertex moves it to the new position",
       math.hypot(moved.x - 30.0, moved.y - 48.0) < 1e-3,
       (moved.x, moved.y))
+
+# Undo (Ctrl+Z) restores the exact pre-drag vertex position
+win.undo()
+undone = s.points[interior_pid]
+check("Ctrl+Z after dragging a vertex restores its original position",
+      math.hypot(undone.x - orig_xy[0], undone.y - orig_xy[1]) < 1e-3,
+      (undone.x, undone.y))
+
+# Redo (Ctrl+Y) moves the vertex back to the dragged position
+win.redo()
+redone = s.points[interior_pid]
+check("Ctrl+Y after undoing a vertex drag moves it back to the dragged position",
+      math.hypot(redone.x - 30.0, redone.y - 48.0) < 1e-3,
+      (redone.x, redone.y))
+
+# Dragging a fixed vertex (no actual movement) must not push a no-op undo entry
+s.points[interior_pid].fixed = True
+undo_len_before = len(ed._undo_stack)
+ed._on_drag_start(30.0, 48.0)
+ed._on_drag_move(40.0, 55.0)
+ed._on_drag_end()
+check("dragging a fixed vertex does not push a no-op undo step",
+      len(ed._undo_stack) == undo_len_before,
+      (undo_len_before, len(ed._undo_stack)))
 
 print()
 print("all passed" if not FAILS else f"FAILED: {FAILS}")

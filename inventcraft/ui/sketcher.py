@@ -1517,15 +1517,23 @@ class SketchEditor(QtCore.QObject):
             return
         dim = self.pick_dimension(u, v)
         if dim is not None:
+            self._drag_before = self._drag_snapshot()
+            self.begin_change()
             self._drag_dimension = dim
             return
         eid, pid = self.pick(u, v)
         self._drag_point = pid
         self._drag_offset = (0.0, 0.0)
+        if pid is not None:
+            self._drag_before = self._drag_snapshot()
+            self.begin_change()
+            return
         tid = self.text_at(u, v) if pid is None and eid is None else None
         if tid is not None:
             # a text drags by its anchor, keeping where it was taken hold of
             anchor = self.sketch.points[self.sketch.texts[tid].point]
+            self._drag_before = self._drag_snapshot()
+            self.begin_change()
             self._drag_point = anchor.id
             self._drag_offset = (u - anchor.x, v - anchor.y)
             return
@@ -2151,6 +2159,32 @@ class SketchEditor(QtCore.QObject):
         s.constraints[cid].label_offset = (reach * math.cos(half),
                                            reach * math.sin(half))
 
+    def _drag_snapshot(self):
+        if self.sketch is None:
+            return None
+        return (
+            {pid: (p.x, p.y) for pid, p in self.sketch.points.items()},
+            {cid: tuple(c.label_offset)
+             for cid, c in self.sketch.constraints.items()},
+        )
+
+    def _drag_moved(self, before) -> bool:
+        if before is None or self.sketch is None:
+            return True
+        old_pts, old_dims = before
+        if len(old_pts) != len(self.sketch.points) or len(old_dims) != len(self.sketch.constraints):
+            return True
+        for pid, (ox, oy) in old_pts.items():
+            p = self.sketch.points.get(pid)
+            if p is None or abs(p.x - ox) > 1e-6 or abs(p.y - oy) > 1e-6:
+                return True
+        for cid, (lx, ly) in old_dims.items():
+            c = self.sketch.constraints.get(cid)
+            if (c is None or abs(c.label_offset[0] - lx) > 1e-6
+                    or abs(c.label_offset[1] - ly) > 1e-6):
+                return True
+        return False
+
     def _on_drag_end(self) -> None:
         if self._drag_image is not None:
             self._drag_image = None
@@ -2165,7 +2199,14 @@ class SketchEditor(QtCore.QObject):
         if self._drag_point is not None or self._drag_dimension is not None:
             self._drag_point = None
             self._drag_dimension = None
-            self._touch()
+            before = getattr(self, "_drag_before", None)
+            self._drag_before = None
+            if (getattr(self, "_change_open", False)
+                    and not self._drag_moved(before)):
+                self.discard_change()
+                self.render()
+            else:
+                self._touch()
 
     def _weld_dragged_point(self, pid: int) -> None:
         """Dropping a point onto another point or edge attaches it there."""
