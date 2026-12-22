@@ -498,6 +498,8 @@ class AssemblyDocument:
         self.bom_columns: List[str] = []
         # exploded views, for drawings and instructions: see explode.py
         self.exploded: List[Any] = []
+        # what moves when, on a timeline: see studio.py
+        self.animations: List[Any] = []
         self.rules = RuleSet()
         self.material = "Generic"
         # "" means "whatever the material comes in", which is what somebody
@@ -714,6 +716,8 @@ class AssemblyDocument:
                          if occurrence_id not in (link.target, link.source)]
         for view in self.exploded:
             view.forget(occurrence_id)
+        for animation in self.animations:
+            animation.forget(occurrence_id)
         self._forget_links()
         from .rigid import forget
         forget(self, occurrence_id)
@@ -1657,6 +1661,8 @@ class AssemblyDocument:
                if self.cuts_end is not None else {}),
             **({"keepouts": [dict(k) for k in self.keepouts]}
                if self.keepouts else {}),
+            **({"animations": [a.to_dict() for a in self.animations]}
+               if self.animations else {}),
             **({"representations": dict(self.representations),
                 "representation": self.representation}
                if self.representations else {}),
@@ -1668,6 +1674,9 @@ class AssemblyDocument:
                            for k, v in (data.get("properties") or {}).items()}
         self.bom_columns = [str(c) for c in data.get("bom_columns") or []]
         from .explode import ExplodedView
+        from .studio import Animation
+        self.animations = [Animation.from_dict(a)
+                           for a in data.get("animations") or []]
         self.exploded = [ExplodedView.from_dict(v)
                          for v in data.get("exploded") or []]
         self.view = ViewSetup.from_dict(data.get("view"))
