@@ -722,9 +722,11 @@ def _involute_points(rb: float, r0: float, r1: float, n: int = 8):
 
 def gear_outline(module: float, teeth: int, pressure: float = 20.0,
                  profile_shift: float = 0.0,
-                 points: int = 8) -> List[Tuple[float, float]]:
+                 points: int = 8, backlash: float = 0.0) -> List[Tuple[float, float]]:
     """A spur gear's outline, one closed polygon: involute flanks, tip
-    and root, tooth 0 centred on +X."""
+    and root, tooth 0 centred on +X. ``backlash`` is the play, in mm
+    along the pitch circle, of two gears both made with it: each has its
+    teeth thinner by half of it."""
     z = int(teeth)
     alpha = math.radians(pressure)
     rp = module * z / 2.0
@@ -734,7 +736,7 @@ def gear_outline(module: float, teeth: int, pressure: float = 20.0,
     inv = math.tan(alpha) - alpha
     # half the tooth's angle at the base circle
     half = math.pi / (2.0 * z) + 2.0 * profile_shift * math.tan(alpha) / z \
-        + inv
+        + inv - backlash / (4.0 * rp)
     flank = _involute_points(rb, max(rf, rb), ra, points)
     out: List[Tuple[float, float]] = []
     for k in range(z):
@@ -760,7 +762,8 @@ def gear_outline(module: float, teeth: int, pressure: float = 20.0,
 
 def spur_gear(module: float, teeth: int, width: float, bore: float = 0.0,
               pressure: float = 20.0, material: str = "POM (Acetal)",
-              hub: Tuple[float, float] = (0.0, 0.0)) -> Document:
+              hub: Tuple[float, float] = (0.0, 0.0),
+              backlash: float = 0.0) -> Document:
     """A spur gear as a part, lying on the XY plane, its bore and faces
     as ports. ``hub`` (diameter, height) adds a hub on top."""
     from .content import _Part
@@ -768,7 +771,10 @@ def spur_gear(module: float, teeth: int, width: float, bore: float = 0.0,
     from .sketch import Sketch
     doc = Document()
     b = _Part(doc)
-    outline = gear_outline(module, teeth, pressure)
+    if not 0.0 <= backlash < module:
+        raise ValueError("backlash is from 0 to under the module; 0.1 to "
+                         "0.2 suits printed gears")
+    outline = gear_outline(module, teeth, pressure, backlash=backlash)
 
     def draw(s: Sketch) -> None:
         n = len(outline)
@@ -785,6 +791,9 @@ def spur_gear(module: float, teeth: int, width: float, bore: float = 0.0,
                        ("pressure_angle", pressure)):
         doc.params.add(key, "%g" % value)
     doc.material = material
+    if backlash:
+        doc.params.add("backlash", "%g" % backlash)
+        doc.properties["Backlash"] = "%g" % backlash
     pitch = module * teeth
     doc.properties["Description"] = "Spur gear m%g z%d" % (module, teeth)
     doc.properties["Pitch Diameter"] = "%g" % pitch
@@ -799,7 +808,8 @@ def spur_gear(module: float, teeth: int, width: float, bore: float = 0.0,
 
 
 def gear_pair(module: float, z1: int, z2: int, width: float,
-              pressure: float = 20.0) -> Dict[str, Any]:
+              pressure: float = 20.0, backlash: float = 0.0
+              ) -> Dict[str, Any]:
     """The numbers of two meshing spur gears: centre distance, ratio,
     contact ratio, and the turn the second needs to mesh with the first
     (tooth 0 of each on +X)."""
@@ -813,6 +823,9 @@ def gear_pair(module: float, z1: int, z2: int, width: float,
     turn = 180.0 / z2 if z2 % 2 == 0 else 0.0
     lines = ["Centre distance %g mm" % a, "Ratio %g : 1" % (z2 / z1),
              "Contact ratio %.2f" % contact]
+    if backlash:
+        lines.append("Play %g mm at the teeth, %.2f deg of the second gear"
+                     % (backlash, math.degrees(backlash / r2)))
     for z in (z1, z2):
         if z < 17:
             lines.append("! %d teeth undercut at 20 deg; 17 or more, or a "

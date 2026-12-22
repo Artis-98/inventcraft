@@ -2113,7 +2113,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       collisions} answers each step's placements and the first clash.
     joint {kind gear|belt|screw|rack|cam, driver, driven, ratio, offset}:
       one constraint's value driven by another's. gear and belt: driven =
-      ratio x driver; screw: ratio is the lead; rack: the pitch radius. A
+      ratio x driver; screw: ratio is the lead; rack: the pitch radius.
+      "Carriage:1/Pan angle" names a constraint inside a sub-assembly. A
       travel may drive the turn, or the turn the travel.
     representation {name, do capture|activate|delete}: positional
       representations; flexible {component, representation?, values?}: a
@@ -2147,12 +2148,26 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       hole and long enough for its grip and thread, and a washer and nut
       when it goes right through; insert_fasteners: the same in every hole
       like it on that part.
+    bolt_to_slot {component, onto, port?, size?, washers?}: a plate lying
+      on a slotted extrusion (or a frame) held by slot nuts and screws as
+      long as the slot allows. Lay it there first: connect to the port
+      "slot +X@120", 120 mm along the slot that looks +X.
+    set_insert {component, port, like?, size?} or {component, at,
+      direction, size}: heat-set inserts in a printed part, their holes cut
+      in its file.
+    fix_together {components, name?}: parts held as one, moved as a whole;
+      release {component} lets go. edit_feature(params={"reference": true})
+      on a component leaves a layout part out of the parts list and weight.
     generate {part, ...}: bearing {bearing? | shaft, radial, rpm, hours},
       shaft {sections [[length, d], ...], chamfer?, material?}, gear
-      {module, teeth, width, bore}, belt {around [a, b]} (a closed GT2 belt
-      round two placed pulleys, its teeth counted) or {teeth1, teeth2,
-      centre, width?}, gear_pair {module, z1, z2, width, bore}
-      (meshed, at their centre distance), pulley {teeth, bore, width},
+      {module, teeth, width, bore, backlash?}, belt {around [a, b, ...],
+      back?, cut_at?, gap?, show_teeth?} (a GT2 belt round placed pulleys
+      and idlers in order; back names idlers pressing on it from outside;
+      cut_at a carriage leaves it open there) or {teeth1, teeth2, centre,
+      width?}, belt_clamp {width?, teeth?} and belt_tensioner {bore?,
+      outside?, width?} to print, gear_pair {module, z1, z2, width, bore,
+      backlash?} (meshed, at their centre distance; printed teeth want
+      backlash 0.1 to 0.2), pulley {teeth, bore, width},
       spring {wire, outside, free_length, active}; onto + onto_port put it
       on a port (a bearing's "bore" onto a shaft).
     calc {calc, ...}: numbers only, no document needed: bearing_life,
@@ -2162,7 +2177,9 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     library {text, limit?, place?}: the library searched by need, in words:
       "a bearing for a 25 mm shaft under 40 OD", "M5 socket head screw 20
       long", "NEMA 17 motor", "GT2 pulley 20 teeth 5 mm bore", "2020
-      extrusion 300 long", "Raspberry Pi". Under, over, at least, at most
+      extrusion 300 long", "corner bracket 2020", "end cap", "MGN12 rail
+      300 long", "LM8UU", "eccentric spacer", "Raspberry Pi", "DSLR" or
+      "5 kg load" (stand-ins with a weight). Under, over, at least, at most
       set limits. Sizes best first with why each fits, your own promoted
       parts too; place=N places the Nth in this assembly (motors, pulleys
       and boards come with ports, for fit and connect).

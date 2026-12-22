@@ -228,6 +228,7 @@ def t_nut(doc: Document, d: Dict[str, float], length: float) -> None:
     solid.reversed = True
     doc.add_feature(solid)
     b.holes("Tapped Hole", 0.0, [(0.0, 0.0)], d["tap"], h)
+    doc.material = "Steel, Mild"
     doc.ports = [
         Port("bore", BORE, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), d["tap"]),
         Port("seat", FACE, (0.0, 0.0, -k), (0.0, 0.0, 1.0), 0.0),
@@ -552,6 +553,8 @@ def tables() -> List[Dict[str, Any]]:
                    ["2x20", 2.0, 20.0, 6.4, 50.0]],
              lengths=[10, 15, 20, 25, 30, 40, 50, 60, 80], default_length=30),
     ]
+    from . import motion_parts
+    out += motion_parts.tables()
     boards = _boards()
     out.append(dict(
         id="board", name="Board", standard="", category="Electronics/Boards",

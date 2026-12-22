@@ -1237,6 +1237,14 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("insert_fasteners", "Insert\nFasteners",
                       "Bolted connections in a hole and every hole like it"
                       ).clicked.connect(lambda: self.inspect6.bolted(True))
+        panel.add_small("bolted", "Bolt to Slot", "A plate on a slotted "
+                        "extrusion held to it: slot nuts, and screws as "
+                        "long as the slot allows").clicked.connect(
+            lambda: self.inspect6.bolt_to_slot())
+        panel.add_small("insert_fasteners", "Heat-Set Insert", "Brass "
+                        "inserts in a printed part, their holes cut to size"
+                        ).clicked.connect(
+            lambda: self.inspect6.heat_insert())
         for icon_name, label, kind, tip in (
                 ("bearing", "Bearing", "bearing", "The smallest bearing "
                  "on a shaft that lasts, with its life"),

@@ -1149,6 +1149,46 @@ class DriveStep:
     clashes: List[Tuple[str, str, float]] = field(default_factory=list)
 
 
+def turn_axis(doc, c, wanted=None) -> Optional[List[float]]:
+    """The axis an angle can be measured one way round about, in its first
+    component's space: ``wanted``, a direction in the assembly, or the one
+    the two faces turn about as they stand; None when they are parallel
+    and nothing else says.  Measured about it the angle is what it is now."""
+    a, b = doc.occurrence(c.a.occurrence), doc.occurrence(c.b.occurrence)
+
+    def way(o, v):
+        return np.asarray(o.placement.apply_direction(tuple(v))
+                          if o is not None else v, float)
+    da, db = way(a, c.a.frame.direction), way(b, c.b.frame.direction)
+    if wanted is None:
+        n = np.cross(da, db)
+        if np.linalg.norm(n) < 1e-6:
+            # flat on each other: what holds the two together has an axis
+            pair = {c.a.occurrence, c.b.occurrence}
+            for held in doc.constraints:
+                if held is c or held.suppressed or {
+                        held.a.occurrence, held.b.occurrence} != pair:
+                    continue
+                n = way(doc.occurrence(held.a.occurrence),
+                        held.a.frame.direction)
+                if abs(float(np.dot(n, da))) < 1e-3:
+                    break
+            else:
+                return None
+    else:
+        n = np.asarray(wanted, float)
+    size = float(np.linalg.norm(n))
+    if size < 1e-9 or abs(float(np.dot(n / size, da / np.linalg.norm(da)))
+                          ) > 1e-3:
+        return None
+    n = n / size
+    if float(np.dot(np.cross(da, db), n)) < 0.0:
+        n = -n                          # so that nothing jumps
+    if a is not None:
+        n = a.placement.matrix().T @ n
+    return [float(v) for v in n]
+
+
 def drive(doc, constraint_id: int, start: float, end: float,
           steps: int = 10, collisions: bool = False,
           stop_at_clash: bool = False) -> List[DriveStep]:

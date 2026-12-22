@@ -606,9 +606,8 @@ cut list. `--tools +frames`:
    the angle each end is away from square, quantity, mass; `path` writes a
    .csv for the saw.
 
-A member is a part like any other (its Length property is the cut
-length), so `bom()` lists each one. Check with `assembly_check()`; mitred
-frames should show no interference.
+A member is a part like any other; `bom()` puts equal ones on one line.
+Check with `assembly_check()`; mitred frames show no interference.
 
 ## Profile families
 

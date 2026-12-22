@@ -1247,6 +1247,121 @@ class BoltedDialog(_Generator):
         return joints
 
 
+class SlotBoltDialog(_Generator):
+    """A plate lying on a slotted extrusion held to it: a slot nut and the
+    longest screw that fits, in every free hole over a slot."""
+
+    def __init__(self, host, occurrence: int = 0):
+        super().__init__(host, "Bolt to Slot", "bolted")
+        from ..core import slots
+        self.part = self.components("Plate or bracket")
+        if occurrence:
+            self.part.setCurrentIndex(max(0, self.part.findData(
+                occurrence)))
+        self.rail = self.combo("Onto the rail", [
+            (o.label, o.id) for o in self.doc.occurrences
+            if not o.suppressed and slots.slots_in(self.doc, o)])
+        self.kind = self.combo("Screw", (
+            ("Socket head cap screw", "socket_head"),
+            ("Button head", "button"), ("Hex bolt", "hex_bolt")))
+        self.size = self.combo("Size", [("From the hole", "")] + [
+            (s, s) for s in ("M3", "M4", "M5", "M6", "M8")])
+        self.washers = QtWidgets.QCheckBox("Washers")
+        self.form.addRow("", self.washers)
+        for w in (self.part, self.rail):
+            w.currentIndexChanged.connect(self.preview)
+        self.button("Create", self.apply)
+        self.finish_buttons()
+        self.preview()
+
+    def preview(self):
+        from ..core import slots
+        plate, rail = (self.doc.occurrence(w.currentData() or 0)
+                       for w in (self.part, self.rail))
+        if rail is None:
+            self.say(["There is no slotted extrusion in this assembly."])
+        elif plate is None or plate is rail:
+            self.say(["Pick the part that lies on the rail."])
+        else:
+            n = len(slots.holes_over(self.doc, plate, rail))
+            self.say(["%d hole%s over a slot" % (n, "" if n == 1 else "s")
+                      if n else "None of its holes opens over a slot: lay "
+                      "it on the rail first."])
+            return n
+        return 0
+
+    def apply(self):
+        from ..core import slots
+        if not self.preview():
+            return None
+        self.doc.push_undo()
+        try:
+            made = slots.bolt_to_slot(
+                self.doc, self.part.currentData(), self.rail.currentData(),
+                "", self.kind.currentData(), self.size.currentData() or "",
+                self.washers.isChecked())
+        except Exception as exc:                        # noqa: BLE001
+            self.doc.undo()
+            self.fail(exc)
+            return None
+        self.placed_note("%d screw(s) and slot nut(s)." % len(made))
+        self.say(sum((j.lines() for j in made), []))
+        return made
+
+
+class HeatInsertDialog(_Generator):
+    """Heat-set inserts in a printed part: at a hole, and every hole like
+    it, the hole cut to what the insert wants in the part's own file."""
+
+    def __init__(self, host, occurrence: int = 0):
+        super().__init__(host, "Heat-Set Insert", "insert_fasteners")
+        from ..core import standard_parts as sp
+        self.part = self.components("Into")
+        if occurrence:
+            self.part.setCurrentIndex(max(0, self.part.findData(
+                occurrence)))
+        self.port = self.combo("At the hole", [])
+        self.size = self.combo("Size", [("From the hole", "")] + [
+            (s, s) for s in sp.family("heat-insert").sizes()])
+        self.every = QtWidgets.QCheckBox("Every hole like it on this part")
+        self.form.addRow("", self.every)
+        self.part.currentIndexChanged.connect(self._ports)
+        self.picker = _ViewPick(self, self.part, self.port, ("bore",))
+        self.button("Create", self.apply)
+        self.finish_buttons()
+        self._ports()
+
+    def _ports(self) -> None:
+        self.ports_of(self.port, self.part.currentData(), ("bore",))
+        self.say(["The hole is cut wider and deeper in the part's own "
+                  "file, for the insert to melt into."])
+
+    def apply(self):
+        from ..core import slots
+        occ = self.doc.occurrence(self.part.currentData() or 0)
+        if occ is None or self.port.currentData() is None:
+            self.say(["Pick the part and the hole."])
+            return None
+        path = self.doc.component_path(occ)
+        if path and self.host.session.by_path(path) is not None:
+            # its tab would go on showing the part without the holes
+            self.say(["%s is open in a tab of its own: save and close it "
+                      "first, its file is about to change." % occ.label])
+            return None
+        self.doc.push_undo()
+        try:
+            made = slots.set_inserts(
+                self.doc, occ.id, self.port.currentData(),
+                self.size.currentData() or "", self.every.isChecked())
+        except Exception as exc:                        # noqa: BLE001
+            self.doc.undo()
+            self.fail(exc)
+            return None
+        self.placed_note("%d insert(s) in %s." % (len(made), occ.label))
+        self._ports()
+        return made
+
+
 class BearingDialog(_Generator):
     """A bearing for a shaft, the smallest that lasts, with its life."""
 
@@ -1446,7 +1561,10 @@ class GearDialog(_Generator):
         self.width = self.line("Face width", "6")
         self.bore = self.line("Bore", "5")
         self.pressure = self.line("Pressure angle", "20")
-        for w in (self.module, self.z1, self.z2, self.pressure):
+        self.backlash = self.line("Backlash", "0",
+                                  "mm of play; 0.1 to 0.2 printed")
+        for w in (self.module, self.z1, self.z2, self.pressure,
+                  self.backlash):
             w.editingFinished.connect(self.numbers)
         self.button("Create", self.apply)
         self.finish_buttons()
@@ -1459,7 +1577,8 @@ class GearDialog(_Generator):
         lines = ["Pitch diameter %g, outside %g" % (m * z1, m * (z1 + 2))]
         if z2:
             lines += gen.gear_pair(m, z1, z2, _num(self.width.text(), 6),
-                                   _num(self.pressure.text(), 20))["lines"]
+                                   _num(self.pressure.text(), 20),
+                                   _num(self.backlash.text()))["lines"]
         self.say(lines)
         return lines
 
@@ -1469,11 +1588,16 @@ class GearDialog(_Generator):
         z1, z2 = int(_num(self.z1.text(), 20)), int(_num(self.z2.text()))
         w, bore = _num(self.width.text(), 6), _num(self.bore.text())
         pa = _num(self.pressure.text(), 20)
-        self.place(gen.spur_gear(m, z1, w, bore, pa),
+        play = _num(self.backlash.text())
+        if not 0.0 <= play < m:
+            self.say(["Backlash is from 0 to under the module"])
+            return None
+        self.place(gen.spur_gear(m, z1, w, bore, pa, backlash=play),
                    "Gear m%g z%d" % (m, z1))
         if z2:
             pair = gen.gear_pair(m, z1, z2, w, pa)
-            o = self.place(gen.spur_gear(m, z2, w, bore, pa),
+            o = self.place(gen.spur_gear(m, z2, w, bore, pa,
+                                         backlash=play),
                            "Gear m%g z%d" % (m, z2))
             o.placement.position = [pair["centre_distance"], 0.0, 0.0]
             o.placement.rotation = [0.0, 0.0, math.radians(
@@ -1711,6 +1835,23 @@ class Inspect6:
             pass
         return self._show("bolted", lambda: BoltedDialog(
             self.host, picked[0] if picked else 0, insert))
+
+    def _picked_one(self) -> int:
+        try:
+            picked = self.host.assembly_ui.selected_occurrences()
+        except Exception:                               # noqa: BLE001
+            picked = []
+        return picked[0] if picked else 0
+
+    def bolt_to_slot(self):
+        if self._assembly():
+            return self._show("slot_bolt", lambda: SlotBoltDialog(
+                self.host, self._picked_one()))
+
+    def heat_insert(self):
+        if self._assembly():
+            return self._show("heat_insert", lambda: HeatInsertDialog(
+                self.host, self._picked_one()))
 
     def generator(self, kind: str):
         if not self._assembly():

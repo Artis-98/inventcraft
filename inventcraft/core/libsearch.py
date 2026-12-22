@@ -60,6 +60,29 @@ KINDS: Sequence[Tuple[Tuple[str, ...], Tuple[str, ...]]] = (
     (("heat set insert", "heat-set insert", "heat insert", "brass insert",
       "threaded insert", "melt-in insert"), ("heat-insert",)),
     (("t-nut", "t nut", "slot nut", "tee nut", "drop-in nut"), ("t-nut",)),
+    (("corner bracket", "angle bracket", "bracket"), ("corner-bracket",)),
+    (("end cap", "extrusion cap"), ("end-cap",)),
+    (("joining plate", "joiner plate", "flat plate", "t plate", "l plate"),
+     ("joining-plate",)),
+    (("gusset", "corner plate"), ("extrusion-gusset",)),
+    (("hinge", "hinge leaf"), ("hinge-leaf",)),
+    (("levelling foot", "leveling foot", "foot", "feet"),
+     ("levelling-foot",)),
+    (("eccentric spacer", "eccentric nut", "eccentric"),
+     ("eccentric-spacer",)),
+    (("smooth idler", "smooth belt idler"), ("belt-idler",)),
+    (("idler", "belt idler"), ("belt-idler", "gt2-pulley")),
+    (("linear rail", "linear guide", "mgn", "mgn7", "mgn9", "mgn12",
+      "mgn15"), ("linear-rail",)),
+    (("carriage", "linear block", "mgn7c", "mgn7h", "mgn9c", "mgn9h",
+      "mgn12c", "mgn12h", "mgn15c", "mgn15h"), ("rail-carriage",)),
+    (("smooth rod", "linear rod", "ground rod", "linear shaft"),
+     ("smooth-rod",)),
+    (("linear bearing", "ball bushing", "linear ball bearing", "lm6uu",
+      "lm8uu", "lm10uu", "lm12uu"), ("ball-bushing",)),
+    (("camera", "dslr", "mirrorless", "camera stand-in"), ("camera",)),
+    (("load", "load stand-in", "weight stand-in", "dead weight"),
+     ("load",)),
     (("extrusion", "2020", "3030", "4040", "v-slot", "t-slot"),
      ("slot-extrusion",)),
     (("o-ring", "oring", "o ring", "seal"), ("o-ring",)),
@@ -68,6 +91,13 @@ KINDS: Sequence[Tuple[Tuple[str, ...], Tuple[str, ...]]] = (
     (("beam", "profile", "channel", "angle", "tube", "pipe", "rhs", "shs",
       "chs", "flat bar"), ("profile",)),
 )
+
+# what these words name is that and nothing the words in them mean
+WHOLE = (("v-wheel",), ("t-nut",), ("heat-insert",), ("corner-bracket",),
+         ("end-cap",), ("joining-plate",), ("extrusion-gusset",),
+         ("hinge-leaf",), ("levelling-foot",), ("eccentric-spacer",),
+         ("belt-idler",), ("belt-idler", "gt2-pulley"), ("linear-rail",), ("rail-carriage",),
+         ("smooth-rod",), ("ball-bushing",), ("camera",), ("load",))
 
 # the sizes people mean when they do not say: the plain hex nut, the
 # socket head cap screw, the hex bolt and set screw, the plain washer
@@ -142,7 +172,7 @@ def read(text: str) -> Want:
     # a slot nut is not a nut, nor a V-slot wheel a length of V-slot
     named = low
     for words, kinds in KINDS:
-        if kinds in (("v-wheel",), ("t-nut",), ("heat-insert",)):
+        if kinds in WHOLE:
             for w in words:
                 if re.search(r"\b%s\b" % re.escape(w), low):
                     want.kinds += [k for k in kinds if k not in want.kinds]
@@ -161,7 +191,7 @@ def read(text: str) -> Want:
         if m.group(2):
             v = _num(m.group(2))
             want.length = (v, v)
-    m = re.search(r"\b(\d+)\s*(?:t\b|teeth)", low)
+    m = re.search(r"\b(\d{1,3})\s*(?:t\b|teeth)", low)
     if m:
         v = float(m.group(1))
         want.limits["teeth"] = (v, v)
@@ -183,7 +213,7 @@ def read(text: str) -> Want:
     # how big outside
     take(r"(?P<n>%s)%s\s*(?:od|outside|outer|across|square|frame)\b"
          % (_NUM, _UNIT), "outer")
-    take(r"(?:od|outside|outer|outside diameter)\s*(?:of\s*)?"
+    take(r"\b(?:od|outside|outer|outside diameter)\s*(?:of\s*)?"
          r"(?P<n>%s)" % _NUM, "outer")
     # how wide
     take(r"(?P<n>%s)%s\s*(?:wide|width|thick)\b" % (_NUM, _UNIT), "width")

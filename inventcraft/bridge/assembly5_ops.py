@@ -104,8 +104,16 @@ ACTIONS = {
                   "it too, size? M2 to M6} or {component, at [x,y,z] on a "
                   "face, direction [x,y,z] the way it looks, size}",
     "generate": "a part made to size and placed: {part bearing|shaft|gear|"
-                "gear_pair|pulley|belt|spring, ..., onto?, onto_port?}; belt "
-                "{around [pulley, pulley]} or {teeth1, teeth2, centre}",
+                "gear_pair|pulley|belt|belt_clamp|belt_tensioner|spring, "
+                "..., onto?, onto_port?}; gear and gear_pair take backlash, "
+                "the play at the teeth in mm (0.1 to 0.2 printed); belt "
+                "{around [pulleys and idlers in the order it goes round], "
+                "back? [idlers pressing on it from outside], "
+                "cut_at? a component or [x,y,z] to cut it open at, gap? mm "
+                "between the ends, show_teeth?} or {teeth1, teeth2, "
+                "centre}; belt_clamp {width?, teeth?} two parts to print; "
+                "belt_tensioner {bore?, outside?, width?} a fork for an "
+                "idler, pulled by an M4 screw",
 }
 READ_ONLY = assembly_assist.QUERIES + ("ports", "drive", "keepouts", "clashes", "check", "calc")
 
@@ -144,7 +152,7 @@ def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
         if calc == "gear_pair":
             return {"calc": calc, **g.gear_pair(
                 f("module", 1), int(f("z1", 20)), int(f("z2", 40)),
-                f("width", 6), f("pressure", 20))}
+                f("width", 6), f("pressure", 20), f("backlash"))}
         if calc == "belt":
             return {"calc": calc, **g.belt(int(f("teeth1", 20)),
                                            int(f("teeth2", 20)),
@@ -411,7 +419,7 @@ def _manufacture_calc(calc: str, args: Dict[str, Any], f):
 _ANY_ARGS = {"component", "revision", "compact"}
 _ALSO_ARGS = {
     "connect": {"check_clashes"}, "locate": {"check_clashes", "slack"},
-    "adopt_mount": {"datums"}, "set_insert": {"app_open"},
+    "adopt_mount": {"datums", "slack"}, "set_insert": {"app_open"},
     "check": {"budget", "min_volume", "allow"},
     "calc": {"force"},
     **{q: {"start", "limit", "budget", "slack", "motions", "issues_only"}
@@ -863,19 +871,24 @@ def _generate(d, args: Dict[str, Any], occ, find=None) -> Dict[str, Any]:
                          "start"))
         elif part == "gear":
             gd = g.spur_gear(f("module", 1), int(f("teeth", 20)),
-                             f("width", 6), f("bore"), f("pressure", 20))
+                             f("width", 6), f("bore"), f("pressure", 20),
+                             backlash=f("backlash"))
             docs.append((gd, "Gear m%g z%d" % (f("module", 1),
                                                int(f("teeth", 20))),
                          "bore"))
         elif part == "gear_pair":
             m, z1, z2 = f("module", 1), int(f("z1", 20)), int(f("z2", 40))
-            pair = g.gear_pair(m, z1, z2, f("width", 6))
+            play = f("backlash")
+            pair = g.gear_pair(m, z1, z2, f("width", 6), f("pressure", 20),
+                               play)
             made["lines"] = pair["lines"]
             docs.append((g.spur_gear(m, z1, f("width", 6), f("bore1",
-                                                             f("bore"))),
+                                                             f("bore")),
+                                     f("pressure", 20), backlash=play),
                          "Gear m%g z%d" % (m, z1), ""))
             docs.append((g.spur_gear(m, z2, f("width", 6), f("bore2",
-                                                             f("bore"))),
+                                                             f("bore")),
+                                     f("pressure", 20), backlash=play),
                          "Gear m%g z%d" % (m, z2), ""))
         elif part == "pulley":
             docs.append((g.pulley(int(f("teeth", 20)), f("bore", 5),
@@ -883,23 +896,68 @@ def _generate(d, args: Dict[str, Any], occ, find=None) -> Dict[str, Any]:
                          "GT2 %dT %g bore" % (int(f("teeth", 20)),
                                               f("bore", 5)), "bore"))
         elif part == "belt":
+            from ..core import belts
+            showing = bool(args.get("show_teeth"))
             if args.get("around"):
-                pair = args["around"]
-                if not isinstance(pair, list) or len(pair) != 2:
-                    raise ValueError("around is the two pulleys: [a, b]")
-                spot = g.belt_round(d, *[find(a) for a in pair])
+                ring = args["around"]
+                if not isinstance(ring, list) or len(ring) < 2:
+                    raise ValueError("around is the pulleys and idlers in "
+                                     "the order the belt goes round them: "
+                                     "[a, b, ...]")
+                spot = belts.rounds_of(d, [find(a) for a in ring], [
+                    find(a).id for a in args.get("back") or ()])
                 around = spot["placement"]
+                cut = None
+                if args.get("cut_at") is not None:
+                    at = args["cut_at"]
+                    if isinstance(at, (list, tuple)):
+                        at = _vec(at, "cut_at")
+                    else:
+                        from ..core import kernel
+                        at = kernel.shape_centre(find(at).placed())
+                    rel = [at[k] - spot["origin"][k] for k in range(3)]
+                    cut = tuple(sum(rel[k] * spot[w][k] for k in range(3))
+                                for w in ("x", "y"))
+                belt, size = belts.part(spot["rounds"], spot["width"], cut,
+                                        f("gap", 20.0), showing,
+                                        spot["phase"])
+                made["lines"] = size["lines"]
+                if "mid" in size:
+                    made["cut_at"] = [round(float(
+                        spot["origin"][k] + size["mid"][0] * spot["x"][k]
+                        + size["mid"][1] * spot["y"][k]), 4)
+                        for k in range(3)]
+                docs.append((belt, "GT2 belt %s %g wide" % (
+                    "%.0f open" % size["length"] if cut else
+                    "%dT" % size["teeth"], spot["width"]), "first"))
             else:
                 spot = {"teeth1": int(float(args["teeth1"])),
                         "teeth2": int(float(args["teeth2"])),
                         "centre": float(args["centre"]),
                         "width": f("width", 6)}
-            size = g.belt(spot["teeth1"], spot["teeth2"], spot["centre"])
-            made["lines"] = size["lines"]
-            docs.append((g.belt_part(spot["teeth1"], spot["teeth2"],
-                                     spot["centre"], spot["width"]),
-                         "GT2 belt %dT %g wide" % (size["teeth"],
-                                                   spot["width"]), "first"))
+                size = g.belt(spot["teeth1"], spot["teeth2"], spot["centre"])
+                made["lines"] = size["lines"]
+                if showing:
+                    belt = belts.part([
+                        belts.Round((0.0, 0.0), spot["teeth1"] / math.pi, 1,
+                                    spot["teeth1"]),
+                        belts.Round((spot["centre"], 0.0), spot["teeth2"]
+                                    / math.pi, 1, spot["teeth2"])],
+                        spot["width"], teeth=True)[0]
+                else:
+                    belt = g.belt_part(spot["teeth1"], spot["teeth2"],
+                                       spot["centre"], spot["width"])
+                docs.append((belt, "GT2 belt %dT %g wide" % (
+                    size["teeth"], spot["width"]), "first"))
+        elif part == "belt_clamp":
+            from ..core import belts
+            for one, name in belts.clamp(f("width", 6), int(f("teeth", 8))):
+                docs.append((one, name, "back" if not docs else "under"))
+        elif part == "belt_tensioner":
+            from ..core import belts
+            docs.append((belts.tensioner(f("bore", 5), f("outside", 17),
+                                         f("width", 8.5)),
+                         "Belt tensioner", "axle"))
         elif part == "spring":
             s = g.Spring(f("wire", 1), f("outside", 10),
                          f("free_length", 30), f("active", 8))
@@ -919,6 +977,10 @@ def _generate(d, args: Dict[str, Any], occ, find=None) -> Dict[str, Any]:
         o = d.place(path)
         d.rebuild()
         placed.append(o)
+        if part == "belt_clamp" and i == 1:
+            # the lid on the block, a touch above it: on the belt
+            o.placement = placed[0].placement.copy()
+            o.placement.position = [0.0, 0.0, 6.0]
         if part == "gear_pair" and i == 1:
             a = g.gear_pair(f("module", 1), int(f("z1", 20)),
                             int(f("z2", 40)), f("width", 6))

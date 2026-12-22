@@ -161,6 +161,19 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.offset.changed.connect(self._changed)
         self.offset_row = self.form.add("Offset", self.offset)
 
+        # an angle measured one way round has an axis to turn about: then
+        # 350 is not 10, and it can be driven round and round
+        self.axis = SelectionField("Turns about")
+        self.axis.setToolTip("An axis, a round face or a flat one square to "
+                             "the first pick: the angle is then measured "
+                             "one way round, past 180 and 360. Leave it "
+                             "empty and the angle is the one between the "
+                             "faces, 0 to 180")
+        self.axis.pick_toggled.connect(
+            lambda on: self.arm(self.axis if on else None))
+        self.axis.cleared.connect(self._clear_axis)
+        self.form.add("", self.axis)
+
         self.flip = QtWidgets.QCheckBox("Flip solution")
         self.flip.toggled.connect(lambda _on: self._changed())
         self.form.add("", self.flip)
@@ -198,6 +211,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.flip.setChecked(self.constraint.flip)
         self._sync_kind()
         self._sync_fields()
+        self._sync_axis()
 
     # ---------------------------------------------------------- kind & state
 
@@ -223,6 +237,9 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.form.set_visible(self.solution, kind in SOLUTIONS)
         # parallel holds a direction and nothing else, so it has no value
         self.form.set_visible(self.offset, kind != PARALLEL)
+        self.form.set_visible(self.axis, kind == ANGLE)
+        if kind != ANGLE:
+            self.constraint.about = None
 
         labels = FLIP_LABELS.get(kind)
         self.flip.setVisible(labels is not None)
@@ -244,6 +261,43 @@ class ConstraintDialog(QtWidgets.QDialog):
                 field.set_count(0, "pick")
         self._show_arrows()
 
+    def _sync_axis(self) -> None:
+        if self.constraint.about:
+            self.axis.count.setText("one way round")
+            self.axis.count.setStyleSheet("color: %s;" % C.ok)
+        else:
+            self.axis.set_count(0, "pick, or leave")
+
+    def _clear_axis(self) -> None:
+        self.constraint.about = None
+        self._sync_axis()
+        self._changed()
+
+    def _take_axis(self, occurrence_id: int, attachment) -> bool:
+        """The axis an angle turns about, from whichever part it was on."""
+        from ..core import asmtools
+        if not self.complete:
+            self.status.setStyleSheet("color: %s;" % C.warn)
+            self.status.setText("Pick the two faces first, then what the "
+                                "angle turns about.")
+            return True
+        held = self.doc.occurrence(occurrence_id)
+        way = tuple(attachment.frame.direction)
+        if held is not None:
+            way = held.placement.apply_direction(way)
+        about = asmtools.turn_axis(self.doc, self.constraint, way)
+        if about is None or attachment.frame.kind == constraints3d.POINT:
+            self.status.setStyleSheet("color: %s;" % C.warn)
+            self.status.setText("That is not square to the first pick, so "
+                                "the angle cannot turn about it: pick the "
+                                "hinge's own axis.")
+            return True
+        self.constraint.about = about
+        self._sync_axis()
+        self.arm(None)
+        self._changed()
+        return True
+
     @property
     def complete(self) -> bool:
         return bool(self.constraint.a and self.constraint.a.valid
@@ -253,7 +307,7 @@ class ConstraintDialog(QtWidgets.QDialog):
 
     def arm(self, field: Optional[SelectionField]) -> None:
         self._armed = field
-        for candidate in (self.first, self.second):
+        for candidate in (self.first, self.second, self.axis):
             candidate.button.blockSignals(True)
             candidate.set_picking(candidate is field)
             candidate.button.blockSignals(False)
@@ -402,6 +456,12 @@ class ConstraintDialog(QtWidgets.QDialog):
 
     def _take(self, field, occurrence_id: int, attachment) -> bool:
         """One pick into the armed field: from the model or the tree."""
+        if field is self.axis:
+            return self._take_axis(occurrence_id, attachment)
+        if self.constraint.about:
+            # it was an axis of the picks before
+            self.constraint.about = None
+            self._sync_axis()
         other = (self.constraint.b if field is self.first
                  else self.constraint.a)
         if (other and other.valid

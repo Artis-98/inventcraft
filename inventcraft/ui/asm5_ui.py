@@ -387,14 +387,40 @@ class LimitsDialog(_Form):
         return self.constraint
 
 
+def _drivable(doc) -> List:
+    """Every constraint that can be driven, those inside the placed
+    sub-assemblies too."""
+    from ..core.assembly import AssemblyDocument
+    out = [(c.name, c.id) for c in doc.constraints if not c.suppressed]
+    for o in doc.occurrences:
+        path = doc.component_path(o)
+        if o.suppressed or not path or not path.lower().endswith(".icasm"):
+            continue
+        try:
+            sub = AssemblyDocument.load(path)
+        except Exception:                               # noqa: BLE001
+            continue                                    # not there to read
+        out += [("%s / %s" % (o.label, c.name), "%d/%s" % (o.id, c.name))
+                for c in sub.constraints if not c.suppressed
+                and c.kind in ("mate", "flush", "angle", "insert",
+                               "tangent")]
+    return out
+
+
+def _driven_by(doc, data):
+    """What a choice of ``_drivable`` stands for."""
+    if not isinstance(data, str):
+        return data
+    oid, name = data.split("/", 1)
+    return asmtools.Inside(doc, doc.occurrence(int(oid)), name)
+
+
 class DriveDialog(_Form):
     """Drive Constraint: step a constraint's value and watch."""
 
     def __init__(self, tools, constraint_id: int = 0):
         super().__init__(tools, "Drive", "drive")
-        self.which = self.combo("Constraint", [
-            (c.name, c.id) for c in self.doc.constraints
-            if not c.suppressed])
+        self.which = self.combo("Constraint", _drivable(self.doc))
         if constraint_id:
             self.which.setCurrentIndex(max(0, self.which.findData(
                 constraint_id)))
@@ -406,8 +432,31 @@ class DriveDialog(_Form):
         self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Play")
         self.steps_done: List[asmtools.DriveStep] = []
 
+    def _round(self, c) -> bool:
+        """An angle driven outside 0 to 180 has to be measured one way
+        round: about the axis its faces turn about, for this drive."""
+        ends = (_num(self.start.text()), _num(self.end.text(), 90.0))
+        if isinstance(c, asmtools.Inside) or c is None or c.kind != "angle" \
+                or c.about or 0.0 <= min(ends) and max(ends) <= 180.0:
+            return False
+        c.about = asmtools.turn_axis(self.doc, c)
+        if c.about is None:
+            raise ValueError("past 180 the angle needs what it turns about: "
+                             "edit %s and pick its axis" % c.name)
+        return True
+
     def apply(self):
-        cid = self.which.currentData()
+        cid = _driven_by(self.doc, self.which.currentData())
+        c = cid if isinstance(cid, asmtools.Inside) else \
+            self.doc.constraint(cid)
+        lent = self._round(c)
+        try:
+            return self._drive(cid)
+        finally:
+            if lent:
+                c.about = None
+
+    def _drive(self, cid):
         steps = asmtools.drive(self.doc, cid, _num(self.start.text()),
                                _num(self.end.text(), 90.0),
                                self.steps.value(),
@@ -433,7 +482,7 @@ class MotionDialog(_Form):
                                          for k in asmtools.MOTION_KINDS])
         names = [(c.name, c.id) for c in self.doc.constraints]
         self.driver = self.combo("Driving", names)
-        self.driven = self.combo("Drives", names)
+        self.driven = self.combo("Drives", _drivable(self.doc))
         if len(names) > 1:
             self.driven.setCurrentIndex(1)
         self.ratio = self.line("Ratio", "1", "Gear or belt: turns of the "
@@ -448,7 +497,8 @@ class MotionDialog(_Form):
         self.doc.push_undo()
         link = asmtools.add_motion(self.doc, self.kind.currentData(),
                                    self.driver.currentData(),
-                                   self.driven.currentData(),
+                                   _driven_by(self.doc,
+                                              self.driven.currentData()),
                                    self.ratio.text() or "1",
                                    self.offset.text() or "0")
         self.tools.solved("%s joint added." %
@@ -926,8 +976,10 @@ class ItemsDialog(QtWidgets.QDialog):
                       p.id)
         for m in doc.motions:
             a, b = doc.constraint(m.driver), doc.constraint(m.driven)
+            held = doc.occurrence(m.within) if m.inside else None
             self._add("%s: %s drives %s by %s" % (
                 asmtools.MOTION_LABELS[m.kind], a.name if a else "?",
+                "%s / %s" % (held.label, m.inside) if held else
                 b.name if b else "?", m.ratio), "motion", m.id)
         for c in doc.cuts:
             self._add(c.name + ("  (suppressed)" if c.suppressed else ""),

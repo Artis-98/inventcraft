@@ -42,9 +42,8 @@ cut list. `--tools +frames`:
    the angle each end is away from square, quantity, mass; `path` writes a
    .csv for the saw.
 
-A member is a part like any other (its Length property is the cut
-length), so `bom()` lists each one. Check with `assembly_check()`; mitred
-frames should show no interference.
+A member is a part like any other; `bom()` puts equal ones on one line.
+Check with `assembly_check()`; mitred frames show no interference.
 
 ## Profile families
 
@@ -52,6 +51,7 @@ frames should show no interference.
 |---|---|---|---|
 | `din-en-10056-1-equal` | angle | b, t, r1, r2 | L20x20x3, L25x25x3, L25x25x4, L30x30x3, ... |
 | `din-en-10219-2-square` | square_tube | b, t, ro | 20 x 20 x 2, 25 x 25 x 2, 25 x 25 x 2.5, 25 x 25 x 3, ... |
+| `alu-c-beam` | c_beam | h, b, cell, slot, lip, cavity, web, depth, core, vee, r | 8040 |
 | `alu-c-channel` | channel | h, b, tw, tf, r, slope, r2 | 2x1 Channel, 2x1.25 Channel, 3x1.5 Channel, 3x1.75 Channel, ... |
 | `alu-t-slot` | slot_rail | h, b, cell, slot, lip, cavity, web, depth, core, vee, r | 2020, 2040, 2060, 2080, ... |
 | `alu-v-slot` | slot_rail | h, b, cell, slot, lip, cavity, web, depth, core, vee, r | 2020, 2040, 2060, 2080, ... |
