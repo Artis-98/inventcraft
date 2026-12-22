@@ -87,7 +87,8 @@ ACTIONS = {
                         "like it: {component, port, kind?, size?, "
                         "washers?}",
     "generate": "a part made to size and placed: {part bearing|shaft|gear|"
-                "gear_pair|pulley|spring, ..., onto?, onto_port?}",
+                "gear_pair|pulley|belt|spring, ..., onto?, onto_port?}; belt "
+                "{around [pulley, pulley]} or {teeth1, teeth2, centre}",
 }
 READ_ONLY = assembly_assist.QUERIES + ("ports", "drive", "keepouts", "clashes", "check", "calc")
 
@@ -609,7 +610,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                     "assembly_tool(action='ports') lists them."])
             return made if isinstance(made, list) else [made]
         if action == "generate":
-            return _generate(d, args, occ if args.get("onto") else None)
+            return _generate(d, args, occ if args.get("onto") else None,
+                             lambda a: find_occurrence(d, a, "around"))
         raise BridgeError("BAD_VALUE", "no action %r" % action)
 
     def finish(made, report):
@@ -680,7 +682,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
     return _apply(entry, mutate, finish, dry_run, action, expected_revision)
 
 
-def _generate(d, args: Dict[str, Any], occ) -> Dict[str, Any]:
+def _generate(d, args: Dict[str, Any], occ, find=None) -> Dict[str, Any]:
     """A generated part written to the assembly's Library folder and
     placed, put onto a port when ``onto`` and ``onto_port`` say where."""
     from ..core import generators as g
@@ -689,6 +691,7 @@ def _generate(d, args: Dict[str, Any], occ) -> Dict[str, Any]:
     folder = g._library_folder(d)
     made: Dict[str, Any] = {"part": part}
     docs = []
+    around = None
     try:
         if part == "bearing":
             name = str(args.get("bearing", ""))
@@ -732,6 +735,24 @@ def _generate(d, args: Dict[str, Any], occ) -> Dict[str, Any]:
                                   f("width", 6)),
                          "GT2 %dT %g bore" % (int(f("teeth", 20)),
                                               f("bore", 5)), "bore"))
+        elif part == "belt":
+            if args.get("around"):
+                pair = args["around"]
+                if not isinstance(pair, list) or len(pair) != 2:
+                    raise ValueError("around is the two pulleys: [a, b]")
+                spot = g.belt_round(d, *[find(a) for a in pair])
+                around = spot["placement"]
+            else:
+                spot = {"teeth1": int(float(args["teeth1"])),
+                        "teeth2": int(float(args["teeth2"])),
+                        "centre": float(args["centre"]),
+                        "width": f("width", 6)}
+            size = g.belt(spot["teeth1"], spot["teeth2"], spot["centre"])
+            made["lines"] = size["lines"]
+            docs.append((g.belt_part(spot["teeth1"], spot["teeth2"],
+                                     spot["centre"], spot["width"]),
+                         "GT2 belt %dT %g wide" % (size["teeth"],
+                                                   spot["width"]), "first"))
         elif part == "spring":
             s = g.Spring(f("wire", 1), f("outside", 10),
                          f("free_length", 30), f("active", 8))
@@ -740,7 +761,7 @@ def _generate(d, args: Dict[str, Any], occ) -> Dict[str, Any]:
                 s.wire, s.outside, s.free_length), "bottom"))
         else:
             raise ValueError("part is bearing, shaft, gear, gear_pair, "
-                             "pulley or spring")
+                             "pulley, belt or spring")
     except (KeyError, TypeError) as exc:
         raise BridgeError("BAD_VALUE", "%s needs %s" % (part, exc))
     except ValueError as exc:
@@ -757,7 +778,13 @@ def _generate(d, args: Dict[str, Any], occ) -> Dict[str, Any]:
             o.placement.position = [a["centre_distance"], 0.0, 0.0]
             o.placement.rotation = [0.0, 0.0, math.radians(
                 a["second_turn_deg"])]
-    if occ is not None and docs and docs[0][2]:
+    if around is not None:
+        # it goes round both, so it is put there and held rather than
+        # constrained to the one and left to swing about it
+        placed[0].placement = around
+        placed[0].grounded = True
+        d.rebuild()
+    elif occ is not None and docs and docs[0][2]:
         target = occ("onto")
         asmtools.connect(d, placed[0].id, docs[0][2], target.id,
                          str(args.get("onto_port", "")))

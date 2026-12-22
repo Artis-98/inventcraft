@@ -168,6 +168,108 @@ def gt2_pulley(doc: Document, d: Dict[str, float], length: float) -> None:
         Port("top", BORE, (0.0, 0.0, z), (0.0, 0.0, 1.0), bore),
     ]
     doc.properties["Pitch Diameter"] = "%.3f" % pitch_d
+    doc.properties["Belt Teeth"] = "%d" % teeth
+    doc.properties["Belt Width"] = "%g" % d["width"]
+    # where the belt's middle runs, from the XY plane
+    doc.properties["Belt Height"] = "%g" % (z - 1.0 - band / 2.0)
+
+
+def _turned(doc: Document, name: str, outline) -> None:
+    """A solid turned about Z from its section, points (z, radius)."""
+    from .features import RevolveFeature
+
+    sketch = Sketch(_xz(), name + " Sketch")
+    for i, p in enumerate(outline):
+        sketch.add_line(p, outline[(i + 1) % len(outline)])
+    held = SketchFeature(name=name + " Sketch")
+    held.sketch = sketch
+    doc.add_feature(held)
+    solid = RevolveFeature(name=name)
+    solid.sketch_id = held.id
+    solid.axis = "X"
+    solid.operation = JOIN
+    doc.add_feature(solid)
+
+
+def v_wheel(doc: Document, d: Dict[str, float], length: float) -> None:
+    """A V-slot wheel on its two bearings, about the XY plane: the
+    chamfered rim runs in the V of a slot."""
+    r, w, c = d["od"] / 2.0, d["width"] / 2.0, d["chamfer"]
+    b, hub, reach = d["bore"] / 2.0, d["bearing"] / 2.0, d["over"] / 2.0
+    _turned(doc, "Wheel", [
+        (-reach, b), (reach, b), (reach, hub), (w, hub), (w, r - c),
+        (w - c, r), (c - w, r), (-w, r - c), (-w, hub), (-reach, hub)])
+    doc.material = "PC"
+    doc.ports = [
+        Port("bore", BORE, (0.0, 0.0, -reach), (0.0, 0.0, -1.0), d["bore"]),
+        Port("top", BORE, (0.0, 0.0, reach), (0.0, 0.0, 1.0), d["bore"]),
+    ]
+    # how far its axis runs from the rail's face, the V's sides touching
+    doc.properties["Axis From Rail"] = "%g" % d["stand"]
+
+
+def t_nut(doc: Document, d: Dict[str, float], length: float) -> None:
+    """A slot nut, its neck's top on the XY plane, the slot along Y."""
+    b = _Part(doc)
+    n, w, h, k, c = (d["neck"] / 2.0, d["wide"] / 2.0, d["high"],
+                     d["neck_h"], d["chamfer"])
+    sketch = Sketch(SketchPlane((0.0, d["long"] / 2.0, 0.0), (0.0, 1.0, 0.0),
+                                (0.0, 0.0, 1.0), name="XZ Plane"),
+                    "Nut Sketch")
+    # the sketch's x is Z, its y is X
+    outline = [(0.0, -n), (-k, -n), (-k, -w), (c - h, -w), (-h, c - w),
+               (-h, w - c), (c - h, w), (-k, w), (-k, n), (0.0, n)]
+    for i, p in enumerate(outline):
+        sketch.add_line(p, outline[(i + 1) % len(outline)])
+    held = b._sketch("Nut", sketch)
+    solid = ExtrudeFeature(name="Nut")
+    solid.sketch_id = held.id
+    solid.distance = "%g" % d["long"]
+    solid.reversed = True
+    doc.add_feature(solid)
+    b.holes("Tapped Hole", 0.0, [(0.0, 0.0)], d["tap"], h)
+    doc.ports = [
+        Port("bore", BORE, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), d["tap"]),
+        Port("seat", FACE, (0.0, 0.0, -k), (0.0, 0.0, 1.0), 0.0),
+    ]
+
+
+# how a GT2 belt sits about its pitch line: the land the teeth stand on is
+# 0.254 inside it, the back 0.376 outside
+BELT_IN, BELT_OUT = 0.254, 0.376
+
+
+def gt2_belt(doc: Document, teeth1: float, teeth2: float, centre: float,
+             width: float) -> None:
+    """A closed belt round two pulleys, the first about the origin and the
+    second ``centre`` along X, its middle on the XY plane.  The band only:
+    five hundred teeth would be drawn for nothing."""
+    r1, r2 = teeth1 / math.pi, teeth2 / math.pi
+    if centre <= r1 + r2:
+        raise ValueError("the pulleys run into each other at %g mm" % centre)
+    lean = math.asin((r1 - r2) / centre)
+
+    def loop(s: Sketch, off: float) -> None:
+        a, b = r1 + off, r2 + off
+        # where the straight runs leave each pulley
+        up, down = math.pi / 2 - lean, lean - math.pi / 2
+        at = lambda x, r, t: (x + r * math.cos(t), r * math.sin(t))  # noqa: E731
+        s.add_line(at(0.0, a, up), at(centre, b, up))
+        s.add_line(at(0.0, a, down), at(centre, b, down))
+        s.add_arc((0.0, 0.0), a, up, 2 * math.pi + down)
+        s.add_arc((centre, 0.0), b, down, up)
+
+    def draw(s: Sketch) -> None:
+        loop(s, BELT_OUT)
+        loop(s, -BELT_IN)
+    _Part(doc).extrude("Belt", -width / 2.0, draw, width)
+    doc.material = "Rubber, EPDM"
+    doc.ports = [
+        Port("first", BORE, (0.0, 0.0, width / 2.0), (0.0, 0.0, 1.0),
+             2 * (r1 - BELT_IN)),
+        Port("second", BORE, (centre, 0.0, width / 2.0), (0.0, 0.0, 1.0),
+             2 * (r2 - BELT_IN)),
+    ]
 
 
 def lead_screw(doc: Document, d: Dict[str, float], length: float) -> None:
@@ -366,7 +468,21 @@ def tables() -> List[Dict[str, Any]]:
                    ["20T 8 mm", 20, 8.0, 6.0, 13.0, 7.0],
                    ["36T 8 mm", 36, 8.0, 6.0, 16.0, 7.0],
                    ["60T 8 mm", 60, 8.0, 6.0, 20.0, 7.0],
-                   ["20T 5 mm 10 wide", 20, 5.0, 10.0, 13.0, 7.0]]),
+                   ["20T 5 mm 10 wide", 20, 5.0, 10.0, 13.0, 7.0],
+                   ["20T 5 mm idler", 20, 5.0, 6.0, 0.0, 0.0]]),
+        dict(id="v-wheel", name="V-Slot Wheel", standard="",
+             category="Motion/Aluminium Extrusion", build=v_wheel,
+             columns=["od", "width", "chamfer", "bore", "bearing", "over",
+                      "stand"],
+             rows=[["V-wheel 24", 23.9, 10.2, 2.15, 5.0, 16.0, 11.0,
+                    10.32]]),
+        dict(id="t-nut", name="Slot Nut", standard="",
+             category="Motion/Aluminium Extrusion", build=t_nut,
+             columns=["neck", "wide", "high", "neck_h", "chamfer", "long",
+                      "tap"],
+             rows=[["slot 6 M5", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 4.2],
+                   ["slot 6 M4", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 3.3],
+                   ["slot 6 M3", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 2.5]]),
         dict(id="lead-screw", name="Lead Screw", standard="Tr8",
              category="Motion/Lead Screws", build=lead_screw,
              columns=["d", "lead"],

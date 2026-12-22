@@ -89,8 +89,45 @@ class _Bus(InMemorySubscriptionBus):
 
 
 bus = _Bus()
-server = MCPServer(name=APP_NAME, instructions=INSTRUCTIONS,
-                   version=__version__, subscriptions=bus)
+
+
+def _unknown_arguments(tool: Any, name: str, given: Any
+                       ) -> Optional[CallToolResult]:
+    """A refusal when a call carries an argument the tool does not have.
+    Dropped without a word, a misspelt one looked as if it had worked."""
+    import difflib
+    known = list(tool.parameters.get("properties", {}))
+    unknown = [k for k in given or {} if k not in known]
+    if not unknown:
+        return None
+    hints = []
+    for key in unknown:
+        near = difflib.get_close_matches(key, known, 1, 0.5) or [
+            k for k in known if key.startswith(k) or k.startswith(key)][:1]
+        if near:
+            hints.append("%s: did you mean %s?" % (key, near[0]))
+    return _failed({
+        "kind": "BAD_VALUE",
+        "message": "%s has no argument %s; nothing was done" % (
+            name, ", ".join(unknown)),
+        "hints": hints + ["%s takes: %s" % (name, ", ".join(known)
+                                            or "no arguments")]})
+
+
+class _Server(MCPServer):
+    """The SDK's server, but strict about arguments."""
+
+    async def call_tool(self, name, arguments, context=None):
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None:
+            refused = _unknown_arguments(tool, name, arguments)
+            if refused is not None:
+                return refused
+        return await super().call_tool(name, arguments, context)
+
+
+server = _Server(name=APP_NAME, instructions=INSTRUCTIONS,
+                 version=__version__, subscriptions=bus)
 host = HostClient()
 # the running app, when it is there and paired (Preferences > AI)
 gui = GuiClient()
@@ -2102,7 +2139,9 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       like it on that part.
     generate {part, ...}: bearing {bearing? | shaft, radial, rpm, hours},
       shaft {sections [[length, d], ...], chamfer?, material?}, gear
-      {module, teeth, width, bore}, gear_pair {module, z1, z2, width, bore}
+      {module, teeth, width, bore}, belt {around [a, b]} (a closed GT2 belt
+      round two placed pulleys, its teeth counted) or {teeth1, teeth2,
+      centre, width?}, gear_pair {module, z1, z2, width, bore}
       (meshed, at their centre distance), pulley {teeth, bore, width},
       spring {wire, outside, free_length, active}; onto + onto_port put it
       on a port (a bearing's "bore" onto a shaft).

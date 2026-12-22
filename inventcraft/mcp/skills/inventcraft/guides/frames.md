@@ -53,6 +53,8 @@ frames should show no interference.
 | `din-en-10056-1-equal` | angle | b, t, r1, r2 | L20x20x3, L25x25x3, L25x25x4, L30x30x3, ... |
 | `din-en-10219-2-square` | square_tube | b, t, ro | 20 x 20 x 2, 25 x 25 x 2, 25 x 25 x 2.5, 25 x 25 x 3, ... |
 | `alu-c-channel` | channel | h, b, tw, tf, r, slope, r2 | 2x1 Channel, 2x1.25 Channel, 3x1.5 Channel, 3x1.75 Channel, ... |
+| `alu-t-slot` | slot_rail | h, b, cell, slot, lip, cavity, web, depth, core, vee, r | 2020, 2040, 2060, 2080, ... |
+| `alu-v-slot` | slot_rail | h, b, cell, slot, lip, cavity, web, depth, core, vee, r | 2020, 2040, 2060, 2080, ... |
 | `astm-a6-w` | i_beam | h, b, tw, tf, r, slope, r2 | W 4x13, W 5x16, W 5x19, W 6x9, ... |
 | `astm-b280-coil` | pipe | d, t, r | 1/8 in, 3/16 in, 1/4 in, 5/16 in, ... |
 | `astm-b280-drawn` | pipe | d, t, r | 3/8 in, 1/2 in, 5/8 in, 3/4 in, ... |

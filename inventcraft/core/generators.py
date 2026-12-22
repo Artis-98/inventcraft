@@ -838,6 +838,56 @@ def pulley(teeth: int, bore: float, width: float = 6.0, hub: float = 0.0,
     return doc
 
 
+def belt_part(teeth1: int, teeth2: int, centre: float, width: float = 6.0
+              ) -> Document:
+    """The closed GT2 belt round two pulleys, as a part."""
+    from . import content
+    doc = Document()
+    content.gt2_belt(doc, float(teeth1), float(teeth2), centre, width)
+    n = belt(teeth1, teeth2, centre)["teeth"]
+    doc.properties["Description"] = "GT2 belt, closed, %dT %g mm wide" % (
+        n, width)
+    doc.properties["Stock Number"] = "GT2-%d-%g" % (n * 2, width)
+    doc.rebuild()
+    return doc
+
+
+def belt_round(doc, first, second) -> Dict[str, Any]:
+    """The belt two placed pulleys want: their teeth, how far apart they
+    stand, and where it goes, as a place in the assembly."""
+    import numpy as np
+    seen = []
+    for occ in (first, second):
+        path = doc.component_path(occ)
+        props = (Document.load(path, build=False).properties
+                 if path and path.lower().endswith(".icpart") else {})
+        if "Belt Teeth" not in props:
+            raise ValueError("%s is not a GT2 pulley from the library"
+                             % occ.name)
+        up = float(props["Belt Height"])
+        seen.append((int(float(props["Belt Teeth"])),
+                     float(props["Belt Width"]),
+                     np.array(occ.placement.apply_point((0.0, 0.0, up))),
+                     np.array(occ.placement.apply_direction(
+                         (0.0, 0.0, 1.0)))))
+    (z1, w1, a, ax), (z2, w2, b, bx) = seen
+    if abs(abs(float(np.dot(ax, bx))) - 1.0) > 1e-6:
+        raise ValueError("the pulleys' axes are not parallel")
+    across = b - a
+    off = float(np.dot(across, ax))
+    if abs(off) > 0.5:
+        raise ValueError("the pulleys are %.2f mm out of line along their "
+                         "axes: the belt would run off" % abs(off))
+    across = across - off * ax
+    from .constraints3d import Placement, rotation_vector
+    x = across / float(np.linalg.norm(across))
+    turn = np.column_stack([x, np.cross(ax, x), ax])
+    return {"teeth1": z1, "teeth2": z2, "width": min(w1, w2),
+            "centre": float(np.linalg.norm(across)),
+            "placement": Placement([float(v) for v in a + ax * off / 2.0],
+                                   list(rotation_vector(turn)))}
+
+
 def belt(teeth1: int, teeth2: int, centre: float,
          pitch: float = 2.0) -> Dict[str, Any]:
     """A closed belt round two pulleys: its length at this centre

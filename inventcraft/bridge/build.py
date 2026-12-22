@@ -464,6 +464,9 @@ class Build:
         made = self.created[-1]["id"]
         token = "plane#%d" % made
         self.names[token] = made
+        # it is there for the sketch and shows in the tree; left on show,
+        # a part with twenty of them is hidden behind its planes
+        self.doc.set_plane_visible(self.created[-1]["name"], False)
         return dict(spec, plane="$" + token)
 
     def _record(self, spec, feature) -> None:
