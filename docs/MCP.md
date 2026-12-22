@@ -307,7 +307,7 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `export` | STEP, STL, IGES, BREP; an assembly also URDF (a link per component with mesh, mass and inertia). Replacing a file needs `overwrite` and the user's yes (elicitation, or `confirm`) |
 | `model_tree` | Features, errors, parameters, bodies; occurrences for an assembly. Paged (`offset`, `limit`) |
 | `properties` | Read or change parameters, iProperties and material (one undoable change) |
-| `build` | A list of ops as **one** change, all or nothing; `dry_run`. Every core feature type is an op (31 types), plus the tree ops `parameter`, `edit`, `remove`, `move` |
+| `build` | A list of ops as **one** change, all or nothing; `dry_run`. Every core feature type is an op (31 types), plus the tree ops `parameter`, `edit`, `remove`, `move`. Give a `request_id` of your own and a call repeated after a lost answer is never built twice (the answer says `repeated`). Warns when shapes in one sketch overlap and are taken as one outline; a fillet or chamfer too big for its edges says the largest that fits |
 | `edit_feature` | Change one feature's fields, suppress, rename, move or delete it, as one undoable step; with no change, shows the feature and what depends on it |
 | `read_ir` | Any part's tree in exactly the op format `build` takes, so a part can be copied or used as a template. Paged |
 | `part_assist` | Review features, preview profile repairs and compare numeric edits |
@@ -316,8 +316,8 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `diff` | What changed between two revisions or snapshots: features added, removed, changed or moved, and parameters |
 | `snapshot` | Save, restore, list or drop named copies of a part (in memory) |
 | `inspect` | Size, volume, mass, validity; `expected` gives a pass/fail verdict |
-| `render_view` | A line drawing as an image; `highlight` shows what references name, `highlight_edges` what an edge query picks |
-| `find_geometry` | Faces, edges or vertices by rule (type, normal, along, at, near, largest, area/length/radius ranges, hole, `created_by`, `on`), each with an `@F:`/`@E:`/`@V:` handle and a one-line description; `offset` pages |
+| `render_view` | A line drawing as an image; `highlight` shows what references name, `highlight_edges` what an edge query picks; `labels` writes the features' names on it (`true`), `"numbers"`, or the references you list |
+| `find_geometry` | Faces, edges or vertices by rule (type, normal, along, at, near, largest, area/length/radius ranges, hole, `created_by`, `on`), each with an `@F:`/`@E:`/`@V:` handle and a one-line description; `offset` pages, `count_only` just counts |
 | `measure` | One reference (area, normal, radius, length, position, a body's volume and box), or two (least distance, angle, plane gap, axis distance, centre distance) |
 | `requirements` | Read, set or remove what the part must be (mass, bbox, volume, clearance, hole count, parameter range); stored in the part, checked on every rebuild, reported in every build |
 | `run_script` | Python against the part in a separate host on a copy; what it changed is applied as one build. `timeout`, `safe_mode`, `dry_run`. Not a sandbox |
@@ -921,6 +921,26 @@ Three ways to run the agents:
 scenario over time, tool calls and failed calls per report, and a table of
 every run with tokens and cost where known. See
 [tests/tier2/README.md](../tests/tier2/README.md).
+
+## Scoring agents (did a change help?)
+
+`tools/agent_tasks.py` gives the same 13 design tasks (parts, a pinned
+assembly, a drawing) to any agent that runs from a command line and scores
+each answer out of 100. Tier 2 above says pass or fail and what a run cost;
+this says how near an answer is, and compares two runs. A part is scored on
+the volume it shares with the right shape whichever way it was turned, on
+being one valid solid, and on whether it is still right after the named
+parameter is changed.
+
+```powershell
+.venv\Scripts\python.exe tools\agent_tasks.py list
+.venv\Scripts\python.exe tools\agent_tasks.py run --out runs\before --agent "<command> {prompt}"   # costs what the agent costs
+.venv\Scripts\python.exe tools\agent_tasks.py score runs\before                                    # free: only reads files
+.venv\Scripts\python.exe tools\agent_tasks.py compare runs\before runs\after
+```
+
+An agent answers differently each time, so run a task a few times before
+believing a difference of a few points.
 
 ## HTTP transport
 
