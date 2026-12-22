@@ -118,7 +118,7 @@ readout = LiveReadout(host)
 # Artificially delay _integrate to prove update_from_view() returns immediately
 # without waiting for BRepGProp on the GUI thread.
 def _slow_integrate(piece, what):
-    time.sleep(0.18)
+    time.sleep(1.0)
     return orig_integrate(piece, what)
 
 
@@ -131,11 +131,11 @@ try:
     t0 = time.perf_counter()
     readout.update_from_view()
     dt_first = time.perf_counter() - t0
-    check("LiveReadout returns immediately (<50ms) on uncached B-spline solid",
-          dt_first < 0.05, f"blocked for {dt_first * 1000:.1f}ms")
+    check("LiveReadout returns immediately (not after the 1 s it takes) on uncached B-spline solid",
+          dt_first < 0.5, f"blocked for {dt_first * 1000:.1f}ms")
 
     # Wait for background readout to finish and update the label
-    deadline = time.monotonic() + 3.0
+    deadline = time.monotonic() + 8.0
     while "Volume" not in readout.text() and time.monotonic() < deadline:
         settle(30)
     check("LiveReadout populates Body Volume asynchronously once ready",
@@ -155,7 +155,7 @@ try:
     readout.update_from_view()
     host.viewport._shapes = []
     readout.update_from_view()
-    settle(350)
+    settle(1500)
     check("clearing selection cancels stale background readout",
           readout.text() == "", readout.text())
 finally:

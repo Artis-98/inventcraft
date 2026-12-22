@@ -274,6 +274,17 @@ f = win.document.features[-1]
 check("Finish keeps it and puts the tab away", f.type_name == "sketch3d"
       and not f.error and win._active_dialog is None
       and win.ribbon.current_tab() != TAB_SKETCH3D)
+part_entry = win.session.active
+win.sketch_button._pick("sketch3d")
+pump()
+left = win._active_dialog
+win.new_assembly()
+pump()
+check("another document put in front ends it: tab and mouse let go",
+      win._active_dialog is None and left._gone
+      and win.ribbon._buttons[TAB_SKETCH3D].isHidden())
+win.activate(part_entry)
+pump()
 found = win._plane_geometry_at(*win.viewport.project(
     s3.ends(f.solved[-1])[1][0]))
 check("a work plane can be put at its end", found and found[0] == "point"

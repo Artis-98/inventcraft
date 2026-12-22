@@ -479,8 +479,15 @@ class FeatureDialog(QtWidgets.QDialog):
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if not self._closed:
+            self._gone = False
             self.cancel()
+            if not self._gone:
+                # closed from outside (another document, the window's
+                # cross): Qt passes over a close asked for during a close,
+                # so what tidies up after a dialog is run here
+                self.closeEvent(event)
             return
+        self._gone = True
         if getattr(self, "_solids_field", None) is not None:
             self.host.viewport.mark_solids([])
         self.host.dialog_finished(self)
