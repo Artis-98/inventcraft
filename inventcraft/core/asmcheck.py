@@ -141,31 +141,70 @@ def _points(shape, count: int = 300) -> np.ndarray:
     return samples(shape, count)
 
 
+class _Solid:
+    """What asking many things of one placed solid needs, each worked out
+    once and only when wanted."""
+
+    def __init__(self, shape) -> None:
+        self.shape = shape
+        self.box = np.array(kernel.bounding_box(shape), float)
+        self._points: Dict[int, np.ndarray] = {}
+        self._inside = None
+
+    def points(self, count: int) -> np.ndarray:
+        if count not in self._points:
+            self._points[count] = np.asarray(_points(self.shape, count),
+                                             float).reshape(-1, 3)
+        return self._points[count]
+
+    def inside(self, p) -> bool:
+        if self._inside is None:
+            self._inside = kernel.inside_test(self.shape)
+        return self._inside(tuple(p))
+
+    def met_by(self, starts: np.ndarray, d: np.ndarray) -> np.ndarray:
+        """Which of these rays go through its box at all."""
+        near = np.zeros(len(starts))
+        far = np.full(len(starts), np.inf)
+        for k in range(3):
+            lo, hi = self.box[k] - 1e-3, self.box[k + 3] + 1e-3
+            if abs(d[k]) < 1e-12:
+                out = (starts[:, k] < lo) | (starts[:, k] > hi)
+                far[out] = -1.0
+                continue
+            a, b = (lo - starts[:, k]) / d[k], (hi - starts[:, k]) / d[k]
+            near = np.maximum(near, np.minimum(a, b))
+            far = np.minimum(far, np.maximum(a, b))
+        return near <= far
+
+
 def gap_along(moving, still, direction: Sequence[float],
               count: int = 300) -> float:
     """How far ``moving`` can go along ``direction`` before it touches
-    ``still``; FAR when it never does."""
+    ``still``; FAR when it never does.  Either may be a _Solid, kept by
+    whoever asks about the same parts again and again."""
     d = _unit(direction)
+    moving = moving if isinstance(moving, _Solid) else _Solid(moving)
+    still = still if isinstance(still, _Solid) else _Solid(still)
+    for k in range(3):
+        # beside each other all the way, or already past
+        if (d[k] <= 1e-9 and still.box[k] > moving.box[k + 3] + 0.1) or \
+                (d[k] >= -1e-9 and still.box[k + 3] < moving.box[k] - 0.1):
+            return FAR
     best = FAR
     back = 0.01
-    # a point already in the other part (a thread in its tapped hole)
-    # says nothing about the way out
-    for p in _points(moving, count):
-        if kernel.point_inside(still, tuple(p)):
-            continue
-        start = p - d * back
-        for h in kernel.ray_hits(still, tuple(start), tuple(d)):
-            if h >= 0.0:
-                best = min(best, h - back)
-                break
-    for p in _points(still, count):
-        if kernel.point_inside(moving, tuple(p)):
-            continue
-        start = p + d * back
-        for h in kernel.ray_hits(moving, tuple(start), tuple(-d)):
-            if h >= 0.0:
-                best = min(best, h - back)
-                break
+    for one, other, way in ((moving, still, d), (still, moving, -d)):
+        points = one.points(count)
+        starts = points - way * back
+        for i in np.flatnonzero(other.met_by(starts, way)):
+            hit = next((h for h in kernel.ray_hits(
+                other.shape, tuple(starts[i]), tuple(way)) if h >= 0.0),
+                None)
+            # a point already in the other part (a thread in its tapped
+            # hole) says nothing about the way out
+            if hit is not None and hit - back < best \
+                    and not other.inside(points[i]):
+                best = hit - back
     return max(best, 0.0) if best < FAR else FAR
 
 
@@ -212,6 +251,7 @@ def clearance(doc, threshold: float = 1.0,
     live = bodies(doc)
     if axis is not None:
         d = axis_vector(axis)
+        live = [(o, _Solid(s)) for o, s in live]
         moving = [(o, s) for o, s in live if ids is None or o.id in ids]
         for o, s in moving:
             best, by = FAR, None
@@ -626,6 +666,7 @@ def order(doc, sequence: Optional[Sequence[int]] = None,
         sequence = assembly_sequence(doc)
     there: Dict[int, Any] = {}
     steps = []
+    solids = {oid: _Solid(shape) for oid, (_o, shape) in live.items()}
     for oid in sequence:
         if oid not in live:
             continue
@@ -645,7 +686,7 @@ def order(doc, sequence: Optional[Sequence[int]] = None,
         reach = travel or 2.0 * math.dist(box[:3], box[3:]) + 10.0
         blocked = []
         for other_id, other in there.items():
-            g = gap_along(shape, other, d)
+            g = gap_along(solids[oid], solids[other_id], d)
             if g < reach and g < FAR and g > 1e-3:
                 # it would have to pass through to get there
                 blocked.append((live[other_id][0].label, g))
