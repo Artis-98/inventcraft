@@ -488,13 +488,30 @@ class SketchEditor(QtCore.QObject):
         self.viewport.set_edge_picking(tool == "project")
         self._pending = []
         self._chain_from = None
+        self._offset_chain = None
         self._dim_target = None
         self._dim_picks = []
         self.live.dismiss()
         self.viewport.clear_preview()
+        if tool == "offset" and self.sketch is not None and self.selected_entities:
+            picked = [
+                eid for eid in self.selected_entities
+                if eid in self.sketch.entities
+                and self.sketch.entities[eid].kind in ("line", "arc", "circle")
+            ]
+            if picked:
+                chain, closed = self.sketch.offset_chain(
+                    picked[0], allowed=set(picked))
+                if chain and len(chain) == len(picked):
+                    self._offset_chain = (chain, closed)
+                    self._pending = [self._cursor]
+                    self.selected_entities = []
+                    self._update_live()
         self.hint_changed.emit(TOOL_HINTS.get(tool, ""))
         self.tool_changed.emit(tool)
         self.render()
+        if self._offset_chain is not None:
+            self._render_preview()
 
     @property
     def busy(self) -> bool:
@@ -664,9 +681,51 @@ class SketchEditor(QtCore.QObject):
                 ("mid", plane.to_2d(_xyz(p)), edge, _xyz(p), None))
         return self._model_snaps
 
+    @staticmethod
+    def _polyline_midpoint(
+        poly: Sequence[Tuple[float, float]]
+    ) -> Optional[Tuple[float, float]]:
+        """Arc-length midpoint of an open 2D polyline, or None if closed/empty."""
+        if len(poly) < 2:
+            return None
+        if math.hypot(poly[-1][0] - poly[0][0],
+                      poly[-1][1] - poly[0][1]) <= 1e-6:
+            return None
+        segs = [math.hypot(poly[i + 1][0] - poly[i][0],
+                           poly[i + 1][1] - poly[i][1])
+                for i in range(len(poly) - 1)]
+        total = sum(segs)
+        if total <= 1e-9:
+            return None
+        half = total * 0.5
+        acc = 0.0
+        for i, seg in enumerate(segs):
+            if acc + seg >= half and seg > 1e-12:
+                t = (half - acc) / seg
+                return (poly[i][0] + t * (poly[i + 1][0] - poly[i][0]),
+                        poly[i][1] + t * (poly[i + 1][1] - poly[i][1]))
+            acc += seg
+        return poly[len(poly) // 2]
+
+    @classmethod
+    def _entity_midpoint(cls, sketch: Sketch, eid: int
+                         ) -> Optional[Tuple[float, float]]:
+        """Geometric midpoint of a line, arc, spline, conic, or polyline."""
+        ent = sketch.entities.get(eid)
+        if ent is None:
+            return None
+        if ent.kind == "line" and len(ent.points) >= 2:
+            a = sketch.points[ent.points[0]]
+            b = sketch.points[ent.points[1]]
+            return ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+        if ent.kind in ("arc", "spline", "conic", "polyline"):
+            return cls._polyline_midpoint(sketch.entity_polyline(eid, 64))
+        return None
+
     def _reference_snap_points(self) -> None:
         """The other sketches on show, as places to snap to: each line's
-        ends and middle, each arc's ends and centre, each circle's centre.
+        ends and middle, each arc's ends, middle and centre, each circle's
+        centre, and each open spline/conic/polyline's ends and middle.
         Taking one projects its line or curve, as construction tied to it,
         as Inventor projects what a sketch is drawn onto."""
         plane = self.sketch.plane
@@ -674,30 +733,42 @@ class SketchEditor(QtCore.QObject):
             if not fid or other is self.sketch:
                 continue
             for eid, entity in other.entities.items():
-                if entity.kind not in ("line", "arc", "circle"):
+                if entity.kind not in ("line", "arc", "circle",
+                                       "spline", "conic", "polyline"):
                     continue
                 try:
                     edge = kernel._sketch_edge(other, eid)
                 except Exception:
                     edge = None
-                if edge is None:
-                    continue
-                cast = kernel.project_to_plane(edge, plane)
-                if len(cast) != 1 or cast[0][0] not in ("line", "arc",
-                                                        "circle"):
-                    continue          # seen end on, or bent out of shape
                 source = {"sketch": fid, "entity": eid}
                 pts = [other.points[p] for p in entity.points
                        if p in other.points]
                 spots = []
-                if entity.kind == "line":
-                    a, b = pts[0], pts[1]
-                    spots = [("corner", (a.x, a.y)), ("corner", (b.x, b.y)),
-                             ("mid", ((a.x + b.x) / 2, (a.y + b.y) / 2))]
+                if entity.kind in ("line", "arc", "circle"):
+                    if edge is None:
+                        continue
+                    cast = kernel.project_to_plane(edge, plane)
+                    if len(cast) != 1 or cast[0][0] not in ("line", "arc",
+                                                            "circle"):
+                        continue          # seen end on, or bent out of shape
+                    if entity.kind == "line":
+                        a, b = pts[0], pts[1]
+                        spots = [("corner", (a.x, a.y)), ("corner", (b.x, b.y)),
+                                 ("mid", ((a.x + b.x) / 2, (a.y + b.y) / 2))]
+                    else:
+                        spots = [("centre", (pts[0].x, pts[0].y))]
+                        if entity.kind == "arc":
+                            spots += [("corner", (p.x, p.y)) for p in pts[1:3]]
+                            mid = self._entity_midpoint(other, eid)
+                            if mid is not None:
+                                spots.append(("mid", mid))
                 else:
-                    spots = [("centre", (pts[0].x, pts[0].y))]
-                    if entity.kind == "arc":
-                        spots += [("corner", (p.x, p.y)) for p in pts[1:3]]
+                    if len(pts) >= 2:
+                        spots = [("corner", (pts[0].x, pts[0].y)),
+                                 ("corner", (pts[-1].x, pts[-1].y))]
+                    mid = self._entity_midpoint(other, eid)
+                    if mid is not None:
+                        spots.append(("mid", mid))
                 for kind, uv in spots:
                     p3 = other.plane.to_3d(uv[0], uv[1])
                     self._model_snaps.append(
@@ -720,6 +791,8 @@ class SketchEditor(QtCore.QObject):
             for point in s.points.values():
                 if math.hypot(point.x - uv[0], point.y - uv[1]) < 1e-7:
                     return ("point", point.id, (point.x, point.y))
+        if edge is None:
+            return None
         before = set(s.entities)
         if source is None:
             # the model's edge, kept tied to the body
@@ -752,13 +825,16 @@ class SketchEditor(QtCore.QObject):
                         ) -> Optional[Tuple[str, int, Tuple[float, float]]]:
         """The one thing a cursor at (u, v) latches onto, or None.
 
-        (kind, id, position): a point, a line's midpoint, a circle's centre,
-        a spot on a curve, or the origin.  Snapping the cursor and
-        constraining to what it snapped to both ask this, so what gets
-        constrained is always what the cursor visibly latched onto.
+        (kind, id, position): a point, a curve's midpoint, a circle's centre,
+        a spot on a curve, or the origin.  Discrete snaps (points, midpoints,
+        centres, model snaps) always outrank a generic ``on curve`` snap so
+        sliding along a line or spline magnetically latches onto its midpoint
+        or endpoints instead of ``on curve`` stealing the hit with dd == 0.
         """
         best: Optional[Tuple[str, int, Tuple[float, float]]] = None
-        best_score = tol
+        # Discrete snaps score in (-inf, tol); generic on-curve snaps score
+        # in [tol, 2 * tol] so they only win when no discrete snap is in range.
+        best_score = tol * 2.0
 
         # Existing points beat anything else, and a point several pieces of
         # geometry already meet at beats a lone one - so a line drawn across
@@ -788,10 +864,16 @@ class SketchEditor(QtCore.QObject):
                                      / span))
                     cand = (a.x + t * dx, a.y + t * dy)
                     dd = math.hypot(cand[0] - u, cand[1] - v)
-                    if dd <= tol and dd * 1.6 < best_score:
-                        best, best_score = ("on curve", eid, cand), dd * 1.6
+                    if dd <= tol and tol + dd < best_score:
+                        best, best_score = ("on curve", eid, cand), tol + dd
             elif ent.kind in ("ellipse", "spline", "conic", "polyline"):
                 poly = self.sketch.entity_polyline(eid, 64)
+                if ent.kind in ("spline", "conic", "polyline"):
+                    mid = self._polyline_midpoint(poly)
+                    if mid is not None:
+                        d = math.hypot(mid[0] - u, mid[1] - v)
+                        if d <= tol and d * 0.8 < best_score:
+                            best, best_score = ("midpoint", eid, mid), d * 0.8
                 for i in range(len(poly) - 1):
                     (ax, ay), (bx, by) = poly[i], poly[i + 1]
                     dx, dy = bx - ax, by - ay
@@ -802,13 +884,19 @@ class SketchEditor(QtCore.QObject):
                                      / span))
                     cand = (ax + t * dx, ay + t * dy)
                     dd = math.hypot(cand[0] - u, cand[1] - v)
-                    if dd <= tol and dd * 1.6 < best_score:
-                        best, best_score = ("on curve", eid, cand), dd * 1.6
+                    if dd <= tol and tol + dd < best_score:
+                        best, best_score = ("on curve", eid, cand), tol + dd
             elif ent.kind in ("circle", "arc"):
                 c = self.sketch.points[ent.points[0]]
                 d = math.hypot(c.x - u, c.y - v)
                 if d <= tol and d * 0.7 < best_score:
                     best, best_score = ("centre", c.id, (c.x, c.y)), d * 0.7
+                if ent.kind == "arc":
+                    mid = self._entity_midpoint(self.sketch, eid)
+                    if mid is not None:
+                        dm = math.hypot(mid[0] - u, mid[1] - v)
+                        if dm <= tol and dm * 0.8 < best_score:
+                            best, best_score = ("midpoint", eid, mid), dm * 0.8
                 on = math.hypot(u - c.x, v - c.y)
                 if on > 1e-9:
                     k = ent.radius / on
@@ -816,9 +904,9 @@ class SketchEditor(QtCore.QObject):
                     dd = math.hypot(cand[0] - u, cand[1] - v)
                     # on-curve is the weakest kind of snap: it is a whole
                     # curve's worth of candidates, so it must not outrank a
-                    # real point that is nearly as close
-                    if dd <= tol and dd * 1.6 < best_score:
-                        best, best_score = ("on curve", eid, cand), dd * 1.6
+                    # real point or midpoint within snap range
+                    if dd <= tol and tol + dd < best_score:
+                        best, best_score = ("on curve", eid, cand), tol + dd
 
         # the model's corners and edge midpoints, a touch behind the
         # sketch's own points so drawn geometry wins a tie
@@ -890,13 +978,19 @@ class SketchEditor(QtCore.QObject):
                 return
             s.add_constraint("coincident", points=[point_id, oid])
         elif kind == "midpoint" and oid in s.entities:
-            if point_id in s.entities[oid].points:
+            ent = s.entities[oid]
+            if point_id in ent.points:
                 return
-            s.add_constraint("midpoint", points=[point_id], entities=[oid])
+            if ent.kind == "line":
+                s.add_constraint("midpoint", points=[point_id], entities=[oid])
+            elif ent.kind == "arc":
+                s.add_constraint("point_on", points=[point_id], entities=[oid])
         elif kind == "entity" and oid in s.entities:
-            if point_id in s.entities[oid].points:
+            ent = s.entities[oid]
+            if point_id in ent.points:
                 return
-            s.add_constraint("point_on", points=[point_id], entities=[oid])
+            if ent.kind in ("line", "circle", "arc", "ellipse"):
+                s.add_constraint("point_on", points=[point_id], entities=[oid])
 
     def _endpoint_of(self, entity_id: int, position: Tuple[float, float]
                      ) -> Optional[int]:
@@ -2007,6 +2101,18 @@ class SketchEditor(QtCore.QObject):
         self.live.dismiss()
         self._touch()
 
+    def _ordered_axis_points(self, a: int, b: int, axis: str) -> List[int]:
+        """Order two points low-to-high along ``axis`` ('x' or 'y').
+
+        ``distance_x`` and ``distance_y`` are signed (``p1 - p0 = value``),
+        so positive typed widths/heights must point from the lesser coordinate
+        to the greater one to keep the shape on the side the cursor chose.
+        """
+        pa, pb = self.sketch.points[a], self.sketch.points[b]
+        if (pb.x < pa.x) if axis == "x" else (pb.y < pa.y):
+            return [b, a]
+        return [a, b]
+
     def _dimension_created(self, tool: str, created: List[int],
                            start, end, locked: List[Optional[str]]) -> None:
         """Turn typed heads-up values into real driving dimensions."""
@@ -2015,11 +2121,15 @@ class SketchEditor(QtCore.QObject):
             bottom = s.entities[created[0]].points
             left = s.entities[created[3]].points
             if locked and locked[0]:
-                self._add_dimension("distance_x", [bottom[0], bottom[1]], [],
-                                    abs(end[0] - start[0]), locked[0])
+                self._add_dimension(
+                    "distance_x",
+                    self._ordered_axis_points(bottom[0], bottom[1], "x"), [],
+                    abs(end[0] - start[0]), locked[0])
             if len(locked) > 1 and locked[1]:
-                self._add_dimension("distance_y", [left[1], left[0]], [],
-                                    abs(end[1] - start[1]), locked[1])
+                self._add_dimension(
+                    "distance_y",
+                    self._ordered_axis_points(left[1], left[0], "y"), [],
+                    abs(end[1] - start[1]), locked[1])
         elif tool == "circle" and created:
             if locked and locked[0]:
                 self._add_dimension("diameter", [], [created[0]],
@@ -2068,11 +2178,15 @@ class SketchEditor(QtCore.QObject):
             bottom = s.entities[lines[0]].points
             left = s.entities[lines[3]].points
             if value(1, 0):
-                self._add_dimension("distance_x", [bottom[0], bottom[1]], [],
-                                    0.0, value(1, 0))
+                self._add_dimension(
+                    "distance_x",
+                    self._ordered_axis_points(bottom[0], bottom[1], "x"), [],
+                    0.0, value(1, 0))
             if value(1, 1):
-                self._add_dimension("distance_y", [left[1], left[0]], [],
-                                    0.0, value(1, 1))
+                self._add_dimension(
+                    "distance_y",
+                    self._ordered_axis_points(left[1], left[0], "y"), [],
+                    0.0, value(1, 1))
         elif tool in ("rect3", "rect3_centre") and len(lines) >= 4:
             first = s.entities[lines[0]].points
             second = s.entities[lines[1]].points
@@ -5392,14 +5506,39 @@ class SketchEditor(QtCore.QObject):
             model = (hit is not None and hit[0].startswith("model ")
                      and hit[1] < len(self._model_snap_points()))
             if model:
-                # the model edge it would bring in, picked out, and a ring
+                # the model edge it would bring in, picked out, and a marker
                 # on the corner or the middle it is latched to
                 edge = self._model_snap_points()[hit[1]][2]
-                vp.draw_shape(edge, C.sketch_hover, 2.4, preview=True)
-            vp.draw_point(self._to3d(cur), C.sketch_hover,
-                          3.2 if model else 2.6, preview=True,
-                          marker=(Aspect_TypeOfMarker.Aspect_TOM_O if model
-                                  else Aspect_TypeOfMarker.Aspect_TOM_X))
+                if edge is not None:
+                    vp.draw_shape(edge, C.sketch_hover, 2.4, preview=True)
+            is_mid = self._snap_info in ("midpoint", "model mid")
+            if is_mid:
+                # Distinct CAD midpoint glyph: equilateral triangle + dot + 'M'
+                scale = vp.pixel_scale() or 0.25
+                r = 7.0 * scale
+                tri = [
+                    (cur[0], cur[1] + r),
+                    (cur[0] - r * 0.866, cur[1] - r * 0.5),
+                    (cur[0] + r * 0.866, cur[1] - r * 0.5),
+                ]
+                for i in range(3):
+                    vp.draw_edge(self._to3d(tri[i]),
+                                 self._to3d(tri[(i + 1) % 3]),
+                                 C.sketch_hover, 2.0, preview=True)
+                vp.draw_point(self._to3d(cur), C.sketch_hover, 3.6,
+                              preview=True,
+                              marker=Aspect_TypeOfMarker.Aspect_TOM_BALL)
+                vp.draw_text("M", self._to3d((cur[0] + 10.0 * scale,
+                                              cur[1] + 7.0 * scale)),
+                             C.sketch_hover, 13.0, preview=True)
+            else:
+                discrete = (model or self._snap_info
+                            in ("point", "centre", "origin"))
+                vp.draw_point(self._to3d(cur), C.sketch_hover,
+                              3.2 if discrete else 2.6, preview=True,
+                              marker=(Aspect_TypeOfMarker.Aspect_TOM_O
+                                      if discrete
+                                      else Aspect_TypeOfMarker.Aspect_TOM_X))
         vp.redraw()
 
     def _preview_box(self) -> None:
