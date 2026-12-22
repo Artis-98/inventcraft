@@ -403,6 +403,14 @@ class PartLibrary:
         sub = self._build_sub(path, depth, state)
         self._members[key] = list(getattr(sub, "members", []))
         self._cache[key] = (stamp, sub.shape)
+        # a sweep makes a state a step: the last few are enough
+        kept = self.__dict__.setdefault("_states", [])
+        kept.append(key)
+        while len(kept) > 96:
+            old = kept.pop(0)
+            if old not in kept:
+                self._cache.pop(old, None)
+                self._members.pop(old, None)
         return sub.shape
 
     def sub_assembly(self, path: str, state: str = ""):

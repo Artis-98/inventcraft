@@ -656,6 +656,15 @@ def inspect(ws: Workspace, doc: str = "",
         from OCP.BRepCheck import BRepCheck_Analyzer
         valid = bool(BRepCheck_Analyzer(shape).IsValid())
     out["valid"] = valid
+    if entry.doc_type == "assembly" and shape is not None:
+        # each part by its own material
+        from ..core.asmcheck import centre_of_gravity
+        try:
+            grams, at = centre_of_gravity(entry.document)
+            out["mass_g"] = round(grams, 3)
+            out["centre_of_mass"] = [round(float(c), 4) for c in at]
+        except ValueError:
+            pass
     if entry.doc_type == "part" and shape is not None:
         mp = entry.document.mass_properties()
         out["mass_g"] = round(mp.get("mass_g", 0.0), 3)

@@ -41,9 +41,15 @@ ACTIONS = {
     "mirror": "{components, normal [x,y,z], origin? [x,y,z], folder?}",
     "replace": "keep its constraints: {component, file}",
     "limits": "{constraint, low?, high?}",
-    "drive": "{constraint, start, end, steps?, collisions?}; read only",
+    "drive": "{constraint, start, end, steps?, collisions?}; one inside a "
+             "sub-assembly as Carriage:1/Pan angle; read only",
     "joint": "{kind gear|belt|screw|rack|cam, driver, driven, ratio?, "
-             "offset?}",
+             "offset?}; driven may be inside a sub-assembly: "
+             "Carriage:1/Pan angle",
+    "fix_together": "components that move as one from now on, as they "
+                    "stand: {components, name?}; a constraint on any holds "
+                    "them all",
+    "release": "let a fixed group go: {component}",
     "representation": "{name, do capture|activate|delete|rename, "
                       "new_name? (rename)}",
     "flexible": "{component, representation?, values? {constraint name: "
@@ -183,8 +189,27 @@ def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
         "bolt_shear {force, size, count, grade}"])
 
 
+def _which(c):
+    """What drive takes: a constraint's id, or the one inside itself."""
+    return c if isinstance(c, asmtools.Inside) else c.id
+
+
 def _constraint(d, text: Any):
     t = str(text).strip()
+    if "/" in t and not any(c.name == t for c in d.constraints):
+        # one inside a placed sub-assembly: Carriage:1/Pan angle
+        holder, name = t.rsplit("/", 1)
+        o = find_occurrence(d, holder, "constraint")
+        try:
+            return asmtools.Inside(d, o, name)
+        except ValueError as exc:
+            path = d.component_path(o)
+            inner = d.library.sub_assembly(path, o.model_state) \
+                if path and path.lower().endswith(".icasm") else None
+            raise BridgeError("NO_CONSTRAINT", str(exc), [
+                "Constraints in it: %s" % ", ".join(
+                    c.name for c in inner.constraints)] if inner else [
+                "%s is a part, not a sub-assembly" % o.name])
     if t.startswith("#") and t[1:].isdigit():
         found = d.constraint(int(t[1:]))
     elif isinstance(text, int) or t.isdigit():
@@ -363,6 +388,50 @@ def _manufacture_calc(calc: str, args: Dict[str, Any], f):
     return None
 
 
+# what every action takes, and what some read without their line saying so
+_ANY_ARGS = {"component", "revision", "compact"}
+_ALSO_ARGS = {
+    "connect": {"check_clashes"}, "locate": {"check_clashes"},
+    "check": {"budget", "min_volume", "allow"},
+    "bolted": {"component"}, "gcode": {"force"},
+}
+
+
+def _known_args(action: str, args: Dict[str, Any]) -> None:
+    """Refuse an argument the action never reads: a misspelt one used to
+    be passed over without a word."""
+    import re
+    if action == "calc":
+        text = ACTIONS[action] + " " + _CALC_ARGS
+    elif action == "generate":
+        text = ACTIONS[action] + " " + _GENERATE_ARGS
+    else:
+        text = ACTIONS[action]
+    known = set(re.findall(r"\w+", text)) | _ANY_ARGS | _ALSO_ARGS.get(
+        action, set())
+    extra = [k for k in args if k not in known]
+    if extra:
+        raise BridgeError("BAD_VALUE", "%s does not take %s" % (
+            action, ", ".join(repr(k) for k in extra)),
+            ["%s: %s" % (action, ACTIONS[action])])
+
+
+_CALC_ARGS = ("calc radial axial rpm rating reliability shaft hours "
+              "outside_max sections chamfer material supports loads torque "
+              "torque_span bearing module z1 z2 width pressure backlash "
+              "teeth1 teeth2 centre pitch wire outside free_length active "
+              "tensile working_length length thickness deflection load "
+              "support kind section a b t fit size force count grade planes "
+              "threads_in_plane frame members member end margin hole leg "
+              "stock kerf slack ends cam out process path text table "
+              "a_origin a_dir b_origin b_dir lead")
+_GENERATE_ARGS = ("part name bearing shaft radial axial rpm hours sections "
+                  "chamfer material module teeth width bore bore1 bore2 "
+                  "pressure backlash z1 z2 teeth1 teeth2 centre around "
+                  "wire outside free_length active tensile onto onto_port "
+                  "offset flip")
+
+
 @op
 def assembly_tool(ws: Workspace, action: str, doc: str = "",
                   dry_run: bool = False,
@@ -373,6 +442,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         raise BridgeError("BAD_VALUE", "no action %r" % action,
                           ["Actions: %s" % "; ".join(
                               "%s %s" % kv for kv in ACTIONS.items())])
+    _known_args(action, args)
     if action == "calc":
         return _calc(args)
     entry = ws.get(doc)
@@ -404,7 +474,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 "ports": _port_list(d, o)}
     if action == "drive":
         c = _constraint(d, args.get("constraint"))
-        steps = asmtools.drive(d, c.id, float(args.get("start", 0)),
+        steps = asmtools.drive(d, _which(c), float(args.get("start", 0)),
                                float(args.get("end", 90)),
                                int(args.get("steps", 10)),
                                collisions=bool(args.get("collisions")),
@@ -449,8 +519,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             return {"doc": entry.handle, **report.to_dict(),
                     "lines": report.lines()}
         elif which == "sweep":
-            kw = {"constraint_id": _constraint(d, args.get(
-                "constraint")).id, "start": float(args.get("start", 0)),
+            kw = {"constraint_id": _which(_constraint(d, args.get(
+                "constraint"))), "start": float(args.get("start", 0)),
                 "end": float(args.get("end", 90)),
                 "steps": int(args.get("steps", 20))}
         elif which == "tool_access":
@@ -530,6 +600,9 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             return asmtools.replace_component(d, occ().id, path)
         if action == "limits":
             c = _constraint(d, args.get("constraint"))
+            if isinstance(c, asmtools.Inside):
+                raise BridgeError("BAD_VALUE", "limits are set in the "
+                                  "sub-assembly's own file")
             c.low = str(args.get("low", "") or "")
             c.high = str(args.get("high", "") or "")
             return c
@@ -537,8 +610,24 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             return asmtools.add_motion(
                 d, str(args.get("kind", "gear")),
                 _constraint(d, args.get("driver")).id,
-                _constraint(d, args.get("driven")).id,
+                _which(_constraint(d, args.get("driven"))),
                 str(args.get("ratio", "1")), str(args.get("offset", "0")))
+        if action == "fix_together":
+            from ..core import rigid
+            try:
+                return rigid.fix_together(d, occs("components"),
+                                          str(args.get("name", "") or ""))
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc))
+        if action == "release":
+            from ..core import rigid
+            o = occ()
+            group = rigid.group_of(d, o.id)
+            if group is None:
+                raise BridgeError("BAD_VALUE", "%s is not in a group"
+                                  % o.name)
+            rigid.release(d, group)
+            return group
         if action == "representation":
             name, do = str(args.get("name", "")), str(args.get("do",
                                                               "capture"))

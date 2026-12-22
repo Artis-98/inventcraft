@@ -1753,6 +1753,11 @@ def insert(parent, skeleton_occurrence, sketch_id: int, line_ids,
         next_id += 1
     problems = sync(frame_doc)
     frame_doc.save(frame_doc.path)
+    from OCP.TopAbs import TopAbs_SOLID
+    if skeleton_occurrence.shape is None or not kernel.explore(
+            skeleton_occurrence.shape, TopAbs_SOLID):
+        # lines to lay the frame out by: nothing to make, buy or weigh
+        skeleton_occurrence.reference = True
     if frame_occurrence is None:
         frame_occurrence = parent.place(frame_doc.path)
         frame_occurrence.grounded = True

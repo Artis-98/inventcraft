@@ -83,6 +83,8 @@ class Row:
     key: str = ""
     path: str = ""
     occurrences: List[int] = field(default_factory=list)
+    # the other files on this line: equal frame members, a file each
+    also: List[str] = field(default_factory=list)
     # everything the part's Properties window holds, for "prop:" columns
     extra: Dict[str, str] = field(default_factory=dict)
 
@@ -116,6 +118,7 @@ class Row:
                 "description": self.description, "material": self.material,
                 "mass": self.mass, "key": self.key, "path": self.path,
                 "occurrences": list(self.occurrences),
+                **({"also": list(self.also)} if self.also else {}),
                 "extra": dict(self.extra)}
 
     @classmethod
@@ -128,6 +131,7 @@ class Row:
                    mass=str(d.get("mass", "")),
                    key=str(d.get("key", "")), path=str(d.get("path", "")),
                    occurrences=[int(i) for i in d.get("occurrences", [])],
+                   also=[str(p) for p in d.get("also") or []],
                    extra={str(k): str(v) for k, v
                           in (d.get("extra") or {}).items()})
 
@@ -137,6 +141,48 @@ def key_for(path: str) -> str:
     if not path:
         return ""
     return os.path.normcase(os.path.abspath(path))
+
+
+_SHARED: Dict[str, Any] = {}
+# what a frame writes a member's part as; anything more in it was put
+# there by hand, and makes it a part of its own
+_MEMBER_FEATURES = {"sketch", "extrude", "frame_ends"}
+
+
+def part_key(path: str) -> str:
+    """What a parts list counts a file by: the file, but for frame
+    members of the same section, length, ends and material, which are one
+    part to whoever saws them, the same line."""
+    own = key_for(path)
+    if not own.endswith(".icpart"):
+        return own
+    try:
+        stamp = os.stat(path)
+    except OSError:
+        return own
+    mark = (stamp.st_mtime_ns, stamp.st_size)
+    hit = _SHARED.get(own)
+    if hit is None or hit[0] != mark:
+        hit = _SHARED[own] = (mark, _member_key(path))
+    return hit[1] or own
+
+
+def _member_key(path: str) -> str:
+    import json
+    try:
+        held = fileformat.read(path).geometry
+    except Exception:                                   # noqa: BLE001
+        return ""
+    features = held.get("features") or []
+    if not features or features[-1].get("type") != "frame_ends" or any(
+            f.get("type") not in _MEMBER_FEATURES for f in features):
+        return ""
+    ends = {k: v for k, v in features[-1].items()
+            if k not in ("id", "name", "source", "sketch_id", "extrude_id")}
+    return "member " + json.dumps([
+        os.path.dirname(key_for(path)), ends, held.get("properties"),
+        held.get("material"), held.get("density"),
+        held.get("appearance")], sort_keys=True, default=str)
 
 
 def rows_for(document, base_dir: str = "", library=None,
@@ -160,7 +206,7 @@ def rows_for(document, base_dir: str = "", library=None,
     grouped: Dict[str, Row] = {}
     order: List[str] = []
     for occurrence in occurrences:
-        if occurrence.suppressed:
+        if occurrence.suppressed or occurrence.reference:
             continue
         _collect(occurrence, base, library, recurse, grouped, order, document)
 
@@ -182,15 +228,20 @@ def _collect(occurrence, base: str, library, recurse: bool,
         inner = _open(path, library)
         if inner is not None:
             for child in getattr(inner, "occurrences", []):
-                if not child.suppressed:
+                if not child.suppressed and not child.reference:
                     _collect(child, os.path.dirname(os.path.abspath(path)),
                              library, recurse, grouped, order, inner)
             return
 
-    key = key_for(path) or (occurrence.ref.path or occurrence.label).lower()
+    own = key_for(path)
+    key = (part_key(path) if own else "") \
+        or (occurrence.ref.path or occurrence.label).lower()
     if key in grouped:
-        grouped[key].quantity += 1
-        grouped[key].occurrences.append(occurrence.id)
+        row = grouped[key]
+        row.quantity += 1
+        row.occurrences.append(occurrence.id)
+        if own and own != row.key and path not in row.also:
+            row.also.append(path)
         return
 
     name = os.path.splitext(occurrence.ref.name or "")[0] or occurrence.label
@@ -204,7 +255,7 @@ def _collect(occurrence, base: str, library, recurse: bool,
         part_number=_property(document, "part_number", name),
         description=_property(document, "description", ""),
         material=_property(document, "material", ""),
-        key=key, path=path, occurrences=[occurrence.id],
+        key=own or key, path=path, occurrences=[occurrence.id],
         extra=_properties(document))
     order.append(key)
 
@@ -431,7 +482,8 @@ def row_for_key(rows: Sequence[Row], key: str) -> Optional[Row]:
         return None
     wanted = key_for(key) if os.path.isabs(key) else key
     for row in rows:
-        if row.key == wanted or row.path == key:
+        if row.key == wanted or row.path == key or any(
+                key_for(p) == wanted for p in row.also):
             return row
     # a drawing that has moved folders still knows the file name
     name = os.path.basename(key).lower()

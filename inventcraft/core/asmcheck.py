@@ -108,7 +108,7 @@ def bodies(doc, ids: Optional[Sequence[int]] = None) -> List[Tuple[Any, Any]]:
     """(occurrence, placed shape) of what is there and shown."""
     out = []
     for o in doc.active():
-        if o.shape is None or not o.visible:
+        if o.shape is None or not o.visible or o.reference:
             continue
         if ids is not None and o.id not in ids:
             continue
@@ -297,8 +297,9 @@ def sweep(doc, constraint_id: int, start: float, end: float,
     """Drive a constraint through its range: the clashes on the way (new
     ones, not those there at rest) and the least clearance of what
     moves."""
-    from .asmtools import against, drive, pose, same_pose
-    c = doc.constraint(constraint_id)
+    from .asmtools import Inside, against, drive, pose, same_pose
+    c = constraint_id if isinstance(constraint_id, Inside) \
+        else doc.constraint(constraint_id)
     if c is None:
         raise ValueError("no constraint %s" % constraint_id)
     done = drive(doc, constraint_id, start, end, steps, collisions=True)
@@ -312,6 +313,8 @@ def sweep(doc, constraint_id: int, start: float, end: float,
                   np.linalg.norm(np.subtract(p.position, first[oid].position))
                   > 1e-6 or np.linalg.norm(np.subtract(
                       p.rotation, first[oid].rotation)) > 1e-6)}
+    moving |= {oid for st in done for oid, s in st.shapes.items()
+               if s is not done[0].shapes.get(oid)}
     names = {o.id: o.label for o in doc.active()}
     at_rest = {(a, b) for a, b, _v in done[0].clashes}
     seen: Dict[Tuple[str, str], Dict[str, Any]] = {}
@@ -331,16 +334,19 @@ def sweep(doc, constraint_id: int, start: float, end: float,
     # the least clearance of the moving parts over the sweep
     if moving and len(done) > 1:
         saved = {o.id: o.placement.copy() for o in doc.active()}
+        bodies_now = {o.id: o.shape for o in doc.active()}
         least = (FAR, None, None, None)
         # two parts that have not moved against each other are as far
         # apart as they were, and two whose boxes are further apart than
         # the least so far cannot beat it
-        poses: Dict[Tuple[int, int], np.ndarray] = {}
+        poses: Dict[Tuple[int, int], Any] = {}
         try:
             for st in done:
                 for o in doc.active():
                     if o.id in st.placements:
                         o.placement = st.placements[o.id].copy()
+                    if o.id in st.shapes:
+                        o.shape = st.shapes[o.id]
                 live = bodies(doc)
                 boxes = {o.id: kernel.bounding_box(b) for o, b in live}
                 frames = {o.id: pose(o.placement) for o, _b in live}
@@ -359,9 +365,11 @@ def sweep(doc, constraint_id: int, start: float, end: float,
                     if gap >= least[0]:
                         break
                     held = against(frames[oa.id], frames[ob.id])
-                    if same_pose(poses.get((oa.id, ob.id)), held):
+                    was = poses.get((oa.id, ob.id))
+                    if was and same_pose(was[0], held) \
+                            and was[1] is oa.shape and was[2] is ob.shape:
                         continue
-                    poses[(oa.id, ob.id)] = held
+                    poses[(oa.id, ob.id)] = (held, oa.shape, ob.shape)
                     got = _closest(a, b)
                     if got is not None and 1e-4 < got[0] < least[0]:
                         least = (got[0], oa.label, ob.label, st.value)
@@ -369,6 +377,7 @@ def sweep(doc, constraint_id: int, start: float, end: float,
             for o in doc.active():
                 if o.id in saved:
                     o.placement = saved[o.id]
+                    o.shape = bodies_now[o.id]
         if least[1] is not None:
             report.data["least_clearance"] = least[0]
             report.add("note", "Least clearance %.3f mm, %s to %s at %s"
@@ -392,6 +401,8 @@ def _world_freedom(doc):
     from . import lstsq
     from .assembly import AssemblyReport
     from .constraints3d import _rows, _turn
+    from .rigid import holds
+    led = holds(doc)
     saved = {c.id: c.error for c in doc.constraints}
     resolved = doc._resolve_constraints(AssemblyReport())
     for c in doc.constraints:
@@ -399,7 +410,8 @@ def _world_freedom(doc):
     placements = {o.id: o.placement.copy() for o in doc.active()
                   if o.shape is not None}
     free = [o.id for o in doc.active()
-            if o.shape is not None and not o.grounded and not o.pattern]
+            if o.shape is not None and not o.grounded and not o.pattern
+            and o.id not in led]
     index = {oid: i for i, oid in enumerate(free)}
     base = {oid: (np.asarray(p.position, float), p.matrix())
             for oid, p in placements.items()}

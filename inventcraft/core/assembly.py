@@ -132,11 +132,16 @@ class Occurrence:
     # by name, over the representation it is in (model_state)
     flexible: bool = False
     flex: Dict[str, str] = field(default_factory=dict)
+    # here to lay things out by, not a part of the thing: left out of the
+    # parts list, the weight and the clash check
+    reference: bool = False
     # filled in by a rebuild
     error: str = ""
     shape: Optional[TopoDS_Shape] = None
     # the body before the assembly's own holes and cutouts (asmtools)
     _uncut: Optional[TopoDS_Shape] = None
+    # the state_key the body was built as
+    _built: str = ""
 
     @property
     def state_key(self) -> str:
@@ -207,6 +212,7 @@ class Occurrence:
             **({"pattern": self.pattern} if self.pattern else {}),
             **({"flexible": True, "flex": dict(self.flex)}
                if self.flexible else {}),
+            **({"reference": True} if self.reference else {}),
         }
 
     @classmethod
@@ -228,7 +234,8 @@ class Occurrence:
                    pattern=int(data.get("pattern", 0) or 0),
                    flexible=bool(data.get("flexible", False)),
                    flex={str(k): str(v) for k, v in
-                         (data.get("flex") or {}).items()})
+                         (data.get("flex") or {}).items()},
+                   reference=bool(data.get("reference", False)))
 
 
 @dataclass
@@ -508,6 +515,8 @@ class AssemblyDocument:
         # positional representations with the one it is in ("" Master)
         self.patterns: List[Any] = []
         self.motions: List[Any] = []
+        # components fixed to each other, moving as one: see rigid.py
+        self.rigid: List[Any] = []
         self.cuts: List[Any] = []
         # the assembly's own sketches (GitHub #56): drawn where the parts
         # are, for laying out, for hole centres, and for cuts through the
@@ -706,6 +715,8 @@ class AssemblyDocument:
         for view in self.exploded:
             view.forget(occurrence_id)
         self._forget_links()
+        from .rigid import forget
+        forget(self, occurrence_id)
         # a pattern loses a copy, or its original and with it the pattern
         for pattern in list(self.patterns):
             if occurrence_id in pattern.sources:
@@ -730,7 +741,9 @@ class AssemblyDocument:
         """Joints between constraints that are no longer here go too."""
         known = {c.id for c in self.constraints}
         self.motions = [m for m in self.motions
-                        if m.driver in known and m.driven in known]
+                        if m.driver in known and (
+                            self.occurrence(m.within) is not None
+                            if m.within else m.driven in known)]
 
     def add_adaptive(self, target: int, feature: int, record: int,
                      source: int, ref: Dict[str, Any], kind: str = "sketch"):
@@ -802,7 +815,10 @@ class AssemblyDocument:
     def ground(self, occurrence_id: int, grounded: bool) -> None:
         occurrence = self.occurrence(occurrence_id)
         if occurrence is not None:
-            occurrence.grounded = grounded
+            from .rigid import group_of
+            group = group_of(self, occurrence_id)
+            for oid in group.members if group else [occurrence_id]:
+                self.occurrence(oid).grounded = grounded
             self.modified = True
 
     # ------------------------------------------------------------ link state
@@ -876,8 +892,10 @@ class AssemblyDocument:
             # what the members became is read from their files below; the
             # library keeps them by date, so a member written just now is
             # read again
+        self._drive_inside()
         for occurrence in self.occurrences:
             occurrence.error = ""
+            occurrence._built = occurrence.state_key
             occurrence.shape = None
             occurrence._uncut = None
             if occurrence.suppressed:
@@ -962,7 +980,18 @@ class AssemblyDocument:
         if any(o.shape is None and not o.error for o in self.active()):
             return self.rebuild(base_dir)
         report = AssemblyReport()
+        self._drive_inside()
         for occurrence in self.active():
+            if occurrence.shape is not None \
+                    and occurrence._built != occurrence.state_key:
+                # a sub-assembly with something in it moved: its body as
+                # it is now, and nothing else read again
+                path = self.component_path(occurrence, base)
+                shape = self.library.shape(
+                    path, 0, state=occurrence.state_key) if path else None
+                if shape is not None:
+                    occurrence.shape, occurrence._uncut = shape, None
+                    occurrence._built = occurrence.state_key
             if not occurrence.error:
                 continue
             if occurrence.error.startswith("file not found"):
@@ -976,6 +1005,28 @@ class AssemblyDocument:
             report = self._follow_adaptive(report, base_dir)
         return report
 
+    def _drive_inside(self) -> None:
+        """Joints from here to a constraint inside a sub-assembly: its
+        value there, as the driving constraint stands now."""
+        links = [m for m in self.motions if m.within]
+        if not links:
+            return
+        from .asmtools import motion_value
+        scope = dict(self.component_values or {})
+        scope.update(self.params.scope())
+        for link in links:
+            occ, driver = self.occurrence(link.within), self.constraint(
+                link.driver)
+            if occ is None or driver is None or driver.suppressed:
+                continue
+            try:
+                value = evaluate(driver.offset or "0", scope)
+            except ExpressionError:
+                continue
+            value = self._driven(driver, value, scope, 1)
+            occ.flexible = True
+            occ.flex[link.inside] = "%.9g" % motion_value(self, link, value)
+
     # ------------------------------------------------------------ dragging
 
     def begin_drag(self, occurrence_id: int) -> None:
@@ -987,6 +1038,8 @@ class AssemblyDocument:
         finally:
             for constraint in self.constraints:
                 constraint.error = saved.get(constraint.id, constraint.error)
+        from .rigid import holds
+        occurrence_id = holds(self).get(occurrence_id, (occurrence_id,))[0]
         self._drag_held = [c for c in resolved
                            if occurrence_id in (c.occ_a, c.occ_b)]
 
@@ -998,9 +1051,17 @@ class AssemblyDocument:
         occurrence = self.occurrence(occurrence_id)
         if occurrence is None:
             return False
+        from . import rigid
+        lead = rigid.holds(self).get(occurrence_id)
+        if lead is not None:
+            # the group goes where the one held takes it
+            wanted = rigid.compose(wanted, rigid.inverse(lead[1]))
+            occurrence_id = lead[0]
+            occurrence = self.occurrence(occurrence_id)
         held = getattr(self, "_drag_held", None)
         if not held or occurrence.grounded:
             occurrence.placement = wanted
+            rigid.place(self)
             return True
         placements = {o.id: o.placement.copy() for o in self.active()
                       if o.shape is not None}
@@ -1009,6 +1070,7 @@ class AssemblyDocument:
         if not report.ok:
             return False
         occurrence.placement = placements[occurrence_id]
+        rigid.place(self)
         return True
 
     def end_drag(self) -> None:
@@ -1026,15 +1088,25 @@ class AssemblyDocument:
                       if o.shape is not None}
         from .asm_work import fixed_placements
         fixed_placements(placements, resolved)
+        from .rigid import holds
+        led = holds(self)
         free = [o.id for o in self.active()
-                if o.shape is not None and not o.grounded]
-        return constraints3d.freedom(placements, resolved, free)
+                if o.shape is not None and not o.grounded
+                and o.id not in led]
+        found = constraints3d.freedom(placements, resolved, free)
+        for oid, (lead, _pose) in led.items():
+            if lead in found.dof:
+                found.dof[oid] = found.dof[lead]
+        return found
 
     def _solve_and_place(self, report: AssemblyReport, base: Optional[str],
                          started: float) -> AssemblyReport:
         """Find the constrained geometry, solve, and put everything there."""
         if self._foreign_names() - set(self.component_values or {}):
             self.refresh_component_values()
+        from . import rigid
+        rigid.follow_moves(self)
+        led = rigid.holds(self)
         resolved = self._resolve_constraints(report)
 
         placements = {o.id: o.placement.copy() for o in self.active()
@@ -1043,11 +1115,12 @@ class AssemblyDocument:
         fixed_placements(placements, resolved)
         free = [o.id for o in self.active()
                 if o.shape is not None and not o.grounded
-                and not o.pattern]
+                and not o.pattern and o.id not in led]
         solved = constraints3d.solve(placements, resolved, free)
         for occurrence in self.active():
             if occurrence.id in placements:
                 occurrence.placement = placements[occurrence.id]
+        rigid.place(self)
         for occurrence in self.active():
             target = self.occurrence(occurrence.follows) \
                 if occurrence.follows else None
@@ -1180,7 +1253,8 @@ class AssemblyDocument:
                 offset=offset, flip=constraint.flip,
                 about=tuple(constraint.about) if constraint.about
                 else None))
-        return out
+        from .rigid import redirect
+        return redirect(self, out)
 
     def _driven(self, constraint: "AssemblyConstraint", offset: float,
                 scope, depth: int = 0) -> float:
@@ -1573,6 +1647,8 @@ class AssemblyDocument:
                if self.patterns else {}),
             **({"motions": [m.to_dict() for m in self.motions]}
                if self.motions else {}),
+            **({"rigid": [g.to_dict() for g in self.rigid]}
+               if self.rigid else {}),
             **({"cuts": [c.to_dict() for c in self.cuts]}
                if self.cuts else {}),
             **({"sketches": [s.to_dict() for s in self.sketches]}
@@ -1633,6 +1709,10 @@ class AssemblyDocument:
                          for p in data.get("patterns") or []]
         self.motions = [MotionLink.from_dict(m)
                         for m in data.get("motions") or []]
+        from .rigid import RigidGroup
+        self.rigid = [RigidGroup.from_dict(g)
+                      for g in data.get("rigid") or []]
+        self._rigid_at = {}
         self.cuts = [AssemblyCut.from_dict(c) for c in data.get("cuts") or []]
         self.sketches = [AssemblySketch.from_dict(s)
                          for s in data.get("sketches") or []]
@@ -1654,6 +1734,7 @@ class AssemblyDocument:
                  + [link.id for link in self.adaptive]
                  + [p.id for p in self.patterns]
                  + [m.id for m in self.motions]
+                 + [g.id for g in self.rigid]
                  + [c.id for c in self.cuts]
                  + [s.id for s in self.sketches]
                  + [w.id for w in self.work])

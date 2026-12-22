@@ -46,8 +46,10 @@ class Flat:
                       occ.visible, 0)
 
     def _add(self, occ, holder, oid: int, placement: Placement, label: str,
-             top: int, visible: bool, depth: int) -> None:
+             top: int, visible: bool, depth: int,
+             reference: bool = False) -> None:
         import copy
+        reference = reference or occ.reference
         path = holder.component_path(occ)
         # holes cut through it from above are in its body and not in its
         # parts: then the body is what there is
@@ -65,11 +67,13 @@ class Flat:
                     self._add(child, inner, self._next,
                               compose(placement, child.placement),
                               "%s/%s" % (label, child.label), top,
-                              visible and child.visible, depth + 1)
+                              visible and child.visible, depth + 1,
+                              reference)
                 return
         leaf = copy.copy(occ)
         leaf.id, leaf.placement, leaf.name = oid, placement.copy(), label
         leaf.visible = visible
+        leaf.reference = reference
         self.occurrences.append(leaf)
         self.paths[oid] = path
         self.top[oid] = top

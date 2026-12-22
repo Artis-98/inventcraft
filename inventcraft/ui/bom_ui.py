@@ -439,12 +439,25 @@ class BomDialog(QtWidgets.QDialog):
         for tab in (MODEL_DATA, PARTS_ONLY):
             self._fill(tab)
 
+    def _share_out(self) -> None:
+        """A line of equal frame members is several files: what was typed
+        on it goes into each."""
+        for rows in self.rows.values():
+            for row in rows:
+                for path in row.also:
+                    if row.path in self.changes:
+                        self.changes.setdefault(path, {}).update(
+                            self.changes[row.path])
+                    if row.path in self.materials:
+                        self.materials[path] = self.materials[row.path]
+
     def apply(self) -> List[str]:
         """Keep what was typed: in the open document, or in the file.
 
         Returns the files written, which are those not open anywhere.
         """
         written = []
+        self._share_out()
         for path, changes in self.changes.items():
             entry = self.session.by_path(path) if self.session else None
             document = entry.document if entry is not None else None

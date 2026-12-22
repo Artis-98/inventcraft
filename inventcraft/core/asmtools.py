@@ -104,6 +104,10 @@ class MotionLink:
     driven: int = 0
     ratio: str = "1"                # the ratio, lead, radius or lift
     offset: str = "0"               # added to the driven value
+    # a constraint inside a sub-assembly here: which one, by name, and
+    # the component it is in; driven is 0 then
+    inside: str = ""
+    within: int = 0
 
     def value(self, driver_value: float, ratio: float, offset: float
               ) -> float:
@@ -121,13 +125,17 @@ class MotionLink:
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "kind": self.kind, "driver": self.driver,
                 "driven": self.driven, "ratio": self.ratio,
-                "offset": self.offset}
+                "offset": self.offset,
+                **({"inside": self.inside, "within": self.within}
+                   if self.within else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "MotionLink":
         return cls(int(d.get("id", 0)), str(d.get("kind", "gear")),
                    int(d.get("driver", 0)), int(d.get("driven", 0)),
-                   str(d.get("ratio", "1")), str(d.get("offset", "0")))
+                   str(d.get("ratio", "1")), str(d.get("offset", "0")),
+                   str(d.get("inside", "") or ""),
+                   int(d.get("within", 0) or 0))
 
 
 @dataclass
@@ -1128,6 +1136,8 @@ def clamp(doc, constraint, value: float) -> float:
 class DriveStep:
     value: float
     placements: Dict[int, Placement]
+    # the body of a sub-assembly with something moving in it
+    shapes: Dict[int, Any] = field(default_factory=dict)
     clashes: List[Tuple[str, str, float]] = field(default_factory=list)
 
 
@@ -1139,12 +1149,13 @@ def drive(doc, constraint_id: int, start: float, end: float,
     hold it in; with ``collisions`` each step says which parts run into
     each other, and ``stop_at_clash`` stops at the first.  The value is
     put back afterwards."""
-    c = doc.constraint(constraint_id)
+    c = constraint_id if isinstance(constraint_id, Inside) \
+        else doc.constraint(constraint_id)
     if c is None:
         raise ValueError("no constraint %s" % constraint_id)
     saved = c.offset
     out: List[DriveStep] = []
-    known: Dict[Tuple[int, int], Tuple[np.ndarray, float]] = {}
+    known: Dict[Tuple[int, int], Tuple[Any, float]] = {}
     try:
         n = max(int(steps), 1)
         for i in range(n + 1):
@@ -1152,7 +1163,9 @@ def drive(doc, constraint_id: int, start: float, end: float,
             c.offset = "%.6g" % value
             doc.resolve()
             step = DriveStep(value, {o.id: o.placement.copy()
-                                     for o in doc.active()})
+                                     for o in doc.active()},
+                             {o.id: o.shape for o in doc.active()
+                              if o.flexible})
             if collisions:
                 step.clashes = clashes(doc, known=known)
             out.append(step)
@@ -1160,6 +1173,8 @@ def drive(doc, constraint_id: int, start: float, end: float,
                 break
     finally:
         c.offset = saved
+        if isinstance(c, Inside):
+            c.put_back()
         doc.resolve()
     return out
 
@@ -1184,7 +1199,7 @@ def same_pose(a: Optional[np.ndarray], b: np.ndarray) -> bool:
 def clashes(doc, ids: Optional[Sequence[int]] = None,
             tolerance: float = 1e-3,
             known: Optional[Dict[Tuple[int, int],
-                                 Tuple[np.ndarray, float]]] = None
+                                 Tuple[Any, float]]] = None
             ) -> List[Tuple[str, str, float]]:
     """Which components run into which, and by how much (mm³).  A library
     screw's thread in the hole tapped for it is not a clash.
@@ -1195,8 +1210,9 @@ def clashes(doc, ids: Optional[Sequence[int]] = None,
     from .asmcheck import fasteners_in, in_thread
     screws = {f.occurrence.id: f for f in fasteners_in(doc)}
     bodies = []
+    made = {o.id: o.shape for o in doc.active()}
     for occ in doc.active():
-        if occ.shape is None or not occ.visible:
+        if occ.shape is None or not occ.visible or occ.reference:
             continue
         if ids is not None and occ.id not in ids:
             continue
@@ -1214,7 +1230,8 @@ def clashes(doc, ids: Optional[Sequence[int]] = None,
                 continue
             seen = known.get((ia, ib)) if known else None
             held = against(pa, pb) if known is not None else None
-            if seen is not None and same_pose(seen[0], held):
+            if seen is not None and same_pose(seen[0][0], held) \
+                    and seen[0][1] is made[ia] and seen[0][2] is made[ib]:
                 v = seen[1]
             else:
                 try:
@@ -1227,7 +1244,7 @@ def clashes(doc, ids: Optional[Sequence[int]] = None,
                 except Exception:
                     continue
                 if known is not None:
-                    known[(ia, ib)] = (held, v)
+                    known[(ia, ib)] = ((held, made[ia], made[ib]), v)
             if v > tolerance:
                 out.append((na, nb, v))
     return out
@@ -1239,8 +1256,9 @@ def motion_value(doc, link: MotionLink, driver_value: float) -> float:
     offset = _eval(link.offset, scope, 0.0)
     if link.kind in ("rack", "screw"):
         # the same pair the other way about: the travel turns the pinion
-        driver, driven = doc.constraint(link.driver), doc.constraint(
-            link.driven)
+        driver = doc.constraint(link.driver)
+        driven = inner_constraint(doc, link.within, link.inside) \
+            if link.within else doc.constraint(link.driven)
         if driver is not None and driven is not None and ratio \
                 and driver.kind != constraints3d.ANGLE \
                 and driven.kind == constraints3d.ANGLE:
@@ -1250,11 +1268,63 @@ def motion_value(doc, link: MotionLink, driver_value: float) -> float:
     return link.value(driver_value, ratio, offset)
 
 
+def inner_constraint(doc, within: int, name: str):
+    """A constraint of a placed sub-assembly, by name, as its file has
+    it; None where there is none."""
+    occ = doc.occurrence(within)
+    path = doc.component_path(occ) if occ is not None else None
+    if not path or not path.lower().endswith(".icasm"):
+        return None
+    sub = doc.library.sub_assembly(path, occ.model_state)
+    return next((c for c in getattr(sub, "constraints", [])
+                 if c.name == name), None)
+
+
+class Inside:
+    """A constraint inside a placed sub-assembly, read and driven from
+    the assembly above: its value is this placing's own, the file's stays
+    as it is."""
+
+    def __init__(self, doc, occurrence, name: str) -> None:
+        held = inner_constraint(doc, occurrence.id, name)
+        if held is None:
+            raise ValueError("%s has no constraint %s" % (occurrence.label,
+                                                          name))
+        self.id, self.kind = 0, held.kind
+        self.low, self.high = held.low, held.high
+        self.occurrence, self.name, self._own = occurrence, name, held.offset
+        self._was = occurrence.flexible, dict(occurrence.flex)
+
+    def put_back(self) -> None:
+        self.occurrence.flexible = self._was[0]
+        self.occurrence.flex = dict(self._was[1])
+
+    @property
+    def offset(self) -> str:
+        return self.occurrence.flex.get(self.name, self._own) \
+            if self.occurrence.flexible else self._own
+
+    @offset.setter
+    def offset(self, value: str) -> None:
+        self.occurrence.flexible = True
+        self.occurrence.flex[self.name] = str(value)
+
+
 def add_motion(doc, kind: str, driver: int, driven: int,
                ratio: str = "1", offset: str = "0") -> MotionLink:
     """A joint passing motion from one constraint to another."""
     if kind not in MOTION_KINDS:
         raise ValueError("a motion is one of %s" % ", ".join(MOTION_KINDS))
+    if isinstance(driven, Inside):
+        if doc.constraint(driver) is None:
+            raise ValueError("no constraint %s" % driver)
+        link = MotionLink(doc.new_id(), kind, int(driver), 0, str(ratio),
+                          str(offset), driven.name, driven.occurrence.id)
+        doc.motions = [m for m in doc.motions if not (
+            m.within == link.within and m.inside == link.inside)]
+        doc.motions.append(link)
+        doc.modified = True
+        return link
     for cid in (driver, driven):
         if doc.constraint(cid) is None:
             raise ValueError("no constraint %s" % cid)

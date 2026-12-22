@@ -139,6 +139,8 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     change_size_requested = QtCore.Signal(int)
     visibility_toggled = QtCore.Signal(int)
     transparency_toggled = QtCore.Signal(int)
+    reference_toggled = QtCore.Signal(int)
+    together_requested = QtCore.Signal(int)
     suppress_toggled = QtCore.Signal(int)
     isolate_requested = QtCore.Signal(int)
     replace_requested = QtCore.Signal(int)
@@ -1571,6 +1573,24 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 "Draw it see-through, to look at what is behind or inside it")
             see_through.triggered.connect(
                 lambda: self.transparency_toggled.emit(oid))
+
+            layout_only = menu.addAction("Reference")
+            layout_only.setCheckable(True)
+            layout_only.setChecked(occurrence.reference)
+            layout_only.setToolTip(
+                "Here to lay things out by: left out of the parts list, the "
+                "weight and the clash check")
+            layout_only.triggered.connect(
+                lambda: self.reference_toggled.emit(oid))
+
+            from ..core.rigid import group_of
+            held = group_of(self._doc, oid)
+            together = menu.addAction("Release from Group" if held
+                                      else "Fix Together")
+            together.setToolTip(
+                "Several components moving as one: select them first")
+            together.triggered.connect(
+                lambda: self.together_requested.emit(oid))
 
             isolate = menu.addAction("Isolate")
             isolate.setToolTip("Hide everything except this component")

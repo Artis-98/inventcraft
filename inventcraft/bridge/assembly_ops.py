@@ -409,6 +409,12 @@ def occurrence_info(d: AssemblyDocument, o: Occurrence,
         out["hidden"] = True
     if o.transparent:
         out["transparent"] = True
+    if o.reference:
+        out["reference"] = True
+    from ..core.rigid import group_of
+    group = group_of(d, o.id)
+    if group is not None:
+        out["fixed_together"] = group.name
     if o.model_state:
         out["model_state"] = o.model_state
     if o.follows:
@@ -800,11 +806,20 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
                               "called %r" % name)
         before = _freedom_by_name(d)
         d.add_constraint(c)
-        return c, before
+        return c, before, {o.id: tuple(o.placement.position)
+                           for o in d.occurrences}
 
     def finish(made, report: AssemblyReport):
-        c, before = made
+        c, before, stood = made
         after = _freedom_by_name(d)
+        landed = []
+        for i in (c.a.occurrence, c.b.occurrence):
+            o = d.occurrence(i)
+            if o is not None and max(abs(p - q) for p, q in zip(
+                    stood[i], o.placement.position)) > 1e-4:
+                landed.append("%s now at %s, moved %.4g mm" % (
+                    o.name, [_num(p, 2) for p in o.placement.position],
+                    math.dist(stood[i], o.placement.position)))
         # an end on the assembly itself (GitHub #46) has no component
         names = [d.occurrence(i).name if d.occurrence(i) else "Assembly"
                  for i in (c.a.occurrence, c.b.occurrence)]
@@ -831,11 +846,11 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
             if d.occurrence(i) is not None]
         change = ", ".join("%s DOF %s -> %s" % (n, v[0], v[1])
                            for n, v in moved.items()) or "no DOF change"
-        out["summary"] = "%s %s %s <-> %s ok | %s | rev @REV@" % (
+        out["summary"] = "%s %s %s <-> %s ok | %s | %s | rev @REV@" % (
             c.name, "(%s)" % kind if c.name.lower() != kind else "",
             c.a.text and "%s/%s" % (names[0], c.a.text) or names[0],
             c.b.text and "%s/%s" % (names[1], c.b.text) or names[1],
-            change)
+            change, "; ".join(landed) or "nothing moved")
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "constrain",
@@ -1001,7 +1016,7 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
             ["Pass delete_dependents: true to remove those constraints as "
              "well."], dependents=dependents)
     allowed = ({"transform", "grounded", "visible", "transparent",
-                "model_state"}
+                "model_state", "reference"}
                if what == "occurrence" else
                {"offset", "angle", "flip", "kind", "a", "b", "about"})
     unknown = set(params) - allowed
@@ -1040,7 +1055,9 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 item.placement = parse_transform(params["transform"],
                                                  "params.transform")
             if "grounded" in params:
-                item.grounded = bool(params["grounded"])
+                d.ground(item.id, bool(params["grounded"]))
+            if "reference" in params:
+                item.reference = bool(params["reference"])
             if "visible" in params:
                 item.visible = bool(params["visible"])
             if "transparent" in params:
@@ -1173,6 +1190,7 @@ def _opened(d, a: int, b: int, min_volume: float, cache: Dict[str, Any]
         return None
     inside = [[o for o in view.inside(i) if o.visible and o.shape is not None]
               for i in (a, b)]
+    inside = [[o for o in part if not o.reference] for part in inside]
     if len(inside[0]) < 2 and len(inside[1]) < 2:
         return None
     boxes = cache.setdefault("boxes", {})
@@ -1221,7 +1239,8 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     threads: List[Dict[str, Any]] = []
     meant = _pair_patterns(allow)
     used = set()
-    live = [o for o in d.active() if o.shape is not None and o.visible]
+    live = [o for o in d.active() if o.shape is not None and o.visible
+            and not o.reference]
     placed = {o.id: o.placed() for o in live}
     boxes = {i: kernel.bounding_box(s) for i, s in placed.items()
              if s is not None}
@@ -1487,10 +1506,10 @@ def _collect(d: AssemblyDocument, library, out: Dict[str, Dict[str, Any]],
     rows: Dict[str, Dict[str, Any]] = {}
     sequence: List[str] = []
     for o in d.occurrences:
-        if o.suppressed:
+        if o.suppressed or o.reference:
             continue
         path = d.component_path(o) or ""
-        key = core_bom.key_for(path) or o.name
+        key = (core_bom.part_key(path) if path else "") or o.name
         sub = bool(path) and fileformat.is_assembly(path)
         if sub and depth < 6 and not structured:
             try:

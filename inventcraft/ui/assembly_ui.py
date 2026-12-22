@@ -891,6 +891,8 @@ class AssemblyController(QtCore.QObject):
         b.adaptive_toggled.connect(self.toggle_adaptive)
         b.visibility_toggled.connect(self.toggle_visibility)
         b.transparency_toggled.connect(self.toggle_transparency)
+        b.reference_toggled.connect(self.toggle_reference)
+        b.together_requested.connect(self.fix_together)
         b.suppress_toggled.connect(self.toggle_suppress)
         b.isolate_requested.connect(self.isolate)
         b.replace_requested.connect(self.replace_component)
@@ -2778,6 +2780,52 @@ class AssemblyController(QtCore.QObject):
             each.transparent = on
         doc.modified = True
         self.show_components()
+        self.browser.refresh()
+        self.host.update_title()
+
+    def toggle_reference(self, occurrence_id: int) -> None:
+        """Count a component as a part of the thing, or only as something
+        it was laid out by."""
+        doc = self.document
+        occurrence = doc.occurrence(occurrence_id) if doc else None
+        if occurrence is None:
+            return
+        ids = set(self.selected_occurrences())
+        chosen = [doc.occurrence(i) for i in
+                  (ids if occurrence_id in ids else {occurrence_id})]
+        doc.push_undo()
+        on = not occurrence.reference
+        for each in chosen:
+            if each is not None:
+                each.reference = on
+        doc.modified = True
+        self.browser.refresh()
+        self.host.update_title()
+
+    def fix_together(self, occurrence_id: int = 0) -> None:
+        """The selected components fixed to each other, or the group one
+        is in let go."""
+        from ..core import rigid
+        doc = self.document
+        if doc is None:
+            return
+        held = rigid.group_of(doc, occurrence_id)
+        ids = list(self.selected_occurrences())
+        if occurrence_id and occurrence_id not in ids:
+            ids.append(occurrence_id)
+        before = doc.snapshot()
+        try:
+            doc.push_undo()
+            if held is not None:
+                rigid.release(doc, held)
+            else:
+                rigid.fix_together(doc, ids)
+        except ValueError as exc:
+            self.restore(before)
+            QtWidgets.QMessageBox.information(self.host, "Fix Together",
+                                              str(exc))
+            return
+        self.resolve()
         self.browser.refresh()
         self.host.update_title()
 

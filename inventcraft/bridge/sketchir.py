@@ -52,6 +52,30 @@ ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
                  "spiral", "dxf", "svg", "text", "hole_grid", "bolt_circle")
 
 
+class _Read(dict):
+    """What was given for a shape, minding which of it was looked at, so
+    what no shape has can be refused."""
+
+    def __init__(self, held) -> None:
+        super().__init__(held)
+        self.seen = set()
+
+    def __getitem__(self, key):
+        self.seen.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        self.seen.add(key)
+        return super().get(key, default)
+
+    def __contains__(self, key) -> bool:
+        self.seen.add(key)
+        return super().__contains__(key)
+
+    def unread(self) -> List[str]:
+        return [k for k in self if k not in self.seen]
+
+
 class SketchBuilder:
     """Draws one sketch from an op, for one build."""
 
@@ -134,9 +158,21 @@ class SketchBuilder:
                 if long in given and short not in given:
                     given = dict(given)
                     given[short] = given.pop(long)
+        ent = _Read(ent)
+        ent.seen.update((shape, "closed", "comment"))
+        if isinstance(given, dict):
+            given = _Read(given)
         getattr(self, "_" + shape)(ent, given,
                                    bool(ent.get("construction")),
                                    ent.get("id"))
+        for held, what in ((given, "a " + shape), (ent, "an entity")):
+            extra = held.unread() if isinstance(held, _Read) else []
+            if extra:
+                raise BridgeError(
+                    "BAD_OP", "%s takes no %s here" % (what, ", ".join(
+                        map(str, extra))),
+                    ["It takes %s." % ", ".join(sorted(map(
+                        str, held.seen)))])
 
     def _rect(self, ent, r, construction, key) -> None:
         if not isinstance(r, dict) or "size" not in r:
