@@ -2928,6 +2928,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.flat_requested.connect(self._flat_requested)
         b.suppress_toggled.connect(self.toggle_suppress)
         b.suppress_rule_requested.connect(self.edit_suppress_rule)
+        b.relationships_requested.connect(self.show_relationships)
         b.share_toggled.connect(self.toggle_share)
         b.plane_visibility_toggled.connect(self.toggle_plane_visibility)
         b.planes_visibility_requested.connect(self.set_planes_visibility)
@@ -8157,6 +8158,23 @@ class MainWindow(QtWidgets.QMainWindow):
                     pass
         self.status_message.setText("Datasheet written: %s" % path)
         return path
+
+    def show_relationships(self, of=None):
+        """Parents and children of a feature or parameter, and what
+        changing it would do."""
+        from .assistant_ui import Relationships
+        if not self.in_part:
+            return None
+        held = getattr(self, "_relationships", None)
+        if held is not None:
+            held.close()
+        dialog = Relationships(self, self.document, of)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dialog.destroyed.connect(
+            lambda: setattr(self, "_relationships", None))
+        self._relationships = dialog
+        dialog.show()
+        return dialog
 
     def show_design_assistant(self):
         """What the file on screen uses, and what uses it."""

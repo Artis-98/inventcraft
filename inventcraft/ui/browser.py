@@ -214,6 +214,7 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     flat_requested = QtCore.Signal(str, int)
     suppress_toggled = QtCore.Signal(int)
     suppress_rule_requested = QtCore.Signal(int)
+    relationships_requested = QtCore.Signal(int)
     share_toggled = QtCore.Signal(int)
     plane_visibility_toggled = QtCore.Signal(str)
     planes_visibility_requested = QtCore.Signal(list, bool)
@@ -1110,6 +1111,13 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 rule.setText("Suppress If %s..." % feature.suppress_if)
             rule.triggered.connect(lambda: self.suppress_rule_requested.emit(
                 fid))
+
+            related = menu.addAction(icons.icon("projects", 16),
+                                     "Relationships...")
+            related.setToolTip("Its parents and children, and what "
+                               "deleting or changing it would do")
+            related.triggered.connect(
+                lambda: self.relationships_requested.emit(fid))
 
             index = self._doc.index_of(fid)
             roll = menu.addAction(icons.icon("rollback", 16), "Roll to Here")

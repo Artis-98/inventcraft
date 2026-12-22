@@ -241,9 +241,55 @@ def test_short():
           safety.narrow(tree, keys) is tree)
 
 
+def test_impact():
+    print("what would this change?")
+    ws, _out = part([rect(0, 0, 60, 40)])
+    ops.call(ws, "build", {"ops": [
+        {"op": "parameter", "name": "t", "value": 12},
+        {"op": "edit", "feature": "Plate", "set": {"distance": "t"}},
+        {"op": "workplane", "name": "Mid", "base": "XY", "offset": "t/2"},
+        {"op": "sketch", "id": "h", "plane": "Plate.end",
+         "entities": [circle(20, 20, 10)]},
+        {"op": "extrude", "sketch": "$h", "distance": 12, "name": "Boss"},
+        {"op": "fillet", "radius": 2, "edges": ["Boss.end"], "name": "Rim"},
+        {"op": "sketch", "id": "m", "plane": "Mid", "name": "Low",
+         "entities": [circle(50, 20, 4)]}]})
+    entry = ws.get("")
+    rev, state = entry.revision, entry.document.snapshot()
+
+    def ask(**more):
+        return ops.call(ws, "impact", more)
+    got = ask(of="Plate")
+    kids = {c["name"]: c["how"] for c in got["children"]}
+    check("children, and why", kids.get("Boss") == "sketch"
+          and kids.get("Rim") == "picks" and "Low" not in kids, kids)
+    check("a plane and what lies on it",
+          ask(of="Mid")["children"][0]["name"] == "Low")
+    got = ask(of="t")
+    check("a parameter's readers", {c["name"] for c in got["children"]}
+          == {"Plate", "Mid"}, got["children"])
+    got = ask(of="Boss", remove=True)["if_done"]
+    check("what deleting breaks", [b["name"] for b in got["breaks"]]
+          == ["Rim"] and got["size_mm"][1][2] == 12, got)
+    got = ask(of="t", to=30)["if_done"]
+    check("what a value does", not got["breaks"]
+          and got["size_mm"][1][2] == 42, got)
+    got = ask(of="Rim", to={"radius": 9})["if_done"]
+    check("what a field does", got["breaks"][0]["name"] == "Rim", got)
+    check("asking changes nothing", entry.revision == rev
+          and entry.document.snapshot() == state)
+    for wrong in ({"of": "Nobody"}, {"of": "t", "to": 3, "remove": True}):
+        try:
+            ask(**wrong)
+            check("refused: %s" % wrong, False)
+        except BridgeError as exc:
+            check("refused: %s" % exc.kind,
+                  exc.kind in ("BAD_REF", "BAD_VALUE"))
+
+
 if __name__ == "__main__":
     for test in (test_overlaps, test_names, test_rounds, test_labels,
-                 test_again, test_short):
+                 test_again, test_short, test_impact):
         test()
     print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")
     sys.exit(1 if FAILS else 0)

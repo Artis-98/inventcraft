@@ -86,6 +86,37 @@ def exercise(root):
     assert cancelled["counts"] == {"cancelled": 2}
     assert cancelled["models"][1]["quantity"] == 2
     assert (package / "Models/modules/module.icasm").is_file()
+    # a machined part is drawn too, a bought or a standard one only listed
+    call("new_document")
+    assert call("build", ops=[
+        dict(op="sketch", name="Block sketch", entities=[
+            dict(rect=dict(center=[0, 0], size=[60, 40])),
+            dict(circle=dict(center=[10, 0], d=9))]),
+        dict(op="extrude", sketch="Block sketch", distance=20,
+             name="Block")])["ok"]
+    block = root / "Block.icpart"
+    call("save_document", path=str(block))
+    step = root / "vendor.step"
+    call("export", path=str(step))
+    call("new_document")
+    assert call("build", ops=[dict(op="import", path=str(step))])["ok"]
+    bought = root / "Bought.icpart"
+    call("save_document", path=str(bought))
+    from inventcraft.bridge.drawing_package import made_how
+    assert [made_how(p) for p in (part, block, bought)] == [
+        "sheet", "machined", "bought"], [
+        made_how(p) for p in (part, block, bought)]
+    machine = AssemblyDocument()
+    for each in (block, bought, part):
+        machine.place(str(each))
+    path = machine.save(str(root / "machine.icasm"))
+    shop = generate(path, str(root / "machine"), manufacturing=True,
+                    formats=["pdf"])
+    rows = {Path(m["native"]).stem: m for m in shop["models"]}
+    assert rows["Block"]["draw"] and any(
+        f.endswith("Block.pdf") for f in rows["Block"]["files"]), rows
+    assert rows["Block"]["step_valid"] and not rows["Block"]["sheet_metal"]
+    assert rows["Bought"]["status"] == "listed" and not rows["Bought"]["files"]
     part.unlink()
     assert not DrawingDocument.load(str(next(moved.glob("*.icdraw")))).broken_links()
 

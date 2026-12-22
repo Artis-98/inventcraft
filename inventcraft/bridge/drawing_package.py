@@ -52,6 +52,28 @@ def plan(source, include_parts, roots=None, native=None):
              "files": [], "findings": []} for p, n in jobs.items()]
 
 
+def made_how(path):
+    """How a part comes to be, which says what paper it needs: "sheet"
+    (a flat pattern), "machined" (or printed: a dimensioned drawing),
+    "frame" (the cut list has it), "standard" or "bought" (only listed)."""
+    if not str(path).lower().endswith(".icpart"):
+        return "assembly"
+    geometry = fileformat.read(str(path)).geometry
+    if geometry.get("standard_part"):
+        return "standard"
+    if geometry.get("sheet_metal"):
+        return "sheet"
+    types = [f.get("type") for f in geometry.get("features", [])
+             if not f.get("suppressed")
+             and f.get("type") not in ("sketch", "workplane", "workaxis",
+                                       "workpoint")]
+    if any(t in ("frame_member", "frame_ends", "pipe_run") for t in types):
+        return "frame"
+    if types and all(t == "import" for t in types):
+        return "bought"
+    return "machined" if types else "empty"
+
+
 def inspect_sheet(entry):
     """Checks in addition to the native sheet review, including related views."""
     findings = []
@@ -298,10 +320,11 @@ def generate(source, folder="", include_parts=True, size="A3", standard="ISO",
     rows = plan(source, include_parts or manufacturing, roots, native if manufacturing else None)
     if manufacturing:
         for i, row in enumerate(rows):
-            path = row["source"]
-            sheet = path.lower().endswith(".icpart") and bool(fileformat.read(path).geometry.get("sheet_metal"))
-            row["sheet_metal"] = sheet
-            row["draw"] = i == 0 or sheet
+            row["made"] = made_how(row["source"])
+            row["sheet_metal"] = row["made"] == "sheet"
+            # what is made in the shop gets a drawing; what is bought, or
+            # sawn to the cut list, is listed
+            row["draw"] = i == 0 or row["made"] in ("sheet", "machined")
     result = {"dry_run": dry_run, "models": rows, "requires_review": True,
               "summary": "%d drawings planned. Verify dimensions, fits and notes." % len(rows)}
     if manufacturing:

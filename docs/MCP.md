@@ -164,7 +164,7 @@ What you see and can do:
 
 | Group | On by default | Tools |
 |---|---|---|
-| (core) | yes | `status`, `plugins`, `self_check`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `part_assist`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
+| (core) | yes | `status`, `plugins`, `self_check`, `new_document`, `open_document`, `save_document`, `close_document`, `export`, `get_selection`, `model_tree`, `properties`, `inspect`, `render_view`, `build`, `edit_feature`, `read_ir`, `sketch_status`, `part_assist`, `impact`, `diff`, `snapshot`, `branch`, `model_states`, `find_geometry`, `measure`, `requirements`, `evaluate`, `optimise`, `recognize`, `parametrize`, `run_script` |
 | `assembly` | yes | `place_component`, `create_component`, `constrain`, `assembly_check`, `assemble`, `assembly_tool`, `build_project`, `bom` |
 | `drawing` | no | `drawing_package`, `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
 | `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check`, `sheet_tool` |
@@ -311,6 +311,7 @@ Anything that can be undone runs freely; anything irreversible asks.
 | `edit_feature` | Change one feature's fields, suppress, rename, move or delete it, as one undoable step; with no change, shows the feature and what depends on it |
 | `read_ir` | Any part's tree in exactly the op format `build` takes, so a part can be copied or used as a template. Paged |
 | `part_assist` | Review features, preview profile repairs and compare numeric edits |
+| `impact` | What a feature, parameter or component feeds, and what a change would break, before it is made |
 | `sketch_status` | A sketch's degrees of freedom, what can still move, conflicts, dimensions and regions |
 | `diff` | What changed between two revisions or snapshots: features added, removed, changed or moved, and parameters |
 | `snapshot` | Save, restore, list or drop named copies of a part (in memory) |

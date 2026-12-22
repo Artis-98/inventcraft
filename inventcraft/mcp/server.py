@@ -502,7 +502,7 @@ def status(capabilities: bool = False, project: bool = False) -> Any:
                             "--tools all. Disabled tools cannot be called.")
         result["workflows"] = {
             "part": ["build", "find_geometry(previews=True)", "measure",
-                     "self_check", "part_assist", "sketch_status", "edit_feature"],
+                     "impact", "self_check", "part_assist", "sketch_status", "edit_feature"],
             "assembly": ["assemble", "assembly_check", "assembly_tool", "bom"],
             "drawing": ["manufacturing_preflight", "drawing_package", "drawing_layout", "self_check", "drawing_render",
                         "save_document", "drawing_export"]}
@@ -1204,6 +1204,25 @@ def part_assist(action: str = "review", doc: str = "", feature: Union[str, int] 
     if isinstance(result, dict) and result.get("ok") is False:
         return _failed(result["error"])
     return result
+
+
+@server.tool(annotations=READ)
+def impact(of: Union[str, int], doc: str = "", to: Any = None,
+           remove: bool = False, suppress: bool = False,
+           files: bool = False) -> Any:
+    """What would this change? Ask before changing something others may
+    hang on. of is a feature, a parameter, or in an assembly a component.
+    Answers its parents and children (how: sketch, uses, picks a face or
+    edge it made, placed on, reads it), all the way down.
+    With to (a parameter's new expression, or {"field": value} for a
+    feature), remove=true or suppress=true the change is tried on a copy:
+    if_done says what breaks and why, what to watch, the size and volume
+    before and after, and requirements that would fail. Nothing in the
+    document changes. files=true also searches the folders beside it for
+    the assemblies, drawings and parts that use the file (slower)."""
+    return _call("impact", of=of, doc=doc or None, to=to,
+                 remove=remove or None, suppress=suppress or None,
+                 files=files or None)
 
 
 @server.tool(annotations=READ)
@@ -2817,7 +2836,9 @@ async def drawing_package(ctx: Context, source: str, folder: str = "",
     metal flat DXFs unless flat=false, and a review manifest. Section auto
     targets blind holes, or always/never. Detail enlarges the first hole.
     manufacturing=true lists all active parts, copies native models and draws
-    the root and sheet parts with STEP, flat DXFs, BOM, bends and review CSVs.
+    the root and every part made in the shop (sheet, machined or printed; not
+    standard, bought or frame members, which each row's made says) with STEP,
+    flat DXFs, BOM, bends and review CSVs.
     Overrides flat and include_parts. Optional limits in mm: web, edge, bend,
     radius. Review flags and verify tooling before using exports.
     Pass expected_review from manufacturing_preflight with the same limits and
