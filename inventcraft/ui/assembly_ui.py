@@ -1188,6 +1188,9 @@ class AssemblyController(QtCore.QObject):
         ghosts = list(getattr(self, "ghosts", ()))
         selected = set(self.browser.selected_occurrence_ids())
         items: List[Dict[str, Any]] = []
+        from ..core import separate
+        apart = separate.mode_of(doc)
+        apart = separate.assembly(doc, apart) if apart else {}
         for index, occurrence in enumerate(doc.occurrences):
             if occurrence.suppressed or not occurrence.visible:
                 continue
@@ -1217,6 +1220,12 @@ class AssemblyController(QtCore.QObject):
             if path and fileformat.is_assembly(path):
                 # a sub-assembly: each of its parts in its own colour
                 item["looks"] = doc.library.looks(path)
+            own = apart.get(occurrence.id)
+            if own is not None:
+                item["appearance"] = None
+                item["looks"] = own if isinstance(own, list) else None
+                item["colour"] = None if isinstance(own, list) \
+                    else own.colour
             items.append(item)
         # Anything the part workspace left lying about goes: a part's
         # sketches are drawn as an overlay, and switching to an assembly

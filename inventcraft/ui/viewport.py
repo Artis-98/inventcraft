@@ -956,7 +956,7 @@ class Viewport(QtWidgets.QWidget):
         ais = AIS_ColoredShape(shape) if paint else AIS_Shape(shape)
         self.apply_appearance(ais, appearance)
         for solid, colour in paint:
-            ais.SetCustomColor(solid, _col(colour))
+            self._paint_piece(ais, solid, colour)
         drawer = ais.Attributes()
         drawer.SetFaceBoundaryDraw(True)
         _hide_seams(drawer)
@@ -1193,6 +1193,15 @@ class Viewport(QtWidgets.QWidget):
         self.redraw()
 
     @staticmethod
+    def _paint_piece(ais, piece, colour: str) -> None:
+        """One piece in a colour.  Its edges would take the colour too, and
+        go pale: they stay as every other part's are."""
+        ais.SetCustomColor(piece, _col(colour))
+        ais.CustomAspects(piece).SetFaceBoundaryAspect(Prs3d_LineAspect(
+            _col(C.material_edge), Aspect_TypeOfLine.Aspect_TOL_SOLID,
+            EDGE_WIDTH))
+
+    @staticmethod
     def _paint_parts(ais, shape, looks) -> None:
         """Colour each part of a sub-assembly as the part itself is coloured.
 
@@ -1211,7 +1220,7 @@ class Viewport(QtWidgets.QWidget):
             if isinstance(look, list):
                 Viewport._paint_parts(ais, child, look)
             elif look is not None:
-                ais.SetCustomColor(child, _col(look.colour))
+                Viewport._paint_piece(ais, child, look.colour)
             children.Next()
 
     def clear_components(self) -> None:

@@ -204,9 +204,14 @@ class RibbonSplitButton(RibbonButton):
 
     chosen = QtCore.Signal(str)
 
-    def __init__(self, options, tip: str = "", parent=None) -> None:
-        """``options`` is a list of (key, icon name, title, subtitle)."""
+    def __init__(self, options, tip: str = "", parent=None,
+                 toggles: bool = False) -> None:
+        """``options`` is a list of (key, icon name, title, subtitle), and
+        after them how the list words it, when that is longer than a
+        caption can be.  One that ``toggles`` stays down while it is on: a
+        click lets it up and says "" was chosen, or puts it down again."""
         first = options[0]
+        self.toggles = toggles
         super().__init__(first[1], first[2], tip, True, parent)
         self.options = list(options)
         self.current = first[0]
@@ -215,7 +220,9 @@ class RibbonSplitButton(RibbonButton):
         menu.setStyleSheet(
             "QMenu { padding: 4px; }"
             " #SplitEntry { background: transparent; }")
-        for key, icon_name, title, subtitle in options:
+        for key, icon_name, title, subtitle, *worded in options:
+            if worded:
+                title, subtitle = worded
             action = QtWidgets.QWidgetAction(menu)
             entry = SplitMenuEntry(icon_name, title, subtitle, menu)
             action.setDefaultWidget(entry)
@@ -226,7 +233,8 @@ class RibbonSplitButton(RibbonButton):
         # room for the arrow without squeezing the caption
         self.setMaximumWidth(108)
         self.set_current(first[0])
-        self.clicked.connect(lambda _=False: self.chosen.emit(self.current))
+        self.clicked.connect(lambda _=False: self.chosen.emit(
+            self.current if not toggles or self.isChecked() else ""))
 
     @property
     def keys(self):
@@ -234,10 +242,12 @@ class RibbonSplitButton(RibbonButton):
 
     def _pick(self, key: str) -> None:
         self.set_current(key)
+        if self.toggles:
+            self.setChecked(True)
         self.chosen.emit(key)
 
     def set_current(self, key: str) -> None:
-        for option_key, icon_name, title, subtitle in self.options:
+        for option_key, icon_name, title, subtitle, *_w in self.options:
             if option_key != key:
                 continue
             self.current = key
@@ -330,10 +340,11 @@ class RibbonPanel(QtWidgets.QWidget):
         self.body.addWidget(btn, 0, QtCore.Qt.AlignTop)
         return btn
 
-    def add_split(self, options, tip: str = "") -> "RibbonSplitButton":
+    def add_split(self, options, tip: str = "",
+                  toggles: bool = False) -> "RibbonSplitButton":
         """A big button whose arrow opens a list of variants."""
         self._column = None
-        btn = RibbonSplitButton(options, tip, self)
+        btn = RibbonSplitButton(options, tip, self, toggles)
         self.body.addWidget(btn, 0, QtCore.Qt.AlignTop)
         return btn
 

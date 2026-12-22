@@ -394,3 +394,56 @@ def _stackup():
         x += w
     box_object("Gap", 1.25 - x - 0.02, 1.0, 1.15,
                ((x + 1.25) / 2, 0, 0.575), mat="accent")
+
+
+# ------------------------------------------------ display separate colours
+
+_SEP = ("#f2b632", "#4cb8d4", "#e0635c", "#7cbf5a", "#a06cd0", "#f08a3c")
+
+
+def _separate(tints, halves=False):
+    # three things in a row, the last two alike: a tall one of two parts,
+    # then two shorter; each block a part, or cut in two bodies
+    for i, c in enumerate(_SEP):
+        MATS["sep%d" % i] = material("Sep%d" % i, c, metallic=0.05,
+                                     roughness=0.45)
+    k = 0
+    for i, (x, h) in enumerate(((0.95, 0.95), (0.0, 0.62), (-0.95, 0.62))):
+        for level in range(2):
+            for half in range(2 if halves else 1):
+                w = 0.8 / (2 if halves else 1)
+                y = (half - 0.5) * w * 1.04 if halves else 0.0
+                box_object("B%d%d%d" % (i, level, half), 0.86, w * 1.25, h,
+                           (x, y * 1.25, h / 2 + level * (h + 0.03)),
+                           mat="sep%d" % tints[k])
+                k += 1
+
+
+@model("sep_unique_component")
+def _sep1():
+    _separate((0, 0, 1, 1, 1, 1))
+
+
+@model("sep_component")
+def _sep2():
+    _separate((0, 0, 1, 1, 2, 2))
+
+
+@model("sep_unique_part")
+def _sep3():
+    _separate((0, 3, 1, 4, 1, 4))
+
+
+@model("sep_part")
+def _sep4():
+    _separate((0, 3, 1, 4, 2, 5))
+
+
+@model("sep_unique_body")
+def _sep5():
+    _separate((0, 3, 2, 5, 1, 4, 4, 1, 1, 4, 4, 1), True)
+
+
+@model("sep_body")
+def _sep6():
+    _separate((0, 3, 2, 5, 1, 4, 3, 0, 2, 5, 1, 4), True)

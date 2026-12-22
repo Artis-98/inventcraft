@@ -11,7 +11,7 @@ def _workspace():
 
 def control(window, entry, action="state", view=None, up=None, lighting=None,
             style=None, orthographic=None, shadows=None, capture=False, clean=True, quick=None, fov=None,
-            workspace=None):
+            workspace=None, separate=None):
     vp = window.viewport
     tab = window.session.active
     if (not tab or tab.document is not entry.document or window.in_cam
@@ -21,7 +21,7 @@ def control(window, entry, action="state", view=None, up=None, lighting=None,
                       "zoom_selected", "look_at"):
         raise BridgeError("BAD_VIEW", "Unknown viewport command")
     if action != "apply" and any(v is not None for v in (
-            view, up, lighting, style, orthographic, shadows, fov)):
+            view, up, lighting, style, orthographic, shadows, fov, separate)):
         raise BridgeError("BAD_VALUE", "Use action=apply to change camera or appearance")
     from ..core import prefs, workspaces
     names = workspaces.names(prefs.prefs().workspaces_own)
@@ -34,6 +34,12 @@ def control(window, entry, action="state", view=None, up=None, lighting=None,
         window.set_trade(found)
     if lighting not in (None, "default", "soft", "contrast"):
         raise BridgeError("BAD_VALUE", "Unknown lighting style")
+    if separate is not None:
+        from ..core import separate as apart
+        try:
+            separate = apart.check(separate)
+        except ValueError as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
     if style not in (None, "shaded", "shaded_edges", "wireframe", "xray", "realistic"):
         raise BridgeError("BAD_VALUE", "Unknown visual style")
     if any(v is not None and type(v) is not bool for v in (orthographic, shadows)):
@@ -73,6 +79,8 @@ def control(window, entry, action="state", view=None, up=None, lighting=None,
             window._lighting(lighting)
         if shadows is not None:
             window.shadow_btn.setChecked(shadows)
+        if separate is not None:
+            window.set_separate_colours(separate)
         if style is not None:
             window.set_visual_style(style)
         if frame:

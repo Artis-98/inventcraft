@@ -924,12 +924,18 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
                 highlight_edges: Any = None, highlight: Any = None,
                 style: str = "lines", section: Any = None, focus: Any = None,
                 up: Any = None, lighting: str = "default",
-                labels: Any = None) -> Dict[str, Any]:
+                labels: Any = None, separate: str = "") -> Dict[str, Any]:
     entry = ws.get(doc)
     if entry.doc_type == "drawing":
         raise BridgeError("WRONG_TYPE", "%s is a drawing" % entry.handle,
                           ["drawing_render() shows a drawing's sheet."])
-    if labels and style == "lines":
+    if separate:
+        from ..core import separate as apart
+        try:
+            separate = apart.check(separate)
+        except ValueError as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
+    if (labels or separate) and style == "lines":
         style = "shaded_edges"          # names go on a shaded picture
     if style not in ("lines", "shaded", "shaded_edges"):
         raise BridgeError("BAD_VALUE", "unknown style %r" % style,
@@ -962,7 +968,8 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
                                         lit, orientation=(direction, up))
     else:
         from . import shade
-        items = _drawn_items(entry)
+        items = apart.drawn(entry.document, separate) if separate \
+            else _drawn_items(entry)
         box = _focus_box(items, focus, entry) if focus else None
         kept = getattr(entry.document, "section_views", {})
         if isinstance(section, str) and section in kept:

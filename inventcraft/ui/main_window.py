@@ -1943,6 +1943,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.section_btn.toggled.connect(self._toggle_section)
         section_ui.dress(self)
         from ..core import prefs as _user_prefs
+        head = "Separate Colors"
+        self.separate_btn = panel.add_split([
+            ("unique_component", "sep_unique_component", head,
+             "Unique Component", "For Each Unique Top-level Component",
+             "the same component, the same colour"),
+            ("component", "sep_component", head, "Component",
+             "For Each Top-level Component", "every one its own colour"),
+            ("unique_part", "sep_unique_part", head, "Unique Part",
+             "For Each Unique Part", "sub-assemblies opened"),
+            ("part", "sep_part", head, "Part", "For Each Part",
+             "every one its own colour"),
+            ("unique_body", "sep_unique_body", head, "Unique Body",
+             "For Each Unique Body", "the bodies inside each part"),
+            ("body", "sep_body", head, "Body", "For Each Body",
+             "every body of every part")],
+            "Display Separate Colors: tell parts or bodies apart by a "
+            "colour each. Only on screen; their appearances stay",
+            toggles=True)
+        self.separate_btn.chosen.connect(self.set_separate_colours)
+        self.separate_part_btn = panel.add_big(
+            "sep_body", "Separate\nColors",
+            "Display Separate Colors: a colour for each body of the part. "
+            "Only on screen; its appearances stay", checkable=True)
+        self.separate_part_btn.clicked.connect(
+            lambda: self.set_separate_colours(
+                "body" if self.separate_part_btn.isChecked() else ""))
         self.cog_btn = panel.add_small(
             "tip_over", "Centre of Gravity",
             "Show where the centre of gravity is; it stays on, and moves "
@@ -3323,6 +3349,7 @@ class MainWindow(QtWidgets.QMainWindow):
             panel.setVisible(part)
         for button in getattr(self, "_part_only_buttons", []):
             button.setVisible(part)
+        self._sync_separate()
         for panel in getattr(self, "_assembly_only_panels", []):
             panel.setVisible(doc_type == fileformat.ASSEMBLY)
 
@@ -6014,6 +6041,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly or self.in_cam or self.in_drawing:
             return []
         document = self.active_document
+        from ..core import separate
+        if separate.mode_of(document):
+            return [(s, c) for _n, s, c in separate.part(document)]
         own = getattr(document, "body_colours", None) or {}
         looks = getattr(document, "body_appearances", None) or {}
         if not own and not looks:
@@ -6029,6 +6059,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly or self.in_cam or self.in_drawing:
             return []
         document = self.active_document
+        from ..core import separate
+        if separate.mode_of(document):
+            return []
         looks = getattr(document, "body_appearances", None) or {}
         out = []
         for b in getattr(document, "bodies", []) or []:
@@ -6038,6 +6071,40 @@ class MainWindow(QtWidgets.QMainWindow):
             if look is not None and look.pictured:
                 out.append((b.shape, look))
         return out
+
+    def set_separate_colours(self, mode: str) -> None:
+        """Display Separate Colors, for the file on screen: one of
+        core.separate's ways, "" for its own appearances again.  It is how
+        the file is looked at now: not saved, and not an edit."""
+        from ..core import separate
+        doc = self.active_document
+        if self.in_cam or self.in_drawing or doc is None:
+            self._sync_separate()
+            return
+        doc.separate_colours = separate.check(mode)
+        if self.in_assembly:
+            self.assembly_ui.show_components(keep_camera=True)
+        else:
+            self.viewport.set_shape(doc.visible_shape(), keep_camera=True,
+                                    appearance=doc.material_appearance)
+            self._draw_visible_sketches()
+        self._sync_separate()
+
+    def _sync_separate(self) -> None:
+        """The button as the file on screen is: its list for an assembly,
+        a plain one for a part, whose bodies are all there is."""
+        if not hasattr(self, "separate_part_btn"):
+            return
+        from ..core import separate
+        several = self.in_assembly
+        mode = separate.mode_of(self.active_document) \
+            if several or self.in_part else ""
+        self.separate_btn.setVisible(several)
+        self.separate_part_btn.setVisible(not several)
+        self.separate_btn.setChecked(bool(several and mode))
+        self.separate_part_btn.setChecked(bool(not several and mode))
+        if several and mode:
+            self.separate_btn.set_current(mode)
 
     def redisplay_body_colours(self) -> None:
         document = self.active_document

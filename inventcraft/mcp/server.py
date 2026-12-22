@@ -803,7 +803,8 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
                 highlight: Optional[List[str]] = None,
                 style: str = "lines", section: Any = None,
                 focus: Any = None, up: Optional[List[float]] = None,
-                lighting: str = "default", labels: Any = None) -> Any:
+                lighting: str = "default", labels: Any = None,
+                separate: str = "") -> Any:
     """A picture of the model, to look at what you built.
 
     style: lines (a hidden-line drawing: exact edges), shaded (in the
@@ -822,7 +823,10 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
     drawn in orange: check a pick before you use it. labels writes on it
     what is what: true (components, solids, or a part's features by name),
     "numbers", or a list of names and face references; the answer lists
-    them, and not_seen_from_here. Sizes above 2000 pixels are cut to
+    them, and not_seen_from_here. separate gives each thing a colour of
+    its own to tell them apart: unique_component, component, unique_part,
+    part (sub-assemblies opened), unique_body, body; unique: the same thing
+    in one colour. Sizes above 2000 pixels are cut to
     2000."""
     width, capped_w = safety.clamp_side(width, 800)
     height, capped_h = safety.clamp_side(height, 600)
@@ -831,7 +835,7 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
                    highlight_edges=highlight_edges, highlight=highlight,
                    style=style if style != "lines" else None,
                    section=section, focus=focus, up=up, lighting=lighting,
-                   labels=labels or None)
+                   labels=labels or None, separate=separate or None)
     return _picture(result, capped_w or capped_h)
 
 
@@ -865,7 +869,8 @@ def viewport_control(doc: str, action: str = "state", view: Any = None,
                      shadows: Optional[bool] = None, capture: bool = False,
                      clean: bool = True, quick: Optional[Dict[str, Any]] = None,
                      fov: Optional[float] = None,
-                     workspace: Optional[str] = None) -> Any:
+                     workspace: Optional[str] = None,
+                     separate: Optional[str] = None) -> Any:
     """Live InventCraft window only. Use status to get the active g handle.
     state reads the camera. capture=true returns the actual viewport, clean=false
     retains the cube. apply takes a view name or look vector, optional up, lighting
@@ -881,6 +886,8 @@ def viewport_control(doc: str, action: str = "state", view: Any = None,
     texture or relief; appearances() sets one for good).
     fov=10..100 degrees vertical sets perspective in apply, or use quick.fov
     for one render only. For a polished floor enable reflections.
+    separate tells things apart by a colour each, on screen only: as in
+    render_view, or off.
     workspace switches the tabs and panels shown (state lists them: General,
     Metal Fabrication, Woodwork, 3D Printing, Machining); it is the user's
     own setting, so only when they ask."""
@@ -889,7 +896,7 @@ def viewport_control(doc: str, action: str = "state", view: Any = None,
     result = _call("viewport_control", doc=doc, action=action, view=view, up=up,
                    lighting=lighting, style=style, orthographic=orthographic,
                    shadows=shadows, capture=capture, clean=clean, quick=quick, fov=fov,
-                   workspace=workspace)
+                   workspace=workspace, separate=separate)
     return _picture(result) if capture or quick is not None else result
 
 
