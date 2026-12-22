@@ -8,7 +8,14 @@ tasks before and after, and compare.
     python tools/agent_tasks.py score runs/a
     python tools/agent_tasks.py compare runs/a runs/b
 
-``run`` starts the agent once a task, each in a folder of its own, and
+    python tools/agent_tasks.py nightly
+    python tools/agent_tasks.py nightly --agent "..."
+
+``nightly`` is for a schedule: the recorded sessions, the reference models
+and the bridge played through again, which costs nothing, and with
+--agent the design tasks too, which costs what the agent costs. Each night
+is kept in runs/nightly, and it ends with 1 when something got worse than
+it was. ``run`` starts the agent once a task, each in a folder of its own, and
 scores what it saved. {prompt}, {folder} and {id} are filled in; nothing
 goes through a shell. It uses the agent's own account and costs what those
 tasks cost there. ``score`` only reads files, so any agent, or a person,
@@ -153,6 +160,76 @@ def compare(a: str, b: str) -> int:
     return 0
 
 
+# what a night plays through without an agent: every recorded session and
+# reference model, answered again by the code as it is today
+FREE = ("test_mcp_server", "test_mcp_bridge", "test_agent_tasks",
+        "test_agent_reference")
+DROP = 10.0             # points a task may differ by and still be the same
+
+
+def worse(tonight: dict, before: list) -> list:
+    """What is worse than it was: a check that passed the last time it was
+    run, and a task well under the middle of its last five nights, since
+    an agent's answers differ from night to night."""
+    out = []
+    for name, ok in tonight["checks"].items():
+        last = next((n["checks"][name] for n in reversed(before)
+                     if name in n["checks"]), True)
+        if not ok:
+            out.append("%s %s" % (name, "fails now" if last
+                                  else "still fails"))
+    for task, score in tonight["tasks"].items():
+        held = sorted([n["tasks"][task] for n in before
+                       if task in n["tasks"]][-5:])
+        if held and score < held[len(held) // 2] - DROP:
+            out.append("%s scores %.0f, it was around %.0f" % (
+                task, score, held[len(held) // 2]))
+    return out
+
+
+def nightly(args) -> int:
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    history = os.path.join(out, "history.json")
+    try:
+        with open(history, encoding="utf-8") as f:
+            before = json.load(f)
+    except (OSError, ValueError):
+        before = []
+    when = time.strftime("%Y-%m-%d_%H%M%S")
+    night = {"when": when, "checks": {}, "tasks": {}}
+    names = args.checks.split() if args.checks is not None else FREE
+    with open(os.path.join(out, when + ".log"), "w",
+              encoding="utf-8") as log:
+        for name in names:
+            start = time.time()
+            try:
+                code = subprocess.run(
+                    [sys.executable, os.path.join(
+                        os.path.dirname(HERE), "tests", name + ".py")],
+                    stdout=log, stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    timeout=args.timeout).returncode
+            except subprocess.TimeoutExpired:
+                code = 1
+            night["checks"][name] = code == 0
+            print("%-22s %s  %.0f s" % (name, "ok  " if code == 0
+                                        else "FAIL", time.time() - start),
+                  flush=True)
+    if args.agent:
+        folder = os.path.join(out, when)
+        args.out = folder
+        run(args)
+        night["tasks"] = {r["task"]: r["score"]
+                          for r in score_all(folder, args.only)["tasks"]}
+    bad = worse(night, before)
+    night["worse"] = bad
+    with open(history, "w", encoding="utf-8") as f:
+        json.dump((before + [night])[-400:], f, indent=1)
+    print("\n".join(bad) if bad else "nothing got worse")
+    return 1 if bad else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Score agents on design tasks")
     sub = ap.add_subparsers(dest="do", required=True)
@@ -168,6 +245,13 @@ def main(argv=None) -> int:
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
+    n = sub.add_parser("nightly")
+    n.add_argument("--out", default=os.path.join("runs", "nightly"))
+    n.add_argument("--agent", default="")
+    n.add_argument("--only", default="")
+    n.add_argument("--checks", default=None,
+                   help="other tests to play, by name; empty for none")
+    n.add_argument("--timeout", type=int, default=900)
     args = ap.parse_args(argv)
     if args.do == "list":
         for t in design.TASKS:
@@ -175,6 +259,8 @@ def main(argv=None) -> int:
         return 0
     if args.do == "run":
         return run(args)
+    if args.do == "nightly":
+        return nightly(args)
     if args.do == "score":
         return report(os.path.abspath(args.folder), args.only)
     return compare(args.a, args.b)

@@ -1736,6 +1736,10 @@ class MainWindow(QtWidgets.QMainWindow):
                       "A feature whose solid a script builds: stairs, "
                       "railings, anything a loop can describe"
                       ).clicked.connect(self.new_code_feature)
+        panel.add_big("why", "Why",
+                      "What each feature is there for, in one list: written "
+                      "by agents as they build, and by you"
+                      ).clicked.connect(self.show_why)
 
         panel = manage.add_panel("Machining")
         panel.add_big("milling_3d", "3D\nMilling",
@@ -3040,6 +3044,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.flat_requested.connect(self._flat_requested)
         b.suppress_toggled.connect(self.toggle_suppress)
         b.suppress_rule_requested.connect(self.edit_suppress_rule)
+        b.why_requested.connect(self.edit_why)
         b.relationships_requested.connect(self.show_relationships)
         b.recognize_threads_requested.connect(self.recognize_threads)
         b.share_toggled.connect(self.toggle_share)
@@ -6835,6 +6840,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.push_undo()
         feature.suppressed = not feature.suppressed
         self.rebuild()
+
+    def edit_why(self, feature_id: int) -> None:
+        from . import why_ui
+        why_ui.ask(self, self.document, feature_id)
+
+    def show_why(self) -> None:
+        from . import why_ui
+        why_ui.show(self, self.document)
 
     def edit_suppress_rule(self, feature_id: int) -> None:
         """A condition on the parameters that leaves the feature out while

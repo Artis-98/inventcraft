@@ -145,3 +145,7 @@ write("drawing_state",
       '<path d="M5.4 6.6H18.6V16.3H5.4Z" %s />' % (FLAT % "0.5"),
       '<path d="M3.4 9.3H16.6V19H3.4Z" fill="#7a8693" />',
       line("M6.4 14.2L9 16.6L13.6 11.8", "#ffffff", 1.8))
+# a feature and the note that says what it is for
+write("why", rect(3, 13.5, 9, 7.5, GREY, 0.8),
+      bubble(7.5, 2.5, 13.5, 9.5, GOLD, 2.2),
+      line("M10.8 6H17.6M10.8 8.8H14.8", DARK, 1.4))

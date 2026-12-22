@@ -50,3 +50,5 @@ tests/tier2/runs/
 
 # the Inventor & Fusion reader, fetched into a build by the specs
 inventcraft/plugins/inventor_fusion_import/bin/
+# nightly agent tests: logs and scores, this computer only
+runs/

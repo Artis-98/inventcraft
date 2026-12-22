@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -171,6 +172,23 @@ check("an old answer is never scored as new", code != 0
 cli("score", os.path.join(OUT, "b"))
 code, text = cli("compare", os.path.join(OUT, "b"), os.path.join(OUT, "run"))
 check("compare says what changed", code == 0 and "+" in text, text)
+
+print("every night")
+nights = os.path.join(OUT, "nights")
+code, text = cli("nightly", "--out", nights, "--checks", "", "--only",
+                 "plate", "--agent", '"%s" "%s" "%s" "{prompt}"' % (
+                     sys.executable, copy, right))
+check("a good night", code == 0 and "nothing got worse" in text, text)
+nothing = os.path.join(OUT, "nothing.py")
+with open(nothing, "w") as f:
+    f.write("pass\n")
+time.sleep(1.1)
+code, text = cli("nightly", "--out", nights, "--checks", "no_such_test",
+                 "--only", "plate", "--agent", '"%s" "%s"' % (
+                     sys.executable, nothing))
+check("a worse one says so and ends with 1", code == 1
+      and "plate scores 0" in text and "no_such_test fails now" in text,
+      text)
 
 print("%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

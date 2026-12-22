@@ -555,3 +555,13 @@ def _publish():
     """A part, on its way up and out."""
     box_object("part", 1.5, 1.5, 0.6, at=(0, 0, 0.3))
     arrow((0, 0, 0.66), (0, 0, 2.05), radius=0.11, head=0.27, mat="accent")
+
+
+@model("why")
+def _why():
+    """A block of the tree, and the note tied to it that says what for."""
+    box_object("feature", 1.1, 1.1, 0.7, at=(-0.45, -0.2, 0.0))
+    _bubble("note", 1.5, 1.05, 0.3, (0.3, 0.3, 1.45), "accent")
+    for z, w, x in ((1.62, 0.95, 0.3), (1.32, 0.6, 0.14)):
+        box_object("line", w, 0.1, 0.13, at=(x, 0.33, z), mat="dark",
+                   bevel=0.03)

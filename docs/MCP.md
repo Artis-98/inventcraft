@@ -942,6 +942,13 @@ parameter is changed.
 An agent answers differently each time, so run a task a few times before
 believing a difference of a few points.
 
+`agent_tasks.py nightly` is for a schedule. It plays the recorded sessions
+and reference models through again, free, and with `--agent` runs the design
+tasks too. Every night is kept in `runs\nightly\history.json`, and it exits
+with 1 when something got worse: a check that used to pass, or a task more
+than 10 points under the middle of its last five nights. On GitHub,
+`.github/workflows/nightly.yml` runs the free part every night.
+
 ## HTTP transport
 
 stdio is the transport for local clients. For a client that can only speak
