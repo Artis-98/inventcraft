@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 from typing import Any, Dict, List, Optional, Sequence
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -146,16 +147,155 @@ class LiveReadout(QtWidgets.QLabel):
     """What is selected, measured, on the status bar: no command needed."""
 
     LIMIT = 60
+    _ready = QtCore.Signal(int, str)
 
     def __init__(self, host) -> None:
         super().__init__("")
         self.host = host
+        self._gen = 0
+        self._inflight: Dict[Any, List[Any]] = {}
+        self._ready.connect(self._apply_ready)
         self.setObjectName("liveReadout")
         self.setToolTip("What is selected, measured: one pick's size, two "
                         "picks' distance, a set's total")
         self.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
 
+    @staticmethod
+    def _uncached_pieces(shapes):
+        """Return ``(parts, what)`` needing measurement, or ``([], '')``."""
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.GeomAbs import (
+            GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere,
+            GeomAbs_Torus,
+        )
+        from OCP.TopAbs import (
+            TopAbs_COMPOUND, TopAbs_COMPSOLID, TopAbs_FACE, TopAbs_SHELL,
+            TopAbs_SOLID,
+        )
+        from OCP.TopoDS import TopoDS
+        from ..core import kernel
+
+        analytic = (
+            GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere,
+            GeomAbs_Torus,
+        )
+        if len(shapes) == 2:
+            return [], ""
+        if len(shapes) == 1:
+            s = shapes[0]
+            if s is None or s.IsNull():
+                return [], ""
+            st = s.ShapeType()
+            if st in (TopAbs_SOLID, TopAbs_SHELL, TopAbs_COMPOUND,
+                      TopAbs_COMPSOLID):
+                parts = [p for p in kernel._measured_pieces(s)
+                         if kernel._measured(p, "volume") is None]
+                return (parts, "Body") if parts else ([], "")
+            if st == TopAbs_FACE:
+                if kernel._measured(s, "area") is not None:
+                    return [], ""
+                try:
+                    if BRepAdaptor_Surface(TopoDS.Face_s(s)).GetType() not in analytic:
+                        return [s], "Face"
+                except Exception:                       # noqa: BLE001
+                    return [s], "Face"
+                return [], ""
+            return [], ""
+        todo = []
+        for s in shapes:
+            if s is None or s.IsNull() or s.ShapeType() != TopAbs_FACE:
+                continue
+            if kernel._measured(s, "area") is not None:
+                continue
+            try:
+                if BRepAdaptor_Surface(TopoDS.Face_s(s)).GetType() not in analytic:
+                    todo.append(s)
+            except Exception:                           # noqa: BLE001
+                todo.append(s)
+        return (todo, "%d faces" % len(shapes)) if todo else ([], "")
+
+    def _apply_ready(self, gen: int, text: str) -> None:
+        if gen == self._gen:
+            self.setText(text)
+
+    def _measure_via_workers(self, parts, snap, unit: str, gen: int) -> bool:
+        """Offload uncached BRepGProp pieces to separate worker processes so
+        the GUI never contends on Python's GIL while OCP integrates.
+        """
+        from ..core import kernel, workers
+        helpers = workers.pool()
+        if helpers is None or helpers.ready < 1:
+            return False
+        key = tuple(hash(p) for p in parts)
+        if key in self._inflight:
+            # Already measuring these exact pieces in workers: attach this
+            # generation to the existing batch instead of duplicating work.
+            self._inflight[key].append((gen, snap, unit))
+            return True
+        try:
+            import uuid
+            from OCP.BinTools import BinTools, BinTools_FormatVersion
+            from OCP.BRep import BRep_Builder
+            from OCP.TopoDS import TopoDS_Compound
+            from ..core.worker import _bodies_folder
+
+            whole = TopoDS_Compound()
+            builder = BRep_Builder()
+            builder.MakeCompound(whole)
+            for part in parts:
+                builder.Add(whole, part)
+            path = os.path.join(_bodies_folder(), uuid.uuid4().hex + ".bin")
+            BinTools.Write_s(
+                whole, path, False, False,
+                BinTools_FormatVersion.BinTools_FormatVersion_CURRENT)
+            # Fan out one piece per worker (up to ready count)
+            ready = max(1, helpers.ready)
+            shares: List[List[int]] = [[] for _ in range(min(ready, len(parts)))]
+            for idx in range(len(parts)):
+                shares[idx % len(shares)].append(idx)
+            futures = [helpers.submit("measure", path=path, indices=share)
+                       for share in shares if share]
+        except Exception:                               # noqa: BLE001
+            return False
+
+        self._inflight[key] = [(gen, snap, unit)]
+
+        def _collect() -> None:
+            try:
+                for fut in futures:
+                    try:
+                        ans = fut.result(timeout=300)
+                    except Exception:                   # noqa: BLE001
+                        continue
+                    for index, vol, moment, area in ans.get("measures", []):
+                        kernel.remember_measure(parts[index], "volume",
+                                                (vol, tuple(moment)))
+                        kernel.remember_measure(parts[index], "area", (area,))
+            finally:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                waiters = self._inflight.pop(key, [])
+            if not waiters:
+                return
+            last_gen, last_snap, last_unit = waiters[-1]
+            try:
+                text = inspection.readout(last_snap, last_unit)
+            except Exception:                           # noqa: BLE001
+                text = ""
+            try:
+                self._ready.emit(last_gen, text)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=_collect, name="inventcraft-live-readout",
+                         daemon=True).start()
+        return True
+
     def update_from_view(self) -> None:
+        self._gen += 1
+        gen = self._gen
         host = self.host
         if getattr(host, "measure_dialog", None) is not None:
             self.setText("")
@@ -169,10 +309,33 @@ class LiveReadout(QtWidgets.QLabel):
             return
         doc = getattr(host, "active_document", None)
         unit = unitlib.known(getattr(doc, "units", "mm") or "mm")
-        try:
-            self.setText(inspection.readout(shapes, unit))
-        except Exception:                               # noqa: BLE001
-            self.setText("")
+        todo, placeholder = self._uncached_pieces(shapes)
+        if not todo:
+            try:
+                self.setText(inspection.readout(shapes, unit))
+            except Exception:                           # noqa: BLE001
+                self.setText("")
+            return
+
+        # Keep the GUI completely live while BRepGProp integrates uncached
+        # freeform faces or multi-body solids in the background.
+        self.setText("%s: measuring..." % placeholder)
+        snap = list(shapes)
+        if self._measure_via_workers(todo, snap, unit, gen):
+            return
+
+        def _worker() -> None:
+            try:
+                text = inspection.readout(snap, unit)
+            except Exception:                           # noqa: BLE001
+                text = ""
+            try:
+                self._ready.emit(gen, text)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=_worker, name="inventcraft-live-readout",
+                         daemon=True).start()
 
 
 # --------------------------------------------------------- 52: contents
