@@ -28,11 +28,13 @@ PICTURES = os.path.join(ROOT, "docs", "plugins")
 SUITES = {"cabinet": "test_plugins", "gridfinity": "test_gridfinity",
           "brick_builder": "test_brick_builder",
           "steel_connections": "test_steel_connections",
+          "fans": "test_fans",
           "send_to_slicer": "test_send_to_slicer",
           "inventor_fusion_import": "test_plugin_formats"}
 # which builders are pictured, the first the biggest; else the first two
 SHOWN = {"steel_connections": ["platform", "stairs"],
          "cabinet": ["kitchen", "carcass"],
+         "fans": ["axial", "propeller"],
          "brick_builder": ["catalog_set", "catalog_part"]}
 START, END = "<!-- gallery -->", "<!-- /gallery -->"
 

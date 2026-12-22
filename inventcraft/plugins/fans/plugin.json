@@ -1,0 +1,10 @@
+{
+ "id": "fans",
+ "name": "Fans and Propellers",
+ "version": "1.0",
+ "api": 1,
+ "entry": "plugin.py",
+ "description": "Propellers, axial fans with or without a ring, and centrifugal impellers, with twisted aerofoil blades and a hub that fits your shaft.",
+ "author": "IITEG",
+ "homepage": "https://ic.iiteg.com"
+}

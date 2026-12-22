@@ -1126,6 +1126,23 @@ def _focus_box(items: List[Dict[str, Any]], focus: Any,
 # ---------------------------------------------------------------- build
 
 
+def _counts(shape) -> Tuple[int, int, int]:
+    if shape is None or shape.IsNull():
+        return 0, 0, 0
+    return (len(kernel.solids(shape)), len(kernel.faces(shape)),
+            len(kernel.edges(shape)))
+
+
+def _same_shape(before, after) -> bool:
+    """Whether a step left the body as it was. Measuring a body with
+    freeform faces takes seconds and nearly every step that did something
+    shows in the number of faces or edges, so only one that left those
+    alone is measured."""
+    if _counts(before) != _counts(after):
+        return False
+    return _unchanged(metrics(before), metrics(after))
+
+
 @op
 def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
           dry_run: bool = False, keep_partial: bool = False,
@@ -1147,7 +1164,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     done = 0
     no_effect: List[Dict[str, Any]] = []
     strays: List[str] = []
-    last = before
+    last = d.shape
     for i, spec in enumerate(ops):
         try:
             if ws.should_cancel():
@@ -1184,12 +1201,12 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
             # a feature meant to change the solid that left it exactly as
             # it was is reported, never passed off as done (agents' tools
             # elsewhere report success on a cut that cut nothing)
-            now = metrics(d.shape)
+            now = d.shape
             if (spec.get("op") in SHAPE_OPS
                     and spec.get("operation") not in ("new", "intersect")
                     and not spec.get("suppressed")
                     and not spec.get("suppress_if")
-                    and _unchanged(last, now)):
+                    and _same_shape(last, now)):
                 no_effect.append({"index": i, "op": spec.get("op"),
                                   "name": spec.get("name") or spec.get("id")})
             said = _join_went(d, job, spec)

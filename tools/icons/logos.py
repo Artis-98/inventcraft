@@ -94,3 +94,57 @@ def _plugin_gridfinity():
                     mat="accent")
     boolean(ob, cutter("Inside", bm_box(p - 0.32, p - 0.32, 1.2,
                                         (at[0], at[1], 0.76)), "dark"))
+
+
+@model("plugin_fans")
+def _plugin_fans():
+    # five broad twisted blades round a copper hub
+    n, inner, outer = 5, 0.42, 1.5
+    for k in range(n):
+        a0 = 2 * math.pi * k / n + 0.2
+        bm = bmesh.new()
+        rings = []
+        steps, across = 10, 8
+        for i in range(steps + 1):
+            f = i / steps
+            r = inner - 0.1 + (outer - inner + 0.1) * f
+            beta = math.atan(0.62 / r)
+            half = (0.33 + 0.30 * math.sin(math.pi * min(1.0, f * 1.02)
+                                           * 0.62)) \
+                * (1.0 if f < 0.75 else
+                   math.sqrt(max(0.08, 1 - ((f - 0.75) / 0.27) ** 2)))
+            row = []
+            for side in (1, -1):
+                for j in (range(across + 1) if side > 0
+                          else range(across - 1, 0, -1)):
+                    t = j / across * 2 - 1
+                    up = 0.05 * side * (1 - t * t) + 0.09 * (1 - t * t) \
+                        + 0.02 * side
+                    turn = a0 + (t * half * math.cos(beta)) / max(r, 0.5) \
+                        + 0.35 * f
+                    z = 0.62 + t * half * math.sin(beta) + up
+                    row.append(bm.verts.new((r * math.cos(turn),
+                                             r * math.sin(turn), z)))
+            rings.append(row)
+        m = len(rings[0])
+        for a, b in zip(rings, rings[1:]):
+            for j in range(m):
+                bm.faces.new((a[j], b[j], b[(j + 1) % m], a[(j + 1) % m]))
+        bm.faces.new(rings[0])
+        bm.faces.new(rings[-1][::-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        blade = mesh_object("Blade%d" % k, bm, ["grey"])
+        for p in blade.data.polygons:
+            p.use_smooth = True
+    cyl("Hub", 0.45, 0.95, at=(0, 0, 0.18), mat="accent", segments=64)
+    cyl("Shaft", 0.13, 0.05, at=(0, 0, 1.13), mat="dark", segments=32)
+    # tipped towards the camera, to be seen as a fan and not from its side
+    from mathutils import Matrix, Vector
+    bpy.context.view_layer.update()
+    tip = Matrix.Translation((0, 0, 1.2)) @ Matrix.Rotation(
+        math.radians(38), 4, Vector((-1, 1, 0))) @ Matrix.Translation(
+            (0, 0, -0.6))
+    for ob in bpy.data.objects:
+        if ob.type == "MESH" and (ob.name.startswith("Blade")
+                                  or ob.name in ("Hub", "Shaft")):
+            ob.matrix_world = tip @ ob.matrix_world
