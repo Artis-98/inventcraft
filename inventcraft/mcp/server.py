@@ -563,7 +563,8 @@ async def save_document(ctx: Context, doc: str = "", path: str = "",
 @server.tool(annotations=WRITE_FILE)
 async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False,
-                 attach: bool = False, frame: str = "") -> Any:
+                 attach: bool = False, frame: str = "",
+                 about: str = "") -> Any:
     """Export the solid to STEP, STL, 3MF, GLB (web pages, in colour), IGES or BREP, chosen by the
     extension of the absolute path (STEP and 3MF keep each solid's name
     and colour); an assembly also to .urdf (a robot for
@@ -571,14 +572,17 @@ async def export(ctx: Context, path: str, doc: str = "",
     meshes in a folder beside it). attach=true also sends the file back in
     the answer (up to 8 MB), for a client on another machine that cannot
     open a path on this one. frame names a UCS of the part to write the
-    file in (its origin and axes as the file's). An existing file is only replaced with
+    file in (its origin and axes as the file's). A path ending .html is a
+    project page instead: everything saved in that folder on one page
+    (picture, parts list, files, PDFs, open comments), about being the
+    words it opens with. An existing file is only replaced with
     overwrite=true, and the user is asked first (or pass confirm=true once
     they said yes): an export keeps no old version."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
     if bad:
         return bad
     result = await _blocking("export", path=path, doc=doc or None,
-                             overwrite=overwrite, frame=frame)
+                             overwrite=overwrite, frame=frame, about=about)
     return _attached(result, path) if attach else result
 
 

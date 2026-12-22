@@ -311,7 +311,9 @@ def save_document(ws: Workspace, doc: str = "", path: str = "",
 @op
 def export(ws: Workspace, path: str, doc: str = "",
            overwrite: bool = False, app_open: Any = None,
-           frame: str = "") -> Dict[str, Any]:
+           frame: str = "", about: str = "") -> Dict[str, Any]:
+    if str(path).lower().endswith(".html"):
+        return _project_page(path, about, overwrite)
     entry = ws.get(doc)
     if entry.doc_type == "drawing":
         raise BridgeError("WRONG_TYPE", "%s is a drawing" % entry.handle,
@@ -376,6 +378,36 @@ def export(ws: Workspace, path: str, doc: str = "",
     else:
         fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}
+
+
+def _project_page(path: str, about: str, overwrite: bool
+                  ) -> Dict[str, Any]:
+    """The folder the page goes in, on one page (core.projectpage)."""
+    from ..core import project, projectpage
+    path = _absolute(path, "export")
+    folder = os.path.dirname(path)
+    if not os.path.isdir(folder):
+        raise BridgeError("BAD_VALUE", "there is no folder %s" % folder,
+                          ["A project page describes the folder it is put "
+                           "in: save the documents there first."])
+    if os.path.exists(path) and not overwrite:
+        raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
+                          ["Pass overwrite: true only if the user asked."])
+    title = ""
+    for name in sorted(os.listdir(folder)):
+        if name.lower().endswith(project.EXTENSION):
+            try:
+                held = project.Project.load(os.path.join(folder, name))
+                title, about = held.name, about or held.about
+                break
+            except project.ProjectError:
+                continue
+    try:
+        projectpage.write(folder, title, about, path=path)
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    return {"path": path, "bytes": os.path.getsize(path),
+            "note": "made from the files as they are saved"}
 
 
 @op

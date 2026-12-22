@@ -405,6 +405,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.model_annotate = ModelAnnotateTool(self)
         from .comments_ui import CommentTool
         self.comments = CommentTool(self)
+        from .publish_ui import Publisher
+        self.publisher = Publisher(self)
         self.cam_ui = CamController(self)
         # a sheet is paper, not a scene, so it gets its own canvas
         # beside the 3D viewport rather than being drawn through it
@@ -1612,6 +1614,17 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Show or hide the pins on the model"
                         ).clicked.connect(
             lambda _=False: self.comments.toggle_pins())
+        panel = together.add_panel("Share")
+        panel.add_big("project_page", "Project\nPage",
+                      "The whole project on one web page to send or print: "
+                      "its picture, parts list, files, documents and open "
+                      "comments").clicked.connect(
+            lambda _=False: self.publisher.project_page())
+        panel.add_big("publish", "Publish",
+                      "Get this ready for Printables or MakerWorld: a file "
+                      "for each part to print, pictures and the text, then "
+                      "the site to upload them to").clicked.connect(
+            lambda _=False: self.publisher.publish())
 
         # ----------------------------------------------------------- Inspect
         inspect = r.add_tab(TAB_INSPECT)

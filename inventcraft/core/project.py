@@ -51,6 +51,8 @@ class Project:
     units: str = ""
     # its documents kept as folders of text as well, for git (gittree)
     git: bool = False
+    # what it is, in the words its project page opens with
+    about: str = ""
 
     @property
     def folder(self) -> str:
@@ -133,14 +135,15 @@ class Project:
                 if not inside.startswith(".."):
                     entry["path"] = inside.replace(os.sep, "/")
             recent.append(entry)
+        about = {"about": self.about} if self.about else {}
         if self.git:
             # what is only true of this machine stays out of git
             return {"inventcraft_project": 1, "name": self.name,
                     "created": self.created, "up": self.up,
-                    "units": self.units, "git": True}
+                    "units": self.units, "git": True, **about}
         return {"inventcraft_project": 1, "name": self.name,
                 "created": self.created, "folder": folder, "up": self.up,
-                "units": self.units,
+                "units": self.units, **about,
                 "recent": recent}
 
     def save(self) -> str:
@@ -186,7 +189,8 @@ class Project:
                    created=str(data.get("created") or fileformat.now()),
                    up="Y" if str(data.get("up", "Z")).upper() == "Y" else "Z",
                    units=str(data.get("units") or ""),
-                   git=bool(data.get("git")))
+                   git=bool(data.get("git")),
+                   about=str(data.get("about") or ""))
 
     @classmethod
     def create(cls, name: str, folder: str) -> "Project":
