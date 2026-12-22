@@ -2398,7 +2398,7 @@ class Document:
             references=paramlink.references(self),
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
-            blobs=self.file_blobs(),
+            blobs=self.file_blobs(), facts=self.page_facts,
         )
         self.path = written
         self.modified = False
@@ -2427,6 +2427,19 @@ class Document:
         if build:
             doc.rebuild()
         return doc
+
+    def page_facts(self) -> Dict[str, str]:
+        """Size, volume and mass for the page git shows (gittree): four
+        figures, so the same model says the same on every computer."""
+        if self.shape is None:
+            return {}
+        box = kernel.bounding_box(self.shape)
+        mass = self.mass_properties()
+        return {"Size": " x ".join("%.4g" % (box[i + 3] - box[i])
+                                   for i in range(3)) + " mm",
+                "Volume": "%.4g cm3" % (mass["volume_mm3"] / 1000.0),
+                "Mass": "%.4g g" % mass["mass_g"],
+                "Solids": str(sum(1 for b in self.bodies if b.valid))}
 
     def add_image(self, data: bytes) -> str:
         """A picture's PNG bytes kept with the part; the hash a sketch

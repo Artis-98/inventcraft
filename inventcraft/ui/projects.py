@@ -162,6 +162,9 @@ class ProjectsDialog(QtWidgets.QDialog):
             self.refresh()
             return
         self.refresh()
+        if self.projects.synced is not None:
+            QtWidgets.QMessageBox.information(
+                self, "Git", "\n".join(self.projects.synced.lines()))
         self.activated.emit(path)
 
     def new_project(self) -> None:
@@ -200,6 +203,11 @@ class ProjectsDialog(QtWidgets.QDialog):
             self.projects.rename(path, dialog.name())
             self.projects.set_up(path, dialog.up())
             self.projects.set_units(path, dialog.units())
+            if dialog.git_text.isChecked() != project.git:
+                lines = self.projects.set_git(path,
+                                              dialog.git_text.isChecked())
+                QtWidgets.QMessageBox.information(self, "Git",
+                                                  "\n".join(lines))
         except core.ProjectError as exc:
             QtWidgets.QMessageBox.warning(self, "Edit Project", str(exc))
             return
@@ -291,6 +299,16 @@ class ProjectEditDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.information(self, "Git", "\n".join(lines))
         git.clicked.connect(make_git_friendly)
         form.addRow("Version control", git)
+        self.git_text = QtWidgets.QCheckBox(
+            "Keep every file as a folder of text for git")
+        self.git_text.setObjectName("git_text")
+        self.git_text.setChecked(project.git)
+        self.git_text.setToolTip(
+            "Bracket.icpart gets a folder beside it, Bracket.icpart.src: a "
+            "file for each feature, and a page with its picture, parameters "
+            "and mass. That folder goes in git, so a change can be read and "
+            "merged on GitHub, and the file is made from it after a pull.")
+        form.addRow("", self.git_text)
 
         note = QtWidgets.QLabel(
             "The folder is wherever the project file is. To move a project, "

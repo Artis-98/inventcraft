@@ -20,7 +20,10 @@ from typing import List
 
 def documents(folder: str) -> List[str]:
     from .core import fileformat
+    from .core import gittree
     out = []
+    # what git holds is the text: the files are made from it first
+    gittree.sync(folder)
     for root, dirs, names in os.walk(folder):
         # history and old versions are copies, not the design
         dirs[:] = [d for d in dirs if d not in (".icversions", "OldVersions",

@@ -49,6 +49,8 @@ class Project:
     # the units new documents in this project are drawn in; "" leaves it to
     # Application Options
     units: str = ""
+    # its documents kept as folders of text as well, for git (gittree)
+    git: bool = False
 
     @property
     def folder(self) -> str:
@@ -131,6 +133,11 @@ class Project:
                 if not inside.startswith(".."):
                     entry["path"] = inside.replace(os.sep, "/")
             recent.append(entry)
+        if self.git:
+            # what is only true of this machine stays out of git
+            return {"inventcraft_project": 1, "name": self.name,
+                    "created": self.created, "up": self.up,
+                    "units": self.units, "git": True}
         return {"inventcraft_project": 1, "name": self.name,
                 "created": self.created, "folder": folder, "up": self.up,
                 "units": self.units,
@@ -144,6 +151,9 @@ class Project:
             os.makedirs(folder, exist_ok=True)
             with open(self.path, "w", encoding="utf-8") as handle:
                 json.dump(self.to_dict(), handle, indent=2)
+            if self.git:
+                from . import gittree
+                gittree.keep_local(folder, recent=self.recent)
         except OSError as exc:
             raise ProjectError("could not write %s: %s" % (self.path, exc))
         return self.path
@@ -162,6 +172,10 @@ class Project:
         recent = [dict(e) for e in data.get("recent", [])
                   if isinstance(e, dict) and e.get("path")]
         folder = os.path.dirname(os.path.abspath(path))
+        if data.get("git"):
+            from . import gittree
+            recent = [dict(e) for e in gittree.local(folder).get(
+                "recent") or [] if isinstance(e, dict) and e.get("path")]
         old = str(data.get("folder") or "")
         for entry in recent:
             entry["path"] = _where_now(str(entry["path"]), folder, old)
@@ -171,7 +185,8 @@ class Project:
                    recent=recent,
                    created=str(data.get("created") or fileformat.now()),
                    up="Y" if str(data.get("up", "Z")).upper() == "Y" else "Z",
-                   units=str(data.get("units") or ""))
+                   units=str(data.get("units") or ""),
+                   git=bool(data.get("git")))
 
     @classmethod
     def create(cls, name: str, folder: str) -> "Project":
@@ -262,6 +277,41 @@ def make_git_friendly(folder: str) -> List[str]:
     return done
 
 
+def keep_for_git(project: "Project", on: bool = True) -> List[str]:
+    """A project's documents kept as text folders from now on, and those it
+    has written out; or no longer.  What was done, as lines to show."""
+    from . import gittree
+    if not on:
+        project.git = False
+        project.save()
+        return ["The .src folders are no longer written. They are left as "
+                "they are."]
+    project.git = True
+    project.save()
+    done = []
+    if gittree.ignore_files(project.folder):
+        done.append("The documents themselves are left out of git "
+                    "(.gitignore): their .src folders are what goes in.")
+    done += gittree.sync(project.folder).lines()
+    import subprocess
+    try:
+        tracked = subprocess.run(
+            ["git", "-C", project.folder, "ls-files"] + [
+                "*" + e for e in fileformat.EXTENSIONS.values()],
+            capture_output=True, text=True, timeout=10).stdout.split("\n")
+        tracked = [t for t in tracked if t]
+        if tracked:
+            done.append("Git still holds %d of them from before. To have it "
+                        "let go of them, the files staying here:\n"
+                        "git rm --cached %s" % (len(tracked), " ".join(
+                            '"*%s"' % e for e in sorted(
+                                {os.path.splitext(t.strip('"'))[1]
+                                 for t in tracked}))))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return done
+
+
 def view_for_up(up: str):
     """The Front and Top a new document starts with for a project's up
     axis: InventCraft's own for Z; for Y, SolidWorks' (Top along +Y, Front
@@ -293,6 +343,9 @@ class ProjectManager:
         self.store = store
         self.home = home
         self._cache: Dict[str, Project] = {}
+        # what bringing a git project's files and text together came to,
+        # when there is something to say (gittree.Synced)
+        self.synced = None
 
     # ------------------------------------------------------------- the list
 
@@ -362,6 +415,13 @@ class ProjectManager:
         self._cache[key] = project
         return project
 
+    def set_git(self, path: str, on: bool) -> List[str]:
+        """The project's documents kept as text for git, or not."""
+        key = os.path.normcase(os.path.abspath(path))
+        project = self._cache.get(key) or Project.load(path)
+        self._cache[key] = project
+        return keep_for_git(project, on)
+
     def forget(self, path: str) -> None:
         """Take a project off the list without touching the folder itself."""
         key = os.path.normcase(os.path.abspath(path))
@@ -382,7 +442,21 @@ class ProjectManager:
         self.store.set(self.ACTIVE, project.path)
         self.add(project)
         self._cache[os.path.normcase(project.path)] = project
+        self._sync(project)
         return project
+
+    def _sync(self, project: Project) -> None:
+        """A git project come into use: files pulled since are made."""
+        self.synced = None
+        if not project.git:
+            return
+        from . import gittree
+        try:
+            got = gittree.sync(project.folder)
+        except OSError:
+            return
+        if got.stuck or got.deleted_here or got.deleted_there:
+            self.synced = got
 
     def active(self) -> Project:
         """The project in use, making the default one if there is none yet."""
@@ -394,6 +468,7 @@ class ProjectManager:
             try:
                 project = Project.load(path)
                 self._cache[key] = project
+                self._sync(project)
                 return project
             except ProjectError:
                 pass

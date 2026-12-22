@@ -467,7 +467,11 @@ def _rewrite(path: str, change) -> None:
                     payload = json.dumps(geometry, indent=1).encode("utf-8")
                 archive.writestr(info, payload,
                                  compress_type=info.compress_type)
+        from . import gittree
+        mirror = gittree.before_save(path)
         os.replace(temporary, path)
+        if mirror:
+            gittree.after_save(path)
     except Exception:
         if os.path.exists(temporary):
             try:

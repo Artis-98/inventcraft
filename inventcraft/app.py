@@ -282,6 +282,11 @@ def main(argv=None) -> int:
         # a folder rebuilt and self checked without a window (batch.py)
         from . import batch
         return batch.main(argv[1:])
+    if "--git-sync" in argv:
+        # a project's files and their text folders brought to agree, from
+        # a git hook or a build machine (core/gittree.py)
+        from .core import gittree
+        return gittree.main([a for a in argv[1:] if a != "--git-sync"])
     if "--textconv" in argv:
         # git's textconv: a document as text for `git diff` (see
         # core.fileformat.text_dump and Projects, Edit, Git)

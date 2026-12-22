@@ -237,8 +237,11 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
           created: str = "", application: str = "",
           references: Optional[List[Dict[str, Any]]] = None,
           extra: Optional[Dict[str, Any]] = None,
-          blobs: Optional[Dict[str, bytes]] = None) -> str:
-    """Write a InventCraft archive, replacing any file already at ``path``."""
+          blobs: Optional[Dict[str, bytes]] = None,
+          facts=None) -> str:
+    """Write a InventCraft archive, replacing any file already at ``path``.
+    ``facts`` gives its size and mass, asked only when its project keeps a
+    page of text for git (gittree)."""
     if doc_type not in DOCUMENT_TYPES:
         raise FileFormatError("unknown document type %r" % doc_type)
 
@@ -248,6 +251,8 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
         application=application, references=list(references or []),
     )
 
+    from . import gittree
+    mirror = gittree.before_save(path)
     # write beside the target then swap, so a failure never eats the old file
     temporary = path + ".saving"
     try:
@@ -284,6 +289,8 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
             except OSError:
                 pass
         raise
+    if mirror:
+        gittree.after_save(path, facts)
     return path
 
 
@@ -337,6 +344,8 @@ def _validate(manifest: Manifest, path: str) -> None:
 
 def read(path: str, expected_type: Optional[str] = None) -> DocumentArchive:
     """Open a InventCraft archive, migrating an older schema forward if needed."""
+    from . import gittree
+    gittree.freshen(path)       # its text may have been pulled since
     manifest = peek(path)
     if expected_type and manifest.type != expected_type:
         raise FileFormatError(
