@@ -545,7 +545,7 @@ class Build:
             if key in ("plane", "base", "plane_a", "plane_b", "dir1", "dir2",
                        "axis", "origin_axis") and isinstance(value, str) \
                     and value.startswith("$"):
-                return self.feature(value, what).name
+                return self.datum(value, what)
             return str(value)
         if kind == "bool":
             return bool(value)
@@ -591,11 +591,61 @@ class Build:
             return [int(v) if isinstance(v, int) or str(v).isdigit()
                     else self.sketch_part(v, sid, what)[1]
                     for v in value or []]
-        if type_name == "workplane" and key == "refs":
+        if type_name in ("workplane", "workaxis", "workpoint", "ucs") \
+                and key == "refs":
             return [dict(r, sketch=self.feature_id(r["sketch"], what))
-                    if isinstance(r, dict) and "sketch" in r else r
+                    if isinstance(r, dict) and "sketch" in r
+                    else self.work_pick(r, what) if isinstance(r, str)
+                    or (isinstance(r, dict) and ("edges" in r or "faces" in r))
+                    else r
                     for r in value or []]
         return value
+
+    UCS_PARTS = {"XY": "plane", "XZ": "plane", "YZ": "plane", "X": "axis",
+                 "Y": "axis", "Z": "axis", "O": "wpoint"}
+
+    def datum(self, value: str, what: str) -> str:
+        """The name of a work feature, or of a UCS's own plane or axis
+        written "$ucs1.XY"."""
+        fid, rest = self.split(value, what)
+        f = self.doc.feature(fid)
+        if f.type_name == "ucs":
+            if str(rest or "").upper() not in self.UCS_PARTS:
+                raise BridgeError("BAD_REF", "%s: which of %s's own?"
+                                  % (what, f.name),
+                                  ["Planes: %s.XY .XZ .YZ, axes: .X .Y .Z, "
+                                   "its point: .O" % value.split(".")[0]])
+            return f.member(rest.upper())
+        return self.feature(value, what).name
+
+    def work_pick(self, value: Any, what: str) -> Dict[str, Any]:
+        """One readable reference as a work feature's pick."""
+        plain = value.upper() if isinstance(value, str) else ""
+        if plain in self.UCS_PARTS:
+            return {self.UCS_PARTS[plain]: plain}
+        rest = None
+        try:
+            fid, rest = self.split(value, what)
+        except BridgeError:
+            fid = None              # a ref of another kind: a query, a face
+        f = self.doc.feature(fid) if fid is not None else None
+        kinds = {"workplane": "plane", "workaxis": "axis",
+                 "workpoint": "wpoint"}
+        if f is not None and f.type_name == "ucs":
+            name = self.datum(value, what)
+            return {self.UCS_PARTS[rest.upper()]: name}
+        if f is not None and not rest and f.type_name in kinds:
+            return {kinds[f.type_name]: f.name}
+        if f is not None and f.type_name == "sketch" and rest:
+            part, eid = self.sketch_part(value, fid, what)
+            return {"sketch": fid, "point" if part == "point"
+                    else "entity": eid}
+        kind, _shapes = self.picks(value, what)
+        ref = self.shaperef(value, what)
+        if ref is None:
+            raise BridgeError("BAD_REF", "%s: %r is nothing here"
+                              % (what, value))
+        return {kind: ref}
 
     def axis(self, value, sid, data) -> str:
         text = str(value)
@@ -610,6 +660,8 @@ class Build:
             f = self.doc.feature(fid)
             if not rest and f is not None and f.type_name == "workaxis":
                 return "axis:" + f.name
+            if f is not None and f.type_name == "ucs":
+                return "axis:" + self.datum(text, "revolve axis")
         kind, eid = self.sketch_part(text, sid, "revolve axis")
         if kind not in ("entity", "id"):
             raise BridgeError("BAD_REF", "revolve axis: %r is a point, not a "
@@ -1143,14 +1195,16 @@ class Build:
         if isinstance(plane, str) and plane.startswith("$"):
             fid, rest = self.split(plane, "sketch plane")
             f = self.doc.feature(fid)
-            if not rest and f is not None and f.type_name == "workplane":
+            if f is not None and ((not rest and f.type_name == "workplane")
+                                  or f.type_name == "ucs"):
+                name = self.datum(plane, "sketch plane")
                 self.doc.rebuild()
-                if f.name not in self.doc.planes:
+                if name not in self.doc.planes:
                     raise BridgeError("BAD_REF", "work plane %s did not "
-                                      "build" % f.name)
-                feature.plane_ref = f.name
+                                      "build" % name)
+                feature.plane_ref = name
                 feature.sketch.plane = SketchPlane.from_dict(
-                    self.doc.planes[f.name].to_dict())
+                    self.doc.planes[name].to_dict())
                 return
         kind, faces = self.picks(plane, "sketch plane")
         if kind != "face" or not faces:

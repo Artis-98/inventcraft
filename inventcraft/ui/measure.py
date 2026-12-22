@@ -202,6 +202,21 @@ class MeasureDialog(QtWidgets.QDialog):
         hint.setProperty("hint", True)
         layout.addWidget(hint)
 
+        # a point's place, and dX dY dZ, read from here
+        self.frame = QtWidgets.QComboBox()
+        self.frame.addItem("The part's origin", "")
+        document = getattr(host, "active_document", None)
+        systems = getattr(document, "coordinate_systems", None)
+        for name in (systems() if systems is not None else ()):
+            self.frame.addItem(icons.icon("ucs", 15), name, name)
+        self.frame.setToolTip("Which coordinate system X, Y and Z are in")
+        self.frame.currentIndexChanged.connect(lambda _i: self.refresh())
+        if self.frame.count() > 1:
+            layout.addWidget(self.frame)
+        else:
+            self.frame.setParent(self)
+            self.frame.hide()
+
         self.readout = QtWidgets.QPlainTextEdit()
         self.readout.setReadOnly(True)
         self.readout.setMinimumHeight(170)
@@ -307,6 +322,20 @@ class MeasureDialog(QtWidgets.QDialog):
         def length(v: float) -> str:
             return unitlib.length_text(v, unit, 6)
 
+        system = None
+        if self.frame.currentData():
+            system = self.host.active_document.coordinate_systems().get(
+                self.frame.currentData())
+
+        def seen(v, place: bool):
+            """A place, or a direction, as the coordinate system has it."""
+            if system is None:
+                return v
+            if place:
+                v = [v[i] - system.origin[i] for i in range(3)]
+            return [sum(v[i] * d[i] for i in range(3)) for d in (
+                system.xdir, system.ydir, system.normal)]
+
         def number(v: float) -> str:
             return unitlib.fmt(unitlib.to_unit(v, unit), 6)
 
@@ -321,7 +350,7 @@ class MeasureDialog(QtWidgets.QDialog):
                                    kind))
             for name, value, sort in measures:
                 if sort == "point":
-                    p = kernel.shape_centre(shape)
+                    p = seen(kernel.shape_centre(shape), True)
                     out.append("    X %s   Y %s   Z %s" % tuple(
                         number(c) for c in p))
                 elif sort == "area":
@@ -336,7 +365,7 @@ class MeasureDialog(QtWidgets.QDialog):
                 out.append("These two cannot be measured between.")
             else:
                 distance, pa, pb = found
-                delta = [pb[i] - pa[i] for i in range(3)]
+                delta = seen([pb[i] - pa[i] for i in range(3)], False)
                 out.append("Distance  %s" % length(distance))
                 out.append("    dX %s   dY %s   dZ %s" % tuple(
                     number(abs(c)) for c in delta))

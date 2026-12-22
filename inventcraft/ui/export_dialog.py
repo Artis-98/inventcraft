@@ -33,6 +33,10 @@ SHAPE_FORMATS = (("step", "STEP (*.step *.stp)"),
                  ("brep", "BREP (*.brep)"))
 
 
+# the formats that can be written in a UCS of the part
+FRAMED = ("step", "stl", "iges", "brep")
+
+
 @dataclass
 class ExportOptions:
     sheets: str = "all"          # all, current or range
@@ -40,8 +44,15 @@ class ExportOptions:
     black: bool = False          # every line black, for printing
     dpi: int = 300               # a picture's sharpness
     stl_quality: str = "fine"    # coarse, fine or very fine
+    frame: str = ""              # the UCS its zero and axes are, "" the part's
 
     def describe(self, kind: str) -> str:
+        text = self._describe(kind)
+        if self.frame and kind in FRAMED:
+            text += " In %s." % self.frame
+        return text
+
+    def _describe(self, kind: str) -> str:
         if kind in ("step", "iges", "brep"):
             return "The whole model, exactly."
         if kind == "icpart":
@@ -100,7 +111,7 @@ class OptionsDialog(QtWidgets.QDialog):
     """What goes into the file, for the format chosen."""
 
     def __init__(self, parent, kind: str, options: ExportOptions,
-                 sheet_count: int = 1) -> None:
+                 sheet_count: int = 1, frames: Sequence[str] = ()) -> None:
         super().__init__(parent)
         self.setWindowTitle("%s Options" % kind.upper())
         self.options = ExportOptions(**options.__dict__)
@@ -165,10 +176,22 @@ class OptionsDialog(QtWidgets.QDialog):
                 options.stl_quality)))
             v.addRow("Quality", self.quality)
             form.addWidget(box)
-        else:
+        elif not (frames and kind in FRAMED):
             form.addWidget(QtWidgets.QLabel(
                 "%s keeps the model exactly: nothing to choose."
                 % kind.upper()))
+        self.frame = None
+        if frames and kind in FRAMED:
+            where = QtWidgets.QGroupBox("Coordinate System")
+            wf = QtWidgets.QFormLayout(where)
+            self.frame = QtWidgets.QComboBox()
+            self.frame.addItem("The part's origin", "")
+            for name in frames:
+                self.frame.addItem(name, name)
+            self.frame.setCurrentIndex(max(0, self.frame.findData(
+                options.frame)))
+            wf.addRow("Zero and axes", self.frame)
+            form.addWidget(where)
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._ok)
@@ -186,6 +209,8 @@ class OptionsDialog(QtWidgets.QDialog):
                 o.dpi = int(self.dpi.currentData())
         elif self.kind in ("stl", "glb"):
             o.stl_quality = self.quality.currentData()
+        if self.frame is not None:
+            o.frame = self.frame.currentData() or ""
         self.accept()
 
 
@@ -194,7 +219,8 @@ class ExportFileDialog(QtWidgets.QFileDialog):
 
     def __init__(self, parent, title: str, suggested: str,
                  formats: Sequence[Tuple[str, str]], native: str = "",
-                 sheet_count: int = 1, default: str = "") -> None:
+                 sheet_count: int = 1, default: str = "",
+                 frames: Sequence[str] = ()) -> None:
         super().__init__(parent, title)
         self.setAcceptMode(QtWidgets.QFileDialog.AcceptSave)
         # the Options button lives in the dialog, which Windows' own one
@@ -206,6 +232,10 @@ class ExportFileDialog(QtWidgets.QFileDialog):
         self.setNameFilters(filters)
         self.sheet_count = sheet_count
         self.options = ExportOptions(**_LAST.__dict__)
+        # the UCS chosen last was another part's unless this one has it too
+        self.frames = list(frames)
+        if self.options.frame not in self.frames:
+            self.options.frame = ""
         if default:
             for k, f in formats:
                 if k == default:
@@ -265,7 +295,8 @@ class ExportFileDialog(QtWidgets.QFileDialog):
 
     def _options(self) -> None:
         kind = self.kind()
-        dialog = OptionsDialog(self, kind, self.options, self.sheet_count)
+        dialog = OptionsDialog(self, kind, self.options, self.sheet_count,
+                               self.frames)
         if dialog.exec() == QtWidgets.QDialog.Accepted:
             self.options = dialog.options
             self._filter_changed(self.selectedNameFilter())
@@ -361,6 +392,13 @@ def write_shape(shape, path: str, kind: str, options: ExportOptions,
         from ..core import glb
         glb.export(document, path, options.stl_quality)
         return path
+    if options.frame:
+        from ..core import kernel
+        frame = document.coordinate_systems().get(options.frame)
+        if frame is None:
+            raise ValueError("%s is not in the part any more"
+                             % options.frame)
+        shape = kernel.into_frame(shape, frame)
     if kind == "stl":
         deflection = {"coarse": 0.2, "fine": 0.05,
                       "very fine": 0.01}.get(options.stl_quality, 0.05)

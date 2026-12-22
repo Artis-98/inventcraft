@@ -310,7 +310,8 @@ def save_document(ws: Workspace, doc: str = "", path: str = "",
 
 @op
 def export(ws: Workspace, path: str, doc: str = "",
-           overwrite: bool = False, app_open: Any = None) -> Dict[str, Any]:
+           overwrite: bool = False, app_open: Any = None,
+           frame: str = "") -> Dict[str, Any]:
     entry = ws.get(doc)
     if entry.doc_type == "drawing":
         raise BridgeError("WRONG_TYPE", "%s is a drawing" % entry.handle,
@@ -341,6 +342,21 @@ def export(ws: Workspace, path: str, doc: str = "",
     shape = shape_of(entry)
     if shape is None:
         raise BridgeError("NO_BODY", "there is nothing to export")
+    system = None
+    if frame:
+        # written with the UCS's origin and axes for the file's own
+        systems = getattr(entry.document, "coordinate_systems", dict)()
+        system = systems.get(frame)
+        if system is None:
+            raise BridgeError("BAD_REF", "no coordinate system %r" % frame,
+                              ["UCS here: %s" % (", ".join(systems)
+                                                 or "none")])
+        if ext in (".glb", ".3mf"):
+            raise BridgeError("BAD_VALUE", "a %s file is not written in a "
+                              "UCS" % ext, ["Use .step, .stl, .iges or "
+                                            ".brep."])
+        from ..core import kernel
+        shape = kernel.into_frame(shape, system)
     if ext == ".glb":
         from ..core import glb
         done = glb.export(entry.document, path)
@@ -354,7 +370,11 @@ def export(ws: Workspace, path: str, doc: str = "",
                              for n, b, c in parts])
     elif ext in (".step", ".stp") and coloured is not None:
         # a part's solids by name, each in its colour
-        fileio.write_step_parts(coloured(), path)
+        bodies = coloured()
+        if system is not None:
+            bodies = [(n, kernel.into_frame(b, system), c)
+                      for n, b, c in bodies]
+        fileio.write_step_parts(bodies, path)
     else:
         fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}

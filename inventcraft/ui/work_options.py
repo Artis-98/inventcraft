@@ -59,6 +59,7 @@ class PartWorkPick:
         vp.clear_selection()
         self.kind, self.mode = kind, mode
         self.refs, self.frames = [], []
+        self.target = None              # a UCS being picked again
         vp.set_selection_mode("project")
         if planes:
             vp.show_plane_picker(planes, host._picker_size())
@@ -118,6 +119,8 @@ class PartWorkPick:
             ref = {"axis": key}
         elif kind == "origin_point":
             ref = {"wpoint": "O"}
+        elif kind == "ucs_point":
+            ref = {"wpoint": key}
         elif kind == "feature":
             try:
                 made = doc.feature(int(key))
@@ -173,6 +176,12 @@ class PartWorkPick:
         except FeatureError as exc:
             self._say(str(exc).replace("It: ", "").capitalize() + ".")
             return
+        if self.kind == "ucs":
+            try:
+                workgeom.system(self.frames + [frame])
+            except ValueError as exc:
+                self._say(str(exc).capitalize() + ".")
+                return
         if not workgeom.fits(self.kind, self.mode, self.frames + [frame]):
             need = workgeom.option(self.kind, self.mode)[2][len(self.frames)]
             self._say("That is not %s." % workgeom.NEEDS_LABEL[need])
@@ -196,13 +205,23 @@ class PartWorkPick:
 
     def _make(self) -> None:
         from ..core.features import (
-            WorkAxisFeature, WorkPlaneFeature, WorkPointFeature)
+            UCSFeature, WorkAxisFeature, WorkPlaneFeature, WorkPointFeature)
         host = self.host
         doc = host.document
         kind, mode, refs = self.kind, self.mode, list(self.refs)
         self.frames_made = list(self.frames)
         self.cancel(quiet=True)
-        if kind == "plane":
+        if kind == "ucs":
+            if self.target is not None:
+                feature, self.target = self.target, None
+                doc.push_undo()
+                feature.refs = refs
+                doc.modified = True
+                self._built(feature)
+                return
+            feature = UCSFeature()
+            feature.refs = refs
+        elif kind == "plane":
             feature = WorkPlaneFeature()
             feature.mode = mode
             feature.refs = refs
@@ -239,7 +258,7 @@ class PartWorkPick:
     def _name(self, feature) -> None:
         doc = self.host.document
         base = {"workplane": "Work Plane", "workaxis": "Work Axis",
-                "workpoint": "Work Point"}[feature.type_name]
+                "workpoint": "Work Point", "ucs": "UCS"}[feature.type_name]
         taken = {f.name for f in doc.features}
         n = 1
         while "%s%d" % (base, n) in taken:
@@ -252,6 +271,10 @@ class PartWorkPick:
         self._name(feature)
         doc.push_undo()
         doc.add_feature(feature)
+        self._built(feature)
+
+    def _built(self, feature) -> None:
+        host = self.host
         host.rebuild()
         error = getattr(feature, "error", "")
         host.status_message.setStyleSheet("color: %s;" % C.warn if error

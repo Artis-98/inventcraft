@@ -1468,6 +1468,143 @@ class WorkPointFeature(Feature):
         self.at = tuple(str(v) for v in data.get("at", ("0", "0", "0")))
 
 
+UCS_PLANES = (("YZ", "YZ Plane"), ("XZ", "XZ Plane"), ("XY", "XY Plane"))
+UCS_AXES = (("X", "X Axis"), ("Y", "Y Axis"), ("Z", "Z Axis"))
+UCS_POINT = "Center Point"
+
+
+@dataclass
+class UCSFeature(Feature):
+    """A user coordinate system, Inventor's UCS: an origin of its own,
+    with its three planes, three axes and centre point, to sketch on,
+    revolve about, measure from and export in.
+
+    ``refs`` are the picks in Inventor's order: where the origin is, which
+    way X goes, and the side Y is on; each a point, or for X and Y a
+    straight edge or axis to run along.  With none it starts as the part's
+    own origin.  ``origin`` and the turns then move it from there, in its
+    own directions.
+    """
+
+    type_name: str = "ucs"
+    icon: str = "ucs"
+    name: str = "UCS"
+    refs: List[Dict[str, Any]] = field(default_factory=list)
+    origin: Tuple[str, str, str] = ("0", "0", "0")
+    rx: str = "0"
+    ry: str = "0"
+    rz: str = "0"
+    # which of its planes are on show; the UCS itself is hidden and shown
+    # as any plane is, by its name
+    shown: List[str] = field(default_factory=list)
+
+    # what each of its own is called, as Inventor has them: "UCS1: XY Plane"
+    def member(self, key: str) -> str:
+        """"XY", "X" or "O" as the full name the rest of the part uses."""
+        words = dict(UCS_PLANES + UCS_AXES + (("O", UCS_POINT),))
+        return "%s: %s" % (self.name, words[key])
+
+    def _frame(self, ctx: BuildContext):
+        import numpy as np
+        from . import workgeom
+        start, axes = np.zeros(3), np.eye(3)
+        if self.refs:
+            frames = [pick_frame(ctx, r, self.name) for r in self.refs[:3]]
+            try:
+                start, axes = workgeom.system(frames)
+            except ValueError as exc:
+                raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        turn = np.eye(3)
+        for i, text in enumerate((self.rx, self.ry, self.rz)):
+            a = math.radians(ctx.evaluate(
+                text or "0", "%s turn about %s" % (self.name, "XYZ"[i])))
+            j, k = (i + 1) % 3, (i + 2) % 3
+            one = np.eye(3)
+            one[j, j] = one[k, k] = math.cos(a)
+            one[k, j], one[j, k] = math.sin(a), -math.sin(a)
+            turn = one @ turn
+        move = np.array([ctx.evaluate(v or "0", "%s %s" % (
+            self.name, "XYZ"[i])) for i, v in enumerate(self.origin)])
+        # axes: its X, Y and Z as columns
+        return start + axes @ move, axes @ turn
+
+    def build(self, ctx: BuildContext) -> None:
+        at, axes = self._frame(ctx)
+
+        def out(v):
+            return tuple(float(c) for c in axes @ list(v))
+
+        for key, _label in UCS_PLANES:
+            base = STANDARD_PLANES[key]
+            name = self.member(key)
+            ctx.planes[name] = SketchPlane(tuple(float(c) for c in at),
+                                           out(base.normal), out(base.xdir),
+                                           name)
+        for key, _label in UCS_AXES:
+            name = self.member(key)
+            ctx.axes[name] = WorkAxis(tuple(float(c) for c in at),
+                                      out(STANDARD_AXES[key].direction),
+                                      name)
+        ctx.points[self.member("O")] = tuple(float(c) for c in at)
+
+    def summary(self) -> str:
+        moved = any(v.strip() not in ("", "0") for v in self.origin)
+        turned = any(v.strip() not in ("", "0")
+                     for v in (self.rx, self.ry, self.rz))
+        bits = [["the part's origin", "1 pick", "2 picks", "3 picks"][
+            min(3, len(self.refs))]]
+        if moved:
+            bits.append("moved %s" % ", ".join(self.origin))
+        if turned:
+            bits.append("turned %s, %s, %s" % (self.rx, self.ry, self.rz))
+        return "%s: %s" % (self.name, "; ".join(bits))
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"refs": [dict(r) for r in self.refs],
+                "origin": list(self.origin), "rx": self.rx, "ry": self.ry,
+                "rz": self.rz, "shown": list(self.shown)}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.refs = [dict(r) for r in data.get("refs", [])]
+        self.origin = tuple(str(v) for v in
+                            data.get("origin", ("0", "0", "0")))
+        self.rx, self.ry, self.rz = (str(data.get(k, "0"))
+                                     for k in ("rx", "ry", "rz"))
+        self.shown = [str(k) for k in data.get("shown", [])]
+
+
+def rename_datum(features, old: str, new: str) -> None:
+    """Everything that names a work plane, axis, point or UCS by ``old``
+    names it ``new``: the sketches on it, what extrudes to it, what is
+    made from it, and the same for a UCS's own planes and axes."""
+    def fixed(value):
+        if isinstance(value, str):
+            head = AXIS_PREFIX if value.startswith(AXIS_PREFIX) else ""
+            rest = value[len(head):]
+            if rest == old:
+                return head + new
+            for _key, label in UCS_PLANES + UCS_AXES + (("O", UCS_POINT),):
+                if rest == "%s: %s" % (old, label):
+                    return "%s%s: %s" % (head, new, label)
+            return value
+        if isinstance(value, dict):
+            return {k: fixed(v) for k, v in value.items()}
+        if type(value) in (list, tuple):
+            return type(value)(fixed(v) for v in value)
+        return value
+
+    kept = {"name", "intent", "error", "param_names", "param_comments",
+            "suppress_if", "solids", "body_name"}
+    for feature in features:
+        for key, value in list(vars(feature).items()):
+            if key in kept or key.startswith("_") \
+                    or type(value) not in (str, list, tuple, dict):
+                continue
+            changed = fixed(value)
+            if changed != value:
+                setattr(feature, key, changed)
+
+
 def pick_frame(ctx: BuildContext, ref: Dict[str, Any], name: str):
     """One pick as a constraint frame (workgeom), as it stands now: a
     sketch's point, line or circle, an origin or work plane, axis or
@@ -4614,14 +4751,21 @@ class MoveFeature(Feature):
 
     ORIGINS = (("", "Where it is"), ("bottom", "Bottom centre"),
                ("centre", "Centre"), ("corner", "Lowest corner"),
-               ("point", "A point I pick"))
+               ("point", "A point I pick"),
+               ("ucs", "A UCS, and turned square to it"))
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
         d = [ctx.evaluate(v, self.name) for v in (self.dx, self.dy, self.dz)]
         r = [ctx.evaluate(v, self.name) for v in (self.rx, self.ry, self.rz)]
-        shift = None
-        if self.origin:
+        shift = frame = None
+        if self.origin == "ucs":
+            # the body lifted off its UCS and set down on the part's origin
+            frame = ctx.planes.get("%s: XY Plane" % self.origin_at)
+            if frame is None:
+                raise FeatureError("%s: pick the UCS to bring to the origin"
+                                   % self.name)
+        elif self.origin:
             x0, y0, z0, x1, y1, z1 = kernel.bounding_box(
                 kernel.compound([s.shape for s in ctx.live])
                 if len(ctx.live) > 1 else body)
@@ -4643,6 +4787,8 @@ class MoveFeature(Feature):
             shift = [-c for c in at]
 
         def moved(shape):
+            if frame is not None:
+                shape = kernel.into_frame(shape, frame)
             if shift is not None and any(abs(v) > 1e-12 for v in shift):
                 shape = kernel.translate(shape, shift)
             for i, axis in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
@@ -6104,7 +6250,7 @@ def read_brep_bytes(data: bytes) -> TopoDS_Shape:
 FEATURE_TYPES: Dict[str, type] = {
     cls.type_name: cls for cls in (
         SketchFeature, WorkPlaneFeature, WorkAxisFeature, WorkPointFeature,
-        ExtrudeFeature, RevolveFeature,
+        UCSFeature, ExtrudeFeature, RevolveFeature,
         SweepFeature, LoftFeature, HoleFeature, PrimitiveFeature,
         ShaftFeature, CoilFeature, ImportFeature, StoredBodyFeature,
         FilletFeature, ChamferFeature, ShellFeature,

@@ -150,7 +150,7 @@ def independent_body_branches(
     from .features import (
         CodeFeature, CombineFeature, ExtrudeFeature, ImportFeature,
         LoftFeature, NEW_BODY, RevolveFeature, SketchFeature, SweepFeature,
-        WorkAxisFeature, WorkPlaneFeature, WorkPointFeature,
+        UCSFeature, WorkAxisFeature, WorkPlaneFeature, WorkPointFeature,
     )
 
     feats = doc.features[:limit]
@@ -194,7 +194,8 @@ def independent_body_branches(
             prefix.append(f)
             plane_by_name[f.name] = f.id
             continue
-        if isinstance(f, (WorkAxisFeature, WorkPointFeature)):
+        if isinstance(f, (WorkAxisFeature, WorkPointFeature,
+                          UCSFeature)):
             break
         if isinstance(f, SketchFeature):
             pref = getattr(f, "plane_ref", None)

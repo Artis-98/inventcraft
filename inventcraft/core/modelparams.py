@@ -72,6 +72,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "shell": ("thickness", "unique_thickness"),
     "pattern": ("count1", "spacing1", "count2", "spacing2", "angle"),
     "move": ("dx", "dy", "dz", "rx", "ry", "rz"),
+    "ucs": ("rx", "ry", "rz"),
 }
 
 
@@ -79,6 +80,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
 VECTOR_ATTRS: Dict[str, Tuple[str, ...]] = {
     "primitive": ("origin",),
     "workplane": ("origin", "normal", "xdir"),
+    "ucs": ("origin",),
 }
 
 

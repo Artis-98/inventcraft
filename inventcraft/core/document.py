@@ -1901,7 +1901,32 @@ class Document:
         return list(self.planes)
 
     def plane_visible(self, name: str) -> bool:
+        owner, key = self._ucs_plane(name)
+        if owner is not None:
+            # a UCS's own planes are off until asked for, as Inventor's are
+            return key in owner.shown and owner.name \
+                not in self.hidden_planes
         return name not in self.hidden_planes
+
+    def _ucs_plane(self, name: str):
+        """(the UCS, "XY") when a plane is a UCS's own, else (None, "")."""
+        if ": " not in name:
+            return None, ""
+        from .features import UCS_PLANES
+        owner, _sep, label = name.rpartition(": ")
+        key = next((k for k, text in UCS_PLANES if text == label), "")
+        if key:
+            for f in self.features:
+                if f.type_name == "ucs" and f.name == owner:
+                    return f, key
+        return None, ""
+
+    def coordinate_systems(self) -> Dict[str, Any]:
+        """Each UCS that built, by name, as the plane its X and Y lie in:
+        origin, X and normal (its Z) are all of it."""
+        return {f.name: self.planes["%s: XY Plane" % f.name]
+                for f in self.features if f.type_name == "ucs"
+                and "%s: XY Plane" % f.name in self.planes}
 
     def set_sketch_visible(self, feature_id: int, visible: bool) -> None:
         if visible:
@@ -1913,6 +1938,14 @@ class Document:
         self.modified = True
 
     def set_plane_visible(self, name: str, visible: bool) -> None:
+        owner, key = self._ucs_plane(name)
+        if owner is not None:
+            owner.shown = [k for k in owner.shown if k != key] \
+                + ([key] if visible else [])
+            if visible:
+                self.hidden_planes.discard(owner.name)
+            self.modified = True
+            return
         if visible:
             self.hidden_planes.discard(name)
         else:
@@ -1959,7 +1992,7 @@ class Document:
 
     def visible_planes(self) -> Dict[str, Any]:
         return {name: plane for name, plane in self.planes.items()
-                if name not in self.hidden_planes}
+                if self.plane_visible(name)}
 
     def autohide_origin_planes(self) -> bool:
         """Put the origin planes away once they have served their purpose.

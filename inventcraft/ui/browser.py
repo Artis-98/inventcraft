@@ -59,7 +59,7 @@ FOLLOW_HOVER_SCROLL = False
 # under Origin instead of standing in the history between the features.
 # A choice of yours, kept on this computer; off, the tree is Inventor's.
 GROUP_KEY = "tree/group_sketches_and_work"
-WORK_TYPES = ("workplane", "workaxis", "workpoint")
+WORK_TYPES = ("workplane", "workaxis", "workpoint", "ucs")
 
 
 def _settings() -> QtCore.QSettings:
@@ -529,8 +529,11 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 item.setToolTip(0, "%s\n\nWhy: %s" % (item.toolTip(0),
                                                      feature.intent))
 
-            from ..core.features import WorkPlaneFeature
-            if (isinstance(feature, WorkPlaneFeature)
+            from ..core.features import UCSFeature, WorkPlaneFeature
+            if (isinstance(feature, UCSFeature) and not feature.error
+                    and not feature.suppressed and not rolled_back):
+                self._add_ucs_items(item, feature)
+            if (isinstance(feature, (WorkPlaneFeature, UCSFeature))
                     and not feature.error and not feature.suppressed
                     and not rolled_back):
                 self._mark_plane_visibility(item,
@@ -782,9 +785,31 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             self._set_hovered(("", ""))
         super().mouseMoveEvent(event)
 
+    def _add_ucs_items(self, row, feature) -> None:
+        """A UCS's own planes, axes and centre point under it, as Origin
+        has the part's: each to sketch on, turn about or pick."""
+        from ..core.features import UCS_AXES, UCS_PLANES
+        for keys, icon, kind in ((UCS_PLANES, "plane", "plane"),
+                                 (UCS_AXES, "axis", "axis"),
+                                 ((("O", ""),), "point", "ucs_point")):
+            for key, _label in keys:
+                name = feature.member(key)
+                item = QtWidgets.QTreeWidgetItem(row, [name])
+                item.setIcon(0, icons.icon(icon, 16))
+                item.setData(0, ROLE_KIND, kind)
+                item.setData(0, ROLE_ID, name)
+                if kind == "plane":
+                    self._mark_plane_visibility(
+                        item, self._doc.plane_visible(name))
+                    item.setToolTip(0, "Double-click to start a sketch on "
+                                       "%s\nRight-click to show or hide it"
+                                    % name)
+        row.setExpanded(False)
+
     def _clicked(self, item: QtWidgets.QTreeWidgetItem, _col: int) -> None:
         kind = item.data(0, ROLE_KIND)
-        if kind in ("plane", "axis", "origin_point", "feature", "body"):
+        if kind in ("plane", "axis", "origin_point", "ucs_point", "feature",
+                    "body"):
             self.item_clicked.emit(str(kind), str(item.data(0, ROLE_ID)))
 
     def _selection_changed(self) -> None:
@@ -1054,8 +1079,16 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             if feature is None:
                 return None
 
-            from ..core.features import WorkPlaneFeature
+            from ..core.features import UCSFeature, WorkPlaneFeature
 
+            if isinstance(feature, UCSFeature):
+                self._add_visibility_action(menu, feature.name)
+                again = menu.addAction(icons.icon("redefine", 16),
+                                       "Redefine")
+                again.setToolTip("Pick its origin, X and Y again")
+                again.triggered.connect(
+                    lambda: self.plane_action_requested.emit("ucs", fid))
+                menu.addSeparator()
             if isinstance(feature, WorkPlaneFeature):
                 sketch_on = menu.addAction(icons.icon("sketch", 16),
                                            "New Sketch")
@@ -1188,7 +1221,7 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         """Origin planes and work planes currently selected in the tree."""
         if self._doc is None:
             return []
-        from ..core.features import WorkPlaneFeature
+        from ..core.features import UCSFeature, WorkPlaneFeature
         names: List[str] = []
         seen = set()
         for item in self.selectedItems():
@@ -1198,7 +1231,7 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 name = str(item.data(0, ROLE_ID))
             elif kind == "feature":
                 feat = self._doc.feature(int(item.data(0, ROLE_ID)))
-                if isinstance(feat, WorkPlaneFeature):
+                if isinstance(feat, (WorkPlaneFeature, UCSFeature)):
                     name = feat.name
             if name and name not in seen:
                 seen.add(name)

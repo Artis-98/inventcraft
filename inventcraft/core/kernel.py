@@ -4087,6 +4087,15 @@ def translate(shape: TopoDS_Shape, delta: Sequence[float]) -> TopoDS_Shape:
     return BRepBuilderAPI_Transform(shape, t, True).Shape()
 
 
+def into_frame(shape: TopoDS_Shape, frame: SketchPlane) -> TopoDS_Shape:
+    """The shape as it reads in ``frame``: what sits on the frame's origin
+    lands on 0, 0, 0 with the frame's X and normal along X and Z."""
+    t = gp_Trsf()
+    t.SetTransformation(gp_Ax3(pnt(frame.origin), direction(frame.normal),
+                               direction(frame.xdir)))
+    return BRepBuilderAPI_Transform(shape, t, True).Shape()
+
+
 def rotate(shape: TopoDS_Shape, axis_origin: Sequence[float],
            axis_dir: Sequence[float], angle_deg: float) -> TopoDS_Shape:
     t = gp_Trsf()

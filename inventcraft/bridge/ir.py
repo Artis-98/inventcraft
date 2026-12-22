@@ -39,6 +39,13 @@ DESCRIPTIONS = {
     "extrude": "A sketch's regions pushed along the sketch normal: join, "
                "cut, intersect or a new solid.",
     "revolve": "A sketch's regions turned about an axis.",
+    "ucs": "A coordinate system of its own (Inventor's UCS): refs are up to "
+           "three picks, the origin, where X goes and the side of Y (each a "
+           "sketch point \"$s1.p2\", a corner's @V handle, a work point "
+           "or, for X and Y, an edge or axis), then moved by origin "
+           "and turned by rx, ry, rz. Used as \"$id.XY\" (or XZ, YZ) where "
+           "a plane goes, \"$id.X\" where an axis does; export(frame=its "
+           "name) writes the file in it.",
     "coil": "A sketch's region wound round an axis: a spring or a thread "
             "(method pitch_turns, turns_height or pitch_height, with "
             "pitch, turns, height, taper, left_hand), or a flat spiral "
@@ -441,7 +448,8 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
                     src = p.get("source") or {}
                     if isinstance(src.get("sketch"), int):
                         src["sketch"] = ref(src["sketch"])
-            elif name == "refs" and f.type_name == "workplane":
+            elif name == "refs" and f.type_name in (
+                    "workplane", "workaxis", "workpoint", "ucs"):
                 value = [dict(r, sketch=ref(r["sketch"])) if "sketch" in r
                          else r for r in value]
             item[name] = value

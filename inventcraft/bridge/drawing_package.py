@@ -66,7 +66,7 @@ def made_how(path):
     types = [f.get("type") for f in geometry.get("features", [])
              if not f.get("suppressed")
              and f.get("type") not in ("sketch", "workplane", "workaxis",
-                                       "workpoint")]
+                                       "workpoint", "ucs")]
     if any(t in ("frame_member", "frame_ends", "pipe_run") for t in types):
         return "frame"
     if types and all(t == "import" for t in types):

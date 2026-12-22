@@ -25,7 +25,7 @@ from ..core.features import (
     PatternFeature, PrimitiveFeature, RevolveFeature, ShellFeature,
     ShaftFeature, TeardropFeature,
     SketchFeature, SweepFeature, WorkPlaneFeature, CodeFeature,
-    AXIS_PREFIX, WorkAxisFeature, CoilFeature, COIL_METHODS,
+    AXIS_PREFIX, UCS_AXES, UCS_PLANES, UCSFeature, WorkAxisFeature, CoilFeature, COIL_METHODS,
     SplitFeature, CombineFeature, EmbossFeature, SheetFaceFeature,
     FlangeFeature, DirectEditFeature, DeleteBodyFeature,
     HemFeature, FoldFeature, ContourFlangeFeature, CornerSeamFeature,
@@ -650,13 +650,24 @@ class FeatureDialog(QtWidgets.QDialog):
         return [f for f in self.doc.features
                 if isinstance(f, cls) and self.doc.index_of(f.id) < index]
 
+    def earlier_axes(self) -> List[str]:
+        """Every work axis made before this one, a UCS's own included."""
+        return ([a.name for a in self.earlier(WorkAxisFeature)]
+                + [u.member(k) for u in self.earlier(UCSFeature)
+                   for k, _label in UCS_AXES])
+
+    def earlier_planes(self) -> List[str]:
+        return ([p.name for p in self.earlier(WorkPlaneFeature)]
+                + [u.member(k) for u in self.earlier(UCSFeature)
+                   for k, _label in UCS_PLANES])
+
     def axis_combo(self) -> QtWidgets.QComboBox:
         """The origin axes, then every work axis made before this feature."""
         combo = QtWidgets.QComboBox()
         for name in ("X", "Y", "Z"):
             combo.addItem(icons.icon("axis", 15), "%s Axis" % name, name)
-        for axis in self.earlier(WorkAxisFeature):
-            combo.addItem(icons.icon("axis", 15), axis.name, axis.name)
+        for axis in self.earlier_axes():
+            combo.addItem(icons.icon("axis", 15), axis, axis)
         return combo
 
     def plane_combo(self, current: str) -> QtWidgets.QComboBox:
@@ -664,8 +675,8 @@ class FeatureDialog(QtWidgets.QDialog):
         for name in ("XY", "XZ", "YZ"):
             combo.addItem(icons.icon("plane", 15), "%s Plane" % name, name)
         # and the work planes made before this feature, which it can use
-        for plane in self.earlier(WorkPlaneFeature):
-            combo.addItem(icons.icon("plane", 15), plane.name, plane.name)
+        for plane in self.earlier_planes():
+            combo.addItem(icons.icon("plane", 15), plane, plane)
         pos = combo.findData(current)
         if pos >= 0:
             combo.setCurrentIndex(pos)
@@ -1208,9 +1219,9 @@ class RevolveDialog(FeatureDialog):
         for name in ("X", "Y", "Z"):
             self.axis.addItem(icons.icon("axis", 15), "%s Axis" % name,
                               AXIS_PREFIX + name)
-        for axis in self.earlier(WorkAxisFeature):
-            self.axis.addItem(icons.icon("axis", 15), axis.name,
-                              AXIS_PREFIX + axis.name)
+        for axis in self.earlier_axes():
+            self.axis.addItem(icons.icon("axis", 15), axis,
+                              AXIS_PREFIX + axis)
         self.bind(self.axis)
         self.form.add("Axis", self.axis)
         # or a line of the profile's own sketch, clicked in the view, as
@@ -4984,6 +4995,41 @@ class WorkAxisDialog(FeatureDialog):
         self.feature.flip = self.flip.isChecked()
 
 
+class UCSDialog(FeatureDialog):
+    """A UCS by numbers: moved and turned from where its picks put it, or
+    from the part's origin when it was not picked."""
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        super().__init__(host, feature, "UCS", "ucs", is_new, snapshot)
+
+    def build(self):
+        self.picked = QtWidgets.QLabel()
+        self.picked.setWordWrap(True)
+        self.form.add("From", self.picked)
+        self.form.add_separator()
+        self.at = [self.expression(v) for v in self.feature.origin]
+        for axis, field in zip("XYZ", self.at):
+            self.form.add("Move %s" % axis, field)
+        self.form.add_separator()
+        self.turns = [self.expression(v, "deg") for v in (
+            self.feature.rx, self.feature.ry, self.feature.rz)]
+        for axis, field in zip("XYZ", self.turns):
+            self.form.add("Rotate %s" % axis, field)
+
+    def load(self):
+        for field, text in zip(self.at, self.feature.origin):
+            field.set_text(text)
+        for field, key in zip(self.turns, ("rx", "ry", "rz")):
+            field.set_text(getattr(self.feature, key))
+        self.picked.setText("What was picked" if self.feature.refs
+                            else "The part's origin")
+
+    def store(self):
+        self.feature.origin = tuple(f.text() for f in self.at)
+        self.feature.rx, self.feature.ry, self.feature.rz = (
+            f.text() for f in self.turns)
+
+
 class MoveDialog(FeatureDialog):
     """Move Body.  Arrows at the body's middle drag it along X, Y and Z
     and a ring turns it about Z; the fields follow, and can still be
@@ -5017,6 +5063,14 @@ class MoveDialog(FeatureDialog):
             lambda on: self.host.set_pick_mode("project" if on else None))
         self.point.cleared.connect(self._clear_point)
         self.form.add("Point", self.point)
+        self.system = QtWidgets.QComboBox()
+        for ucs in self.earlier(UCSFeature):
+            self.system.addItem(icons.icon("ucs", 15), ucs.name, ucs.name)
+        self.bind(self.system)
+        self.form.add("UCS", self.system)
+        if not self.system.count():
+            # nothing to choose from until the part has one
+            self.origin.removeItem(self.origin.findData("ucs"))
         self.origin.currentIndexChanged.connect(lambda _i: self._sync())
         self.form.add_separator()
         self.dx = self.expression(self.feature.dx)
@@ -5041,6 +5095,8 @@ class MoveDialog(FeatureDialog):
     def _sync(self):
         on = self.origin.currentData() == "point"
         self.form.set_visible(self.point, on)
+        self.form.set_visible(self.system,
+                              self.origin.currentData() == "ucs")
         if on and not self.feature.origin_at:
             QtCore.QTimer.singleShot(0, lambda: self.point.set_picking(True))
         elif not on and self.point.picking:
@@ -5140,6 +5196,8 @@ class MoveDialog(FeatureDialog):
         self.origin.setCurrentIndex(max(0, self.origin.findData(
             self.feature.origin)))
         self.point.set_count(1 if self.feature.origin_at else 0, "point")
+        self.system.setCurrentIndex(max(0, self.system.findData(
+            self.feature.origin_at)))
         self._sync()
 
     def store(self):
@@ -5147,7 +5205,9 @@ class MoveDialog(FeatureDialog):
                              (self.rx, "rx"), (self.ry, "ry"), (self.rz, "rz")):
             setattr(self.feature, name, widget.text())
         self.feature.origin = self.origin.currentData() or ""
-        if self.feature.origin != "point":
+        if self.feature.origin == "ucs":
+            self.feature.origin_at = self.system.currentData() or ""
+        elif self.feature.origin != "point":
             self.feature.origin_at = ""
 
 
@@ -6119,6 +6179,7 @@ DIALOGS = {
     CouponFeature: CouponDialog,
     WorkPlaneFeature: WorkPlaneDialog,
     WorkAxisFeature: WorkAxisDialog,
+    UCSFeature: UCSDialog,
     MoveFeature: MoveDialog,
     DirectEditFeature: DirectEditDialog,
     DeleteBodyFeature: DeleteBodyDialog,

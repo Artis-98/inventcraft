@@ -29,7 +29,7 @@ from ..core.features import (
     ShaftFeature, TeardropFeature,
     SweepFeature, WorkPlaneFeature, plane_from_face, CodeFeature,
     CoilFeature,
-    WorkAxisFeature, SplitFeature, CombineFeature, EmbossFeature,
+    UCSFeature, WorkAxisFeature, SplitFeature, CombineFeature, EmbossFeature,
     SheetFaceFeature,
     FlangeFeature, HemFeature, FoldFeature, ContourFlangeFeature,
     CornerSeamFeature, ThreadFeature,
@@ -736,6 +736,21 @@ class MainWindow(QtWidgets.QMainWindow):
         btn.clicked.connect(lambda: self._part_work_option("point",
                                                            "on_point"))
         self._work_menu(btn, "point", self._part_work_option)
+        # Inventor's UCS, last in the panel as it is there
+        btn = panel.add_big("ucs", "UCS",
+                            "A coordinate system of its own: click its "
+                            "origin, where X goes, then the side of Y. It "
+                            "brings three planes, three axes and a point")
+        btn.clicked.connect(lambda: self.work_pick.start("ucs", "points"))
+        menu = QtWidgets.QMenu(self)
+        for text, run in (
+                ("Three Picks", lambda _=False: self.work_pick.start(
+                    "ucs", "points")),
+                ("By Numbers", lambda _=False: self._new_ucs())):
+            menu.addAction(icons.icon("ucs", 32), i18n.tr(text)
+                           ).triggered.connect(run)
+        btn.setMenu(menu)
+        btn.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
 
         panel = model.add_panel("Pattern")
         panel.add_small("pattern", "Rectangular Pattern").clicked.connect(
@@ -4536,7 +4551,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     document.title
                     + fileformat.extension_for(document.doc_type)),
                 SHAPE_FORMATS, native=fileformat.save_filter(
-                    document.doc_type).split(";;")[0])
+                    document.doc_type).split(";;")[0],
+                frames=self._ucs_frames())
             chosen, kind, options = dialog.run()
             if not chosen:
                 return False
@@ -5297,7 +5313,7 @@ class MainWindow(QtWidgets.QMainWindow):
             formats = SHAPE_FORMATS + (("urdf", "URDF robot (*.urdf)"),)
         dialog = ExportFileDialog(
             self, "Export", self.in_project(document.title + ".step"),
-            formats, default="step")
+            formats, default="step", frames=self._ucs_frames())
         path, kind, options = dialog.run()
         if not path:
             return
@@ -5310,10 +5326,15 @@ class MainWindow(QtWidgets.QMainWindow):
                     "beside it" % (os.path.basename(path), done["links"]))
                 return
             write_shape(document.shape, path, kind, options, document)
-        except Exception as exc:
+        except Exception as exc:                        # noqa: BLE001
             QtWidgets.QMessageBox.critical(self, "Export failed", str(exc))
             return
         self.status_message.setText("Exported %s" % os.path.basename(path))
+
+    def _ucs_frames(self) -> list:
+        """The part's coordinate systems, for a file to be written in."""
+        systems = getattr(self.active_document, "coordinate_systems", None)
+        return list(systems()) if systems is not None else []
 
     def _confirm_discard(self) -> bool:
         """Offer to save every modified document. False means "stop"."""
@@ -5854,8 +5875,35 @@ class MainWindow(QtWidgets.QMainWindow):
             out.append(feature.sketch)
         return out
 
+    def _draw_ucs(self) -> None:
+        reach = self._picker_size() * 0.35
+        for name, plane in self.document.coordinate_systems().items():
+            if name in self.document.hidden_planes:
+                continue
+            o = plane.origin
+            for letter, d, colour in (("X", plane.xdir, "#d9433b"),
+                                      ("Y", plane.ydir, "#4caf50"),
+                                      ("Z", plane.normal, "#3f7fd9")):
+                tip = tuple(o[i] + d[i] * reach for i in range(3))
+                self.viewport.draw_edge(tuple(o), tip, colour, 2.6)
+                self.viewport.draw_text(letter, tip, colour, 12.0)
+            # its name in the corner the arrows leave free
+            self.viewport.draw_text(name, tuple(
+                o[i] - (plane.xdir[i] + plane.ydir[i]) * reach * 0.18
+                for i in range(3)), C.warn, 13.0)
+
+    def _new_ucs(self) -> None:
+        if self.in_part:
+            taken = {f.name for f in self.document.features}
+            n = 1
+            while "UCS%d" % n in taken:
+                n += 1
+            self.new_feature(UCSFeature, name="UCS%d" % n)
+
     def _draw_work_axes(self) -> None:
-        """Each work axis as a long dashed line through the model, named."""
+        """Each work axis as a long dashed line through the model, named,
+        and each UCS as three short arrows in the axes' colours."""
+        self._draw_ucs()
         made = [f for f in self.document.features
                 if isinstance(f, WorkAxisFeature) and not f.suppressed]
         if not made:
@@ -6614,18 +6662,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.push_undo()
         old = feature.name
         feature.name = name
-        if isinstance(feature, WorkPlaneFeature) and old != name:
-            # everything that names the plane follows the new name: the
-            # planes built on it, the sketches on it, what extrudes to it
-            for other in self.document.features:
-                if isinstance(other, WorkPlaneFeature) \
-                        and other.base == old:
-                    other.base = name
-                if getattr(other, "plane_ref", None) == old:
-                    other.plane_ref = name
-                for attr in ("to_plane", "from_plane"):
-                    if getattr(other, attr, None) == old:
-                        setattr(other, attr, name)
+        if feature.type_name in ("workplane", "workaxis", "workpoint",
+                                 "ucs") and old != name:
+            # everything that names it follows the new name: the planes
+            # built on it, the sketches on it, what extrudes to it
+            from ..core.features import rename_datum
+            rename_datum(self.document.features, old, name)
+            for held in (self.document.planes, self.document.axes,
+                         self.document.work_points):
+                for key in [k for k in held if k == old
+                            or k.startswith(old + ": ")]:
+                    held[name + key[len(old):]] = held.pop(key)
+            if old in self.document.hidden_planes:
+                self.document.hidden_planes.discard(old)
+                self.document.hidden_planes.add(name)
         self.document.modified = True
         self._refresh_trees()
 
@@ -6992,6 +7042,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return self.redefine_sketch(feature_id)
         feature = self.document.feature(feature_id) \
             if hasattr(self.document, "feature") else None
+        if what == "ucs" and isinstance(feature, UCSFeature):
+            self.work_pick.start("ucs", "points")
+            self.work_pick.target = feature
+            return feature
         if not isinstance(feature, WorkPlaneFeature):
             return None
         if what == "sketch":
@@ -10182,6 +10236,9 @@ class MainWindow(QtWidgets.QMainWindow):
             what, geometry = "axis", doc.axes.get(key)
         elif kind == "origin_point":
             what, geometry = "point", (0.0, 0.0, 0.0)
+        elif kind == "ucs_point":
+            what, geometry = "point", (getattr(doc, "work_points", {}) or
+                                       {}).get(key)
         elif kind == "feature":
             try:
                 feature = doc.feature(int(key))

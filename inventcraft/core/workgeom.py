@@ -37,13 +37,21 @@ def _is(frame: Frame, need: str) -> bool:
         return frame.kind in (AXIS, CIRCLE)
     if need == "torus":
         return frame.kind == TORUS
+    if need == "ucs_origin":
+        return frame.kind in (POINT, CIRCLE)
+    if need in ("ucs_x", "ucs_y"):
+        return frame.kind == POINT or (frame.kind == AXIS
+                                       and frame.radius <= 1e-9)
     return False
 
 
 NEEDS_LABEL = {"plane": "a plane or flat face", "point": "a point or corner",
                "line": "a straight edge or line", "round": "a round edge or "
                "face", "cylinder": "a cylindrical face", "curve": "an edge",
-               "torus": "a torus face"}
+               "torus": "a torus face",
+               "ucs_origin": "the point its origin goes on",
+               "ucs_x": "a point or an edge X runs along",
+               "ucs_y": "a point or an edge on the side of Y"}
 
 # (key, menu text, picks in order, hint)
 OPTIONS = {
@@ -108,6 +116,11 @@ OPTIONS = {
          "Pick a round edge"),
         ("torus_centre", "Center Point of Torus", ["torus"],
          "Pick a torus face"),
+    ],
+    # Inventor's UCS: three picks, in this order
+    "ucs": [
+        ("points", "UCS", ["ucs_origin", "ucs_x", "ucs_y"],
+         "Pick the origin, then where X goes, then the side of Y"),
     ],
 }
 
@@ -282,6 +295,39 @@ def _plane(mode, f, angle_deg) -> Frame:
             tangent = _unit(curve.direction)
         return Frame(PLANE, point.origin, tangent, 0.0, "")
     raise ValueError("those picks do not make a plane")
+
+
+def system(f: Sequence[Frame]):
+    """A UCS from its picks, Inventor's order: the origin, a point X goes
+    through (or a line it runs along), and a point on Y's side (or a line).
+    ``(origin, axes)``, the X, Y and Z of it the columns of ``axes``."""
+    import numpy as np
+    at = np.asarray(f[0].origin, float)
+
+    def towards(frame):
+        if frame.kind in (AXIS, CIRCLE, PLANE):
+            v = np.asarray(frame.direction, float)
+        else:
+            v = np.asarray(frame.origin, float) - at
+        size = np.linalg.norm(v)
+        if size < 1e-9:
+            raise ValueError("that point is the origin itself: pick "
+                             "another one")
+        return v / size
+
+    x = towards(f[1]) if len(f) > 1 else np.array([1.0, 0.0, 0.0])
+    if len(f) > 2:
+        z = np.cross(x, towards(f[2]))
+        if np.linalg.norm(z) < 1e-9:
+            raise ValueError("the three picks are in a line: Y needs a "
+                             "point to one side of X")
+    else:
+        # upright, unless X itself runs up and down
+        up = np.array([0.0, 0.0, 1.0] if abs(x[2]) < 0.999
+                      else [0.0, -1.0, 0.0])
+        z = up - (up @ x) * x
+    z = z / np.linalg.norm(z)
+    return at, np.column_stack([x, np.cross(z, x), z])
 
 
 def _axis(mode, f) -> Frame:

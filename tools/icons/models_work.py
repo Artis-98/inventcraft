@@ -339,3 +339,28 @@ def _wpt_grounded():
     rod("Flange", p + d * 0.7, p + d * 0.8, r=0.3, mat="dark")
     rod("Body", p + d * 0.8, p + d * 1.25, r=0.15, mat="dark")
     rod("Head", p + d * 1.25, p + d * 1.45, r=0.34, mat="dark")
+
+
+# --------------------------------------------------- a coordinate system
+
+@model("ucs")
+def _ucs():
+    # three stout arrows out of one ball, standing on a small plane: the
+    # UCS command's own shape
+    slab("XY", (0.75, -0.75, -0.02), (0, 0, 1), 1.5, 1.5, mat="plane")
+    for name, axis, at in (("X", "X", (0, 0, 0)), ("Y", "Y", (0, 0, 0)),
+                           ("Z", "Z", (0, 0, 0))):
+        far = {"X": (1, 0, 0), "Y": (0, -1, 0), "Z": (0, 0, 1)}[name]
+        turn = Vector((0, 0, 1)).rotation_difference(
+            Vector(far)).to_matrix().to_4x4()
+        for part, r1, r2, z0, z1 in (("Rod", 0.13, 0.13, 0.0, 1.35),
+                                     ("Tip", 0.34, 0.0, 1.35, 2.05)):
+            bm = bmesh.new()
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=48,
+                                  radius1=r1, radius2=r2, depth=z1 - z0)
+            bmesh.ops.translate(bm, vec=(0, 0, (z0 + z1) / 2),
+                                verts=bm.verts)
+            ob = mesh_object("%s %s" % (name, part), bm, [
+                "accent" if part == "Tip" else "grey"])
+            ob.matrix_world = turn
+    ball("Origin", 0.3, mat="dark")
