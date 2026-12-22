@@ -309,6 +309,22 @@ class ProjectEditDialog(QtWidgets.QDialog):
             "and mass. That folder goes in git, so a change can be read and "
             "merged on GitHub, and the file is made from it after a pull.")
         form.addRow("", self.git_text)
+        actions = QtWidgets.QPushButton("Add GitHub Check")
+        actions.setToolTip(
+            "Every push and pull request on GitHub then rebuilds and checks "
+            "each part and assembly of this project, and says which no "
+            "longer builds or meets its requirements")
+
+        def add_check():
+            from ..core import gitcheck
+            try:
+                path = gitcheck.write(project.folder)
+                text = "Written: %s\nIt starts with the next push." % path
+            except (OSError, ValueError) as exc:
+                text = str(exc)
+            QtWidgets.QMessageBox.information(self, "GitHub", text)
+        actions.clicked.connect(add_check)
+        form.addRow("", actions)
 
         note = QtWidgets.QLabel(
             "The folder is wherever the project file is. To move a project, "

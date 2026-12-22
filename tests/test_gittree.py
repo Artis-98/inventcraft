@@ -16,7 +16,7 @@ import harness  # noqa: E402,F401
 from inventcraft import batch  # noqa: E402
 from inventcraft.bridge import ops  # noqa: E402
 from inventcraft.bridge.workspace import Workspace  # noqa: E402
-from inventcraft.core import fileformat, gittree, project  # noqa: E402
+from inventcraft.core import fileformat, gitcheck, gittree, project  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
@@ -207,6 +207,51 @@ git(work, "clone", "-q", ours, ci)
 out = io.StringIO()
 check("a bare clone is built and checked", batch.check(ci, stream=out) == 0
       and "1 of 1 documents pass" in out.getvalue(), out.getvalue())
+
+summary = os.path.join(work, "summary.md")
+os.environ.update(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=summary,
+                  GITHUB_WORKSPACE=ci)
+body = os.path.join(ci, "Bracket.icpart.src", "model.json")
+text = open(body, encoding="utf-8").read()
+with open(body, "w", encoding="utf-8") as f:
+    f.write(text.replace('"60"', '"61"'))
+os.utime(body, (time.time() + 2,) * 2)
+out = io.StringIO()
+check("text changed by hand: its page no longer agrees",
+      batch.check(ci, stream=out) == 1 and "its page says 60 x" in
+      out.getvalue(), out.getvalue())
+check("only a warning when asked", batch.check(
+    ci, stream=io.StringIO(), warn=True) == 0)
+with open(body, "w", encoding="utf-8") as f:
+    f.write(text.replace('"60"', '"nonsense("'))
+os.utime(body, (time.time() + 4,) * 2)
+held, sys.stdout = sys.stdout, io.StringIO()
+code = batch.check(ci, stream=out, warn=True)
+marks, sys.stdout = sys.stdout.getvalue(), held
+check("a model that no longer builds fails the check", code == 1
+      and "::error file=Bracket.icpart.src/model.json::" in marks, marks)
+with open(body, "w", encoding="utf-8") as f:
+    f.write("<<<<<<< a\n")
+os.utime(body, (time.time() + 6,) * 2)
+out = io.StringIO()
+check("nor is one in a conflict passed over", batch.check(
+    ci, stream=out, warn=True) == 1 and "0 of 1" in out.getvalue(),
+    out.getvalue())
+page = open(summary, encoding="utf-8").read()
+check("a table on the run's page", "| ❌ | Bracket.icpart |" in page
+      and "| ⚠️ | Bracket.icpart |" in page, page)
+for k in ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE"):
+    del os.environ[k]
+flow = gitcheck.write(ours, "9.9.9")
+said = open(flow, encoding="utf-8").read()
+check("the workflow, in the repository", flow == os.path.join(
+    gitcheck.top_of(ours), ".github", "workflows", "inventcraft.yml")
+      and '"9.9.9"' in said and '--check "." --warn' in said, flow)
+try:
+    gitcheck.write(ours)
+    check("one that is there is left alone", False)
+except ValueError:
+    check("one that is there is left alone", True)
 
 print("the switch in the window")
 from PySide6 import QtWidgets  # noqa: E402
