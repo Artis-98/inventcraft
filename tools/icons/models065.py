@@ -91,14 +91,15 @@ def rounded(points, r=0.05, steps=6):
 @model("spacemouse")
 def _spacemouse():
     # the real thing: a heavy steel base with a button on each flank, a
-    # lit ring, and the black rubber cap, waisted where the fingers go
+    # lit ring, and the black rubber cap, waisted where the fingers go.  The
+    # ring is lit in the copper, so the app turns it to its accent
     MATS["steel"] = material("Steel", "#b4bbc4", metallic=0.85,
                              roughness=0.3)
     MATS["rubber"] = material("Rubber", "#262a30", roughness=0.5, coat=0.2)
     MATS["button"] = material("Button", "#3a4048", roughness=0.4, coat=0.3)
-    glow = material("Glow", "#2f8dff", roughness=0.4)
+    glow = material("Glow", ACCENT, roughness=0.4)
     bsdf = glow.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Emission Color"].default_value = lin("#2f8dff")
+    bsdf.inputs["Emission Color"].default_value = lin("#e0a01a")
     bsdf.inputs["Emission Strength"].default_value = 1.3
     MATS["glow"] = glow
     lathe("Base", rounded([(1.1, 0.0), (1.18, 0.05), (1.18, 0.2),
