@@ -87,7 +87,30 @@ def repeat_last() -> bool:
     return True
 
 
-class RibbonButton(_Squeezable, QtWidgets.QToolButton):
+class _LeftOut:
+    """A button the level leaves out, whatever the document would show."""
+
+    left_out = False
+    _wanted = True
+
+    def setVisible(self, on: bool) -> None:              # noqa: N802
+        self._wanted = bool(on)
+        super().setVisible(self._wanted and not self.left_out)
+
+    def leave_out(self, on: bool) -> None:
+        if on != self.left_out:
+            self.left_out = on
+            super().setVisible(self._wanted and not on)
+
+    def english(self) -> str:
+        """The name it goes by in any language: its own, or for one with a
+        list of variants the first of them."""
+        options = getattr(self, "options", None)
+        text = "%s %s" % tuple(options[0][2:4]) if options else self.command
+        return " ".join(text.split())
+
+
+class RibbonButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
     """Large button: icon on top, caption underneath."""
 
     def __init__(self, name: str, text: str, tip: str = "",
@@ -132,7 +155,7 @@ def _two_lines(text: str, metrics: QtGui.QFontMetrics) -> str:
     return " ".join(words[:best]) + "\n" + " ".join(words[best:])
 
 
-class RibbonSmallButton(_Squeezable, QtWidgets.QToolButton):
+class RibbonSmallButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
     """Compact button: icon beside caption, stacked three per column."""
 
     def __init__(self, name: str, text: str, tip: str = "",
@@ -307,6 +330,22 @@ class RibbonPanel(QtWidgets.QWidget):
 
     def small_buttons(self) -> List["RibbonSmallButton"]:
         return self.findChildren(RibbonSmallButton)
+
+    def leave_out(self, shows) -> None:
+        """Leave out the buttons ``shows`` says no to, by English name, and
+        any column of small ones left with nothing in it."""
+        columns: Dict[QtWidgets.QWidget, bool] = {}
+        for b in self.findChildren(QtWidgets.QToolButton):
+            if not isinstance(b, _LeftOut):
+                continue
+            b.leave_out(not shows(b.english()))
+            if isinstance(b, RibbonSmallButton):
+                holder = b.parentWidget()
+                columns[holder] = columns.get(holder, False) \
+                    or not b.left_out
+        for holder, any_left in columns.items():
+            if holder is not self:
+                holder.setVisible(any_left)
 
     def set_compact(self, on: bool) -> None:
         """The whole group with captions, or the whole group as icons.
@@ -781,14 +820,17 @@ class Ribbon(QtWidgets.QWidget):
 
     def withhold(self, shows) -> None:
         """Leave out the tabs and panels ``shows`` says no to: it is asked
-        with a tab's key, and with "tab/panel"."""
+        with a tab's key, with "tab/panel" and with "tab/panel/button"."""
         before = {t: self.tab_wanted(t) for t in self._buttons}
         self._withheld = {t for t in self._tabs if not shows(t)}
         for title, wanted in before.items():
             self.set_tab_visible(title, wanted)
         for title, tab in self._tabs.items():
             for panel in tab.panels:
-                panel.withhold(not shows("%s/%s" % (title, panel.title)))
+                where = "%s/%s" % (title, panel.title)
+                panel.withhold(not shows(where))
+                panel.leave_out(lambda name, w=where: shows(
+                    "%s/%s" % (w, name)))
             tab.fit()
         now = self.current_tab()
         if now in self._withheld and before.get(now):

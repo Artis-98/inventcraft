@@ -138,7 +138,57 @@ class FeatureDialog(QtWidgets.QDialog):
         self._updating = True
         self.load()
         self._updating = False
+        self._fold()
         QtCore.QTimer.singleShot(0, self.preview)
+
+    # the rows few people need, by name; those that only matter with
+    # another choice made; and headings over nothing else.  Put away at the
+    # Simple level behind More Options
+    EXTRA: Tuple[str, ...] = ()
+    IDLE: Tuple[str, ...] = ()
+    EXTRA_SECTIONS: Tuple[str, ...] = ()
+
+    def _fold(self) -> None:
+        from ..core import levels, prefs
+        if prefs.prefs().level != levels.SIMPLE:
+            return
+        extra = [w for w in (getattr(self, n, None) for n in self.EXTRA
+                             + ("solids",)) if isinstance(
+                                 w, QtWidgets.QWidget)]
+        idle = [w for w in (getattr(self, n, None) for n in self.IDLE)
+                if isinstance(w, QtWidgets.QWidget)]
+        if not extra and not idle:
+            return
+        if not self.is_new and self._uses_extra():
+            return              # what is in use is never out of sight
+        self.form.fold(extra, idle, self.EXTRA_SECTIONS)
+        more = QtWidgets.QPushButton("More Options")
+        more.setFlat(True)
+        more.setAutoDefault(False)
+        more.setToolTip("Every option this has")
+        self.more_button = more
+
+        def unfold():
+            self.form.unfold()
+            more.hide()
+        more.clicked.connect(unfold)
+        self.layout().insertWidget(self.layout().indexOf(self.status), more,
+                                   0, QtCore.Qt.AlignLeft)
+
+    def _uses_extra(self) -> bool:
+        """Whether the feature has anything but the usual in a row that
+        would be put away."""
+        try:
+            usual = type(self.feature)()
+        except TypeError:
+            return True
+
+
+        def said(value):
+            return len(value) if hasattr(value, "refs") else value
+        return any(said(getattr(self.feature, n)) != said(getattr(usual, n))
+                   for n in self.EXTRA + ("solids",)
+                   if hasattr(usual, n))
 
     # -- subclass hooks -----------------------------------------------------
 
@@ -703,6 +753,11 @@ def _length_value(mm: float) -> str:
 
 
 class ExtrudeDialog(FeatureDialog):
+    EXTRA = ("extend_face", "next_others", "match_row", "match_shape",
+             "thin", "thickness",
+             "thin_side", "taper", "taper2", "fit")
+    EXTRA_SECTIONS = ("Advanced",)
+
     def __init__(self, host, feature, is_new, snapshot=None):
         self._handle_drawn = []
         self._handle_axis = None        # (centre, direction, factor)
@@ -1726,6 +1781,10 @@ class LoftDialog(FeatureDialog):
 
 
 class HoleDialog(FeatureDialog):
+    EXTRA = ("process", "lead_in", "bridge_layer", "thread_depth")
+    IDLE = ("size", "screw_fit", "bearing", "bearing_count", "fit",
+            "diameter", "depth", "cb_diameter", "cb_depth", "cs_angle")
+
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Hole", "hole", is_new, snapshot)
 
@@ -1869,10 +1928,12 @@ class HoleDialog(FeatureDialog):
             self.cb_diameter.setEnabled(False)
             self.cb_depth.setEnabled(False)
             self.cs_angle.setEnabled(False)
+            self.form.refold()
             return
         self.cb_diameter.setEnabled(kind != "simple")
         self.cb_depth.setEnabled(kind == "counterbore")
         self.cs_angle.setEnabled(kind == "countersink")
+        self.form.refold()
 
     # -- the centres, seen and clicked in the view -------------------------
     #
@@ -3107,6 +3168,7 @@ class EdgeOpDialog(FeatureDialog):
 
 
 class FilletDialog(EdgeOpDialog):
+    EXTRA = ("end_radius", "radius2")
     size_label = "Radius"
 
     def __init__(self, host, feature, is_new, snapshot=None):
@@ -3194,6 +3256,8 @@ class ChamferDialog(EdgeOpDialog):
 
 
 class ShellDialog(FeatureDialog):
+    EXTRA = ("unique_picker", "unique_thickness", "unique_refs")
+
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Shell", "shell", is_new, snapshot)
 

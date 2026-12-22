@@ -344,6 +344,36 @@ class FormRows(QtWidgets.QWidget):
         self._row = 0
         self._labels: "dict[int, QtWidgets.QLabel]" = {}
         self._sections: "dict[str, QtWidgets.QLabel]" = {}
+        # rows folded away at the Simple level; see fold
+        self._extra: "dict[int, QtWidgets.QWidget]" = {}
+        self._idle: "dict[int, QtWidgets.QWidget]" = {}
+        self._wanted: "dict[int, bool]" = {}
+        self.folded = False
+
+    def fold(self, extra, idle=(), sections=()) -> None:
+        """Put away the rows few need (``extra``), those of ``idle`` while
+        they are switched off, and headings; ``unfold`` brings them back."""
+        self._extra = {id(w): w for w in extra}
+        self._idle = {id(w): w for w in idle}
+        self._folded_sections = tuple(sections)
+        for w in list(extra) + list(idle):
+            self._wanted.setdefault(id(w), not w.isHidden())
+        self.folded = bool(self._extra or self._idle)
+        self.refold()
+
+    def unfold(self) -> None:
+        self.folded = False
+        self.refold()
+
+    def refold(self) -> None:
+        for w in list(self._extra.values()) + list(self._idle.values()):
+            self.set_visible(w, self._wanted.get(id(w), True))
+        for title in getattr(self, "_folded_sections", ()):
+            self.set_section_visible(title, not self.folded)
+
+    def _put_away(self, widget) -> bool:
+        return self.folded and (id(widget) in self._extra or (
+            id(widget) in self._idle and not widget.isEnabledTo(self)))
 
     def add(self, label: str, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
         if label:
@@ -366,6 +396,8 @@ class FormRows(QtWidgets.QWidget):
 
     def set_visible(self, widget: QtWidgets.QWidget, on: bool) -> None:
         """Show or hide a row, label and all, so no orphan caption is left."""
+        self._wanted[id(widget)] = bool(on)
+        on = bool(on) and not self._put_away(widget)
         widget.setVisible(on)
         label = self._labels.get(id(widget))
         if label is not None:

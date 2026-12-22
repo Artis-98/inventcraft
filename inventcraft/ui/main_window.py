@@ -457,6 +457,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.start_page = StartPage(self)
         self.start_page.workspace_picked.connect(
             lambda name: self.set_trade(name))
+        self.start_page.level_picked.connect(
+            lambda name: self.set_level(name))
         self.stack = QtWidgets.QStackedWidget(self)
         self.stack.addWidget(self.start_page)
         self.stack.addWidget(self.viewport)
@@ -3243,6 +3245,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(
             "%s: Search commands still finds everything." % name)
 
+    def set_level(self, level: str) -> None:
+        """Simple, Advanced or Expert: how much of it shows."""
+        from ..core import levels, prefs as user_prefs
+        mine = user_prefs.prefs()
+        mine.level = levels.read(level)
+        self._keep_prefs(mine)
+        self._show_trade()
+        self.start_page.refresh()
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(
+            "%s: Search commands still finds everything." % mine.level)
+
+    def _fill_levels(self, menu) -> None:
+        """How much shows, under the workspaces in every menu of them."""
+        from ..core import levels, prefs as user_prefs
+        now = user_prefs.prefs().level
+        menu.addSeparator()
+        group = QtGui.QActionGroup(menu)
+        for name, tip in levels.LEVELS.items():
+            act = menu.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(name == now)
+            act.setToolTip(tip)
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, n=name: self.set_level(n))
+
     @staticmethod
     def _keep_prefs(mine) -> None:
         try:
@@ -3257,8 +3285,11 @@ class MainWindow(QtWidgets.QMainWindow):
         from . import workspace_ui
         workspace_ui.fill_user_panels(self)
         self.ribbon.withhold(lambda place: workspaces.shows(
-            mine.workspace, place, mine.workspace_changes, own))
-        self.status_trade.setText(workspaces.current(mine.workspace, own))
+            mine.workspace, place, mine.workspace_changes, own, mine.level))
+        from ..core import levels
+        now = workspaces.current(mine.workspace, own)
+        self.status_trade.setText(now if mine.level == levels.EXPERT
+                                  else "%s, %s" % (now, mine.level))
         workspace_ui.show_current(self)
         held = getattr(self, "_customize", None)
         if held is not None and held.isVisible() and not held._filling:
@@ -3276,6 +3307,7 @@ class MainWindow(QtWidgets.QMainWindow):
             act.setIcon(icons.icon(workspaces.icon(name, own), 18))
             act.setToolTip(workspaces.describe(name, own))
             act.triggered.connect(lambda _c=False, n=name: self.set_trade(n))
+        self._fill_levels(menu)
         from . import workspace_ui
         menu.addSeparator()
         menu.addAction("New Workspace...").triggered.connect(
@@ -3289,7 +3321,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from ..core import prefs as user_prefs, workspaces
         mine = user_prefs.prefs()
         workspaces.change(mine.workspace_changes, mine.workspace, place, on,
-                          mine.workspaces_own)
+                          mine.workspaces_own, mine.level)
         self._keep_prefs(mine)
         self._show_trade()
 
@@ -3311,7 +3343,7 @@ class MainWindow(QtWidgets.QMainWindow):
             act.setCheckable(True)
             act.setChecked(workspaces.shows(
                 mine.workspace, place, mine.workspace_changes,
-                mine.workspaces_own))
+                mine.workspaces_own, mine.level))
             act.setEnabled(place not in workspaces.KEPT)
             act.triggered.connect(
                 lambda on, p=place: self.show_place(p, on))
@@ -4307,6 +4339,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # first: it needs nothing on screen, which the lines after do
         self.agent_bridge.apply_preferences()
         self.apply_shortcuts()
+        self._show_trade()              # the level may have changed
         self.viewport.apply_background()
         if self.editor.active:
             self.editor.render()

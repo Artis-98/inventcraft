@@ -24,7 +24,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from . import workspaces
+from . import levels, workspaces
 
 APP_FOLDER = "InventCraft"
 ORG_FOLDER = "IITEG"
@@ -172,6 +172,8 @@ class Preferences:
     # one is picked, and what was shown or hidden in each by hand; see
     # workspaces.py
     workspace: str = ""
+    # Simple, Advanced or Expert: how much of it shows; see levels.py
+    level: str = levels.EXPERT
     # workspaces somebody made, and the commands put on the tabs of each
     workspaces_own: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     workspace_commands: Dict[str, Dict[str, List[Dict[str, Any]]]] = field(
@@ -210,6 +212,7 @@ class Preferences:
                 "sketch_autoproject": self.sketch_autoproject,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
                 "show_cog": self.show_cog, "workspace": self.workspace,
+                "level": self.level,
                 "workspaces_own": copy.deepcopy(self.workspaces_own),
                 "workspace_commands": copy.deepcopy(self.workspace_commands),
                 "workspace_changes": {
@@ -272,6 +275,7 @@ class Preferences:
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             show_cog=bool(data.get("show_cog", False)),
             workspace=str(data.get("workspace") or ""),
+            level=levels.read(data.get("level")),
             workspaces_own=workspaces.read_own(data.get("workspaces_own")),
             workspace_commands=workspaces.read_commands(
                 data.get("workspace_commands")),

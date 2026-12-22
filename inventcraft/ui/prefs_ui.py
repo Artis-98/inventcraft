@@ -259,6 +259,21 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.company_edit.setPlaceholderText("appears in the title block")
         form.addRow("Company", self.company_edit)
 
+        from ..core import levels
+        self.level_combo = QtWidgets.QComboBox()
+        for name, tip in levels.LEVELS.items():
+            self.level_combo.addItem(name, name)
+            self.level_combo.setItemData(self.level_combo.count() - 1, tip,
+                                         QtCore.Qt.ToolTipRole)
+        self.level_combo.setCurrentIndex(
+            max(0, self.level_combo.findData(self.prefs.level)))
+        self.level_combo.setToolTip(
+            "How much of InventCraft shows. Simple: the basics only, good "
+            "for a first time and for kids. Advanced: everything but what "
+            "only a specialist opens. Expert: every tool. Nothing is lost: "
+            "files open the same, and Search commands finds everything.")
+        form.addRow("Show tools for", self.level_combo)
+
         from . import i18n
         self.language_combo = QtWidgets.QComboBox()
         for code, name in i18n.languages().items():
@@ -849,6 +864,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.old_versions = self.versions_spin.value()
         self.prefs.templates_folder = self.templates_edit.text().strip()
         self.prefs.language = self.language_combo.currentData() or "en"
+        self.prefs.level = self.level_combo.currentData()
         self.prefs.allow_agents = self.agents_box.isChecked()
         self.prefs.sketch_auto = {kind: box.isChecked()
                                   for kind, box in self.auto_boxes.items()}

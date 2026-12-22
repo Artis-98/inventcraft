@@ -59,6 +59,7 @@ class StartPage(QtWidgets.QWidget):
     open_path_requested = QtCore.Signal(str)
     project_changed = QtCore.Signal()
     workspace_picked = QtCore.Signal(str)
+    level_picked = QtCore.Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -259,6 +260,21 @@ class StartPage(QtWidgets.QWidget):
             button.clicked.connect(
                 lambda _c=False, n=name: self.workspace_picked.emit(n))
             row.addWidget(button)
+        from ..core import levels
+        row.addSpacing(12)
+        row.addWidget(QtWidgets.QLabel("and how much of it"))
+        self.level = QtWidgets.QComboBox()
+        for name, tip in levels.LEVELS.items():
+            self.level.addItem(name)
+            self.level.setItemData(self.level.count() - 1, tip,
+                                   QtCore.Qt.ToolTipRole)
+        self.level.setToolTip(
+            "Simple shows the basics only, good for a first time and for "
+            "kids; Expert shows every tool. Change it any time at the "
+            "bottom right of the window.")
+        self.level.activated.connect(lambda i: self.level_picked.emit(
+            list(levels.LEVELS)[i]))
+        row.addWidget(self.level)
         row.addStretch(1)
         layout.addWidget(self.trade)
 
@@ -320,6 +336,9 @@ class StartPage(QtWidgets.QWidget):
     def refresh(self) -> None:
         from ..core import prefs
         self.trade.setVisible(not prefs.prefs().workspace)
+        from ..core import levels
+        self.level.setCurrentIndex(
+            list(levels.LEVELS).index(levels.read(prefs.prefs().level)))
         self.recent_list.clear()
         project = self.projects.active()
         self.project_button.setText(project.name)

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
+from . import levels
+
 GENERAL = "General"
 # what shows until somebody picks
 DEFAULT = "Metal Fabrication"
@@ -90,25 +92,35 @@ def hides(name: str, own: Own = None) -> Tuple[str, ...]:
 
 def shows(name: str, place: str,
           changed: Dict[str, Dict[str, bool]] = None,
-          own: Own = None) -> bool:
-    """Whether a workspace shows a tab or a panel, somebody's own changes
-    to it first."""
+          own: Own = None, level: str = levels.EXPERT) -> bool:
+    """Whether a workspace, at a level, shows a tab, a panel or a button of
+    one ("tab/panel/button"), somebody's own changes to it first."""
     if place in KEPT:
         return True
     name = current(name, own)
     mine = (changed or {}).get(name, {})
     if place in mine:
         return bool(mine[place])
-    return place not in hides(name, own)
+    if place in hides(name, own):
+        return False
+    # what somebody ticked shows whole, whatever the level
+    above = place.split("/")
+    for n in range(1, len(above)):
+        up = "/".join(above[:n])
+        if mine.get(up) and not levels.shows(level, up):
+            return True
+    if len(above) == 3 and mine.get("/".join(above[:2])):
+        return True
+    return levels.shows(level, place)
 
 
 def change(changed: Dict[str, Dict[str, bool]], name: str, place: str,
-           on: bool, own: Own = None) -> None:
+           on: bool, own: Own = None, level: str = levels.EXPERT) -> None:
     """Show or hide one place in a workspace; back to how it comes is no
     change at all."""
     name = current(name, own)
     mine = changed.setdefault(name, {})
-    if on == (place not in hides(name, own)):
+    if on == (place not in hides(name, own) and levels.shows(level, place)):
         mine.pop(place, None)
     else:
         mine[place] = bool(on)

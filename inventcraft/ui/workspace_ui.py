@@ -188,6 +188,7 @@ def fill_menu(win, menu) -> None:
     action = QtWidgets.QWidgetAction(menu)
     action.setDefaultWidget(sheet)
     menu.addAction(action)
+    win._fill_levels(menu)
     menu.addSeparator()
     menu.addAction("New Workspace...").triggered.connect(
         lambda: new_workspace(win))
@@ -448,7 +449,7 @@ class Customize(QtWidgets.QDialog):
         item.setData(0, QtCore.Qt.UserRole, place)
         item.setCheckState(0, QtCore.Qt.Checked if workspaces.shows(
             self.name, place, self.mine.workspace_changes,
-            self.mine.workspaces_own) else QtCore.Qt.Unchecked)
+            self.mine.workspaces_own, self.mine.level) else QtCore.Qt.Unchecked)
         if place in workspaces.KEPT:
             item.setFlags(item.flags() & ~QtCore.Qt.ItemIsUserCheckable)
             item.setToolTip(0, "Always there")
