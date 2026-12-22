@@ -75,6 +75,19 @@ DESCRIPTIONS = {
                   "pattern square or triangle, cell, web, margin round "
                   "the edge and holes, corner radius, depth 0 = through. "
                   "Webs under 0.8 mm are refused.",
+    "bend_part": "Inventor's Bend Part: the solid past a sketched line "
+                 "goes round a bend (not sheet metal: use fold there). "
+                 "line: the sketch line, or none when it is the only one; "
+                 "kind radius_angle, radius_arc or arc_angle says which "
+                 "two of radius, angle and arc (length) count; side of the "
+                 "line right, left or both, up the sketch seen from its "
+                 "front; reverse bends away from the front. What lies on "
+                 "the sketch's plane keeps its length, and radius is at "
+                 "that plane.",
+    "twist": "A solid turned about an axis (X, Y, Z, a work axis, or "
+             "axis_ref) by angle over its whole length, more than 360 "
+             "too; whole false: only length from start, the rest carried "
+             "round. A round bore about the axis stays as it is.",
     "face_pattern": "Cells over a face, flat or curved (refs: the face): "
                     "pattern hex, voronoi (seed), square, diamond, "
                     "triangle, circle or slot; mode through (the wall "

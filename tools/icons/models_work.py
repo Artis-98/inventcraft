@@ -565,3 +565,48 @@ def _why():
     for z, w, x in ((1.62, 0.95, 0.3), (1.32, 0.6, 0.14)):
         box_object("line", w, 0.1, 0.13, at=(x, 0.33, z), mat="dark",
                    bevel=0.03)
+
+
+@model("bend_part")
+def _bend_part():
+    """A flat bar going round a bend and up."""
+    pts, r0, r1 = [], 0.55, 0.95
+    pts += [(-1.15, 0.0), (0.1, 0.0)]
+    pts += [(0.1 + r1 * math.sin(math.radians(k * 9)),
+             r1 - r1 * math.cos(math.radians(k * 9))) for k in range(1, 11)]
+    pts += [(0.1 + r1, 1.75), (0.1 + r0, 1.75)]
+    pts += [(0.1 + r0 * math.sin(math.radians(k * 9)),
+             r1 - r0 * math.cos(math.radians(k * 9)))
+            for k in range(10, -1, -1)]
+    pts += [(-1.15, r1 - r0)]
+    ob = prism("bar", pts, 1.1, 0.0)
+    ob.matrix_world = Matrix.Translation(Vector((0, 0.55, 0.0))) @ \
+        Matrix.Rotation(math.radians(90), 4, "X")
+    box_object("line", 0.09, 1.14, 0.06, at=(0.1, 0, r1 - r0), mat="accent")
+
+
+@model("twist")
+def _twist():
+    """A square bar twisted a quarter turn."""
+    n, h, half = 60, 2.3, 0.52
+    verts, polys = [], []
+    for k in range(n + 1):
+        a = math.radians(45 + 110.0 * k / n)
+        for q in range(4):
+            b = a + q * math.pi / 2
+            verts.append((half * 1.414 * math.cos(b),
+                          half * 1.414 * math.sin(b), h * k / n))
+    for k in range(n):
+        for q in range(4):
+            i, j = k * 4 + q, k * 4 + (q + 1) % 4
+            polys.append((i, j, j + 4, i + 4))
+    polys += [(3, 2, 1, 0), tuple(n * 4 + q for q in range(4))]
+    bm = bmesh.new()
+    made = [bm.verts.new(v) for v in verts]
+    for p in polys:
+        bm.faces.new([made[i] for i in p])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = mesh_object("bar", bm, ("accent",))
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    ob.data.set_sharp_from_angle(angle=math.radians(35))

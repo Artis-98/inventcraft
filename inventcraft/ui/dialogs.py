@@ -6211,6 +6211,130 @@ class FoldDialog(FeatureDialog):
         self.feature.flip_direction = self.flip_direction.isChecked()
 
 
+class BendPartDialog(FoldDialog):
+    """Inventor's Bend Part: the line, which two sizes make the bend, the
+    side of the line and which way it goes."""
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        FeatureDialog.__init__(self, host, feature, "Bend Part", "bend_part",
+                               is_new, snapshot)
+
+    def build(self):
+        from ..core.bendpart import KINDS, SIDES
+        self.sketch = self.sketch_combo(self.feature.sketch_id)
+        self.form.add("Sketch", self.sketch)
+        self.line = QtWidgets.QComboBox()
+        self.bind(self.line)
+        self.form.add("Bend Line", self.line)
+        self.solids_row()
+        self.kind = QtWidgets.QComboBox()
+        for key, label in KINDS:
+            self.kind.addItem(label, key)
+        self.kind.setToolTip("Which two sizes make the bend; the third "
+                             "follows from them")
+        self.bind(self.kind)
+        self.form.add("Type", self.kind)
+        self.radius = self.expression(self.feature.radius)
+        self.radius.setToolTip("To the plane of the sketch, which keeps its "
+                               "length")
+        self.form.add("Radius", self.radius)
+        self.angle = self.expression(self.feature.angle, "deg")
+        self.form.add("Angle", self.angle)
+        self.arc = self.expression(self.feature.arc)
+        self.form.add("Arc Length", self.arc)
+        self.side = QtWidgets.QComboBox()
+        for key, label in SIDES:
+            self.side.addItem(label, key)
+        self.side.setToolTip("Which side of the line bends; the other stays "
+                             "where it is")
+        self.bind(self.side)
+        self.form.add("Side", self.side)
+        self.reverse = QtWidgets.QCheckBox("Reverse direction")
+        self.reverse.setToolTip("Bend it the other way, down")
+        self.bind(self.reverse)
+        self.form.add("", self.reverse)
+        self.sketch.currentIndexChanged.connect(lambda _i: self._lines())
+        self.kind.currentIndexChanged.connect(lambda _i: self._sizes())
+
+    def _sizes(self) -> None:
+        kind = self.kind.currentData()
+        self.form.set_visible(self.radius, kind != "arc_angle")
+        self.form.set_visible(self.angle, kind != "radius_arc")
+        self.form.set_visible(self.arc, kind != "radius_angle")
+
+    def load(self):
+        newest_sketch(self.sketch, self.feature.sketch_id)
+        self._lines()
+        f = self.feature
+        self.kind.setCurrentIndex(max(0, self.kind.findData(f.kind)))
+        self.side.setCurrentIndex(max(0, self.side.findData(f.side)))
+        for key in ("radius", "angle", "arc"):
+            getattr(self, key).set_text(getattr(f, key))
+        self.reverse.setChecked(f.reverse)
+        self._sizes()
+
+    def store(self):
+        f = self.feature
+        f.sketch_id = int(self.sketch.currentData() or 0)
+        f.line = int(self.line.currentData() or 0)
+        f.kind = self.kind.currentData()
+        f.side = self.side.currentData()
+        for key in ("radius", "angle", "arc"):
+            setattr(f, key, getattr(self, key).text())
+        f.reverse = self.reverse.isChecked()
+        f.solids = self.picked_solids()
+
+
+class TwistDialog(FeatureDialog):
+    """The axis, the angle, and all of the solid or a length of it."""
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        super().__init__(host, feature, "Twist", "twist", is_new, snapshot)
+
+    def build(self):
+        self.axis = AxisField(self, ("X", "Y", "Z"), "axis", "axis")
+        self.axis.changed.connect(self.preview)
+        self.form.add("Axis", self.axis)
+        self.solids_row()
+        self.angle = self.expression(self.feature.angle, "deg")
+        self.angle.setToolTip("How far the far end has turned; more than "
+                              "360 goes round again")
+        self.form.add("Angle", self.angle)
+        self.whole = QtWidgets.QCheckBox("The whole length")
+        self.bind(self.whole)
+        self.whole.toggled.connect(lambda _on: self._over())
+        self.form.add("", self.whole)
+        self.start = self.expression(self.feature.start)
+        self.start.setToolTip("Where the twist begins, from the near end")
+        self.form.add("Start", self.start)
+        self.length = self.expression(self.feature.length)
+        self.length.setToolTip("How much of it twists; the rest is carried "
+                               "round as it is")
+        self.form.add("Length", self.length)
+
+    def _over(self) -> None:
+        part = not self.whole.isChecked()
+        self.form.set_visible(self.start, part)
+        self.form.set_visible(self.length, part)
+
+    def load(self):
+        f = self.feature
+        self.axis.set_value(f.axis, f.axis_ref, f.flip)
+        self.whole.setChecked(f.whole)
+        for key in ("angle", "start", "length"):
+            getattr(self, key).set_text(getattr(f, key))
+        self._over()
+
+    def store(self):
+        f = self.feature
+        f.axis, f.axis_ref = self.axis.name, self.axis.ref
+        f.flip = self.axis.flipped
+        f.whole = self.whole.isChecked()
+        for key in ("angle", "start", "length"):
+            setattr(f, key, getattr(self, key).text())
+        f.solids = self.picked_solids()
+
+
 class ContourFlangeDialog(FeatureDialog):
     """Inventor's Contour Flange: an open path in a sketch, how wide, which
     way, and which side the thickness goes."""
@@ -6255,6 +6379,11 @@ class ContourFlangeDialog(FeatureDialog):
         self.feature.direction = self.direction.value()
         self.feature.bend_radius = self.radius.text()
         self.feature.flipped = self.flip.isChecked()
+
+
+def _bend_dialogs():
+    from ..core.bendpart import BendPartFeature, TwistFeature
+    return {BendPartFeature: BendPartDialog, TwistFeature: TwistDialog}
 
 
 DIALOGS = {
@@ -6308,6 +6437,7 @@ DIALOGS = {
     FoldFeature: FoldDialog,
     ContourFlangeFeature: ContourFlangeDialog,
     CornerSeamFeature: CornerSeamDialog,
+    **_bend_dialogs(),
 }
 
 

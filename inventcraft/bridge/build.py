@@ -550,7 +550,8 @@ class Build:
         if kind == "bool":
             return bool(value)
         if kind == "int":
-            if type_name == "fold" and key == "line" and isinstance(value, str):
+            if type_name in ("fold", "bend_part") and key == "line" \
+                    and isinstance(value, str):
                 return self.sketch_part(value, sid, what)[1]
             try:
                 return int(value)

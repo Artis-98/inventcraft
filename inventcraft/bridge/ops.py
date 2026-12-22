@@ -1334,7 +1334,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
 SHAPE_OPS = {"extrude", "revolve", "sweep", "loft", "hole", "fillet",
              "chamfer", "shell", "pattern", "mirror", "coil", "thread",
              "emboss", "combine", "split", "flange", "hem", "fold",
-             "contour_flange", "corner_seam", "direct", "move"}
+             "contour_flange", "corner_seam", "direct", "move",
+             "bend_part", "twist"}
 NO_EFFECT_HINTS = {
     "extrude": "a cut or join that misses the body, or a join wholly "
                "inside it; check the sketch's plane and the direction",

@@ -73,6 +73,8 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "pattern": ("count1", "spacing1", "count2", "spacing2", "angle"),
     "move": ("dx", "dy", "dz", "rx", "ry", "rz"),
     "ucs": ("rx", "ry", "rz"),
+    "bend_part": ("radius", "angle", "arc"),
+    "twist": ("angle", "start", "length"),
 }
 
 
@@ -151,6 +153,20 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         out = [("count1", "Count", COUNT)]
         if not feature.full_circle:
             out.append(("angle", "Angle", ANGLE))
+        return out
+    if kind == "bend_part":
+        out = []
+        if feature.kind != "arc_angle":
+            out.append(("radius", "Bend radius", LENGTH))
+        if feature.kind != "radius_arc":
+            out.append(("angle", "Bend angle", ANGLE))
+        if feature.kind != "radius_angle":
+            out.append(("arc", "Arc length", LENGTH))
+        return out
+    if kind == "twist":
+        out = [("angle", "Twist angle", ANGLE)]
+        if not feature.whole:
+            out += [("start", "Start", LENGTH), ("length", "Length", LENGTH)]
         return out
     if kind == "move":
         return [("dx", "Move X", LENGTH), ("dy", "Move Y", LENGTH),

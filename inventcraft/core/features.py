@@ -6272,3 +6272,8 @@ _printing = _sys.modules.get(__package__ + ".printfeatures")
 if _printing is None or hasattr(_printing, "PRINT_FEATURES"):
     from .printfeatures import PRINT_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in PRINT_FEATURES})
+
+_bends = _sys.modules.get(__package__ + ".bendpart")
+if _bends is None or hasattr(_bends, "BEND_FEATURES"):
+    from .bendpart import BEND_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in BEND_FEATURES})

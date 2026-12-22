@@ -711,6 +711,15 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: self.new_feature(SplitFeature))
         panel.add_small("move", "Move Body").clicked.connect(
             lambda: self.new_feature(MoveFeature))
+        from ..core.bendpart import BendPartFeature, TwistFeature
+        panel.add_small("bend_part", "Bend Part",
+                        "Bend a solid round a line sketched across it"
+                        ).clicked.connect(
+            lambda: self.new_feature(BendPartFeature))
+        panel.add_small("twist", "Twist",
+                        "Turn a solid about an axis, more and more along it"
+                        ).clicked.connect(
+            lambda: self.new_feature(TwistFeature))
         panel.add_small("direct_edit", "Direct",
                         "Move, rotate, size or delete faces of any solid, an "
                         "imported one included").clicked.connect(
