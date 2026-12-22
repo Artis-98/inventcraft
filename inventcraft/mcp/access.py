@@ -26,6 +26,7 @@ import json
 import os
 import secrets
 import socket
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -307,12 +308,32 @@ def addresses() -> List[str]:
         pass
     finally:
         probe.close()
-    try:
-        found += [i[4][0] for i in socket.getaddrinfo(
-            socket.gethostname(), None, socket.AF_INET)]
-    except OSError:
-        pass
+    found += _named()
     return [a for a in dict.fromkeys(found) if not a.startswith("127.")]
+
+
+LOOKUP = 1.5            # seconds the computer's own name may take
+_looked: List[str] = []
+_looking: Optional[threading.Thread] = None
+
+
+def _named() -> List[str]:
+    """The addresses this computer's own name gives. A Mac can take half a
+    minute to answer that, so it is asked once, on the side, and waited for
+    only a moment; an answer that comes later is there the next time."""
+    global _looking
+
+    def ask() -> None:
+        try:
+            _looked.extend(i[4][0] for i in socket.getaddrinfo(
+                socket.gethostname(), None, socket.AF_INET))
+        except OSError:
+            pass
+    if _looking is None:
+        _looking = threading.Thread(target=ask, daemon=True)
+        _looking.start()
+        _looking.join(LOOKUP)
+    return list(_looked)
 
 
 def certificate(names: Optional[List[str]] = None) -> Tuple[str, str]:

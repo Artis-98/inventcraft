@@ -137,6 +137,16 @@ async def door():
 
 asyncio.run(door())
 
+print("the addresses")
+real, access._looking = socket.getaddrinfo, None
+socket.getaddrinfo = lambda *a, **k: time.sleep(20) or []
+began = time.time()
+access.addresses()
+access.addresses()
+check("a computer slow to know its own name holds nothing up",
+      time.time() - began < 5, time.time() - began)
+socket.getaddrinfo, access._looking = real, None
+
 print("the certificate")
 cert, key = access.certificate()
 first = open(cert).read()
