@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS_Shape
 
-from . import sections
+from . import comments, sections
 from . import (fileformat, kernel, materials, modelparams, modelstates,
                naming, prefs)
 from .requirements import RequirementSet
@@ -616,6 +616,8 @@ class Document:
         self.print_areas: Dict[str, Dict[str, Any]] = {}
         # tolerance stack-ups worked out on this part (core/stackup.py)
         self.stackups: List[Dict[str, Any]] = []
+        # what people say about it, pinned to its faces (core/comments.py)
+        self.comments: List[Any] = []
         # an appearance of its own per solid, by body name, textures and
         # all: what Save Copy As Part keeps of each component's look
         self.body_appearances: Dict[str, str] = {}
@@ -2257,6 +2259,7 @@ class Document:
             "body_colours": dict(self.body_colours),
             **({"stackups": [dict(s) for s in self.stackups]}
                if self.stackups else {}),
+            **comments.written(self),
             **({"print_areas": {k: dict(v) for k, v in
                                 self.print_areas.items()}}
                if self.print_areas else {}),
@@ -2315,6 +2318,7 @@ class Document:
         self.material = data.get("material", "Generic")
         self.appearance = str(data.get("appearance", ""))
         self.stackups = [dict(s) for s in data.get("stackups") or []]
+        self.comments = comments.read(data.get("comments"))
         self.print_areas = {str(k): dict(v) for k, v in
                             (data.get("print_areas") or {}).items()}
         self.body_colours = {str(k): str(v) for k, v in
@@ -2373,7 +2377,8 @@ class Document:
             except FeatureError:
                 continue
         highest = max([f.id for f in self.features]
-                      + [a.id for a in self.annotations] + [0])
+                      + [a.id for a in self.annotations]
+                      + [c.id for c in self.comments] + [0])
         self._next_id = max(self._next_id, highest + 1)
         self.model_states.load(data.get("model_states"))
         # a part saved when every sketch counted from d1 is given names

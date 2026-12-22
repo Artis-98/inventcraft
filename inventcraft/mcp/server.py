@@ -2394,12 +2394,18 @@ def model_annotation(action: str = "list", doc: str = "",
     text ("<>" stands for the measured value), tolerance, name}; edit
     {annotation, text?, tolerance?, name?, offset [x,y,z]?, visible?};
     remove {annotation}; show / hide (all of them). A drawing view shows
-    them with drawing_tool(action="retrieve")."""
+    them with drawing_tool(action="retrieve").
+
+    Comments people pin to faces, in parts and assemblies: comments (read
+    them, what the user wants changed is often here); comment {text, refs:
+    one face or edge, or none for the whole document}; reply {annotation:
+    its id, text}; resolve / reopen / delete_comment {annotation}. name
+    signs it. Reply before you resolve somebody else's."""
     return _call("model_annotation", action=action, doc=doc or None,
                  refs=refs, annotation=annotation, text=text,
                  tolerance=tolerance, name=name, offset=offset,
                  visible=visible, hole_note=hole_note,
-                 expected_revision=None if action == "list"
+                 expected_revision=None if action in ("list", "comments")
                  else _changing(doc))
 
 

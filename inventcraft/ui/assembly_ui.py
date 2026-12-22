@@ -1086,6 +1086,7 @@ class AssemblyController(QtCore.QObject):
             if not self.viewport.move_component(occurrence.id, trsf):
                 return self.rebuild()
             applied[occurrence.id] = key
+        self.host.comments.draw()
         self._draw_arrows()
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
@@ -1128,6 +1129,7 @@ class AssemblyController(QtCore.QObject):
             if not self.viewport.move_component(occurrence.id, trsf):
                 return self.rebuild()
             applied[occurrence.id] = key
+        self.host.comments.draw()
         self._draw_arrows()
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
@@ -1269,6 +1271,7 @@ class AssemblyController(QtCore.QObject):
         # have to be put back where the faces now are
         self._draw_arrows()
         self.draw_threads()
+        self.host.comments.draw()
         explode_ui.draw_trails(self)
         studio = getattr(self.host, "studio", None)
         if studio is not None:

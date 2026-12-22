@@ -3406,6 +3406,40 @@ class Viewport(QtWidgets.QWidget):
         picked = self.picked_profiles()
         return picked[0] if picked else None
 
+    def erase(self, objects) -> None:
+        """Take some of the overlay away again."""
+        if not self._ready:
+            return
+        gone = {id(o) for o in objects}
+        for obj in self._overlay:
+            if id(obj) in gone:
+                self.context.Remove(obj, False)
+        self._overlay = [o for o in self._overlay if id(o) not in gone]
+
+    def picked_point(self) -> Optional[Tuple[float, float, float]]:
+        """Where on the model the last click landed."""
+        if not self._ready:
+            return None
+        try:
+            selector = self.context.MainSelector()
+            if selector.NbPicked() < 1:
+                return None
+            p = selector.PickedPoint(1)
+            return (p.X(), p.Y(), p.Z())
+        except Exception:                               # noqa: BLE001
+            return None
+
+    def centre_on(self, point: Sequence[float]) -> None:
+        """A point brought to the middle, the view turned no way."""
+        if not self._ready:
+            return
+        from OCP.gp import gp_Vec
+        camera = self.view.Camera()
+        middle = gp_Pnt(*point)
+        shift = gp_Vec(camera.Center(), middle)
+        camera.SetEyeAndCenter(camera.Eye().Translated(shift), middle)
+        self.view.Redraw()
+
     def clear_overlay(self) -> None:
         if not self._ready:
             return

@@ -502,3 +502,56 @@ def _customize():
         ob = mesh_object("knob", bm, ["accent"])
         for p in ob.data.polygons:
             p.use_smooth = True
+
+
+def _bubble(name, w, h, d, at, mat, turn=0.0):
+    """A speech bubble standing up, its tail at one corner."""
+    r, pts = 0.24, []
+    for cx, cz, a0 in ((w / 2 - r, h / 2 - r, 0), (-w / 2 + r, h / 2 - r, 90),
+                       (-w / 2 + r, -h / 2 + r, 180)):
+        pts += [(cx + r * math.cos(math.radians(a0 + k * 15)),
+                 cz + r * math.sin(math.radians(a0 + k * 15)))
+                for k in range(7)]
+    pts += [(-w / 2 + 0.22, -h / 2 - 0.34), (-w / 2 + 0.62, -h / 2)]
+    pts += [(w / 2 - r + r * math.cos(math.radians(270 + k * 15)),
+             -h / 2 + r + r * math.sin(math.radians(270 + k * 15)))
+            for k in range(7)]
+    ob = prism(name, pts, d, 0.0, (mat,))
+    ob.matrix_world = Matrix.Translation(Vector(at)) @ Matrix.Rotation(
+        turn, 4, "Z") @ Matrix.Rotation(math.radians(90), 4, "X")
+    return ob
+
+
+@model("comment")
+def _comment():
+    """A speech bubble with two lines in it."""
+    _bubble("bubble", 1.95, 1.35, 0.34, (0, 0.17, 0.95), "accent")
+    for z, w, x in ((1.17, 1.25, 0.0), (0.8, 0.85, -0.2)):
+        box_object("line", w, 0.1, 0.15, at=(x, 0.2, z), mat="dark",
+                   bevel=0.03)
+
+
+@model("comments")
+def _comments():
+    """Two of them, one answering the other."""
+    _bubble("one", 1.45, 1.0, 0.3, (-0.3, -0.45, 1.25), "grey")
+    _bubble("two", 1.45, 1.0, 0.3, (0.25, 0.55, 0.75), "accent")
+
+
+@model("project_page")
+def _project_page():
+    """A page with a picture and some lines."""
+    box_object("page", 1.6, 0.12, 2.1, at=(0, 0, 0), mat="grey",
+               bevel=0.03)
+    box_object("picture", 1.2, 0.1, 0.8, at=(0, 0.08, 1.1), mat="accent",
+               bevel=0.03)
+    for z, w, x in ((0.76, 1.2, 0), (0.48, 1.2, 0), (0.2, 0.75, -0.22)):
+        box_object("line", w, 0.08, 0.12, at=(x, 0.07, z), mat="dark",
+                   bevel=0.02)
+
+
+@model("publish")
+def _publish():
+    """A part, on its way up and out."""
+    box_object("part", 1.5, 1.5, 0.6, at=(0, 0, 0.3))
+    arrow((0, 0, 0.66), (0, 0, 2.05), radius=0.11, head=0.27, mat="accent")

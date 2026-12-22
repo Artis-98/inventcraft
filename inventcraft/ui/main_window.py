@@ -122,15 +122,17 @@ TAB_VIEW = "View"
 # what Inventor keeps under Environments, and Studio's own tab while in it
 TAB_ENVIRONMENTS = "Environments"
 TAB_STUDIO = "Studio"
+# Inventor's: what goes to and fro with other people
+TAB_COLLABORATE = "Collaborate"
 # what plugins add: a panel per plugin with its builders
 TAB_PLUGINS = "Plugins"
 
 # which ribbon tabs belong to which kind of document
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
-             TAB_MANAGE, TAB_PLUGINS, TAB_VIEW)
+             TAB_MANAGE, TAB_PLUGINS, TAB_VIEW, TAB_COLLABORATE)
 ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE, TAB_FRAME,
                  TAB_DESIGN, TAB_INSPECT, TAB_ASM_MANAGE, TAB_PLUGINS,
-                 TAB_VIEW, TAB_ENVIRONMENTS)
+                 TAB_VIEW, TAB_ENVIRONMENTS, TAB_COLLABORATE)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
 DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS)
 ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
@@ -143,7 +145,8 @@ ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
             TAB_ASM_MANAGE,
             TAB_PLUGINS,
             TAB_VIEW,
-            TAB_ENVIRONMENTS)
+            TAB_ENVIRONMENTS,
+            TAB_COLLABORATE)
 
 
 
@@ -400,6 +403,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.asm_sketch = AssemblySketching(self)
         from .annotate3d import ModelAnnotateTool
         self.model_annotate = ModelAnnotateTool(self)
+        from .comments_ui import CommentTool
+        self.comments = CommentTool(self)
         self.cam_ui = CamController(self)
         # a sheet is paper, not a scene, so it gets its own canvas
         # beside the 3D viewport rather than being drawn through it
@@ -1582,6 +1587,22 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Show or hide every annotation on this part"
                         ).clicked.connect(
             lambda: self.model_annotate.toggle_all())
+
+        # ------------------------------------------------------- Collaborate
+        together = r.add_tab(TAB_COLLABORATE)
+        panel = together.add_panel("Comments")
+        panel.add_big("comment", "Comment",
+                      "Say something about a face, an edge or a corner: it "
+                      "is pinned there, kept in the file, and others answer"
+                      ).clicked.connect(lambda _=False: self.comments.start())
+        panel.add_small("comments", "Comments",
+                        "The panel with every comment and its answers"
+                        ).clicked.connect(
+            lambda _=False: self.comments.toggle_panel())
+        panel.add_small("view_visible", "Show / Hide",
+                        "Show or hide the pins on the model"
+                        ).clicked.connect(
+            lambda _=False: self.comments.toggle_pins())
 
         # ----------------------------------------------------------- Inspect
         inspect = r.add_tab(TAB_INSPECT)
@@ -5895,6 +5916,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.show_images("visible", pictures)
         self._draw_work_axes()
         self.model_annotate.draw()
+        self.comments.draw()
         self._show_tree_pick()
 
     def _set_references(self, feature_id: int) -> None:
@@ -8234,6 +8256,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_cam:
             self.cam_ui.on_selection()
             return
+        if self.comments.on_selection():
+            return
         if self.in_assembly and self.asm_sketch.on_selection():
             return
         if self.in_assembly and self.asm_sketch.editing:
@@ -9021,6 +9045,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._end_section(keep=False)
             return
         # cancel the innermost operation first; Esc never leaves a sketch
+        if self.comments.stop():
+            return
         if self.in_drawing:
             # placing views stops, or the selection on the sheet goes
             self.drawing_ui.on_escape()
@@ -9711,7 +9737,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _viewport_enter(self) -> None:
         """Enter: finish what is in hand, or with nothing in hand run the
         last ribbon command again, as Inventor does."""
-        if self.model_annotate.accept_single():
+        if self.model_annotate.accept_single() or self.comments.on_enter():
             return
         if self.editor.active or self.viewport.nav_mode is not None:
             return

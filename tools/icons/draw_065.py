@@ -95,3 +95,39 @@ write("customize", rect(5, 2.8, 14, 8, GREY, 1),
       % (GOLD, LINE),
       '<circle cx="8.5" cy="20" r="2.3" fill="%s" stroke="%s" />'
       % (GOLD, LINE))
+
+
+def bubble(x, y, w, h, fill, r=2.6):
+    """A speech bubble, its tail at the lower left."""
+    return '<path d="M%g %gh%ga%g %g 0 0 1 %g %gv%ga%g %g 0 0 1 %g %g' \
+           'h%gl%g %gv%ga%g %g 0 0 1 %g %gv%ga%g %g 0 0 1 %g %gz" ' \
+           'fill="%s" stroke="%s" stroke-width="1" ' \
+           'stroke-linejoin="round" />' % (
+               x + r, y, w - 2 * r, r, r, r, r, h - 2 * r, r, r, -r, r,
+               -(w - 2 * r - 3), -3.6, 3.4, -3.4, r, r, -r + 0.6, -r,
+               -(h - 2 * r), r, r, r, -r, fill, LINE)
+
+
+write("comment", bubble(3.5, 4, 17, 12.5, GOLD),
+      line("M7.5 8.6H16.5M7.5 12H13.5", DARK, 1.5))
+write("comments", bubble(8, 2.8, 13, 9, GREY, 2.2),
+      bubble(3, 9, 13.5, 9.5, GOLD, 2.2))
+# on the model: small, so no more than a shape and a ring
+# the pin's point is the picture's middle, where it is drawn
+write("comment_pin", '<path d="M12 12C9.7 8.9 8.1 7.1 8.1 4.9a3.9 3.9 0 0 1 '
+      '7.8 0C15.9 7.1 14.3 8.9 12 12z" fill="#f2a100" stroke="#ffffff" '
+      'stroke-width="0.8" /><circle cx="12" cy="4.9" r="1.4" '
+      'fill="#ffffff" />')
+write("comment_done", '<circle cx="12" cy="12" r="4" fill="#6f8f6f" '
+      'stroke="#ffffff" stroke-width="0.8" />'
+      '<path d="M10.2 12.1l1.3 1.4 2.4-2.8" fill="none" stroke="#ffffff" '
+      'stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />')
+# a page with a picture on it
+write("project_page", rect(4.5, 2.5, 15, 19, "#f4f5f7", 1.2),
+      rect(7, 5, 10, 6.5, GOLD, 0.6),
+      line("M7.2 14.2H16.8M7.2 17H16.8", GREY, 1.5))
+# a part on its way out
+write("publish", shape([(4, 13.5), (12, 9.6), (20, 13.5), (12, 17.4)], GREY),
+      shape([(4, 13.5), (12, 17.4), (12, 22), (4, 18)], "#5f6b77"),
+      shape([(20, 13.5), (12, 17.4), (12, 22), (20, 18)], "#98a3ae"),
+      line("M12 12.6V3.4M8.4 6.6L12 2.8L15.6 6.6", GOLD, 2.4))

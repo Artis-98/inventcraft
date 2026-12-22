@@ -2445,6 +2445,84 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
 # --------------------------------------------- dimensions and notes on the 3D
 
 
+def _comments(ws: Workspace, action: str, doc: str, refs: Any, which: Any,
+              text: Any, by: Any, expected_revision: Any) -> Dict[str, Any]:
+    """What people say about a part or an assembly, pinned to its faces."""
+    from ..core import comments
+    entry = ws.get(doc)
+    d = entry.document
+    if not hasattr(d, "comments"):
+        raise BridgeError("BAD_VALUE", "comments are on parts and assemblies")
+
+    def answer() -> Dict[str, Any]:
+        out = []
+        for c in comments.place(d):
+            row = {"id": c.id, "number": c.number, "by": c.by,
+                   "when": comments.when(c.at), "text": c.text,
+                   "done": c.done, "on": (c.refs[0].get("kind") or "face")
+                   if c.refs else None,
+                   "at": [round(v, 3) for v in c.point] if c.point else None}
+            if c.component:
+                row["component"] = d.occurrence(c.component).name \
+                    if d.occurrence(c.component) else c.component
+            if c.replies:
+                row["replies"] = [dict(r, at=comments.when(r["at"]))
+                                  for r in c.replies]
+            if c.lost:
+                row["lost"] = True
+            out.append(row)
+        return {"doc": entry.handle, "revision": entry.revision,
+                "open": sum(not c.done for c in d.comments), "comments": out}
+
+    if action == "comments":
+        return answer()
+    _check_revision(entry, expected_revision)
+    by = str(by or "Agent")
+    chosen = None
+    if action != "comment":
+        chosen = next((c for c in comments.place(d)
+                       if str(c.id) == str(which)), None)
+        if chosen is None:
+            raise BridgeError("NOT_FOUND", "no comment %r; ids: %s" % (
+                which, ", ".join(str(c.id) for c in d.comments) or "none"))
+    d.push_undo()
+    try:
+        if action == "comment":
+            on, component = None, 0
+            if refs:
+                from .refs import resolver_for
+                ref = refs[0] if isinstance(refs, list) else refs
+                res = resolver_for(entry)
+                if hasattr(d, "occurrences"):
+                    held = res.locate(ref, "refs[0]")
+                    component, on = held.occurrence.id, held.local
+                    if on is None:
+                        raise BridgeError("BAD_REF", "refs[0]: name a face "
+                                          "or an edge of the component")
+                else:
+                    got = res.resolve(ref, "refs[0]")
+                    if len(got.shapes) != 1:
+                        raise BridgeError("BAD_REF", "refs[0] names %d "
+                                          "things, not one" % len(got.shapes))
+                    on = got.shapes[0]
+            comments.add(d, text, by, on, component)
+        elif action == "reply":
+            comments.reply(d, chosen, text, by)
+        elif action == "delete_comment":
+            d.comments.remove(chosen)
+            d.modified = True
+        else:
+            comments.settle(d, chosen, action == "resolve", by)
+    except ValueError as exc:
+        d._undo.pop()
+        raise BridgeError("BAD_VALUE", str(exc))
+    except BridgeError:
+        d._undo.pop()
+        raise
+    entry.touch()
+    return answer()
+
+
 @op
 def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
                      refs: Any = None, annotation: Any = "",
@@ -2460,6 +2538,10 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
     straight edge (its length), or two (the distance between); hole_note
     true on a hole's bore gives its note, as a drawing does}; edit {annotation, text?, tolerance?, name?, offset?};
     remove {annotation}; show / hide them all (visible)."""
+    if action in ("comments", "comment", "reply", "resolve", "reopen",
+                  "delete_comment"):
+        return _comments(ws, action, doc, refs, annotation, text, name,
+                         expected_revision)
     from ..core import annotations as core
     entry = ws.get(doc)
     d = _need_part(entry)

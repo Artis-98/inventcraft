@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.TopoDS import TopoDS_Shape
 
-from . import sections
+from . import comments, sections
 from . import constraints3d, fileformat, kernel, materials, prefs
 from .constraints3d import (
     Frame, KIND_LABELS, Placement, ResolvedConstraint, frame_from_shape,
@@ -544,6 +544,8 @@ class AssemblyDocument:
 
         # tolerance stack-ups worked out on it (core/stackup.py)
         self.stackups: List[Dict[str, Any]] = []
+        # what people say about it, pinned to its faces (core/comments.py)
+        self.comments: List[Any] = []
         self._next_id = 1
         self._undo: List[str] = []
         self._redo: List[str] = []
@@ -1679,6 +1681,7 @@ class AssemblyDocument:
                if self.keepouts else {}),
             **({"stackups": [dict(s) for s in self.stackups]}
                if self.stackups else {}),
+            **comments.written(self),
             **({"animations": [a.to_dict() for a in self.animations]}
                if self.animations else {}),
             **({"representations": dict(self.representations),
@@ -1748,6 +1751,7 @@ class AssemblyDocument:
         self.cuts_end = int(end) if end is not None else None
         self.keepouts = [dict(k) for k in data.get("keepouts") or []]
         self.stackups = [dict(s) for s in data.get("stackups") or []]
+        self.comments = comments.read(data.get("comments"))
         self.representations = {str(k): dict(v) for k, v in
                                 (data.get("representations") or {}).items()}
         self.representation = str(data.get("representation", "") or "")
@@ -1766,7 +1770,8 @@ class AssemblyDocument:
                  + [g.id for g in self.rigid]
                  + [c.id for c in self.cuts]
                  + [s.id for s in self.sketches]
-                 + [w.id for w in self.work])
+                 + [w.id for w in self.work]
+                 + [c.id for c in self.comments])
         self._next_id = max(int(data.get("next_id", 1)),
                             (max(known) + 1) if known else 1)
         for occurrence in self.occurrences:
