@@ -19,7 +19,7 @@ from PySide6 import QtCore, QtGui, QtPrintSupport
 from PySide6.QtSvg import QSvgGenerator
 
 from ..core import drawing as dwg
-from ..core import hlr
+from ..core import hlr, titleblocks
 from ..core.drawing import DrawingDocument, Sheet
 from . import sheetpaint
 
@@ -34,7 +34,7 @@ Properties = Union[None, dict, Callable[[Sheet], dict]]
 
 def _sheets(doc: DrawingDocument,
             which: Optional[Sequence[Sheet]]) -> List[Sheet]:
-    return list(which) if which is not None else list(doc.sheets)
+    return list(which) if which is not None else doc.live_sheets()
 
 
 def _props(properties: Properties, sheet: Sheet):
@@ -231,23 +231,39 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
     if block is not None and border is not None:
         frame = border.frame(width, height)
         origin = (frame[2] - block.width, frame[1])
+
+        def symbol(x: float, y: float, tall: float) -> None:
+            outline, centre = titleblocks.projection_symbol(
+                doc.angle, origin[0] + x, origin[1] + y, tall)
+            for x1, y1, x2, y2 in outline:
+                out.line((x1, y1), (x2, y2), "BORDER")
+            for x1, y1, x2, y2 in centre:
+                out.line((x1, y1), (x2, y2), "CENTRE")
         if block.sketch is not None:
             pieces, texts = block.drawn()
             for x1, y1, x2, y2 in pieces:
                 out.line((origin[0] + x1, origin[1] + y1),
                          (origin[0] + x2, origin[1] + y2), "BORDER")
-            from .sheetpaint import cap_ratio
-            for x, y, size, words, _b, _i, family in texts:
-                content = dwg.fill_properties(words, values)
+            from .sheetpaint import cap_ratio, text_width
+            for x, y, size, words, bold, _i, family in texts:
+                if words.strip() == "<%s>" % dwg.SYMBOL_KEY:
+                    symbol(x, y, size * cap_ratio(family))
+                    continue
+                content = block.words_for(words, values)
                 if content:
-                    out.text((origin[0] + x, origin[1] + y),
-                             size * cap_ratio(family), content,
-                             "ANNOTATION")
+                    x, cap, align, _colour = block.place_text(
+                        x, y, size * cap_ratio(family), words, content,
+                        bold, pieces, text_width)
+                    out.text((origin[0] + x, origin[1] + y), cap, content,
+                             "ANNOTATION", align)
         for line in block.lines:
             out.line((origin[0] + line[0], origin[1] + line[1]),
                      (origin[0] + line[2], origin[1] + line[3]), "BORDER")
         from .sheetpaint import text_width
         for item in block.fields:
+            if item.text == dwg.SYMBOL_KEY:
+                symbol(item.x, item.y, item.height)
+                continue
             content = dwg.resolve_field(item, values, sheet)
             if not content:
                 continue

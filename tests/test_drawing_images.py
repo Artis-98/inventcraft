@@ -137,7 +137,9 @@ check("the block keeps it", len(block.pictures()) == 1)
 second = drawing.add_sheet()
 drawing.active_sheet = second.id
 rect = block_rect(drawing, second)
-spot = (rect[0] + block.pictures()[0].x, rect[1] + block.pictures()[0].y)
+# off its middle, where a line of the title block crosses it
+spot = (rect[0] + block.pictures()[0].x + 2.0,
+        rect[1] + block.pictures()[0].y + 2.0)
 shot2 = rendered(drawing, second)
 found = colour_at(shot2, spot[0], spot[1], second.extent()[1])
 check("on every sheet using the block",

@@ -131,3 +131,17 @@ write("publish", shape([(4, 13.5), (12, 9.6), (20, 13.5), (12, 17.4)], GREY),
       shape([(4, 13.5), (12, 17.4), (12, 22), (4, 18)], "#5f6b77"),
       shape([(20, 13.5), (12, 17.4), (12, 22), (20, 18)], "#98a3ae"),
       line("M12 12.6V3.4M8.4 6.6L12 2.8L15.6 6.6", GOLD, 2.4))
+
+# sheets left out, and the sets of them: beside New Sheet and Sheet Setup,
+# drawn as those are, in one flat grey with the gold for what it does
+FLAT = 'fill="#7a8693" fill-opacity="%s"'
+write("suppress_sheet",
+      '<path d="M3.65 5.65H20.35V18.35H3.65Z" %s />' % (FLAT % "0.4"),
+      '<path d="M3.65 5.65H20.35V18.35H3.65Z" fill="none" stroke="#7a8693" '
+      'stroke-width="1.4" stroke-dasharray="2.45 1.65" />',
+      line("M5.6 20L18.4 4", "#b9820f", 1.8))
+write("drawing_state",
+      '<path d="M7.4 3.9H20.6V13.6H7.4Z" %s />' % (FLAT % "0.35"),
+      '<path d="M5.4 6.6H18.6V16.3H5.4Z" %s />' % (FLAT % "0.5"),
+      '<path d="M3.4 9.3H16.6V19H3.4Z" fill="#7a8693" />',
+      line("M6.4 14.2L9 16.6L13.6 11.8", "#ffffff", 1.8))

@@ -35,6 +35,11 @@ PROPERTY_GROUPS = (
         ("Title", "Drawing.Title"), ("Author", "Drawing.Author"),
         ("Company", "Drawing.Company"), ("Revision", "Drawing.Revision"),
         ("Date", "Drawing.Date"), ("File Name", "Drawing.FileName"),
+        ("Checked By", "Drawing.CheckedBy"),
+        ("General Tolerances", "Drawing.Tolerances"),
+        ("Units", "Drawing.Units"), ("Drawing State", "Drawing.State"),
+        ("Projection", "Drawing.Projection"),
+        ("Projection Symbol", "Drawing.ProjectionSymbol"),
     ]),
     ("Sheet Properties", [
         ("Sheet Name", "Sheet.Name"), ("Sheet Number", "Sheet.Number"),

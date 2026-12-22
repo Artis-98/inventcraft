@@ -15,14 +15,15 @@ from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 from ..core import balloons
 from ..core import bom, drawing as dwg, fileformat, hlr, kernel
-from ..core import paramlink, templates, viewsetup
+from ..core import paramlink, templates, titleblocks, viewsetup
 from ..core import views as viewgen
 from ..core.drawing import (
     ANGULAR, AUXILIARY, Annotation, BASE, DETAIL, DIAMETER, DrawingDocument,
     LINEAR, PROJECTED,
     RADIUS, SECTION, Sheet, View, WITH_HIDDEN,
 )
-from . import drawingexport, icons
+from ..core.drawingstates import ASSEMBLIES, PARTS, PRIMARY, sheet_kind
+from . import drawingexport, i18n, icons
 from .drawing_browser import DrawingBrowser
 from . import drawpick
 from .sheetcube import OrientationCube
@@ -59,6 +60,7 @@ class DrawingController(QtCore.QObject):
         b = self.browser
         b.sheet_activated.connect(self.activate_sheet)
         b.sheet_rename_requested.connect(self._commit_sheet_rename)
+        b.state_requested.connect(self.state_action)
         b.view_selected.connect(self._view_selected)
         b.view_activated.connect(self.open_model)
         b.context_requested.connect(self._browser_menu)
@@ -166,8 +168,8 @@ class DrawingController(QtCore.QObject):
         doc = self.document
         if doc is None:
             return []
-        return [(sheet, view) for sheet in doc.sheets for view in sheet.views
-                if getattr(view, "draft", False)]
+        return [(sheet, view) for sheet in doc.live_sheets()
+                for view in sheet.views if getattr(view, "draft", False)]
 
     def _refine_soon(self) -> None:
         """Ask the workers for the real lines of every draft view."""
@@ -250,7 +252,7 @@ class DrawingController(QtCore.QObject):
         self._properties = {}
         if doc is None:
             return
-        for sheet in doc.sheets:
+        for sheet in doc.live_sheets():
             base = sheet.base_view()
             if base is None or not base.ref.path:
                 continue
@@ -279,6 +281,10 @@ class DrawingController(QtCore.QObject):
         doc = self.document
         if doc is None or doc.sheet(sheet_id) is None:
             return
+        if doc.sheet(sheet_id).suppressed:
+            self.host.status_message.setText(i18n.tr(
+                "That sheet is suppressed. Right-click it, Unsuppress."))
+            return
         doc.active_sheet = sheet_id
         self.canvas.set_document(doc, keep_view=False)
         self.browser.refresh()
@@ -303,7 +309,7 @@ class DrawingController(QtCore.QObject):
         sheet = doc.sheet(sheet_id)
         if sheet is None:
             return
-        if len(doc.sheets) <= 1:
+        if not any(s.id != sheet_id for s in doc.live_sheets()):
             QtWidgets.QMessageBox.information(
                 self.host, "Delete sheet",
                 "A drawing keeps at least one sheet.")
@@ -317,6 +323,143 @@ class DrawingController(QtCore.QObject):
         doc.push_undo()
         doc.remove_sheet(sheet_id)
         self.rebuild(keep_view=False)
+
+    # -- suppressed sheets and drawing states --------------------------------
+
+    def suppress_sheets(self, ids, suppressed: bool = True) -> bool:
+        """Suppress these sheets in the active state, or bring them back:
+        one step to undo."""
+        doc = self.document
+        if doc is None:
+            return False
+        ids = [i for i in ids if doc.sheet(i) is not None
+               and doc.sheet(i).suppressed != suppressed]
+        if not ids:
+            return False
+        if suppressed and not any(s.id not in ids
+                                  for s in doc.live_sheets()):
+            QtWidgets.QMessageBox.information(
+                self.host, i18n.tr("Suppress"),
+                i18n.tr("One sheet has to stay: a drawing with every sheet "
+                        "suppressed has nothing to show."))
+            return False
+        doc.push_undo()
+        doc.suppress_sheets(ids, suppressed)
+        self.rebuild(keep_view=False)
+        self._say_sheets()
+        return True
+
+    def suppress_selected(self) -> None:
+        """The ribbon's Suppress Sheet: the sheets picked in the tree, or
+        the one in front."""
+        doc = self.document
+        if doc is None:
+            return
+        ids = self.browser.selected_sheets() or [doc.active().id]
+        held = [doc.sheet(i) for i in ids]
+        self.suppress_sheets(ids, not all(s.suppressed for s in held if s))
+
+    def suppress_kind(self, kind: str) -> bool:
+        """Every sheet of an assembly, or of a part, suppressed at once."""
+        doc = self.document
+        if doc is None:
+            return False
+        ids = [s.id for s in doc.live_sheets() if sheet_kind(s) == kind]
+        if not ids:
+            self.host.status_message.setText(i18n.tr(
+                "No sheets like that are left to suppress."))
+            return False
+        return self.suppress_sheets(ids)
+
+    def suppress_others(self, ids) -> bool:
+        doc = self.document
+        if doc is None or not ids:
+            return False
+        doc.push_undo()
+        doc.suppress_sheets(ids, False)
+        doc.suppress_sheets([s.id for s in doc.sheets if s.id not in ids])
+        self.rebuild(keep_view=False)
+        self._say_sheets()
+        return True
+
+    def _say_sheets(self) -> None:
+        doc = self.document
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            i18n.tr("{state}: {live} of {all} sheets").format(
+                state=doc.states.active, live=len(doc.live_sheets()),
+                all=len(doc.sheets)))
+
+    def state_action(self, action: str, name: str = "",
+                     new: str = "") -> bool:
+        """A drawing state made, copied, put on, renamed or deleted, each
+        one step to undo."""
+        doc = self.document
+        if doc is None or (action == "activate"
+                           and name == doc.states.active):
+            return False
+        before = doc.snapshot()
+        try:
+            if action == "activate":
+                doc.states.activate(doc, name)
+            elif action == "new":
+                name = doc.states.add(doc, new)
+            elif action == "copy":
+                name = doc.states.add(
+                    doc, doc.states.unique("%s copy" % name), name)
+            elif action == "rename":
+                doc.states.rename(name, new)
+            elif action == "delete":
+                doc.states.remove(doc, name)
+            else:
+                return False
+        except ValueError as exc:
+            QtWidgets.QMessageBox.information(
+                self.host, i18n.tr("Drawing States"), str(exc))
+            self.browser.refresh()
+            return False
+        doc.push_undo(before)
+        doc.modified = True
+        self.rebuild(keep_view=False)
+        self._say_sheets()
+        if action in ("new", "copy"):
+            # ready to be given a name, as a new model state is
+            self.browser.rename_state_inline(name)
+        return True
+
+    def fill_states_menu(self, menu: QtWidgets.QMenu, name: str = "") -> None:
+        """What a drawing state, or the folder they are in, offers."""
+        doc = self.document
+        states = doc.states
+        if name:
+            act = menu.addAction("Activate")
+            act.setEnabled(name != states.active)
+            act.triggered.connect(lambda: self.state_action("activate", name))
+            menu.addAction("Copy").triggered.connect(
+                lambda: self.state_action("copy", name))
+            self.browser.add_rename_action(
+                menu, lambda: self.browser.rename_state_inline(name),
+                enabled=name != PRIMARY)
+            menu.addSeparator()
+            delete = menu.addAction(icons.icon("delete", 16), "Delete")
+            delete.setEnabled(name != PRIMARY)
+            delete.triggered.connect(
+                lambda: self.state_action("delete", name))
+            return
+        menu.addAction("New Drawing State").triggered.connect(
+            lambda: self.state_action("new"))
+        menu.addSeparator()
+        for label, kind in (("Suppress Assembly Sheets", ASSEMBLIES),
+                            ("Suppress Part Sheets", PARTS)):
+            act = menu.addAction(label)
+            act.setEnabled(any(sheet_kind(s) == kind
+                               for s in doc.live_sheets()))
+            act.triggered.connect(
+                lambda _on=False, k=kind: self.suppress_kind(k))
+        every = menu.addAction("Unsuppress All Sheets")
+        every.setEnabled(len(doc.live_sheets()) < len(doc.sheets))
+        every.triggered.connect(lambda: self.suppress_sheets(
+            [s.id for s in doc.sheets], False))
 
     def duplicate_sheet(self, sheet_id: Optional[int] = None) -> None:
         doc = self.document
@@ -2222,7 +2365,7 @@ class DrawingController(QtCore.QObject):
                                  "%s.%s" % (doc.title, ext))
         dialog = ExportFileDialog(
             self.host, title or "Export %s" % kind.upper(), suggested,
-            DRAWING_FORMATS, native=native, sheet_count=len(doc.sheets),
+            DRAWING_FORMATS, native=native, sheet_count=len(doc.live_sheets()),
             default=kind)
         path, chosen, options = dialog.run()
         if not path:
@@ -2392,13 +2535,25 @@ class DrawingController(QtCore.QObject):
     def _browser_menu(self, pos: QtCore.QPoint) -> None:
         menu = QtWidgets.QMenu(self.host)
         kind, ident = self.browser.selected_kind()
-        if kind == "sheet":
-            menu.addAction("Activate",
-                           lambda: self.activate_sheet(int(ident)))
+        if kind in ("states", "state"):
+            self.fill_states_menu(menu, str(ident) if kind == "state" else "")
+        elif kind == "sheet":
+            sheet = self.document.sheet(int(ident))
+            front = menu.addAction("Activate",
+                                   lambda: self.activate_sheet(int(ident)))
+            front.setEnabled(not sheet.suppressed)
             self.browser.add_rename_action(
                 menu, lambda: self.rename_sheet(int(ident)))
             menu.addAction("Duplicate", lambda: self.duplicate_sheet(int(ident)))
             menu.addAction("Sheet Setup...", self.sheet_setup)
+            menu.addSeparator()
+            picked = self.browser.selected_sheets() or [int(ident)]
+            menu.addAction(icons.icon("suppress", 16),
+                           "Unsuppress" if sheet.suppressed else "Suppress",
+                           lambda: self.suppress_sheets(
+                               picked, not sheet.suppressed))
+            menu.addAction("Suppress Others",
+                           lambda: self.suppress_others(picked))
             menu.addSeparator()
             menu.addAction("Delete Sheet", lambda: self.delete_sheet(int(ident)))
         elif kind == "view":
@@ -3153,6 +3308,11 @@ class TemplateDialog(QtWidgets.QDialog):
 # ------------------------------------------------------------------ dialogs
 
 
+# ISO 2768's classes, fine to very coarse, with the letter for geometry
+GENERAL_TOLERANCES = ("ISO 2768-fH", "ISO 2768-mK", "ISO 2768-cL",
+                      "ISO 2768-vL", "ISO 22081", "ISO 13920-BF")
+
+
 class SheetDialog(QtWidgets.QDialog):
     """Size, orientation, border and title block for one sheet."""
 
@@ -3188,11 +3348,32 @@ class SheetDialog(QtWidgets.QDialog):
 
         self.block = QtWidgets.QComboBox()
         self.block.addItem("(none)", "")
-        for name in sorted(doc.title_blocks):
+        # the drawing's own, and any that came with InventCraft since
+        self.shipped = titleblocks.shipped()
+        for name in sorted(set(doc.title_blocks) | set(self.shipped)):
             self.block.addItem(name, name)
         self.block.setCurrentIndex(
             max(0, self.block.findData(sheet.title_block)))
         form.addRow("Title block", self.block)
+        self.every = QtWidgets.QCheckBox(
+            "This border and title block on every sheet")
+        form.addRow("", self.every)
+        self.every.setVisible(len(doc.sheets) > 1)
+
+        # what a title block asks for that no model can answer
+        held = doc.properties
+        self.title = QtWidgets.QLineEdit(held.get("Title", ""))
+        self.title.setPlaceholderText(doc.title)
+        form.addRow("Title", self.title)
+        self.checked = QtWidgets.QLineEdit(held.get("CheckedBy", ""))
+        form.addRow("Checked by", self.checked)
+        self.tolerances = QtWidgets.QComboBox()
+        self.tolerances.setEditable(True)
+        self.tolerances.addItems([""] + list(GENERAL_TOLERANCES))
+        self.tolerances.setEditText(held.get("Tolerances", ""))
+        self.tolerances.setToolTip(
+            "What holds for every dimension with no tolerance of its own")
+        form.addRow("General tolerances", self.tolerances)
 
         self.standard = QtWidgets.QComboBox()
         self.standard.addItems(sorted(dwg.STANDARDS))
@@ -3216,6 +3397,18 @@ class SheetDialog(QtWidgets.QDialog):
                                   else dwg.LANDSCAPE)
         self.sheet.border = self.border.currentData() or ""
         self.sheet.title_block = self.block.currentData() or ""
+        if self.sheet.title_block \
+                and self.sheet.title_block not in self.doc.title_blocks:
+            self.doc.title_blocks[self.sheet.title_block] = self.shipped[
+                self.sheet.title_block]
+        if self.every.isChecked():
+            for sheet in self.doc.sheets:
+                sheet.border = self.sheet.border
+                sheet.title_block = self.sheet.title_block
+        for key, text in (("Title", self.title.text()),
+                          ("CheckedBy", self.checked.text()),
+                          ("Tolerances", self.tolerances.currentText())):
+            self.doc.properties[key] = text.strip()
         self.doc.standard = self.standard.currentText()
         self.doc.modified = True
 

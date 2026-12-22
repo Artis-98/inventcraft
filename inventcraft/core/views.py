@@ -677,7 +677,7 @@ class Generator:
         try:
             self._pending = (dict(handed) if handed is not None
                              else self._hand_out(doc, base, force))
-            for sheet in doc.sheets:
+            for sheet in doc.live_sheets():
                 # parents first, so a child can read what its parent
                 # resolved to
                 for view in self._in_order(sheet):
@@ -728,7 +728,7 @@ class Generator:
 
     def _model_paths(self, doc: DrawingDocument, base: str) -> List[str]:
         out = []
-        for sheet in doc.sheets:
+        for sheet in doc.live_sheets():
             for view in sheet.views:
                 if view.kind != BASE or not view.ref.path:
                     continue
@@ -783,7 +783,7 @@ class Generator:
             sent = self._warmed = {}
         count = 0
         trusted = None
-        for sheet in doc.sheets:
+        for sheet in doc.live_sheets():
             for view in sheet.views:
                 if view.kind != BASE or not view.ref.path:
                     continue
@@ -1547,7 +1547,7 @@ class Generator:
         if helpers is None:
             return {}
         jobs = []
-        for sheet in doc.sheets:
+        for sheet in doc.live_sheets():
             for view in self._in_order(sheet):
                 if view.kind in (SECTION, DETAIL) or view.flat:
                     continue

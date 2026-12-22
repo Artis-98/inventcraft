@@ -79,7 +79,7 @@ def inspect_sheet(entry):
     findings = []
     dr.review(entry, findings, [])
     d = entry.document
-    for sh in d.sheets:
+    for sh in d.live_sheets():
         boxes = []
         block = dr.block_rect(d, sh)
         if block:

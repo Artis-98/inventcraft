@@ -3206,7 +3206,11 @@ def drawing_tool(action: str, doc: str = "", view: str = "",
     part's model dimensions; bisector {view, line_a, line_b};
     arrange_balloons {view}; sketch {view?, entities} lines and shapes on
     the sheet; sheet {do new|duplicate|delete|rename|setup, name?, size?,
-    orientation?}; check_layout (views and notes over each other, read
+    orientation?, title_block? Modern|Standard}, or {do suppress|unsuppress,
+    sheets? [names] or which? assemblies|parts|all}: a suppressed sheet is
+    not exported or counted, or {do new_state|activate_state|rename_state|
+    delete_state, name, new_name?, copy_of?}: drawing states, each its own
+    set of suppressed sheets; check_layout (views and notes over each other, read
     only); gdt_check (read only). args holds the {...} fields."""
     return _call("drawing_tool", action=action, doc=doc or None,
                  view=view or "", sheet=sheet or None, args=args or {},

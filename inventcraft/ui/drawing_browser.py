@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import drawing as dwg
 from ..core.drawing import DrawingDocument, Sheet, View
+from ..core.drawingstates import PRIMARY
 from . import i18n, icons
 from .browser import InlineRenameMixin
 from .theme import C
@@ -26,6 +27,8 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
 
     sheet_activated = QtCore.Signal(int)
     sheet_rename_requested = QtCore.Signal(int, str)
+    # what to do ("activate", "rename"), the state, and its new name
+    state_requested = QtCore.Signal(str, str, str)
     view_selected = QtCore.Signal(int)
     view_activated = QtCore.Signal(int)
     annotation_selected = QtCore.Signal(int)
@@ -38,6 +41,8 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         self.setHeaderHidden(True)
         self.setIndentation(14)
         self.setExpandsOnDoubleClick(False)
+        # several sheets at once, to suppress or bring back together
+        self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self._init_inline_rename()
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self.context_requested.emit)
@@ -58,6 +63,7 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         doc = self.doc
         if doc is not None:
             self._resources(doc)
+            self._states(doc)
             for index, sheet in enumerate(doc.sheets):
                 self._sheet(doc, sheet, index)
         self.blockSignals(False)
@@ -76,6 +82,33 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 item.setData(0, ROLE_KIND, "resource")
                 item.setIcon(0, icons.icon("open", 16))
 
+    def _states(self, doc: DrawingDocument) -> None:
+        """The drawing's states, where a part has its Model States."""
+        states = doc.states
+        folder = QtWidgets.QTreeWidgetItem(
+            self, [i18n.tr("Drawing States") + ": %s" % states.active])
+        folder.setIcon(0, icons.icon("params", 16))
+        folder.setData(0, ROLE_KIND, "states")
+        folder.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+        folder.setToolTip(0, i18n.tr(
+            "Which sheets are suppressed, several ways. Double-click one to "
+            "put the drawing in it; right-click for more."))
+        states.sync(doc)
+        for name in states.names():
+            count = len(doc.sheets) - len(states.states[name])
+            text = name if len(states) == 1 else "%s   %d/%d" % (
+                name, count, len(doc.sheets))
+            item = QtWidgets.QTreeWidgetItem(folder, [text])
+            item.setIcon(0, icons.icon("params", 16))
+            item.setData(0, ROLE_KIND, "state")
+            item.setData(0, ROLE_ID, name)
+            if name == states.active:
+                font = item.font(0)
+                font.setBold(True)
+                item.setFont(0, font)
+                item.setText(0, "%s  (%s)" % (text, i18n.tr("active")))
+        folder.setExpanded(len(states) > 1)
+
     def _sheet(self, doc: DrawingDocument, sheet: Sheet, index: int) -> None:
         active = sheet.id == doc.active_sheet
         label = "%s  (%s)" % (sheet.name, sheet.size)
@@ -83,6 +116,16 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         item.setData(0, ROLE_KIND, "sheet")
         item.setData(0, ROLE_ID, sheet.id)
         item.setIcon(0, icons.icon("doc_drawing", 16))
+        if sheet.suppressed:
+            # greyed and struck out, as a suppressed component is, with
+            # nothing under it: none of it is there in this state
+            font = item.font(0)
+            font.setStrikeOut(True)
+            item.setFont(0, font)
+            item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+            item.setToolTip(0, i18n.tr(
+                "Suppressed: not exported, printed or counted"))
+            return
         if active:
             font = item.font(0)
             font.setBold(True)
@@ -183,6 +226,8 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             self.sheet_activated.emit(int(ident))
         elif kind == "view" and ident:
             self.view_activated.emit(int(ident))
+        elif kind == "state" and ident:
+            self.state_requested.emit("activate", str(ident), "")
         else:
             item.setExpanded(not item.isExpanded())
 
@@ -191,6 +236,20 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         if item is None:
             return (None, None)
         return (item.data(0, ROLE_KIND), item.data(0, ROLE_ID))
+
+    def selected_sheets(self) -> List[int]:
+        """The ids of every sheet picked in the tree."""
+        return [int(i.data(0, ROLE_ID)) for i in self.selectedItems()
+                if i.data(0, ROLE_KIND) == "sheet"]
+
+    def rename_state_inline(self, name: str,
+                            item: Optional[QtWidgets.QTreeWidgetItem] = None
+                            ) -> None:
+        if item is None:
+            item = self._find_tree_item(ROLE_KIND, ROLE_ID, "state", name)
+        self.begin_inline_rename(
+            item, name,
+            lambda text: self.state_requested.emit("rename", name, text))
 
     def select_view(self, view_id: int) -> None:
         for item in self._walk():
@@ -252,5 +311,10 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             item = self.currentItem()
             if item is not None and item.data(0, ROLE_KIND) == "sheet":
                 self.rename_sheet_inline(int(item.data(0, ROLE_ID)), item)
+                return
+            if item is not None and item.data(0, ROLE_KIND) == "state":
+                name = str(item.data(0, ROLE_ID))
+                if name != PRIMARY:
+                    self.rename_state_inline(name, item)
                 return
         super().keyPressEvent(event)

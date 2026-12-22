@@ -430,6 +430,7 @@ def tree(entry: Entry) -> Dict[str, Any]:
         item: Dict[str, Any] = {
             "name": s.name, "size": s.size, "sheet_mm": [w, h],
             "active": s.id == d.active_sheet,
+            **({"suppressed": True} if s.suppressed else {}),
             "frame": [_num(c, 1) for c in frame_of(d, s)],
             "views": [view_info(d, s, v) for v in s.views],
             "annotations": [_note_info(d, s, n) for n in s.annotations],
@@ -444,10 +445,18 @@ def tree(entry: Entry) -> Dict[str, Any]:
                                                 if t.error else {})}
                 for t in s.parts_lists]
         out["sheets"].append(item)
+    d.states.sync(d)
+    names = {s.id: s.name for s in d.sheets}
+    if len(d.states) > 1 or len(d.live_sheets()) < len(d.sheets):
+        out["states"] = {
+            "active": d.states.active,
+            "sheets_in_it": len(d.live_sheets()),
+            "suppressed": {k: [names[i] for i in names if i in v]
+                           for k, v in d.states.states.items()}}
     broken = d.broken_links()
     if broken:
         out["missing_models"] = [b.describe() for b in broken]
-    stale = [v.name for s in d.sheets for v in s.views if v.stale]
+    stale = [v.name for s in d.live_sheets() for v in s.views if v.stale]
     if stale:
         out["stale_views"] = stale
         out["note"] = ("the model changed since these were drawn; "
@@ -823,7 +832,7 @@ def review(entry: Entry, findings: List[str], passed: List[str]) -> dict:
     overlaps = manual.overlaps(d)
     if not d.sheets:
         findings.append("Drawing has no sheets")
-    for sh in d.sheets:
+    for sh in d.live_sheets():
         issues = _overflow(d, sh)
         if not sh.views:
             issues.append("No views. Add a drawing_base_view.")
@@ -1719,7 +1728,7 @@ def _refreshed(entry: Entry) -> int:
 
 
 def _sheets_for(d: DrawingDocument, sheet: str):
-    return [_sheet(d, sheet)] if sheet else list(d.sheets)
+    return [_sheet(d, sheet)] if sheet else d.live_sheets()
 
 
 @op
@@ -1784,7 +1793,7 @@ def drawing_export(ws: Workspace, path: str, doc: str = "",
     if os.path.exists(path) and not overwrite:
         raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
                           ["Pass overwrite: true only if the user asked."])
-    if not any(s.views for s in d.sheets):
+    if not any(s.views for s in d.live_sheets()):
         raise BridgeError("NO_VIEW", "the drawing has no views to export")
     refreshed = _refreshed(entry)
     qt_application()
@@ -1805,7 +1814,7 @@ def drawing_export(ws: Workspace, path: str, doc: str = "",
         else:
             drawingexport.to_image(d, sh, path, 150.0, props)
     out = {"path": path, "bytes": os.path.getsize(path),
-           "sheets": len(d.sheets) if ext == ".pdf" else 1,
+           "sheets": len(d.live_sheets()) if ext == ".pdf" else 1,
            "summary": "exported %s (%d bytes)" % (os.path.basename(path),
                                                   os.path.getsize(path))}
     if refreshed:
@@ -2407,7 +2416,7 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
             elif do == "duplicate":
                 made.append(d.duplicate_sheet(sh.id))
             elif do == "delete":
-                if len(d.sheets) <= 1:
+                if not any(s is not sh for s in d.live_sheets()):
                     raise BridgeError("BAD_VALUE", "a drawing keeps at "
                                       "least one sheet")
                 d.remove_sheet(sh.id)
@@ -2416,6 +2425,8 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                     sh.size = str(args["size"])
                 if args.get("orientation"):
                     sh.orientation = str(args["orientation"])
+                if args.get("title_block") is not None:
+                    _set_title_block(d, sh, str(args["title_block"]))
                 for item in sh.views:
                     item.projection = None
                 made.append(sh)
@@ -2425,9 +2436,17 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                     raise BridgeError("BAD_VALUE", "name: the new name")
                 sh.name = name
                 made.append(sh)
+            elif do in ("suppress", "unsuppress"):
+                made.extend(_suppress_sheets(d, do == "suppress", args, sh))
+            elif do in ("new_state", "activate_state", "delete_state",
+                        "rename_state"):
+                _drawing_state(d, do, args)
+                made.append(d.active())
             else:
                 raise BridgeError("BAD_VALUE", "do is new, duplicate, "
-                                  "delete or rename")
+                                  "delete, rename, setup, suppress, "
+                                  "unsuppress, new_state, activate_state, "
+                                  "rename_state or delete_state")
         return made
 
     def finish(made, _report):
@@ -2441,7 +2460,9 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
             if tables[0].error:
                 out["error"] = tables[0].error
         if action == "sheet":
-            out["sheets"] = [s.name for s in d.sheets]
+            out["sheets"] = [s.name for s in d.live_sheets()]
+            out["suppressed"] = [s.name for s in d.sheets if s.suppressed]
+            out["state"] = d.states.active
         if action == "revision" and made:
             out["revision"] = made[0].rev
         if action == "crop" and v is not None and v.error:
@@ -2452,6 +2473,67 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
 
     return _apply(entry, mutate, finish, dry_run, "drawing_tool",
                   expected_revision)
+
+
+def _suppress_sheets(d: DrawingDocument, on: bool, args: Dict[str, Any],
+                     sheet: Sheet) -> List[Sheet]:
+    """The sheets ``args`` names suppressed, or brought back: sheets, a
+    list of names; which, assemblies, parts or all; else the one given."""
+    from ..core import drawingstates
+    which = str(args.get("which") or "")
+    if args.get("sheets"):
+        names = args["sheets"]
+        chosen = [_sheet(d, n) for n in (
+            names if isinstance(names, (list, tuple)) else [names])]
+    elif which == "all":
+        chosen = list(d.sheets)
+    elif which in (drawingstates.ASSEMBLIES, drawingstates.PARTS):
+        chosen = [s for s in d.sheets
+                  if drawingstates.sheet_kind(s) == which]
+        if not chosen:
+            raise BridgeError("BAD_VALUE", "no sheet here is of %s" % which)
+    elif which:
+        raise BridgeError("BAD_VALUE", "which is assemblies, parts or all")
+    else:
+        chosen = [sheet]
+    try:
+        d.suppress_sheets([s.id for s in chosen], on)
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    return chosen
+
+
+def _drawing_state(d: DrawingDocument, do: str,
+                   args: Dict[str, Any]) -> None:
+    name = str(args.get("name") or "").strip()
+    try:
+        if do == "new_state":
+            d.states.add(d, name, str(args.get("copy_of") or ""))
+            return
+        if name not in d.states:
+            raise BridgeError("BAD_VALUE", "no drawing state called %r"
+                              % name, ["States: " + ", ".join(
+                                  d.states.names())])
+        if do == "activate_state":
+            d.states.activate(d, name)
+        elif do == "delete_state":
+            d.states.remove(d, name)
+        else:
+            d.states.rename(name, str(args.get("new_name") or ""))
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+
+
+def _set_title_block(d: DrawingDocument, sheet: Sheet, name: str) -> None:
+    from ..core import titleblocks
+    known = titleblocks.shipped()
+    if name and name not in d.title_blocks:
+        if name not in known:
+            raise BridgeError("BAD_VALUE", "no title block called %r" % name,
+                              ["Title blocks: " + ", ".join(
+                                  sorted(set(d.title_blocks) | set(known)))])
+        d.title_blocks[name] = known[name]
+    sheet.title_block = name
 
 
 @op

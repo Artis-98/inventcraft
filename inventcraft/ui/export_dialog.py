@@ -348,7 +348,7 @@ def write_drawing(doc, path: str, kind: str, options: ExportOptions,
                   current, properties=None) -> List[str]:
     """The drawing out as ``kind``, as the options say; the files written."""
     from . import drawingexport
-    pages = options.pick(doc.sheets, current)
+    pages = options.pick(doc.live_sheets(), current)
     if not pages:
         raise ValueError("no sheets to export")
     saved = None

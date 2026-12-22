@@ -31,11 +31,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import bom, fileformat, hlr, prefs
+from . import bom, fileformat, hlr, prefs, titleblocks
+from .drawingstates import PRIMARY as PRIMARY_STATE
+from .drawingstates import DrawingStates
 from .rules import RuleSet
 from .fileformat import ComponentRef
 from .naming import ShapeRef
 from .params import ParameterTable
+from .titleblocks import MODERN
 
 FORMAT_VERSION = 1
 
@@ -475,10 +478,16 @@ PROPERTY_KEYS = (
     "Model.Name", "Model.PartNumber", "Model.Material", "Model.Mass",
     "Model.Volume", "Model.Area", "Model.Units",
     "Drawing.Title", "Drawing.Author", "Drawing.Revision", "Drawing.Date",
-    "Drawing.Company", "Drawing.FileName",
+    "Drawing.Company", "Drawing.FileName", "Drawing.CheckedBy",
+    "Drawing.Tolerances", "Drawing.Units", "Drawing.State",
+    "Drawing.Projection",
     "Sheet.Name", "Sheet.Number", "Sheet.Count", "Sheet.Size",
     "Sheet.Scale", "Sheet.Standard",
 )
+
+# not a word but a picture: the first or third angle symbol, as tall as the
+# text it stands in for, wherever this is all a text of a title block holds
+SYMBOL_KEY = "Drawing.ProjectionSymbol"
 
 
 @dataclass
@@ -493,17 +502,21 @@ class TextField:
     name: str = ""
     kind: str = STATIC
     text: str = ""              # static text, or the property key
-    value: str = ""             # what a prompted field was answered with
+    # what a prompted field was answered with, or what a property that is
+    # empty reads instead
+    value: str = ""
     x: float = 0.0              # millimetres from the block's own origin
     y: float = 0.0
     height: float = 3.5
     bold: bool = False
     align: str = "left"         # left, centre, right
+    colour: str = ""            # "" is the drawing's text colour
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "kind": self.kind, "text": self.text,
                 "value": self.value, "x": self.x, "y": self.y,
-                "height": self.height, "bold": self.bold, "align": self.align}
+                "height": self.height, "bold": self.bold, "align": self.align,
+                **({"colour": self.colour} if self.colour else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TextField":
@@ -512,7 +525,8 @@ class TextField:
                    x=float(d.get("x", 0.0)), y=float(d.get("y", 0.0)),
                    height=float(d.get("height", 3.5)),
                    bold=bool(d.get("bold", False)),
-                   align=str(d.get("align", "left")))
+                   align=str(d.get("align", "left")),
+                   colour=str(d.get("colour", "")))
 
 
 @dataclass
@@ -522,9 +536,17 @@ class TitleBlock:
     name: str = "Standard"
     width: float = 180.0
     height: float = 46.0
-    # lines within the block, in its own millimetres from the bottom left
+    # lines within the block, in its own millimetres from the bottom left:
+    # x, y to x, y, and how wide it is drawn when not as the border is
     lines: List[List[float]] = field(default_factory=list)
     fields: List[TextField] = field(default_factory=list)
+    # coloured panels behind it all, each x, y, width, height, colour
+    fills: List[List[Any]] = field(default_factory=list)
+    # what a sketch cannot say of a block edited as one: its texts'
+    # colours and which way they are aligned, by what they say, and how
+    # wide its lines are, by their number in the sketch
+    looks: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    widths: Dict[str, float] = field(default_factory=dict)
     # A title block edited as a sketch, as Inventor's is: the sketch
     # itself, laid with its bottom left on 0, 0, lines, arcs, circles and
     # text and all. When there is one it is what is drawn; the lines and
@@ -535,6 +557,12 @@ class TitleBlock:
         out = {"name": self.name, "width": self.width, "height": self.height,
                "lines": [list(v) for v in self.lines],
                "fields": [f.to_dict() for f in self.fields]}
+        if self.fills:
+            out["fills"] = [list(f) for f in self.fills]
+        if self.looks:
+            out["looks"] = {k: dict(v) for k, v in self.looks.items()}
+        if self.widths:
+            out["widths"] = dict(self.widths)
         if self.sketch is not None:
             out["sketch"] = self.sketch
         return out
@@ -550,6 +578,11 @@ class TitleBlock:
             if abs(x1 - x2) < 1e-6 and min(y1, y2) - 1e-6 <= mid \
                     <= max(y1, y2) + 1e-6:
                 xs.append(x1)
+        # the symbol is in the way as a line would be
+        for other in self.fields:
+            if other is not item and other.text == SYMBOL_KEY \
+                    and other.y <= mid <= other.y + other.height:
+                xs.append(other.x)
         right = min([x for x in xs if x > item.x + 1e-6] or [self.width])
         left = max([x for x in xs if x < item.x - 1e-6] or [0.0])
         if item.align == "centre":
@@ -616,14 +649,34 @@ class TitleBlock:
             return Sketch.from_dict(self.sketch)
         out = Sketch(SketchPlane(), "Title Block")
         lines = []
-        for x1, y1, x2, y2 in [line[:4] for line in self.lines]:
-            lines.append(out.add_line((x1, y1), (x2, y2)))
+        for line in self.lines:
+            lines.append(out.add_line(tuple(line[:2]), tuple(line[2:4])))
+            if len(line) > 4 and line[4] > 0:
+                self.widths[str(lines[-1])] = line[4]
         constrain_block(out, lines)
         for item in self.fields:
             text = ("<%s>" % item.text if item.kind == PROPERTY
                     else item.value or item.text)
             if text:
-                tid = out.add_text(item.x, item.y, text,
+                look: Dict[str, Any] = {}
+                if item.colour:
+                    look["colour"] = item.colour
+                if item.kind == PROPERTY and item.value:
+                    look["empty"] = item.value
+                # a sketch text starts where it is put: one that was
+                # centred or ended there is moved to start where it did,
+                # and remembers how far
+                x = item.x
+                if item.align != "left":
+                    wide = _estimate_width(
+                        "1 / 1" if "Sheet.Count" in text else
+                        "A" if text.startswith("<") else text,
+                        item.height, item.bold)
+                    x -= wide / 2.0 if item.align == "centre" else wide
+                    look.update(align=item.align, shift=item.x - x)
+                if look:
+                    self.looks[text] = look
+                tid = out.add_text(x, item.y, text,
                                    size=item.height / max(cap_ratio, 0.1),
                                    font=font, bold=item.bold)
                 record = out.texts.get(tid)
@@ -663,6 +716,9 @@ class TitleBlock:
         for picture in getattr(sketch, "images", {}).values():
             picture.x -= x0
             picture.y -= y0
+        for panel in self.fills:
+            panel[0] -= x0
+            panel[1] -= y0
         self.width, self.height = max(xs) - x0, max(ys) - y0
         self.sketch = sketch.to_dict()
         self.lines, self.fields = [], []
@@ -688,6 +744,43 @@ class TitleBlock:
                                record.bold, record.italic, record.font))
         return pieces, texts
 
+    def drawn_widths(self) -> List[float]:
+        """How wide each piece ``drawn`` gives is, in the same order; 0
+        for one as wide as the border's lines."""
+        from .sketch import Sketch
+        if not self.widths:
+            return []
+        sketch = Sketch.from_dict(self.sketch)
+        out: List[float] = []
+        for eid, entity in sketch.entities.items():
+            if not entity.construction:
+                count = max(0, len(sketch.entity_polyline(eid, 48)) - 1)
+                out.extend([self.widths.get(str(eid), 0.0)] * count)
+        return out
+
+    def words_for(self, words: str, values: Dict[str, str]) -> str:
+        """A sketch block's text with its properties filled in, or what it
+        reads while they are empty."""
+        return fill_properties(words, values) or str(
+            (self.looks.get(words) or {}).get("empty", ""))
+
+    def place_text(self, x: float, y: float, height: float, words: str,
+                   shown: str, bold: bool, pieces, measure=None
+                   ) -> Tuple[float, float, str, str]:
+        """How a sketch block's text is drawn: (x, height, align, colour).
+        One that holds a property is made smaller to stay in its cell, a
+        long title say; what was typed is drawn as it was typed."""
+        look = self.looks.get(words) or {}
+        align = str(look.get("align", "left"))
+        at = x + float(look.get("shift", 0.0))
+        if "<" in words and "\n" not in words:
+            held = TitleBlock(width=self.width, lines=[
+                list(p) for p in pieces if abs(p[0] - p[2]) < 1e-6])
+            height = held.fitted_height(
+                TextField(x=at, y=y, height=height, bold=bold, align=align),
+                shown, measure)
+        return at, height, align, str(look.get("colour", ""))
+
     def pictures(self):
         """The pictures on a sketch block, in its own millimetres."""
         return sketch_pictures(self.sketch)
@@ -701,6 +794,13 @@ class TitleBlock:
                           for line in d.get("lines", []) if len(line) >= 4],
                    fields=[TextField.from_dict(f)
                            for f in d.get("fields", [])],
+                   fills=[[float(v) for v in f[:4]] + [str(f[4])]
+                          for f in d.get("fills") or [] if len(f) >= 5],
+                   looks={str(k): dict(v) for k, v
+                          in (d.get("looks") or {}).items()
+                          if isinstance(v, dict)},
+                   widths={str(k): float(v) for k, v
+                           in (d.get("widths") or {}).items()},
                    sketch=(d.get("sketch")
                            if isinstance(d.get("sketch"), dict) else None))
 
@@ -841,7 +941,8 @@ def standard_title_block() -> TitleBlock:
         TextField("scale", PROPERTY, "Sheet.Scale", x=92.0, y=18.0),
         TextField("sheet_label", STATIC, "SHEET", x=137.0, y=25.0,
                   height=small),
-        TextField("sheet", PROPERTY, "Sheet.Number", x=137.0, y=18.0),
+        TextField("sheet", STATIC, "<Sheet.Number> / <Sheet.Count>",
+                  x=137.0, y=18.0),
 
         TextField("part_label", STATIC, "PART NUMBER", x=2.0, y=10.0,
                   height=small),
@@ -1982,6 +2083,9 @@ class Sheet:
     sketches: List[DrawingSketch] = field(default_factory=list)
     revision_tables: List[RevisionTable] = field(default_factory=list)
     panels: List[PaperPanel] = field(default_factory=list)
+    # still in the drawing, but not drawn, exported or counted; which
+    # sheets are is what a drawing state keeps (core.drawingstates)
+    suppressed: bool = False
 
     def sketch_origin(self, item: DrawingSketch) -> Tuple[float, float]:
         """Where a sketch's 0, 0 is on the sheet: its view's middle, or
@@ -2013,6 +2117,7 @@ class Sheet:
                 "orientation": self.orientation, "custom": list(self.custom),
                 "border": self.border, "title_block": self.title_block,
                 "field_values": dict(self.field_values),
+                **({"suppressed": True} if self.suppressed else {}),
                 **({"panels": [p.to_dict() for p in self.panels]} if self.panels else {}),
                 "views": [v.to_dict() for v in self.views],
                 "annotations": [a.to_dict() for a in self.annotations],
@@ -2032,6 +2137,7 @@ class Sheet:
                    title_block=str(d.get("title_block", "Standard")),
                    field_values={str(k): str(v) for k, v
                                  in (d.get("field_values") or {}).items()},
+                   suppressed=bool(d.get("suppressed", False)),
                    panels=[PaperPanel.from_dict(p) for p in d.get("panels", [])],
                    views=[View.from_dict(v) for v in d.get("views", [])],
                    annotations=[Annotation.from_dict(a)
@@ -2058,7 +2164,7 @@ class DrawingDocument:
         self.standard = "ISO"
         self.properties: Dict[str, str] = {
             "Title": "", "Author": "", "Company": "", "Revision": "A",
-            "Date": "",
+            "Date": "", "CheckedBy": "", "Tolerances": "",
         }
         # a new drawing already knows who is drawing it
         prefs.prefs().stamp(self.properties, "Author")
@@ -2066,9 +2172,9 @@ class DrawingDocument:
         self.params = ParameterTable()
         self.styles: Dict[str, Style] = default_styles()
         self.borders: Dict[str, Border] = {"Standard": Border()}
-        self.title_blocks: Dict[str, TitleBlock] = {
-            "Standard": standard_title_block()}
+        self.title_blocks: Dict[str, TitleBlock] = titleblocks.shipped()
         self.sheets: List[Sheet] = []
+        self.states = DrawingStates()
         # the revision history, shown by any sheet's revision table
         self.revisions: List[RevisionRow] = []
         self.active_sheet: int = 0
@@ -2119,8 +2225,48 @@ class DrawingDocument:
         return next((s for s in self.sheets if s.id == sheet_id), None)
 
     def active(self) -> Optional[Sheet]:
-        return self.sheet(self.active_sheet) or (self.sheets[0]
-                                                 if self.sheets else None)
+        """The sheet in front: never a suppressed one."""
+        chosen = self.sheet(self.active_sheet)
+        if chosen is not None and not chosen.suppressed:
+            return chosen
+        live = self.live_sheets()
+        return live[0] if live else chosen
+
+    def live_sheets(self) -> List[Sheet]:
+        """The sheets that are there in this state: every one that is not
+        suppressed, in order.  What is drawn, exported and counted."""
+        return [s for s in self.sheets if not s.suppressed]
+
+    def settle_active_sheet(self) -> None:
+        """If the sheet in front has been suppressed, the nearest one that
+        has not is in front instead: the next, else the one before."""
+        at = next((i for i, s in enumerate(self.sheets)
+                   if s.id == self.active_sheet), None)
+        if at is not None and not self.sheets[at].suppressed:
+            return
+        order = (self.sheets[at:] + self.sheets[:at][::-1]
+                 if at is not None else self.sheets)
+        nearest = next((s for s in order if not s.suppressed), None)
+        if nearest is not None:
+            self.active_sheet = nearest.id
+
+    def suppress_sheets(self, ids, suppressed: bool = True) -> int:
+        """Suppress these sheets, or bring them back, in the active state;
+        how many changed.  Refused when it would leave no sheet at all."""
+        wanted = set(ids)
+        if suppressed and not any(s.id not in wanted
+                                  for s in self.live_sheets()):
+            raise ValueError("one sheet has to stay: a drawing with every "
+                             "sheet suppressed has nothing to show")
+        changed = 0
+        for sheet in self.sheets:
+            if sheet.id in wanted and sheet.suppressed != suppressed:
+                sheet.suppressed = suppressed
+                changed += 1
+        if changed:
+            self.settle_active_sheet()
+            self.modified = True
+        return changed
 
     def unique_sheet_name(self, base: str = "Sheet") -> str:
         taken = {s.name for s in self.sheets}
@@ -2134,6 +2280,14 @@ class DrawingDocument:
         sheet = Sheet(id=self.new_id(), name=name or self.unique_sheet_name(),
                       size=size, orientation=orientation)
         sheet.custom = list(SHEET_SIZES.get(size, (420.0, 297.0)))
+        # a further sheet carries the border and title block of the one in
+        # front, as Inventor's does; the first has the newest there is
+        current = self.active()
+        if current is not None:
+            sheet.border = current.border
+            sheet.title_block = current.title_block
+        elif MODERN in self.title_blocks:
+            sheet.title_block = MODERN
         self.sheets.append(sheet)
         if not self.active_sheet:
             self.active_sheet = sheet.id
@@ -2144,9 +2298,11 @@ class DrawingDocument:
         """Drop a sheet, refusing to leave the drawing with none."""
         if len(self.sheets) <= 1:
             return False
+        if not any(s.id != sheet_id for s in self.live_sheets()):
+            return False
         self.sheets = [s for s in self.sheets if s.id != sheet_id]
         if self.active_sheet == sheet_id and self.sheets:
-            self.active_sheet = self.sheets[0].id
+            self.active_sheet = self.live_sheets()[0].id
         self.modified = True
         return True
 
@@ -2166,6 +2322,7 @@ class DrawingDocument:
         copied = Sheet.from_dict(original.to_dict())
         copied.id = self.new_id()
         copied.name = self.unique_sheet_name()
+        copied.suppressed = False
         # every view and annotation needs an id of its own, and the views'
         # parent links have to be rewritten to the copies
         remap: Dict[int, int] = {}
@@ -2382,6 +2539,7 @@ class DrawingDocument:
     # ------------------------------------------------------- serialisation
 
     def to_dict(self) -> Dict[str, Any]:
+        states = self.states.to_dict(self)
         return {
             "format_version": self.format_version,
             "units": self.units,
@@ -2397,6 +2555,7 @@ class DrawingDocument:
             },
             "sheets": [s.to_dict() for s in self.sheets],
             "active_sheet": self.active_sheet,
+            **({"states": states} if states else {}),
             "next_id": self._next_id,
             "material": self.material,
             "hashes": dict(self.hashes),
@@ -2435,6 +2594,10 @@ class DrawingDocument:
         if not self.sheets:
             self.add_sheet()
         self.active_sheet = int(data.get("active_sheet", 0)) or self.sheets[0].id
+        self.states.load_dict(data.get("states"))
+        if not self.live_sheets():
+            self.sheets[0].suppressed = False
+        self.settle_active_sheet()
         self.material = str(data.get("material", "Generic"))
         self.hashes = {str(k): str(v) for k, v
                        in (data.get("hashes") or {}).items()}
@@ -2457,11 +2620,13 @@ class DrawingDocument:
         """What the properties panel shows instead of mass and volume."""
         report = self.last_report
         sheet = self.active()
+        live = len(self.live_sheets())
         views_total = sum(len(s.views) for s in self.sheets)
         notes = sum(len(s.annotations) for s in self.sheets)
         rows = [
             ("Standard", "%s (%s angle)" % (self.standard, self.angle)),
-            ("Sheets", str(len(self.sheets))),
+            ("Sheets", str(len(self.sheets)) if live == len(self.sheets)
+             else "%d of %d" % (live, len(self.sheets))),
             ("Views", str(views_total)),
             ("Annotations", str(notes)),
             ("Models", str(len(self.components))),
@@ -2481,8 +2646,10 @@ class DrawingDocument:
 
     # ------------------------------------------------------------ edit stack
 
-    def push_undo(self) -> None:
-        state = self.snapshot()
+    def push_undo(self, state: Optional[str] = None) -> None:
+        """A step to come back to: the drawing as it is, or as it was in a
+        snapshot taken before a change that could have been refused."""
+        state = state or self.snapshot()
         # the same state twice is one step, not two presses for nothing
         if not self._undo or self._undo[-1] != state:
             self._undo.append(state)
@@ -2645,7 +2812,11 @@ def properties_for(doc: "DrawingDocument", sheet: Sheet,
     first base view, because that is the model the sheet is about.  The rest
     the drawing knows on its own.
     """
-    index = next((i for i, s in enumerate(doc.sheets) if s.id == sheet.id), 0)
+    # counted as they are there: a suppressed sheet has no number, and the
+    # others are numbered as if it were not in the drawing
+    live = doc.live_sheets()
+    index = next((i for i, s in enumerate(live) if s.id == sheet.id), None)
+    angle = ("Third angle" if doc.angle == THIRD_ANGLE else "First angle")
     base = sheet.base_view()
     scale = doc.view_scale(sheet, base) if base is not None else 1.0
 
@@ -2657,15 +2828,25 @@ def properties_for(doc: "DrawingDocument", sheet: Sheet,
         "Drawing.Date": doc.properties.get("Date", "")
                         or time.strftime("%Y-%m-%d"),
         "Drawing.FileName": os.path.basename(doc.path) if doc.path else "",
+        "Drawing.CheckedBy": doc.properties.get("CheckedBy", ""),
+        "Drawing.Tolerances": doc.properties.get("Tolerances", ""),
+        SYMBOL_KEY: doc.angle,
         "Sheet.Name": sheet.name,
-        "Sheet.Number": str(index + 1),
-        "Sheet.Count": str(len(doc.sheets)),
+        "Drawing.State": ("" if doc.states.active == PRIMARY_STATE
+                          else doc.states.active),
+        "Drawing.Units": doc.units,
+        "Drawing.Projection": angle,
+        "Sheet.Number": str(index + 1) if index is not None else "-",
+        "Sheet.Count": str(len(live)),
         "Sheet.Size": sheet.size,
         "Sheet.Scale": scale_text(scale),
         "Sheet.Standard": doc.standard,
     }
     for key in PROPERTY_KEYS:
         out.setdefault(key, "")
+    # and anything else the drawing's own properties hold, by its name
+    for key, value in doc.properties.items():
+        out.setdefault("Drawing." + key, value)
     out.update({k: v for k, v in (model or {}).items() if v})
     # whatever the user typed into this sheet's own fields wins over all of
     # it: a prompted field is an answer, not a suggestion
@@ -2725,7 +2906,7 @@ def resolve_field(item: TextField, values: Dict[str, str],
         if sheet is not None and item.name in sheet.field_values:
             return sheet.field_values[item.name]
         return item.value or item.text
-    return values.get(item.text, "")
+    return values.get(item.text, "") or item.value
 
 
 @dataclass

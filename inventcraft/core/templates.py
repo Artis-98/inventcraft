@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from . import drawing as dwg
-from . import fileformat
+from . import fileformat, titleblocks
 
 FOLDER = "Templates"
 
@@ -225,6 +225,15 @@ def new_from(template: Optional[Template]) -> "dwg.DrawingDocument":
     document.created = fileformat.now()
     document.modified = False
     document.thumbnail = None
+    # the templates InventCraft wrote itself, before it had a better title
+    # block: whoever has not made them their own gets the new one
+    if template.name in {row[0] for row in STANDARD_DRAWINGS} \
+            and titleblocks.is_old_standard(
+                document.title_blocks.get(titleblocks.STANDARD)):
+        document.title_blocks.update(titleblocks.shipped())
+        for sheet in document.sheets:
+            if sheet.title_block == titleblocks.STANDARD:
+                sheet.title_block = titleblocks.MODERN
     # a template may have been saved with views on it as an example; the
     # drawing made from it starts empty, keeping the sheets and their
     # furniture but none of somebody else's geometry
@@ -290,7 +299,7 @@ def ensure_builtins() -> List[str]:
             continue
         document = dwg.DrawingDocument()
         document.standard = standard
-        document.properties["Company"] = ""
+        document.properties["Company"] = document.properties["Author"] = ""
         sheet = document.add_sheet(size)
         sheet.name = "Sheet1"
         document.path = path

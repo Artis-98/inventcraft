@@ -11,6 +11,7 @@ from ..core import kernel
 from ..core import units as unitlib
 from ..core.document import Document
 from ..core.params import ExpressionError
+from ..core.titleblocks import NO_COMPANY
 from . import icons
 from .theme import MONO_STACK, C
 
@@ -747,6 +748,10 @@ class DocumentProperties(QtWidgets.QWidget):
         for key, edit in self.edits.items():
             was = edit.blockSignals(True)
             edit.setText(str(held.get(key, "")))
+            if key == "Company":
+                # what a drawing's title block reads until there is one
+                edit.setPlaceholderText(NO_COMPANY if hasattr(
+                    doc, "title_blocks") else "")
             edit.blockSignals(was)
         was = self.custom.blockSignals(True)
         self.custom.setRowCount(0)

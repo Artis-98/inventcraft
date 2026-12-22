@@ -1404,6 +1404,15 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("sheet_setup", "Sheet Setup",
                         "Size, border and title block"
                         ).clicked.connect(ui.sheet_setup)
+        panel.add_small("suppress_sheet", "Suppress Sheet",
+                        "Leave the sheets picked in the browser out of the "
+                        "PDF, the print and the count, or bring them back. "
+                        "Drawing States in the browser keep several sets"
+                        ).clicked.connect(ui.suppress_selected)
+        panel.add_small("drawing_state", "New Drawing State",
+                        "A set of sheets of its own, as a model state is to "
+                        "a part: parts only, assemblies only, any you like"
+                        ).clicked.connect(lambda: ui.state_action("new"))
         panel.add_small("duplicate", "Duplicate").clicked.connect(
             ui.duplicate_sheet)
         panel.add_small("delete_sheet", "Delete Sheet").clicked.connect(

@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui
 
 from ..core import drawing as dwg
+from ..core import titleblocks
 from ..core import toolicons
 from ..core.balloons import attach_way
 from ..core import hlr
@@ -363,6 +364,21 @@ def _sketch(painter, doc, sheet, item, layout) -> None:
     painter.setFont(font)
 
 
+def _projection(painter: QtGui.QPainter, layout: Layout,
+                doc: DrawingDocument, x: float, y: float, height: float) -> None:
+    """The projection symbol, drawn where a title block has it."""
+    outline, centre = titleblocks.projection_symbol(doc.angle, x, y, height)
+    held = painter.pen()
+    for lines, width in ((outline, 0.3), (centre, 0.13)):
+        pen = _pen(layout, doc.styles.get("border", dwg.Style()))
+        pen.setWidthF(layout.pen_width(width))
+        painter.setPen(pen)
+        painter.drawLines([QtCore.QLineF(*layout.to_device(x1, y1),
+                                         *layout.to_device(x2, y2))
+                           for x1, y1, x2, y2 in lines])
+    painter.setPen(held)
+
+
 def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
                  layout: Layout, width: float, height: float,
                  model_properties: Optional[Dict[str, str]]) -> None:
@@ -375,6 +391,11 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     origin = (x1 - block.width, y0)
 
     style = doc.styles.get("border", dwg.Style())
+    for x, y, w, h, colour in block.fills:
+        left, top = layout.to_device(origin[0] + x, origin[1] + y + h)
+        right, bottom = layout.to_device(origin[0] + x + w, origin[1] + y)
+        painter.fillRect(QtCore.QRectF(left, top, right - left,
+                                       bottom - top), QtGui.QColor(colour))
     painter.setPen(_pen(layout, style))
     if block.sketch is not None:
         # a block edited as a sketch: its pictures, a logo say, then its
@@ -383,7 +404,12 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
                   layout)
         painter.setPen(_pen(layout, style))
         pieces, texts = block.drawn()
-        for x1, y1, x2, y2 in pieces:
+        widths = block.drawn_widths() or [0.0] * len(pieces)
+        for (x1, y1, x2, y2), wide in zip(pieces, widths):
+            pen = _pen(layout, style)
+            if wide > 0:
+                pen.setWidthF(layout.pen_width(wide))
+            painter.setPen(pen)
             painter.drawLine(
                 QtCore.QPointF(*layout.to_device(origin[0] + x1,
                                                  origin[1] + y1)),
@@ -393,6 +419,10 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         text_style = doc.styles.get("text", dwg.Style())
         painter.setPen(QtGui.QPen(QtGui.QColor(text_style.colour)))
         for x, y, size, words, bold, italic, family in texts:
+            if words.strip() == "<%s>" % dwg.SYMBOL_KEY:
+                _projection(painter, layout, doc, origin[0] + x, origin[1] + y,
+                        size * cap_ratio(family or drawing_font()))
+                continue
             font = painter.font()
             font.setFamily(family or drawing_font())
             font.setItalic(italic)
@@ -400,10 +430,13 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
             # a sketch text's size is its font's, so drawn as big as the
             # sketch showed it: its capitals that share of it
             cap = size * cap_ratio(family or drawing_font())
-            for index, line in enumerate(
-                    dwg.fill_properties(words, values).split(chr(10))):
+            shown = block.words_for(words, values)
+            x, cap, align, colour = block.place_text(
+                x, y, cap, words, shown, bold, pieces, text_width)
+            for index, line in enumerate(shown.split(chr(10))):
                 _text(painter, layout, line, origin[0] + x,
-                      origin[1] + y - index * size * 1.2, cap, bold=bold)
+                      origin[1] + y - index * size * 1.2, cap, bold=bold,
+                      align=align, colour=colour or text_style.colour)
         font = painter.font()
         font.setFamily(drawing_font())
         font.setItalic(False)
@@ -412,12 +445,21 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     for line in block.lines:
         a = layout.to_device(origin[0] + line[0], origin[1] + line[1])
         b = layout.to_device(origin[0] + line[2], origin[1] + line[3])
+        pen = _pen(layout, style)
+        if len(line) > 4 and line[4] > 0:
+            pen.setWidthF(layout.pen_width(line[4]))
+        painter.setPen(pen)
         painter.drawLine(QtCore.QPointF(*a), QtCore.QPointF(*b))
 
     values = dwg.properties_for(doc, sheet, model_properties)
     text_style = doc.styles.get("text", dwg.Style())
-    painter.setPen(QtGui.QPen(QtGui.QColor(text_style.colour)))
     for item in block.fields:
+        if item.text == dwg.SYMBOL_KEY:
+            _projection(painter, layout, doc, origin[0] + item.x,
+                    origin[1] + item.y, item.height)
+            continue
+        painter.setPen(QtGui.QPen(QtGui.QColor(
+            item.colour or text_style.colour)))
         content = dwg.resolve_field(item, values, sheet)
         if not content:
             continue

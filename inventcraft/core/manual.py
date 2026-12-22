@@ -922,7 +922,7 @@ def overlaps(doc, sheets=None):
     or a note over a view; [(sheet name, what, what)].  Details over
     their own parent are meant (that is what an inset is)."""
     out = []
-    for sheet in sheets or doc.sheets:
+    for sheet in sheets or doc.live_sheets():
         boxes = []
         for v in sheet.views:
             p = getattr(v, "projection", None)
