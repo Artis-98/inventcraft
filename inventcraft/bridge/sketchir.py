@@ -49,7 +49,8 @@ KINDS = tuple(CONSTRAINT_KINDS) + ("length", "diameter_about")
 ENTITY_SHAPES = ("rect", "circle", "arc", "line", "polyline", "point",
                  "polygon", "spline", "ellipse", "slot", "arc_slot",
                  "sector", "rounded_rect", "keyhole", "fill", "curve",
-                 "spiral", "dxf", "svg", "text", "hole_grid", "bolt_circle")
+                 "spiral", "dxf", "svg", "text", "hole_grid", "bolt_circle",
+                 "offset")
 
 
 class _Read(dict):
@@ -204,6 +205,69 @@ class SketchBuilder:
                 self.name("%s.%s" % (key, side), "entity", eid)
             for corner, pid in zip(("bl", "br", "tr", "tl"), (a, b, c, d)):
                 self.name("%s.%s" % (key, corner), "point", pid)
+
+    def _offset(self, ent, g, construction, key) -> None:
+        """{"of": a shape or side drawn above, "distance", "side": out |
+        in | both}: a copy of its whole loop, held at that distance"""
+        sk = self.sketch
+        of = str(g.get("of", "")).lstrip("$")
+        ids = [i for n, (kind, i) in self.names.items() if kind == "entity"
+               and (n == of or n.startswith(of + "."))]
+        if not of or not ids:
+            raise BridgeError(
+                "BAD_REF", "offset: no shape %r above it in this sketch"
+                % of, ["Give the shape an id, and that id as `of`."])
+        side = str(g.get("side", "out"))
+        if side not in ("out", "in", "both"):
+            raise BridgeError("BAD_VALUE", "offset side is out, in or both")
+        gap = self.num(g.get("distance", 0), "offset distance")
+        if gap <= 0:
+            raise BridgeError("BAD_VALUE", "offset needs a distance above 0; "
+                              "side says which way")
+        chain, closed = sk.offset_chain(ids[0])
+        if not chain:
+            raise BridgeError("BAD_REF", "offset works on lines, arcs and "
+                              "circles")
+        # out of a loop is away from its middle: to the right of a run that
+        # goes round anticlockwise
+        area, points = 0.0, []
+        for eid, forward in chain:
+            line = sk.entity_polyline(eid, 16)
+            points += line if forward else list(reversed(line))
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+            area += x1 * y2 - x2 * y1
+        out = -1.0 if area > 0 else 1.0
+        made = sk.add_offset(chain, closed,
+                             gap * (-out if side == "in" else out),
+                             side == "both")
+        if made is None:
+            raise BridgeError("BAD_VALUE", "offset: %g is too far in for a "
+                              "copy of the same shape" % gap)
+        source, copy = made["pairs"][0]
+        value = g.get("distance")
+        if sk.entities[source].kind == "line":
+            a, b = sk.entities[source].points
+            self.dim("distance_pl", [sk.entities[copy].points[0]]
+                     + ([a, b] if made["signs"][0] * made["d"] > 0
+                        else [b, a]), value=value)
+        else:
+            pair = sorted((source, copy),
+                          key=lambda i: sk.entities[i].radius)
+            self.dim("radial_gap", entities=pair, value=value)
+        called = {i: n for n, (kind, i) in self.names.items()
+                  if kind == "entity"}
+        for run, pre in ((made["pairs"], ""), (made.get("other", ()),
+                                               "other")):
+            for k, (eid, new) in enumerate(run):
+                # its own to say: real walls either side of a centre line
+                sk.entities[new].construction = construction
+                self.dimensioned.update(sk.entities[new].points)
+                leaf = called.get(eid, "").partition(".")[2]
+                if len(run) > 1 and not leaf:
+                    leaf = "s%d" % k
+                if key:
+                    self.name(".".join(b for b in (key, pre, leaf) if b),
+                              "entity", new)
 
     def _hole_grid(self, ent, spec, construction, key):
         self._hole_layout(spec, construction, key, circular=False)

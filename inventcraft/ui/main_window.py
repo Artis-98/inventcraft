@@ -7503,6 +7503,13 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         # a dimension under the cursor gets its own choices first: it is
         # picked, so it is plain which one they are about
+        if self.editor.tool == "offset":
+            both = menu.addAction("Both Sides")
+            both.setCheckable(True)
+            both.setChecked(self.editor.offset_both)
+            both.setToolTip("Offset the same distance to each side at once")
+            both.toggled.connect(self.editor.set_offset_both)
+            menu.addSeparator()
         cid = self._dimension_under_menu()
         if cid is not None:
             # on one of several picked, the choices are about all of them;

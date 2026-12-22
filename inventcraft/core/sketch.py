@@ -2183,7 +2183,25 @@ class Sketch:
         return {"joints": joints, "radii": radii}
 
     def add_offset(self, chain: Sequence[Tuple[int, bool]], closed: bool,
-                   d: float) -> Optional[Dict[str, Any]]:
+                   d: float, both: bool = False) -> Optional[Dict[str, Any]]:
+        """Draw an offset copy of a run, and with ``both`` another as far
+        to its other side, held to the first one's gap: one dimension
+        drives the two.  None when either folds."""
+        if both and self.offset_layout(chain, closed, -d) is None:
+            return None
+        made = self._offset_copy(chain, closed, d)
+        if made is None or not both:
+            return made
+        other = self._offset_copy(chain, closed, -d, tie=False)
+        first, copy = made["pairs"][0]
+        for k, (eid, new) in enumerate(other["pairs"]):
+            self.add_constraint(
+                "offset", entities=[first, copy, eid, new],
+                value=-made["signs"][0] * made["signs"][k])
+        return dict(made, other=other["pairs"])
+
+    def _offset_copy(self, chain: Sequence[Tuple[int, bool]], closed: bool,
+                     d: float, tie: bool = True) -> Optional[Dict[str, Any]]:
         """Draw an offset copy of a run, tied to it, and say what was made.
 
         Lines are held parallel to what they were copied from and arcs
@@ -2219,7 +2237,7 @@ class Sketch:
                     new, "arc", [source.points[0], start, end],
                     radius=layout["radii"][k], construction=construction)
             made.append(new)
-        for k in range(1, len(chain)):
+        for k in range(1, len(chain) if tie else 1):
             self.add_constraint(
                 "offset",
                 entities=[chain[0][0], made[0], chain[k][0], made[k]],

@@ -169,7 +169,7 @@ TOOL_HINTS = {
     "trim": "Trim: click the piece of geometry to remove.",
     "offset": "Offset: click a line, arc or circle and its whole loop "
               "follows the cursor. Click to place it, or type the distance "
-              "and press Enter.",
+              "and press Enter. Right click: Both Sides.",
     "project": "Project Geometry: click the model edges you want on this "
                "sketch. Esc when you are done.",
     "dimension": "Dimension: click one thing for its own size, or two for "
@@ -290,6 +290,8 @@ class SketchEditor(QtCore.QObject):
         # whether a first dimension may scale the sketch, which the window
         # allows while there is no body yet
         self.autoscale = True
+        # Offset's Both Sides: a copy as far to the other side as well
+        self.offset_both = False
         # the loop the offset tool picked, and what it last made
         self._offset_chain = None
         self._offset_made = None
@@ -3353,7 +3355,7 @@ class SketchEditor(QtCore.QObject):
         d = self._offset_gap(point)
         if abs(d) < 1e-9:
             return
-        made = self.sketch.add_offset(chain, closed, d)
+        made = self.sketch.add_offset(chain, closed, d, self.offset_both)
         if made is None:
             self._complain("That is too far in for a copy of the same shape.")
             return
@@ -3361,6 +3363,10 @@ class SketchEditor(QtCore.QObject):
         self._pending = []
         self._offset_chain = None
         self._touch()
+
+    def set_offset_both(self, on: bool) -> None:
+        self.offset_both = bool(on)
+        self._render_preview()
 
     def _offset_gap(self, cursor) -> float:
         """The offset the cursor asks for, or the one typed, on its side."""
@@ -3393,9 +3399,16 @@ class SketchEditor(QtCore.QObject):
                 self.viewport.draw_edge(self._to3d(a), self._to3d(b),
                                         C.sketch_hover, 2.2, preview=True)
         d = self._offset_gap(self._cursor)
-        layout = s.offset_layout(chain, closed, d) if abs(d) > 1e-9 else None
-        if layout is None:
+        if abs(d) < 1e-9:
             return
+        layouts = [s.offset_layout(chain, closed, way) for way in
+                   ((d, -d) if self.offset_both else (d,))]
+        if None not in layouts:
+            for layout in layouts:
+                self._preview_offset_copy(chain, closed, layout, colour)
+
+    def _preview_offset_copy(self, chain, closed, layout, colour) -> None:
+        s = self.sketch
         joints, radii = layout["joints"], layout["radii"]
         if not joints:
             centre = s.points[s.entities[chain[0][0]].points[0]].as_tuple()

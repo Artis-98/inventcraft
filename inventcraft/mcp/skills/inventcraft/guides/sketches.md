@@ -15,12 +15,16 @@ Numeric sizes and positions or expressions drive the geometry.
  {"op":"extrude","sketch":"$s1","distance":8}]
 ```
 
-Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `ellipse` `slot` `arc_slot` `sector` `rounded_rect` `keyhole` `fill` `curve` `spiral` `dxf` `svg` `text` `hole_grid` `bolt_circle`. Their parts are named after them: `r.top` `r.left`
+Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `ellipse` `slot` `arc_slot` `sector` `rounded_rect` `keyhole` `fill` `curve` `spiral` `dxf` `svg` `text` `hole_grid` `bolt_circle` `offset`. Their parts are named after them: `r.top` `r.left`
 `r.bl` `r.tr`, `c.center`, `l.start` `l.end`, `p.s0` (a polyline side)
 `p.p0` (its points); `origin` is the sketch origin. rect, circle,
 polygon and point are fully dimensioned on their own. Lines and
 polylines with plain-number coordinates get horizontal/vertical
 (`auto_constrain`); give them dimensions by name.
+
+`{"offset":{"of":"r","distance":"wall","side":"in"},"id":"i"}` copies a
+drawn loop at a held distance (side out, in or both: `i.top`,
+`i.other.top`): a wall from one outline, not a second set of sizes.
 
 Curves are a `spline` (exactly through its points; `closed` true: smooth
 all round, `"line"`: shut by a straight line) or an `ellipse` (`center`,
