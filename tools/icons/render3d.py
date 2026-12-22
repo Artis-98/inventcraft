@@ -391,6 +391,10 @@ exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models065.py"), encoding="utf-8").read(),
              "models065.py", "exec"), globals())
+
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "logos.py"), encoding="utf-8").read(),
+             "logos.py", "exec"), globals())
 # 0.5.6's
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models056.py"), encoding="utf-8").read(),

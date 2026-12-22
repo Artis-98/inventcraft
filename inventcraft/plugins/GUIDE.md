@@ -189,6 +189,14 @@ extension InventCraft reads itself (STEP, STL...) stays InventCraft's.
 Inventor & Fusion Import, shipped with InventCraft, is a whole example: it opens
 Inventor and Fusion files this way.
 
+## A logo for your plugin
+
+Put a `logo.png` (square, 256 pixels, see-through background) or
+`logo.svg` in the plugin's folder, and a `logo.dark.png` if it needs
+another one on dark themes. Manage Plugins shows it, and a command or
+builder with `icon="logo"` uses it. A plugin without one gets its initials
+on a colour of its own.
+
 ## Icons, tabs and panels
 
 Every builder and command takes:

@@ -61,6 +61,17 @@ class Plugin:
     on: bool = True
     opens: List[str] = field(default_factory=list)
 
+    def logo(self, dark: bool = False) -> str:
+        """Its logo's file: logo.png or logo.svg in its folder, and
+        logo.dark.png for the dark schemes; "" when it has none (one is
+        then drawn from its name, never the same as another's)."""
+        for name in (("logo.dark.png", "logo.dark.svg") if dark else ()) \
+                + ("logo.png", "logo.svg"):
+            path = os.path.join(self.folder, name)
+            if os.path.isfile(path):
+                return path
+        return ""
+
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "name": self.name, "version": self.version,
                 "description": self.description, "shipped": self.shipped,

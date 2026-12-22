@@ -146,6 +146,25 @@ check("Reload: the edit shows, and its own tab is made",
 if OUT:
     r.show_tab("Plugins")
     shot("plugin_manage", m.grab().toImage())
+from inventcraft.core import plugins as _pl                         # noqa: E402
+shipped = [p for p in _pl.registry().plugins.values() if p.shipped]
+check("every shipped plugin has a logo, light and dark", all(
+    p.logo() and p.logo(True).endswith("logo.dark.png")
+    for p in shipped), [p.id for p in shipped if not p.logo()])
+
+
+def picture(p):
+    image = plugins_ui.logo(p).pixmap(64, 64).toImage()
+    return bytes(image.constBits())
+
+
+drawn = [_pl.Plugin(id=i, name=n, folder="") for i, n in (
+    ("a_one", "Gear Box"), ("a_two", "Gear Box"), ("b", "Shelf"))]
+pictures = [picture(p) for p in shipped + drawn]
+check("no two logos are the same, drawn ones neither",
+      len(set(pictures)) == len(pictures))
+check("the list shows them", not m.table.item(0, 0).icon().isNull()
+      and not m.picture.pixmap().isNull())
 g = m.show_guide()
 pump()
 check("the guide opens", g.isVisible() and "builder" in g.findChild(

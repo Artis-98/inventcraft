@@ -181,7 +181,7 @@ def setup(api):
     sender = Sender(lambda: api.data_folder)
     api.add_command(Command(
         id="send", title="Send to Slicer", run=sender.send,
-        icon="slicer.svg", description="The open part or assembly in your "
+        icon="logo", description="The open part or assembly in your "
         "slicer, turned the best way up and in its colours"))
     api.add_command(Command(
         id="queue", title="Print on OPF", run=sender.queue,

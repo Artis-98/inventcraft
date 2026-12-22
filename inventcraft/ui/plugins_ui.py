@@ -22,6 +22,68 @@ def _icon(name: str) -> QtGui.QIcon:
     return icons.icon(name or "box", 26)
 
 
+def logo(plugin) -> QtGui.QIcon:
+    """A plugin's logo; for one that brings none, its initials on a
+    colour worked out from its id, so no two look the same."""
+    from . import icons, theme
+
+    def plain(image) -> QtGui.QIcon:
+        # the same in a picked row, not washed over with its colour
+        icon = QtGui.QIcon(image)
+        icon.addPixmap(image, QtGui.QIcon.Selected)
+        return icon
+    path = plugin.logo(theme.is_dark())
+    if path.endswith(".png"):
+        return plain(QtGui.QPixmap.fromImage(icons._tint_render(path)))
+    if path:
+        return plain(QtGui.QIcon(path).pixmap(128, 128))
+    import hashlib
+    seed = hashlib.sha1(plugin.id.encode("utf-8")).digest()
+    size = 128
+    image = QtGui.QPixmap(size, size)
+    image.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(image)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    hue = seed[0] * 360 // 256
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QColor.fromHsv(hue, 150, 165))
+    p.drawRoundedRect(QtCore.QRectF(6, 6, 116, 116), 26, 26)
+    # a corner cut in a second colour: two plugins of the same initials
+    # and a near hue still differ
+    p.setClipRect(QtCore.QRectF(0, 0, size, size))
+    band = QtGui.QPainterPath()
+    band.addRoundedRect(QtCore.QRectF(6, 6, 116, 116), 26, 26)
+    p.setClipPath(band)
+    p.setBrush(QtGui.QColor.fromHsv((hue + 40 + seed[1] % 280) % 360, 130,
+                                    215))
+    k = 34 + seed[2] % 28
+    p.drawPolygon(QtGui.QPolygonF([
+        QtCore.QPointF(size - k * 1.6, size), QtCore.QPointF(size, size),
+        QtCore.QPointF(size, size - k * 1.6)]))
+    words = [w for w in plugin.name.replace("-", " ").replace(
+        "_", " ").split() if w[:1].isalnum()]
+    text = "".join(w[0] for w in words[:2]) if len(words) > 1 \
+        else (words[0][:2] if words else "?")
+    font = p.font()
+    font.setPixelSize(56)
+    font.setBold(True)
+    p.setFont(font)
+    p.setPen(QtGui.QColor("#ffffff"))
+    p.drawText(QtCore.QRectF(6, 2, 116, 116), QtCore.Qt.AlignCenter,
+               text.upper() if len(words) > 1 else text.capitalize())
+    p.end()
+    return plain(image)
+
+
+def _item_icon(item) -> QtGui.QIcon:
+    """A command's or builder's own icon, or its plugin's logo."""
+    from ..core import plugins
+    held = plugins.registry().plugins.get(item.plugin)
+    if item.icon == "logo" and held is not None:
+        return logo(held)
+    return _icon(item.icon)
+
+
 def build_tabs(host) -> None:
     """The Plugins tab and every tab plugins ask for, filled; called at
     start and again on Reload."""
@@ -51,7 +113,7 @@ def build_tabs(host) -> None:
         title = item.title if len(item.title) < 12 else item.title.replace(
             " ", "\n", 1)
         button = panels[where].add_big("box", title, item.description)
-        button.setIcon(_icon(item.icon))
+        button.setIcon(_item_icon(item))
         if item in reg.builders.values():
             button.clicked.connect(
                 lambda _c=False, k=item.id: open_builder(host, k))
@@ -323,7 +385,7 @@ class ManageDialog(QtWidgets.QDialog):
         super().__init__(host)
         self.host = host
         self.setWindowTitle("Manage Plugins")
-        self.resize(760, 520)
+        self.resize(900, 620)
         layout = QtWidgets.QVBoxLayout(self)
         note = QtWidgets.QLabel(
             "Plugins add builders, commands and file types for a kind of "
@@ -336,6 +398,11 @@ class ManageDialog(QtWidgets.QDialog):
         note.setProperty("hint", True)
         layout.addWidget(note)
         self.table = QtWidgets.QTableWidget(0, 5)
+        self.table.setIconSize(QtCore.QSize(36, 36))
+        from .theme import C
+        self.table.setStyleSheet("QTableWidget::item:selected { color: %s; "
+                                 "}" % C.text)
+        self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.setHorizontalHeaderLabels(["Plugin", "Version", "From",
                                               "Author", "State"])
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -350,7 +417,13 @@ class ManageDialog(QtWidgets.QDialog):
         self.details = QtWidgets.QTextBrowser()
         self.details.setOpenExternalLinks(True)
         self.details.setMinimumHeight(130)
-        layout.addWidget(self.details)
+        about = QtWidgets.QHBoxLayout()
+        self.picture = QtWidgets.QLabel()
+        self.picture.setFixedSize(104, 104)
+        self.picture.setAlignment(QtCore.Qt.AlignCenter)
+        about.addWidget(self.picture, 0, QtCore.Qt.AlignTop)
+        about.addWidget(self.details, 1)
+        layout.addLayout(about)
         self.table.currentCellChanged.connect(
             lambda *_a: self.show_details())
         row = QtWidgets.QHBoxLayout()
@@ -392,6 +465,8 @@ class ManageDialog(QtWidgets.QDialog):
                                       p.author, state)):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setToolTip(p.description or p.folder)
+                if c == 0:
+                    item.setIcon(logo(p))
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
         if self.ids and self.table.currentRow() < 0:
@@ -408,6 +483,7 @@ class ManageDialog(QtWidgets.QDialog):
             return ""
         p = plugins.registry().plugins[self.ids[r]]
         self.switch_button.setText("Switch Off" if p.on else "Switch On")
+        self.picture.setPixmap(logo(p).pixmap(96, 96))
 
         def link(text, url):
             text = html.escape(text)
