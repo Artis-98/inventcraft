@@ -1176,10 +1176,26 @@ class DrawingController(QtCore.QObject):
             if ref is None:
                 # not a corner: perhaps the centre of a hole, tied to the
                 # hole, whose middle is its centre
-                ref = viewgen.snap_circle(shape, direction, up, point, None,
-                                          middle, scale, whole=True)
+                found = viewgen.snap_centre(shape, direction, up, point,
+                                            middle, scale)
+                ref = found[1] if found is not None else None
             anchors[index] = ref
         note.anchors = anchors if any(a is not None for a in anchors) else []
+
+    def tie_hole_note(self, view, note: Annotation, centre) -> None:
+        """A hole's note tied to the hole it was put on."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        if sheet is None or view is None or view.projection is None:
+            return
+        try:
+            direction, up = self.generator.orientation(doc, sheet, view)
+            viewgen.tie_hole_note(
+                note, self.generator.model_of(doc, sheet, view), direction,
+                up, centre, view.projection.centre,
+                doc.view_scale(sheet, view))
+        except Exception:
+            pass                    # it stays a note on the paper
 
     def _grip_snap(self, view_id: int, point):
         """The point on a view a dragged dimension leg lands on, if any."""
@@ -1768,6 +1784,13 @@ class DrawingController(QtCore.QObject):
             column = box[0] - gap if side < 0 else box[2] + gap
             if target is not None:
                 tip = viewgen.nearest_corner(target, (column, target[1][1]))
+                if (tip[0] < middle_x) != (side < 0):
+                    # all of it that shows is on the other side
+                    other = box[2] + gap if side < 0 else box[0] - gap
+                    there = viewgen.nearest_corner(target,
+                                                   (other, target[1][1]))
+                    if (there[0] < middle_x) == (side > 0):
+                        side, column, tip = -side, other, there
             sides[side].append((note, (float(tip[0]), float(tip[1])),
                                 column))
         doc.push_undo()

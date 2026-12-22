@@ -102,8 +102,12 @@ def export_all(document, folder: str, kinds: Sequence[str] = KINDS,
         elif kind == "bom":
             from . import bom
             path = base + " BOM.csv"
+            library = getattr(document, "library", None)
+            if library is None:
+                from .parts import PartLibrary
+                library = PartLibrary()
             rows = bom.rows_for(document, os.path.dirname(
-                getattr(document, "path", "") or ""))
+                getattr(document, "path", "") or ""), library, mass=True)
             with open(path, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
                 w.writerow(["Item", "Qty", "Part Number", "Description",

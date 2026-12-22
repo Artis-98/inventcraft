@@ -1413,9 +1413,11 @@ class HoleNoteTool(PickTool):
         angle = math.atan2(local[1] - hole.a[1], local[0] - hole.a[0])
         tip = [hole.a[0] + hole.radius * math.cos(angle),
                hole.a[1] + hole.radius * math.sin(angle)]
-        self._add(Annotation(kind=dwg.LEADER, view=hole.view, points=[tip],
-                             offset=[local[0] - tip[0], local[1] - tip[1]],
-                             text=self._text))
+        note = Annotation(kind=dwg.LEADER, view=hole.view, points=[tip],
+                          offset=[local[0] - tip[0], local[1] - tip[1]],
+                          text=self._text)
+        self.controller.tie_hole_note(view, note, hole.a)
+        self._add(note)
         self.picks = []
         self.say()
 

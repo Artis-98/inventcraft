@@ -211,8 +211,16 @@ def _member_key(path: str) -> str:
     return own
 
 
+def weight_text(grams: Optional[float]) -> str:
+    """A weight as a parts list has it."""
+    if grams is None:
+        return ""
+    return "%.1f g" % grams if grams < 10000.0 else "%.2f kg" % (
+        grams / 1000.0)
+
+
 def rows_for(document, base_dir: str = "", library=None,
-             recurse: bool = False) -> List[Row]:
+             recurse: bool = False, mass: bool = False) -> List[Row]:
     """The parts list for a document, as rows in item order.
 
     An assembly is counted occurrence by occurrence; a part is one row of
@@ -222,11 +230,15 @@ def rows_for(document, base_dir: str = "", library=None,
     ``recurse`` walks into sub-assemblies and counts the parts inside them
     instead of the sub-assembly itself - Inventor calls that a parts-only
     list.  Left off, a sub-assembly is one line, which is the structured
-    view and the one a shop floor usually wants.
+    view and the one a shop floor usually wants.  ``mass`` also weighs
+    one of each, which means building every part.
     """
     occurrences = getattr(document, "occurrences", None)
     if occurrences is None:
-        return [_row_for_part(document, base_dir)]
+        row = _row_for_part(document, base_dir)
+        if mass:
+            row.mass = weight_text(mass_grams(row.path, library))
+        return [row]
 
     base = base_dir or getattr(document, "base_dir", "") or ""
     grouped: Dict[str, Row] = {}
@@ -240,6 +252,8 @@ def rows_for(document, base_dir: str = "", library=None,
     for index, key in enumerate(order):
         row = grouped[key]
         row.item = index + 1
+        if mass:
+            row.mass = weight_text(mass_grams(row.path, library))
         out.append(row)
     return out
 
