@@ -300,6 +300,129 @@ def flat_bar(b: float, t: float, r: float = 0.0) -> Any:
     return _face(_filleted([(-x, -y), (x, -y), (x, y), (-x, y)], [r] * 4))
 
 
+def slot_groove(cell: float, slot: float, lip: float, cavity: float,
+                web: float, depth: float, vee: float = 0.0
+                ) -> List[Tuple[float, float]]:
+    """One slot of an aluminium extrusion, opening towards +X, about the
+    middle of its cell, from the lower lip round the cavity to the upper.
+
+    ``web`` is the wall left on the diagonal, between one slot's cavity and
+    the next one's: that is what the slanted sides are for."""
+    h, o, c = cell / 2.0, slot / 2.0, cavity / 2.0
+    inner, floor, off = h - lip, h - depth, web / math.sqrt(2.0)
+    _need(0 < slot < cavity < cell and lip > 0 and web > 0,
+          "a slot needs an opening narrower than its cavity")
+    _need(floor > off and c + off < inner,
+          "the slots run into each other: less depth or a thinner web")
+    _need(not vee or slot < vee < cell and (vee - slot) / 2.0 < lip,
+          "the V has to be wider than the slot and shallower than the lip")
+    up = [(floor, floor - off), (c + off, c), (inner, c), (inner, o)]
+    if vee:
+        up.append((h - (vee - slot) / 2.0, o))
+    up.append((h, (vee or slot) / 2.0))
+    return [(x, -y) for x, y in reversed(up)] + up
+
+
+def slot_profile(cell: float, slot: float, lip: float, cavity: float,
+                 web: float, depth: float, vee: float = 0.0
+                 ) -> List[Tuple[float, float]]:
+    """A square extrusion's outline with a slot in each side, counter
+    clockwise, sharp cornered."""
+    h = cell / 2.0
+    side = slot_groove(cell, slot, lip, cavity, web, depth, vee)
+    out: List[Tuple[float, float]] = []
+    for c, s in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+        out += [(x * c - y * s, x * s + y * c) for x, y in side + [(h, h)]]
+    return out
+
+
+def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
+              cavity: float, web: float, depth: float, core: float,
+              vee: float = 0.0, r: float = 0.0) -> Any:
+    """A slotted aluminium extrusion about the origin, ``b`` wide and ``h``
+    high, made of square cells: 2040 is two of 20.  Every outside face has
+    a slot per cell; where cells meet there is a hollow between them."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    from OCP.TopTools import TopTools_ListOfShape
+    nx, ny = int(round(b / cell)), int(round(h / cell))
+    _need(nx >= 1 and ny >= 1 and abs(nx * cell - b) < 1e-6
+          and abs(ny * cell - h) < 1e-6,
+          "an extrusion is a whole number of cells wide and high")
+    half, off = cell / 2.0, web / math.sqrt(2.0)
+    floor, inner = half - depth, half - lip
+    groove = slot_groove(cell, slot, lip, cavity, web, depth, vee)
+    # clear of the outside, so the cut has no face to share with it
+    groove = [(half + 1.0, groove[0][1])] + groove + [
+        (half + 1.0, groove[-1][1])]
+    neck = min(1.5 * lip, depth - 1e-3)
+    tools = []
+
+    def cut(points, x, y, c=1, s=0):
+        tools.append(_face(_filleted(
+            [(x + p * c - q * s, y + p * s + q * c) for p, q in points],
+            None)))
+
+    turns = ((1, 0), (0, 1), (-1, 0), (0, -1))
+    for i in range(nx):
+        for j in range(ny):
+            x, y = (i + 0.5) * cell - b / 2.0, (j + 0.5) * cell - h / 2.0
+            if core > 0:
+                from OCP.gp import gp_Trsf, gp_Vec
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+                move = gp_Trsf()
+                move.SetTranslation(gp_Vec(x, y, 0.0))
+                tools.append(BRepBuilderAPI_Transform(
+                    _face(_circle(core)), move, True).Shape())
+            for c, s in turns:
+                if 0 <= i + c < nx and 0 <= j + s < ny:
+                    if c + s < 0:
+                        continue            # the neighbour has cut it
+                    # the hollow between this cell and the next: tapered
+                    # to the outside wall, open to the one beside it
+                    half_side = []
+                    for t in (-1, 1):
+                        # +Y of the turned frame is (-s, c)
+                        beside = (0 <= i - s * t < nx and 0 <= j + c * t < ny)
+                        half_side.append(
+                            [(half - depth, t * half), (half + depth, t * half)]
+                            if beside else
+                            [(half - depth, t * (floor - off)),
+                             (half - neck, t * (half - neck - off)),
+                             (half - neck, t * inner),
+                             (half + neck, t * inner),
+                             (half + neck, t * (half - neck - off)),
+                             (half + depth, t * (floor - off))])
+                    low, high = half_side
+                    cut(low + high[::-1], x, y, c, s)
+                else:
+                    cut(groove, x, y, c, s)
+    # where four cells meet, the hollows' corners are taken off as the webs
+    # would be
+    for i in range(1, nx):
+        for j in range(1, ny):
+            d = depth + off
+            cut([(-d, -depth), (-depth, -d), (depth, -d), (d, -depth),
+                 (d, depth), (depth, d), (-depth, d), (-d, depth)],
+                i * cell - b / 2.0, j * cell - h / 2.0)
+    x, y = b / 2.0, h / 2.0
+    block = _face(_filleted([(-x, -y), (x, -y), (x, y), (-x, y)], [r] * 4))
+    args, held = TopTools_ListOfShape(), TopTools_ListOfShape()
+    args.Append(block)
+    for tool in tools:
+        held.Append(tool)
+    maker = BRepAlgoAPI_Cut()
+    maker.SetArguments(args)
+    maker.SetTools(held)
+    maker.Build()
+    _need(maker.IsDone(), "the extrusion's slots could not be cut")
+    clean = ShapeUpgrade_UnifySameDomain(maker.Shape(), True, True, False)
+    clean.Build()
+    faces = kernel.faces(clean.Shape())
+    _need(len(faces) == 1, "the extrusion falls apart: its web is too thin")
+    return faces[0]
+
+
 # --------------------------------------------------------------- the library
 
 
@@ -359,7 +482,11 @@ COLUMNS = {"angle": ["b", "t", "r1", "r2"],
            "round_bar": ["d"],
            "flat_bar": ["b", "t", "r"],
            "pipe": ["d", "t", "r"],
-           "cable": ["d", "r"]}
+           "cable": ["d", "r"],
+           "slot_rail": ["h", "b", "cell", "slot", "lip", "cavity", "web",
+                         "depth", "core", "vee", "r"]}
+# what a member is made of when nobody says: extrusions are never steel
+KIND_MATERIALS = {"slot_rail": "Aluminium 6061"}
 # the kinds routed along their lines and bent at the corners, not sawn
 ROUTED_KINDS = ("pipe", "cable")
 CATEGORIES = {"angle": "Angles", "square_tube": "Square Tubes",
@@ -367,7 +494,8 @@ CATEGORIES = {"angle": "Angles", "square_tube": "Square Tubes",
               "channel": "Channels", "tee": "T Sections",
               "rect_tube": "Rectangular Tubes", "round_tube": "Round Tubes",
               "round_bar": "Bars", "flat_bar": "Bars", "pipe": "Piping",
-              "cable": "Cables", "sketch": "Custom"}
+              "cable": "Cables", "slot_rail": "Aluminium Extrusions",
+              "sketch": "Custom"}
 # the kinds a family of your own can be, as the New Family dialog names them
 KIND_NAMES = {"square_tube": "Square tube", "rect_tube": "Rectangular tube",
               "round_tube": "Round tube", "angle": "Equal angle",
@@ -376,11 +504,12 @@ KIND_NAMES = {"square_tube": "Square tube", "rect_tube": "Rectangular tube",
               "flat_bar": "Flat or square bar", "round_bar": "Round bar",
               "pipe": "Pipe, bent at the corners",
               "cable": "Cable, routed along lines",
+              "slot_rail": "Slotted aluminium extrusion",
               "sketch": "Sketch in a part"}
 _SHAPES = {"unequal_angle": unequal_angle, "i_beam": i_beam,
            "channel": channel, "tee": tee, "rect_tube": rect_tube,
            "round_tube": round_tube, "round_bar": round_bar,
-           "flat_bar": flat_bar,
+           "flat_bar": flat_bar, "slot_rail": slot_rail,
            "pipe": lambda d, t, r=0.0: round_tube(d, t),
            "cable": lambda d, r=0.0: round_bar(d)}
 
@@ -1266,6 +1395,8 @@ def write_member_part(path: str, member: Member, fam: ProfileFamily,
     current.name = "End Treatments"
     if member.material:
         doc.material = member.material
+    elif redraw and fam.kind in KIND_MATERIALS:
+        doc.material = KIND_MATERIALS[fam.kind]
     doc.properties["Description"] = "%s %s" % (fam.name, member.size)
     doc.properties["Stock Number"] = member.size
     doc.rebuild()

@@ -54,6 +54,7 @@ the shortest and longest standard length of that size.
 | headed_pin | d, dk, k |
 | ring_external, ring_internal | d groove, d3 free, a, b, s |
 | bearing | d bore, D outside, B width |
+| slot_rail | h high, b wide, cell, slot opening, lip, cavity width, web on the diagonal, depth, core hole, vee mouth (0 for a T-slot), r corner |
 | pipe | d outside, t wall, r a bend radius to start from |
 
 The drive is `hex` (s across flats), `torx` (s across the points),
@@ -78,6 +79,9 @@ each file says which:
 * **cq_warehouse** by Gumyr, <https://github.com/gumyr/cq_warehouse>,
   commit `a57bb7a`, Apache-2.0. Ball bearing bore, outside diameter and
   width only.
+* **bd_warehouse** by Gumyr, <https://github.com/gumyr/bd_warehouse>,
+  commit `27da3e2`, Apache-2.0. The V-slot extrusions, from
+  `open_builds.py`.
 * **FreeCAD BIM profiles** (`src/Mod/BIM/Presets/profiles.csv`),
   <https://github.com/FreeCAD/FreeCAD>, commit `e2558b1`,
   LGPL-2.1-or-later. The profiles' sizes and thicknesses; the root radii
@@ -85,7 +89,8 @@ each file says which:
 * **Typed in from the standards** (UPN channels from DIN 1026-1, the
   flat and round bar size ranges of EN 10058 and EN 10060, copper
   tube to EN 12735-1 and ASTM B280, round cable diameters as
-  stockists list them): plain
+  stockists list them, the T-slot extrusions' nominal slot 6, 8 and
+  10 sizes, which makers vary by tenths): plain
   dimensions, given away as CC0-1.0.
 
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone

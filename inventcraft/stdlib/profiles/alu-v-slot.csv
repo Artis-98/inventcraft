@@ -1,0 +1,13 @@
+# InventCraft standard parts library
+# id: alu-v-slot
+# name: V-Slot Extrusions
+# category: Aluminium Extrusions
+# kind: slot_rail
+# source: bd_warehouse open_builds.py, VSlotLinearRailProfile
+# licence: Apache-2.0
+size,h,b,cell,slot,lip,cavity,web,depth,core,vee,r
+2020,20,20,20,6.25,1.8,11,1.5,6.1,4.6,9.16,1.5
+2040,40,20,20,6.25,1.8,11,1.5,6.1,4.6,9.16,1.5
+2060,60,20,20,6.25,1.8,11,1.5,6.1,4.6,9.16,1.5
+2080,80,20,20,6.25,1.8,11,1.5,6.1,4.6,9.16,1.5
+4040,40,40,20,6.25,1.8,11,1.5,6.1,4.6,9.16,1.5

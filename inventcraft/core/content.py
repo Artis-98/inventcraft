@@ -197,30 +197,12 @@ def lead_nut(doc: Document, d: Dict[str, float], length: float) -> None:
     ]
 
 
-def slot_profile(a: float, opening: float, lip: float, cavity: float,
-                 depth: float) -> List[Tuple[float, float]]:
-    """A square extrusion's outline with a T-slot in each side, round
-    from the bottom left corner."""
-    h, o, c = a / 2.0, opening / 2.0, cavity / 2.0
-    inner = h - lip
-    floor = h - lip - depth
-    side = [(-o, -h), (-o, -inner), (-c, -inner), (-c, -floor),
-            (c, -floor), (c, -inner), (o, -inner), (o, -h)]
-    out: List[Tuple[float, float]] = []
-    corner = [(-h, -h)]
-    for k in range(4):
-        ang = k * math.pi / 2.0
-        ca, sa = math.cos(ang), math.sin(ang)
-        for x, y in corner + side:
-            out.append((round(x * ca - y * sa, 6), round(x * sa + y * ca, 6)))
-    return out
-
-
 def extrusion(doc: Document, d: Dict[str, float], length: float) -> None:
     """A slotted aluminium extrusion along +Z from the XY plane."""
     b = _Part(doc)
+    from .frames import slot_profile
     outline = slot_profile(d["a"], d["opening"], d["lip"], d["cavity"],
-                           d["depth"])
+                           d["web"], d["depth"])
     b.polygon("Profile", 0.0, outline, length,
               holes=[((0.0, 0.0), d["core"])])
     doc.material = "Aluminium 6061"
@@ -402,10 +384,11 @@ def tables() -> List[Dict[str, Any]]:
         dict(id="slot-extrusion", name="Slot Extrusion", standard="",
              category="Motion/Aluminium Extrusion",
              build=extrusion,
-             columns=["a", "opening", "lip", "cavity", "depth", "core"],
-             rows=[["2020", 20.0, 6.2, 1.8, 11.0, 4.3, 4.2],
-                   ["3030", 30.0, 8.2, 2.2, 16.5, 6.8, 6.8],
-                   ["4040", 40.0, 8.2, 4.3, 20.0, 7.5, 6.8]],
+             columns=["a", "opening", "lip", "cavity", "web", "depth",
+                      "core"],
+             rows=[["2020", 20.0, 6.2, 1.8, 11.0, 1.5, 6.1, 4.2],
+                   ["3030", 30.0, 8.2, 2.0, 16.5, 2.0, 9.0, 6.8],
+                   ["4040", 40.0, 8.2, 4.3, 20.0, 2.5, 12.25, 6.8]],
              lengths=[100, 200, 250, 300, 400, 500, 1000], default_length=500),
         dict(id="o-ring", name="O-Ring", standard="ISO 3601",
              category="Seals/O-Rings", build=o_ring,

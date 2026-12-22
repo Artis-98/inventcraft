@@ -844,7 +844,8 @@ class Build:
                               % feature.kind,
                               ["Kinds: %s." % ", ".join(frames.COLUMNS)])
         missing = [c for c in need or [] if c not in (feature.dims or {})
-                   and c not in ("r", "r1", "r2", "ro", "slope")]
+                   and c not in ("r", "r1", "r2", "ro", "slope",
+                                 "vee", "core")]
         if missing:
             raise BridgeError(
                 "BAD_VALUE", "a %s member needs dims %s (missing %s)" % (

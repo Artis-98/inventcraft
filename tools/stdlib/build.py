@@ -983,6 +983,41 @@ def profile_families(path: str):
     return out
 
 
+def extrusion_families():
+    """Slotted aluminium extrusions for the Frame Generator.
+
+    V-slot from bd_warehouse's open_builds.py (Apache-2.0, commit 27da3e2),
+    which draws OpenBuilds' own rails.  T-slot sizes are the nominal ones
+    the slot 6, 8 and 10 systems share, typed in; makers differ by tenths,
+    so check the slot nuts and end tapping against the maker's drawing."""
+    columns = ["h", "b", "cell", "slot", "lip", "cavity", "web", "depth",
+               "core", "vee", "r"]
+    vee = [20, 6.25, 1.8, 11, 1.5, 6.1, 4.6, 9.16, 1.5]
+    t6 = [20, 6.2, 1.8, 11, 1.5, 6.1, 4.2, 0, 1.5]
+    t8 = [30, 8.2, 2, 16.5, 2, 9, 6.8, 0, 2]
+    t8_40 = [40, 8.2, 4.3, 20, 2.5, 12.25, 6.8, 0, 2.5]
+    t10 = [45, 10.2, 4.5, 20, 3, 14.5, 8.5, 0, 3]
+
+    def rows(sizes):
+        return [["%d%d" % (b, h), h, b] + s for b, h, s in sizes]
+    common = dict(standard="", category="Aluminium Extrusions",
+                  kind="slot_rail", columns=columns, lengths=[], ranges={})
+    return [
+        dict(common, id="alu-v-slot", name="V-Slot Extrusions",
+             source="bd_warehouse open_builds.py, VSlotLinearRailProfile",
+             licence="Apache-2.0",
+             rows=rows([(20, 20, vee), (20, 40, vee), (20, 60, vee),
+                        (20, 80, vee), (40, 40, vee)])),
+        dict(common, id="alu-t-slot", name="T-Slot Extrusions",
+             source="nominal sizes of the slot 6, 8 and 10 systems, typed in",
+             licence="CC0-1.0",
+             rows=rows([(20, 20, t6), (20, 40, t6), (20, 60, t6),
+                        (20, 80, t6), (30, 30, t8), (30, 60, t8),
+                        (40, 40, t8_40), (40, 80, t8_40), (45, 45, t10),
+                        (45, 90, t10)])),
+    ]
+
+
 def bend_radius(d):
     """A bend radius to start from: three and a half diameters, to the
     whole millimetre, about what a lever bender gives; set per run."""
@@ -1127,7 +1162,7 @@ def main(argv):
         fasteners.append(fam)
     fasteners.append(rod_family(tables))
     bearings = bearing_families(cqw)
-    shapes = profile_families(profiles)
+    shapes = profile_families(profiles) + extrusion_families()
     for sub in ("fasteners", "bearings", "profiles", "fittings"):
         for old in glob.glob(os.path.join(OUT, sub, "*.csv")):
             os.remove(old)
