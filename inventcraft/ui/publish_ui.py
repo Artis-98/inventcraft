@@ -11,9 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..core import projectpage, publish
 from . import desktop, i18n, icons
 
-# the pictures a model page wants: the corner view first, it is the cover
-VIEWS = (("1 Cover", "iso"), ("2 Front", "front"), ("3 Right", "right"),
-         ("4 Top", "top"))
+VIEWS = publish.VIEWS
 
 
 class Publisher:

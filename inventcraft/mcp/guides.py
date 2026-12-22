@@ -1366,6 +1366,30 @@ parameters, with a lip 0.3 mm inside the wall. Cut-outs for connectors
 from the board's own geometry. Check: assemble box, board and lid, then
 self_check for clashes.
 
+## Made for a machine, printed or shared
+
+- `inspect(analysis={"kind":"make","process":"milling"})` (moulding, laser,
+  plasma, waterjet, print): which faces stop it, before the drawing.
+- `inspect(analysis={"kind":"stackup","links":[...],"low":0.1})`: what a
+  gap can come out as, and which size to tighten.
+- `inspect(printer="all")` on an assembly: every printed part spread over
+  the printers, with plates, hours and grams.
+- `export(path=folder, publish={"tags":[...]}, about="...")`: files,
+  pictures and text for a model site. `export(path="....html")`: a page of
+  the whole project folder.
+
+## Change a face someone points at
+
+`get_selection()` says `driven_by`. `{"op":"press_pull","face":ref,"by":5}`
+changes that size (to: the size itself), and pushes the face with a Direct
+Edit only when nothing drives it, as on a STEP body.
+
+## Bent tube, strap or wire on a path
+
+`sketch3d` for the path (points by numbers, equations, or a helix), then a
+sweep. Flat first: extrude straight, then `bend_part`, or `twist`. Holes or
+dimples over a curved wall: `face_pattern`.
+
 ## Bearing housing
 
 Bore = bearing outside diameter plus the press allowance for the process

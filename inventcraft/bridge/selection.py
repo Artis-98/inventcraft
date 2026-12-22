@@ -121,6 +121,20 @@ def edge_texts(resolver, shape, edge) -> List[Tuple[str, int]]:
     return out
 
 
+# finding what holds a face solves its sketch: only for the first few
+DRIVEN = 3
+
+
+def _driver(doc, shape, face) -> Optional[str]:
+    """The one size that moves this face, "Distance of Extrusion1 = 20"."""
+    from ..core import presspull
+    try:
+        plan = presspull.plan_for(doc, shape, face)
+        return "%s = %.6g" % (plan.what, plan.start) if plan else None
+    except Exception:                                       # noqa: BLE001
+        return None             # a name for the pick matters more
+
+
 def describe_picks(entry, picked: List[Any]) -> Dict[str, Any]:
     """The faces, edges and vertices of the part's solid among ``picked``
     (OCC shapes), each as ``{ref, via, handle, count, exact, what}``.
@@ -180,6 +194,10 @@ def describe_picks(entry, picked: List[Any]) -> Dict[str, Any]:
             item["refs"] = exact[:CANDIDATES]
         f = refs.facts(sub, kind)
         item["what"] = refs.describe(f)
+        if kind == "face" and len(out["faces"]) < DRIVEN:
+            driver = _driver(doc, shape, sub)
+            if driver:
+                item["driven_by"] = driver
         out[{"face": "faces", "edge": "edges",
              "vertex": "vertices"}[kind]].append(item)
     return out

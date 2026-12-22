@@ -1471,6 +1471,50 @@ class Build:
         if spec.get("id"):
             self.names[str(spec["id"])] = f.id
 
+    def op_press_pull(self, spec) -> None:
+        """A face pulled, as Press Pull in the window does it."""
+        from ..core import presspull
+        extra = set(spec) - {"op", "id", "face", "by", "to"}
+        if extra or "face" not in spec or ("by" in spec) == ("to" in spec):
+            raise BridgeError(
+                "BAD_OP", "press_pull: %s" % (
+                    "unknown field(s) %s" % ", ".join(sorted(extra)) if extra
+                    else "it needs a face, and by or to"),
+                ['{"op":"press_pull","face":"Extrusion1.end","by":5}; to '
+                 "gives the size itself instead, a diameter for a hole."])
+        shape = self.shape()
+        kind, face = self.picks([spec["face"]], "press_pull")
+        if kind != "face":
+            raise BridgeError("BAD_REF", "press_pull pulls a face, not %s %s"
+                              % ("an" if kind == "edge" else "a", kind),
+                              ["A fillet op rounds an edge."])
+        if len(face) != 1:
+            raise BridgeError("AMBIGUOUS_REF", "press_pull: %d faces; it "
+                              "pulls one" % len(face))
+        amount = self.number(spec["by"] if "by" in spec else spec["to"],
+                             "press_pull")
+        plan = presspull.plan_for(self.doc, shape, face[0])
+        if plan is None:
+            if "to" in spec:
+                raise BridgeError(
+                    "BAD_VALUE", "press_pull: no one size moves this face, "
+                    "so there is nothing to set to %g" % amount,
+                    ["Use by: the face is then pushed with a Direct Edit."])
+            self.add({"op": "direct", "mode": "size", "refs": [spec["face"]],
+                      "distance": spec["by"], **(
+                          {"id": spec["id"]} if spec.get("id") else {})})
+            self.notes.append("press_pull: no one size moves this face, so "
+                              "a Direct Edit pushes it")
+            return
+        pull = amount if "by" in spec else plan.pull(amount)
+        plan.set(self.doc, pull)
+        f = self.doc.feature(plan.feature_id)
+        self.doc.modified = True
+        self.changed.append({"id": f.id, "name": f.name,
+                             "type": f.type_name, "fields": [plan.what]})
+        self.notes.append("press_pull: %s, %.6g to %.6g" % (
+            plan.what, plan.start, plan.value(pull)))
+
     def dependents(self, fid: int) -> List[Feature]:
         """Everything that uses fid, directly or through another."""
         out: List[Feature] = []

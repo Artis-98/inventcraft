@@ -393,6 +393,7 @@ def index() -> List[Dict[str, Any]]:
 
 
 TREE_OPS = {
+    "press_pull": '{op, face, by|to}: pull a face out of the solid by mm (in: negative), or to a value. What made the face changes: the extrusion\'s distance, the hole\'s diameter, the fillet\'s radius, the sketch dimension behind a side; the notes say which. Only when no one size moves it is a Direct Edit added',
     "properties": "{op, appearance?, material?, props?}: the part's colour "
                   "(\"#rrggbb\", an appearance by name, or \"material\"), "
                   "material and iProperties",

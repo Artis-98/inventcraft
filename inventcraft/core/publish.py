@@ -21,6 +21,9 @@ LICENCES = ("CC BY 4.0", "CC BY-SA 4.0", "CC BY-NC 4.0", "CC BY-NC-SA 4.0",
             "CC BY-ND 4.0", "CC0 1.0 (public domain)", "All rights reserved")
 FORMATS = ("3mf", "stl")
 FOLDER = "Publish"
+# the pictures a model page wants: the corner view first, it is the cover
+VIEWS = (("1 Cover", "iso"), ("2 Front", "front"), ("3 Right", "right"),
+         ("4 Top", "top"))
 
 
 @dataclass

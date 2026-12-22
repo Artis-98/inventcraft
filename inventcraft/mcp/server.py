@@ -564,7 +564,8 @@ async def save_document(ctx: Context, doc: str = "", path: str = "",
 async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False,
                  attach: bool = False, frame: str = "",
-                 about: str = "") -> Any:
+                 about: str = "",
+                 publish: Optional[Dict[str, Any]] = None) -> Any:
     """Export the solid to STEP, STL, 3MF, GLB (web pages, in colour), IGES or BREP, chosen by the
     extension of the absolute path (STEP and 3MF keep each solid's name
     and colour); an assembly also to .urdf (a robot for
@@ -575,14 +576,19 @@ async def export(ctx: Context, path: str, doc: str = "",
     file in (its origin and axes as the file's). A path ending .html is a
     project page instead: everything saved in that folder on one page
     (picture, parts list, files, PDFs, open comments), about being the
-    words it opens with. An existing file is only replaced with
+    words it opens with. publish {name?, tags? [..], licence?, format?
+    3mf|stl} makes what a model site asks for instead (Printables,
+    MakerWorld), in a Publish folder in the folder at path: a file for each
+    part to print, four pictures and the text, about being the description.
+    Nothing is uploaded. An existing file is only replaced with
     overwrite=true, and the user is asked first (or pass confirm=true once
     they said yes): an export keeps no old version."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
     if bad:
         return bad
     result = await _blocking("export", path=path, doc=doc or None,
-                             overwrite=overwrite, frame=frame, about=about)
+                             overwrite=overwrite, frame=frame, about=about,
+                             publish=publish)
     return _attached(result, path) if attach else result
 
 
@@ -683,7 +689,9 @@ def get_selection(doc: str = "") -> Any:
     then build with {"op":"fillet","radius":2,"edges":[<the edge refs>]}.
 
     Each face or edge says via (role or handle), count (how many things the
-    reference names; 1 means exactly the pick) and what it is. Only the
+    reference names; 1 means exactly the pick) and what it is; driven_by is
+    the one size that moves a face ("Distance of Extrusion1 = 20"): "make
+    this longer" is build {"op":"press_pull","face":ref,"by":5}. Only the
     document the app is showing has a selection; a document in a headless
     host has none. Subscribe to ic://selection to be told when it changes."""
     return _selection_data(doc)
@@ -718,7 +726,8 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
                props: Optional[Dict[str, str]] = None,
                material: str = "", appearance: str = "",
                body_colours: Optional[Dict[str, str]] = None,
-               print_as: Optional[Dict[str, Any]] = None) -> Any:
+               print_as: Optional[Dict[str, Any]] = None,
+               section_views: Optional[Dict[str, Any]] = None) -> Any:
     """Read or change a part's parameters, iProperties, material and
     appearance (or an assembly's).
 
@@ -740,14 +749,18 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
     maps a solid's name to what the slicer makes of it: {"as": part |
     infill | blocker | enforcer | cutout, "infill": %, "walls": n,
     "pattern": "gyroid"}, {} to drop it. An area is modelled as a solid of
-    its own, is not in the mass, STEP or STL, and goes in the 3MF."""
+    its own, is not in the mass, STEP or STL, and goes in the 3MF.
+    section_views keeps cuts in the file by name, for the user's Section
+    View menu and render_view(section=name): {"Through the bore": "XZ"} or
+    any section render_view takes; null lets one go."""
     changing = bool(parameters or remove or props or material or appearance
-                    or body_colours or print_as)
+                    or body_colours or print_as or section_views)
     return _call("properties", doc=doc or None, parameters=parameters,
                  remove=remove, props=props, material=material or None,
                  appearance=appearance or None,
                  body_colours=body_colours or None,
                  print_as=print_as or None,
+                 section_views=section_views or None,
                  expected_revision=_changing(doc) if changing else None)
 
 
@@ -779,7 +792,9 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
     printer ("Bambu A1 mini", "Bambu A1", "Kobra 3 Max") adds a print
     check for that printer with ``up`` (+Z, -Y ...) pointing up: bed fit,
     overhangs, bridges, thin walls, holes on their side, time and grams,
-    and the best way up with why.
+    and the best way up with why. "all", or several names with commas,
+    plans it instead: every part to print of an assembly, with its count,
+    spread over the printers, with plates, hours and grams for each.
 
     analysis {kind, ...}: view_plan {offset?, limit?} ranks drawing views
     by end-on bore candidates then projected box area. foot_mm is the point

@@ -614,6 +614,7 @@ def plan(jobs: Sequence[Job], printers: Optional[Sequence[str]] = None,
     plates."""
     names = list(printers or PRINTERS)
     machines = [printer(n) for n in names]
+    names = [m.name for m in machines]      # "Kobra 3 Max" is a short one
     per: Dict[str, Dict[str, Tuple]] = {}
     for job in jobs:
         size = extents(job.shape, job.up)

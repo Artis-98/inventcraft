@@ -311,7 +311,10 @@ def save_document(ws: Workspace, doc: str = "", path: str = "",
 @op
 def export(ws: Workspace, path: str, doc: str = "",
            overwrite: bool = False, app_open: Any = None,
-           frame: str = "", about: str = "") -> Dict[str, Any]:
+           frame: str = "", about: str = "",
+           publish: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if publish is not None:
+        return _publish(ws.get(doc), path, about, overwrite, dict(publish))
     if str(path).lower().endswith(".html"):
         return _project_page(path, about, overwrite)
     entry = ws.get(doc)
@@ -378,6 +381,57 @@ def export(ws: Workspace, path: str, doc: str = "",
     else:
         fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}
+
+
+def _publish(entry: Entry, path: str, about: str, overwrite: bool,
+             want: Dict[str, Any]) -> Dict[str, Any]:
+    """What a model site asks for, in <path>/Publish/<name>: a file for
+    each part to print, pictures and the words (core.publish)."""
+    from . import render, shade
+    from ..core import publish
+    if entry.doc_type == "drawing":
+        raise BridgeError("WRONG_TYPE", "%s is a drawing" % entry.handle,
+                          ["Publish the part or assembly it draws."])
+    extra = set(want) - {"name", "tags", "licence", "format"}
+    if extra:
+        raise BridgeError("BAD_VALUE", "publish has no %s"
+                          % ", ".join(sorted(extra)),
+                          ["publish: {name, tags [..], licence, format "
+                           "3mf|stl}; about is the description."])
+    licence = want.get("licence") or publish.LICENCES[0]
+    if licence not in publish.LICENCES:
+        raise BridgeError("BAD_VALUE", "no licence %r" % licence,
+                          ["Licences: %s" % ", ".join(publish.LICENCES)])
+    folder = _absolute(path, "export")
+    if not os.path.isdir(folder):
+        raise BridgeError("BAD_VALUE", "there is no folder %s" % folder,
+                          ["path is the folder the Publish folder goes in."])
+    name = str(want.get("name") or getattr(entry.document, "title", "")
+               or "Model").strip()
+    target = os.path.join(folder, publish.FOLDER, publish.safe(name))
+    if os.path.isdir(target) and os.listdir(target) and not overwrite:
+        raise BridgeError("WOULD_OVERWRITE", "%s already exists" % target,
+                          ["Pass overwrite: true only if the user asked."])
+    if shape_of(entry) is None:
+        raise BridgeError("NO_BODY", "there is nothing to publish")
+    pictures = []
+    for label, view in publish.VIEWS:
+        direction, up = render.view_direction(
+            view, getattr(entry.document, "view", None), None)
+        pictures.append((label, shade.render_items(
+            _drawn_items(entry), direction, up, (1600, 1200))[0]))
+    tags = want.get("tags") or []
+    try:
+        done = publish.prepare(
+            entry.document, folder, name, about,
+            publish.split_tags(tags) if isinstance(tags, str) else tags,
+            licence, str(want.get("format") or "3mf"), pictures)
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    return {"path": done.folder, "models": done.models,
+            "pictures": done.pictures, "text": done.text,
+            "left_out": done.skipped,
+            "note": "nothing was uploaded: the user puts these on the site"}
 
 
 def _project_page(path: str, about: str, overwrite: bool
@@ -588,11 +642,75 @@ def properties(ws: Workspace, doc: str = "",
                expected_revision: Optional[int] = None,
                appearance: str = "",
                body_colours: Optional[Dict[str, str]] = None,
-               print_as: Optional[Dict[str, Any]] = None
+               print_as: Optional[Dict[str, Any]] = None,
+               section_views: Optional[Dict[str, Any]] = None
                ) -> Dict[str, Any]:
-    """Read, or change, parameters, iProperties, material, appearance and
-    each solid's own colour."""
+    """Read, or change, parameters, iProperties, material, appearance,
+    each solid's own colour and the section views kept in the file."""
     entry = ws.get(doc)
+    kept = _sections(entry, section_views)
+    rest = (parameters, remove, props, material, appearance, body_colours,
+            print_as)
+    if kept is not None and not any(rest):
+        _check_revision(entry, expected_revision)
+    out = _properties(ws, entry, expected_revision, *rest)
+    if kept is not None:
+        d = entry.document
+        if not any(rest):
+            d.push_undo()
+        for name, view in kept.items():
+            if view is None:
+                d.section_views.pop(name, None)
+            else:
+                d.section_views[name] = view
+        d.modified = True
+        entry.touch()
+        out["revision"] = entry.revision
+    if getattr(entry.document, "section_views", None):
+        out["section_views"] = list(entry.document.section_views)
+    return out
+
+
+def _sections(entry: Entry, given: Optional[Dict[str, Any]]
+              ) -> Optional[Dict[str, Any]]:
+    """Named cuts as the file keeps them, or None for a name let go."""
+    if not given:
+        return None
+    if not hasattr(entry.document, "section_views"):
+        raise BridgeError("WRONG_TYPE", "section views are kept in a part "
+                          "or an assembly",
+                          ["drawing_section_view() cuts a drawing's view."])
+    import numpy as np
+    from . import render, shade
+    towards = -np.asarray(render.view_direction(
+        "iso", getattr(entry.document, "view", None), None)[0], float)
+    out: Dict[str, Any] = {}
+    for name, spec in given.items():
+        if not spec:
+            if name not in entry.document.section_views:
+                raise BridgeError("BAD_REF", "no section view %r" % name,
+                                  ["Kept: %s" % (", ".join(
+                                      entry.document.section_views)
+                                      or "none")])
+            out[name] = None
+            continue
+        gone, at = shade.section_plane(spec, towards)
+        side = min(range(3), key=lambda i: abs(gone[i]))
+        across = np.cross(gone, np.eye(3)[side])
+        across = across / np.linalg.norm(across)
+        out[name] = {"kind": "half", "cuts": [{
+            "origin": [float(c) for c in gone * at],
+            "normal": [float(c) for c in gone],
+            "xdir": [float(c) for c in across],
+            "keep": [float(-c) for c in gone],
+            "offset": 0.0, "angle": 0.0, "flipped": False}]}
+    return out
+
+
+def _properties(ws: Workspace, entry: Entry,
+                expected_revision: Optional[int], parameters: Any,
+                remove: Any, props: Any, material: str, appearance: str,
+                body_colours: Any, print_as: Any) -> Dict[str, Any]:
     if entry.doc_type == "assembly":
         return assembly_ops.properties(ws, entry, parameters, remove, props,
                                        material, expected_revision,
@@ -750,7 +868,9 @@ def inspect(ws: Workspace, doc: str = "",
                                "empty_mass_g": round(mp["empty_mass_g"], 3)}
         out["rebuild"] = _report(entry.document)
     if printer and shape is not None:
-        out["print"] = _print_check(shape, printer, up, filament)
+        out["print"] = (_print_plan(entry, printer, up, filament)
+                        if printer == "all" or "," in printer
+                        else _print_check(shape, printer, up, filament))
     if expected:
         out["verdict"] = _verdict(out, expected)
     if analysis and shape is not None:
@@ -865,6 +985,41 @@ def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
         raise BridgeError("BAD_VALUE", str(exc))
     return {"kind": kind, "lines": m.lines(),
             **{k: v for k, v in m.summary.items() if k != "lines"}}
+
+
+def _print_plan(entry: Entry, printers: str, up: str, filament: str
+                ) -> Dict[str, Any]:
+    """Every part to print spread over the printers, so the last one is
+    done as early as it can be."""
+    from ..core import kernel, printing, publish
+    names = [n.strip() for n in printers.split(",") if n.strip()]
+    made, skipped = publish.pieces(entry.document)
+    if not made:
+        raise BridgeError("BAD_PRINT", "there is nothing to print in this",
+                          ["Left out: %s" % (", ".join(skipped) or "none")])
+    try:
+        jobs = []
+        for piece in made:
+            shape = kernel.compound([s[1] for s in piece.solids if not (
+                len(s) > 3 and s[3].get("as"))])
+            way = up
+            if entry.doc_type == "assembly":
+                ways = printing.suggest(shape)
+                way = ways[0].up if ways else up
+            jobs.append(printing.Job(piece.name, shape, piece.quantity, way))
+        plans = printing.plan(jobs, None if names == ["all"] else names,
+                              filament)
+    except (KeyError, ValueError) as exc:
+        raise BridgeError("BAD_PRINT", "cannot plan this: %s" % exc,
+                          ["Printers: all, or some of %s"
+                           % ", ".join(printing.PRINTERS)])
+    return {"printers": [{"printer": p.printer, "copies": p.copies,
+                          "plates": len(p.plates),
+                          "minutes": round(p.minutes),
+                          "grams": round(p.grams), "summary": p.text()}
+                         for p in plans],
+            "done_in_minutes": round(max(p.minutes for p in plans)),
+            "up": {j.name: j.up for j in jobs}, "left_out": skipped}
 
 
 def _print_check(shape, printer: str, up: str, filament: str
