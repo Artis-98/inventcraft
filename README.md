@@ -245,7 +245,8 @@ with its own icon and ribbon tab. **Manage Plugins → New Plugin** writes a
 working one to start from, and Reload picks up your edits at once. An AI
 agent can write one for you too. The guide: [docs/plugins.md](docs/plugins.md).
 
-The bundled **Cabinet Builder** makes panel assemblies. **Inventor & Fusion
+The bundled **Cabinet Builder** makes panel assemblies, and **Gridfinity**
+makes storage bins and drawer-filling baseplates. **Inventor & Fusion
 Import** adds `.ipt`, `.iam`, `.f3d` and `.f3z` to Open and Import. Bundled
 plugins start switched off; enable the ones you want in Manage Plugins.
 Plugins can register file formats as well as builders and commands.

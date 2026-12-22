@@ -15,6 +15,7 @@ and **Import**; opening one while its plugin is off offers to enable it.
 |---|---|
 | Cabinet Builder | Builds a parametric assembly of panels from cabinet sizes, shelf count and joint settings |
 | [Structural Steel](../inventcraft/plugins/steel_connections/README.md) | Platforms, stairs, path railings, flooring, saved layout review and 31 connection examples with optional frame fitting |
+| Gridfinity | Storage bins (compartments, scoop, label shelf, stacking lip, magnets) and baseplates by squares or to fill a drawer |
 | BrickBuilder | Generates editable stud-grid parts, adjustable part sets, and positioned models |
 | Send to Slicer | The open part or assembly in Bambu Studio, OrcaSlicer, PrusaSlicer, Cura and others, turned the best way up and in its colours; with OPF also sliced into a printer's queue |
 | Inventor & Fusion Import | Opens Inventor `.ipt` parts and `.iam` assemblies, and Fusion `.f3d`/`.f3z` designs and archives |

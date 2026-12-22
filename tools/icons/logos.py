@@ -77,3 +77,20 @@ def _plugin_steel_connections():
         for z in (0.62, 1.4, 2.18):
             cyl("Bolt %g %g" % (y, z), 0.14, 0.2, (-0.64, y, z),
                 mat="dark", segments=6, axis="X")
+
+
+@model("plugin_gridfinity")
+def _plugin_gridfinity():
+    # two by two pockets, a copper bin standing in the back one
+    p, t = 1.3, 0.2
+    plate = box_object("Plate", 2 * p + t, 2 * p + t, 0.55, (0, 0, 0))
+    for i in (-0.5, 0.5):
+        for j in (-0.5, 0.5):
+            boolean(plate, cutter("Pocket %g %g" % (i, j),
+                                  bm_box(p - t, p - t, 0.6,
+                                         (i * p, j * p, 0.15)), "dark"))
+    at = (-p / 2, -p / 2)
+    ob = box_object("Bin", p - 0.02, p - 0.02, 1.2, (at[0], at[1], 0.56),
+                    mat="accent")
+    boolean(ob, cutter("Inside", bm_box(p - 0.32, p - 0.32, 1.2,
+                                        (at[0], at[1], 0.76)), "dark"))

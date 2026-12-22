@@ -1,0 +1,10 @@
+{
+ "id": "gridfinity",
+ "name": "Gridfinity",
+ "version": "1.0",
+ "api": 1,
+ "entry": "plugin.py",
+ "description": "Storage bins and baseplates on the 42 mm Gridfinity grid: compartments, scoops, label shelves, magnets, and plates that fill a drawer.",
+ "author": "IITEG",
+ "homepage": "https://ic.iiteg.com"
+}
