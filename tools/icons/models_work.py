@@ -654,3 +654,12 @@ def _sketch3d_project():
             rod("on%d" % k, last, here, 0.085, "accent")
             dot("onj%d" % k, here, 0.085, "accent")
         last = here
+
+
+@model("press_pull")
+def _press_pull():
+    """A block's top pulled up: the lit face, and an arrow both ways."""
+    box_object("block", 1.9, 1.7, 0.7, at=(0, 0, 0))
+    box_object("grown", 1.1, 1.0, 0.55, at=(0, 0, 0.7), mat="grey")
+    box_object("face", 1.12, 1.02, 0.07, at=(0, 0, 1.25), mat="accent")
+    arrow((0, 0, 1.3), (0, 0, 2.35), radius=0.1, head=0.26)

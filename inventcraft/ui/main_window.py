@@ -730,6 +730,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Turn a solid about an axis, more and more along it"
                         ).clicked.connect(
             lambda: self.new_feature(TwistFeature))
+        panel.add_small("press_pull", "Press Pull",
+                        "Pull a face, and the feature that made it changes "
+                        "with it: a distance, a diameter, a dimension. Pull "
+                        "an edge for a fillet  (Q)").clicked.connect(
+            self.press_pull)
         panel.add_small("direct_edit", "Direct",
                         "Move, rotate, size or delete faces of any solid, an "
                         "imported one included").clicked.connect(
@@ -2978,6 +2983,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "revolve": lambda: self.new_feature(RevolveFeature),
             "hole": lambda: self.new_feature(HoleFeature),
             "fillet": lambda: self.new_feature(FilletFeature),
+            "press_pull": self.press_pull,
             "line": lambda: self.set_sketch_tool("line"),
             # the same keys mean the assembly commands while an assembly is
             # open, which is how Inventor's contextual shortcuts read
@@ -5785,6 +5791,7 @@ class MainWindow(QtWidgets.QMainWindow):
         feature = getattr(dialog, "feature", None)
         if (dialog is None or feature is None or self.in_assembly
                 or self.in_cam or getattr(dialog, "_closed", True)
+                or getattr(dialog, "shows_result", False)
                 or feature.error or feature.suppressed):
             return False
         try:
@@ -6544,6 +6551,32 @@ class MainWindow(QtWidgets.QMainWindow):
                 dialog.placed(feature.sketch_id if hole_face is not None
                               else 0)
 
+    def press_pull(self) -> None:
+        """Faces pulled about in the view; see presspull_ui."""
+        if not self.in_part:
+            return
+        if self.editor.active:
+            self.finish_sketch()
+        if self.document.shape is None \
+                and not self.document.sketch_features():
+            QtWidgets.QMessageBox.information(
+                self, "Press Pull",
+                "There is no body yet. Create one first.")
+            return
+        from .presspull_ui import PressPullDialog
+        self.close_dialogs()
+        picked = self.viewport.selected_shapes()
+        snapshot = self.document.snapshot()
+        self.document.push_undo()
+        feature = DirectEditFeature(name="Press Pull", mode="size",
+                                    distance="0")
+        feature.suppressed = True
+        self.document.add_feature(feature, self._insert_index())
+        dialog = PressPullDialog(self, feature, True, snapshot)
+        self._show_dialog(dialog)
+        if picked and dialog.take(picked[-1]):
+            self.viewport.clear_selection()
+
     def _hole_face(self):
         """The flat face picked when Hole starts, or None."""
         try:
@@ -6686,6 +6719,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if dialog is None:
             self.rebuild()
             return
+        self._show_dialog(dialog)
+
+    def _show_dialog(self, dialog) -> None:
         self._active_dialog = dialog
         dialog.committed.connect(lambda fid: self._after_dialog(fid))
         dialog.cancelled.connect(lambda: self._after_dialog(None))

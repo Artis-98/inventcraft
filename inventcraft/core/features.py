@@ -4849,8 +4849,8 @@ class DirectEditFeature(Feature):
             normal instead, by as much of the move as lies that way;
     rotate: the same, turned about an axis through the middle of the
             picked faces, parallel to X, Y or Z;
-    size:   the faces pushed out of the solid by a distance, or in when it
-            is negative: a hole made bigger, a wall made thicker;
+    size:   the faces pushed out of the solid by a distance, a wall made
+            thicker, or in when it is negative, a hole made bigger;
     delete: the faces taken away and the gap closed by the faces round it.
 
     Each is a feature in the tree, so it can be changed afterwards.
@@ -4879,16 +4879,31 @@ class DirectEditFeature(Feature):
         owner = ctx.require_body(self.name, faces[0])
         faces = [TopoDS.Face_s(f) for f in faces]
         try:
-            owner.shape = self._edit(ctx, owner.shape, faces)
+            if self.mode == "size":
+                self._size(ctx, owner, faces)
+            else:
+                owner.shape = self._edit(ctx, owner.shape, faces)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+
+    def _size(self, ctx, owner, faces):
+        d = ctx.evaluate(self.distance, "%s distance" % self.name)
+        if abs(d) < 1e-9:
+            return                      # not pulled anywhere yet
+        old = ctx.tags_of(owner)
+        result, hist = kernel.offset_faces_h(owner.shape, faces, d)
+        tags = ctx.carry(old, hist, result)
+        if tags is not None:
+            # its own from here on: pulled again, it is this that changes
+            for face in faces:
+                for new in hist.image(face) or ():
+                    tags.add(new, provenance.role_name(self.id, "moved"))
+        owner.shape = result
+        owner.tags = tags
 
     def _edit(self, ctx, shape, faces):
         if self.mode == "delete":
             return kernel.remove_faces(shape, faces)
-        if self.mode == "size":
-            d = ctx.evaluate(self.distance, "%s distance" % self.name)
-            return kernel.offset_faces(shape, faces, d)
         if self.mode == "rotate":
             angle = ctx.evaluate(self.angle, "%s angle" % self.name)
             if abs(angle) < 1e-12:

@@ -133,6 +133,10 @@ class Triad:
         self.size = list(size) if size else None
         self.origin: Optional[Vec] = None
         self.enabled = [True] * len(self.axes)
+        # a label that is a size being read, not an axis' letter: larger,
+        # and dark enough to read over the part
+        self.label_colour: Optional[str] = None
+        self.label_height = 13.0
         self._drawn: List[object] = []
         self._previous = getattr(viewport, "grabber", None)
         viewport.grabber = self._grab_at
@@ -219,7 +223,8 @@ class Triad:
                 if k < len(self.labels):
                     vp.draw_text(self.labels[k],
                                  _add(self.origin, axis, length * 1.18),
-                                 colour, 13.0)
+                                 self.label_colour or colour,
+                                 self.label_height)
             vp.draw_point(self.origin, C.annotation, 4.0)
             if self.turn:
                 ring = self._ring()

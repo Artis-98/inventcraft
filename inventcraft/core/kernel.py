@@ -3015,8 +3015,14 @@ def offset_faces(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
                  distance: float) -> TopoDS_Shape:
     """These faces pushed out of the solid by ``distance`` (in, when it is
     negative), every other face where it was: Inventor's Size, or a flat
-    face moved along its normal.  A hole's face pushed out of the solid
-    makes the hole bigger."""
+    face moved along its normal.  Out of the solid is into a hole, so a
+    hole's face pushed out makes the hole smaller."""
+    return offset_faces_h(shape, faces, distance)[0]
+
+
+def offset_faces_h(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
+                   distance: float) -> Tuple[TopoDS_Shape, "History"]:
+    """``offset_faces``, and what became of every face."""
     from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
     from OCP.GeomAbs import GeomAbs_Intersection
 
@@ -3028,7 +3034,19 @@ def offset_faces(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
     maker.MakeOffsetShape()
     if not maker.IsDone():
         raise KernelError("those faces cannot be moved that far")
-    return check(_solid_of(maker.Shape()), "Direct Edit")
+    made = _solid_of(maker.Shape())
+    out = check(made, "Direct Edit")
+
+    def image(face):
+        became = [f for f in maker.Modified(face)
+                  if f.ShapeType() == TopAbs_FACE]
+        became += [f for f in maker.Generated(face)
+                   if f.ShapeType() == TopAbs_FACE]
+        return became or [face]
+    history = History(image=image)
+    if not out.IsSame(made):
+        history = history.then(remap_history(made, out))
+    return out, history
 
 
 def remove_faces(shape: TopoDS_Shape,

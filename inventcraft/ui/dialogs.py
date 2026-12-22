@@ -5335,8 +5335,8 @@ class DirectEditDialog(FeatureDialog):
          "face moved along its normal"),
         ("rotate", "free_rotate", "Rotate - a hole, pocket or boss turned "
          "about an axis through its middle"),
-        ("size", "offset", "Size - the faces pushed out of the solid, or "
-         "in: a hole made bigger, a wall thicker"),
+        ("size", "offset", "Size - the faces pushed out of the solid, a "
+         "wall made thicker, or in, a hole made bigger"),
         ("delete", "delete", "Delete - the faces taken away and the gap "
          "closed by the faces round them"),
     ]
@@ -5534,8 +5534,9 @@ class DirectEditDialog(FeatureDialog):
                     "A single flat face of the part moves along its normal.",
             "rotate": "Pick every face of the hole, pocket or boss; it turns "
                       "about an axis through its middle.",
-            "size": "Positive pushes the faces out of the solid: a hole "
-                    "grows, a wall thickens. Negative pulls them in.",
+            "size": "Positive pushes the faces out of the solid: a wall "
+                    "thickens, a hole closes in. Negative pulls them in, "
+                    "and a hole grows.",
             "delete": "The faces go, and the faces round them close the "
                       "gap, as if what made them was never there.",
         }.get(mode, ""))

@@ -40,6 +40,7 @@ COMMANDS: List[Tuple[str, str, str]] = [
     ("revolve", "Revolve", "R"),
     ("hole", "Hole", "H"),
     ("fillet", "Fillet", "F"),
+    ("press_pull", "Press Pull", "Q"),
     ("line", "Sketch: Line", "L"),
     ("circle", "Sketch: Circle; in an assembly, Constrain", "C"),
     ("arc", "Sketch: Arc", "A"),
