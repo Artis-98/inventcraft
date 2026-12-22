@@ -22,7 +22,11 @@ class VideoWriter:
 
     def __init__(self, path: str, width: int, height: int,
                  fps: int = 30, bitrate: int = 0) -> None:
-        from PySide6 import QtMultimedia as M
+        try:
+            from PySide6 import QtMultimedia as M
+        except ImportError as exc:
+            raise ValueError("this computer cannot write videos (%s); "
+                             "PNG pictures work" % exc) from exc
         self._m = M
         # an encoder takes even sizes only
         self.width, self.height = int(width) // 2 * 2, int(height) // 2 * 2

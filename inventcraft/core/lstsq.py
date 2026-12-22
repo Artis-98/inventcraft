@@ -61,6 +61,7 @@ def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
         lam = 1e-3
         started = err
         stalled = False
+        won = 0
 
         while spent < max_iter and not stalled:
             spent += 1
@@ -93,11 +94,24 @@ def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
                 rn = fn(xn)
                 en = float(rn @ rn)
                 if en < err:
+                    # A step taken almost undamped that wins nothing is the
+                    # bottom, however far above zero that is: a pull towards
+                    # where the parts were never gets to zero, and going on
+                    # polishing it was most of a solve.
+                    settled = lam <= 1e-3 and err - en <= 1e-10 * err \
+                        and norm <= 1e-6 * (1.0 + float(np.linalg.norm(x)))
                     x, r, err = xn, rn, en
-                    lam = max(lam * 0.4, 1e-9)
+                    if settled:
+                        return x
+                    # let go quicker once it is plainly going downhill: a
+                    # big assembly's turns are worth little a unit, and the
+                    # damping held them back for a dozen steps
+                    won += 1
+                    lam = max(lam * (0.4 if won < 3 else 0.1), 1e-9)
                     stalled = False
                     break
                 lam *= 6.0
+                won = 0
 
         if spent >= max_iter or err >= started:
             break

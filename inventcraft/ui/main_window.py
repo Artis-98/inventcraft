@@ -130,6 +130,9 @@ TAB_ASM_MANAGE = "Manage Assembly"
 # itself (GitHub #56); it reads "3D Model" as the part's does
 TAB_ASM_MODEL = "Assembly Model"
 TAB_VIEW = "View"
+# what Inventor keeps under Environments, and Studio's own tab while in it
+TAB_ENVIRONMENTS = "Environments"
+TAB_STUDIO = "Studio"
 # what plugins add: a panel per plugin with its builders
 TAB_PLUGINS = "Plugins"
 
@@ -138,7 +141,7 @@ PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
              TAB_MANAGE, TAB_PLUGINS, TAB_VIEW)
 ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE, TAB_FRAME,
                  TAB_DESIGN, TAB_INSPECT, TAB_ASM_MANAGE, TAB_PLUGINS,
-                 TAB_VIEW)
+                 TAB_VIEW, TAB_ENVIRONMENTS)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
 DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS)
 ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
@@ -150,7 +153,8 @@ ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
             TAB_MANAGE,
             TAB_ASM_MANAGE,
             TAB_PLUGINS,
-            TAB_VIEW)
+            TAB_VIEW,
+            TAB_ENVIRONMENTS)
 
 
 
@@ -1832,6 +1836,7 @@ class MainWindow(QtWidgets.QMainWindow):
             print("plugins:", exc)
 
         # -------------------------------------------------------------- View
+        self._build_studio(r)
         view = r.add_tab(TAB_VIEW)
         panel = view.add_panel("Navigate")
         panel.add_big("fit", "Fit All", "Zoom to the whole model (Home)"
@@ -2095,6 +2100,60 @@ class MainWindow(QtWidgets.QMainWindow):
             self.shadow_btn.setChecked(tab.object_shadows)
             state = self.viewport.camera_state()
             tab.view_anchor = (*state, tab.fov) if state else None
+
+    def _build_studio(self, r) -> None:
+        """Environments, and Studio's tab while in it, as Inventor's."""
+        from .studio_ui import Studio
+        self.studio = Studio(self)
+        begin = r.add_tab(TAB_ENVIRONMENTS).add_panel("Begin")
+        begin.add_big("studio", "Studio", "Animate the assembly on a "
+                      "timeline: constraints within their limits, "
+                      "components, fades and the camera; and render it"
+                      ).clicked.connect(lambda: self.studio.enter())
+        tab = r.add_tab(TAB_STUDIO)
+        panel = tab.add_panel("Render")
+        panel.add_big("render", "Render\nImage", "A picture of the assembly "
+                      "as it is shown now").clicked.connect(
+            lambda: self.studio.render_image())
+        panel.add_big("st_film", "Render\nAnimation", "The timeline as an "
+                      "MP4 video, or a picture for each frame"
+                      ).clicked.connect(
+            lambda: self.studio.render_animation())
+        panel = tab.add_panel("Animate")
+        panel.add_big("timeline", "Animation\nTimeline", "Show or hide the "
+                      "timeline").clicked.connect(
+            lambda: self.studio.show_timeline())
+        for icon, text, kind, tip in (
+                ("st_component", "Components", "component",
+                 "Slide components along or turn them about an axis"),
+                ("st_fade", "Fade", "fade", "Make components fade away, or "
+                 "back"),
+                ("st_constraint", "Constraints", "constraint",
+                 "Take a constraint from one value to another, within its "
+                 "limits: whatever hangs on it moves along"),
+                ("st_parameter", "Parameters", "parameter",
+                 "Take one of the assembly's parameters from one value to "
+                 "another"),
+                ("st_explode", "Exploded View", "explode",
+                 "Pull the assembly apart as one of its exploded views, or "
+                 "put it together"),
+                ("st_camera", "Camera", "camera",
+                 "Move the camera to another view, or round the model")):
+            panel.add_small(icon, text, tip).clicked.connect(
+                lambda _c=False, k=kind: self.studio.animate(k))
+        panel = tab.add_panel("Manage")
+        panel.add_small("new", "New Animation", "Another animation of this "
+                        "assembly").clicked.connect(
+            lambda: self.studio.new())
+        panel.add_small("rename", "Rename", "Rename the animation shown"
+                        ).clicked.connect(lambda: self.studio.rename())
+        panel.add_small("delete", "Delete Animation", "Delete the animation "
+                        "shown").clicked.connect(
+            lambda: self.studio.delete_animation())
+        panel = tab.add_panel_right("Exit")
+        panel.add_big("finish", "Finish\nStudio", "Back to the assembly, "
+                      "everything where it was").clicked.connect(
+            lambda: self.studio.leave())
 
     def render_picture(self) -> None:
         """Ray trace what is on screen into a picture, to look at and save."""
@@ -3070,6 +3129,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _set_workspace(self, doc_type: str) -> None:
         """Point the ribbon, the browser and the viewport at one document kind."""
+        self.studio.leave()
+        self.ribbon.set_tab_visible(TAB_STUDIO, False)
         wanted = {fileformat.ASSEMBLY: ASSEMBLY_TABS,
                   fileformat.CAM: CAM_TABS,
                   fileformat.DRAWING: DRAWING_TABS}.get(doc_type, PART_TABS)

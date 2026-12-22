@@ -1230,6 +1230,11 @@ class AssemblyTools:
 
     def action(self, what: str, item_id: int) -> None:
         """A menu's request by name, from the tree or the view."""
+        if what.startswith("animate_"):
+            self.host.studio.animate(
+                what[8:], [item_id] if what in (
+                    "animate_component", "animate_fade") else item_id)
+            return
         {"limits": self.limits, "drive": self.drive,
          "flexible": self.flexible, "place_patterned": self.place_patterned,
          "stack": self.stack, "fit": self.fit}[what](item_id)

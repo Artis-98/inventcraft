@@ -348,6 +348,9 @@ class Viewport(QtWidgets.QWidget):
         # the ones that are outlines rather than solids, so the display mode
         # does not shade them into invisibility
         self._component_wires: set = set()
+        self._component_looks: Dict[int, Any] = {}
+        # components shown partly gone: see fade_component
+        self._faded: Dict[int, Tuple] = {}
         # components drawn as context only: seen, never picked
         self._component_locked: set = set()
         self._origin_ais: List[AIS_InteractiveObject] = []
@@ -1162,6 +1165,8 @@ class Viewport(QtWidgets.QWidget):
                 # it straight back up.
                 self._component_locked.add(int(item["id"]))
             self._component_ais[int(item["id"])] = ais
+            if looks:
+                self._component_looks[int(item["id"])] = looks
 
         # textured parts: a part of its own, not a sub-assembly's members
         # (each of those has its own appearance) nor a see-through one
@@ -1217,6 +1222,8 @@ class Viewport(QtWidgets.QWidget):
         for ais in self._component_ais.values():
             self.context.Remove(ais, False)
         self._component_ais = {}
+        self._component_looks = {}
+        self._faded = {}
         self._part_cuts = {}
         self._component_wires = set()
         self._component_locked = set()
@@ -1462,6 +1469,9 @@ class Viewport(QtWidgets.QWidget):
     def _apply_display_mode(self) -> None:
         ctx = self.context
         mode = 0 if self.display_mode == "wireframe" else 1
+        for held in list(self._faded.values()):
+            ctx.Display(held[0], False)
+        self._faded.clear()
         solids = self._solids()
         # forget the bodies no longer on screen
         alive = {id(ais) for ais in solids}
@@ -2638,6 +2648,66 @@ class Viewport(QtWidgets.QWidget):
         for face in getattr(self, "_texture_by_id", {}).get(
                 int(occurrence_id), ()):
             self.context.SetLocation(face, TopLoc_Location(trsf))
+        thread = getattr(self, "_threads_by_id", {}).get(int(occurrence_id))
+        if thread is not None:
+            self.context.SetLocation(thread, TopLoc_Location(trsf))
+        self.request_frame()
+        return True
+
+    def fade_component(self, occurrence_id: int, opacity: float) -> None:
+        """Show one component this solid, 0 gone to 1 as it is, until it
+        is next drawn afresh."""
+        oid = int(occurrence_id)
+        ais = self._component_ais.get(oid)
+        if not self._ready or ais is None:
+            return
+        faded = self._faded
+        opacity = min(1.0, max(0.0, float(opacity)))
+        held = faded.get(id(ais))
+        if (held[1] if held else 1.0) == opacity:
+            return
+        if held is None:
+            own = self._own_alpha.get(id(ais))
+            held = (ais, 1.0, float(own[1]) if own else
+                    float(ais.Transparency()))
+        ctx = self.context
+        if opacity <= 0.004:
+            ctx.Erase(ais, False)
+        else:
+            if not ctx.IsDisplayed(ais):
+                ctx.Display(ais, False)
+            ctx.SetTransparency(ais, 1.0 - (1.0 - held[2]) * opacity, False)
+        # a picture laid over a body, and the lines of its threads, do not
+        # fade: they are there or not
+        thread = getattr(self, "_threads_by_id", {}).get(oid)
+        for face in list(getattr(self, "_texture_by_id", {}).get(
+                oid, ())) + ([thread] if thread is not None else []):
+            if opacity >= 1.0:
+                ctx.Display(face, False)
+                ctx.Deactivate(face)
+            else:
+                ctx.Erase(face, False)
+        if opacity >= 1.0:
+            faded.pop(id(ais), None)
+        else:
+            faded[id(ais)] = (ais, opacity, held[2])
+        self.request_frame()
+
+    def swap_component(self, occurrence_id: int, shape) -> bool:
+        """Another body for one component, everything else about it kept:
+        a sub-assembly with something moved inside it."""
+        ais = self._component_ais.get(int(occurrence_id))
+        if not self._ready or ais is None or shape is None:
+            return False
+        mesh.mesh_all([shape])
+        kernel.mark_seams(shape)
+        looks = self._component_looks.get(int(occurrence_id))
+        if looks:
+            ais.ClearCustomAspects()
+        ais.Set(shape)
+        if looks:
+            self._paint_parts(ais, shape, looks)
+        self.context.Redisplay(ais, False)
         self.request_frame()
         return True
 
@@ -3404,6 +3474,7 @@ class Viewport(QtWidgets.QWidget):
         for obj in getattr(self, "_cosmetic", []):
             self.context.Remove(obj, False)
         self._cosmetic = []
+        self._threads_by_id = {}
         for shape in shapes or ():
             ais = AIS_Shape(shape)
             ais.SetColor(_col(colour))
@@ -3414,6 +3485,32 @@ class Viewport(QtWidgets.QWidget):
             self.context.Deactivate(ais)
             self._cosmetic.append(ais)
         self.redraw()
+
+    def set_component_threads(self, threads) -> None:
+        """The cosmetic threads of an assembly, by component: a list of
+        wires each, where the component is drawn.  Each goes where its
+        component is moved to, and hides with it."""
+        self.set_cosmetic(())
+        if not self._ready or self.context is None:
+            return
+        from OCP.BRep import BRep_Builder
+        from OCP.TopoDS import TopoDS_Compound
+        shapes, ids = [], []
+        for oid, wires in threads.items():
+            if not wires or int(oid) not in self._component_ais:
+                continue
+            compound, builder = TopoDS_Compound(), BRep_Builder()
+            builder.MakeCompound(compound)
+            for wire in wires:
+                builder.Add(compound, wire)
+            shapes.append(compound)
+            ids.append(int(oid))
+        self.set_cosmetic(shapes)
+        by_id = self._threads_by_id
+        for oid, ais in zip(ids, self._cosmetic):
+            by_id[oid] = ais
+            self.context.SetLocation(
+                ais, self.context.Location(self._component_ais[oid]))
 
     # A textured appearance on a body of more faces than this is drawn in
     # its colour only: every face is an object of its own on screen.
@@ -5696,15 +5793,26 @@ class Viewport(QtWidgets.QWidget):
         return self._render_image(path, width, height, shadows, reflections, edges, white)
 
     def _render_image(self, path, width, height, shadows, reflections, edges, white):
-        """A ray traced picture of the model as it is framed now.
+        """A ray traced picture of the model as it is framed now."""
+        with self.stage(True, shadows, reflections, edges, white) as shoot:
+            return shoot(path, width, height)
+
+    @contextlib.contextmanager
+    def stage(self, traced: bool = True, shadows: bool = True,
+              reflections: bool = False, edges: bool = False,
+              white: bool = False):
+        """The view cleared for pictures of the model alone, as many as
+        wanted: hands back ``shoot(path, width, height)``.
 
         OpenCASCADE's own ray tracer on the graphics card: real shadows,
-        reflections if asked, smoothed edges.  The cube, the navigation
-        buttons, the origin and the corner axes are taken off for it and
-        put back after, and the view is left exactly as it was.
+        reflections if asked, smoothed edges; or, not ``traced``, the view
+        as it is shaded.  The cube, the navigation buttons, the origin and
+        the corner axes are taken off for it and put back after, and the
+        view is left exactly as it was.
         """
         if not self._ready:
-            return False
+            yield lambda *_a: False
+            return
         from OCP.Graphic3d import Graphic3d_RenderingMode
         from OCP.Image import Image_AlienPixMap
         from OCP.V3d import V3d_ImageDumpOptions
@@ -5735,7 +5843,17 @@ class Viewport(QtWidgets.QWidget):
             hidden = [o for o in [self._cube] + list(self._origin_ais)
                       if o is not None]
         mode = self.display_mode
-        ok = False
+
+        def shoot(path, width=0, height=0) -> bool:
+            view.Redraw()
+            image = Image_AlienPixMap()
+            options = V3d_ImageDumpOptions()
+            win_w, win_h = view.Window().Size()
+            options.Width = int(width or win_w)
+            options.Height = int(height or win_h)
+            return bool(view.ToPixMap(image, options)) and bool(
+                image.Save(_TAS(path)))
+
         try:
             for obj in hidden:
                 ctx.Erase(obj, False)
@@ -5750,21 +5868,16 @@ class Viewport(QtWidgets.QWidget):
                 self.display_mode = "shaded"
                 self._apply_display_mode()
                 self._lay_textures()
-            params.Method = Graphic3d_RenderingMode.Graphic3d_RM_RAYTRACING
-            params.RaytracingDepth = 4 if reflections else 2
-            params.IsShadowEnabled = shadows
-            params.IsTransparentShadowEnabled = shadows
-            params.IsReflectionEnabled = reflections
-            params.IsAntialiasingEnabled = True
-            self._first_trace()
-            view.Redraw()
-            image = Image_AlienPixMap()
-            options = V3d_ImageDumpOptions()
-            win_w, win_h = view.Window().Size()
-            options.Width = int(width or win_w)
-            options.Height = int(height or win_h)
-            ok = bool(view.ToPixMap(image, options)) and bool(
-                image.Save(_TAS(path)))
+            if traced:
+                params.Method = \
+                    Graphic3d_RenderingMode.Graphic3d_RM_RAYTRACING
+                params.RaytracingDepth = 4 if reflections else 2
+                params.IsShadowEnabled = shadows
+                params.IsTransparentShadowEnabled = shadows
+                params.IsReflectionEnabled = reflections
+                params.IsAntialiasingEnabled = True
+                self._first_trace()
+            yield shoot
         finally:
             params.Method = (
                 Graphic3d_RenderingMode.Graphic3d_RM_RAYTRACING if was_traced
@@ -5786,8 +5899,7 @@ class Viewport(QtWidgets.QWidget):
                 Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
                 _col(C.axis_label), 0.09)
             self.redraw()
-        return ok
-        
+
     def shutdown(self) -> None:
         """Let go of the 3D view before Qt takes its window away.
 

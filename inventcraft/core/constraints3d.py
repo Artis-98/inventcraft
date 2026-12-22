@@ -149,16 +149,29 @@ NUDGE = 0.25
 
 def rotation_matrix(w: Sequence[float]) -> np.ndarray:
     """Rodrigues' formula: a rotation vector to a 3x3 matrix."""
-    wx, wy, wz = float(w[0]), float(w[1]), float(w[2])
-    theta = math.sqrt(wx * wx + wy * wy + wz * wz)
-    K = np.array([[0.0, -wz, wy], [wz, 0.0, -wx], [-wy, wx, 0.0]])
+    x, y, z = float(w[0]), float(w[1]), float(w[2])
+    square = x * x + y * y + z * z
+    theta = math.sqrt(square)
     if theta < 1e-9:
         # the series expansion, which stays well behaved at the identity where
         # the closed form divides by zero
-        return np.eye(3) + K + 0.5 * (K @ K)
-    return (np.eye(3)
-            + (math.sin(theta) / theta) * K
-            + ((1.0 - math.cos(theta)) / (theta * theta)) * (K @ K))
+        s, c = 1.0, 0.5
+    else:
+        s, c = math.sin(theta) / theta, (1.0 - math.cos(theta)) / square
+    # written out: this is the solver's innermost loop
+    return np.array([
+        [1.0 - c * (y * y + z * z), c * x * y - s * z, c * x * z + s * y],
+        [c * x * y + s * z, 1.0 - c * (x * x + z * z), c * y * z - s * x],
+        [c * x * z - s * y, c * y * z + s * x, 1.0 - c * (x * x + y * y)]])
+
+
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The cross product of two 3-vectors, thirty times quicker than
+    numpy's, which takes any shape."""
+    ax, ay, az = float(a[0]), float(a[1]), float(a[2])
+    bx, by, bz = float(b[0]), float(b[1]), float(b[2])
+    return np.array((ay * bz - az * by, az * bx - ax * bz,
+                     ax * by - ay * bx))
 
 
 def rotation_vector(m: np.ndarray) -> Tuple[float, float, float]:
@@ -495,7 +508,7 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
         # one residual, one degree of freedom removed.  The angle itself
         # and not its cosine, which has no slope at 0 and 180 degrees: a
         # part starting there could not be turned off it
-        cross, along = np.cross(da, db), float(np.dot(da, db))
+        cross, along = _cross(da, db), float(np.dot(da, db))
         want = math.radians(c.offset)
         if about is not None:
             # one way round, so 350 is not 10 and a full turn is a turn
@@ -516,7 +529,7 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
             out.extend(float(v) for v in (da + db if c.flip else da - db))
         else:
             # an axis has no front and back, so either way along it will do
-            out.extend(float(v) for v in np.cross(da, db))
+            out.extend(float(v) for v in _cross(da, db))
         return out
 
     if c.kind == TANGENT:
@@ -530,7 +543,7 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
             out.append(float(np.dot(delta, da)) - sign * (rb + c.offset))
             return out
         if axis_a and axis_b:
-            out.extend(float(v) for v in np.cross(da, db))
+            out.extend(float(v) for v in _cross(da, db))
             perpendicular = delta - float(np.dot(delta, da)) * da
             out.append(float(np.linalg.norm(perpendicular))
                        - sign * (ra + rb + c.offset))
@@ -560,7 +573,7 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
         # collinear axes.  The slide along them is deliberately left free:
         # that is what a concentric mate means, and pinning it would jam the
         # part to the middle of whatever cylinder was clicked.
-        out.extend(float(v) for v in np.cross(da, db))
+        out.extend(float(v) for v in _cross(da, db))
         out.extend(float(v) for v in
                    (delta - float(np.dot(delta, da)) * da))
         return out

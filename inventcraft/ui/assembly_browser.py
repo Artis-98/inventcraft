@@ -1596,6 +1596,14 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             isolate.setToolTip("Hide everything except this component")
             isolate.triggered.connect(lambda: self.isolate_requested.emit(oid))
 
+            for text, what in (("Animate Component...", "component"),
+                               ("Animate Fade...", "fade")):
+                animate = menu.addAction(icons.icon("st_" + what, 16), text)
+                animate.setToolTip("Put it on Studio's timeline")
+                animate.triggered.connect(
+                    lambda _c=False, w=what: self.action_requested.emit(
+                        "animate_" + w, oid))
+
             suppress = menu.addAction(
                 icons.icon("suppress", 16),
                 "Unsuppress" if occurrence.suppressed else "Suppress")
@@ -1629,6 +1637,11 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             drive.setToolTip("Step its value and watch the assembly move")
             drive.triggered.connect(
                 lambda: self.action_requested.emit("drive", cid))
+            animate = menu.addAction(icons.icon("st_constraint", 16),
+                                     "Animate Constraint...")
+            animate.setToolTip("Put it on Studio's timeline")
+            animate.triggered.connect(lambda: self.action_requested.emit(
+                "animate_constraint", cid))
             delete = menu.addAction(icons.icon("delete", 16), "Delete")
             delete.triggered.connect(
                 lambda: self._delete_from_menu("constraint", cid))

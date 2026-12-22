@@ -1,12 +1,15 @@
 # Third-party notices
 
 The MIT licence in `LICENSE` covers InventCraft's own source. A built and
-installed InventCraft also ships the libraries below, each unmodified, and each
-under its own terms.
+installed InventCraft also ships the libraries below, each under its own
+terms, and each unmodified but for one file: OpenCASCADE's ray tracing shader
+`RaytraceBase.fs` in `ui/assets/shaders`, changed so textures have relief (its
+README says how).
 
 | Library | Used for | Licence |
 | --- | --- | --- |
 | Qt, via **PySide6** | The interface, the drawing painter, PDF and SVG output, printing | LGPL-3.0 |
+| **FFmpeg**, with Qt | Writing Studio's animations as MP4 | LGPL-2.1 |
 | OpenCASCADE, via **cadquery-ocp** | The geometry kernel: every solid, boolean, fillet and hidden-line projection | LGPL-2.1 with the OCCT exception |
 | **VTK** | Nothing, directly. OpenCASCADE's Python binding links it, so it has to be present or the kernel will not load at all | BSD 3-clause |
 | **NumPy** | The least-squares solver behind sketches and assembly constraints | BSD 3-clause |
@@ -26,7 +29,7 @@ own file inside it rather than being linked into `InventCraft.exe`:
 ```
 InventCraft.exe
 _internal/
-    PySide6/            Qt
+    PySide6/            Qt, and FFmpeg's av*.dll and sw*.dll
     cadquery_ocp.libs/  OpenCASCADE
     vtk.libs/           VTK
     OCP/

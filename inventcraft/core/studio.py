@@ -68,7 +68,7 @@ class Action:
     direction: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])
     origin: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     # camera: the views gone from (None, from previous) and to, or how many
-    # times round
+    # times round the axis through ``origin``
     view_from: Optional[Dict[str, Any]] = None
     view_to: Optional[Dict[str, Any]] = None
     turns: float = 0.0
@@ -412,10 +412,16 @@ def between(a: Dict[str, Any], b: Dict[str, Any], k: float
 
 
 def orbited(view: Dict[str, Any], degrees: float,
-            axis: Sequence[float] = (0.0, 0.0, 1.0)) -> Dict[str, Any]:
+            axis: Sequence[float] = (0.0, 0.0, 1.0),
+            about: Optional[Sequence[float]] = None) -> Dict[str, Any]:
+    """A view gone round an axis, through what it looks at or ``about``."""
     at = np.asarray(view["at"], float)
-    eye = at + _round(np.asarray(view["eye"], float) - at, axis, degrees)
+    eye = np.asarray(view["eye"], float)
+    middle = at if about is None else np.asarray(about, float)
+    eye = middle + _round(eye - middle, axis, degrees)
+    at = middle + _round(at - middle, axis, degrees)
     return {**view, "eye": [float(v) for v in eye],
+            "at": [float(v) for v in at],
             "up": [float(v) for v in _round(view["up"], axis, degrees)]}
 
 
@@ -674,7 +680,9 @@ class Player:
             if t < a.start:
                 return begin
             k = a.along(t)
-            view = orbited(begin, 360.0 * a.turns * k) if a.turns else \
+            view = orbited(begin, 360.0 * a.turns * k, a.direction,
+                           a.origin if any(a.origin) else None) \
+                if a.turns else \
                 between(begin, a.view_to or begin, k)
         return view
 

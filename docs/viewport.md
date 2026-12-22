@@ -30,14 +30,19 @@ light directions in a preset scene. Keep them off while adjusting a shot.
 
 ### Texture relief
 
-Apply a textured appearance such as checker plate. Try a bump strength of
-0.5. Leave Height map empty to derive height from texture brightness, or
-choose a matching grayscale image with the same tile layout. Light areas
-appear raised. Use a negative strength for recessed details or zero to turn
-it off. The map applies across the render's visible planar textures, so use
-a separate map when those faces share a pattern. The preview bakes key-light
-shading into the colour tile. It cannot change silhouettes, cast new shadows
-or alter machining geometry. Curved faces retain their usual texture.
+Every shipped appearance has a relief of its own: orange peel on paint, grain
+on wood, the roll marks of bare steel. It shows in the shaded view and in Quick
+Render, on flat and curved faces. It cannot change silhouettes or alter
+machining geometry.
+
+**View → Appearance → Adjust** changes the appearance of what is picked, with
+the model updating as you go: the picture's size, rotation and position, and
+the bump's own image, amount, scale and rotation. Cancel puts it back, Reset
+goes back to the shipped values.
+
+In Render, **Bump strength** stands at "As adjusted". Any other value applies
+to every texture, for that picture only; negative reverses the relief. A
+**Height map** replaces every relief map the same way: light areas are raised.
 
 ### Optional Blender Cycles
 
@@ -51,3 +56,32 @@ perspective. A transparent background retains the ground unless
 Floor is None. Cancel Render stops the job.
 
 Agents can use the [viewport MCP group](MCP.md#cameras-and-quick-renders).
+
+## Studio: animate an assembly
+
+**Environments → Studio** opens the Studio tab and the Animation Timeline.
+The assembly itself never moves: Finish Studio, and everything is where it was.
+Animations are kept in the assembly's file.
+
+| Command | Animates |
+| --- | --- |
+| Components | Components slid along, or turned about, an axis |
+| Fade | How solid components look, in percent |
+| Constraints | A constraint from one value to another, within its limits; whatever hangs on it, joints included, moves along. Right-click a constraint in the tree for Animate Constraint |
+| Parameters | One of the assembly's parameters |
+| Exploded View | An exploded view, from together (0 %) to apart (100 %) |
+| Camera | To another view, or a turntable |
+
+Each dialog asks where to start ("From previous" goes on from the move before
+it), where to end, and when. **Apply** adds the move and goes on to the next
+one. The Acceleration tab chooses a smooth start and stop or constant speed.
+An angle may go past 360.
+
+On the timeline, drag a bar to move it and a key to change when it starts or
+ends; they catch on other keys, and Ctrl lets go. Double-click a bar to edit it,
+or an empty spot on a row to add the next move, done by then. Right-click for
+Copy, Mirror (back the way it came) and Delete. Space plays, Home and End go to
+the ends, the arrow keys go a picture at a time, Ctrl and the wheel zoom.
+
+**Render Animation** writes an MP4, or a PNG for each picture, up to 4K, ray
+traced or as shaded in the window.

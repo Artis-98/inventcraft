@@ -1086,7 +1086,6 @@ class AssemblyController(QtCore.QObject):
                 return self.rebuild()
             applied[occurrence.id] = key
         self._draw_arrows()
-        self.draw_threads()
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
             self.show_planes()
@@ -1129,7 +1128,6 @@ class AssemblyController(QtCore.QObject):
                 return self.rebuild()
             applied[occurrence.id] = key
         self._draw_arrows()
-        self.draw_threads()
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
             self.show_planes()
@@ -1164,6 +1162,9 @@ class AssemblyController(QtCore.QObject):
     def _reported(self, report: AssemblyReport) -> AssemblyReport:
         """Say what the solve came to, in the tree and the status bar."""
         doc = self.document
+        studio = getattr(self.host, "studio", None)
+        if studio is not None:
+            studio.redrawn()
         self.browser.refresh()
         self.host.properties.update_from(doc)
         self.host.update_title()
@@ -1259,6 +1260,9 @@ class AssemblyController(QtCore.QObject):
         self._draw_arrows()
         self.draw_threads()
         explode_ui.draw_trails(self)
+        studio = getattr(self.host, "studio", None)
+        if studio is not None:
+            studio.redrawn()
         if hasattr(self.host, "sync_explode_bar"):
             self.host.sync_explode_bar()
 
@@ -1290,8 +1294,12 @@ class AssemblyController(QtCore.QObject):
                 cache[path] = held
             return held[1]
 
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-        wires = []
+        from OCP.TopLoc import TopLoc_Location
+        from ..core import explode
+        out: Dict[int, List[Any]] = {}
+        drawn = getattr(self, "_drawn", None) or {}
+        view = self.explode.view(doc)
+        moved = view.transforms(self.explode.step or None) if view else {}
         subs = getattr(self, "_thread_subs", None)
         if subs is None:
             subs = self._thread_subs = {}
@@ -1326,11 +1334,10 @@ class AssemblyController(QtCore.QObject):
                 subs[path] = held
             return held[1]
 
-        def place(path, trsf):
+        def place(wires, path, trsf):
             for mark in marks(path):
                 for wire in threads.helix(mark):
-                    wires.append(BRepBuilderAPI_Transform(wire, trsf,
-                                                          True).Shape())
+                    wires.append(wire.Moved(TopLoc_Location(trsf)))
 
         for occurrence in doc.occurrences:
             if occurrence.suppressed or not occurrence.visible:
@@ -1339,14 +1346,20 @@ class AssemblyController(QtCore.QObject):
                 else None
             if not path or not os.path.exists(path):
                 continue
-            trsf = occurrence.placement.trsf()
+            # where its picture was drawn: from there on they move as one
+            if occurrence.id not in drawn:
+                continue
+            trsf = drawn[occurrence.id].trsf()
+            if occurrence.id in moved:
+                trsf = explode.trsf_of(moved[occurrence.id]).Multiplied(trsf)
+            wires = out.setdefault(occurrence.id, [])
             if fileformat.is_assembly(path):
                 for ipath, inner in inside(path):
-                    place(ipath, trsf.Multiplied(inner))
+                    place(wires, ipath, trsf.Multiplied(inner))
             else:
-                place(path, trsf)
+                place(wires, path, trsf)
         try:
-            self.viewport.set_cosmetic(wires)
+            self.viewport.set_component_threads(out)
         except Exception:  # noqa: BLE001
             pass
 

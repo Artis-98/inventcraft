@@ -195,6 +195,29 @@ def selftest(report_path: str = "") -> int:
             return 1
         note("ok  wrote a PDF (%d bytes) and an SVG (%d bytes)"
              % (os.path.getsize(pdf), os.path.getsize(svg)))
+        # the MP4 writer lives in a Qt plugin and libraries of its own,
+        # which nothing else would miss
+        from PySide6 import QtGui as _gui
+        from .ui.video import VideoWriter
+        try:
+            film = VideoWriter(os.path.join(folder, "t.mp4"), 320, 180, 30)
+            frame = _gui.QImage(320, 180, _gui.QImage.Format_RGB32)
+            frame.fill(0xff8a7f)
+            for _i in range(5):
+                film.add(frame)
+            note("ok  wrote an MP4 (%d bytes)"
+                 % os.path.getsize(film.close()))
+        except ValueError as exc:
+            if sys.platform == "win32":
+                raise
+            # a Linux without a codec still has everything else
+            note("note  no MP4 here: %s" % exc)
+        assets = os.path.join(os.path.dirname(icons.__file__), "assets")
+        if not all(os.path.exists(os.path.join(assets, *there)) for there in (
+                ("shaders", "RaytraceBase.fs"), ("textures", "bumps"))):
+            note("FAIL  the shaders or the bump maps are missing")
+            return 1
+        note("ok  the shaders and bump maps are there")
         import shutil as _shutil
         _shutil.rmtree(folder, ignore_errors=True)
 

@@ -67,7 +67,8 @@ datas = [
     (str(ROOT / "inventcraft" / "mcp" / "skills"), "inventcraft/mcp/skills"),
 ]
 
-# Qt modules InventCraft actually uses: Core, Gui, Widgets, Svg, PrintSupport, and
+# Qt modules InventCraft actually uses: Core, Gui, Widgets, Svg, PrintSupport,
+# Multimedia for writing Studio's MP4 videos (ui/video.py), and
 # Network for its local pipe (the agent bridge).
 # Everything else in PySide6 goes.  WebEngine alone is a few hundred
 # megabytes and would be downloaded again by anybody updating.
@@ -76,7 +77,7 @@ excluded_qt = [
     "PySide6.Qt3DInput", "PySide6.Qt3DLogic", "PySide6.Qt3DRender",
     "PySide6.QtBluetooth", "PySide6.QtCharts", "PySide6.QtDataVisualization",
     "PySide6.QtDBus", "PySide6.QtDesigner", "PySide6.QtHelp",
-    "PySide6.QtHttpServer", "PySide6.QtLocation", "PySide6.QtMultimedia",
+    "PySide6.QtHttpServer", "PySide6.QtLocation",
     "PySide6.QtMultimediaWidgets", "PySide6.QtNetworkAuth", "PySide6.QtNfc",
     "PySide6.QtPositioning", "PySide6.QtQml", "PySide6.QtQuick",
     "PySide6.QtQuick3D", "PySide6.QtQuickControls2", "PySide6.QtQuickWidgets",
