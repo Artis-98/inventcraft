@@ -52,3 +52,64 @@ def _adjust_look():
         x, y = r * math.cos(k * golden), r * math.sin(k * golden)
         if x - y * 0.25 > 0.08:
             ball("Pebble %d" % k, 0.17, at=(x, y, z), mat="accent")
+
+
+def lathe(name, profile, mat, segments=96):
+    """A (radius, height) profile turned about Z, smooth, its sharp
+    corners kept."""
+    bm = bmesh.new()
+    rings = [[bm.verts.new((r * math.cos(2 * math.pi * k / segments),
+                            r * math.sin(2 * math.pi * k / segments), z))
+              for k in range(segments)] for r, z in profile]
+    for low, high in zip(rings, rings[1:]):
+        for k in range(segments):
+            n = (k + 1) % segments
+            bm.faces.new((low[k], low[n], high[n], high[k]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    ob = mesh_object(name, bm, [mat])
+    for p in ob.data.polygons:
+        p.use_smooth = len(p.vertices) == 4
+    return ob
+
+
+def rounded(points, r=0.05, steps=6):
+    """A profile with its corners rounded off, the ends left alone."""
+    out = [points[0]]
+    for a, b, c in zip(points, points[1:], points[2:]):
+        va, vc = Vector(a) - Vector(b), Vector(c) - Vector(b)
+        cut = min(r, va.length * 0.45, vc.length * 0.45)
+        p0 = Vector(b) + va.normalized() * cut
+        p2 = Vector(b) + vc.normalized() * cut
+        for i in range(steps + 1):
+            t = i / steps
+            q = p0.lerp(Vector(b), t).lerp(Vector(b).lerp(p2, t), t)
+            out.append((q.x, q.y))
+    return out + [points[-1]]
+
+
+@model("spacemouse")
+def _spacemouse():
+    # the real thing: a heavy steel base with a button on each flank, a
+    # lit ring, and the black rubber cap, waisted where the fingers go
+    MATS["steel"] = material("Steel", "#b4bbc4", metallic=0.85,
+                             roughness=0.3)
+    MATS["rubber"] = material("Rubber", "#262a30", roughness=0.5, coat=0.2)
+    MATS["button"] = material("Button", "#3a4048", roughness=0.4, coat=0.3)
+    glow = material("Glow", "#2f8dff", roughness=0.4)
+    bsdf = glow.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Emission Color"].default_value = lin("#2f8dff")
+    bsdf.inputs["Emission Strength"].default_value = 1.3
+    MATS["glow"] = glow
+    lathe("Base", rounded([(1.1, 0.0), (1.18, 0.05), (1.18, 0.2),
+                           (0.98, 0.42), (0.74, 0.46)], 0.07), "steel")
+    lathe("Light", [(0.76, 0.44), (0.76, 0.54), (0.7, 0.55)], "glow")
+    lathe("Cap", rounded([(0.66, 0.54), (0.62, 0.66), (0.6, 0.8),
+                          (0.78, 1.02), (0.8, 1.26), (0.66, 1.4),
+                          (0.5, 1.38), (0.3, 1.36)], 0.1), "rubber")
+    for side in (1, -1):
+        b = ball("Button %d" % side, 1.0, mat="button")
+        b.scale = (0.3, 0.1, 0.14)
+        a = math.radians(45 + side * 62)
+        place(b, at=(1.1 * math.cos(a), 1.1 * math.sin(a), 0.28),
+              rot=(0, 0, math.degrees(a) + 90))
