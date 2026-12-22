@@ -102,15 +102,15 @@ def _spacemouse():
     bsdf.inputs["Emission Color"].default_value = lin("#e0a01a")
     bsdf.inputs["Emission Strength"].default_value = 1.3
     MATS["glow"] = glow
-    lathe("Base", rounded([(1.1, 0.0), (1.18, 0.05), (1.18, 0.2),
-                           (0.98, 0.42), (0.74, 0.46)], 0.07), "steel")
-    lathe("Light", [(0.76, 0.44), (0.76, 0.54), (0.7, 0.55)], "glow")
-    lathe("Cap", rounded([(0.66, 0.54), (0.62, 0.66), (0.6, 0.8),
-                          (0.78, 1.02), (0.8, 1.26), (0.66, 1.4),
-                          (0.5, 1.38), (0.3, 1.36)], 0.1), "rubber")
+    lathe("Base", rounded([(1.1, 0.0), (1.16, 0.05), (1.14, 0.4),
+                           (0.96, 0.72), (0.74, 0.76)], 0.08), "steel")
+    lathe("Light", [(0.76, 0.74), (0.76, 0.84), (0.7, 0.85)], "glow")
+    lathe("Cap", rounded([(0.66, 0.84), (0.62, 0.96), (0.6, 1.1),
+                          (0.78, 1.32), (0.8, 1.56), (0.66, 1.7),
+                          (0.5, 1.68), (0.3, 1.66)], 0.1), "rubber")
     for side in (1, -1):
         b = ball("Button %d" % side, 1.0, mat="button")
-        b.scale = (0.3, 0.1, 0.14)
+        b.scale = (0.32, 0.1, 0.19)
         a = math.radians(45 + side * 62)
-        place(b, at=(1.1 * math.cos(a), 1.1 * math.sin(a), 0.28),
+        place(b, at=(1.1 * math.cos(a), 1.1 * math.sin(a), 0.42),
               rot=(0, 0, math.degrees(a) + 90))
