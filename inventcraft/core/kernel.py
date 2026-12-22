@@ -3146,6 +3146,9 @@ def _misjudged(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
     a, r = abs(_quick_size(base)), abs(_quick_size(result))
     sizes = [abs(_quick_size(t)) for t in tools]
     b = sum(sizes)
+    if not (math.isfinite(b) and b < 1e18) or any(
+            max(map(abs, _box_of(t))) > 1e9 for t in tools):
+        return False                    # a half space has no size to weigh
     close = max(1e-6, (a + b) * 2e-6)
     # a size alone would call a pin hole in a big plate no change at all: a
     # cut that did anything has faces of its tool in it, and a join that
@@ -3153,14 +3156,25 @@ def _misjudged(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
     if op == "cut":
         if r > a + max(1e-5, a * 1e-5):
             return True                 # a cut that added
+        if r < a - b - close:
+            # took away more than the tool is: something was dropped
+            outside = [_state_of(s) for t in tools
+                       for s in explore(t, TopAbs_SOLID)]
+            left = [p for p in _samples(base)
+                    if all(state(p) == TopAbs_OUT for state in outside)]
+            return _lost(result, left)
         if abs(r - a) > close:
             return False
         held = TopTools_IndexedMapOfShape()
         TopExp.MapShapes_s(result, TopAbs_FACE, held)
-        if any(held.Contains(f) for t in tools for g in
-               explore(t, TopAbs_FACE) for f in hist.image(g) or []):
-            return False
+        if any(held.Contains(f) and _is_wall(result, f) for t in tools
+               for g in explore(t, TopAbs_FACE) for f in hist.image(g) or []):
+            return any(_share_a_ball(base, t, 10 * close) for t in tools)
     elif op == "join":
+        if r <= max([a] + sizes) + close and b > close:
+            # no more than the biggest of them: right only when that one
+            # holds all the others
+            return any(_lost(result, _samples(s)) for s in [base, *tools])
         if abs(r - a - b) > close:
             return r > a + b + max(1e-5, (a + b) * 1e-5)
         count = sum(len(explore(s, TopAbs_FACE)) for s in [base, *tools])
@@ -3208,6 +3222,71 @@ def _reaches_into(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
             if any(state(p) == TopAbs_IN for p in points):
                 return True
     return False
+
+
+def _is_wall(solid: TopoDS_Shape, face: TopoDS_Shape) -> bool:
+    """Whether a face has the solid on one side of it and air on the other,
+    and is not left standing in the middle of the material."""
+    from OCP.BRepGProp import BRepGProp_Face
+    at = point_on_face(face)
+    if at is None:
+        return False
+    foot = _uv_of(face, at)
+    if foot is None:
+        return True
+    p, n = gp_Pnt(), gp_Vec()
+    BRepGProp_Face(TopoDS.Face_s(face)).Normal(foot[0], foot[1], p, n)
+    if n.Magnitude() < 1e-12:
+        return True
+    n.Normalize()
+    probe = BRepClass3d_SolidClassifier()
+    sides = []
+    for step in (2e-3, -2e-3):
+        q = p.Translated(n.Multiplied(step))
+        inside = False
+        for one in explore(solid, TopAbs_SOLID):
+            probe.Load(one)
+            probe.Perform(q, 1e-5)
+            inside = inside or probe.State() == TopAbs_IN
+        sides.append(inside)
+    return sides[0] != sides[1]
+
+
+def _uv_of(face: TopoDS_Shape, p):
+    from OCP.BRep import BRep_Tool
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    foot = GeomAPI_ProjectPointOnSurf(pnt(p), BRep_Tool.Surface_s(
+        TopoDS.Face_s(face)))
+    return foot.LowerDistanceParameters() if foot.NbPoints() else None
+
+
+def _share_a_ball(a: TopoDS_Shape, b: TopoDS_Shape, size: float) -> bool:
+    """Whether a ball of more than this volume fits inside both, tried at
+    points between the points of ``b``'s skin."""
+    points = _samples(b, 9)
+    if not points:
+        return False
+    tries = [shape_centre(b)] + [
+        tuple((p[i] + q[i]) / 2.0 for i in range(3))
+        for n, p in enumerate(points) for q in points[:n]]
+    skins = [compound(explore(s, TopAbs_FACE)) for s in (a, b)]
+    inside = [[_state_of(s) for s in explore(one, TopAbs_SOLID)]
+              for one in (a, b)]
+    for p in tries:
+        if all(any(state(p) == TopAbs_IN for state in states)
+               for states in inside):
+            r = min(distance_to_point(skin, p) for skin in skins)
+            if 4.0 / 3.0 * math.pi * r ** 3 > size:
+                return True
+    return False
+
+
+def _lost(result: TopoDS_Shape, points) -> bool:
+    """Whether any of these points, on the skin of something that should
+    still be there, is well outside the result."""
+    states = [_state_of(s) for s in explore(result, TopAbs_SOLID)]
+    return any(all(state(p) == TopAbs_OUT for state in states)
+               for p in points)
 
 
 def _sticks_out(big: TopoDS_Shape, small: TopoDS_Shape) -> bool:

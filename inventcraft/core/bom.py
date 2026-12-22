@@ -144,6 +144,8 @@ def key_for(path: str) -> str:
 
 
 _SHARED: Dict[str, Any] = {}
+# the cut pieces met so far, by everything about them but their shape
+_PIECES: Dict[str, List[Any]] = {}
 # what a frame writes a member's part as; anything more in it was put
 # there by hand, and makes it a part of its own
 _MEMBER_FEATURES = {"sketch", "extrude", "frame_ends"}
@@ -179,10 +181,34 @@ def _member_key(path: str) -> str:
         return ""
     ends = {k: v for k, v in features[-1].items()
             if k not in ("id", "name", "source", "sketch_id", "extrude_id")}
-    return "member " + json.dumps([
-        os.path.dirname(key_for(path)), ends, held.get("properties"),
-        held.get("material"), held.get("density"),
-        held.get("appearance")], sort_keys=True, default=str)
+    said = {k: v for k, v in (held.get("properties") or {}).items()
+            if k != "Length"}
+
+    def key(what) -> str:
+        return "member " + json.dumps([
+            os.path.dirname(key_for(path)), what, said,
+            held.get("material"), held.get("density"),
+            held.get("appearance")], sort_keys=True, default=str)
+    if not ends.get("cuts") and not ends.get("notches"):
+        return key(ends)
+    # Cut ends can be the same piece turned round, which their numbers do
+    # not show: the pieces themselves are held against each other
+    try:
+        from . import frames, samepiece
+        piece = samepiece.Piece(frames.member_solid(
+            ends["kind"], ends["dims"], features[-1].get("source", ""),
+            bool(ends.get("mirror")), float(ends["length"]),
+            float(ends.get("extend_a", 0)), float(ends.get("extend_b", 0)),
+            ends.get("cuts") or [], ends.get("notches") or []), ends["kind"])
+    except Exception:                                   # noqa: BLE001
+        return key(ends)
+    alike = _PIECES.setdefault(key([ends.get("family"), ends.get("size")]), [])
+    for other, own in alike:
+        if other.same(piece):
+            return own
+    own = key(ends)
+    alike.append((piece, own))
+    return own
 
 
 def rows_for(document, base_dir: str = "", library=None,

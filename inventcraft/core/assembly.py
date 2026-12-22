@@ -1110,7 +1110,7 @@ class AssemblyDocument:
         led = holds(self)
         free = [o.id for o in self.active()
                 if o.shape is not None and not o.grounded
-                and o.id not in led]
+                and not o.weld and o.id not in led]
         found = constraints3d.freedom(placements, resolved, free)
         for oid, (lead, _pose) in led.items():
             if lead in found.dof:
@@ -1133,7 +1133,7 @@ class AssemblyDocument:
         fixed_placements(placements, resolved)
         free = [o.id for o in self.active()
                 if o.shape is not None and not o.grounded
-                and not o.pattern and o.id not in led]
+                and not o.pattern and not o.weld and o.id not in led]
         solved = constraints3d.solve(placements, resolved, free)
         for occurrence in self.active():
             if occurrence.id in placements:

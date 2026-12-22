@@ -1371,7 +1371,9 @@ def write_member_part(path: str, member: Member, fam: ProfileFamily,
         doc = Document()
     current = next((f for f in doc.features
                     if isinstance(f, FrameEndsFeature)), None)
-    if current is not None and all(
+    repaint = bool(getattr(member, "_material_said", False) and member.material
+                   and doc.material != member.material)
+    if current is not None and not repaint and all(
             getattr(current, k) == v for k, v in wanted.items()):
         return False
     profile = doc.feature(current.sketch_id) if current else None
@@ -2000,7 +2002,9 @@ def _corner_joint(a, b, gap: float, extend: bool):
     point, out = b.face_plane(da)
     point = tuple(point[i] + out[i] * gap for i in range(3))
     cuts = [(a, ea, point, _mul(out, -1.0))]
-    if extend:
+    # a member that runs on past the joint (a post on a rail) is not ended
+    # there; one that stops about at it is, on the far side of the other
+    if extend and math.dist(b.end_point(eb), corner) <= a.reach + b.reach + 1:
         far, far_out = a.face_plane(db, far=True)
         cuts.append((b, eb, far, far_out))
     return cuts
@@ -2057,8 +2061,17 @@ def resolve(fd: "FrameDefinition", geos: Dict[int, MemberGeometry],
                         shift["b"] += amount / 2.0
                     else:
                         shift[side] += amount
+            made: Dict[Tuple[int, str], List[Any]] = {}
             for geo, end, point, cut in cuts:
-                ends[geo.member.id]["cut"][end] = (point, cut)
+                made.setdefault((geo.member.id, end), []).append((point, cut))
+            for (mid, end), planes in made.items():
+                if t.kind == "corner" and mid not in t.members:
+                    # run on to the far side of the furthest one it holds
+                    planes = [max(planes, key=lambda p: _reach_to(
+                        geos[mid], end, *p))]
+                elif t.kind != "corner":
+                    planes = planes[-1:]
+                ends[mid]["cut"][end] = planes
         except (KeyError, KernelError, ValueError, TypeError) as exc:
             problems.append("%s %d: %s" % (t.kind, t.id, exc))
     out: Dict[int, Dict[str, Any]] = {}
@@ -2066,17 +2079,21 @@ def resolve(fd: "FrameDefinition", geos: Dict[int, MemberGeometry],
         e = ends[mid]
         ext = {"a": e["shift"]["a"], "b": e["shift"]["b"]}
         planes = []
-        for end, (point, cut) in e["cut"].items():
-            try:
-                ext[end] = _reach_to(geo, end, point, cut) + e["shift"][end]
-            except KernelError as exc:
-                problems.append(str(exc))
-                continue
-            # a lengthened end takes its cut along with it
-            moved = _mul(geo.outward(end), e["shift"][end])
-            point = tuple(point[i] + moved[i] for i in range(3))
-            planes.append([round(c, 6) for c in geo.to_local(point)]
-                          + [round(c, 9) for c in geo.dir_local(cut)])
+        for end, held in e["cut"].items():
+            reach = []
+            for point, cut in held:
+                try:
+                    reach.append(_reach_to(geo, end, point, cut))
+                except KernelError as exc:
+                    problems.append(str(exc))
+                    continue
+                # a lengthened end takes its cut along with it
+                moved = _mul(geo.outward(end), e["shift"][end])
+                point = tuple(point[i] + moved[i] for i in range(3))
+                planes.append([round(c, 6) for c in geo.to_local(point)]
+                              + [round(c, 9) for c in geo.dir_local(cut)])
+            if reach:
+                ext[end] = max(reach) + e["shift"][end]
         out[mid] = {"extend_a": round(ext["a"], 6),
                     "extend_b": round(ext["b"], 6),
                     "cuts": planes, "notches": []}
@@ -2210,6 +2227,8 @@ def change_members(frame_doc, member_ids: Sequence[int], **fields
                       for k in ("family", "size"))
         for key, value in fields.items():
             setattr(member, key, value)
+        # said now, so it goes on the part even where nothing else changes
+        member._material_said = "material" in fields
         if renamed and member.part:
             # renamed for what it is now, not made again: whatever was
             # put on the part after the member goes with it
@@ -2302,12 +2321,29 @@ def add_treatment(frame_doc, kind: str, members: Sequence[int],
 
 def remove_treatments(frame_doc, member_ids: Sequence[int]) -> int:
     """Remove End Treatments: every treatment on these members goes, and
-    the members are as Insert Frame made them again.  Returns how many."""
+    the members are as Insert Frame made them again. A treatment that also
+    holds other joints keeps those: a ring mitred in one go loses only the
+    corners the picked members are at.  Returns how many were touched."""
     fd = frame_doc.frame
     picked = set(member_ids)
-    keep = [t for t in fd.treatments
-            if not (picked & (set(t.members) | set(t.others)))]
-    gone = len(fd.treatments) - len(keep)
+    keep, gone = [], 0
+    for t in fd.treatments:
+        if not picked & (set(t.members) | set(t.others)):
+            keep.append(t)
+            continue
+        gone += 1
+        if t.kind == "miter":
+            t.members = [i for a, b in zip(t.members[0::2], t.members[1::2])
+                         if a not in picked and b not in picked
+                         for i in (a, b)]
+        else:
+            t.members = [i for i in t.members if i not in picked]
+            had = bool(t.others)
+            t.others = [i for i in t.others if i not in picked]
+            if had and not t.others:
+                continue
+        if t.members:
+            keep.append(t)
     fd.treatments = keep
     sync(frame_doc)
     frame_doc.save(frame_doc.path)

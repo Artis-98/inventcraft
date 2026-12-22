@@ -120,8 +120,8 @@ def plan(frame, args):
     parts = []
     for mid in ids:
         geo, info = geos.get(mid), ends.get(mid)
-        if geo is None or geo.member.error or not info or info["cuts"] or info["notches"]:
-            raise ValueError("Member %s needs straight, square-cut ends." % mid)
+        if geo is None or geo.member.error or not info or info["notches"]:
+            raise ValueError("Member %s needs straight ends with no notches." % mid)
         occ = frame.occurrence(geo.member.occurrence)
         if not occ or occ.suppressed:
             raise ValueError("Member %s is unavailable." % mid)
@@ -130,6 +130,13 @@ def plan(frame, args):
                                ("end", geo.length+info["extend_b"], 1)):
             if end not in ("both", label):
                 continue
+            # a cut across the end is square; one leaning over takes no plate
+            for cut in info["cuts"]:
+                if cut[5]*sign <= 0:
+                    continue
+                if abs(cut[5]) < 1-1e-6:
+                    raise ValueError("Member %s is not cut square at its %s." % (mid, label))
+                z = min(z*sign, cut[2]*sign)*sign
             name = "End plate %d %s" % (mid, label)
             if any(o.label.split(":")[0] == name for o in frame.occurrences):
                 raise ValueError(name+" already exists.")

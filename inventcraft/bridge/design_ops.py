@@ -570,6 +570,48 @@ def _frame_occurrence(d: AssemblyDocument, frame: Any):
     return o, path
 
 
+def _frame_files(fpath: str) -> List[str]:
+    """The folders a change to a frame writes in."""
+    base = os.path.dirname(os.path.abspath(fpath))
+    return [base, os.path.join(base, "OldVersions")]
+
+
+def _new_frame_files(d: AssemblyDocument) -> List[str]:
+    """The folder the next new frame of an assembly gets."""
+    number = 1
+    while os.path.exists(frames.frame_folder(d, number)):
+        number += 1
+    folder = frames.frame_folder(d, number)
+    parent = os.path.dirname(folder)
+    # the folder of all its frames comes with the first one
+    return [folder] if os.path.isdir(parent) else [parent]
+
+
+def _frame_material(name: Any) -> str:
+    """A material the library has, by its own spelling."""
+    from ..core import materials
+    name = str(name or "").strip()
+    held = materials.library().materials
+    known = {m.lower(): m for m in held}
+    if name and name.lower() not in known:
+        raise BridgeError("UNKNOWN_MATERIAL", "no material %r" % name,
+                          ops._material_hints(name, held))
+    return known[name.lower()] if name else ""
+
+
+def _unweighed(frame_doc) -> List[str]:
+    """Members nobody said a material for: they weigh as water."""
+    bare = [m.id for m in frame_doc.frame.members if not m.material
+            and frames.family(m.family).kind not in frames.KIND_MATERIALS
+            and frames.family(m.family).kind not in frames.ROUTED_KINDS]
+    return [] if not bare else [
+        "member%s %s ha%s no material, so the weight is wrong: "
+        "frame_tool(action=\"change\", args={\"members\": %s, "
+        "\"material\": \"Steel, Mild\"})" % (
+            "" if len(bare) == 1 else "s", ", ".join(map(str, bare)),
+            "s" if len(bare) == 1 else "ve", bare)]
+
+
 def _member_rows(frame_doc, sketches=None) -> List[Dict[str, Any]]:
     fd = frame_doc.frame
     if sketches is None:
@@ -639,6 +681,7 @@ def frame_insert(ws: Workspace, doc: str = "", skeleton: Any = "",
     if not dry_run:
         for target in (os.path.join(d.base_dir, d.title),):
             ops._refuse_app_file(target, app_open, "writing the frame in it")
+    material = _frame_material(material)
     box: Dict[str, Any] = {}
 
     def mutate():
@@ -647,7 +690,8 @@ def frame_insert(ws: Workspace, doc: str = "", skeleton: Any = "",
             offset_a=offset_a, offset_b=offset_b, rotate=rotate,
             mirror=mirror, merge=merge, material=material,
             frame_occurrence=frame_occ)
-        box["problems"] = problems
+        box["problems"] = list(problems) + (
+            _unweighed(frame_doc) if not material else [])
         d.rebuild()
         return frame_doc, occ
 
@@ -668,7 +712,9 @@ def frame_insert(ws: Workspace, doc: str = "", skeleton: Any = "",
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "frame_insert",
-                           expected_revision))
+                           expected_revision, _frame_files(component_file(
+                               d, frame_occ)) if frame_occ is not None
+                           else _new_frame_files(d)))
 
 
 def _corner_pairs(frame_doc, sketches, within: Optional[Sequence[int]]
@@ -799,12 +845,13 @@ def frame_treat(ws: Workspace, doc: str = "", frame: Any = "",
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "frame_treat",
-                           expected_revision))
+                           expected_revision, _frame_files(fpath)))
 
 
 def _end_angles(part_doc) -> Tuple[float, float, List[str]]:
-    """How far from square each end of a member is cut, in degrees, and
-    what else is done to it."""
+    """How far from square each end of a member is cut, in degrees, how the
+    two cuts lie to each other, and what else is done to it."""
+    from ..core import samepiece
     from ..core.features import FrameEndsFeature
     cut = next((f for f in part_doc.features
                 if isinstance(f, FrameEndsFeature)), None)
@@ -815,12 +862,19 @@ def _end_angles(part_doc) -> Tuple[float, float, List[str]]:
     except (TypeError, ValueError):
         length = 0.0
     angles = {"a": 0.0, "b": 0.0}
+    ways = {}
+    several = []
     for c in cut.cuts or []:
         z, nz = float(c[2]), float(c[5])
         end = "a" if z < (length + float(cut.extend_a) - float(
             cut.extend_b)) / 2.0 - float(cut.extend_a) else "b"
         angles[end] = math.degrees(math.acos(min(1.0, abs(nz))))
-    extra = []
+        if end in ways:
+            several.append(end)
+        ways[end] = tuple(float(v) for v in c[3:6])
+    extra = [t for t in [samepiece.lean(ways.get("a"), ways.get("b"))] if t]
+    if several:
+        extra.append("more than one cut at an end: see its part")
     if cut.notches:
         extra.append("%d notch(es)" % len(cut.notches))
     return angles["a"], angles["b"], extra
@@ -871,26 +925,40 @@ def cut_list(ws: Workspace, doc: str = "", frame: Any = "", path: str = "",
                 length = 0.0
             a, b, extra = _end_angles(part)
             mass = core_bom.mass_grams(ppath, d.library)
-            pieces.append({"frame": o.name, "member": m.id,
+            fam = frames.family(m.family)
+            pieces.append({"body": d.library.shape(ppath), "kind": fam.kind,"frame": o.name, "member": m.id,
                            "profile": m.size, "family": m.family,
                            "length": _num(length, 2),
                            "end_a": _num(a, 2), "end_b": _num(b, 2),
                            "extra": extra,
                            "material": m.material or part.material,
                            "mass_g": None if mass is None else _num(mass, 1)})
-    grouped: Dict[Tuple, Dict[str, Any]] = {}
-    for p in pieces:
-        key = (p["profile"], p["family"], round(p["length"], 1),
-               round(p["end_a"], 1), round(p["end_b"], 1),
-               tuple(p["extra"]))
-        g = grouped.setdefault(key, {
+    from ..core import samepiece
+
+    def same(p, q) -> bool:
+        """One line of the list: cut from the same bar, to the same piece,
+        whichever way round it was drawn."""
+        if any(p[k] != q[k] for k in ("profile", "family", "material")) \
+                or abs(p["length"] - q["length"]) > 0.05:
+            return False
+        for one in (p, q):
+            if "piece" not in one:
+                one["piece"] = None if one["body"] is None else \
+                    samepiece.Piece(one["body"], one["kind"])
+        if p["piece"] is None or q["piece"] is None:
+            return (p["end_a"], p["end_b"], p["extra"]) == (
+                q["end_a"], q["end_b"], q["extra"])
+        return p["piece"].same(q["piece"])
+    grouped = []
+    for g in samepiece.grouped(pieces, same):
+        p = g[0]
+        grouped.append({
             "profile": p["profile"], "family": p["family"],
-            "length": p["length"], "end_a": p["end_a"], "end_b": p["end_b"],
-            "extra": p["extra"], "qty": 0, "members": [],
+            "material": p["material"], "length": p["length"],
+            "end_a": p["end_a"], "end_b": p["end_b"], "extra": p["extra"],
+            "qty": len(g), "members": [(q["frame"], q["member"]) for q in g],
             "mass_each_g": p["mass_g"]})
-        g["qty"] += 1
-        g["members"].append((p["frame"], p["member"]))
-    rows = sorted(grouped.values(), key=lambda r: (
+    rows = sorted(grouped, key=lambda r: (
         r["profile"], -r["length"], r["end_a"], r["end_b"]))
     for i, r in enumerate(rows):
         r["item"] = i + 1
@@ -914,11 +982,13 @@ def cut_list(ws: Workspace, doc: str = "", frame: Any = "", path: str = "",
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["item", "profile", "length_mm", "end_a_deg",
-                        "end_b_deg", "qty", "mass_each_g", "notes"])
+                        "end_b_deg", "qty", "mass_each_g", "notes",
+                        "material"])
             for r in rows:
                 w.writerow([r["item"], r["profile"], r["length"],
                             r["end_a"], r["end_b"], r["qty"],
-                            r["mass_each_g"], "; ".join(r["extra"])])
+                            r["mass_each_g"], "; ".join(r["extra"]),
+                            r["material"]])
         out["path"] = path
     out["summary"] = "cut list | %d piece%s in %d line%s | %s" % (
         len(pieces), "" if len(pieces) == 1 else "s", len(rows),
@@ -1487,6 +1557,8 @@ def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
         members = [int(i) for i in (args.get("members") or [])]
         if action == "change":
             fields = {k: v for k, v in args.items() if k != "members"}
+            if "material" in fields:
+                fields["material"] = _frame_material(fields["material"])
             if not members or not fields:
                 raise BridgeError("BAD_VALUE", "members, and what to "
                                   "change: %s" % ", ".join(
@@ -1528,7 +1600,7 @@ def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "frame_tool",
-                           expected_revision))
+                           expected_revision, _frame_files(fpath)))
 
 
 SHEET_TOOL_ACTIONS = {
