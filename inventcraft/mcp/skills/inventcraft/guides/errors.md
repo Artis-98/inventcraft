@@ -97,6 +97,7 @@ passed `keep_partial`.
 | `PATH_NOT_ALLOWED` | A file path outside the folders the server may touch: the client's MCP roots when it gives them, else the project folder and the --allow-dir folders. | Use a path inside one of the allowed folders (the error lists them), or ask the user to start the server with --allow-dir <folder>. |
 | `PLUGIN_OFF` | The file is opened by a plugin that comes with InventCraft and is switched off. | Ask the user to switch it on: Plugins tab > Manage Plugins > Switch On. Agents do not switch plugins. |
 | `PROFILE_NOT_CLOSED` | The sketch has no closed region. | Use rect, circle or polygon entities, or a closed polyline; sketch_status() lists regions. |
+| `READ_ONLY` | The key this agent connects with over the network may only look. | Use the tools that change nothing; for more, the user makes a key that is not read-only. |
 | `RENDER_FAILED` | The drawing could not be made. | Is there a solid? inspect() says. |
 | `REPLACE_TREE_REQUIRED` | parametrize() on a part that already has a feature tree of its own, which it would delete. Nothing was changed. | Pass replace_tree=true only if the user wants that tree replaced. |
 | `SAFE_MODE` | safe_mode refused an import, a file access or a dunder. | Do without it, or run without safe_mode (the server started with --code full). |

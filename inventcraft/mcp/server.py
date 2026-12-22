@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import threading
 import time
 from typing import Annotated, Any, Dict, List, Optional, Tuple, Union
@@ -3964,44 +3965,52 @@ def _loopback(host: str) -> bool:
         return False
 
 
-class _BearerToken:
-    """ASGI middleware: every HTTP request must carry the token."""
-
-    def __init__(self, app: Any, token: str) -> None:
-        self.app = app
-        self.expected = ("Bearer " + token).encode("utf-8")
-
-    async def __call__(self, scope, receive, send) -> None:
-        if scope.get("type") == "http":
-            import hmac
-            given = dict(scope.get("headers") or ()).get(b"authorization",
-                                                         b"")
-            if not hmac.compare_digest(given, self.expected):
-                await send({"type": "http.response.start", "status": 401,
-                            "headers": [(b"content-type", b"text/plain"),
-                                        (b"www-authenticate", b"Bearer")]})
-                await send({"type": "http.response.body",
-                            "body": b"missing or wrong token"})
-                return
-        await self.app(scope, receive, send)
-
-
 def _http_app(bind: str, token: str) -> Any:
-    """The streamable-HTTP app, behind the token when there is one."""
+    """The streamable-HTTP app, behind the login when there is a token or
+    a key for anybody."""
+    from . import access
     app = server.streamable_http_app(host=bind)
-    return _BearerToken(app, token) if token else app
+    if not token and not access.keys():
+        return app
+    readers = [t.name for t in server._tool_manager.list_tools()
+               if t.annotations and t.annotations.read_only_hint]
+    return access.Login(app, token, readers)
 
 
-def _serve_http(bind: str, port: int, token: str) -> None:
+def _serve_http(bind: str, port: int, token: str, cert: str = "",
+                cert_key: str = "") -> None:
     import uvicorn
     uvicorn.run(_http_app(bind, token), host=bind, port=port,
-                log_level="warning")
+                log_level="warning", ssl_certfile=cert or None,
+                ssl_keyfile=cert_key or None)
+
+
+def _until_closed() -> None:
+    """End with whoever started this: when its end of our input closes."""
+    import threading
+
+    def wait() -> None:
+        try:
+            while sys.stdin.buffer.read(1024):
+                pass
+        except (OSError, ValueError, AttributeError):
+            pass
+        for part in (host.stop, gui.close):
+            try:
+                part()
+            except Exception:                           # noqa: BLE001
+                pass
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     if argv and argv[0] in ("install-skill", "write-skill"):
         from . import skills
         return skills.main(list(argv))
+    if argv and argv[0] == "access":
+        from . import access
+        return access.main(list(argv[1:]))
     if argv and argv[0] == "part":
         from . import part_job
         return part_job.main(argv[1:])
@@ -4044,6 +4053,16 @@ def main(argv: Optional[List[str]] = None) -> int:
              "off the command line). Required when --bind is not this "
              "machine's own address.")
     parser.add_argument(
+        "--https", action="store_true",
+        help="HTTPS with a certificate made for this computer; the other "
+             "one needs a copy of it (access new says where it is)")
+    parser.add_argument(
+        "--tls-cert", default="", metavar="FILE",
+        help="HTTPS with a certificate of your own, and --tls-key its key")
+    parser.add_argument("--tls-key", default="", metavar="FILE")
+    parser.add_argument("--until-closed", action="store_true",
+                        help=argparse.SUPPRESS)
+    parser.add_argument(
         "--code", default="safe", choices=("safe", "full", "off"),
         help="agent code (run_script, build_project code, code features in "
              "a headless host): safe (default) checks it against the safe-"
@@ -4069,11 +4088,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     codepolicy.set_mode("off" if args.no_code else args.code)
     codepolicy.set_asks(args.code_ask == "yes")
     token = args.token or os.environ.get("INVENTCRAFT_MCP_TOKEN", "")
-    if args.transport == "streamable-http" and not token \
-            and not _loopback(args.bind):
-        parser.error("--bind %s lets other machines reach the server, and "
-                     "it has no login: give a --token (or set "
-                     "INVENTCRAFT_MCP_TOKEN), or bind 127.0.0.1" % args.bind)
+    cert = cert_key = ""
+    if args.transport == "streamable-http":
+        from . import access
+        if not token and not _loopback(args.bind) and not access.keys():
+            parser.error(
+                "--bind %s lets other machines reach the server, and it has "
+                "no login: make a key with 'access new <name>' (or give a "
+                "--token, or set INVENTCRAFT_MCP_TOKEN), or bind 127.0.0.1"
+                % args.bind)
+        if bool(args.tls_cert) != bool(args.tls_key):
+            parser.error("--tls-cert and --tls-key go together")
+        if args.tls_cert:
+            cert, cert_key = args.tls_cert, args.tls_key
+        elif args.https:
+            cert, cert_key = access.certificate()
+        elif not _loopback(args.bind):
+            print("Without --https the key and your models cross the "
+                  "network where others on it can read them.",
+                  file=sys.stderr)
     if args.selftest:
         from . import selftest
         return selftest.run()
@@ -4085,7 +4118,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     HOST_MODE = args.host
     try:
         if args.transport == "streamable-http":
-            _serve_http(args.bind, args.port, token)
+            if args.until_closed:
+                _until_closed()
+            _serve_http(args.bind, args.port, token, cert, cert_key)
         else:
             server.run(args.transport)
     finally:

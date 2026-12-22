@@ -94,6 +94,8 @@ a = Analysis(
         # imported where the Machine panel opens a link
         "PySide6.QtSerialPort", "PySide6.QtWebSockets",
         "cryptography.hazmat.primitives.asymmetric.ed25519",
+        # and the network certificate for agents (mcp/access.py)
+        "cryptography.x509", "cryptography.hazmat.primitives.asymmetric.ec",
     ],
     excludes=excludes,
     noarchive=False,

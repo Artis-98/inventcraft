@@ -578,6 +578,21 @@ class PreferencesDialog(QtWidgets.QDialog):
 
         connect.clicked.connect(start)
 
+        elsewhere = QtWidgets.QPushButton("Agents on Other Computers...")
+        elsewhere.setToolTip("Let an agent on another computer in your "
+                             "network work here, with a key of its own")
+
+        def others():
+            from .agents_elsewhere import AgentsElsewhereDialog
+            window = self.parent()
+            while window is not None and not hasattr(window, "agent_bridge"):
+                window = window.parent()
+            AgentsElsewhereDialog(window or self, self).exec()
+
+        elsewhere.clicked.connect(others)
+        outer.addWidget(elsewhere, 0, QtCore.Qt.AlignLeft)
+        self.elsewhere_btn = elsewhere
+
         where = QtWidgets.QLabel(
             "Pairing secret, readable only by you, removed when this is "
             "turned off or the program closes:\n%s" % pairing.pairing_path())

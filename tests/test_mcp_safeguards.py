@@ -349,7 +349,8 @@ if server is not None:
     async def inner(scope, receive, send):
         reached.append(scope["path"])
 
-    guarded = server._BearerToken(inner, "s3cret")
+    from inventcraft.mcp import access
+    guarded = access.Login(inner, "s3cret")
     sent = ask(guarded, [])
     check("no token: 401, and the server is not reached",
           sent and sent[0]["status"] == 401 and not reached, sent)
@@ -360,7 +361,7 @@ if server is not None:
     check("the right token reaches the server", reached == ["/mcp"], reached)
     check("no token configured: the app is served as it is",
           server._http_app("127.0.0.1", "").__class__.__name__
-          != "_BearerToken")
+          != "Login")
 
     print("asking the user, through a client")
     asyncio.run(through_a_client())

@@ -268,6 +268,10 @@ KINDS: Dict[str, Tuple[str, str]] = {
                        "simplify the script."),
     "SCRIPT_UNSUPPORTED": ("The script changed something that cannot be "
                            "applied as ops.", "The message says what."),
+    "READ_ONLY": ("The key this agent connects with over the network may "
+                  "only look.",
+                  "Use the tools that change nothing; for more, the user "
+                  "makes a key that is not read-only."),
     "SAFE_MODE": ("safe_mode refused an import, a file access or a "
                   "dunder.", "Do without it, or run without safe_mode "
                   "(the server started with --code full)."),

@@ -125,6 +125,8 @@ a = Analysis(
         # cryptography is used only through a late import when a release
         # signature is checked, so nothing static points at it
         "cryptography.hazmat.primitives.asymmetric.ed25519",
+        # and the network certificate for agents (mcp/access.py)
+        "cryptography.x509", "cryptography.hazmat.primitives.asymmetric.ec",
     ],
     excludes=excludes,
     noarchive=False,

@@ -951,12 +951,42 @@ HTTP:
 python -m inventcraft.mcp --transport streamable-http --port 8000
 ```
 
-serves `http://127.0.0.1:8000/mcp`, on this machine only. `--bind` changes
-the address, and an address other machines can reach needs a token: the
-server refuses to start without one. Set `INVENTCRAFT_MCP_TOKEN` (or pass
-`--token`), and clients send `Authorization: Bearer <token>`; any request
-without it gets 401. The server has your files, so keep the token secret.
-It is one user's tool: there are no
-per-client sessions or accounts, and every connection shares the same
-documents. A smoke test starts it, lists the tools, and checks that the
-machine's network address is not reachable.
+serves `http://127.0.0.1:8000/mcp`, on this machine only, for any program on
+it.
+
+### Agents on other computers
+
+In the app: **Preferences > AI > Agents on Other Computers**. Choose the
+folder they may use, make a key for each computer, and switch it on. It runs
+while the window is open, works in that window when *Allow agents* is on and
+in the background when it is not, and the key's window says what to do on the
+other computer.
+
+Without the app, on a server say:
+
+```bash
+python -m inventcraft.mcp access new "Laptop" --days 90
+python -m inventcraft.mcp access new "Reviewer" --read-only
+python -m inventcraft.mcp --transport streamable-http --bind 0.0.0.0 --https --allow-dir /cad
+```
+
+`access new` prints the key, once, with the command for Claude Code and the
+settings for other clients. `access list` shows who has one and when it was
+last used, `access revoke "Laptop"` takes one back, which works at once on a
+running server.
+
+* An address other machines can reach is refused until there is a key (or a
+  `--token`, one secret for everybody, as before).
+* A `--read-only` key can open documents and call the tools that change
+  nothing. Everything else answers `READ_ONLY`.
+* Keys are 256 random bits. Only their hashes are kept, in
+  `agent-keys.json` in your settings folder, readable by you alone.
+* `--https` uses a certificate made for this computer. The other one has to
+  trust a copy of it, `agent-server.pem`: for Claude Code and other Node
+  programs, `NODE_EXTRA_CA_CERTS=<the file>`. `--tls-cert` and `--tls-key`
+  take one of your own instead, from Tailscale or Let's Encrypt say, and then
+  the other computer needs nothing.
+* Ten wrong keys from one address and it waits a minute. A session can only
+  be carried on with the key that began it.
+* Everyone connected shares the same documents. Do not open the port to the
+  internet: use a private network or a VPN.
