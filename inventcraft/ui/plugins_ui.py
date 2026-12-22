@@ -435,6 +435,7 @@ class ManageDialog(QtWidgets.QDialog):
         for text, slot in (("New Plugin...", self.new_plugin),
                            ("Reload", self.reload),
                            ("Trust and Load", self.trust),
+                           ("Test", self.test),
                            ("Open Plugins Folder", self.open_folder),
                            ("Guide", self.show_guide)):
             b = QtWidgets.QPushButton(text)
@@ -496,6 +497,8 @@ class ManageDialog(QtWidgets.QDialog):
                                    html.escape(p.version))]
         if p.description:
             parts.append(html.escape(p.description))
+        from ..core import plugincheck
+        parts.append(html.escape(plugincheck.standing(p)))
         if p.author or p.homepage:
             parts.append("By " + link(p.author or p.homepage,
                                       p.homepage))
@@ -576,6 +579,33 @@ class ManageDialog(QtWidgets.QDialog):
         build_tabs(self.host)
         self.host._sync_plugin_tabs()
         self.fill()
+
+    def test(self):
+        """Every builder of the picked plugin run with its defaults, and
+        the outcome kept with it (core/plugincheck.py)."""
+        from ..core import plugincheck, plugins
+        r = self.table.currentRow()
+        if r < 0:
+            return None
+        p = plugins.registry().plugins[self.ids[r]]
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            report = plugincheck.check(p.id, progress=lambda text: (
+                self.details.setPlainText("Trying %s..." % text),
+                self.details.repaint()))
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if p.loaded:
+            try:
+                plugincheck.stamp(p, report)
+            except OSError:
+                pass        # one that ships, where programs are kept
+        self.show_details()
+        import html
+        self.details.append("<p><b>%s</b></p><p>%s</p>" % (
+            html.escape(report.summary()),
+            "<br>".join(html.escape(k) for k in report.lines())))
+        return report
 
     def open_folder(self) -> str:
         from ..core import plugins

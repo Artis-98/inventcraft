@@ -207,6 +207,18 @@ Every builder and command takes:
   it is made for you, in parts and assemblies.
 * `panel`: the group on the tab; your plugin's name when not given.
 
+## Testing it, and the gallery
+
+**Manage Plugins, Test** runs every builder with its default answers and
+checks what it makes, then notes in the plugin's `tested.json` which
+version of InventCraft it works with. Manage Plugins shows that note to
+whoever installs it. Commands are not run by the test: one may write files
+or start a machine, so try those yourself.
+
+The plugins page on ic.iiteg.com shows each plugin with a picture of what
+it makes and the version it was tested with. To have yours looked at for
+it, open an issue on GitHub with a link to the plugin.
+
 ## When something goes wrong
 
 * Manage Plugins shows each plugin's state: loaded, waiting for you to

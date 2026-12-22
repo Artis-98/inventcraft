@@ -4,7 +4,7 @@
  "version": "1.0",
  "api": 1,
  "entry": "plugin.py",
- "description": "A simple carcass from its outside sizes: two sides, top, bottom, back and shelves, each a solid of its own, held by parameters so it resizes later.",
+ "description": "Cabinets and whole kitchens from their sizes: every panel a part of its own, held by parameters so it resizes later, with a parts list for the saw.",
  "author": "IITEG",
  "homepage": "https://ic.iiteg.com"
 }
