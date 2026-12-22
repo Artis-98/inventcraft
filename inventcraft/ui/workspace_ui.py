@@ -31,7 +31,7 @@ def catalogue(ribbon) -> Dict[str, Dict[str, Any]]:
                 where = {"button": b, "tab": tab_key, "tab_label": label,
                          "panel": panel.title}
                 if isinstance(b, RibbonSplitButton):
-                    for key, icon_name, head, sub in b.options:
+                    for key, icon_name, head, sub, *_w in b.options:
                         out["%s|%s|#%s" % (tab_key, panel.title, key)] = \
                             dict(where, name=_flat("%s %s" % (head, sub)),
                                  icon=icons.icon(icon_name, 26), option=key,

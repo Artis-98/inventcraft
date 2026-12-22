@@ -75,6 +75,14 @@ DESCRIPTIONS = {
                   "pattern square or triangle, cell, web, margin round "
                   "the edge and holes, corner radius, depth 0 = through. "
                   "Webs under 0.8 mm are refused.",
+    "face_pattern": "Cells over a face, flat or curved (refs: the face): "
+                    "pattern hex, voronoi (seed), square, diamond, "
+                    "triangle, circle or slot; mode through (the wall "
+                    "behind it), recess, raise or ribs (the webs raised), "
+                    "depth for those three; cell across flats, web between, "
+                    "margin from the edges, corner radius (slower on a "
+                    "curve), angle (not round a whole tube), partial "
+                    "false: whole cells only.",
     "boss": "Screw posts at a sketch's points: outer, hole, height, "
             "hole_depth (0 = all), ribs gussets with rib_thickness and "
             "rib_length; flip builds the other way.",

@@ -447,3 +447,43 @@ def _sep5():
 @model("sep_body")
 def _sep6():
     _separate((0, 3, 2, 5, 1, 4, 3, 0, 2, 5, 1, 4), True)
+
+
+# ------------------------------------------------------- face pattern
+
+
+@model("face_pattern")
+def _face_pattern():
+    # a tube with hexagons in its wall, their walls in the accent: one
+    # cutter, and only the side the camera is on
+    tube = cyl("Tube", 1.0, 1.9, mat="grey", segments=64)
+    boolean(tube, cutter("Bore", _bm_rod(0.72, 0.8, (0, 0, 1.9)), "grey"))
+    whole = bmesh.new()
+    for j, z in enumerate((0.4, 0.95, 1.5)):
+        for i in range(-2, 3):
+            a = math.pi / 4 + (i + (j % 2) / 2.0) * 0.72
+            one = bpy.data.meshes.new("Hex")
+            bm = _bm_hex(0.29, 0.5, a, z)
+            bm.to_mesh(one)
+            whole.from_mesh(one)
+    boolean(tube, cutter("Cells", whole, "accent"))
+
+
+def _bm_rod(r, h, at):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=96, radius1=r,
+                          radius2=r, depth=h)
+    bmesh.ops.translate(bm, vec=at, verts=bm.verts)
+    return bm
+
+
+def _bm_hex(r, h, a, z):
+    from mathutils import Matrix, Vector
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=r,
+                          radius2=r, depth=h)
+    turn = Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(
+        math.pi / 2, 4, "Y")
+    bm.transform(Matrix.Translation(Vector((
+        1.03 * math.cos(a), 1.03 * math.sin(a), z))) @ turn)
+    return bm

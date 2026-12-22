@@ -2439,6 +2439,52 @@ class LighteningDialog(FieldsDialog):
     )
 
 
+class FacePatternDialog(FieldsDialog):
+    TITLE, ICON = "Face Pattern", "face_pattern"
+    FACE_PROMPT = "Select a face, flat or curved"
+    NOTE = ("Hexagons, Voronoi and other cells over a face. Round a tube a "
+            "whole number of cells goes round, so there is no seam.")
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        from ..core import facepattern as fp
+        self.FIELDS = (
+            ("refs", "Face", "face", None, "The face the cells go on"),
+            ("pattern", "Pattern", "choice", fp.PATTERNS, ""),
+            ("mode", "Make", "choice", fp.MODES, ""),
+            ("cell", "Cell", "expr", None, "How big a cell is, across its "
+             "flats; round a tube a little more or less, to close up"),
+            ("web", "Web", "expr", None, "Material between two cells"),
+            ("margin", "Margin", "expr", None,
+             "Kept clear along the face's edges and holes"),
+            ("corner", "Corner radius", "expr", None,
+             "Rounded cells take several times longer on a curved face"),
+            ("depth", "Depth", "expr", None,
+             "How deep, or how high; not used cutting through"),
+            ("angle", "Angle", "deg", None, "The pattern turned; not round "
+             "a whole tube, where it has to meet itself"),
+            ("seed", "Variation", "int", (1, 9999),
+             "Voronoi: another number, another layout"),
+            ("partial", "Part cells at the edges", "bool", None,
+             "Off: only whole cells"),
+        )
+        super().__init__(host, feature, is_new, snapshot)
+
+    def load(self):
+        super().load()
+        self._sort_fields()
+
+    def store(self):
+        super().store()
+        self._sort_fields()
+
+    def _sort_fields(self):
+        """Only what the pattern and mode chosen make use of."""
+        for attr, used in (("depth", self.feature.mode != "through"),
+                           ("seed", self.feature.pattern == "voronoi"),
+                           ("corner", self.feature.pattern != "circle")):
+            self.widgets[attr][0].setEnabled(used)
+
+
 class BossDialog(FieldsDialog):
     TITLE, ICON = "Boss", "extrude"
     NOTE = ("A screw post: a round pillar standing up from the part with "
@@ -2534,6 +2580,11 @@ class PunchDialog(FieldsDialog):
             ("flip", "Other way", "bool", None, ""),
         )
         super().__init__(host, feature, is_new, snapshot)
+
+
+def _face_pattern_feature():
+    from ..core.facepattern import FacePatternFeature
+    return FacePatternFeature
 
 
 def _punch_feature():
@@ -6160,6 +6211,7 @@ DIALOGS = {
     TeardropFeature: TeardropDialog,
     BedSplitFeature: BedSplitDialog,
     LighteningFeature: LighteningDialog,
+    _face_pattern_feature(): FacePatternDialog,
     BossFeature: BossDialog,
     SnapFitFeature: SnapFitDialog,
     GrillFeature: GrillDialog,

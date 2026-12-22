@@ -1031,6 +1031,14 @@ if _loading is None or hasattr(_loading, "PunchFeature"):
 # itself when it is done (see the end of punches.py)
 
 
+_cells = _sys.modules.get(__package__ + ".facepattern")
+if _cells is None or hasattr(_cells, "FacePatternFeature"):
+    from .facepattern import FacePatternFeature  # noqa: E402
+    if FacePatternFeature not in PRINT_FEATURES:
+        PRINT_FEATURES = PRINT_FEATURES + (FacePatternFeature,)
+# else facepattern was imported first, and registers itself at its end
+
+
 def _register() -> None:
     """Every print feature known as a feature type, this module imported
     first or not (features.py skips it while this one is still loading)."""

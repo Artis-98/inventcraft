@@ -68,6 +68,8 @@ SYNONYMS: Dict[str, Sequence[str]] = {
     "Boss": ("screw post", "standoff", "insert post"),
     "Rest": ("pad", "pocket", "landing"),
     "Grill": ("vent", "slots", "living hinge"),
+    "Face Pattern": ("honeycomb", "hexagon", "voronoi", "perforate", "grid",
+                     "texture"),
     "Lip": ("groove", "case rim", "seal"),
     "Knurl": ("grip", "diamond"),
     "Make Manual": ("instructions", "assembly manual"),
@@ -202,7 +204,7 @@ def ribbon_commands(ribbon) -> List[Command]:
                 continue                # the same commands over again
             for b in panel.findChildren(QtWidgets.QToolButton):
                 if isinstance(b, rb.RibbonSplitButton):
-                    for key, _icon, head, sub in b.options:
+                    for key, _icon, head, sub, *_w in b.options:
                         out.append(Command(head, title, label, panel.title,
                                            sub, b, key))
                     continue

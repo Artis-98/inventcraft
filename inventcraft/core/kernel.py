@@ -4180,7 +4180,14 @@ def thicken_face(face: TopoDS_Shape, thickness: float) -> TopoDS_Shape:
     for solid in explore(shape, TopAbs_SOLID):
         BRepLib.OrientClosedSolid_s(TopoDS.Solid_s(solid))
     if volume(shape) < 0:
-        shape.Reverse()
+        # a face that closes on itself comes out inside out.  Its shell is
+        # turned and made a solid again: a solid merely marked reversed is
+        # one a cut takes everything from
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+        turned = [BRepBuilderAPI_MakeSolid(
+            TopoDS.Shell_s(shell.Reversed())).Solid()
+            for shell in explore(shape, TopAbs_SHELL)]
+        shape = turned[0] if len(turned) == 1 else compound(turned)
     return shape
 
 

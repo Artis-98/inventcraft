@@ -1702,6 +1702,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         from ..core import printfeatures as pf
         from ..core import printjoints as pj
+        from ..core.facepattern import FacePatternFeature
 
         def printed(panel, rows, big=()):
             for icon, label, tip, cls in rows:
@@ -1739,6 +1740,9 @@ class MainWindow(QtWidgets.QMainWindow):
         printed(panel, (
             ("hole", "Lightening", "Windows through a plate, with a "
              "minimum web", pf.LighteningFeature),
+            ("face_pattern", "Face Pattern", "Hexagons, Voronoi and other "
+             "cells over a flat or curved face: cut through, sunk or raised",
+             FacePatternFeature),
             ("rib", "Rib", "A stiffening rib along sketch lines, down "
              "to the next face", pj.RibFeature),
             ("extrude", "Boss", "A screw post with ribs round its foot, "
