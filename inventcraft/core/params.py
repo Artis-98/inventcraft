@@ -211,6 +211,18 @@ def evaluate(expression: Any, scope: Optional[Dict[str, float]] = None) -> float
 # --------------------------------------------------------------------------
 
 
+def _control(data: Any) -> Optional[Dict[str, Any]]:
+    """A control from a file: one that makes no sense is left out rather
+    than stopping the file from opening."""
+    if not data:
+        return None
+    from .customize import check
+    try:
+        return check(data)
+    except ValueError:
+        return None
+
+
 @dataclass
 class Parameter:
     """A single named model parameter."""
@@ -226,11 +238,14 @@ class Parameter:
     link_file: str = ""
     link_name: str = ""
     link_error: str = ""
+    # how the Customize panel asks for it (customize.py); None: it does not
+    control: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             **({"linked": {"file": self.link_file, "name": self.link_name}}
                if self.link_file else {}),
+            **({"control": dict(self.control)} if self.control else {}),
             "name": self.name,
             "expression": self.expression,
             "unit": self.unit,
@@ -244,6 +259,7 @@ class Parameter:
             expression=str(data.get("expression", "0")),
             unit=data.get("unit", "mm"),
             comment=data.get("comment", ""),
+            control=_control(data.get("control")),
             link_file=str((data.get("linked") or {}).get("file", "")),
             link_name=str((data.get("linked") or {}).get("name", "")),
         )

@@ -464,6 +464,8 @@ def _parameters(document: Document) -> List[Dict[str, Any]]:
                 "value": round(p.value, 6)}
         if p.comment:
             item["comment"] = p.comment
+        if p.control:
+            item["control"] = p.control
         if p.link_file:
             item["linked"] = {"file": p.link_file, "name": p.link_name}
             if p.link_error:

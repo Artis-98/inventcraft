@@ -87,3 +87,11 @@ write("weld_report", *corner, page,
 write("make_check", rect(4, 3, 14, 18, "#f4f5f7", 1),
       line("M6.8 7.2H15M6.8 10.4H12", GREY, 1.3),
       line("M9.5 15.5L13 19L20.5 10.5", GOLD, 2.6))
+
+# a part, and the sliders that change it
+write("customize", rect(5, 2.8, 14, 8, GREY, 1),
+      line("M3.5 15.2H20.5M3.5 20H20.5", DARK, 1.8),
+      '<circle cx="15" cy="15.2" r="2.3" fill="%s" stroke="%s" />'
+      % (GOLD, LINE),
+      '<circle cx="8.5" cy="20" r="2.3" fill="%s" stroke="%s" />'
+      % (GOLD, LINE))

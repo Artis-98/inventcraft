@@ -487,3 +487,18 @@ def _bm_hex(r, h, a, z):
     bm.transform(Matrix.Translation(Vector((
         1.03 * math.cos(a), 1.03 * math.sin(a), z))) @ turn)
     return bm
+
+
+@model("customize")
+def _customize():
+    """A part, and two sliders in front of it."""
+    box_object("part", 1.7, 0.7, 1.0, at=(0, -0.5, 0.5))
+    for y, at in ((0.12, -0.42), (0.78, 0.42)):
+        rod("rail", (-0.95, y, 0.16), (0.95, y, 0.16), 0.085)
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=20,
+                                  radius=0.3)
+        bmesh.ops.translate(bm, vec=(at, y, 0.2), verts=bm.verts)
+        ob = mesh_object("knob", bm, ["accent"])
+        for p in ob.data.polygons:
+            p.use_smooth = True

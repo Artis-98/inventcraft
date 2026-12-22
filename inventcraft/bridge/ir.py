@@ -370,8 +370,12 @@ TREE_OPS = {
     "properties": "{op, appearance?, material?, props?}: the part's colour "
                   "(\"#rrggbb\", an appearance by name, or \"material\"), "
                   "material and iProperties",
-    "parameter": "{op, name, value, comment?, unit?}: create or change a "
-                 "user parameter; {op, link: file, names? or name, of?, "
+    "parameter": "{op, name, value, comment?, unit?, control?}: create or "
+                 "change a user parameter; control puts it on the Customize "
+                 "panel, where anyone changes the model: {label?, low, high, "
+                 "step?} a slider, {options: [[words, value], ...]} a list, "
+                 "{kind: \"switch\"} yes or no as 1 or 0, null takes it "
+                 "off; {op, link: file, names? or name, of?, "
                  "prefix?}: taken from another part, assembly or CSV, "
                  "changed there and followed here ({op, name, unlink: true} "
                  "lets go)",

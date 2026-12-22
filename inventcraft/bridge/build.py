@@ -1268,7 +1268,14 @@ class Build:
                                "string: {\"op\":\"parameter\",\"name\":\"w\","
                                "\"value\":\"2*h\"}"])
         extra = set(spec) - {"op", "name", "value", "comment", "unit", "id",
-                             "remove"}
+                             "remove", "control"}
+        control = spec.get("control")
+        if control:
+            from ..core import customize
+            try:
+                control = customize.check(control)
+            except ValueError as exc:
+                raise BridgeError("BAD_OP", "parameter %s: %s" % (name, exc))
         if extra:
             raise BridgeError("BAD_OP", "parameter: unknown field(s) %s"
                               % ", ".join(sorted(extra)))
@@ -1282,6 +1289,8 @@ class Build:
             params.add(name, value, comment=str(spec.get("comment", "")))
         if spec.get("comment") is not None and name in params:
             params[name].comment = str(spec["comment"])
+        if "control" in spec:
+            params[name].control = control or None
         if "unit" in spec and hasattr(params[name], "unit"):
             params[name].unit = unit
         params.evaluate_all()

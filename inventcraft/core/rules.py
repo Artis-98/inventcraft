@@ -254,6 +254,12 @@ class Control:
     high: float = 100.0
     step: float = 1.0
     options: List[str] = field(default_factory=list)
+    # for the Customize panel (customize.py): what each option stands for,
+    # when that is not its own words, the unit shown, and the tooltip
+    values: List[float] = field(default_factory=list)
+    unit: str = ""
+    hint: str = ""
+    limited: bool = False       # a number keeps between low and high
 
 
 def slider(param: str, low: float, high: float, step: float = 1.0,

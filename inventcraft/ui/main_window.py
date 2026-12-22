@@ -1682,6 +1682,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel = manage.add_panel("Parameters")
         panel.add_big("params", "Parameters", "Named parameters (Ctrl+P)"
                       ).clicked.connect(self.edit_parameters)
+        panel.add_big("customize", "Customize",
+                      "The few values anyone may change, on sliders and "
+                      "lists, the model following"
+                      ).clicked.connect(self.customize)
         panel.add_big("iclogic", "icLogic",
                       "Rules that drive this document"
                       ).clicked.connect(self.show_rules)
@@ -8552,6 +8556,11 @@ class MainWindow(QtWidgets.QMainWindow):
         dialog.exec()
         self.rebuild(keep_camera=True)
 
+    def customize(self) -> None:
+        """Manage, Customize: the model on sliders and lists."""
+        from .customize_ui import show
+        show(self, self.active_document)
+
     def _component_for_reading(self, path: str):
         """A part to list the parameters of, built only if already open.
 
@@ -10854,6 +10863,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # and asking twice would be its own small insult.
         if self._closing_for_update or self._confirm_discard():
             self.agent_bridge.shutdown()
+            if getattr(self, "agent_network", None) is not None:
+                self.agent_network.stop()
             self.spacemouse.stop()
             event.accept()
         else:

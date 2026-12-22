@@ -1551,6 +1551,8 @@ class FormDialog(QtWidgets.QDialog):
             widget = self._build(control)
             if widget is None:
                 continue
+            if control.hint:
+                widget.setToolTip(control.hint)
             if control.kind == "label":
                 form.addRow(widget)
             else:
@@ -1563,6 +1565,7 @@ class FormDialog(QtWidgets.QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        self.form, self.buttons = form, buttons
 
     # -- building ----------------------------------------------------------
 
@@ -1596,6 +1599,8 @@ class FormDialog(QtWidgets.QDialog):
 
         if control.kind == "slider":
             return self._slider(control)
+        if control.kind == "switch":
+            return self._switch(control)
         if control.kind == "choice":
             return self._choice(control)
         return self._number(control)
@@ -1628,13 +1633,19 @@ class FormDialog(QtWidgets.QDialog):
 
         def moved(ticks: int) -> None:
             value = at(ticks)
-            readout.setText(("%g" % value))
+            readout.setText(("%g %s" % (value, control.unit)).strip())
             self._set(control.param, value)
             self._look_ahead(control.param, ahead_of(ticks))
             last[0] = ticks
 
         slider.valueChanged.connect(moved)
-        moved(slider.value())
+        if control.limited:
+            # opened to look: a value between two ticks, or past the end,
+            # stays what it is until the slider is moved
+            readout.setText(("%g %s" % (self._value(control.param),
+                                        control.unit)).strip())
+        else:
+            moved(slider.value())
         self._neighbours[control.param] = lambda: ahead_of(slider.value())
         line.addWidget(slider, 1)
         line.addWidget(readout)
@@ -1643,7 +1654,11 @@ class FormDialog(QtWidgets.QDialog):
 
     def _number(self, control):
         box = QtWidgets.QDoubleSpinBox()
-        box.setRange(-1e6, 1e6)
+        if control.limited:
+            now = self._value(control.param)
+            box.setRange(min(control.low, now), max(control.high, now))
+            box.setSingleStep(control.step or 1.0)
+            box.setSuffix(" " + control.unit if control.unit else "")
         box.setDecimals(3)
         box.setValue(self._value(control.param))
         box.valueChanged.connect(
@@ -1663,7 +1678,7 @@ class FormDialog(QtWidgets.QDialog):
         else:
             value = self._value(control.param)
             index = -1
-            for i, option in enumerate(control.options):
+            for i, option in enumerate(control.values or control.options):
                 try:
                     if abs(float(option) - value) < 1e-9:
                         index = i
@@ -1672,8 +1687,16 @@ class FormDialog(QtWidgets.QDialog):
                     continue
         if index >= 0:
             combo.setCurrentIndex(index)
-        combo.currentTextChanged.connect(
-            lambda text, p=control.param: self._set_text(p, text))
+        else:
+            # none of them until one is chosen
+            combo.setCurrentIndex(-1 if control.values else 0)
+        if control.values:
+            combo.currentIndexChanged.connect(
+                lambda i, c=control: i >= 0 and self._set(
+                    c.param, c.values[i]))
+        else:
+            combo.currentTextChanged.connect(
+                lambda text, p=control.param: self._set_text(p, text))
         self.widgets[control.param] = combo
         if control.param != "material":
             def options():
@@ -1684,12 +1707,23 @@ class FormDialog(QtWidgets.QDialog):
                 out = []
                 for i in order:
                     try:
-                        out.append(float(combo.itemText(i)))
+                        out.append(control.values[i] if control.values
+                                   else float(combo.itemText(i)))
                     except ValueError:
                         pass
                 return out
             self._neighbours[control.param] = options
         return combo
+
+    def _switch(self, control):
+        box = QtWidgets.QCheckBox()
+        box.setChecked(self._value(control.param) != 0)
+        box.toggled.connect(
+            lambda on, p=control.param: self._set(p, 1.0 if on else 0.0))
+        self.widgets[control.param] = box
+        self._neighbours[control.param] = lambda: [
+            0.0 if box.isChecked() else 1.0]
+        return box
 
     # -- driving the model -------------------------------------------------
 
