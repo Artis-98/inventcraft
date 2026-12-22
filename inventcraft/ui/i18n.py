@@ -192,6 +192,8 @@ def _word(text: str) -> Optional[str]:
         hit = _template(core)
     if hit is None:
         return None
+    if "&&" in text:
+        hit = hit.replace("&", "&&")    # a button's own way to write one
     return lead + hit + tail
 
 
