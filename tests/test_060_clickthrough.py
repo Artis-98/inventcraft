@@ -131,7 +131,7 @@ win.open_path(part)
 pump(12)
 check("it opened", win.document.shape is not None, part)
 for label in ("Contents", "Zebra", "Curvature", "Draft", "Wall Thickness",
-              "Section Properties", "Compare", "Hand Checks"):
+              "Region Properties", "Compare", "Hand Checks"):
     press("Inspect", label)
 for label in ("Rib", "Rest", "Tab and Slot", "Dovetail", "Finger Joint",
               "T-Bolt Pocket", "Twist Lock", "Snap Fit", "Teardrop",
@@ -168,7 +168,7 @@ check("Check opens with every check in it", check_button.keys[0] == "all"
       and len(check_button.keys) == 10)
 press("Inspect", "Hand Checks")
 for label in ("Bolted Connection", "Insert Fasteners", "Bearing", "Shaft",
-              "Spur Gears", "Pulley", "Spring"):
+              "Spur Gears", "Pulley", "Compression"):
     press("Design", label)
 for label in ("By Port", "Fit", "Place Patterned", "Stack", "Pattern",
               "Mirror", "Drive", "Joint", "Hole",

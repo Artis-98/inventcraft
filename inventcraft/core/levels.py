@@ -42,12 +42,12 @@ SHOWS: Dict[str, Dict[str, Buttons]] = {
         "Return": ALL,
     },
     "Sketch": {
-        "Draw": ("Line", "Rectangle Two Point", "Circle Center Point",
-                 "Arc Center Point", "Text"),
-        "Modify": ("Fillet", "Trim", "Offset"),
+        "Create": ("Line", "Rectangle Two Point", "Circle Center Point",
+                 "Arc Center Point", "Text", "Fillet"),
+        "Modify": ("Trim", "Offset"),
         "Pattern": ("Mirror",),
         "Constrain": ("Dimension", "Horizontal", "Vertical", "Equal"),
-        "Reference": ("Insert Image",),
+        "Insert": ("Insert Image",),
         "Format": ("Delete",),
         "Exit": ALL,
     },
@@ -64,12 +64,13 @@ SHOWS: Dict[str, Dict[str, Buttons]] = {
     "Annotate": {
         "Dimension": ("Dimension", "Auto Dimension"),
         "Text": ("Text",),
-        "Table": ("Parts List",),
-        "Balloon": ("Auto Balloon",),
+        "Table": ("Parts List", "Auto Balloon"),
     },
     "Tools": {
-        "Update": ALL,
         "Output": ("Export PDF", "Print..."),
+    },
+    "Manage Drawing": {
+        "Update": ALL,
     },
     "Inspect": {
         "Measure": ("Measure",),
@@ -77,10 +78,11 @@ SHOWS: Dict[str, Dict[str, Buttons]] = {
     "Manage": {
         "Parameters": ("Parameters", "Customize"),
         "Update": ("Undo", "Redo", "Delete Feature"),
+    },
+    "Tools Model": {
         "Options": ("Application Options",),
     },
     "Manage Assembly": {
-        "Options": ("Application Options",),
         "Manage": ("Bill of Materials", "Update All"),
     },
     "View": {
@@ -112,15 +114,16 @@ LEAVES_OUT: Dict[str, Buttons] = {
     "Frame/Analysis": ALL,
     "Place Views/Sheets": ("New Drawing State",),
     "Annotate/Symbols": ("Centerline Bisector", "GD&T Check"),
-    "Tools/Options": ("Styles Editor",),
-    "Tools/Manage": ("icLogic",),
-    "Inspect/Analysis": ("Zebra", "Curvature", "Section Properties"),
+    "Manage Drawing/Styles and Standards": ALL,
+    "Manage Drawing/Manage": ("icLogic",),
+    "Inspect/Measure": ("Region Properties",),
+    "Inspect/Analyze": ("Zebra", "Curvature"),
     "Inspect/Calculate": ALL,
     "Manage/Parameters": ("icLogic", "Code Feature"),
     "Manage/Machining": ALL,
     "Manage Assembly/Manage": ("icLogic",),
     "CAM/Sheet": ("icLogic",),
-    "View/Display": ("Frame Time",),
+    "View/Visibility": ("Frame Time",),
 }
 
 

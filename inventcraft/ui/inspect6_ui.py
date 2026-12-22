@@ -6,7 +6,7 @@
   properties;
 * Analysis: zebra, curvature, draft and wall thickness painted on the
   part, with a legend;
-* Section Properties: a cut's or a flat face's area, centroid, second
+* Region Properties: a cut's or a flat face's area, centroid, second
   moments and moduli;
 * Compare: the part against an older file, its faces new and gone shown;
 * Check: the assembly checks (interference, clearance, motion sweep,
@@ -523,7 +523,7 @@ class SectionDialog(_Panel):
     centroid, second moments, principal axes, moduli."""
 
     def __init__(self, host) -> None:
-        super().__init__(host, "Section Properties", "section_props")
+        super().__init__(host, "Region Properties", "section_props")
         self.mode = self.combo("Of", (("A cut through the part", "section"),
                                       ("The picked flat faces", "region")))
         self.origin = self.line("Through", "0, 0, 0", "x, y, z")

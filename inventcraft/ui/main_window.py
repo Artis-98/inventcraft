@@ -112,6 +112,11 @@ TAB_ANNOTATE = "Annotate"
 # its own, since the drawing's tab is called Annotate as well
 TAB_MODEL_ANNOTATE = "Annotate Model"
 TAB_DRAWING_TOOLS = "Tools"
+# the drawing's Manage tab, as Inventor's: Update, the styles, the rules
+TAB_DRAWING_MANAGE = "Manage Drawing"
+# the part's and the assembly's Tools tab, as Inventor's: measuring and the
+# options; a key of its own, since the drawing's is called Tools as well
+TAB_TOOLS = "Tools Model"
 TAB_INSPECT = "Inspect"
 TAB_MANAGE = "Manage"
 # an assembly's own Manage tab: the parts list, parameters, options and
@@ -130,19 +135,22 @@ TAB_COLLABORATE = "Collaborate"
 TAB_PLUGINS = "Plugins"
 
 # which ribbon tabs belong to which kind of document
+# in Inventor's order, ours among them where they belong
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
-             TAB_MANAGE, TAB_PLUGINS, TAB_VIEW, TAB_COLLABORATE)
-ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE, TAB_FRAME,
-                 TAB_DESIGN, TAB_INSPECT, TAB_ASM_MANAGE, TAB_PLUGINS,
-                 TAB_VIEW, TAB_ENVIRONMENTS, TAB_COLLABORATE)
+             TAB_TOOLS, TAB_MANAGE, TAB_VIEW, TAB_PLUGINS, TAB_COLLABORATE)
+ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_DESIGN, TAB_ASM_MODEL, TAB_FRAME,
+                 TAB_EXPLODE, TAB_INSPECT, TAB_TOOLS, TAB_ASM_MANAGE,
+                 TAB_VIEW, TAB_ENVIRONMENTS, TAB_PLUGINS, TAB_COLLABORATE)
 CAM_TABS = (TAB_CAM, TAB_INSPECT, TAB_VIEW)
-DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS)
+DRAWING_TABS = (TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS,
+                TAB_DRAWING_MANAGE)
 ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
             TAB_FRAME,
             TAB_DESIGN, TAB_CAM, TAB_DRAWING,
-            TAB_ANNOTATE, TAB_DRAWING_TOOLS,
+            TAB_ANNOTATE, TAB_DRAWING_TOOLS, TAB_DRAWING_MANAGE,
             TAB_MODEL_ANNOTATE,
             TAB_INSPECT,
+            TAB_TOOLS,
             TAB_MANAGE,
             TAB_ASM_MANAGE,
             TAB_PLUGINS,
@@ -525,6 +533,53 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # -- ribbon -------------------------------------------------------------
 
+    def _work_and_pattern(self, tab) -> None:
+        """The Work Features and Pattern panels of a part's tab."""
+        panel = tab.add_panel("Work Features")
+        btn = panel.add_big("plane", "Plane",
+                            "Click a flat face or datum plane and drag to "
+                            "pull an offset work plane off it; the arrow "
+                            "lists every way to make one")
+        btn.clicked.connect(self.start_work_plane)
+        self._work_menu(btn, "plane", self._part_work_option)
+        btn = panel.add_big("axis", "Axis",
+                            "A work axis: where two planes meet, an origin "
+                            "axis, or along a selected straight edge or "
+                            "round face. Revolve can turn about it.")
+        btn.clicked.connect(self.start_work_axis)
+        self._work_menu(btn, "axis", self._part_work_option)
+        # a work point of the part's own (GitHub #59)
+        btn = panel.add_big("point", "Point",
+                            "A work point: on a corner or sketch point, "
+                            "where planes or lines meet, at a round edge's "
+                            "centre, or grounded at numbers")
+        btn.clicked.connect(lambda: self._part_work_option("point",
+                                                           "on_point"))
+        self._work_menu(btn, "point", self._part_work_option)
+        # Inventor's UCS, last in the panel as it is there
+        btn = panel.add_big("ucs", "UCS",
+                            "A coordinate system of its own: click its "
+                            "origin, where X goes, then the side of Y. It "
+                            "brings three planes, three axes and a point")
+        btn.clicked.connect(lambda: self.work_pick.start("ucs", "points"))
+        menu = QtWidgets.QMenu(self)
+        for text, run in (
+                ("Three Picks", lambda _=False: self.work_pick.start(
+                    "ucs", "points")),
+                ("By Numbers", lambda _=False: self._new_ucs())):
+            menu.addAction(icons.icon("ucs", 32), i18n.tr(text)
+                           ).triggered.connect(run)
+        btn.setMenu(menu)
+        btn.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
+
+        panel = tab.add_panel("Pattern")
+        panel.add_small("pattern", "Rectangular Pattern").clicked.connect(
+            lambda: self.new_feature(PatternFeature, mode="rectangular"))
+        panel.add_small("pattern_circ", "Circular Pattern").clicked.connect(
+            lambda: self.new_feature(PatternFeature, mode="circular"))
+        panel.add_small("mirror", "Mirror").clicked.connect(
+            lambda: self.new_feature(MirrorFeature))
+
     def _build_ribbon(self) -> None:
         r = self.ribbon
         self.actions_needing_body: List[QtWidgets.QToolButton] = []
@@ -568,9 +623,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # first, as Inventor shows it: hidden for any other part
         sheet = r.add_tab(TAB_SHEET)
         panel = sheet.add_panel("Sketch")
-        panel.add_big("sketch", "Start\n2D Sketch",
-                      "Create a sketch on a plane or a flat face (S)"
-                      ).clicked.connect(self.start_sketch)
+        self.sheet_sketch_button = panel.add_split(
+            SKETCH_OPTIONS, "Create a sketch on a plane or a flat face (S)")
+        self.sheet_sketch_button.setCheckable(False)
+        self.sheet_sketch_button.chosen.connect(self._sketch_chosen)
         panel = sheet.add_panel("Create")
         panel.add_big("sm_face", "Face",
                       "A closed profile given the sheet's thickness"
@@ -682,6 +738,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Raise text or a profile out of a face, or engrave "
                         "it in, flat or curved").clicked.connect(
             lambda: self.new_feature(EmbossFeature))
+        panel.add_small("rib", "Rib",
+                        "A stiffening rib along sketch lines, down to the "
+                        "next face").clicked.connect(
+            lambda: self.new_print_feature(_printjoints().RibFeature))
         panel.add_small("decal", "Decal",
                         "A picture on a face, a label or a logo, flat or "
                         "round a cylinder; seen, the solid left as it is"
@@ -715,10 +775,23 @@ class MainWindow(QtWidgets.QMainWindow):
                         "A cosmetic thread on a shaft or in a hole: the size "
                         "follows the face, pitch and hand are yours"
                         ).clicked.connect(lambda: self.new_feature(ThreadFeature))
+        panel.add_small("combine", "Combine",
+                        "Join, cut or intersect solids already made"
+                        ).clicked.connect(
+            lambda: self.new_feature(CombineFeature))
         panel.add_small("split", "Split",
                         "Split faces, or cut a solid in two, along a plane "
                         "or a flat face").clicked.connect(
             lambda: self.new_feature(SplitFeature))
+        panel.add_small("direct_edit", "Direct",
+                        "Move, rotate, size or delete faces of any solid, an "
+                        "imported one included").clicked.connect(
+            lambda: self.new_feature(DirectEditFeature))
+        panel.add_small("press_pull", "Press Pull",
+                        "Pull a face, and the feature that made it changes "
+                        "with it: a distance, a diameter, a dimension. Pull "
+                        "an edge for a fillet  (Q)").clicked.connect(
+            self.press_pull)
         panel.add_small("move", "Move Body").clicked.connect(
             lambda: self.new_feature(MoveFeature))
         from ..core.bendpart import BendPartFeature, TwistFeature
@@ -730,68 +803,17 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Turn a solid about an axis, more and more along it"
                         ).clicked.connect(
             lambda: self.new_feature(TwistFeature))
-        panel.add_small("press_pull", "Press Pull",
-                        "Pull a face, and the feature that made it changes "
-                        "with it: a distance, a diameter, a dimension. Pull "
-                        "an edge for a fillet  (Q)").clicked.connect(
-            self.press_pull)
-        panel.add_small("direct_edit", "Direct",
-                        "Move, rotate, size or delete faces of any solid, an "
-                        "imported one included").clicked.connect(
-            lambda: self.new_feature(DirectEditFeature))
         panel.add_small("delete", "Delete Body",
                         "Take solids out of a multibody part, as a step in "
                         "the tree").clicked.connect(
             lambda: self.new_feature(DeleteBodyFeature))
-        panel.add_small("combine", "Combine",
-                        "Join, cut or intersect solids already made"
-                        ).clicked.connect(
-            lambda: self.new_feature(CombineFeature))
 
-        panel = model.add_panel("Work Features")
-        btn = panel.add_big("plane", "Plane",
-                            "Click a flat face or datum plane and drag to "
-                            "pull an offset work plane off it; the arrow "
-                            "lists every way to make one")
-        btn.clicked.connect(self.start_work_plane)
-        self._work_menu(btn, "plane", self._part_work_option)
-        btn = panel.add_big("axis", "Axis",
-                            "A work axis: where two planes meet, an origin "
-                            "axis, or along a selected straight edge or "
-                            "round face. Revolve can turn about it.")
-        btn.clicked.connect(self.start_work_axis)
-        self._work_menu(btn, "axis", self._part_work_option)
-        # a work point of the part's own (GitHub #59)
-        btn = panel.add_big("point", "Point",
-                            "A work point: on a corner or sketch point, "
-                            "where planes or lines meet, at a round edge's "
-                            "centre, or grounded at numbers")
-        btn.clicked.connect(lambda: self._part_work_option("point",
-                                                           "on_point"))
-        self._work_menu(btn, "point", self._part_work_option)
-        # Inventor's UCS, last in the panel as it is there
-        btn = panel.add_big("ucs", "UCS",
-                            "A coordinate system of its own: click its "
-                            "origin, where X goes, then the side of Y. It "
-                            "brings three planes, three axes and a point")
-        btn.clicked.connect(lambda: self.work_pick.start("ucs", "points"))
-        menu = QtWidgets.QMenu(self)
-        for text, run in (
-                ("Three Picks", lambda _=False: self.work_pick.start(
-                    "ucs", "points")),
-                ("By Numbers", lambda _=False: self._new_ucs())):
-            menu.addAction(icons.icon("ucs", 32), i18n.tr(text)
-                           ).triggered.connect(run)
-        btn.setMenu(menu)
-        btn.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
-
-        panel = model.add_panel("Pattern")
-        panel.add_small("pattern", "Rectangular Pattern").clicked.connect(
-            lambda: self.new_feature(PatternFeature, mode="rectangular"))
-        panel.add_small("pattern_circ", "Circular Pattern").clicked.connect(
-            lambda: self.new_feature(PatternFeature, mode="circular"))
-        panel.add_small("mirror", "Mirror").clicked.connect(
-            lambda: self.new_feature(MirrorFeature))
+        self._work_and_pattern(model)
+        # on Sheet Metal as well, where Inventor has them
+        self._work_and_pattern(sheet)
+        sheet.arrange("Sketch", "Create", "Modify", "Work Features",
+                      "Pattern", "Setup", "Convert", "Manufacture",
+                      "Flat Pattern")
 
         panel = model.add_panel("Convert")
         panel.add_small("sm_convert", "Convert to Sheet Metal",
@@ -808,7 +830,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # ------------------------------------------------------------ Sketch
         sketch = r.add_tab(TAB_SKETCH, contextual=True)
 
-        panel = sketch.add_panel("Draw")
+        panel = sketch.add_panel("Create")
         self.tool_buttons: Dict[str, QtWidgets.QToolButton] = {}
         for key, icon_name, label, tip in (
                 ("line", "line", "Line", "Chained lines (L)"),
@@ -816,15 +838,6 @@ class MainWindow(QtWidgets.QMainWindow):
             btn = panel.add_big(icon_name, label, tip, checkable=True)
             btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
-
-        # Rectangle, slot and polygon share one button with a drop-down, the
-        # way Inventor groups them.  The button remembers the variant last
-        # used, so the common two-point rectangle stays a single click.
-        self.rect_button = panel.add_split(RECT_OPTIONS,
-                                           "Rectangles, slots and polygons")
-        self.rect_button.chosen.connect(self.set_sketch_tool)
-        for key in self.rect_button.keys:
-            self.tool_buttons[key] = self.rect_button
 
         # circle and arc each one button with their variants behind it, as
         # Inventor has them; the button keeps the one last used
@@ -835,17 +848,30 @@ class MainWindow(QtWidgets.QMainWindow):
             for key in split.keys:
                 self.tool_buttons[key] = split
 
-        for key, icon_name, label in (("ellipse", "ellipse", "Ellipse"),
-                                      ("spline", "spline", "Spline"),
+        # Rectangle, slot and polygon share one button with a drop-down, the
+        # way Inventor groups them.  The button remembers the variant last
+        # used, so the common two-point rectangle stays a single click.
+        self.rect_button = panel.add_split(RECT_OPTIONS,
+                                           "Rectangles, slots and polygons")
+        self.rect_button.chosen.connect(self.set_sketch_tool)
+        for key in self.rect_button.keys:
+            self.tool_buttons[key] = self.rect_button
+
+        for key, icon_name, label in (("fillet2d", "fillet2d", "Fillet"),
+                                      ("text", "text", "Text"),
                                       ("point", "point", "Point"),
-                                      ("text", "text", "Text")):
+                                      ("ellipse", "ellipse", "Ellipse"),
+                                      ("spline", "spline", "Spline")):
             btn = panel.add_small(icon_name, label, checkable=True)
             btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
+        panel.add_big("project_geometry", "Project\nGeometry",
+                      "Bring model edges onto this sketch plane"
+                      ).clicked.connect(self.project_geometry)
+
         panel = sketch.add_panel("Modify")
-        for key, icon_name, label in (("fillet2d", "fillet2d", "Fillet"),
-                                      ("trim", "trim", "Trim"),
+        for key, icon_name, label in (("trim", "trim", "Trim"),
                                       ("offset", "offset", "Offset")):
             btn = panel.add_small(icon_name, label, checkable=True)
             btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
@@ -874,19 +900,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tool_buttons["dimension"] = btn
 
         for key, icon_name, label in (
+                # Inventor's grid, read down its columns, Midpoint where
+                # it has Smooth
                 ("coincident", "c_coincident", "Coincident"),
-                ("horizontal", "c_horizontal", "Horizontal"),
-                ("vertical", "c_vertical", "Vertical"),
                 ("parallel", "c_parallel", "Parallel"),
+                ("tangent", "c_tangent", "Tangent"),
                 ("collinear", "c_collinear", "Collinear"),
                 ("perpendicular", "c_perpendicular", "Perpendicular"),
-                ("tangent", "c_tangent", "Tangent"),
-                ("equal", "c_equal", "Equal"),
-                ("concentric", "c_concentric", "Concentric"),
                 ("midpoint", "c_midpoint", "Midpoint"),
-                ("point_on", "c_pointon", "Point On"),
+                ("concentric", "c_concentric", "Concentric"),
+                ("horizontal", "c_horizontal", "Horizontal"),
                 ("symmetric", "c_symmetric", "Symmetric"),
-                ("ground", "c_fix", "Grounded")):
+                ("ground", "c_fix", "Fix"),
+                ("vertical", "c_vertical", "Vertical"),
+                ("equal", "c_equal", "Equal"),
+                ("point_on", "c_pointon", "Point On")):
             b = panel.add_small(icon_name, label)
             # works either way round: pick geometry first, or the constraint
             b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
@@ -894,23 +922,20 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("c_coincident", "Check Profile",
                         "Find open ends and preview joins before adding constraints"
                         ).clicked.connect(self.check_sketch_profile)
-        panel = sketch.add_panel("Reference")
-        panel.add_big("project_geometry", "Project\nGeometry",
-                      "Bring model edges onto this sketch plane"
-                      ).clicked.connect(self.project_geometry)
-        panel.add_small("export_dxf", "Export DXF").clicked.connect(
-            self.export_sketch_dxf)
+        panel = sketch.add_panel("Insert")
+        panel.add_small("insert_image", "Insert Image",
+                        "Put a picture on the sketch to trace over: a photo, "
+                        "a scan or a drawing. Drag it to move, its corners to "
+                        "scale, its round grip to turn it"
+                        ).clicked.connect(self.insert_sketch_image)
         panel.add_small("import_dxf", "Import DXF",
                         "Bring the lines, arcs, circles and text of a DXF "
                         "into this sketch, as Inventor's Insert ACAD: a "
                         "title block drawn in AutoCAD, say; or the outlines "
                         "of an SVG drawn in Inkscape"
                         ).clicked.connect(self.import_sketch_dxf)
-        panel.add_small("insert_image", "Insert Image",
-                        "Put a picture on the sketch to trace over: a photo, "
-                        "a scan or a drawing. Drag it to move, its corners to "
-                        "scale, its round grip to turn it"
-                        ).clicked.connect(self.insert_sketch_image)
+        panel.add_small("export_dxf", "Export DXF").clicked.connect(
+            self.export_sketch_dxf)
 
         panel = sketch.add_panel("Format")
         self.construction_btn = panel.add_small(
@@ -1129,6 +1154,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
         tools = lambda name: (lambda _c=False: getattr(  # noqa: E731
             self.assembly_ui.tools, name)())
+        panel.add_small("c3d_angle", "Joint",
+                        "Gear, belt, screw, rack or cam: one constraint's "
+                        "value driven by another's").clicked.connect(
+            tools("motion"))
+
+        # where Inventor has them; they stand on Manage as well
+        panel = assemble.add_panel("Manage")
+        panel.add_big("bom", "Bill of\nMaterials",
+                      "What the assembly is made of, counted"
+                      ).clicked.connect(self.show_bom)
+        panel.add_big("params", "Parameters", "Named parameters (Ctrl+P)"
+                      ).clicked.connect(self.edit_parameters)
+
         panel = assemble.add_panel("Ports")
         panel.add_big("by_port", "By Port",
                       "Assemble by Port: a shaft's end into a hole's mouth, "
@@ -1160,11 +1198,9 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("drive", "Drive",
                       "Drive a constraint: step its value, watch, and stop "
                       "at a collision").clicked.connect(tools("drive"))
-        panel.add_small("c3d_angle", "Joint",
-                        "Gear, belt, screw, rack or cam: one constraint's "
-                        "value driven by another's").clicked.connect(
-            tools("motion"))
 
+        assemble.arrange("Component", "Position", "Relationships", "Pattern",
+                         "Manage", "Work Features", "Ports", "Motion")
         panel = assemble.add_panel("Assembly Features")
         panel.add_small("hole", "Hole",
                         "A hole through several parts at once, where they "
@@ -1286,7 +1322,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("wire_lengths", "Wire Lengths", "Each cable's routed "
                         "length and the length to cut").clicked.connect(
             lambda: _manufacture().wire_lengths(self))
-        panel = design.add_panel("Generators")
+        panel = design.add_panel("Fasten")
         panel.add_big("bolted", "Bolted\nConnection",
                       "A screw sized from the hole, long enough for what "
                       "it clamps, with washers and a nut"
@@ -1302,17 +1338,47 @@ class MainWindow(QtWidgets.QMainWindow):
                         "inserts in a printed part, their holes cut to size"
                         ).clicked.connect(
             lambda: self.inspect6.heat_insert())
+        # the Frame Generator's first few, where Inventor has them; the
+        # Frame tab has them all
+        panel = design.add_panel("Frame")
+        panel.add_big("frame_insert", "Insert\nFrame",
+                      "Frame members on the lines of a skeleton's sketch"
+                      ).clicked.connect(self.insert_frame)
+        panel.add_small("frame_change", "Change",
+                        "Change Frame: new sizes, placement or material for "
+                        "members already made").clicked.connect(
+            lambda: self.change_frame())
+        for kind, icon, label, tip in (
+                ("miter", "frame_miter", "Miter",
+                 "Miter Corners: two members cut to meet on the half angle"),
+                ("notch", "frame_notch", "Notch",
+                 "Notch Frame Members: the other's outline cut out"),
+                ("corner", "frame_corner", "Corner Joint",
+                 "One member stopped at the other's side, the other run on "
+                 "to its outside"),
+                ("trim_face", "frame_trim", "Trim - Extend",
+                 "Trim and Extend to a Face"),
+                ("lengthen", "frame_lengthen", "Lengthen - Shorten",
+                 "Lengthen - Shorten Frame Members")):
+            panel.add_small(icon, label, tip).clicked.connect(
+                lambda _c=False, k=kind: self.end_treatment(k))
         for icon_name, label, kind, tip in (
-                ("bearing", "Bearing", "bearing", "The smallest bearing "
-                 "on a shaft that lasts, with its life"),
                 ("shaft_gen", "Shaft", "shaft", "A stepped shaft, and its "
                  "stress and deflection on two bearings"),
-                ("spur_gears", "Spur Gears", "gear", "A gear or a "
+                ("spur_gears", "Spur\nGears", "gear", "A gear or a "
                  "meshing pair"),
+                ("bearing", "Bearing", "bearing", "The smallest bearing "
+                 "on a shaft that lasts, with its life"),
                 ("pulley", "Pulley", "pulley", "A GT2 pulley, and its belt"),
-                ("spring_gen", "Spring", "spring", "A compression spring: rate, "
-                 "solid length, stress")):
-            panel.add_small(icon_name, label, tip).clicked.connect(
+                ("spring_gen", "Compression", "spring", "A compression "
+                 "spring: rate, solid length, stress")):
+            if kind == "shaft":
+                panel = design.add_panel("Power Transmission")
+            elif kind == "spring":
+                panel = design.add_panel("Spring")
+            add = panel.add_small if kind in ("bearing", "pulley") \
+                else panel.add_big
+            add(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=kind: self.inspect6.generator(k))
         panel = frame.add_panel("Analysis")
         panel.add_big("frame_analysis", "Frame\nAnalysis",
@@ -1459,11 +1525,6 @@ class MainWindow(QtWidgets.QMainWindow):
                         "turn, right-click Continue, then place the set"
                         ).clicked.connect(
             lambda: ui.start_dimension_set("baseline"))
-        panel.add_small("auto_dimension", "Auto Dimension",
-                        "Overall sizes, hole positions from the corner and "
-                        "a note per hole size, on the picked view (or every "
-                        "base view)").clicked.connect(
-            lambda: ui.auto_dimension())
         panel.add_small("dim_ordinate", "Ordinate",
                         "Distances from an origin: click it, then the rest, "
                         "right-click Continue, then place the set"
@@ -1474,25 +1535,17 @@ class MainWindow(QtWidgets.QMainWindow):
                         "right-click Continue, then place the set"
                         ).clicked.connect(
             lambda: ui.start_dimension_set("chain"))
-        panel.add_big("retrieve", "Retrieve",
-                      "Bring the part's own model dimensions and notes onto "
-                      "a view: click the view, then tick which"
-                      ).clicked.connect(ui.retrieve_model_annotations)
+        panel.add_small("auto_dimension", "Auto Dimension",
+                        "Overall sizes, hole positions from the corner and "
+                        "a note per hole size, on the picked view (or every "
+                        "base view)").clicked.connect(
+            lambda: ui.auto_dimension())
 
         panel = annotate.add_panel("Feature Notes")
         panel.add_big("an_hole", "Hole and\nThread",
                       "Click a hole, then where its note goes: its size, "
                       "THRU or depth, counterbore and how many"
                       ).clicked.connect(ui.add_hole_note)
-        panel.add_small("hole_table", "Hole Table",
-                        "Click the corner of a view the holes are measured "
-                        "from: every hole seen end on, tagged, with where "
-                        "it is and its size"
-                        ).clicked.connect(ui.start_hole_table)
-        panel.add_small("bend_table", "Bend Table",
-                        "Pick a view of a sheet metal part: its bends in "
-                        "the order a brake does them, beside it"
-                        ).clicked.connect(lambda: ui.add_bend_table())
         panel.add_small("weld_symbols", "Auto Welds",
                         "Pick a view of a frame: a fillet weld symbol at "
                         "every joint"
@@ -1507,12 +1560,12 @@ class MainWindow(QtWidgets.QMainWindow):
                       "goes").clicked.connect(ui.add_leader_text)
 
         panel = annotate.add_panel("Symbols")
-        panel.add_small("an_centremark", "Center Mark",
-                        "Click a circle or an arc to mark its centre"
-                        ).clicked.connect(ui.add_centre_mark)
         panel.add_small("an_centreline", "Centerline",
                         "Click two points for a centre line between them"
                         ).clicked.connect(ui.add_centreline)
+        panel.add_small("an_centremark", "Center Mark",
+                        "Click a circle or an arc to mark its centre"
+                        ).clicked.connect(ui.add_centre_mark)
         panel.add_small("an_bisector", "Centerline Bisector",
                         "Click two lines for the centre line between them"
                         ).clicked.connect(ui.add_bisector)
@@ -1538,6 +1591,12 @@ class MainWindow(QtWidgets.QMainWindow):
                         "inside the sizes, the bonus at MMC"
                         ).clicked.connect(lambda: ui.check_gdt())
 
+        panel = annotate.add_panel("Retrieve")
+        panel.add_big("retrieve", "Retrieve",
+                      "Bring the part's own model dimensions and notes onto "
+                      "a view: click the view, then tick which"
+                      ).clicked.connect(ui.retrieve_model_annotations)
+
         panel = annotate.add_panel("Sketch")
         panel.add_big("sketch", "Start\nSketch",
                       "Then click a view to sketch on it, or the sheet"
@@ -1550,15 +1609,18 @@ class MainWindow(QtWidgets.QMainWindow):
                       ).clicked.connect(ui.insert_image)
 
         panel = annotate.add_panel("Table")
-        panel.add_big("revision_table", "Revision",
-                      "The revision table, in the top right of the sheet: "
-                      "its history, and Add Revision for the next one"
-                      ).clicked.connect(ui.revision_table)
         panel.add_big("parts_list", "Parts\nList",
                       "List what the assembly on this sheet is made of"
                       ).clicked.connect(ui.add_parts_list)
-
-        panel = annotate.add_panel("Balloon")
+        panel.add_small("hole_table", "Hole Table",
+                        "Click the corner of a view the holes are measured "
+                        "from: every hole seen end on, tagged, with where "
+                        "it is and its size"
+                        ).clicked.connect(ui.start_hole_table)
+        panel.add_small("bend_table", "Bend Table",
+                        "Pick a view of a sheet metal part: its bends in "
+                        "the order a brake does them, beside it"
+                        ).clicked.connect(lambda: ui.add_bend_table())
         panel.add_big("balloon", "Balloon",
                       "One item number on the selected view"
                       ).clicked.connect(ui.add_balloon)
@@ -1570,18 +1632,18 @@ class MainWindow(QtWidgets.QMainWindow):
                         "no leader crossing another"
                         ).clicked.connect(lambda: ui.arrange_balloons())
 
+        panel = annotate.add_panel("Revision")
+        panel.add_big("revision_table", "Revision",
+                      "The revision table, in the top right of the sheet: "
+                      "its history, and Add Revision for the next one"
+                      ).clicked.connect(ui.revision_table)
+
         tools = r.add_tab(TAB_DRAWING_TOOLS)
         panel = tools.add_panel("Check")
         panel.add_big("check_layout", "Check\nLayout",
                       "Views and framed notes over each other, on every "
                       "page: a manual's or a drawing's"
                       ).clicked.connect(lambda: ui.check_layout())
-        panel = tools.add_panel("Update")
-        self.drawing_update_button = panel.add_big(
-            "update_views", "Update",
-            "Redraw every view from the models as they are now")
-        self.drawing_update_button.clicked.connect(
-            lambda: ui.update_views())
         panel = tools.add_panel("Options")
         panel.add_small("preferences", "Application Options",
                         "Yours, on this computer").clicked.connect(
@@ -1589,17 +1651,6 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("document_settings", "Document Settings",
                         "This drawing's own: units and its standard"
                         ).clicked.connect(self.document_settings)
-        panel.add_small("styles_editor", "Styles Editor",
-                        "The drawing's line and text styles: line widths, "
-                        "text heights, arrows and colours, for dimensions, "
-                        "notes, edges and the rest"
-                        ).clicked.connect(lambda: ui.edit_styles())
-        panel = tools.add_panel("Manage")
-        panel.add_small("ic_properties", "icProperties",
-                        "Title, part number, units, mass and bounding box"
-                        ).clicked.connect(self.show_properties)
-        panel.add_small("iclogic", "icLogic", "Rules that drive this drawing"
-                        ).clicked.connect(self.show_rules)
         panel = tools.add_panel("Output")
         panel.add_big("export_pdf", "Export\nPDF", "Every sheet, at true size"
                       ).clicked.connect(ui.export_pdf)
@@ -1607,6 +1658,26 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("export_svg", "SVG...").clicked.connect(ui.export_svg)
         panel.add_small("print", "Print...").clicked.connect(
             ui.print_drawing)
+
+        dmanage = r.add_tab(TAB_DRAWING_MANAGE, label="Manage")
+        panel = dmanage.add_panel("Update")
+        self.drawing_update_button = panel.add_big(
+            "update_views", "Update",
+            "Redraw every view from the models as they are now")
+        self.drawing_update_button.clicked.connect(
+            lambda: ui.update_views())
+        panel = dmanage.add_panel("Styles and Standards")
+        panel.add_small("styles_editor", "Styles Editor",
+                        "The drawing's line and text styles: line widths, "
+                        "text heights, arrows and colours, for dimensions, "
+                        "notes, edges and the rest"
+                        ).clicked.connect(lambda: ui.edit_styles())
+        panel = dmanage.add_panel("Manage")
+        panel.add_small("ic_properties", "icProperties",
+                        "Title, part number, units, mass and bounding box"
+                        ).clicked.connect(self.show_properties)
+        panel.add_small("iclogic", "icLogic", "Rules that drive this drawing"
+                        ).clicked.connect(self.show_rules)
 
         # ------------------------------------------------ Annotate (the part)
         annotate = r.add_tab(TAB_MODEL_ANNOTATE, label="Annotate")
@@ -1675,25 +1746,26 @@ class MainWindow(QtWidgets.QMainWindow):
             "contents", "Contents", "What the part holds, 5 kg of filament "
             "on a spool: counted in its mass and centre of gravity")
         contents.clicked.connect(lambda: self.inspect6.contents())
-        self._part_only_buttons = [contents]
+        region = panel.add_small(
+            "section_props", "Region Properties",
+                        "A cut's or a flat face's area, centroid, second "
+                        "moments and section moduli")
+        region.clicked.connect(lambda: self.inspect6.section())
+        self._part_only_buttons = [contents, region]
 
-        panel = inspect.add_panel("Analysis")
+        panel = inspect.add_panel("Analyze")
         for icon_name, label, kind, tip in (
                 ("zebra", "Zebra", "zebra", "Stripes reflected in the "
                  "surface: smooth where they run on, a crease where they "
                  "kink"),
-                ("curvature", "Curvature", "curvature", "How tightly the "
-                 "surface bends, convex red to concave blue"),
                 ("draft", "Draft", "draft", "Faces with too "
                  "little draft for a mould, and undercuts"),
+                ("curvature", "Curvature", "curvature", "How tightly the "
+                 "surface bends, convex red to concave blue"),
                 ("wall_thickness", "Wall\nThickness", "thickness", "How thick the "
                  "walls are, the thin ones red")):
             panel.add_big(icon_name, label, tip).clicked.connect(
                 lambda _=False, k=kind: self.inspect6.analysis(k))
-        panel.add_small("section_props", "Section Properties",
-                        "A cut's or a flat face's area, centroid, second "
-                        "moments and section moduli"
-                        ).clicked.connect(lambda: self.inspect6.section())
         panel.add_small("compare", "Compare",
                         "This part against an older file of it: what "
                         "changed, its faces new and gone"
@@ -1748,6 +1820,26 @@ class MainWindow(QtWidgets.QMainWindow):
                                       ("vertex", "select_vertex", "Vertex")):
             b = panel.add_small(icon_name, label, checkable=True)
             b.clicked.connect(lambda _=False, k=key: self.set_pick_mode(k))
+
+        # ------------------------------------------- Tools, a model's
+        tools = r.add_tab(TAB_TOOLS, label="Tools")
+        panel = tools.add_panel("Measure")
+        panel.add_big("measure", "Measure", "Measure faces, edges and distances"
+                      ).clicked.connect(self.open_measure)
+        panel = tools.add_panel("Material and Appearance")
+        panel.add_big("adjust_look", "Adjust",
+                      "Adjust the appearance: colour, texture and bump, seen "
+                      "on the model as you change them"
+                      ).clicked.connect(self.adjust_appearance)
+        panel = tools.add_panel("Options")
+        panel.add_big("preferences", "Application\nOptions",
+                      "Yours, on this computer: who you are, the "
+                      "Templates folder, colours, the mouse"
+                      ).clicked.connect(self.edit_preferences)
+        panel.add_big("document_settings", "Document\nSettings",
+                      "This file's own: its units and how it is looked "
+                      "at, kept in it and in templates made from it"
+                      ).clicked.connect(self.document_settings)
 
         # ------------------------------------------------------------ Manage
         manage = r.add_tab(TAB_MANAGE)
@@ -1874,16 +1966,6 @@ class MainWindow(QtWidgets.QMainWindow):
                         "into one folder, at once").clicked.connect(
             self.show_export_all)
 
-        panel = manage.add_panel("Options")
-        panel.add_big("preferences", "Application\nOptions",
-                      "Yours, on this computer: who you are, the "
-                      "Templates folder, colours, the mouse"
-                      ).clicked.connect(self.edit_preferences)
-        panel.add_big("properties", "Document\nSettings",
-                      "This file's own: its units and how it is looked "
-                      "at, kept in it and in templates made from it"
-                      ).clicked.connect(self.document_settings)
-
         panel = manage.add_panel("Library")
         panel.add_big("library", "Add to\nLibrary",
                       "File this part in one of your library folders, with "
@@ -1904,6 +1986,8 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("delete", "Delete Feature").clicked.connect(
             self.delete_selected_feature)
 
+        manage.arrange("Update", "Parameters")
+
         # ---------------------------------------------- Manage, an assembly's
         asm_manage = r.add_tab(TAB_ASM_MANAGE, label="Manage")
         panel = asm_manage.add_panel("Productivity")
@@ -1918,14 +2002,6 @@ class MainWindow(QtWidgets.QMainWindow):
                         "positions kept by name (also in the tree)"
                         ).clicked.connect(
             lambda _c=False: self.assembly_ui.tools.representations())
-
-        panel = asm_manage.add_panel("Options")
-        panel.add_small("preferences", "Application Options",
-                        "Yours, on this computer").clicked.connect(
-            self.edit_preferences)
-        panel.add_small("document_settings", "Document Settings",
-                        "This assembly's own: units and how it is looked "
-                        "at").clicked.connect(self.document_settings)
 
         panel = asm_manage.add_panel("Manage")
         panel.add_big("bom", "Bill of\nMaterials",
@@ -2017,7 +2093,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                           "Cast shadows in Realistic visual style", checkable=True)
         self.shadow_btn.setChecked(True)
         self.shadow_btn.toggled.connect(self._shadows)
-        panel = view.add_panel("Display")
+        panel = view.add_panel("Visibility")
         self.origin_btn = panel.add_small("origin", "Origin", checkable=True)
         self.origin_btn.setChecked(True)
         self.origin_btn.toggled.connect(self.viewport.set_show_origin)
@@ -2065,13 +2141,23 @@ class MainWindow(QtWidgets.QMainWindow):
         frame.toggled.connect(self.viewport.set_frame_time)
         self.viewport.frame_timed.connect(self._show_frame_time)
 
-        panel = view.add_panel("Navigation")
+        view.arrange("Visibility", "Appearance", "Navigate")
+        panel = view.panel("Navigate")
         self.spacemouse_btn = panel.add_big(
             "spacemouse", "Space\nMouse", "3Dconnexion settings",
             checkable=True)
         self.spacemouse_btn.clicked.connect(self._spacemouse_clicked)
         from .workspace_ui import add_button
         add_button(self, view)
+        # built in the order that suits the building; shown in Inventor's
+        r.arrange_tabs((
+            TAB_SHEET, TAB_FLAT, TAB_MODEL, TAB_SKETCH, TAB_SKETCH3D,
+            TAB_PRINT, TAB_MODEL_ANNOTATE,
+            TAB_ASSEMBLE, TAB_DESIGN, TAB_ASM_MODEL, TAB_FRAME, TAB_EXPLODE,
+            TAB_CAM, TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS,
+            TAB_DRAWING_MANAGE, TAB_INSPECT, TAB_TOOLS, TAB_MANAGE,
+            TAB_ASM_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_STUDIO,
+            TAB_PLUGINS, TAB_COLLABORATE))
 
     def update_mass(self) -> None:
         """Inventor's Update for physical properties."""
@@ -6068,6 +6154,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _sketch_chosen(self, key: str) -> None:
         # the button stays the 2D sketch, whatever was last off its list
         self.sketch_button.set_current("sketch")
+        self.sheet_sketch_button.set_current("sketch")
         if key == "sketch3d":
             from ..core.sketch3d import Sketch3DFeature
             self.new_feature(Sketch3DFeature)

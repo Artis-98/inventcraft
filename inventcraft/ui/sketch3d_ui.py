@@ -35,24 +35,24 @@ TOOLS = (
      "Lines from point to point in space; Bend rounds every corner",
      "Click points: a corner or sketch point is followed, an axis is kept "
      "to near it. Tab changes the plane, Enter or Esc ends the line"),
-    ("spline", "spline", "Spline",
-     "A smooth curve through the points clicked",
-     "Click the points it goes through. Enter or Esc ends it"),
-    ("arc", "arc", "Arc\nThree Point",
-     "An arc: its start, a point on the way, its end",
-     "Click its start, a point on the way, and its end"),
     ("helix", "coil", "Helical\nCurve",
      "A helix round an axis, from the point it starts at",
      "Click where it starts, off the axis it goes round"),
-    ("include", "project_geometry", "Include\nGeometry",
-     "An edge of the part or a curve of a sketch, as it is, and it follows",
-     "Click edges or sketch curves"),
+    ("arc", "arc", "Arc\nThree Point",
+     "An arc: its start, a point on the way, its end",
+     "Click its start, a point on the way, and its end"),
+    ("spline", "spline", "Spline",
+     "A smooth curve through the points clicked",
+     "Click the points it goes through. Enter or Esc ends it"),
     ("meet", "intersect", "Intersection\nCurve",
      "The curve where two faces or planes cross",
      "Click two faces, or planes in the tree"),
     ("project", "sketch3d_project", "Project to\nSurface",
      "A 2D sketch's curve carried along its normal onto a face",
      "Click the sketch curve, then the face it goes onto"),
+    ("include", "project_geometry", "Include\nGeometry",
+     "An edge of the part or a curve of a sketch, as it is, and it follows",
+     "Click edges or sketch curves"),
 )
 POINTED = ("line", "spline", "arc", "helix")
 
@@ -809,8 +809,6 @@ def fill_tab(host, tab) -> None:
         if isinstance(dialog, Sketch3DDialog):
             dialog.set_tool("" if dialog.tool == key else key)
     for key, icon, label, tip, _how in TOOLS:
-        if key == "include":
-            panel = tab.add_panel("From the Part")
         button = panel.add_big(icon, label, tip, checkable=True)
         button.clicked.connect(lambda _=False, k=key: press(k))
         host.tools3d[key] = button

@@ -60,14 +60,23 @@ def add_sketch(plane, name, build):
 
 # ==========================================================================
 print("ribbon layout")
-tabs = [win.ribbon.stack.widget(i).title
-        for i in range(win.ribbon.stack.count())]
-check("tab order matches Inventor",
-      tabs == ["Sheet Metal", "Flat Pattern", "3D Model", "Fabricate",
-               "Sketch", "Assemble", "Assembly Model", "Explode", "Frame", "Design", "CAM",
-               "Place Views", "Annotate", "Tools", "Annotate Model",
-               "Inspect", "Manage", "Manage Assembly", "Plugins",
-               "Environments", "Studio", "View"], tabs)
+strip = win.ribbon._strip_layout
+tabs = sorted(win.ribbon._buttons,
+              key=lambda t: strip.indexOf(win.ribbon._buttons[t]))
+
+
+def in_order(*wanted):
+    return [t for t in tabs if t in wanted] == list(wanted)
+
+
+check("a part's tabs are in Inventor's order", in_order(
+    "Sheet Metal", "3D Model", "Sketch", "Annotate Model", "Inspect",
+    "Tools Model", "Manage", "View", "Collaborate"), tabs)
+check("an assembly's", in_order(
+    "Assemble", "Design", "Assembly Model", "Inspect", "Tools Model",
+    "Manage Assembly", "View", "Environments", "Collaborate"), tabs)
+check("a drawing's", in_order(
+    "Place Views", "Annotate", "Tools", "Manage Drawing"), tabs)
 check("an ordinary part hides the Sheet Metal and Flat Pattern tabs",
       not win.ribbon._buttons["Sheet Metal"].isVisible()
       and not win.ribbon._buttons["Flat Pattern"].isVisible())

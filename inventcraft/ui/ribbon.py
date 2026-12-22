@@ -166,7 +166,8 @@ class RibbonSmallButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
         self.textless = False           # a user command kept to its icon
         self.setIcon(icons.icon(name, 17))
         self.setIconSize(QtCore.QSize(17, 17))
-        self.setText(" " + text)
+        # an ampersand in a name, GD&T, is not a mnemonic
+        self.setText(" " + text.replace("&", "&&"))
         self.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
         self.setToolTip(tip or text)
         self.setCheckable(checkable)
@@ -483,6 +484,18 @@ class RibbonTab(QtWidgets.QWidget):
         self._layout.insertWidget(self._layout.count() - 1, panel)
         self.panels.append(panel)
         return panel
+
+    def panel(self, title: str) -> Optional[RibbonPanel]:
+        """A panel already there, by its title."""
+        return next((p for p in self.panels if p.title == title), None)
+
+    def arrange(self, *titles: str) -> None:
+        """The panels named, in this order, before any others."""
+        first = [p for t in titles for p in self.panels if p.title == t]
+        for at, panel in enumerate(first):
+            self._layout.removeWidget(panel)
+            self._layout.insertWidget(at, panel)
+        self.panels = first + [p for p in self.panels if p not in first]
 
     def add_panel_right(self, title: str) -> RibbonPanel:
         """A panel past the stretch, so it sits at the far right.
@@ -812,6 +825,28 @@ class Ribbon(QtWidgets.QWidget):
         if btn is not None:
             self._tab_wanted[title] = bool(visible)
             btn.setVisible(visible and title not in self._withheld)
+
+    def arrange_tabs(self, titles) -> None:
+        """The tab buttons in this order; any not named (a plugin's) stay
+        after the one they came after."""
+        order = [t for t in self._tabs if t not in titles]
+        named = [t for t in titles if t in self._tabs]
+        after = {}
+        last = ""
+        for t in self._tabs:
+            if t in order:
+                after.setdefault(last, []).append(t)
+            else:
+                last = t
+        run = list(after.get("", []))
+        for t in named:
+            run += [t] + after.get(t, [])
+        start = min(self._strip_layout.indexOf(b)
+                    for b in self._buttons.values())
+        for t in run:
+            self._strip_layout.removeWidget(self._buttons[t])
+        for n, t in enumerate(run):
+            self._strip_layout.insertWidget(start + n, self._buttons[t])
 
     def tab_wanted(self, title: str) -> bool:
         """Whether the document has this tab, shown or left out."""

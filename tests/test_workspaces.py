@@ -199,7 +199,7 @@ box.add()
 box.shift(-1)
 kept = prefs.load().workspace_commands["Doors"]["3D Model"]
 check("kept, in order", [r["command"] for r in kept] == [
-    "Fabricate|Shape|Rib", "Fabricate|Clips and Hinges|Snap Fit"], kept)
+    "3D Model|Create|Rib", "Fabricate|Clips and Hinges|Snap Fit"], kept)
 win.new_document(prompt=False)
 pump()
 
