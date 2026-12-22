@@ -54,7 +54,7 @@ Then rebuild by hand (find_geometry, measure, build), or give
 - Reads: a prism (the end face's outline, lines, arcs and circles),
   axis-aligned holes, cylinders and flats between the ends, round and
   45 degree flat blends, patterns on a line, a grid or a circle.
-- Threads: recognize_threads(apply=true) first. It takes a modelled helix
+- Threads: parametrize(threads=true) first. It takes a modelled helix
   off and leaves a Thread feature (size, pitch, hand); `likely_tapped`
   lists plain holes of a tap drill's size, a guess to ask about.
 - Does not: oblique holes, tapers and drafts, freeform surfaces,

@@ -4542,7 +4542,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if kind:
                 # a copy as STEP, STL...: the part itself stays as it is
                 try:
-                    write_shape(document.shape, chosen, kind, options)
+                    write_shape(document.shape, chosen, kind, options,
+                                document)
                 except Exception as exc:
                     QtWidgets.QMessageBox.critical(self, "Save failed",
                                                    str(exc))
@@ -5307,7 +5308,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     "Exported %s: %d links, meshes in the meshes folder "
                     "beside it" % (os.path.basename(path), done["links"]))
                 return
-            write_shape(document.shape, path, kind, options)
+            write_shape(document.shape, path, kind, options, document)
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Export failed", str(exc))
             return

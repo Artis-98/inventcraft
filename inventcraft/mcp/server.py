@@ -502,7 +502,7 @@ def status(capabilities: bool = False, project: bool = False) -> Any:
                             "--tools all. Disabled tools cannot be called.")
         result["workflows"] = {
             "part": ["build", "find_geometry(previews=True)", "measure",
-                     "impact", "self_check", "part_assist", "sketch_status", "edit_feature"],
+                     "self_check", "part_assist", "sketch_status", "edit_feature"],
             "assembly": ["assemble", "assembly_check", "assembly_tool", "bom"],
             "drawing": ["manufacturing_preflight", "drawing_package", "drawing_layout", "self_check", "drawing_render",
                         "save_document", "drawing_export"]}
@@ -563,7 +563,7 @@ async def save_document(ctx: Context, doc: str = "", path: str = "",
 async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False,
                  attach: bool = False) -> Any:
-    """Export the solid to STEP, STL, 3MF, IGES or BREP, chosen by the
+    """Export the solid to STEP, STL, 3MF, GLB (web pages, in colour), IGES or BREP, chosen by the
     extension of the absolute path (STEP and 3MF keep each solid's name
     and colour); an assembly also to .urdf (a robot for
     ROS and Gazebo: a link per component with its mesh, mass and inertia,
@@ -585,6 +585,7 @@ async def export(ctx: Context, path: str, doc: str = "",
 MAX_ATTACH = 8 * 1024 * 1024
 MIME_BY_EXT = {".step": "model/step", ".stp": "model/step",
                ".stl": "model/stl", ".3mf": "model/3mf",
+               ".glb": "model/gltf-binary",
                ".iges": "model/iges",
                ".igs": "model/iges", ".brep": "application/octet-stream",
                ".urdf": "application/xml", ".pdf": "application/pdf",
@@ -1207,25 +1208,6 @@ def part_assist(action: str = "review", doc: str = "", feature: Union[str, int] 
 
 
 @server.tool(annotations=READ)
-def impact(of: Union[str, int], doc: str = "", to: Any = None,
-           remove: bool = False, suppress: bool = False,
-           files: bool = False) -> Any:
-    """What would this change? Ask before changing something others may
-    hang on. of is a feature, a parameter, or in an assembly a component.
-    Answers its parents and children (how: sketch, uses, picks a face or
-    edge it made, placed on, reads it), all the way down.
-    With to (a parameter's new expression, or {"field": value} for a
-    feature), remove=true or suppress=true the change is tried on a copy:
-    if_done says what breaks and why, what to watch, the size and volume
-    before and after, and requirements that would fail. Nothing in the
-    document changes. files=true also searches the folders beside it for
-    the assemblies, drawings and parts that use the file (slower)."""
-    return _call("impact", of=of, doc=doc or None, to=to,
-                 remove=remove or None, suppress=suppress or None,
-                 files=files or None)
-
-
-@server.tool(annotations=READ)
 def sketch_status(sketch: str, doc: str = "") -> Any:
     """How constrained a sketch is: degrees of freedom, which entities can
     still move (by the names the build gave them), conflicting
@@ -1235,8 +1217,19 @@ def sketch_status(sketch: str, doc: str = "") -> Any:
 
 
 @server.tool(annotations=READ)
-def diff(doc: str = "", before: Any = None, after: Any = None) -> Any:
-    """What changed between two states of a part: features added, removed,
+def diff(doc: str = "", before: Any = None, after: Any = None,
+         would: Optional[Dict[str, Any]] = None) -> Any:
+    """What changed, or with would, what a change would do.
+
+    would={"of": a feature, parameter or component} answers what it hangs
+    on and what hangs on it, all the way down. Add "to" (a parameter's new
+    expression, or {field: value} for a feature), "remove": true or
+    "suppress": true and it is tried on a copy: what breaks and why, size
+    and volume before and after, requirements that would fail. "files":
+    true also finds the files beside it that use this one. Ask before
+    changing something others may hang on.
+
+    Otherwise, between two states of a part: features added, removed,
     changed (which fields, before and after) or moved, and parameters.
 
     before and after are each a revision number (negative counts back from
@@ -1244,6 +1237,14 @@ def diff(doc: str = "", before: Any = None, after: Any = None) -> Any:
     check-in) or "version:<id>". By default the revision before this one
     against now. Use it to review work before handing it over, or a branch
     before merging it: diff(before="branch:main", after="branch:try")."""
+    if would is not None:
+        ask = {"of", "to", "remove", "suppress", "files"}
+        if not isinstance(would, dict) or "of" not in would \
+                or set(would) - ask:
+            return _failed({"kind": "BAD_VALUE", "message":
+                            "would is {\"of\": name} with any of "
+                            "to, remove, suppress, files"})
+        return _call("impact", doc=doc or None, **would)
     return _call("diff", doc=doc or None, to=after, **{"from": before})
 
 
@@ -1576,7 +1577,7 @@ async def optimise(ctx: Context, vary: Dict[str, Any], doc: str = "",
 
 @server.tool(annotations=READ)
 def recognize(doc: str = "", body: str = "", detail: bool = False,
-              check: bool = True) -> Any:
+              check: bool = True, threads: bool = False) -> Any:
     """Read a dumb solid (a STEP import) and say which features it is
     made of. Changes nothing.
 
@@ -1594,38 +1595,31 @@ def recognize(doc: str = "", body: str = "", detail: bool = False,
     nothing explains, each with a handle for find_geometry and measure.
     detail=true adds the ops it would build.
 
+    threads=true answers only the threads modelled in it, read from each
+    helix itself whichever CAD wrote it: size, inside or out, hand, length
+    and place; likely_tapped lists plain holes the size of a tap's drill
+    (a guess). Do that first: parametrize(threads=true) takes them off.
+
     body names a solid when the part has several. Then parametrize()."""
+    if threads:
+        return _call("recognize_threads", doc=doc or None, body=body or None)
     return _call("recognize", doc=doc or None, body=body or None,
                  detail=detail, check=check)
-
-
-@server.tool(annotations=CHANGE)
-def recognize_threads(doc: str = "", body: str = "", apply: bool = False,
-                      holes: Any = None) -> Any:
-    """Find the threads modelled in a solid (a STEP bolt, nut or tapped
-    housing) and, with apply=true, turn them into Thread features.
-
-    Reads each helical face's own screw motion, so it does not matter which
-    CAD wrote it: size (M8, M12x1.5, G1/2, or its diameter and pitch),
-    inside or out, hand, length and place. apply takes the helix off, which
-    makes the part much lighter, and puts a cosmetic thread there that
-    drawings, the BOM and hole tables know; one undo step.
-
-    likely_tapped lists plain holes the size of a tap's drill, which many
-    STEP files leave where a thread was: a guess, since 4.2 may be just a
-    hole. holes=true makes them all threads with apply, or give a list of
-    the numbers shown. Run it before recognize and parametrize."""
-    return _call("recognize_threads", doc=doc or None, body=body or None,
-                 apply=apply or None, holes=holes)
 
 
 @server.tool(annotations=DROPS)
 def parametrize(doc: str = "", body: str = "", plan: Optional[Dict[str, Any]] = None,
                 verify: bool = True, tolerance: float = 0.001,
                 dry_run: bool = False, detail: bool = False,
-                replace_tree: bool = False) -> Any:
+                replace_tree: bool = False, threads: bool = False,
+                holes: Any = None) -> Any:
     """Replace a dumb solid (a STEP import) with an editable parametric
     feature tree, or refuse and change nothing.
+
+    threads=true does only its modelled threads: each helix comes off,
+    which makes the part much lighter, and a cosmetic Thread goes on that
+    drawings, the BOM and hole tables know; one undo step. holes=true (or
+    a list of likely_tapped's numbers) threads those plain holes too.
 
     Builds what recognize() found: parameters first (thickness or length,
     hole_d, pitch, hole_count, fillet_r, ... and the profile's sizes),
@@ -1648,6 +1642,9 @@ def parametrize(doc: str = "", body: str = "", plan: Optional[Dict[str, Any]] = 
     (REPLACE_TREE_REQUIRED) unless replace_tree=true, since the tree would
     be deleted: pass it only when the user wants that. A dumb solid (a STEP
     import with no features of its own) needs no flag."""
+    if threads:
+        return _call("recognize_threads", doc=doc or None, body=body or None,
+                     apply=True, holes=holes)
     return _call("parametrize", doc=doc or None, body=body or None,
                  plan=plan, verify=verify, tolerance=tolerance,
                  dry_run=dry_run or None, detail=detail,

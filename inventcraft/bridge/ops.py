@@ -320,9 +320,9 @@ def export(ws: Workspace, path: str, doc: str = "",
     _refuse_app_file(path, app_open, "exporting onto it")
     ext = os.path.splitext(path)[1].lower()
     if ext not in (".step", ".stp", ".stl", ".iges", ".igs", ".brep",
-                   ".urdf", ".3mf"):
+                   ".urdf", ".3mf", ".glb"):
         raise BridgeError("BAD_FORMAT", "cannot export %r" % ext,
-                          ["Formats: .step .stl .3mf .iges .brep, and .urdf "
+                          ["Formats: .step .stl .3mf .glb .iges .brep, and .urdf "
                            "for an assembly"])
     if os.path.exists(path) and not overwrite:
         raise BridgeError("WOULD_OVERWRITE", "%s already exists" % path,
@@ -341,6 +341,10 @@ def export(ws: Workspace, path: str, doc: str = "",
     shape = shape_of(entry)
     if shape is None:
         raise BridgeError("NO_BODY", "there is nothing to export")
+    if ext == ".glb":
+        from ..core import glb
+        done = glb.export(entry.document, path)
+        return {"path": path, **done}
     coloured = getattr(entry.document, "coloured_bodies", None)
     if ext == ".3mf":
         from ..core import exportall, kernel, threemf
@@ -919,49 +923,8 @@ def _drawn_items(entry: Entry, moment=None) -> List[Dict[str, Any]]:
     if entry.doc_type != "assembly":
         return [{"name": entry.handle, "shape": shape_of(entry),
                  "look": d.material_appearance}]
-    out: List[Dict[str, Any]] = []
-
-    def add(name, shape, look, looks=None):
-        if isinstance(looks, list):
-            children = []
-            it = TopoDS_Iterator(shape)
-            while it.More():
-                children.append(it.Value())
-                it.Next()
-            if len(children) == len(looks):
-                for child, own in zip(children, looks):
-                    if isinstance(own, list):
-                        add(name, child, look, own)
-                    else:
-                        add(name, child, own or look)
-                return
-        out.append({"name": name, "shape": shape, "look": look})
-
-    from ..core import materials
-    for o in d.active():
-        if o.shape is None or not o.visible:
-            continue
-        solid = 1.0
-        if moment is None:
-            placed = o.placed()
-        else:
-            placed = moment.shapes.get(o.id, o.shape).Moved(
-                moment.placements.get(o.id, o.placement).location())
-            solid = moment.opacity.get(o.id, 1.0)
-        if placed is None or placed.IsNull() or solid < 0.02:
-            continue
-        path = o.ref.resolve(d.base_dir) if d.base_dir else None
-        look, looks = materials.library().appearance("Default"), None
-        if path and os.path.exists(path):
-            look = d.library.appearance(path)
-            if fileformat.is_assembly(path):
-                looks = d.library.looks(path)
-        first = len(out)
-        add(o.name, placed, look, looks)
-        if solid < 1.0:
-            for item in out[first:]:
-                item["look"] = dataclasses.replace(
-                    item["look"], opacity=item["look"].opacity * solid)
+    from ..core import glb
+    out = glb.drawn_items(d, moment)
     if not out:
         raise BridgeError("NO_BODY", "there is nothing to draw yet")
     return out

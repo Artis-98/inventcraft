@@ -153,6 +153,7 @@ all ready to open and change.
 | 📐 **Drawings** | Projected, section, detail and break views with hidden lines, dimensions, GD&T, balloons, parts lists, DWG, DXF and PDF out |
 | 🪚 **Metal** | Frame Generator, sheet metal with flat patterns, welds and weld symbols, piping, cut lists, 2D CAM for the plasma table |
 | 🖨️ **3D printing** | Print Check, snap fits, twist locks, print-in-place hinges, threads you can print, 3MF plates for several printers |
+| 🌐 **Web export** | A part or a whole assembly as one GLB, in its materials, for web pages, phones and PowerPoint |
 | 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
 | 📂 **File import** | Inventor `.ipt`/`.iam` and Fusion `.f3d`/`.f3z` through the bundled import plugin; STEP, IGES, BREP, STL, OBJ and 3MF import |
 | ⚙️ **CAM** | Sheet nesting, plasma/laser cutting and G-code; 3-axis milling with roughing, waterline and raster finishing, simulation and G-code |

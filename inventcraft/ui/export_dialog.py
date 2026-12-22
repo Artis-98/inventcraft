@@ -28,6 +28,7 @@ ASSEMBLY_AS_PART = (("icpart",
                      "InventCraft Part, each component a body (*.icpart)"),)
 SHAPE_FORMATS = (("step", "STEP (*.step *.stp)"),
                  ("stl", "STL (*.stl)"),
+                 ("glb", "GLB for the web, in colour (*.glb)"),
                  ("iges", "IGES (*.iges *.igs)"),
                  ("brep", "BREP (*.brep)"))
 
@@ -48,6 +49,9 @@ class ExportOptions:
                     "colours and textures: a copy, to send as one file.")
         if kind == "stl":
             return "Triangles: %s." % self.stl_quality
+        if kind == "glb":
+            return ("Each part in its look, for a web page, a phone or "
+                    "PowerPoint. Triangles: %s." % self.stl_quality)
         which = {"all": "All sheets", "current": "The sheet in front"}.get(
             self.sheets, "Sheets %s" % (self.sheet_range or "?"))
         bits = [which]
@@ -149,7 +153,7 @@ class OptionsDialog(QtWidgets.QDialog):
                 note.setWordWrap(True)
                 note.setProperty("hint", True)
                 form.addWidget(note)
-        elif kind == "stl":
+        elif kind in ("stl", "glb"):
             box = QtWidgets.QGroupBox("Triangles")
             v = QtWidgets.QFormLayout(box)
             self.quality = QtWidgets.QComboBox()
@@ -180,7 +184,7 @@ class OptionsDialog(QtWidgets.QDialog):
             o.black = self.black.isChecked()
             if self.dpi is not None:
                 o.dpi = int(self.dpi.currentData())
-        elif self.kind == "stl":
+        elif self.kind in ("stl", "glb"):
             o.stl_quality = self.quality.currentData()
         self.accept()
 
@@ -350,8 +354,13 @@ def write_drawing(doc, path: str, kind: str, options: ExportOptions,
                     doc.styles[k].colour = colour
 
 
-def write_shape(shape, path: str, kind: str, options: ExportOptions) -> str:
+def write_shape(shape, path: str, kind: str, options: ExportOptions,
+                document=None) -> str:
     from ..core import fileio
+    if kind == "glb":
+        from ..core import glb
+        glb.export(document, path, options.stl_quality)
+        return path
     if kind == "stl":
         deflection = {"coarse": 0.2, "fine": 0.05,
                       "very fine": 0.01}.get(options.stl_quality, 0.05)

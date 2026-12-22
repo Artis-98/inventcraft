@@ -58,7 +58,7 @@ DESCRIPTIONS = {
               "for real to print; profile iso (60 degrees) or printable "
               "(45 degree flanks), clearance opens it (0.2 to 0.4).",
     "plain_threads": "Modelled threads of an import made plain round "
-                     "again. Made by recognize_threads, not by hand.",
+                     "again. Made by parametrize(threads=true), not by hand.",
     "bed_split": "Cut a part too big for `printer` (Bambu A1 mini, "
                  "Bambu A1, Kobra 3 Max) into pieces that fit, `up` the "
                  "way it prints; connector pins puts pin holes at each "
