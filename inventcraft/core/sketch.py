@@ -825,6 +825,126 @@ class Sketch:
                                     fit="through")
         return eid
 
+    def insert_spline_vertex(
+        self, eid: int, position: Optional[Tuple[float, float]] = None,
+        after_index: Optional[int] = None,
+    ) -> Optional[int]:
+        """Insert a new fit vertex onto a spline between two existing vertices.
+
+        When ``after_index`` is given, places the new vertex halfway along the
+        curve span between ``ent.points[after_index]`` and
+        ``ent.points[after_index + 1]``.  Otherwise projects ``position`` onto
+        the smooth spline curve and inserts it into the matching span so the
+        curve shape is preserved.
+        """
+        ent = self.entities.get(eid)
+        if ent is None or ent.kind != "spline" or len(ent.points) < 2:
+            return None
+        poly = self.entity_polyline(eid, max(96, len(ent.points) * 24))
+        if len(poly) < 2:
+            return None
+
+        # Cumulative arc length along the sampled polyline
+        cum = [0.0]
+        for i in range(len(poly) - 1):
+            cum.append(cum[-1] + math.hypot(poly[i + 1][0] - poly[i][0],
+                                            poly[i + 1][1] - poly[i][1]))
+        total = cum[-1]
+        if total <= 1e-12:
+            return None
+
+        def point_at_arc(s_val: float) -> Tuple[float, float]:
+            s_val = max(0.0, min(total, s_val))
+            for idx in range(len(cum) - 1):
+                if cum[idx + 1] >= s_val:
+                    span = cum[idx + 1] - cum[idx]
+                    t = 0.0 if span <= 1e-12 else (s_val - cum[idx]) / span
+                    return (
+                        poly[idx][0] + t * (poly[idx + 1][0] - poly[idx][0]),
+                        poly[idx][1] + t * (poly[idx + 1][1] - poly[idx][1]),
+                    )
+            return poly[-1]
+
+        # Locate each fit vertex monotonically along the sampled curve
+        n_verts = len(ent.points)
+        v_arc: List[float] = [0.0] * n_verts
+        v_arc[-1] = total
+        cursor_k = 0
+        for vi in range(1, n_verts - 1):
+            vp = self.points[ent.points[vi]]
+            best_k, best_d = cursor_k, float("inf")
+            for k in range(cursor_k, len(poly)):
+                d = math.hypot(poly[k][0] - vp.x, poly[k][1] - vp.y)
+                if d < best_d:
+                    best_d, best_k = d, k
+            cursor_k = best_k
+            v_arc[vi] = cum[best_k]
+
+        if after_index is not None:
+            if not (0 <= after_index < n_verts - 1):
+                return None
+            target_s = 0.5 * (v_arc[after_index] + v_arc[after_index + 1])
+            cx, cy = point_at_arc(target_s)
+            insert_at = after_index + 1
+        else:
+            if position is None:
+                return None
+            u, v = float(position[0]), float(position[1])
+            best_d2 = float("inf")
+            best_pt = poly[0]
+            best_s = 0.0
+            for i in range(len(poly) - 1):
+                (ax, ay), (bx, by) = poly[i], poly[i + 1]
+                dx, dy = bx - ax, by - ay
+                seg2 = dx * dx + dy * dy
+                t = (0.0 if seg2 <= 1e-18
+                     else max(0.0, min(1.0, ((u - ax) * dx + (v - ay) * dy)
+                                       / seg2)))
+                qx, qy = ax + t * dx, ay + t * dy
+                d2 = (u - qx) ** 2 + (v - qy) ** 2
+                if d2 < best_d2:
+                    best_d2 = d2
+                    best_pt = (qx, qy)
+                    best_s = cum[i] + t * (cum[i + 1] - cum[i])
+            cx, cy = best_pt
+            insert_at = n_verts - 1
+            for vi in range(n_verts - 1):
+                if v_arc[vi] <= best_s <= v_arc[vi + 1] + 1e-9:
+                    insert_at = vi + 1
+                    break
+
+        new_pid = self.add_point(cx, cy)
+        ent.points.insert(insert_at, new_pid)
+        return new_pid
+
+    def can_remove_spline_vertex(self, eid: int, pid: int) -> bool:
+        """Whether ``pid`` can be removed from spline ``eid`` cleanly."""
+        ent = self.entities.get(eid)
+        if ent is None or ent.kind != "spline" or pid not in ent.points:
+            return False
+        closed = len(ent.points) >= 3 and ent.points[0] == ent.points[-1]
+        min_pts = 4 if closed else 2
+        return len(ent.points) > min_pts
+
+    def remove_spline_vertex(self, eid: int, pid: int) -> bool:
+        """Remove one fit vertex from spline ``eid``."""
+        if not self.can_remove_spline_vertex(eid, pid):
+            return False
+        ent = self.entities[eid]
+        closed = len(ent.points) >= 3 and ent.points[0] == ent.points[-1]
+        if closed and ent.points[0] == pid:
+            ent.points = ent.points[1:-1]
+            ent.points.append(ent.points[0])
+        else:
+            ent.points.remove(pid)
+        still_used = any(pid in e.points for e in self.entities.values())
+        if not still_used:
+            for cid, c in list(self.constraints.items()):
+                if pid in c.points:
+                    del self.constraints[cid]
+            self.points.pop(pid, None)
+        return True
+
     def add_text(self, x: float, y: float, text: str, font: str = "Arial",
                  size: float = 5.0, angle: float = 0.0, bold: bool = False,
                  italic: bool = False) -> int:

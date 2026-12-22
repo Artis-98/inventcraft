@@ -1611,15 +1611,23 @@ class SketchEditor(QtCore.QObject):
             return
         dim = self.pick_dimension(u, v)
         if dim is not None:
+            self._drag_before = self._drag_snapshot()
+            self.begin_change()
             self._drag_dimension = dim
             return
         eid, pid = self.pick(u, v)
         self._drag_point = pid
         self._drag_offset = (0.0, 0.0)
+        if pid is not None:
+            self._drag_before = self._drag_snapshot()
+            self.begin_change()
+            return
         tid = self.text_at(u, v) if pid is None and eid is None else None
         if tid is not None:
             # a text drags by its anchor, keeping where it was taken hold of
             anchor = self.sketch.points[self.sketch.texts[tid].point]
+            self._drag_before = self._drag_snapshot()
+            self.begin_change()
             self._drag_point = anchor.id
             self._drag_offset = (u - anchor.x, v - anchor.y)
             return
@@ -2265,6 +2273,32 @@ class SketchEditor(QtCore.QObject):
         s.constraints[cid].label_offset = (reach * math.cos(half),
                                            reach * math.sin(half))
 
+    def _drag_snapshot(self):
+        if self.sketch is None:
+            return None
+        return (
+            {pid: (p.x, p.y) for pid, p in self.sketch.points.items()},
+            {cid: tuple(c.label_offset)
+             for cid, c in self.sketch.constraints.items()},
+        )
+
+    def _drag_moved(self, before) -> bool:
+        if before is None or self.sketch is None:
+            return True
+        old_pts, old_dims = before
+        if len(old_pts) != len(self.sketch.points) or len(old_dims) != len(self.sketch.constraints):
+            return True
+        for pid, (ox, oy) in old_pts.items():
+            p = self.sketch.points.get(pid)
+            if p is None or abs(p.x - ox) > 1e-6 or abs(p.y - oy) > 1e-6:
+                return True
+        for cid, (lx, ly) in old_dims.items():
+            c = self.sketch.constraints.get(cid)
+            if (c is None or abs(c.label_offset[0] - lx) > 1e-6
+                    or abs(c.label_offset[1] - ly) > 1e-6):
+                return True
+        return False
+
     def _on_drag_end(self) -> None:
         if self._drag_image is not None:
             self._drag_image = None
@@ -2279,7 +2313,14 @@ class SketchEditor(QtCore.QObject):
         if self._drag_point is not None or self._drag_dimension is not None:
             self._drag_point = None
             self._drag_dimension = None
-            self._touch()
+            before = getattr(self, "_drag_before", None)
+            self._drag_before = None
+            if (getattr(self, "_change_open", False)
+                    and not self._drag_moved(before)):
+                self.discard_change()
+                self.render()
+            else:
+                self._touch()
 
     def _weld_dragged_point(self, pid: int) -> None:
         """Dropping a point onto another point or edge attaches it there."""
@@ -2550,6 +2591,53 @@ class SketchEditor(QtCore.QObject):
             self.delete_constraint(cid)
         self.solve()
         return not self.sketch.conflicting
+
+    def adjacent_spline_pair(self) -> Optional[Tuple[int, int]]:
+        """When exactly 2 adjacent vertices of a spline are selected, return
+        ``(spline_eid, first_index)`` so a new vertex can be inserted halfway
+        between them."""
+        if self.sketch is None or len(self.selected_points) != 2:
+            return None
+        pair = set(self.selected_points)
+        for eid, ent in self.sketch.entities.items():
+            if ent.kind != "spline" or len(ent.points) < 2:
+                continue
+            for i in range(len(ent.points) - 1):
+                if {ent.points[i], ent.points[i + 1]} == pair:
+                    return (eid, i)
+        return None
+
+    def insert_spline_vertex(
+        self, eid: int, uv: Optional[Tuple[float, float]] = None,
+        after_index: Optional[int] = None,
+    ) -> Optional[int]:
+        """Insert a fit vertex on spline ``eid`` with full undo/redo support."""
+        if not self.active or self.sketch is None:
+            return None
+        self.begin_change()
+        pid = self.sketch.insert_spline_vertex(
+            eid, position=uv, after_index=after_index)
+        if pid is None:
+            self.discard_change()
+            return None
+        self.selected_entities = []
+        self.selected_points = [pid]
+        self._touch()
+        return pid
+
+    def delete_spline_vertex(self, eid: int, pid: int) -> bool:
+        """Delete one fit vertex from spline ``eid`` with undo/redo support."""
+        if not self.active or self.sketch is None:
+            return False
+        if not self.sketch.can_remove_spline_vertex(eid, pid):
+            return False
+        self.begin_change()
+        if not self.sketch.remove_spline_vertex(eid, pid):
+            self.discard_change()
+            return False
+        self.selected_points = [p for p in self.selected_points if p != pid]
+        self._touch()
+        return True
 
     def delete_constraint(self, cid: int) -> bool:
         """Drop one constraint, leaving the geometry it held alone."""
@@ -5002,6 +5090,9 @@ class SketchEditor(QtCore.QObject):
         # and a point placed on its own, which is nothing but its dot.
         centres = {ent.points[0] for ent in s.entities.values()
                    if ent.kind in ("circle", "arc", "ellipse") and ent.points}
+        spline_verts = {pid for ent in s.entities.values()
+                        if ent.kind in ("spline", "conic")
+                        for pid in ent.points}
         used = {pid for ent in s.entities.values() for pid in ent.points}
         for pid, p in s.points.items():
             colour, size = None, 3.2
@@ -5023,6 +5114,22 @@ class SketchEditor(QtCore.QObject):
                 colour = (C.sketch_line if s.point_constrained(pid)
                           else C.sketch_free)
                 size, marker = 3.5, Aspect_TypeOfMarker.Aspect_TOM_PLUS
+            elif pid in spline_verts:
+                # Smooth splines/conics have no visual corners at their fit
+                # vertices, so show a minimalistic handle in sketch edit mode
+                # that can be spotted and dragged directly.
+                owners = [eid for eid, ent in s.entities.items()
+                          if ent.kind in ("spline", "conic")
+                          and pid in ent.points]
+                if owners and all(s.entities[e].construction for e in owners):
+                    colour = C.sketch_construction
+                elif owners and all(e in projected for e in owners):
+                    colour = C.sketch_projected
+                elif s.point_constrained(pid):
+                    colour = C.sketch_line
+                else:
+                    colour = C.sketch_free
+                size, marker = 2.8, Aspect_TypeOfMarker.Aspect_TOM_O_POINT
             elif pid not in used:
                 colour = (C.sketch_line if s.point_constrained(pid)
                           else C.sketch_free)
