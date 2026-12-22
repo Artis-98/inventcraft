@@ -497,7 +497,12 @@ def tables() -> List[Dict[str, Any]]:
                       "tap"],
              rows=[["M5 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 4.2],
                    ["M4 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 3.3],
-                   ["M3 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 2.5]]),
+                   ["M3 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 2.5]]
+             + [["%s slot 8" % m, 7.9, 14.0, 6.0, 1.8, 2.5, 11.0, tap]
+                for m, tap in (("M4", 3.3), ("M5", 4.2), ("M6", 5.0),
+                               ("M8", 6.8))]
+             + [["%s slot 10" % m, 9.8, 17.0, 9.0, 3.0, 4.0, 15.0, tap]
+                for m, tap in (("M6", 5.0), ("M8", 6.8))]),
         dict(id="heat-insert", name="Heat-Set Insert", standard="",
              category="Fasteners/Inserts", build=heat_insert,
              columns=["hole", "length", "tap"],

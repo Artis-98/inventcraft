@@ -231,8 +231,10 @@ refused("so does a calculation", lambda: call(
     center=100), "center")
 from inventcraft.bridge import assembly5_ops as a5       # noqa: E402
 source = open(a5.__file__, encoding="utf-8").read()
+from inventcraft.bridge import assembly_assist             # noqa: E402
+source += open(assembly_assist.__file__, encoding="utf-8").read()
 read = set(re.findall(r"""args(?:\.get\(|\[)\s*["'](\w+)""", source)) | set(
-    re.findall(r"""\bf\(["'](\w+)""", source))
+    re.findall(r"""\b(?:f\(|args, )["'](\w+)""", source))
 known = set(a5._ANY_ARGS)
 for words in list(a5.ACTIONS.values()) + [a5._CALC_ARGS, a5._GENERATE_ARGS]:
     known |= set(re.findall(r"\w+", words))

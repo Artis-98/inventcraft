@@ -92,6 +92,17 @@ ACTIONS = {
     "insert_fasteners": "bolted connections in that hole and every one "
                         "like it: {component, port, kind?, size?, "
                         "washers?}",
+    "bolt_to_slot": "a plate lying on a slotted extrusion held to it: "
+                    "{component, onto (the rail, or a frame), port?, kind?, "
+                    "size?, washers?}; in every free hole over a slot, or "
+                    "the port named, a slot nut turned along the slot and "
+                    "the longest screw that ends short of the rail's core. "
+                    "Put the plate there first: connect {component, port, "
+                    "onto, onto_port 'slot +X@120'}, the place 120 mm along",
+    "set_insert": "heat-set inserts in a printed part, the hole cut in the "
+                  "part's own file: {component, port, like? every hole like "
+                  "it too, size? M2 to M6} or {component, at [x,y,z] on a "
+                  "face, direction [x,y,z] the way it looks, size}",
     "generate": "a part made to size and placed: {part bearing|shaft|gear|"
                 "gear_pair|pulley|belt|spring, ..., onto?, onto_port?}; belt "
                 "{around [pulley, pulley]} or {teeth1, teeth2, centre}",
@@ -253,6 +264,14 @@ def _port_list(d, o) -> List[Dict[str, Any]]:
                     "at": [round(c, 4) for c in w.origin],
                     "facing": [round(c, 4) for c in w.direction],
                     **({"used": True} if p.name in used else {})})
+    from ..core import slots
+    for s in slots.slots_in(d, o, world=True):
+        # a line of ports: name@distance is one of them
+        out.append({"name": s.name + "@", "kind": "slot",
+                    "slot": s.dims["slot"], "length": round(s.length, 4),
+                    "from": [round(float(c), 4) for c in s.origin],
+                    "along": [round(float(c), 4) for c in s.along],
+                    "facing": [round(float(c), 4) for c in s.normal]})
     return out
 
 
@@ -391,9 +410,12 @@ def _manufacture_calc(calc: str, args: Dict[str, Any], f):
 # what every action takes, and what some read without their line saying so
 _ANY_ARGS = {"component", "revision", "compact"}
 _ALSO_ARGS = {
-    "connect": {"check_clashes"}, "locate": {"check_clashes"},
+    "connect": {"check_clashes"}, "locate": {"check_clashes", "slack"},
+    "adopt_mount": {"datums"}, "set_insert": {"app_open"},
     "check": {"budget", "min_volume", "allow"},
-    "bolted": {"component"}, "gcode": {"force"},
+    "calc": {"force"},
+    **{q: {"start", "limit", "budget", "slack", "motions", "issues_only"}
+       for q in assembly_assist.QUERIES},
 }
 
 
@@ -547,6 +569,9 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         old_dof = d.last_report.dof
         old_ids = set(before)
 
+    from .design_ops import _Parts
+    parts = _Parts(ws)
+
     def mutate():
         if action == "adopt_mount":
             return assembly_assist.adopt_mount(d, occ(), occ("onto"), args, dry_run)
@@ -698,6 +723,31 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                     "port is a hole's mouth where the screw goes in: "
                     "assembly_tool(action='ports') lists them."])
             return made if isinstance(made, list) else [made]
+        if action == "bolt_to_slot":
+            from ..core import slots
+            try:
+                return slots.bolt_to_slot(
+                    d, occ().id, occ("onto").id, str(args.get("port", "")
+                                                     or ""),
+                    str(args.get("kind", "socket_head")),
+                    str(args.get("size", "") or ""),
+                    bool(args.get("washers", False)))
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc))
+        if action == "set_insert":
+            from ..core import slots
+            where = {k: _vec(args[k], k) for k in ("at", "direction")
+                     if args.get(k) is not None}
+            try:
+                return [o.id for o in slots.set_inserts(
+                    d, occ().id, str(args.get("port", "") or ""),
+                    str(args.get("size", "") or ""),
+                    bool(args.get("like", False)), opener=parts.get,
+                    saver=lambda one: parts.commit([one],
+                                                   args.get("app_open")),
+                    **where)]
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc))
         if action == "generate":
             return _generate(d, args, occ if args.get("onto") else None,
                              lambda a: find_occurrence(d, a, "around"))
@@ -725,7 +775,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                                               slack=args.get("slack", 0.1)))
         if action == "replace":
             out["kept"], out["lost"] = made
-        elif action in ("bolted", "insert_fasteners"):
+        elif action in ("bolted", "insert_fasteners", "bolt_to_slot"):
             out["joints"] = [{"lines": j.lines(), "placed": j.placed,
                               "size": j.size, "length": j.length}
                              for j in made]
@@ -768,7 +818,15 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         out["summary"] = "%s done, %s" % (action, report.message)
         return out
 
-    return _apply(entry, mutate, finish, dry_run, action, expected_revision)
+    try:
+        got = _apply(entry, mutate, finish, dry_run, action,
+                     expected_revision)
+    except Exception:
+        parts.restore()
+        raise
+    if dry_run:
+        parts.restore()
+    return got
 
 
 def _generate(d, args: Dict[str, Any], occ, find=None) -> Dict[str, Any]:

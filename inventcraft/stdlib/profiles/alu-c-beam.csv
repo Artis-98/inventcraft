@@ -1,0 +1,9 @@
+# InventCraft standard parts library
+# id: alu-c-beam
+# name: C-Beam Extrusions
+# category: Aluminium Extrusions
+# kind: c_beam
+# source: the V-slot section of bd_warehouse open_builds.py, set out as a C
+# licence: Apache-2.0
+size,h,b,cell,slot,lip,cavity,web,depth,core,vee,r
+8040,40,80,20,6.25,1.8,11,1.5,6.1,4.6,9.16,1.5

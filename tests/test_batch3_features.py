@@ -147,7 +147,7 @@ for entity, want in (
          30 * 10 + math.pi * 25),
         ({"rounded_rect": {"center": [0, 0], "size": [40, 20],
                            "r": 5}}, 800 - (4 - math.pi) * 25),
-        ({"sector": {"center": [0, 0], "r": 20, "angle": 90}},
+        ({"sector": {"center": [0, 0], "r2": 20, "end": 90}},
          math.pi * 400 / 4)):
     kind = next(iter(entity))
     v, r = volume_of([

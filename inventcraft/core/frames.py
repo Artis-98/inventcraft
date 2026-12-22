@@ -336,9 +336,25 @@ def slot_profile(cell: float, slot: float, lip: float, cavity: float,
     return out
 
 
+def has_cell(kind: str, nx: int, ny: int):
+    """Whether a slotted extrusion of ``nx`` by ``ny`` cells has one at
+    (i, j): a C-beam is without those in the middle of its open side."""
+    def there(i: int, j: int) -> bool:
+        return 0 <= i < nx and 0 <= j < ny and not (
+            kind == "c_beam" and j > 0 and 0 < i < nx - 1)
+    return there
+
+
+def c_beam(**dims) -> Any:
+    """A C-beam: a row of slotted cells with a wall of them up each end,
+    its channel open to +Y."""
+    return slot_rail(kind="c_beam", **dims)
+
+
 def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
               cavity: float, web: float, depth: float, core: float,
-              vee: float = 0.0, r: float = 0.0) -> Any:
+              vee: float = 0.0, r: float = 0.0,
+              kind: str = "slot_rail") -> Any:
     """A slotted aluminium extrusion about the origin, ``b`` wide and ``h``
     high, made of square cells: 2040 is two of 20.  Every outside face has
     a slot per cell; where cells meet there is a hollow between them."""
@@ -349,6 +365,7 @@ def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
     _need(nx >= 1 and ny >= 1 and abs(nx * cell - b) < 1e-6
           and abs(ny * cell - h) < 1e-6,
           "an extrusion is a whole number of cells wide and high")
+    there = has_cell(kind, nx, ny)
     half, off = cell / 2.0, web / math.sqrt(2.0)
     floor, inner = half - depth, half - lip
     groove = slot_groove(cell, slot, lip, cavity, web, depth, vee)
@@ -366,6 +383,8 @@ def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
     turns = ((1, 0), (0, 1), (-1, 0), (0, -1))
     for i in range(nx):
         for j in range(ny):
+            if not there(i, j):
+                continue
             x, y = (i + 0.5) * cell - b / 2.0, (j + 0.5) * cell - h / 2.0
             if core > 0:
                 from OCP.gp import gp_Trsf, gp_Vec
@@ -375,7 +394,7 @@ def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
                 tools.append(BRepBuilderAPI_Transform(
                     _face(_circle(core)), move, True).Shape())
             for c, s in turns:
-                if 0 <= i + c < nx and 0 <= j + s < ny:
+                if there(i + c, j + s):
                     if c + s < 0:
                         continue            # the neighbour has cut it
                     # the hollow between this cell and the next: tapered
@@ -383,7 +402,9 @@ def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
                     half_side = []
                     for t in (-1, 1):
                         # +Y of the turned frame is (-s, c)
-                        beside = (0 <= i - s * t < nx and 0 <= j + c * t < ny)
+                        # and only where the cell across has one too
+                        beside = there(i - s * t, j + c * t) and there(
+                            i + c - s * t, j + s + c * t)
                         half_side.append(
                             [(half - depth, t * half), (half + depth, t * half)]
                             if beside else
@@ -401,12 +422,21 @@ def slot_rail(h: float, b: float, cell: float, slot: float, lip: float,
     # would be
     for i in range(1, nx):
         for j in range(1, ny):
+            if not all(there(i - p, j - q) for p in (0, 1) for q in (0, 1)):
+                continue
             d = depth + off
             cut([(-d, -depth), (-depth, -d), (depth, -d), (d, -depth),
                  (d, depth), (depth, d), (-depth, d), (-d, depth)],
                 i * cell - b / 2.0, j * cell - h / 2.0)
     x, y = b / 2.0, h / 2.0
-    block = _face(_filleted([(-x, -y), (x, -y), (x, y), (-x, y)], [r] * 4))
+    if kind == "c_beam":
+        ring = [(-x, -y), (x, -y), (x, y), (x - cell, y),
+                (x - cell, cell - y), (cell - x, cell - y), (cell - x, y),
+                (-x, y)]
+        block = _face(_filleted(ring, [r] * 4 + [0.0, 0.0] + [r] * 2))
+    else:
+        block = _face(_filleted([(-x, -y), (x, -y), (x, y), (-x, y)],
+                                [r] * 4))
     args, held = TopTools_ListOfShape(), TopTools_ListOfShape()
     args.Append(block)
     for tool in tools:
@@ -485,8 +515,10 @@ COLUMNS = {"angle": ["b", "t", "r1", "r2"],
            "cable": ["d", "r"],
            "slot_rail": ["h", "b", "cell", "slot", "lip", "cavity", "web",
                          "depth", "core", "vee", "r"]}
+COLUMNS["c_beam"] = COLUMNS["slot_rail"]
 # what a member is made of when nobody says: extrusions are never steel
-KIND_MATERIALS = {"slot_rail": "Aluminium 6063"}
+KIND_MATERIALS = {"slot_rail": "Aluminium 6063",
+                  "c_beam": "Aluminium 6063"}
 # the kinds routed along their lines and bent at the corners, not sawn
 ROUTED_KINDS = ("pipe", "cable")
 CATEGORIES = {"angle": "Angles", "square_tube": "Square Tubes",
@@ -495,6 +527,7 @@ CATEGORIES = {"angle": "Angles", "square_tube": "Square Tubes",
               "rect_tube": "Rectangular Tubes", "round_tube": "Round Tubes",
               "round_bar": "Bars", "flat_bar": "Bars", "pipe": "Piping",
               "cable": "Cables", "slot_rail": "Aluminium Extrusions",
+              "c_beam": "Aluminium Extrusions",
               "sketch": "Custom"}
 # the kinds a family of your own can be, as the New Family dialog names them
 KIND_NAMES = {"square_tube": "Square tube", "rect_tube": "Rectangular tube",
@@ -505,11 +538,13 @@ KIND_NAMES = {"square_tube": "Square tube", "rect_tube": "Rectangular tube",
               "pipe": "Pipe, bent at the corners",
               "cable": "Cable, routed along lines",
               "slot_rail": "Slotted aluminium extrusion",
+              "c_beam": "Slotted aluminium C-beam",
               "sketch": "Sketch in a part"}
 _SHAPES = {"unequal_angle": unequal_angle, "i_beam": i_beam,
            "channel": channel, "tee": tee, "rect_tube": rect_tube,
            "round_tube": round_tube, "round_bar": round_bar,
            "flat_bar": flat_bar, "slot_rail": slot_rail,
+           "c_beam": c_beam,
            "pipe": lambda d, t, r=0.0: round_tube(d, t),
            "cable": lambda d, r=0.0: round_bar(d)}
 

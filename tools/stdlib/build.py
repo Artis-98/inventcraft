@@ -1015,6 +1015,11 @@ def extrusion_families():
                         (20, 80, t6), (30, 30, t8), (30, 60, t8),
                         (40, 40, t8_40), (40, 80, t8_40), (45, 45, t10),
                         (45, 90, t10)])),
+        dict(common, id="alu-c-beam", name="C-Beam Extrusions", kind="c_beam",
+             source="the V-slot section of bd_warehouse open_builds.py, "
+                    "set out as a C",
+             licence="Apache-2.0",
+             rows=rows([(80, 40, vee)])),
     ]
 
 

@@ -496,10 +496,18 @@ def used_ports(doc) -> Dict[int, set]:
     return out
 
 
+def port_named(doc, occurrence, name: str) -> Optional[portlib.Port]:
+    """A component's port by name; ``slot +X@120`` is the place 120 mm
+    along a rail's slot."""
+    from . import slots
+    return slots.port(doc, occurrence, name) or portlib.find(
+        ports_of(doc, occurrence), name)
+
+
 def port_frame(doc, attachment, occurrence) -> Optional[Frame]:
     """A port attachment's frame on the body as it is now, found again by
     its name; the last one known when the name has gone."""
-    port = portlib.find(ports_of(doc, occurrence), attachment.text)
+    port = port_named(doc, occurrence, attachment.text)
     if port is None:
         return attachment.frame
     attachment.frame = port.frame()
@@ -552,8 +560,8 @@ def connect(doc, a_id: int, a_port: str, b_id: int, b_port: str,
     a_occ, b_occ = doc.occurrence(a_id), doc.occurrence(b_id)
     if a_occ is None or b_occ is None:
         raise ValueError("no such component")
-    pa = portlib.find(ports_of(doc, a_occ), a_port)
-    pb = portlib.find(ports_of(doc, b_occ), b_port)
+    pa = port_named(doc, a_occ, a_port)
+    pb = port_named(doc, b_occ, b_port)
     if pa is None:
         raise ValueError("%s has no port %s" % (a_occ.label, a_port))
     if pb is None:

@@ -380,7 +380,9 @@ def _call(method: str, _progress: Any = None, **params: Any) -> Any:
     if where == "headless" and method in (
             "save_document", "export", "drawing_export", "branch",
             "flat_pattern", "cut_list", "frame_insert", "frame_treat",
-            "derive_part", "skeleton_set", "frame_tool"):
+            "derive_part", "skeleton_set", "frame_tool") \
+            or where == "headless" and method == "assembly_tool" \
+            and params.get("action") == "set_insert":
         params["app_open"] = _app_files()
     return _call_on(where, method, params, _progress)
 
