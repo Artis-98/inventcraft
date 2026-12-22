@@ -2256,6 +2256,7 @@ from . import import_ops  # noqa: E402,F401
 from . import make_ops  # noqa: E402,F401
 from . import plugin_ops  # noqa: E402,F401
 from . import impact_ops  # noqa: E402,F401
+from . import thread_ops  # noqa: E402,F401
 from . import studio_ops  # noqa: E402,F401
 
 

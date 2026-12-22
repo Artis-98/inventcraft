@@ -54,7 +54,10 @@ Then rebuild by hand (find_geometry, measure, build), or give
 - Reads: a prism (the end face's outline, lines, arcs and circles),
   axis-aligned holes, cylinders and flats between the ends, round and
   45 degree flat blends, patterns on a line, a grid or a circle.
-- Does not: oblique holes, tapers and drafts, freeform surfaces, threads,
+- Threads: recognize_threads(apply=true) first. It takes a modelled helix
+  off and leaves a Thread feature (size, pitch, hand); `likely_tapped`
+  lists plain holes of a tap drill's size, a guess to ask about.
+- Does not: oblique holes, tapers and drafts, freeform surfaces,
   variable fillets, a body with several solids (name one with body=).
   Drill points on blind holes are reported, not rebuilt.
 - A fillet or chamfer is picked by a stored rule when one rule finds exactly

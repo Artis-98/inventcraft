@@ -535,6 +535,55 @@ def cutter(mark: Mark, major: float, profile: str = "iso",
     return trim.Shape()
 
 
+def groove_volume(mark: Mark, major: float, profile: str = "iso",
+                  clearance: float = 0.0) -> float:
+    """How much metal the thread takes off a plain face, from its section
+    alone: what a cut is weighed against."""
+    (r_in, a), (r_out, b) = groove(mark, major, profile, clearance)[:2]
+    low, high = (max(r_in, mark.radius), r_out) if mark.internal \
+        else (r_in, min(r_out, mark.radius))
+    if high <= low or mark.pitch <= 0:
+        return 0.0
+    # the width runs straight from one radius to the other, so the
+    # integral of width * 2 pi r is exact by Simpson's rule
+    def ring(r):
+        return -2.0 * (a + (b - a) * (r - r_in) / (r_out - r_in)) \
+            * 2.0 * math.pi * r
+    area = (high - low) / 6.0 * (ring(low) + 4.0 * ring((low + high) / 2.0)
+                                 + ring(high))
+    return area * mark.length / mark.pitch
+
+
+def sleeve(mark: Mark, major: float, profile: str = "iso",
+           clearance: float = 0.0):
+    """(band, sleeve): the plain ring of the part the thread lies in, and
+    the same ring threaded, to put in its place.
+
+    The groove is cut in a ring longer than the thread, where its ends hang
+    free, and the ring is then cut to length: the one order in which the
+    kernel never has a helix ending on a face it has to cut."""
+    from . import kernel
+    section = groove(mark, major, profile, clearance)
+    r_in, r_out = section[0][0], section[1][0]
+    d, p = _unit(mark.axis), mark.pitch
+
+    def rod(radius, more):
+        at = tuple(mark.origin[i] - d[i] * more for i in range(3))
+        return kernel.cylinder(radius, mark.length + 2.0 * more, at, d)
+    if mark.internal:
+        low, high = mark.radius, r_out + 0.3 * p
+    else:
+        low, high = max(r_in - 0.3 * p, 0.3 * r_in), mark.radius
+    long = kernel.boolean(rod(high, 2.0 * p), rod(low, 2.0 * p), "cut")
+    longer = Mark(tuple(mark.origin[i] - d[i] * p for i in range(3)), d,
+                  mark.radius, mark.length + 2.0 * p, p, mark.internal,
+                  mark.left_hand)
+    cut = kernel.boolean(long, cutter(longer, major, profile, clearance),
+                         "cut")
+    return (kernel.boolean(rod(high, 0.0), rod(low, 0.0), "cut"),
+            kernel.boolean(cut, rod(high + 5.0, 0.0), "intersect"))
+
+
 def major_for(mark: Mark, diameter: float = 0.0) -> float:
     """The thread's nominal diameter: as given, else from the face: a
     shaft's own diameter, a tapped hole's drill grown to the thread over

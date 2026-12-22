@@ -150,5 +150,61 @@ check("one click takes it, and it builds",
 dialog.cancel()
 pump()
 
+print("Recognize Threads")
+import tempfile                                                    # noqa: E402
+
+ws = Workspace()
+ops.call(ws, "new_document", {})
+ops.call(ws, "build", {"ops": [
+    {"op": "sketch", "id": "s", "entities": [
+        {"rect": {"size": [40, 20], "center": [10, 0]}},
+        {"circle": {"d": 8.5, "center": [0, 0]}},
+        {"circle": {"d": 4.2, "center": [22, 0]}}]},
+    {"op": "extrude", "id": "e", "sketch": "$s", "distance": 10},
+    {"op": "thread", "refs": {"faces": {
+         "kind": "cylinder", "near": [0, 0, 5], "count": 1}},
+     "designation": "M10", "diameter": 10, "pitch": 1.5, "modelled": True}]})
+path = os.path.join(tempfile.mkdtemp(prefix="ic_thread_ui_"), "block.step")
+ops.call(ws, "export", {"path": path})
+win.new_document(prompt=False)
+pump()
+build([{"op": "import", "path": path}])
+from inventcraft.ui import browser as browser_mod                  # noqa: E402
+
+row = next(i for i in win.browser._iter_items()
+           if i.data(0, browser_mod.ROLE_KIND) == "feature"
+           and i.data(0, browser_mod.ROLE_ID) == win.document.features[0].id)
+menu = win.browser.menu_for(row)
+entry = next((a for a in menu.actions()
+              if a.text() == "Recognize Threads..."), None)
+check("it is in an imported body's menu", entry is not None,
+      [a.text() for a in menu.actions()])
+entry.trigger()
+pump()
+reader = win._thread_reader
+ticks = [(r[0].text(0), r[0].checkState(0) == QtCore.Qt.Checked)
+         for r in reader.rows]
+check("the thread ticked, the drilled hole not", ticks
+      == [("M10", True), ("M5", False)], ticks)
+shot(reader, "threads")
+for r in reader.rows:
+    r[0].setCheckState(0, QtCore.Qt.Unchecked)
+check("nothing ticked, nothing to do", not reader.ok.isEnabled())
+for r in reader.rows:
+    r[0].setCheckState(0, QtCore.Qt.Checked)
+reader.ok.click()
+pump()
+sizes = sorted(f.designation for f in win.document.features
+               if f.type_name == "thread")
+check("both are Thread features", sizes == ["M10", "M5"], sizes)
+check("and it all builds", not win.document.last_report.errors,
+      win.document.last_report.errors)
+if SHOTS:
+    win.viewport.grab_image(os.path.join(SHOTS, "threaded.png"))
+win.undo()
+pump()
+check("one undo takes it back", len(win.document.features) == 1,
+      [f.name for f in win.document.features])
+
 print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")
 os._exit(1 if FAILS else 0)

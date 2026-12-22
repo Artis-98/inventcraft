@@ -2929,6 +2929,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.suppress_toggled.connect(self.toggle_suppress)
         b.suppress_rule_requested.connect(self.edit_suppress_rule)
         b.relationships_requested.connect(self.show_relationships)
+        b.recognize_threads_requested.connect(self.recognize_threads)
         b.share_toggled.connect(self.toggle_share)
         b.plane_visibility_toggled.connect(self.toggle_plane_visibility)
         b.planes_visibility_requested.connect(self.set_planes_visibility)
@@ -8158,6 +8159,20 @@ class MainWindow(QtWidgets.QMainWindow):
                     pass
         self.status_message.setText("Datasheet written: %s" % path)
         return path
+
+    def recognize_threads(self):
+        """An imported body's modelled threads, turned into Thread
+        features."""
+        from .thread_ui import RecognizeThreads
+        if not self.in_part or not self.document.bodies:
+            self.status_message.setText("There is no body to read threads "
+                                        "from")
+            return None
+        dialog = RecognizeThreads(self)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        self._thread_reader = dialog
+        dialog.show()
+        return dialog
 
     def show_relationships(self, of=None):
         """Parents and children of a feature or parameter, and what

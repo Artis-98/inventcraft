@@ -82,7 +82,8 @@ MUTATING = {"build", "edit_feature", "part_assist", "properties", "requirements"
             "drawing_tool", "plugins", "model_annotation", "rules",
             "sheet_tool", "frame_tool", "sheet_rules", "frame_insert", "frame_treat",
             "derive_part",
-            "skeleton_set", "optimise", "parametrize", "studio"}
+            "skeleton_set", "optimise", "parametrize", "studio",
+            "recognize_threads"}
 DRAWING_EDITS = {"drawing_base_view", "drawing_projected_view",
                  "drawing_section_view", "drawing_detail_view",
                  "drawing_dimension", "drawing_note", "drawing_parts_list",
@@ -150,6 +151,8 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
         return bool(p.get("apply")) and not p.get("dry_run")
     if method == "parametrize":
         return not p.get("dry_run")
+    if method == "recognize_threads":
+        return bool(p.get("apply"))
     return False
 
 

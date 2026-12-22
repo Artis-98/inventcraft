@@ -2069,6 +2069,11 @@ class Document:
         self._redo.clear()
         self._settled = state
 
+    def undo_last_mark(self) -> None:
+        """Take back a push_undo whose change never happened."""
+        if self._undo and self._undo[-1] == self.snapshot():
+            self._undo.pop()
+
     def note_change(self) -> None:
         """Called whenever the document has been changed and built again.
         A change made without a push_undo before it (a parameter typed in

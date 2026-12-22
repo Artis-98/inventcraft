@@ -5705,32 +5705,105 @@ class ThreadFeature(Feature):
             if mark.pitch <= 0:
                 raise FeatureError("%s: a modelled thread needs a pitch"
                                    % self.name)
-        # A cut never takes more than the groove it cuts.  When the
-        # kernel loses track of a helical face it can keep a sliver and
-        # throw the rest away (seen on Linux builds of OpenCASCADE), so
-        # the result is weighed, and a wrong one tried again with each
-        # sweep's seam turned elsewhere: the same thread, other faces.
-        kept = [(b, b.shape, b.tags) for b in ctx.bodies]
-        before = sum(kernel.volume(b.shape) for b in ctx.live)
-        for phase in (0.0, 30.0, 90.0, 180.0, 210.0, 120.0, 270.0, 330.0):
-            tools = []
-            for mark in marks:
-                major = threads.major_for(mark, self.diameter)
-                try:
-                    tools.append(threads.cutter(mark, major, self.profile,
-                                                clearance, phase))
-                except (ValueError, KernelError) as exc:
-                    raise FeatureError("%s: %s" % (self.name, exc))
-            tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
-            ctx.apply(tool, "cut", self.id, targets=self.solids)
-            taken = before - sum(kernel.volume(b.shape) for b in ctx.live)
-            most = sum(kernel.volume(t) for t in tools)
-            if taken <= most * 1.02 + 1e-3:
+        # Every cut is weighed against the groove it should take, worked
+        # out from the thread's own section. The kernel gets a helix that
+        # ends flush with a face wrong either way: it keeps a sliver and
+        # throws the part away, or takes nothing and says it is done,
+        # which an M10 tapped through a block used to do. Then the sweep's
+        # seam is turned elsewhere, the same thread with other faces, and
+        # last the thread is made on a longer sleeve and put in.
+        self._cut_marks(ctx, marks, clearance)
+
+    def _cut_marks(self, ctx, marks, clearance) -> None:
+        from . import threads
+        if len(marks) > 1:
+            kept = self._keep(ctx)
+            if self._try_cut(ctx, marks, clearance, (0.0,)) == "right":
                 return
-            for body, shape, tags in kept:
-                body.shape, body.tags = shape, tags
+            self._put_back(kept)
+            for mark in marks:
+                self._cut_marks(ctx, [mark], clearance)
+            return
+        kept = self._keep(ctx)
+        how = self._try_cut(ctx, marks, clearance, (
+            0.0, 90.0, 180.0, 30.0, 270.0, 210.0))
+        if how:
+            return
+        self._put_back(kept)
+        mark = marks[0]
+        major = threads.major_for(mark, self.diameter)
+        want = threads.groove_volume(mark, major, self.profile, clearance)
+        before = sum(kernel.volume(b.shape) for b in ctx.live)
+        try:
+            band, sleeve = threads.sleeve(mark, major, self.profile,
+                                          clearance)
+            plain = 0.0
+            for b in ctx.live:
+                try:
+                    plain += kernel.volume(kernel.boolean(
+                        b.shape, band, "intersect"))
+                except KernelError:
+                    pass                # this solid is nowhere near it
+            # only where the ring is all metal: a chamfer or a cross hole
+            # in it would be filled
+            if abs(plain - kernel.volume(band)) < 0.002 * plain + 1e-3:
+                ctx.apply(band, "cut", self.id, targets=self.solids)
+                ctx.apply(sleeve, "join", self.id, targets=self.solids)
+                taken = before - sum(kernel.volume(b.shape)
+                                     for b in ctx.live)
+                if abs(taken - want) < 0.02 * want:
+                    return
+        except (ValueError, KernelError):
+            pass
+        self._put_back(kept)
         raise FeatureError("%s: the thread could not be cut cleanly"
                            % self.name)
+
+    @staticmethod
+    def _keep(ctx):
+        return [(b, b.shape, b.tags) for b in ctx.bodies]
+
+    @staticmethod
+    def _put_back(kept) -> None:
+        for body, shape, tags in kept:
+            body.shape, body.tags = shape, tags
+
+    def _try_cut(self, ctx, marks, clearance, phases) -> str:
+        """The grooves cut in one go: "right" when what went is what the
+        section says, "part" when two different sweeps agree on less (the
+        thread runs through a chamfer or a cross hole), else nothing."""
+        from . import threads
+        kept = self._keep(ctx)
+        before = sum(kernel.volume(b.shape) for b in ctx.live)
+        want, seen = 0.0, []
+        for mark in marks:
+            want += threads.groove_volume(
+                mark, threads.major_for(mark, self.diameter), self.profile,
+                clearance)
+        for phase in phases:
+            tools = []
+            try:
+                for mark in marks:
+                    major = threads.major_for(mark, self.diameter)
+                    tools.append(threads.cutter(mark, major, self.profile,
+                                                clearance, phase))
+            except (ValueError, KernelError) as exc:
+                raise FeatureError("%s: %s" % (self.name, exc))
+            tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
+            try:
+                ctx.apply(tool, "cut", self.id, targets=self.solids)
+            except (KernelError, FeatureError):
+                self._put_back(kept)
+                continue
+            taken = before - sum(kernel.volume(b.shape) for b in ctx.live)
+            if abs(taken - want) < 0.02 * want:
+                return "right"
+            if 0.3 * want < taken < want:
+                if any(abs(taken - other) < 0.005 * want for other in seen):
+                    return "part"
+                seen.append(taken)
+            self._put_back(kept)
+        return ""
 
     def summary(self) -> str:
         hand = " LH" if self.left_hand else ""
@@ -5760,6 +5833,46 @@ class ThreadFeature(Feature):
         self.modelled = bool(data.get("modelled", False))
         self.profile = str(data.get("profile", "iso"))
         self.clearance = str(data.get("clearance", "0"))
+
+
+@dataclass
+class PlainThreadsFeature(Feature):
+    """Modelled threads, a STEP file's helixes, taken off again: the shaft
+    or hole left plain round, for a Thread feature to carry the thread.
+    Lighter, and a drawing and the BOM then know it is a thread. What the
+    threads are was read once by threadfind and is kept here."""
+
+    type_name: str = "plain_threads"
+    icon: str = "thread"
+    name: str = "Plain Threads"
+    threads: List[Dict[str, Any]] = field(default_factory=list)
+
+    def build(self, ctx: BuildContext) -> None:
+        from . import threadfind
+        if not self.threads:
+            raise FeatureError("%s: no threads to make plain" % self.name)
+        for solid in {t.get("solid", "") for t in self.threads}:
+            mine = [threadfind.from_stored(t) for t in self.threads
+                    if t.get("solid", "") == solid]
+            body = next((b for b in ctx.live if b.name == solid),
+                        ctx.live[0] if len(ctx.live) == 1 else None)
+            if body is None:
+                raise FeatureError("%s: the solid %s is no longer there"
+                                   % (self.name, solid))
+            try:
+                body.shape = threadfind.filled(body.shape, mine)
+            except KernelError as exc:
+                raise FeatureError("%s: %s" % (self.name, exc)) from exc
+
+    def summary(self) -> str:
+        sizes = sorted({str(t.get("size", "")) for t in self.threads})
+        return "%s: %s" % (self.name, ", ".join(sizes))
+
+    def field_dict(self) -> Dict[str, Any]:
+        return {"threads": [dict(t) for t in self.threads]}
+
+    def load_fields(self, data: Dict[str, Any]) -> None:
+        self.threads = [dict(t) for t in data.get("threads", [])]
 
 
 @dataclass
@@ -6001,6 +6114,7 @@ FEATURE_TYPES: Dict[str, type] = {
         FrameMemberFeature, FrameEndsFeature, CombineFeature,
         PipeRunFeature, PipeFittingFeature, ThreadFeature,
         DirectEditFeature, DeleteBodyFeature, TeardropFeature,
+        PlainThreadsFeature,
     )
 }
 

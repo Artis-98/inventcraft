@@ -215,6 +215,7 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     suppress_toggled = QtCore.Signal(int)
     suppress_rule_requested = QtCore.Signal(int)
     relationships_requested = QtCore.Signal(int)
+    recognize_threads_requested = QtCore.Signal()
     share_toggled = QtCore.Signal(int)
     plane_visibility_toggled = QtCore.Signal(str)
     planes_visibility_requested = QtCore.Signal(list, bool)
@@ -1111,6 +1112,14 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 rule.setText("Suppress If %s..." % feature.suppress_if)
             rule.triggered.connect(lambda: self.suppress_rule_requested.emit(
                 fid))
+
+            if feature.type_name in ("import", "stored_body"):
+                read = menu.addAction(icons.icon("thread", 16),
+                                      "Recognize Threads...")
+                read.setToolTip("Turn the threads modelled in this body "
+                                "into Thread features")
+                read.triggered.connect(
+                    self.recognize_threads_requested.emit)
 
             related = menu.addAction(icons.icon("projects", 16),
                                      "Relationships...")

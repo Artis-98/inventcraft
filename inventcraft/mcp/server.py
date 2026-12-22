@@ -1599,6 +1599,26 @@ def recognize(doc: str = "", body: str = "", detail: bool = False,
                  detail=detail, check=check)
 
 
+@server.tool(annotations=CHANGE)
+def recognize_threads(doc: str = "", body: str = "", apply: bool = False,
+                      holes: Any = None) -> Any:
+    """Find the threads modelled in a solid (a STEP bolt, nut or tapped
+    housing) and, with apply=true, turn them into Thread features.
+
+    Reads each helical face's own screw motion, so it does not matter which
+    CAD wrote it: size (M8, M12x1.5, G1/2, or its diameter and pitch),
+    inside or out, hand, length and place. apply takes the helix off, which
+    makes the part much lighter, and puts a cosmetic thread there that
+    drawings, the BOM and hole tables know; one undo step.
+
+    likely_tapped lists plain holes the size of a tap's drill, which many
+    STEP files leave where a thread was: a guess, since 4.2 may be just a
+    hole. holes=true makes them all threads with apply, or give a list of
+    the numbers shown. Run it before recognize and parametrize."""
+    return _call("recognize_threads", doc=doc or None, body=body or None,
+                 apply=apply or None, holes=holes)
+
+
 @server.tool(annotations=DROPS)
 def parametrize(doc: str = "", body: str = "", plan: Optional[Dict[str, Any]] = None,
                 verify: bool = True, tolerance: float = 0.001,
