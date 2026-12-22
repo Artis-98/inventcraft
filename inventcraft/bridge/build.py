@@ -751,7 +751,7 @@ class Build:
     def axis(self, value, sid, data) -> str:
         text = str(value)
         if text.upper() in ("X", "Y"):
-            return text.upper()
+            return self._flat_axis(text.upper(), sid)
         if text.startswith("axis:") or text in ("entity",):
             return text
         if text.upper() == "Z":
@@ -769,6 +769,23 @@ class Build:
                               "line" % value)
         data["axis_entity"] = eid
         return "entity"
+
+    def _flat_axis(self, letter: str, sid) -> str:
+        """The origin axis of that letter where it lies in the sketch's
+        plane; else the sketch's own X or Y, which is all a revolve can
+        turn about by that name."""
+        held = self.doc.feature(sid) if sid else None
+        if not isinstance(held, SketchFeature):
+            return letter
+        plane = held.sketch.plane
+        d = (1.0, 0.0, 0.0) if letter == "X" else (0.0, 1.0, 0.0)
+        own = plane.xdir if letter == "X" else plane.ydir
+        lies = (abs(sum(a * b for a, b in zip(plane.normal, d))) < 1e-9
+                and abs(sum(a * b for a, b in zip(plane.normal,
+                                                  plane.origin))) < 1e-9)
+        if not lies or abs(abs(sum(a * b for a, b in zip(own, d))) - 1) < 1e-9:
+            return letter
+        return "axis:" + letter
 
     def raw_sketch(self, value: Dict[str, Any]) -> Dict[str, Any]:
         out = dict(value)
@@ -797,6 +814,9 @@ class Build:
             # is; 10 off is for one pulled off a plane
             data["offset"] = "0"
         data = self.fields(type_name, spec, data)
+        if type_name == "pattern" and spec.get("angle") is not None \
+                and "full_circle" not in spec:
+            data["full_circle"] = False         # an angle asked for is used
         feature = Feature.from_dict(data)
         feature.id = 0
         sugar = getattr(self, "sugar_%s" % type_name, None)

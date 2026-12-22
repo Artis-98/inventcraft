@@ -179,7 +179,8 @@ NOTES = {
     "xdir": "for a workplane of mode placed: the way its X runs",
     "plane": "an origin plane (XY, XZ, YZ) or a work plane by name",
     "axis": "an origin axis (X, Y, Z) or a work axis by name; revolve "
-            "also takes a sketch line as \"$s1.l1\"",
+            "also takes a sketch line as \"$s1.l1\"; X or Y that is not in "
+            "the revolve's sketch plane means the sketch's own X or Y",
     "body_name": "the name the new solid gets",
     "query": "an edge query, run again on every rebuild",
     "closed": "true (default) caps the ends and gives a solid; false gives "
