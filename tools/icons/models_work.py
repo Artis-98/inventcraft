@@ -610,3 +610,47 @@ def _twist():
     for p in ob.data.polygons:
         p.use_smooth = True
     ob.data.set_sharp_from_angle(angle=math.radians(35))
+
+
+def _space_path(at=(0.0, 0.0, 0.0), r=0.095, mat="accent"):
+    """A bent wire: along, round a corner, and up."""
+    pts = [(-0.95, -0.7, 0.1), (0.35, -0.7, 0.1)]
+    pts += [(0.35 + 0.45 * math.sin(math.radians(k * 15)),
+             -0.25 - 0.45 * math.cos(math.radians(k * 15)), 0.1)
+            for k in range(1, 7)]
+    pts += [(0.8, 0.25, 0.1)]
+    pts += [(0.8, 0.25 + 0.45 * math.sin(math.radians(k * 15)),
+             0.55 - 0.45 * math.cos(math.radians(k * 15)))
+            for k in range(1, 7)]
+    pts += [(0.8, 0.7, 1.6)]
+    pts = [(at[0] - p[0] * 1.15, at[1] + p[1] * 1.15, at[2] + p[2])
+           for p in pts]
+    for n, (a, b) in enumerate(zip(pts, pts[1:])):
+        rod("wire%d" % n, a, b, r, mat)
+        dot("joint%d" % n, b, r, mat)
+    return pts
+
+
+@model("sketch3d")
+def _sketch3d():
+    """A bent path in space over a sheet, a ball at each end."""
+    box_object("sheet", 2.3, 2.0, 0.06, at=(0, 0, -0.1))
+    pts = _space_path()
+    dot("from", pts[0], 0.15)
+    dot("to", pts[-1], 0.15)
+
+
+@model("sketch3d_project")
+def _sketch3d_project():
+    """A line over a round face, and the same line lying on it."""
+    lying_cylinder(r=0.62, length=2.0, z=0.0)
+    rod("above", (-0.75, 0.0, 1.75), (0.75, 0.75, 1.75), 0.07, "dark")
+    last = None
+    for k in range(13):
+        x = -0.75 + 1.5 * k / 12
+        y = 0.55 * k / 12
+        here = (x, y, 0.64 + math.sqrt(0.62 ** 2 - y * y))
+        if last is not None:
+            rod("on%d" % k, last, here, 0.085, "accent")
+            dot("onj%d" % k, here, 0.085, "accent")
+        last = here

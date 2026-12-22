@@ -91,6 +91,8 @@ from .viewport import Viewport
 
 TAB_MODEL = "3D Model"
 TAB_SKETCH = "Sketch"
+# the 3D sketch's own, while one is being drawn
+TAB_SKETCH3D = "3D Sketch"
 # shown beside 3D Model once a part is converted to sheet metal
 TAB_SHEET = "Sheet Metal"
 # the flat pattern's own tab, while it is being edited
@@ -152,6 +154,13 @@ ALL_TABS = (TAB_MODEL, TAB_PRINT, TAB_ASSEMBLE, TAB_ASM_MODEL, TAB_EXPLODE,
 
 # What sits behind the Rectangle button: the same list Inventor shows, in
 # the same order, titles and all.
+SKETCH_OPTIONS = [
+    ("sketch", "sketch", "Start", "2D Sketch", "Start 2D Sketch",
+     "On a plane or a flat face (S)"),
+    ("sketch3d", "sketch3d", "Start", "3D Sketch", "Start 3D Sketch",
+     "Lines, bends and splines in space"),
+]
+
 PLACE_OPTIONS = [
     ("place", "place", "Place", "Component (P)"),
     ("origin", "place", "Place Grounded", "at Origin"),
@@ -651,9 +660,10 @@ class MainWindow(QtWidgets.QMainWindow):
         model = r.add_tab(TAB_MODEL)
 
         panel = model.add_panel("Sketch")
-        panel.add_big("sketch", "Start\n2D Sketch",
-                      "Create a sketch on a plane or a flat face (S)"
-                      ).clicked.connect(self.start_sketch)
+        self.sketch_button = panel.add_split(
+            SKETCH_OPTIONS, "Create a sketch on a plane or a flat face (S)")
+        self.sketch_button.setCheckable(False)
+        self.sketch_button.chosen.connect(self._sketch_chosen)
 
         panel = model.add_panel("Create")
         panel.add_big("extrude", "Extrude", "Extrude a sketch profile (E)"
@@ -786,6 +796,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # its panels are filled with Manage's, further down
         print_tab = r.add_tab(TAB_PRINT)
+
+        from .sketch3d_ui import fill_tab
+        fill_tab(self, r.add_tab(TAB_SKETCH3D, contextual=True))
 
         # ------------------------------------------------------------ Sketch
         sketch = r.add_tab(TAB_SKETCH, contextual=True)
@@ -5983,6 +5996,7 @@ class MainWindow(QtWidgets.QMainWindow):
             pictures += self.editor._image_items(feature.sketch,
                                                  str(feature.id))
         self.viewport.show_images("visible", pictures)
+        self._draw_curves()
         self._draw_work_axes()
         self.model_annotate.draw()
         self.comments.draw()
@@ -6043,6 +6057,31 @@ class MainWindow(QtWidgets.QMainWindow):
                     and doc.body_visible(body.name):
                 self.viewport.draw_ghost(body.shape, printareas.COLOURS[
                     doc.print_areas[body.name]["as"]])
+
+    def _sketch_chosen(self, key: str) -> None:
+        # the button stays the 2D sketch, whatever was last off its list
+        self.sketch_button.set_current("sketch")
+        if key == "sketch3d":
+            from ..core.sketch3d import Sketch3DFeature
+            self.new_feature(Sketch3DFeature)
+        else:
+            self.start_sketch()
+
+    def _draw_curves(self) -> None:
+        """The 3D sketches on show."""
+        from ..core import sketch3d
+        for feature in self.document.curve_features():
+            if feature.suppressed or not feature.solved \
+                    or self.browser.is_sketch_hidden(feature.id,
+                                                     self.document):
+                continue
+            try:
+                shape = kernel.compound([sketch3d.edge_of(s)
+                                         for s in feature.solved])
+            except Exception:                               # noqa: BLE001
+                continue
+            self.viewport.draw_shape(shape, C.sketch_line, 2.0,
+                                     fittable=True)
 
     def _new_ucs(self) -> None:
         if self.in_part:
@@ -6448,7 +6487,10 @@ class MainWindow(QtWidgets.QMainWindow):
         placing = cls is HoleFeature and self.document.shape is not None
         if cls in needs_sketch and hole_face is None and not placing:
             wanted = 2 if cls in (SweepFeature, LoftFeature) else 1
-            if len(self.document.sketch_features()) < wanted:
+            held = len(self.document.sketch_features())
+            if cls is SweepFeature and held:
+                held += len(self.document.curve_features())
+            if held < wanted:
                 QtWidgets.QMessageBox.information(
                     self, cls.type_name.title(),
                     "This feature needs %s. Create %s first."
@@ -7161,7 +7203,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 (x - ax) * dx + (y - ay) * dy) / span))
             return math.hypot(x - (ax + t * dx), y - (ay + t * dy))
 
-        best_point, best_line = None, None
+        from .sketch3d_ui import space_pick
+        active = getattr(self._active_dialog, "feature", None)
+        in_space = space_pick(self, x, y, getattr(active, "id", 0))
+        if in_space is not None and in_space[0] == "point":
+            return in_space
+        best_point, best_line = None, in_space
         dp, dl = self.PLANE_POINT_PIXELS, self.PLANE_LINE_PIXELS
         for feature in self.document.sketch_features():
             if feature.suppressed or self.browser.is_sketch_hidden(
@@ -8244,6 +8291,17 @@ class MainWindow(QtWidgets.QMainWindow):
                 if edge is not None:
                     out.append({"sketch_id": sid, "entity_id": eid,
                                 "edge": edge})
+        from ..core import sketch3d
+        for held in self.document.curve_features():
+            if held.suppressed or (before is not None
+                                   and self.document.index_of(held.id)
+                                   >= before):
+                continue
+            if held.id not in mine and self.browser.is_sketch_hidden(
+                    held.id, self.document):
+                continue
+            out += [{"sketch_id": held.id, "entity_id": s["id"],
+                     "edge": sketch3d.edge_of(s)} for s in held.solved]
         return out
 
     def refresh_curve_overlay(self) -> None:

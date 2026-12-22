@@ -86,6 +86,13 @@ def _scale_feature(feature: Any, old: str, new: str, f: float) -> None:
                                for o in feature.origin)
     if kind == "import":
         feature.scale *= f
+    if kind == "sketch3d":
+        feature.each_text(lambda text, length: units.rescaled(
+            text, old, new) if length else text)
+        for ref in feature.refs():
+            for key in ("edge", "face", "vertex"):
+                if key in ref:
+                    _scale_ref_dict(ref[key], f)
     # whatever references, picks and regions the feature keeps
     for value in list(vars(feature).values()):
         if isinstance(value, ShapeRef):

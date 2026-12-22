@@ -394,6 +394,10 @@ class FormRows(QtWidgets.QWidget):
         if label is not None:
             label.setText(text)
 
+    def has(self, widget: QtWidgets.QWidget) -> bool:
+        """Whether a widget is a row of its own here."""
+        return id(widget) in self._labels
+
     def set_visible(self, widget: QtWidgets.QWidget, on: bool) -> None:
         """Show or hide a row, label and all, so no orphan caption is left."""
         self._wanted[id(widget)] = bool(on)

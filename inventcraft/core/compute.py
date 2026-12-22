@@ -194,8 +194,8 @@ def independent_body_branches(
             prefix.append(f)
             plane_by_name[f.name] = f.id
             continue
-        if isinstance(f, (WorkAxisFeature, WorkPointFeature,
-                          UCSFeature)):
+        if f.type_name == "sketch3d" or isinstance(
+                f, (WorkAxisFeature, WorkPointFeature, UCSFeature)):
             break
         if isinstance(f, SketchFeature):
             pref = getattr(f, "plane_ref", None)

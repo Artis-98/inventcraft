@@ -651,7 +651,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     @staticmethod
     def _consumers(doc: Document) -> Dict[int, int]:
         """sketch feature id -> id of the first feature that consumes it."""
-        sketch_ids = {f.id for f in doc.sketch_features()}
+        sketch_ids = {f.id for f in doc.sketch_features()
+                      + doc.curve_features()}
         out: Dict[int, int] = {}
         for feature in doc.features:
             if isinstance(feature, SketchFeature):
@@ -675,9 +676,10 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                   doc: Optional[Document] = None) -> bool:
         """A sketch is shared when flagged, or when two features want it."""
         doc = doc or self._doc
-        if not isinstance(feature, SketchFeature) or doc is None:
+        if doc is None or not (isinstance(feature, SketchFeature)
+                               or feature.type_name == "sketch3d"):
             return False
-        if feature.shared:
+        if getattr(feature, "shared", False):
             return True
         users = sum(1 for f in doc.features
                     if not isinstance(f, SketchFeature)
@@ -1132,15 +1134,17 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 edit = menu.addAction(icons.icon("edit", 16), "Edit Feature")
                 edit.triggered.connect(lambda: self.feature_activated.emit(fid))
 
-            if isinstance(feature, SketchFeature):
+            if isinstance(feature, SketchFeature) \
+                    or feature.type_name == "sketch3d":
                 vis = menu.addAction(
                     icons.icon("sketch", 16),
                     "Show Sketch" if self.is_sketch_hidden(fid)
                     else "Hide Sketch")
                 self._set_visibility_shortcut(vis)
                 vis.triggered.connect(lambda: self.toggle_sketch_visibility(fid))
-                if any(e.construction
-                       for e in feature.sketch.entities.values()):
+                if isinstance(feature, SketchFeature) and any(
+                        e.construction
+                        for e in feature.sketch.entities.values()):
                     lines = menu.addAction("Show Construction Lines")
                     lines.setCheckable(True)
                     lines.setToolTip("Keep this sketch's construction lines "

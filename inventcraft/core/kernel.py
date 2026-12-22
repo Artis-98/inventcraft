@@ -2627,6 +2627,9 @@ def sweep_h(profile: TopoDS_Shape, path_wire: Any
     if not mk.IsDone():
         raise KernelError("sweep failed")
     shape, healed = check_h(mk.Shape(), "Sweep")
+    if shape.ShapeType() == TopAbs_SOLID and _quick_size(shape) < 0:
+        # a profile that starts off the path can come out inside out
+        shape = shape.Reversed()
     made = History(image=lambda f: [f], generated=lambda e: _list(
         mk.Generated(e)), first=mk.FirstShape(), last=mk.LastShape())
     return shape, made.then(healed)

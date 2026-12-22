@@ -229,6 +229,7 @@ def _results_to_disk(chain: str, ctx: "BuildContext") -> None:
                 "axes": {str(k): v.to_dict() for k, v in ctx.axes.items()},
                 "points": {str(k): list(v) for k, v in
                            getattr(ctx, "points", {}).items() if k != "O"},
+                "curves": {str(k): v for k, v in ctx.curves.items()},
                 "log": list(ctx.log)}
         side = bodycache._file_for(key)[:-4] + ".json"
         os.makedirs(os.path.dirname(side), exist_ok=True)
@@ -271,6 +272,8 @@ def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
                       for k, v in (info.get("planes") or {}).items()}
         ctx.axes = {k: WorkAxis.from_dict(v)
                     for k, v in (info.get("axes") or {}).items()}
+        ctx.curves = {int(k): v
+                      for k, v in (info.get("curves") or {}).items()}
         ctx.log = list(info.get("log") or [])
         return True
     except Exception:
@@ -456,7 +459,7 @@ class _Built:
     """What the rebuild held after one feature: enough to carry on from."""
 
     __slots__ = ("bodies", "sketches", "planes", "axes", "points", "tools",
-                 "edge_ops", "tool_bodies", "log", "error", "tags",
+                 "edge_ops", "tool_bodies", "curves", "log", "error", "tags",
                  "tool_tags")
 
     @classmethod
@@ -476,6 +479,7 @@ class _Built:
         built.tools = dict(ctx.tools)
         built.edge_ops = dict(ctx.edge_ops)
         built.tool_bodies = dict(ctx.tool_bodies)
+        built.curves = dict(ctx.curves)
         built.log = list(ctx.log)
         built.error = error
         return built
@@ -506,6 +510,7 @@ class _Built:
         ctx.tools = dict(self.tools)
         ctx.edge_ops = dict(self.edge_ops)
         ctx.tool_bodies = dict(self.tool_bodies)
+        ctx.curves = dict(self.curves)
         ctx.log = list(self.log)
 
 
@@ -1008,7 +1013,8 @@ class Document:
 
     def sketch_consumers(self) -> Dict[int, int]:
         """sketch feature id -> the first feature that uses it."""
-        sketch_ids = {f.id for f in self.sketch_features()}
+        sketch_ids = {f.id for f in self.sketch_features()
+                      + self.curve_features()}
         out: Dict[int, int] = {}
         for feature in self.features:
             if feature.id in sketch_ids:
@@ -1032,7 +1038,8 @@ class Document:
             return True
         if getattr(feature, "shared", False):
             return True
-        sketch_ids = {f.id for f in self.sketch_features()}
+        sketch_ids = {f.id for f in self.sketch_features()
+                      + self.curve_features()}
         users = sum(1 for f in self.features
                     if f.id not in sketch_ids and feature_id in f.depends_on())
         return users > 1
@@ -1227,6 +1234,10 @@ class Document:
                 except Exception:                           # noqa: BLE001
                     continue
         return ""
+
+    def curve_features(self) -> List[Any]:
+        """The 3D sketches."""
+        return [f for f in self.features if f.type_name == "sketch3d"]
 
     def sketch_features(self) -> List[SketchFeature]:
         return [f for f in self.features if isinstance(f, SketchFeature)]

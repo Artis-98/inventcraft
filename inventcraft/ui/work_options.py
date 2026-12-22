@@ -28,6 +28,7 @@ class _Shim:
         self.points = dict(getattr(doc, "work_points", {}) or {})
         self.points.setdefault("O", (0.0, 0.0, 0.0))
         self.shape = doc.shape
+        self.curves = {f.id: f.solved for f in doc.curve_features()}
 
 
 class PartWorkPick:

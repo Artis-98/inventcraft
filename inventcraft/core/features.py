@@ -132,6 +132,8 @@ class BuildContext:
         self.tool_bodies: Dict[int, str] = {}
         # feature id -> the roles of its tool's faces, for pattern/mirror
         self.tool_tags: Dict[int, "provenance.FaceTags"] = {}
+        # each 3D sketch's curves, as numbers (sketch3d.py)
+        self.curves: Dict[int, List[Dict[str, Any]]] = {}
         # the last prism extrude_h made: (tool, history, profile), so a
         # feature can tell its tool came straight from one
         self.last_prism: Optional[Tuple[TopoDS_Shape, Any, TopoDS_Shape]] = None
@@ -1151,7 +1153,8 @@ class WorkPlaneFeature(Feature):
     def _from_picks(self, ctx: BuildContext) -> SketchPlane:
         import numpy as np
         if self.mode in self.FRAME_MODES or any(
-                "axis" in r or "wpoint" in r for r in self.refs):
+                "axis" in r or "wpoint" in r or "sketch3d" in r
+                for r in self.refs):
             # the newer options, and the older ones made off a work axis
             # or point, which only a frame can stand for
             from . import workgeom
@@ -1611,6 +1614,9 @@ def pick_frame(ctx: BuildContext, ref: Dict[str, Any], name: str):
     point, or a face, edge or corner of the part, round ones included."""
     from . import constraints3d as c3d
     from . import workgeom
+    if "sketch3d" in ref:
+        from . import sketch3d
+        return sketch3d.frame(ctx, ref, name)
     if "sketch" in ref:
         sketch = ctx.sketches.get(int(ref["sketch"]))
         if sketch is None:
@@ -2855,6 +2861,10 @@ class SweepFeature(Feature):
         if self.path:
             edges = []
             for sid, eid in self.path:
+                if sid in ctx.curves:
+                    from .sketch3d import curve_edge
+                    edges.append(curve_edge(ctx, sid, eid, self.name))
+                    continue
                 sketch = ctx.sketches.get(sid)
                 edge = kernel._sketch_edge(sketch, eid) \
                     if sketch is not None and eid in sketch.entities \
@@ -2864,6 +2874,9 @@ class SweepFeature(Feature):
                                        % self.name)
                 edges.append(edge)
             return kernel.chain_wire(edges)
+        if self.path_id in ctx.curves:
+            from .sketch3d import path_wire
+            return path_wire(ctx, self.path_id, self.name)
         path_sketch = ctx.sketches.get(self.path_id)
         if path_sketch is None:
             raise FeatureError("%s: pick the curves of its path" % self.name)
@@ -6277,3 +6290,8 @@ _bends = _sys.modules.get(__package__ + ".bendpart")
 if _bends is None or hasattr(_bends, "BEND_FEATURES"):
     from .bendpart import BEND_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in BEND_FEATURES})
+
+_space = _sys.modules.get(__package__ + ".sketch3d")
+if _space is None or hasattr(_space, "CURVE_FEATURES"):
+    from .sketch3d import CURVE_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in CURVE_FEATURES})

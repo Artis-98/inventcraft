@@ -587,6 +587,17 @@ class Build:
                 else:
                     ids.append(self.sketch_part(v, sid, what)[1])
             return ids
+        if type_name == "sketch3d" and key == "curves":
+            return [self.curve3d(v, "%s %d" % (what, n))
+                    for n, v in enumerate(value or [], 1)]
+        if type_name == "sweep" and key == "path":
+            out = []
+            for v in value or []:
+                if isinstance(v, str):
+                    fid, _rest = self.split(v, what)
+                    v = [fid, self.sketch_part(v, sid, what)[1]]
+                out.append(v)
+            return out
         if key == "point_ids":
             # sketch points by the names the build gave them, or their ids
             return [int(v) if isinstance(v, int) or str(v).isdigit()
@@ -601,6 +612,90 @@ class Build:
                     else r
                     for r in value or []]
         return value
+
+    CURVES3D = ("line", "spline", "arc", "helix", "include", "meet",
+                "project")
+
+    def curve3d(self, value: Any, what: str) -> Dict[str, Any]:
+        """One curve of a 3D sketch, as it is written: {"line": [points],
+        "bend": 5}, or as the file keeps it, with "kind"."""
+        if not isinstance(value, dict):
+            raise BridgeError("BAD_OP", "%s: a curve is a dict such as "
+                              "{\"line\": [[0,0,0],[50,0,0]]}" % what)
+        if "kind" in value:
+            return dict(value)
+        kind = next((k for k in self.CURVES3D if k in value), None)
+        if kind is None:
+            raise BridgeError("BAD_OP", "%s: one of %s" % (
+                what, ", ".join(self.CURVES3D)))
+        given = value[kind]
+        rest = {k: v for k, v in value.items() if k != kind}
+        out: Dict[str, Any] = {"kind": kind}
+        known = {"line": ("bend", "closed"), "spline": ("closed", "smooth"),
+                 "project": ("onto", "far")}.get(kind, ())
+        if kind == "helix":
+            if not isinstance(given, dict):
+                raise BridgeError("BAD_OP", "%s: helix is {start, axis, "
+                                  "pitch, turns, taper, left}" % what)
+            rest, known = dict(given), ("start", "axis", "pitch", "turns",
+                                        "taper", "left", "flip")
+        wrong = set(rest) - set(known)
+        if wrong:
+            raise BridgeError("BAD_OP", "%s: a %s takes %s, not %s" % (
+                what, kind, ", ".join(known) or "nothing else",
+                ", ".join(sorted(wrong))))
+        if kind in ("line", "spline", "arc"):
+            out["points"] = [self.point3d(p, what) for p in given]
+            for key, v in rest.items():
+                out[key] = str(v) if key == "bend" else bool(v)
+        elif kind == "helix":
+            out["points"] = [self.point3d(rest.get("start") or [0, 0, 0],
+                                          what)]
+            axis = rest.get("axis", "Z")
+            if isinstance(axis, str) and axis.startswith("$"):
+                out["axis_ref"] = self.work_pick(axis, what)
+            else:
+                out["axis"] = str(axis)
+            for key in ("pitch", "turns", "taper"):
+                if key in rest:
+                    out[key] = str(rest[key])
+            for key in ("left", "flip"):
+                if key in rest:
+                    out[key] = bool(rest[key])
+        elif kind == "include":
+            out["ref"] = self.work_pick(given, what)
+        elif kind == "meet":
+            if not isinstance(given, (list, tuple)) or len(given) != 2:
+                raise BridgeError("BAD_OP", "%s: meet is two faces or "
+                                  "planes" % what)
+            out["a"], out["b"] = (self.work_pick(v, what) for v in given)
+        else:
+            out["ref"] = self.work_pick(given, what)
+            out["face"] = self.work_pick(rest.get("onto"), what)
+            out["far"] = bool(rest.get("far"))
+        return out
+
+    def point3d(self, value: Any, what: str) -> Dict[str, Any]:
+        """[x, y, z]; {"by": [dx, dy, dz]} from the point before; {"at":
+        "$s1.p1", "plus": [..]} from something it follows."""
+        out: Dict[str, Any] = {}
+        if isinstance(value, dict) and {"x", "y", "z"} & set(value):
+            return {k: v if k in ("ref", "from") else str(v)
+                    for k, v in value.items()}
+        if isinstance(value, str):
+            value = {"at": value}
+        if isinstance(value, dict) and "at" in value:
+            out["ref"] = self.work_pick(value["at"], what)
+            value = value.get("plus") or [0, 0, 0]
+        elif isinstance(value, dict) and "by" in value:
+            out["from"] = "last"
+            value = value["by"]
+        if not isinstance(value, (list, tuple)) or len(value) != 3:
+            raise BridgeError("BAD_OP", "%s: a point is [x, y, z], {\"by\": "
+                              "[dx, dy, dz]} or {\"at\": ref, \"plus\": "
+                              "[dx, dy, dz]}" % what)
+        out.update({k: str(v) for k, v in zip("xyz", value)})
+        return out
 
     UCS_PARTS = {"XY": "plane", "XZ": "plane", "YZ": "plane", "X": "axis",
                  "Y": "axis", "Z": "axis", "O": "wpoint"}
@@ -637,6 +732,11 @@ class Build:
             return {self.UCS_PARTS[rest.upper()]: name}
         if f is not None and not rest and f.type_name in kinds:
             return {kinds[f.type_name]: f.name}
+        if f is not None and f.type_name == "sketch3d" \
+                and str(rest or "").split(".")[0] in ("start", "end"):
+            end, _dot, point = rest.partition(".")
+            return dict({"sketch3d": fid, "end": int(end == "end")},
+                        **({"point": True} if point == "point" else {}))
         if f is not None and f.type_name == "sketch" and rest:
             part, eid = self.sketch_part(value, fid, what)
             return {"sketch": fid, "point" if part == "point"
@@ -692,6 +792,10 @@ class Build:
         data = ir.defaults(type_name)
         data["type"] = type_name
         data["name"] = FEATURE_TYPES[type_name]().name
+        if type_name == "workplane" and spec.get("refs"):
+            # worked out from picks it is where they say, as the button's
+            # is; 10 off is for one pulled off a plane
+            data["offset"] = "0"
         data = self.fields(type_name, spec, data)
         feature = Feature.from_dict(data)
         feature.id = 0

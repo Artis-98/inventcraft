@@ -98,7 +98,8 @@ SHOWS: Dict[str, Dict[str, Buttons]] = {
     "Collaborate": {},
 }
 # the tabs that come with the kind of file or with a plugin: whole, always
-OWN_KIND = ("Sheet Metal", "Flat Pattern", "CAM", "Studio", "Plugins")
+OWN_KIND = ("Sheet Metal", "Flat Pattern", "CAM", "Studio", "Plugins",
+            "3D Sketch")
 
 # "tab/panel" -> the buttons Advanced leaves out
 LEAVES_OUT: Dict[str, Buttons] = {

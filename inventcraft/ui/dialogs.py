@@ -1533,7 +1533,7 @@ class SweepDialog(FeatureDialog):
         self.path_sketch.clear()
         self.path_sketch.addItem("Curves picked", 0)
         used = set(self.feature.profiles.sketch_ids())
-        for f in self.doc.sketch_features():
+        for f in self.doc.sketch_features() + self.doc.curve_features():
             if f.id not in used:
                 self.path_sketch.addItem(f.name, f.id)
         at = self.path_sketch.findData(self.feature.path_id or 0)
@@ -1554,7 +1554,7 @@ class SweepDialog(FeatureDialog):
                    for e in (entities.values()
                              if isinstance(entities, dict) else entities)):
                 out.append(f)
-        return out
+        return out + [f for f in self.doc.curve_features() if f.solved]
 
     def _guess_path(self) -> None:
         """With the profile in and no path yet, the only sketch that could
@@ -6386,6 +6386,15 @@ def _bend_dialogs():
     return {BendPartFeature: BendPartDialog, TwistFeature: TwistDialog}
 
 
+def _space_dialogs():
+    from ..core.sketch3d import Sketch3DFeature
+
+    def made(*args):
+        from .sketch3d_ui import Sketch3DDialog
+        return Sketch3DDialog(*args)
+    return {Sketch3DFeature: made}
+
+
 DIALOGS = {
     ExtrudeFeature: ExtrudeDialog,
     RevolveFeature: RevolveDialog,
@@ -6438,6 +6447,7 @@ DIALOGS = {
     ContourFlangeFeature: ContourFlangeDialog,
     CornerSeamFeature: CornerSeamDialog,
     **_bend_dialogs(),
+    **_space_dialogs(),
 }
 
 

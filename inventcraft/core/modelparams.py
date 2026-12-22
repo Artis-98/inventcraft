@@ -558,6 +558,8 @@ def rewrite(doc: Any, mapping: Dict[str, str]) -> None:
                 if c.expression:
                     c.expression = _substitute(c.expression, mapping)
             continue
+        if feature.type_name == "sketch3d":
+            feature.each_text(lambda text, _l: _substitute(text, mapping))
         for attr in EXPRESSION_ATTRS.get(feature.type_name, ()):
             value = getattr(feature, attr, None)
             if isinstance(value, str):
@@ -685,6 +687,8 @@ def consumers(doc: Any, name: str) -> List[str]:
                 values = getattr(feature, attr, None)
                 if isinstance(values, (tuple, list)):
                     texts += [str(v) for v in values]
+            if feature.type_name == "sketch3d":
+                feature.each_text(lambda text, _l: texts.append(text) or text)
         if any(isinstance(t, str) and name in _refs(t) for t in texts):
             out.append(feature.name)
     return out

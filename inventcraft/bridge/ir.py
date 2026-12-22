@@ -75,6 +75,19 @@ DESCRIPTIONS = {
                   "pattern square or triangle, cell, web, margin round "
                   "the edge and holes, corner radius, depth 0 = through. "
                   "Webs under 0.8 mm are refused.",
+    "sketch3d": "Curves in space (3D Sketch), to sweep along: curves [{"
+                "\"line\": [points], \"bend\": radius at every corner, "
+                "\"closed\"}, {\"spline\": [points], \"smooth\": its ends "
+                "leave what they touch without a corner}, {\"arc\": "
+                "[start, on the way, end]}, {\"helix\": {start, axis, "
+                "pitch, turns, taper, left}}, {\"include\": an edge or "
+                "\"$s1.l1\"}, {\"meet\": [face or plane, face or plane]}, "
+                "{\"project\": \"$s1.c1\", \"onto\": face, \"far\"}]. A "
+                "point is [x, y, z], {\"by\": [dx, dy, dz]} from the one "
+                "before, or {\"at\": \"$s1.p1\" or a corner, \"plus\": "
+                "[..]}. Sweep a sketch along it with path_id; its profile "
+                "plane: workplane mode line_point, refs [\"$run.start\", "
+                "\"$run.start.point\"].",
     "bend_part": "Inventor's Bend Part: the solid past a sketched line "
                  "goes round a bend (not sheet metal: use fold there). "
                  "line: the sketch line, or none when it is the only one; "
@@ -237,7 +250,7 @@ def kinds(type_name: str) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for name, default in fields.items():
         attr = getattr(inst, name, default)
-        if name in ("solids", "marks"):         # marks: found by building
+        if name in ("solids", "marks", "solved"):   # found by building
             continue
         if name == "profiles":
             out[name] = "profiles"
