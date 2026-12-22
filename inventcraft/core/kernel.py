@@ -2451,13 +2451,14 @@ def extrude_h(profile: TopoDS_Shape, dir_vec: Sequence[float],
     """An extrusion and its history: the caps are ``first_faces`` (the
     profile) and ``last_faces`` (where it ended), and ``generated(edge)``
     is the side face swept from an edge of the profile.  A tapered extrusion
-    is a loft and reports no history."""
+    reports no history."""
     if abs(distance) < 1e-9:
         raise KernelError("extrude distance is zero")
     v = vec((dir_vec[0] * distance, dir_vec[1] * distance, dir_vec[2] * distance))
 
     if abs(taper_deg) > 1e-9:
-        return _tapered_extrude(profile, dir_vec, distance, taper_deg),             History()
+        return (_tapered_extrude(profile, dir_vec, distance, taper_deg),
+                History())
 
     mk = BRepPrimAPI_MakePrism(profile, v)
     if not mk.IsDone():
@@ -2470,50 +2471,124 @@ def extrude_h(profile: TopoDS_Shape, dir_vec: Sequence[float],
 
 def _tapered_extrude(profile: TopoDS_Shape, dir_vec: Sequence[float],
                      distance: float, taper_deg: float) -> TopoDS_Shape:
-    """Draft-angled extrusion, built as a loft between scaled profiles."""
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    """An extrusion whose sides lean by ``taper_deg``: a positive angle
+    widens it the way it goes, and so closes its holes.
 
-    src_faces = faces(profile) or [profile]
+    Every side face is drafted about the profile's own plane, which keeps
+    each at exactly the angle and corners sharp.  What cannot be drafted (a
+    side swept from a spline or an ellipse, or a corner radius that runs
+    out on the way) is lofted to the profile offset by as much instead.
+    """
+    if abs(taper_deg) >= 89.0:
+        raise KernelError("a taper must be under 89 degrees")
     solids = []
-    for face in src_faces:
-        wires_ = explore(face, TopAbs_WIRE)
-        if not wires_:
-            continue
-        outer = TopoDS.Wire_s(wires_[0])
-        cx, cy, cz = shape_centre(outer)
-
-        # approximate offset: scale the profile about its own centre so the
-        # wall leans by the requested angle over the extrusion length
-        radius = max(
-            (math.dist((cx, cy, cz), shape_centre(e)) for e in edges(outer)),
-            default=1.0,
-        ) or 1.0
-        grow = distance * math.tan(math.radians(taper_deg))
-        scale = max(0.02, (radius + grow) / radius)
-
-        trsf = gp_Trsf()
-        trsf.SetScale(gp_Pnt(cx, cy, cz), scale)
-        top = BRepBuilderAPI_Transform(outer, trsf, True).Shape()
-        move = gp_Trsf()
-        move.SetTranslation(vec((dir_vec[0] * distance, dir_vec[1] * distance,
-                                 dir_vec[2] * distance)))
-        top = BRepBuilderAPI_Transform(top, move, True).Shape()
-
-        loft = BRepOffsetAPI_ThruSections(True, True, 1e-6)
-        loft.AddWire(outer)
-        loft.AddWire(TopoDS.Wire_s(top))
-        loft.Build()
-        if loft.IsDone():
-            solids.append(loft.Shape())
-
-    if not solids:
-        raise KernelError("tapered extrude failed")
-    if len(solids) == 1:
-        return check(solids[0], "Extrude")
+    for face in faces(profile) or [profile]:
+        made = _drafted_prism(face, dir_vec, distance, taper_deg)
+        if made is None:
+            made = _offset_loft(face, dir_vec, distance, taper_deg)
+        if made is None:
+            raise KernelError(
+                "a taper of %g degrees over %g mm folds the profile's sides "
+                "into each other; use a smaller angle or distance"
+                % (taper_deg, abs(distance)))
+        solids.append(made)
     result = solids[0]
     for s in solids[1:]:
         result = boolean(result, s, "join")
-    return result
+    return check(result, "Extrude")
+
+
+def _leans_right(shape: TopoDS_Shape, face: TopoDS_Shape, run: float,
+                 grow: float) -> bool:
+    """Whether a tapered solid is sound and about the size it should be:
+    between its two ends' areas, on the side the taper says."""
+    if shape is None or shape.IsNull() \
+            or len(explore(shape, TopAbs_SOLID)) != 1 \
+            or not BRepCheck_Analyzer(shape).IsValid():
+        return False
+    size, straight = volume(shape), abs(face_area(face)) * run
+    if size <= 0:
+        return False
+    # the profile's edges all moved over by half of ``grow`` on average
+    around = sum(edge_length(TopoDS.Edge_s(e)) for e in edges(face))
+    want = straight + around * grow / 2.0 * run
+    # corners add or take a little more: up to pi or 4 times grow squared
+    # each, and an offset of a small loop is far from linear, so be easy
+    slack = straight * 0.02 + 8.0 * len(edges(face)) * grow * grow * run
+    return abs(size - want) <= slack
+
+
+def _drafted_prism(face, dir_vec, distance: float, taper_deg: float
+                   ) -> Optional[TopoDS_Shape]:
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
+    run = abs(distance)
+    way = [c * (1.0 if distance > 0 else -1.0) for c in dir_vec]
+    try:
+        mk = BRepPrimAPI_MakePrism(face, vec([c * run for c in way]))
+        prism = mk.Shape()
+        draft = BRepOffsetAPI_DraftAngle(prism)
+        on = gp_Pln(pnt(shape_centre(face)), direction(way))
+        for edge in edges(face):
+            for side in _list(mk.Generated(edge)):
+                draft.Add(TopoDS.Face_s(side), direction(way),
+                          -math.radians(taper_deg), on)
+                if not draft.AddDone():
+                    return None
+        draft.Build()
+        if not draft.IsDone():
+            return None
+        made = draft.Shape()
+    except Exception:                                   # noqa: BLE001
+        return None
+    grow = run * math.tan(math.radians(taper_deg))
+    return made if _leans_right(made, face, run, grow) else None
+
+
+def _offset_loft(face, dir_vec, distance: float, taper_deg: float
+                 ) -> Optional[TopoDS_Shape]:
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    run = abs(distance)
+    grow = run * math.tan(math.radians(taper_deg))
+    try:
+        far = _offset_face(TopoDS.Face_s(face), grow)
+        if far is None:
+            return None
+        move = gp_Trsf()
+        move.SetTranslation(vec([c * distance for c in dir_vec]))
+        near_wires = _face_loops(face)
+        far_wires = _face_loops(BRepBuilderAPI_Transform(far, move, True).Shape())
+        if len(near_wires) != len(far_wires):
+            return None
+        solids = []
+        for i, wire in enumerate(near_wires):
+            # each loop with the one it became: the nearest middle
+            middle = shape_centre(wire)
+            pair = far_wires.pop(0) if i == 0 else far_wires.pop(min(
+                range(len(far_wires)), key=lambda k: math.dist(
+                    middle, shape_centre(far_wires[k]))))
+            loft = BRepOffsetAPI_ThruSections(True, True, 1e-6)
+            loft.AddWire(TopoDS.Wire_s(wire))
+            loft.AddWire(TopoDS.Wire_s(pair))
+            loft.Build()
+            if not loft.IsDone():
+                return None
+            solids.append(loft.Shape())
+        made = solids[0]
+        for hole in solids[1:]:
+            made = boolean(made, hole, "cut")
+        made = explore(made, TopAbs_SOLID)[0]
+    except Exception:                                   # noqa: BLE001
+        return None
+    return made if _leans_right(made, face, run, grow) else None
+
+
+def _face_loops(face) -> List[TopoDS_Shape]:
+    """A face's wires, the outer one first."""
+    from OCP.BRepTools import BRepTools
+    face = TopoDS.Face_s(explore(face, TopAbs_FACE)[0])
+    outer = BRepTools.OuterWire_s(face)
+    return [outer] + [w for w in explore(face, TopAbs_WIRE)
+                      if not w.IsSame(outer)]
 
 
 def revolve(profile: TopoDS_Shape, axis_origin: Sequence[float],
