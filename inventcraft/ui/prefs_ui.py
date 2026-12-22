@@ -475,6 +475,13 @@ class PreferencesDialog(QtWidgets.QDialog):
             "Off: the view stays where it is, and the sketch is edited "
             "at whatever angle you are looking from")
         self.look_at_box.setChecked(self.prefs.sketch_look_at)
+        self.autoproject_box = QtWidgets.QCheckBox(
+            "Autoproject edges for sketch creation")
+        self.autoproject_box.setToolTip(
+            "A new sketch on a face starts with that face's outline and "
+            "holes projected onto it. They follow the model.")
+        self.autoproject_box.setChecked(self.prefs.sketch_autoproject)
+        outer.addWidget(self.autoproject_box)
         outer.addWidget(self.look_at_box)
         self.look_behavior = QtWidgets.QComboBox()
         self.look_behavior.addItems(["Perform Minimum Rotation", "Align with Local Coordinate System"])
@@ -831,6 +838,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_auto = {kind: box.isChecked()
                                   for kind, box in self.auto_boxes.items()}
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
+        self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0
         from . import shortcuts
         self.prefs.shortcuts = shortcuts.changes(self.shortcut_keys())

@@ -206,5 +206,57 @@ pump()
 check("one undo takes it back", len(win.document.features) == 1,
       [f.name for f in win.document.features])
 
+print("a face projected as its sketch starts")
+from inventcraft.core import kernel, prefs                         # noqa: E402
+
+win.new_document(prompt=False)
+pump()
+build([{"op": "parameter", "name": "W", "value": 40},
+       {"op": "sketch", "id": "s", "entities": [
+    {"rect": {"size": ["W", 20], "corner": [0, 0]}},
+    {"circle": {"d": 6, "center": [10, 10]}}]},
+    {"op": "extrude", "sketch": "$s", "distance": 8, "name": "Base"}])
+
+
+def top():
+    return max(kernel.faces(win.document.shape),
+               key=lambda f: kernel.shape_centre(f)[2])
+
+
+kept_choice = prefs.prefs().sketch_autoproject
+prefs.prefs().sketch_autoproject = False
+win.sketch_on_face(top())
+pump()
+check("off, as before: the sketch starts empty",
+      not win.editor.sketch.projected_entities())
+win.finish_sketch()
+pump()
+prefs.prefs().sketch_autoproject = True
+win.sketch_on_face(top())
+pump()
+sketch = win.editor.sketch
+held = [sketch.entities[e] for e in sketch.projected_entities()]
+check("on: the outline and the hole are there", len(held) == 5, len(held))
+win.finish_sketch()
+pump()
+last = win.document.features[-1].id
+
+
+def width():
+    sk = win.document.feature(last).sketch
+    xs = [sk.points[p].x for e in sk.projected_entities()
+          for p in sk.entities[e].points]
+    return max(xs) - min(xs)
+
+
+check("40 wide, as the face is", abs(width() - 40) < 1e-6, width())
+win.document.params["W"].expression = "50"
+win.rebuild()
+pump()
+check("and it follows the model", abs(width() - 50) < 1e-6
+      and not win.document.last_report.errors,
+      (width(), win.document.last_report.errors))
+prefs.prefs().sketch_autoproject = kept_choice
+
 print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")
 os._exit(1 if FAILS else 0)

@@ -7346,6 +7346,24 @@ class MainWindow(QtWidgets.QMainWindow):
         feature.sketch.name = feature.name
         self.rebuild()
         self.edit_sketch(feature.id)
+        self._autoproject(feature)
+
+    def _autoproject(self, feature) -> int:
+        """The new sketch's face projected onto it, when Application
+        Options say so."""
+        from ..core import prefs as user_prefs
+        if feature.face_ref is None or not self.editor.active \
+                or not user_prefs.prefs().sketch_autoproject:
+            return 0
+        face = feature.face_ref.resolve(self.document.shape)
+        if face is None:
+            return 0
+        made = self.editor.project_one(face, body=self.document.shape)
+        if made:
+            self.status_message.setText(
+                "Editing %s, its face projected: %d edge(s)" % (
+                    feature.name, made))
+        return made
 
     def edit_sketch(self, feature_id: int) -> None:
         feature = self.document.feature(feature_id)
