@@ -277,6 +277,18 @@ class RibbonPanel(QtWidgets.QWidget):
         self._column: Optional[QtWidgets.QVBoxLayout] = None
         self._column_count = 0
         self.compact = False
+        # left out by the workspace, whatever the document would show
+        self.withheld = False
+        self._wanted = True
+
+    def setVisible(self, on: bool) -> None:              # noqa: N802
+        self._wanted = bool(on)
+        super().setVisible(self._wanted and not self.withheld)
+
+    def withhold(self, on: bool) -> None:
+        if on != self.withheld:
+            self.withheld = on
+            super().setVisible(self._wanted and not on)
 
     def small_buttons(self) -> List["RibbonSmallButton"]:
         return self.findChildren(RibbonSmallButton)
@@ -375,7 +387,8 @@ class RibbonTab(QtWidgets.QWidget):
 
     def _needed(self) -> int:
         margins = self._layout.contentsMargins()
-        return (sum(panel.sizeHint().width() for panel in self.panels)
+        return (sum(panel.sizeHint().width() for panel in self.panels
+                    if not panel.isHidden())
                 + margins.left() + margins.right())
 
     def fit(self) -> None:
@@ -491,6 +504,8 @@ class Ribbon(QtWidgets.QWidget):
     """The whole ribbon: tab strip plus the stacked tab pages."""
 
     tab_changed = QtCore.Signal(str)
+    # a right click on the tabs or a panel, and where
+    menu_requested = QtCore.Signal(QtCore.QPoint)
     # the window buttons at the right of the title row
     minimise_requested = QtCore.Signal()
     maximise_requested = QtCore.Signal()
@@ -661,7 +676,16 @@ class Ribbon(QtWidgets.QWidget):
         self.stack.setFixedHeight(90)
         root.addWidget(self.stack)
 
+        for part in (self.strip, self.stack):
+            part.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            part.customContextMenuRequested.connect(
+                lambda at, w=part: self.menu_requested.emit(
+                    w.mapToGlobal(at)))
+
         self._tabs: Dict[str, RibbonTab] = {}
+        # tabs the document has, and those the workspace leaves out
+        self._tab_wanted: Dict[str, bool] = {}
+        self._withheld: set = set()
         self._buttons: Dict[str, QtWidgets.QToolButton] = {}
         self._group = QtWidgets.QButtonGroup(self)
         self._group.setExclusive(True)
@@ -705,7 +729,12 @@ class Ribbon(QtWidgets.QWidget):
         tab = self._tabs.get(title)
         if tab is None:
             return
+        # one the workspace leaves out shows for as long as it is in front:
+        # a command found by name brings its tab
+        for other in self._withheld - {title}:
+            self._buttons[other].setVisible(False)
         self._buttons[title].setVisible(True)
+        self._tab_wanted[title] = True
         self._buttons[title].setChecked(True)
         self.stack.setCurrentWidget(tab)
         self.tab_changed.emit(title)
@@ -726,7 +755,31 @@ class Ribbon(QtWidgets.QWidget):
     def set_tab_visible(self, title: str, visible: bool) -> None:
         btn = self._buttons.get(title)
         if btn is not None:
-            btn.setVisible(visible)
+            self._tab_wanted[title] = bool(visible)
+            btn.setVisible(visible and title not in self._withheld)
+
+    def tab_wanted(self, title: str) -> bool:
+        """Whether the document has this tab, shown or left out."""
+        return self._tab_wanted.get(title, not self._buttons[title].isHidden()
+                                    if title in self._buttons else False)
+
+    def withhold(self, shows) -> None:
+        """Leave out the tabs and panels ``shows`` says no to: it is asked
+        with a tab's key, and with "tab/panel"."""
+        before = {t: self.tab_wanted(t) for t in self._buttons}
+        self._withheld = {t for t in self._tabs if not shows(t)}
+        for title, wanted in before.items():
+            self.set_tab_visible(title, wanted)
+        for title, tab in self._tabs.items():
+            for panel in tab.panels:
+                panel.withhold(not shows("%s/%s" % (title, panel.title)))
+            tab.fit()
+        now = self.current_tab()
+        if now in self._withheld and before.get(now):
+            first = next((t for t in self._tabs if before[t]
+                          and t not in self._withheld), None)
+            if first:
+                self.show_tab(first)
 
     def tab(self, title: str) -> Optional[RibbonTab]:
         return self._tabs.get(title)

@@ -163,6 +163,12 @@ class Preferences:
     # View, Centre of Gravity: its mark shown on whatever is open, kept on
     # through edits and from one session to the next
     show_cog: bool = False
+    # which tabs and panels the ribbon shows: a trade's workspace, "" until
+    # one is picked, and what was shown or hidden in each by hand; see
+    # workspaces.py
+    workspace: str = ""
+    workspace_changes: Dict[str, Dict[str, bool]] = field(
+        default_factory=dict)
 
     def auto(self, kind: str) -> bool:
         """Whether drawing adds this kind of constraint by itself:
@@ -193,7 +199,9 @@ class Preferences:
                 "sketch_auto": dict(self.sketch_auto),
                 "sketch_look_at": self.sketch_look_at,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
-                "show_cog": self.show_cog}
+                "show_cog": self.show_cog, "workspace": self.workspace,
+                "workspace_changes": {
+                    k: dict(v) for k, v in self.workspace_changes.items()}}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Preferences":
@@ -250,6 +258,12 @@ class Preferences:
             sketch_look_at=data.get("sketch_look_at") is not False,
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             show_cog=bool(data.get("show_cog", False)),
+            workspace=str(data.get("workspace") or ""),
+            workspace_changes={
+                str(k): {str(p): bool(on) for p, on in v.items()}
+                for k, v in (data.get("workspace_changes") or {}).items()
+                if isinstance(v, dict)}
+            if isinstance(data.get("workspace_changes"), dict) else {},
             old_versions=_count(data.get("old_versions"), 1),
             shortcuts={str(k): str(v) for k, v in
                        (data.get("shortcuts") or {}).items()

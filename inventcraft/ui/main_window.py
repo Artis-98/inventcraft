@@ -459,6 +459,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # reason every file lives in one window instead of its own copy of
         # the application
         self.start_page = StartPage(self)
+        self.start_page.workspace_picked.connect(
+            lambda name: self.set_trade(name))
         self.stack = QtWidgets.QStackedWidget(self)
         self.stack.addWidget(self.start_page)
         self.stack.addWidget(self.viewport)
@@ -2638,10 +2640,25 @@ class MainWindow(QtWidgets.QMainWindow):
                 lambda _=False, k=key: self.change_units(k))
             self._unit_actions[key] = action
         self.status_units.setMenu(menu)
+        # which trade's tools the ribbon shows, where AutoCAD keeps its
+        # workspaces
+        self.status_trade = QtWidgets.QToolButton()
+        self.status_trade.setAutoRaise(True)
+        self.status_trade.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.status_trade.setStyleSheet("color: %s; padding-right: 8px;"
+                                        % C.text_dim)
+        self.status_trade.setToolTip(
+            "Workspace: which tabs and panels the ribbon shows")
+        trades = QtWidgets.QMenu(self.status_trade)
+        trades.aboutToShow.connect(lambda: self._fill_trades(trades))
+        self.status_trade.setMenu(trades)
+        self.ribbon.menu_requested.connect(self._ribbon_menu)
+        self._show_trade()
         # what is selected, measured, with no command started (#49)
         from .inspect6_ui import LiveReadout
         self.live_readout = LiveReadout(self)
         bar.addPermanentWidget(self.live_readout)
+        bar.addPermanentWidget(self.status_trade)
         bar.addPermanentWidget(self.status_units)
 
     def set_document_units(self, unit: str) -> None:
@@ -3093,10 +3110,107 @@ class MainWindow(QtWidgets.QMainWindow):
             self._command_list = ribbon_commands(self.ribbon)
         return self._command_list
 
+    # -- the ribbon by trade ------------------------------------------------
+
+    def set_trade(self, name: str) -> None:
+        """Show another workspace's tabs and panels."""
+        from ..core import prefs as user_prefs
+        mine = user_prefs.prefs()
+        mine.workspace = name
+        self._keep_prefs(mine)
+        self._show_trade()
+        self.start_page.refresh()
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(
+            "%s: Search commands still finds everything." % name)
+
+    @staticmethod
+    def _keep_prefs(mine) -> None:
+        try:
+            mine.save()
+        except OSError:
+            pass                # a folder nobody may write: for this session
+
+    def _show_trade(self) -> None:
+        from ..core import prefs as user_prefs, workspaces
+        mine = user_prefs.prefs()
+        self.ribbon.withhold(lambda place: workspaces.shows(
+            mine.workspace, place, mine.workspace_changes))
+        self.status_trade.setText(mine.workspace or workspaces.GENERAL)
+
+    def _fill_trades(self, menu) -> None:
+        from ..core import prefs as user_prefs, workspaces
+        now = user_prefs.prefs().workspace or workspaces.GENERAL
+        menu.clear()
+        for name in workspaces.names():
+            act = menu.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(name == now)
+            act.setToolTip(workspaces.describe(name))
+            act.triggered.connect(lambda _c=False, n=name: self.set_trade(n))
+        menu.setToolTipsVisible(True)
+
+    def show_place(self, place: str, on: bool) -> None:
+        """Show or hide a tab, or a panel in one, in this workspace."""
+        from ..core import prefs as user_prefs, workspaces
+        mine = user_prefs.prefs()
+        workspaces.change(mine.workspace_changes, mine.workspace, place, on)
+        self._keep_prefs(mine)
+        self._show_trade()
+
+    def _ribbon_menu(self, at) -> None:
+        menu = self.ribbon_menu()
+        menu.exec(at)
+        menu.deleteLater()
+
+    def ribbon_menu(self) -> QtWidgets.QMenu:
+        """Inventor's menu on the ribbon: Show Panels, Show Tabs, and the
+        workspaces."""
+        from ..core import prefs as user_prefs, workspaces
+        mine = user_prefs.prefs()
+        ribbon = self.ribbon
+        menu = QtWidgets.QMenu(self)
+
+        def tick(sub, text, place):
+            act = sub.addAction(text)
+            act.setCheckable(True)
+            act.setChecked(workspaces.shows(mine.workspace, place,
+                                            mine.workspace_changes))
+            act.setEnabled(place not in workspaces.KEPT)
+            act.triggered.connect(
+                lambda on, p=place: self.show_place(p, on))
+        panels = menu.addMenu("Show Panels")
+        key = ribbon.current_tab()
+        tab = ribbon.tab(key)
+        for panel in (tab.panels if tab is not None else ()):
+            if panel._wanted:
+                tick(panels, panel.title, "%s/%s" % (key, panel.title))
+        tabs = menu.addMenu("Show Tabs")
+        for title, button in ribbon._buttons.items():
+            if ribbon.tab_wanted(title):
+                tick(tabs, button.text(), title)
+        trades = menu.addMenu("Workspace")
+        self._fill_trades(trades)
+        reset = menu.addAction("Reset Ribbon")
+        reset.setToolTip("This workspace's tabs and panels as they come")
+        reset.setEnabled((mine.workspace or workspaces.GENERAL)
+                         in mine.workspace_changes)
+        reset.triggered.connect(self.reset_trade)
+        return menu
+
+    def reset_trade(self) -> None:
+        from ..core import prefs as user_prefs, workspaces
+        mine = user_prefs.prefs()
+        mine.workspace_changes.pop(mine.workspace or workspaces.GENERAL,
+                                   None)
+        self._keep_prefs(mine)
+        self._show_trade()
+
     def _command_usable(self, command) -> str:
         """Why a command found cannot run here, or "" when it can."""
         tab_button = self.ribbon._buttons.get(command.tab)
-        if tab_button is not None and not tab_button.isVisible():
+        if tab_button is not None and not self.ribbon.tab_wanted(
+                command.tab):
             if command.tab == TAB_SKETCH:
                 return "in a sketch"
             if command.tab in (TAB_SHEET, TAB_FLAT):

@@ -58,6 +58,7 @@ class StartPage(QtWidgets.QWidget):
     open_requested = QtCore.Signal()
     open_path_requested = QtCore.Signal(str)
     project_changed = QtCore.Signal()
+    workspace_picked = QtCore.Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -242,6 +243,25 @@ class StartPage(QtWidgets.QWidget):
         tiles.addStretch(1)
         layout.addLayout(tiles)
 
+        # asked once: which trade's tools to show
+        from ..core import workspaces
+        self.trade = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.trade)
+        row.setContentsMargins(0, 4, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(QtWidgets.QLabel("Show the tools for"))
+        for name in workspaces.names():
+            button = QtWidgets.QPushButton(name)
+            button.setToolTip(
+                workspaces.describe(name) + ".  Every tool stays in the "
+                "program; change this any time at the bottom right of the "
+                "window.")
+            button.clicked.connect(
+                lambda _c=False, n=name: self.workspace_picked.emit(n))
+            row.addWidget(button)
+        row.addStretch(1)
+        layout.addWidget(self.trade)
+
         layout.addSpacing(12)
 
         header = QtWidgets.QHBoxLayout()
@@ -298,6 +318,8 @@ class StartPage(QtWidgets.QWidget):
     # ----------------------------------------------------------- behaviour
 
     def refresh(self) -> None:
+        from ..core import prefs
+        self.trade.setVisible(not prefs.prefs().workspace)
         self.recent_list.clear()
         project = self.projects.active()
         self.project_button.setText(project.name)
