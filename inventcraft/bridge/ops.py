@@ -728,6 +728,23 @@ def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
                                  float(a.get("minimum", 1.0)))
         elif kind == "thickness":
             m = inspection.thickness(shape, float(a.get("minimum", 1.2)))
+        elif kind == "make":
+            from ..core import makeable
+            from . import refs
+            rep = makeable.check(
+                shape, str(a.get("process", "milling")), pull=a.get("pull"),
+                draft=a.get("draft", 1.0), sheet=a.get("sheet"),
+                printer=a.get("printer"), up=a.get("up"))
+            pool = kernel.faces(shape)
+            # a handle for each face, the first few of a long list
+            return {"kind": kind, "process": rep.process,
+                    "verdict": rep.verdict, **rep.data, "findings": [
+                        {"level": f.level, "kind": f.kind, "text": f.text,
+                         **({"faces": [refs.handle_for(
+                             entry, pool[i], "face", shape)
+                             for i in f.faces[:12]],
+                             "face_count": len(f.faces)} if f.faces else {})}
+                        for f in rep.findings]}
         elif kind == "curvature":
             m = inspection.curvature(shape, str(a.get("type", "mean")))
         elif kind in ("section", "region"):
@@ -774,7 +791,9 @@ def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
                 "analysis kind: view_plan {offset, limit}, draft {pull, minimum}, "
                 "thickness {minimum}, "
                 "curvature {type mean|gaussian}, section {origin, normal}, "
-                "region {face}, contents {name, mass}, compare {file}"])
+                "region {face}, contents {name, mass}, compare {file}, "
+                "make {process: milling|moulding|laser|plasma|waterjet|"
+                "print, pull, draft, sheet}: can it be made that way"])
     except (ValueError, KeyError) as exc:
         raise BridgeError("BAD_VALUE", str(exc))
     return {"kind": kind, "lines": m.lines(),

@@ -1651,6 +1651,14 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda k: self.inspect6.check(k))
         self._assembly_only_panels.append(panel)
 
+        panel = inspect.add_panel("Manufacture")
+        panel.add_big("make_check", "Can It\nBe Made?",
+                      "The part against milling, moulding, laser, plasma, "
+                      "waterjet or printing: what stands in the way, shown "
+                      "on the part").clicked.connect(
+            lambda: self.inspect6.make())
+        self._part_only_panels.append(panel)
+
         panel = inspect.add_panel("Calculate")
         panel.add_big("hand_checks", "Hand\nChecks",
                       "A snap fit, a beam, bolts in shear, a bearing's life"

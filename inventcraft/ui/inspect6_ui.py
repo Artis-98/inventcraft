@@ -912,6 +912,112 @@ class CheckDialog(_Panel):
         self.viewport.redraw()
 
 
+class MakeDialog(_Panel):
+    """Can It Be Made?: the part against one process, each finding shown
+    on the part when it is clicked (core/makeable)."""
+
+    # which process a part's own Process property means
+    FROM_PROPERTY = {"CNC milling": "milling", "3D print": "print",
+                     "Plasma": "plasma", "Plasma + bending": "plasma",
+                     "Lathe": "milling"}
+
+    def __init__(self, host) -> None:
+        super().__init__(host, "Can It Be Made?", "make_check")
+        from ..core import makeable
+        self.doc = host.document
+        self.process = self.combo("By", [(name, key) for key, name
+                                         in makeable.PROCESSES])
+        self.pull = self.combo("Mould opens", (
+            ("The way that suits it best", None), ("Along X", "+X"),
+            ("Along Y", "+Y"), ("Along Z", "+Z")))
+        self.draft = self.line("Least draft", "1", "degrees")
+        self.list = QtWidgets.QListWidget()
+        self.list.setWordWrap(True)
+        self.list.setMinimumHeight(180)
+        self.list.itemClicked.connect(self.show_finding)
+        self.list.currentItemChanged.connect(
+            lambda item, _old: item is not None and self.show_finding(item))
+        self.layout_.insertWidget(1, self.list, 3)
+        self.out.setMinimumHeight(40)
+        self.out.setMaximumHeight(60)
+        self.button("Check", self.run)
+        self.finish_buttons()
+        self.report = None
+        self.process.setCurrentIndex(max(0, self.process.findData(
+            self._likely())))
+        self.process.currentIndexChanged.connect(lambda _i: self._changed())
+        self.pull.currentIndexChanged.connect(lambda _i: self.run())
+        self._changed()
+
+    def _likely(self) -> str:
+        """The process the part says it is made by, or looks made for."""
+        from ..core import process
+        said = process.chosen(getattr(self.doc, "properties", None))
+        if said in self.FROM_PROPERTY:
+            return self.FROM_PROPERTY[said]
+        if process.is_plate(self.doc.shape):
+            return "laser"
+        return "milling"
+
+    def _changed(self) -> None:
+        on = self.process.currentData() == "moulding"
+        for w in (self.pull, self.draft):
+            w.setVisible(on)
+            self.form.labelForField(w).setVisible(on)
+        self.run()
+
+    def run(self):
+        from ..core import makeable
+        self.clear_drawn()
+        self.list.clear()
+        self.shape = self.doc.shape
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            self.report = makeable.check(
+                self.shape, self.process.currentData(),
+                pull=self.pull.currentData(),
+                draft=_num(self.draft.text(), 1.0))
+        except Exception as exc:                        # noqa: BLE001
+            self.report = None
+            self.fail(exc)
+            return None
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        for f in self.report.findings:
+            item = QtWidgets.QListWidgetItem(f.text)
+            colour = LEVEL_COLOUR.get(f.level)
+            if colour:
+                item.setForeground(QtGui.QColor(colour))
+            if f.faces:
+                item.setToolTip("Click to see where on the part")
+            item.setData(QtCore.Qt.UserRole, f)
+            self.list.addItem(item)
+        self.say([self.report.verdict])
+        return self.report
+
+    def show_finding(self, item) -> None:
+        f = item.data(QtCore.Qt.UserRole)
+        self.clear_drawn()
+        if f is None or not f.faces:
+            return
+        if self.shape is not self.doc.shape:
+            self.run()                  # the part changed since: again
+            return
+        pool = kernel.faces(self.shape)
+        found = [pool[i] for i in f.faces if i < len(pool)]
+        with self.viewport.collecting() as drawn:
+            ais = self.viewport.draw_tint(
+                kernel.compound(found) if len(found) > 1 else found[0],
+                LEVEL_COLOUR.get(f.level) or C.highlight, preview=False)
+            # filled: an overlay is drawn as infinite, an outline only
+            ais.SetDisplayMode(1)
+            ais.SetInfiniteState(False)
+            self.viewport.context.SetTransparency(ais, 0.35, False)
+            self.viewport.context.Redisplay(ais, False)
+        self._drawn = drawn
+        self.viewport.redraw()
+
+
 # ------------------------------------------------------- generators
 
 class _Generator(_Panel):
@@ -1889,6 +1995,10 @@ class Inspect6:
         if self._assembly():
             return self._show("check", lambda: CheckDialog(self.host,
                                                            which))
+
+    def make(self):
+        if self._part():
+            return self._show("make", lambda: MakeDialog(self.host))
 
     def hand_checks(self):
         return self._show("hand", lambda: HandChecksDialog(self.host))

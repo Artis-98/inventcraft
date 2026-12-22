@@ -364,3 +364,18 @@ def _ucs():
                 "accent" if part == "Tip" else "grey"])
             ob.matrix_world = turn
     ball("Origin", 0.3, mat="dark")
+
+
+@model("make_check")
+def _make_check():
+    # a machined block with a bold tick stood in front: can it be made
+    ob = box_object("Block", 1.9, 1.5, 1.1, bevel=0)
+    boolean(ob, cutter("Pocket", bm_box(1.1, 0.8, 0.8, (0, 0.1, 1.0)),
+                       "dark"))
+    bevel_mod(ob, 0.04)
+    pts = [(-0.75, 0.62), (-0.42, 0.95), (-0.12, 0.62), (0.78, 1.55),
+           (1.1, 1.2), (-0.12, -0.06)]
+    tick = prism("Tick", pts, 0.3, mats_=("accent",))
+    tick.matrix_world = Matrix.Translation((0.05, -1.05, 0.15)) \
+        @ Matrix.Rotation(math.radians(90), 4, "X")
+    turn_round(180.0)
