@@ -1203,6 +1203,7 @@ CENTRELINE = "centreline"
 SURFACE = "surface"         # surface texture: the tick, and Ra above it
 FCF = "fcf"                 # feature control frame, GD&T
 DATUM_ID = "datum"          # datum identifier: a letter in a box
+TOOL = "tool"               # a manual's pictogram, by core/toolicons.py
 WELD = "weld"               # ISO 2553 weld symbol on a reference line
 
 # the welds a symbol can call for, ISO 2553's commonest
@@ -1283,6 +1284,7 @@ ANNOTATION_LABELS = {
     CENTRE_MARK: "Centre Mark", CENTRELINE: "Centreline",
     SURFACE: "Surface Texture", FCF: "Feature Control Frame",
     DATUM_ID: "Datum Identifier", WELD: "Weld Symbol",
+    TOOL: "Tool Picture",
 }
 
 DIMENSIONS = (LINEAR, ALIGNED, ANGULAR, RADIUS, DIAMETER, ORDINATE)

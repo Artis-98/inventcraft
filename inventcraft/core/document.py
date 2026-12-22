@@ -560,6 +560,8 @@ class Document:
         # as Inventor keeps them, so an assembly shows what the part does
         self.hidden_sketches: set = set()
         self.shown_sketches: set = set()
+        # hidden sketches whose construction lines stay on show
+        self.shown_construction: set = set()
         # What a solid is called on screen, by the name the part knows it
         # by.  Features, visibility and everything else hold the solid by
         # that name, which never changes, so renaming one breaks nothing
@@ -2177,6 +2179,7 @@ class Document:
             "hidden_bodies": sorted(self.hidden_bodies),
             "hidden_sketches": sorted(self.hidden_sketches),
             "shown_sketches": sorted(self.shown_sketches),
+            "shown_construction": sorted(self.shown_construction),
             "solid_labels": dict(self.solid_labels),
             "section_views": dict(self.section_views),
             "named_entities": {name: refs.to_list() for name, refs
@@ -2239,6 +2242,8 @@ class Document:
         self.hidden_bodies = set(data.get("hidden_bodies", []))
         self.hidden_sketches = set(int(i) for i in
                                    data.get("hidden_sketches", []))
+        self.shown_construction = set(int(i) for i in
+                                      data.get("shown_construction", []))
         self.shown_sketches = set(int(i) for i in
                                   data.get("shown_sketches", []))
         self.section_views = sections.read(data.get("section_views"))

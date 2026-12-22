@@ -5435,7 +5435,8 @@ class SketchEditor(QtCore.QObject):
     # -- other sketches, shown for reference -------------------------------
 
     def draw_reference(self, sketch: Sketch, units: Optional[str] = None,
-                       colour: Optional[str] = None
+                       colour: Optional[str] = None,
+                       construction_only: bool = False
                        ) -> List[Tuple[str, Tuple[float, float, float], str]]:
         """Draw another sketch faintly, dimensions and all.
 
@@ -5450,6 +5451,8 @@ class SketchEditor(QtCore.QObject):
         """
         vp = self.viewport
         for eid, ent in sketch.entities.items():
+            if construction_only and not ent.construction:
+                continue
             edge = kernel._sketch_edge(sketch, eid)
             if edge is not None:
                 vp.draw_shape(edge, colour or (
@@ -5458,6 +5461,8 @@ class SketchEditor(QtCore.QObject):
                     dashed=ent.construction)
 
         labels = []
+        if construction_only:
+            return labels
         own, own_units = self.sketch, self._units_override
         self.sketch = sketch
         if units:

@@ -5800,9 +5800,12 @@ class MainWindow(QtWidgets.QMainWindow):
         pictures = []
         self.editor.image_store = self.document.images
         for feature in self.document.sketch_features():
-            if self.browser.is_sketch_hidden(feature.id, self.document):
-                continue
             if feature.suppressed:
+                continue
+            if self.browser.is_sketch_hidden(feature.id, self.document):
+                if feature.id in self.document.shown_construction:
+                    self.editor.draw_reference(feature.sketch, units,
+                                               construction_only=True)
                 continue
             self.editor.draw_reference(feature.sketch, units)
             pictures += self.editor._image_items(feature.sketch,

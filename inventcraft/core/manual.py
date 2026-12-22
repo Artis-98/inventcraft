@@ -27,7 +27,7 @@ from collections import OrderedDict
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import drawing as dwg
-from . import explode, fileformat, hlr, kernel
+from . import explode, fileformat, hlr, kernel, materials, toolicons
 from . import views as viewgen
 from .drawing import NOTE, SHADED, Annotation, View
 
@@ -143,7 +143,8 @@ def _step_items(assembly, view, step):
 
 
 def _compact_manual(doc, assembly, assembly_path, view, files, heading,
-                    parts_page, style, palette, fill_opacity, part_view, direction, up):
+                    parts_page, style, palette, fill_opacity, part_view, direction, up,
+                    library):
     steps = view.steps()
     if not files:
         raise ValueError("The assembly has no visible parts to show.")
@@ -212,9 +213,11 @@ def _compact_manual(doc, assembly, assembly_path, view, files, heading,
             _note(doc,sheet,main,"Finished",x+4,y-8,3.8,bold=True)
         else:
             _note(doc,sheet,main,str(step),x+4,y-9.2,6.1,bold=True)
+            tools = step_tools(assembly, view, step, library)
+            taken = _tool_row(doc, sheet, main, tools, x+card_w-3, y-10.5, 8.0)
             title = view.titles.get(step, "")
             if title:
-                line_width = int((card_w-20)/1.44)
+                line_width = int((card_w-20-taken)/(1.8 if taken else 1.44))
                 lines = textwrap.wrap(title, max(12, line_width))
                 if len(lines) > 2:
                     lines[1] = textwrap.shorten(" ".join(lines[1:]), width=line_width,
@@ -281,7 +284,7 @@ HALF_ROWS = 8
 
 def _cards_manual(doc, assembly, assembly_path, view, files, heading,
                   parts_page, style, palette, fill_opacity, part_view,
-                  direction, up):
+                  direction, up, library):
     steps = view.steps()
     if not files:
         raise ValueError("The assembly has no visible parts to show.")
@@ -432,9 +435,11 @@ def _cards_manual(doc, assembly, assembly_path, view, files, heading,
                 _note(doc, sheet, main, "Finished", x+4, y-8, 3.8, bold=True)
             else:
                 _note(doc, sheet, main, str(step), x+4, y-9.2, 6.1, bold=True)
+                tools = step_tools(assembly, view, step, library)
+                taken = _tool_row(doc, sheet, main, tools, x+w-3, y-10.5, 8.0)
                 title = view.titles.get(step, "")
                 if title:
-                    line_width = int((w-20)/1.44)
+                    line_width = int((w-20-taken)/(1.8 if taken else 1.44))
                     lines = textwrap.wrap(title, max(12, line_width))
                     if len(lines) > 2:
                         lines[1] = textwrap.shorten(" ".join(lines[1:]),
@@ -595,11 +600,11 @@ def _build(doc, assembly_path: str, view_name: str, library=None,
     if layout == "cards":
         return _cards_manual(doc, assembly, assembly_path, view, files,
                              heading, parts_page, style, palette, fill_opacity,
-                             part_view, direction, up)
+                             part_view, direction, up, library)
     if layout == "single_page":
         return _compact_manual(doc, assembly, assembly_path, view, files,
                                heading, parts_page, style, palette, fill_opacity,
-                               part_view, direction, up)
+                               part_view, direction, up, library)
 
     # ------------------------------------------------------- the parts
     if parts_page:
@@ -682,8 +687,12 @@ def _build(doc, assembly_path: str, view_name: str, library=None,
         # a note sits on its first line's foot
         _note(doc, sheet, main, str(step), MARGIN,
               height - MARGIN - NUMBER_SIZE, NUMBER_SIZE, bold=True)
-        if view.titles.get(step):
-            _note(doc, sheet, main, view.titles[step], MARGIN,
+        title = view.titles.get(step) or ""
+        if len(title) > 36:
+            # in lines beside the parts box, not pushing it off the page
+            title = "\n".join(textwrap.wrap(title, 30)[:3])
+        if title:
+            _note(doc, sheet, main, title, MARGIN,
                   height - MARGIN - NUMBER_SIZE - 8.0, 3.5)
 
         # what goes on in this step, counted, in a box
@@ -691,7 +700,7 @@ def _build(doc, assembly_path: str, view_name: str, library=None,
         if going:
             # clear of the step's title, which runs out from under the
             # number (about 0.6 of its 3.5 mm height a character)
-            title_w = 2.1 * len(view.titles.get(step) or "")
+            title_w = 2.1 * max(map(len, title.split("\n")))
             left = MARGIN + max(30.0, title_w + 6.0)
             right = width - MARGIN
             shown = going
@@ -711,17 +720,14 @@ def _build(doc, assembly_path: str, view_name: str, library=None,
                 _note(doc, sheet, v, "%dx" % count, cx - cell / 2 + 3.0,
                       box_top - header + 9.0, COUNT_SIZE if cell >= 24
                       else COUNT_SIZE * 0.8, bold=True)
-        # the tools this step takes, and how they are used (#136)
-        tools = []
-        for path, _count in going:
-            t = tool_for(path)
-            if t and t not in tools:
-                tools.append(t)
+        # the tools this step takes, and how they are used (#136, #439)
+        tools = step_tools(assembly, view, step, library)
         if tools:
-            _note(doc, sheet, main, "  ".join(tools), MARGIN, MARGIN + 4.0,
-                  4.0, bold=True, box=(min(width - 2 * MARGIN,
-                                           12.0 + 3.0 * sum(map(len, tools))),
-                                       9.0), frame=True)
+            wide = 14.0 * 1.2 * len(tools)
+            _note(doc, sheet, main, "", MARGIN, MARGIN + 22.0, 3.0,
+                  box=(wide + 2.0, 22.0), frame=True)
+            _tool_row(doc, sheet, main, tools, MARGIN + wide - 0.6,
+                      MARGIN + 6.0, 14.0)
         # a close-up of the small hardware going on, in a corner (#136)
         try:
             _inset(doc, sheet, main, assembly, view, step, scale, drawn,
@@ -732,32 +738,143 @@ def _build(doc, assembly_path: str, view_name: str, library=None,
     return made
 
 
+# the hex keys there are; a socket is a touch over its key (4.06 for a 4)
+HEX_KEYS = (0.7, 0.9, 1.3, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 14, 17, 19,
+            22, 24, 27, 32, 36)
+HEAVY = 25.0              # kg: what one person should not lift alone
+
+
 # the tool a part is put in with, from what the library made it as
-def tool_for(path: str) -> str:
-    """"Hex key 4 mm ↻" for a socket head screw, "Spanner 8 mm ↻" for a
-    hex bolt or nut, "Screwdriver ↻" for a slotted or cross one; empty for
-    a part that is not a fastener."""
+def tool_of(path: str) -> Tuple[str, str]:
+    """(picture, size): ("hex", "4") for a socket head screw, ("spanner",
+    "8") for a hex bolt or nut, ("screwdriver", "") for a slotted or cross
+    one; ("", "") for a part that is not a fastener."""
     try:
         from . import standard_parts as sp
         spec = sp.spec_of(path)
         if not spec or not spec.get("family"):
-            return ""
+            return "", ""
         fam = sp.family(spec["family"])
         dims = fam.row(spec["size"])
     except Exception:
-        return ""
-    turn = " \u21bb"
+        return "", ""
+    across = "%g" % dims.get("s", 0)
     if fam.kind in ("socket_head", "set_screw", "button", "shoulder") or (
             fam.drive == "hex" and "s" in dims):
-        return "Hex key %g mm%s" % (dims.get("s", 0), turn)
+        return "hex", "%g" % min(HEX_KEYS, key=lambda k: abs(
+            k - dims.get("s", 0)))
     if fam.kind in ("hex_bolt", "nut", "lock_nut", "cap_nut", "square_bolt",
                     "square_nut"):
-        return "Spanner %g mm%s" % (dims.get("s", 0), turn)
+        return "spanner", across
     if fam.drive == "torx":
-        return "Torx key%s" % turn
+        return "torx", ""
     if fam.drive in ("cross", "slot"):
-        return "Screwdriver%s" % turn
-    return ""
+        return "screwdriver", ""
+    return "", ""
+
+
+def tool_for(path: str) -> str:
+    """The same in words: "Hex key 4 mm", or "" for no tool."""
+    name, size = tool_of(path)
+    return (toolicons.NAMES.get(name, "")
+            + (" %s mm" % size if size else ""))
+
+
+def _facts(path: str, cache={}) -> Tuple[str, float]:
+    """A part file's material category and density, g/cm3."""
+    key = (path, os.path.getmtime(path) if os.path.isfile(path) else 0)
+    if key not in cache:
+        try:
+            held = fileformat.read(path).geometry or {}
+            made = materials.library().material(held.get("material", ""))
+            cache[key] = (made.category if made else "",
+                          float(held.get("density") or
+                                (made.density if made else 1.0)))
+        except Exception:                               # noqa: BLE001
+            cache[key] = ("", 1.0)
+    return cache[key]
+
+
+def _mass(path: str, library) -> float:
+    """A component's mass in kg."""
+    if fileformat.is_assembly(path):
+        from .assembly import AssemblyDocument
+        try:
+            inner = AssemblyDocument.load(path)
+            inner.library = library
+            inner.rebuild(os.path.dirname(os.path.abspath(path)))
+            return inner.mass_properties().get("mass_g", 0.0) / 1000.0
+        except Exception:                               # noqa: BLE001
+            return 0.0
+    shape = library.shape(path)
+    if shape is None:
+        return 0.0
+    return kernel.volume(shape) / 1e6 * _facts(path)[1]
+
+
+def step_tools(assembly, view, step, library) -> List[Tuple[str, str]]:
+    """The pictures a step shows: the tools it takes, two people for a
+    part over 25 kg, and care where a screw goes into plastic."""
+    out: List[Tuple[str, str]] = []
+    screws = []
+    heavy = False
+    for oid in view.in_step(step):
+        occurrence = assembly.occurrence(oid)
+        path = assembly.component_path(occurrence) if occurrence else ""
+        if not path:
+            continue
+        tool = tool_of(path)
+        if tool[0]:
+            screws.append(occurrence)
+            if tool not in out:
+                out.append(tool)
+        elif not heavy and _mass(path, library) > HEAVY:
+            heavy = True
+    if screws and _into_plastic(assembly, screws):
+        out.append(("gentle", ""))
+    if heavy:
+        out.insert(0, ("people", ""))
+    return out
+
+
+def _into_plastic(assembly, screws) -> bool:
+    soft = []
+    for occurrence in assembly.occurrences:
+        path = assembly.component_path(occurrence)
+        if (path and not fileformat.is_assembly(path)
+                and _facts(path)[0] in ("Plastic", "Glass")
+                and not tool_of(path)[0]):
+            placed = occurrence.placed()
+            if placed is not None:
+                soft.append(kernel.bounding_box(placed))
+    if not soft:
+        return False
+    for occurrence in screws:
+        placed = occurrence.placed()
+        if placed is None:
+            continue
+        a = kernel.bounding_box(placed)
+        if any(all(a[i] < b[i + 3] - 0.05 and b[i] < a[i + 3] - 0.05
+                   for i in range(3)) for b in soft):
+            return True
+    return False
+
+
+def _tool_row(doc, sheet, main, tools, right: float, y: float,
+              size: float) -> float:
+    """The pictures side by side, ending at ``right``, each with its size
+    under it; how wide they are together."""
+    step = size * 1.2
+    for k, (name, label) in enumerate(reversed(tools)):
+        x = right - size - k * step
+        doc.add_annotation(sheet, Annotation(
+            kind=dwg.TOOL, view=main.id, text=name, size=size,
+            points=[[x - main.x, y - main.y]], offset=[0.0, 0.0]))
+        if label:
+            _note(doc, sheet, main, label, x + size / 2,
+                  y - size * 0.32, max(1.8, size * 0.26), bold=True,
+                  align="centre")
+    return step * len(tools)
 
 
 def _inset(doc, sheet, main, assembly, view, step, scale, drawn,

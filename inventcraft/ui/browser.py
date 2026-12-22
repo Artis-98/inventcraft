@@ -850,6 +850,13 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         feature = doc.feature(feature_id)
         return not self.is_shared(feature, doc)
 
+    def show_construction(self, feature_id: int, on: bool) -> None:
+        """A hidden sketch's construction lines kept on screen, or not."""
+        held = self._doc.shown_construction
+        (held.add if on else held.discard)(feature_id)
+        self._doc.modified = True
+        self.visibility_toggled.emit(feature_id)
+
     def toggle_sketch_visibility(self, feature_id: int) -> None:
         if self.is_sketch_hidden(feature_id):
             self._hidden_sketches.discard(feature_id)
@@ -1079,6 +1086,15 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                     else "Hide Sketch")
                 self._set_visibility_shortcut(vis)
                 vis.triggered.connect(lambda: self.toggle_sketch_visibility(fid))
+                if any(e.construction
+                       for e in feature.sketch.entities.values()):
+                    lines = menu.addAction("Show Construction Lines")
+                    lines.setCheckable(True)
+                    lines.setToolTip("Keep this sketch's construction lines "
+                                     "on screen when the sketch is hidden")
+                    lines.setChecked(fid in self._doc.shown_construction)
+                    lines.toggled.connect(
+                        lambda on: self.show_construction(fid, on))
 
                 consumed = fid in self._consumers(self._doc)
                 share = menu.addAction(

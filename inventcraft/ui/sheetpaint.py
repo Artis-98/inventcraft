@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui
 
 from ..core import drawing as dwg
+from ..core import toolicons
 from ..core.balloons import attach_way
 from ..core import hlr
 from .theme import C
@@ -995,6 +996,32 @@ def _detail_circle(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
               4.0, bold=True, align="centre", colour=style.colour)
 
 
+def _tool(painter, note, layout, at, colour) -> None:
+    """A manual's pictogram: its lower left corner at the note's point,
+    ``size`` mm square."""
+    if not note.points:
+        return
+    x, y = (note.points[0][0] + note.offset[0],
+            note.points[0][1] + note.offset[1])
+    size = note.size or 10.0
+    ink = QtGui.QColor(colour)
+    for kind, wide, points in toolicons.strokes(note.text):
+        shape = QtGui.QPolygonF([QtCore.QPointF(*at(
+            (x + px * size, y + py * size))) for px, py in points])
+        if kind == "line":
+            pen = QtGui.QPen(ink, wide * size * layout.scale)
+            pen.setCapStyle(QtCore.Qt.RoundCap)
+            pen.setJoinStyle(QtCore.Qt.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawPolyline(shape)
+        else:
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QBrush(ink))
+            painter.drawPolygon(shape)
+    painter.setBrush(QtCore.Qt.NoBrush)
+
+
 def _balloon(painter, doc, sheet, view, note, layout, at, colour) -> None:
     """An item number in a bubble, on a leader pointing at the part.
 
@@ -1255,6 +1282,9 @@ def _annotation(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         return
     if note.kind in (NOTE, LEADER):
         _note(painter, doc, view, note, layout, at, colour)
+        return
+    if note.kind == dwg.TOOL:
+        _tool(painter, note, layout, at, colour)
         return
     if note.kind == BALLOON:
         _balloon(painter, doc, sheet, view, note, layout, at, colour)
