@@ -594,6 +594,8 @@ class Document:
         # an appearance of its own per solid, by body name, textures and
         # all: what Save Copy As Part keeps of each component's look
         self.body_appearances: Dict[str, str] = {}
+        # appearances this file came with (materials.carried)
+        self.own_looks: Dict[str, Any] = {}
         # geometry kept inside this file, by key: the bodies of Stored Body
         # features (binary BREP bytes)
         self.stored: Dict[str, bytes] = {}
@@ -1976,7 +1978,8 @@ class Document:
     def appearance_of(self, body: str):
         """A solid's own appearance, when it has one; else None."""
         name = self.body_appearances.get(body)
-        return materials.library().appearance(name) if name else None
+        return materials.library().carried(name, self.own_looks) \
+            if name else None
 
     def coloured_bodies(self):
         """(name, shape, colour) for every visible solid, for the coloured
@@ -1989,9 +1992,16 @@ class Document:
     def material_appearance(self):
         """The appearance this document should be drawn with."""
         lib = materials.library()
-        if self.appearance:
-            return lib.appearance(self.appearance)
-        return lib.appearance_for(self.material)
+        return lib.carried(self.appearance or lib.material(
+            self.material).appearance, self.own_looks)
+
+    def _looks_carried(self) -> Dict[str, Any]:
+        """The looks in use that are not as they ship, for the file."""
+        lib = materials.library()
+        names = {self.appearance or lib.material(self.material).appearance,
+                 *self.body_appearances.values()}
+        return {**{k: v for k, v in self.own_looks.items() if k in names},
+                **lib.to_carry(names)}
 
     def mass_properties(self) -> Dict[str, Any]:
         """Volume, area, mass, centre and box of the part as it stands.
@@ -2127,6 +2137,7 @@ class Document:
             "appearance": self.appearance,
             "body_colours": dict(self.body_colours),
             "body_appearances": dict(self.body_appearances),
+            **({"looks": looks} if (looks := self._looks_carried()) else {}),
             # written so a file still weighs the right thing on a machine
             # whose library does not have this material
             "density": self.density,
@@ -2181,6 +2192,7 @@ class Document:
                              (data.get("body_colours") or {}).items()}
         self.body_appearances = {str(k): str(v) for k, v in
                                  (data.get("body_appearances") or {}).items()}
+        self.own_looks = dict(data.get("looks") or {})
         self._density_override = None
         stored = data.get("density")
         known = materials.library().materials.get(self.material)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import dataclasses
 import gc
 import math
 import os
@@ -74,6 +75,7 @@ from OCP.gp import (
     gp_Ax2, gp_Ax3, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec,
 )
 
+from . import texturing
 from ..core import mesh
 from ..core import kernel
 from ..core.sketch import Sketch, SketchPlane
@@ -554,6 +556,7 @@ class Viewport(QtWidgets.QWidget):
 
     def _init_viewer(self) -> None:
         self._display_connection = Aspect_DisplayConnection()
+        texturing.use_shaders()
         self._driver = OpenGl_GraphicDriver(self._display_connection)
 
         self.viewer = V3d_Viewer(self._driver)
@@ -749,6 +752,26 @@ class Viewport(QtWidgets.QWidget):
         it disappears.  Without that, every material looks like the same
         grey plastic in a different colour.
         """
+        material, base, transparency = self._look_material(appearance)
+        self._own_alpha[id(ais)] = (ais, transparency)
+
+        if restyle and self.context is not None:
+            # already on screen: change how it looks through the context,
+            # which swaps the colours on the presentation it has rather
+            # than building a new one from fifteen thousand faces
+            ctx = self.context
+            ctx.SetMaterial(ais, material, False)
+            ctx.SetColor(ais, base, False)
+            ctx.SetTransparency(ais, transparency, False)
+            return
+        ais.SetMaterial(material)
+        ais.SetColor(base)
+        ais.SetTransparency(transparency)
+
+    @staticmethod
+    def _look_material(appearance):
+        """An appearance as OpenCASCADE has it: (material, colour, how far
+        seen through)."""
         if appearance is None:
             colour, rough, metallic, opacity = C.material, 0.45, False, 1.0
         else:
@@ -776,21 +799,7 @@ class Viewport(QtWidgets.QWidget):
             material.SetAmbientColor(_col((0.26, 0.28, 0.31)))
         material.SetDiffuseColor(base)
         material.SetShininess(shine)
-        transparency = 1.0 - opacity if opacity < 0.999 else 0.0
-        self._own_alpha[id(ais)] = (ais, transparency)
-
-        if restyle and self.context is not None:
-            # already on screen: change how it looks through the context,
-            # which swaps the colours on the presentation it has rather
-            # than building a new one from fifteen thousand faces
-            ctx = self.context
-            ctx.SetMaterial(ais, material, False)
-            ctx.SetColor(ais, base, False)
-            ctx.SetTransparency(ais, transparency, False)
-            return
-        ais.SetMaterial(material)
-        ais.SetColor(base)
-        ais.SetTransparency(transparency)
+        return material, base, 1.0 - opacity if opacity < 0.999 else 0.0
 
     # A body of at least this many separate pieces, an import of three
     # hundred solids say, is drawn one piece at a time, so a change to a
@@ -1499,10 +1508,27 @@ class Viewport(QtWidgets.QWidget):
         self._realistic(mode == "realistic" and not getattr(
             self, "_moving", False))
         # textures belong to the shaded looks: off in wireframe and back
+        self._lay_textures()
+        self.redraw()
+
+    def _first_trace(self) -> None:
+        """Get the first ray traced picture of the session over with.  The
+        engine keeps no triangles until then, and draws every body afresh
+        to have them, the faces with relief on them as bare ones."""
+        try:
+            kept = self._driver.Options().keepArrayData
+        except Exception:                               # noqa: BLE001
+            kept = getattr(self, "_traced_once", False)
+        self._traced_once = True
+        if not kept:
+            self.view.Redraw()
+            self._lay_textures()
+
+    def _lay_textures(self) -> None:
+        """The textures laid on again, as every change of look needs."""
         for owner, wanted in list(getattr(self, "_texture_wanted",
                                           {}).items()):
             self._set_textures(owner, wanted)
-        self.redraw()
 
     # ------------------------------------------------------------ selection
 
@@ -3429,11 +3455,24 @@ class Viewport(QtWidgets.QWidget):
             by_id.clear()
         base = getattr(self, "texture_base", "") or ""
         budget = self.TEXTURE_BUDGET
-        for entry in wanted:
+        # pictures first: a plain finish is the first to go without
+        for entry in sorted(wanted, key=lambda e: not e[1].texture):
             shape, appearance = entry[0], entry[1]
             oid = entry[2] if len(entry) > 2 else None
+            if not appearance.pictured or appearance.opacity < 0.999:
+                continue
+            override = getattr(self, "_bump_override", None)
+            if override is not None:
+                appearance = dataclasses.replace(appearance, **override)
+            plain = texturing.is_plain(appearance)
             path = materials.texture_file(appearance, base)
-            if not path or getattr(appearance, "opacity", 1.0) < 0.999:
+            pair = None
+            if not plain:
+                try:
+                    pair = texturing.tiles(appearance, base)
+                except (OSError, ValueError):
+                    pair = None             # a picture that cannot be read
+            if not path and pair is None:
                 continue
             faces = kernel.faces(shape)
             if len(faces) > min(self.TEXTURE_MAX_FACES, budget):
@@ -3441,14 +3480,85 @@ class Viewport(QtWidgets.QWidget):
             budget -= len(faces)
             scale = max(0.1, float(getattr(appearance, "texture_scale",
                                            50.0) or 50.0))
-            for face in faces:
-                ais = self._textured_face(face, path, scale)
+            if pair:
+                drawn = [self._relief(shape, faces, appearance, pair)]
+            else:
+                drawn = [self._textured_face(f, path, scale) for f in faces]
+            for ais in drawn:
                 if ais is not None:
                     out.append(ais)
                     if oid is not None:
                         by_id.setdefault(oid, []).append(ais)
         held[owner] = out
         self.redraw()
+
+    def preview_appearance(self, name: str, look) -> None:
+        """Whatever wears the named appearance shown with ``look`` instead,
+        until it is next drawn properly."""
+        if not self._ready:
+            return
+        wanted = getattr(self, "_texture_wanted", {})
+        for owner, entries in list(wanted.items()):
+            fresh = []
+            hit = False
+            for entry in entries:
+                if entry[1].name != name:
+                    fresh.append(entry)
+                    continue
+                hit = True
+                fresh.append((entry[0], look) + tuple(entry[2:]))
+                if len(entry) > 2:
+                    bodies = [self._component_ais.get(entry[2])]
+                elif getattr(self, "_paint", None):
+                    bodies = []         # solids with colours of their own
+                else:
+                    bodies = self._model_pieces()
+                for ais in bodies:
+                    if ais is not None:
+                        self.apply_appearance(ais, look, restyle=True)
+            if hit:
+                # what is under its other name is still found by the first
+                for entry in fresh:
+                    if entry[1] is look and look.name != name:
+                        entry[1].name = name
+                self._model_look = None
+                self._set_textures(owner, fresh)
+        self.redraw()
+
+    def _relief(self, shape, faces, look, pair):
+        """A body with its picture turned or its relief on it."""
+        try:
+            images = getattr(self, "_texture_images", None)
+            if images is None or len(images) > 64:
+                images = self._texture_images = {}
+            # the triangles are kept: laying them on again, which every
+            # change of display mode does, then costs next to nothing
+            meshes = getattr(self, "_relief_meshes", None)
+            if meshes is None:
+                meshes = self._relief_meshes = []
+            key = (pair[2], bool(look.texture), look.texture_rotation,
+                   look.texture_x, look.texture_y, look.bump_rotation)
+            held = next((m for s, k, m in meshes
+                         if k == key and s.IsEqual(shape)), None)
+            if held is None:
+                held = texturing.mesh(faces, look, pair[2],
+                                      [_face_extent(f) for f in faces])
+                if held is None:
+                    return None
+                meshes.append((shape, key, held))
+                del meshes[:-self.RELIEF_KEPT]
+            if look.texture:
+                material, colour = _picture_material(look), _col(
+                    (1.0, 1.0, 1.0))
+            else:
+                material, colour, _a = self._look_material(look)
+            return texturing.lay(self.context, shape, held, pair, material,
+                                 colour, images)
+        except Exception:                               # noqa: BLE001
+            return None
+
+    # bodies whose relief is kept ready to lay on again
+    RELIEF_KEPT = 200
 
     def _textured_face(self, face, path: str, scale: float):
         from OCP.AIS import AIS_TexturedShape
@@ -3470,11 +3580,7 @@ class Viewport(QtWidgets.QWidget):
             ais.SetTextureMapOn()
             ais.SetTextureRepeat(True, max(ru, 0.01), max(rv, 0.01))
             ais.EnableTextureModulate()
-            white = Graphic3d_MaterialAspect(
-                Graphic3d_NameOfMaterial.Graphic3d_NOM_PLASTER)
-            white.SetDiffuseColor(_col((1.0, 1.0, 1.0)))
-            white.SetAmbientColor(_col((0.78, 0.78, 0.78)))
-            white.SetSpecularColor(_col((0.06, 0.06, 0.06)))
+            white = _picture_material()
             drawer = ais.Attributes()
             drawer.SetupOwnShadingAspect()
             # the picture's own colours, lit: a white surface under it
@@ -5643,12 +5749,14 @@ class Viewport(QtWidgets.QWidget):
             if not edges and mode == "shaded_edges":
                 self.display_mode = "shaded"
                 self._apply_display_mode()
+                self._lay_textures()
             params.Method = Graphic3d_RenderingMode.Graphic3d_RM_RAYTRACING
             params.RaytracingDepth = 4 if reflections else 2
             params.IsShadowEnabled = shadows
             params.IsTransparentShadowEnabled = shadows
             params.IsReflectionEnabled = reflections
             params.IsAntialiasingEnabled = True
+            self._first_trace()
             view.Redraw()
             image = Image_AlienPixMap()
             options = V3d_ImageDumpOptions()
@@ -5667,6 +5775,7 @@ class Viewport(QtWidgets.QWidget):
             if self.display_mode != mode:
                 self.display_mode = mode
                 self._apply_display_mode()
+                self._lay_textures()
             if white:
                 self.apply_background()
             for obj in hidden:
@@ -5750,6 +5859,24 @@ def _image_file(data: bytes):
         except OSError:
             return None
     return path
+
+
+def _picture_material(look=None):
+    """The white surface under a picture, so its own colours show, lit;
+    with an appearance, as shiny as that is."""
+    white = Graphic3d_MaterialAspect(
+        Graphic3d_NameOfMaterial.Graphic3d_NOM_PLASTER)
+    white.SetDiffuseColor(_col((1.0, 1.0, 1.0)))
+    white.SetAmbientColor(_col((0.78, 0.78, 0.78)))
+    gloss = 0.06
+    if look is not None and texturing.is_bumped(look):
+        # the light's fall is what shows relief: more of it, less of the
+        # even light that hides it
+        white.SetAmbientColor(_col((0.45, 0.45, 0.45)))
+        gloss = 0.06 + 0.3 * (1.0 - look.roughness) ** 2
+        white.SetShininess(0.1 + 0.6 * (1.0 - look.roughness))
+    white.SetSpecularColor(_col((gloss, gloss, gloss)))
+    return white
 
 
 def _face_extent(face):

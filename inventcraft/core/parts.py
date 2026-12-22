@@ -123,7 +123,7 @@ class PartLibrary:
 
         key = self._key(path)
         try:
-            stamp = os.path.getmtime(path)
+            stamp = (os.path.getmtime(path), materials.library().version)
         except OSError:
             return materials.library().appearance("Default")
 
@@ -135,11 +135,10 @@ class PartLibrary:
         try:
             geometry = fileformat.read(path).geometry
             named = str(geometry.get("appearance") or "")
-            if named:
-                look = materials.library().appearance(named)
-            else:
-                look = materials.library().appearance_for(
-                    str(geometry.get("material") or "Generic"))
+            lib = materials.library()
+            look = lib.carried(named or lib.material(str(
+                geometry.get("material") or "Generic")).appearance,
+                geometry.get("looks"))
         except Exception:
             pass
         self._looks[key] = (stamp, look)

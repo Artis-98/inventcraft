@@ -87,8 +87,8 @@ win.open_path(part)
 pump(60)
 vp = win.viewport
 held = getattr(vp, "_textures", {})
-check("the part's six faces are drawn in brick", len(held.get("model", []))
-      == 6, {k: len(v) for k, v in held.items()})
+check("the part is drawn in brick, all six faces as one", len(held.get("model", []))
+      == 1, {k: len(v) for k, v in held.items()})
 if OUT:
     vp.set_view("iso")
     vp.fit_all()
@@ -99,7 +99,7 @@ pump(10)
 check("none in wireframe", not vp._textures.get("model"))
 vp.set_display_mode("shaded_edges")
 pump(10)
-check("back in shaded", len(vp._textures.get("model", [])) == 6)
+check("back in shaded", len(vp._textures.get("model", [])) == 1)
 
 asm = AssemblyDocument()
 asm.path = os.path.join(WORK, "Wall.icasm")
@@ -111,7 +111,7 @@ asm.save(asm.path)
 win.open_path(asm.path)
 pump(80)
 comp = vp._textures.get("components", [])
-check("in an assembly, both blocks in brick", len(comp) == 12, len(comp))
+check("in an assembly, both blocks in brick", len(comp) == 2, len(comp))
 check("the part's own textures are gone from the view",
       not vp._textures.get("model"))
 ui = win.assembly_ui

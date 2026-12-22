@@ -463,3 +463,10 @@ the size Poly Haven gives for the surface.
 | ph-old_sandstone_02.jpg | Old Sandstone 02 (https://polyhaven.com/a/old_sandstone_02) | Dimitrios Savva |
 | ph-red_sandstone_wall.jpg | Red Sandstone Wall (https://polyhaven.com/a/red_sandstone_wall) | Amal Kumar |
 | ph-wood_stone_pathway.jpg | Wood Stone Pathway (https://polyhaven.com/a/wood_stone_pathway) | Dimitrios Savva |
+
+## Bump maps
+
+`bumps/` holds the relief of the textures above. A JPEG is the height map
+its ambientCG or Poly Haven texture was released with, CC0 like the
+picture, made grey, 512 pixels and full range by `tools/take_bumps.py`. A
+PNG is drawn here by `tools/make_bumps.py`, as is carbon-twill.png.

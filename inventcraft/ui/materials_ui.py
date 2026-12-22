@@ -213,6 +213,7 @@ class MaterialBar(QtWidgets.QWidget):
     material_changed = QtCore.Signal(str)
     appearance_changed = QtCore.Signal(str)
     browse_requested = QtCore.Signal(bool)      # True for appearances
+    adjust_requested = QtCore.Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -245,6 +246,15 @@ class MaterialBar(QtWidgets.QWidget):
         browse_a.setCursor(QtCore.Qt.PointingHandCursor)
         browse_a.clicked.connect(lambda: self.browse_requested.emit(True))
         row.addWidget(browse_a)
+
+        adjust = QtWidgets.QToolButton(self)
+        adjust.setText("Adjust")
+        adjust.setToolTip("Adjust the appearance: its colour, texture and "
+                          "bump, seen on the model as you change them")
+        adjust.setCursor(QtCore.Qt.PointingHandCursor)
+        adjust.clicked.connect(self.adjust_requested)
+        self.adjust_button = adjust
+        row.addWidget(adjust)
 
         self._quiet = False
         self.material.currentIndexChanged.connect(self._material_picked)
@@ -328,8 +338,21 @@ class MaterialBar(QtWidgets.QWidget):
 # ---------------------------------------------------------------- browsing
 
 
+# the bump images that ship, by the names a workshop has for them
+BUMPS = (("Orange peel", "orange-peel"), ("Powder coat", "powder-coat"),
+         ("Matt paint", "paint-matte"), ("Sand cast", "cast"),
+         ("Bead blast", "bead-blast"), ("Brushed", "brushed"),
+         ("Polished", "polished"), ("Printed layers", "print-layers"),
+         ("Moulded grain", "moulded"), ("Rubber grain", "rubber"),
+         ("Carbon weave", "carbon-twill"), ("Sanded board", "sanded"),
+         ("Fibreboard", "fibreboard"), ("Frosted", "frosted"))
+
+
 class MaterialEditor(QtWidgets.QDialog):
     """Make or change one material, or one appearance."""
+
+    # an appearance as the fields have it, a moment after they last changed
+    previewed = QtCore.Signal(object)
 
     def __init__(self, parent, item: Any, appearance: bool,
                  read_only: bool = False) -> None:
@@ -340,6 +363,13 @@ class MaterialEditor(QtWidgets.QDialog):
         self.setWindowTitle(("Appearance" if appearance else "Material")
                             + ": " + item.name)
         self.setMinimumWidth(420)
+        # what the fields do not show is kept, and what they do is the
+        # only thing that changes
+        self._settling = QtCore.QTimer(self)
+        self._settling.setSingleShot(True)
+        self._settling.setInterval(120)
+        self._settling.timeout.connect(
+            lambda: self.previewed.emit(self.harvest_appearance()))
 
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
@@ -379,6 +409,15 @@ class MaterialEditor(QtWidgets.QDialog):
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        if appearance and not read_only \
+                and library.shipped(item.name) is not None:
+            # one that ships: what it is called is how it is found again
+            self.name.setEnabled(False)
+            self.reset_button = buttons.addButton(
+                "Reset", QtWidgets.QDialogButtonBox.ResetRole)
+            self.reset_button.setToolTip("As it came with InventCraft")
+            self.reset_button.clicked.connect(
+                lambda: self._fill(library.shipped(item.name)))
         root.addWidget(buttons)
 
         if read_only:
@@ -421,24 +460,100 @@ class MaterialEditor(QtWidgets.QDialog):
         self.opacity.valueChanged.connect(self._repaint_preview)
         form.addRow("Opacity", self.opacity)
 
-        row = QtWidgets.QHBoxLayout()
+        def number(suffix, low, high, value, tip, step=1.0):
+            box = QtWidgets.QDoubleSpinBox()
+            box.setRange(low, high)
+            box.setDecimals(1)
+            box.setSingleStep(step)
+            box.setSuffix(suffix)
+            box.setValue(value)
+            box.setToolTip(tip)
+            box.valueChanged.connect(self._repaint_preview)
+            return box
+
+        def side_by_side(*widgets):
+            holder = QtWidgets.QWidget()
+            row = QtWidgets.QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(6)
+            for widget in widgets:
+                row.addWidget(widget, 1 if isinstance(
+                    widget, (QtWidgets.QLineEdit, QtWidgets.QDoubleSpinBox,
+                             QtWidgets.QSlider)) else 0)
+            return holder
+
+        def heading(text):
+            label = QtWidgets.QLabel(text)
+            label.setProperty("hint", True)
+            form.addRow(label)
+
+        # Texture: the picture, then its size, angle and place
+        heading("Texture")
         self.texture = QtWidgets.QLineEdit(item.texture)
-        self.texture.setPlaceholderText("none")
-        row.addWidget(self.texture, 1)
+        self.texture.setPlaceholderText("None")
+        self.texture.setClearButtonEnabled(True)
+        self.texture.textChanged.connect(self._repaint_preview)
         pick = QtWidgets.QPushButton("...")
         pick.setFixedWidth(34)
         pick.clicked.connect(self._pick_texture)
-        row.addWidget(pick)
-        holder = QtWidgets.QWidget()
-        holder.setLayout(row)
-        form.addRow("Texture", holder)
+        form.addRow("Image", side_by_side(self.texture, pick))
+        self.texture_scale = number(
+            " mm", 0.1, 10000.0, item.texture_scale,
+            "How wide one tile of the image is", 10.0)
+        form.addRow("Sample size", self.texture_scale)
+        self.texture_rotation = number(
+            "°", -360.0, 360.0, item.texture_rotation,
+            "The image turned, anticlockwise", 15.0)
+        form.addRow("Rotation", self.texture_rotation)
+        self.texture_x = number(" mm", -10000.0, 10000.0, item.texture_x,
+                                "The image moved along the face", 5.0)
+        self.texture_y = number(" mm", -10000.0, 10000.0, item.texture_y,
+                                "The image moved up the face", 5.0)
+        form.addRow("Offset", side_by_side(self.texture_x, self.texture_y))
 
-        self.texture_scale = QtWidgets.QDoubleSpinBox()
-        self.texture_scale.setRange(0.1, 10000.0)
-        self.texture_scale.setSuffix(" mm")
-        self.texture_scale.setValue(item.texture_scale)
-        self.texture_scale.setToolTip("How wide one tile of the image is")
-        form.addRow("Tile size", self.texture_scale)
+        # Bump: how deep it feels, from which picture, and that one's own
+        # size and angle
+        heading("Bump")
+        self.bump = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.bump.setRange(-200, 200)
+        self.bump.setToolTip("How deep the relief looks: 0 is flat, below 0 "
+                             "turns it inside out")
+        self.bump_amount = QtWidgets.QSpinBox()
+        self.bump_amount.setRange(-200, 200)
+        self.bump_amount.setSuffix(" %")
+        self.bump_amount.setToolTip(self.bump.toolTip())
+        self.bump_amount.setFixedWidth(76)
+        self.bump.valueChanged.connect(self.bump_amount.setValue)
+        self.bump_amount.valueChanged.connect(self.bump.setValue)
+        self.bump_amount.valueChanged.connect(self._repaint_preview)
+        self.bump_amount.setValue(int(round(item.bump * 100)))
+        form.addRow("Amount", side_by_side(self.bump, self.bump_amount))
+        self.bump_map = QtWidgets.QLineEdit(item.bump_map)
+        self.bump_map.setPlaceholderText("The texture's own")
+        self.bump_map.setClearButtonEnabled(True)
+        self.bump_map.setToolTip("A picture whose light parts stand proud")
+        self.bump_map.textChanged.connect(self._bump_picked)
+        choose = QtWidgets.QToolButton()
+        choose.setText("...")
+        choose.setFixedWidth(34)
+        choose.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        menu = QtWidgets.QMenu(choose)
+        for title, name in BUMPS:
+            menu.addAction(title, lambda n=name: self._ready_bump(n))
+        menu.addSeparator()
+        menu.addAction("Browse...", self._pick_bump)
+        choose.setMenu(menu)
+        form.addRow("Image", side_by_side(self.bump_map, choose))
+        self.bump_scale = number(
+            " mm", 0.0, 10000.0, item.bump_scale,
+            "How wide one tile of the bump image is", 1.0)
+        self.bump_scale.setSpecialValueText("As the texture")
+        form.addRow("Sample size", self.bump_scale)
+        self.bump_rotation = number(
+            "°", -360.0, 360.0, item.bump_rotation,
+            "The bump image turned, anticlockwise from the texture", 15.0)
+        form.addRow("Rotation", self.bump_rotation)
+        self._bump_picked()
 
     def _build_material(self, form, library) -> None:
         item = self.item
@@ -512,7 +627,49 @@ class MaterialEditor(QtWidgets.QDialog):
         if path:
             self.texture.setText(path)
 
-    def _repaint_preview(self) -> None:
+    def _bump_picked(self, *_a) -> None:
+        """Its own size and angle only mean something for its own image."""
+        own = bool(self.bump_map.text().strip())
+        self.bump_scale.setEnabled(own)
+        self.bump_rotation.setEnabled(own)
+        self._repaint_preview()
+
+    def _ready_bump(self, name: str) -> None:
+        """One of the finishes that ship, at the size and depth it has."""
+        across, deep = materials.finish_of(name)
+        self.bump_scale.setValue(across)
+        self.bump_map.setText("bumps/%s.png" % name)
+        if not self.bump_amount.value():
+            self.bump_amount.setValue(int(round(deep * 100)))
+
+    def _pick_bump(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Bump image", os.path.dirname(self.bump_map.text() or ""),
+            "Images (*.png *.jpg *.jpeg *.bmp);;All files (*)")
+        if path:
+            self.bump_map.setText(path)
+            if not self.bump_amount.value():
+                self.bump_amount.setValue(50)
+
+    def _fill(self, look: Appearance) -> None:
+        """The fields set to an appearance."""
+        self._set_colour_button(look.colour)
+        self.category.setCurrentText(look.category)
+        self.metallic.setChecked(look.metallic)
+        self.texture.setText(look.texture)
+        self.bump_map.setText(look.bump_map)
+        self.bump_amount.setValue(int(round(look.bump * 100)))
+        for name in ("roughness", "opacity", "texture_scale",
+                     "texture_rotation", "texture_x", "texture_y",
+                     "bump_scale", "bump_rotation"):
+            getattr(self, name).setValue(getattr(look, name))
+        self._repaint_preview()
+
+    def _repaint_preview(self, *_a) -> None:
+        if not hasattr(self, "preview"):
+            return                          # still being built
+        if self.is_appearance:
+            self._settling.start()
         preview = self.harvest_appearance() if self.is_appearance else \
             materials.library().appearance(self.appearance.currentData() or "")
         self.preview.setPixmap(swatch(preview, 86, 10))
@@ -526,7 +683,14 @@ class MaterialEditor(QtWidgets.QDialog):
             metallic=self.metallic.isChecked(),
             opacity=self.opacity.value(),
             texture=self.texture.text().strip(),
-            texture_scale=self.texture_scale.value())
+            texture_scale=self.texture_scale.value(),
+            texture_rotation=self.texture_rotation.value(),
+            texture_x=self.texture_x.value(),
+            texture_y=self.texture_y.value(),
+            bump=self.bump_amount.value() / 100.0,
+            bump_map=self.bump_map.text().strip(),
+            bump_scale=self.bump_scale.value(),
+            bump_rotation=self.bump_rotation.value())
 
     def result_item(self):
         """The edited thing, built from the fields."""
@@ -554,6 +718,7 @@ class MaterialBrowser(QtWidgets.QDialog):
                  current: str = "") -> None:
         super().__init__(parent)
         self.is_appearance = appearance
+        self.edited = False                 # something in the library changed
         self.setWindowTitle("Appearance Browser" if appearance
                             else "Material Browser")
         self.resize(620, 560)
@@ -695,7 +860,10 @@ class MaterialBrowser(QtWidgets.QDialog):
             entry.setToolTip("%s\n%s" % (item.name, detail))
             entry.setData(QtCore.Qt.UserRole, item.name)
             if library.is_builtin(item.name, self.is_appearance):
-                entry.setToolTip("Ships with InventCraft. Duplicate it to edit.")
+                entry.setToolTip(
+                    "Ships with InventCraft. Edit it to adjust it, and Reset "
+                    "to have it back." if self.is_appearance else
+                    "Ships with InventCraft. Duplicate it to edit.")
             self.list.addItem(entry)
         if chosen:
             self.select(chosen)
@@ -717,7 +885,8 @@ class MaterialBrowser(QtWidgets.QDialog):
         built_in = bool(name) and library.is_builtin(name, self.is_appearance)
         self.duplicate_button.setEnabled(bool(name))
         self.edit_button.setEnabled(bool(name))
-        self.edit_button.setText("View..." if built_in else "Edit...")
+        self.edit_button.setText("View..." if built_in and
+                                 not self.is_appearance else "Edit...")
         self.delete_button.setEnabled(bool(name) and not built_in)
         self.use_button.setEnabled(bool(name))
 
@@ -725,6 +894,7 @@ class MaterialBrowser(QtWidgets.QDialog):
 
     def _save(self) -> None:
         library = materials.library()
+        self.edited = True
         if library.path:
             library.save_user()
 
@@ -759,7 +929,9 @@ class MaterialBrowser(QtWidgets.QDialog):
         item = pool.get(name)
         if item is None:
             return
-        built_in = library.is_builtin(name, self.is_appearance)
+        # an appearance that ships can be adjusted, and reset; a material
+        # that ships is what the numbers on every part rest on
+        built_in = not self.is_appearance and library.is_builtin(name)
         dialog = MaterialEditor(self, item, self.is_appearance, built_in)
         if dialog.exec() != QtWidgets.QDialog.Accepted or built_in:
             return

@@ -64,13 +64,30 @@ class Appearance:
     # relative to the document
     texture: str = ""
     texture_scale: float = 50.0     # millimetres across one tile
+    texture_rotation: float = 0.0   # degrees, anticlockwise
+    texture_x: float = 0.0          # millimetres it is moved along the face
+    texture_y: float = 0.0
+    # relief: how deep the light and dark of a picture look, 0 for flat and
+    # below 0 for dark standing proud.  The picture is the texture itself,
+    # or one of its own with a size and an angle of its own
+    bump: float = 0.0
+    bump_map: str = ""
+    bump_scale: float = 0.0         # millimetres; 0 the texture's
+    bump_rotation: float = 0.0      # degrees, against the texture
+
+    @property
+    def pictured(self) -> bool:
+        """Whether there is anything to lay over the faces."""
+        return bool(self.texture or self.bump_map and self.bump)
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "category": self.category,
                 "colour": self.colour, "roughness": self.roughness,
                 "metallic": self.metallic, "opacity": self.opacity,
                 "texture": self.texture,
-                "texture_scale": self.texture_scale}
+                "texture_scale": self.texture_scale,
+                **{k: getattr(self, k) for k, plain in _RELIEF.items()
+                   if getattr(self, k) != plain}}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Appearance":
@@ -84,7 +101,60 @@ class Appearance:
             opacity=_clamp(d.get("opacity", base.opacity), 0.0, 1.0),
             texture=str(d.get("texture", "")),
             texture_scale=max(0.1, float(d.get("texture_scale",
-                                               base.texture_scale))))
+                                               base.texture_scale))),
+            **{k: str(d.get(k, plain) or "") if isinstance(plain, str)
+               else _clamp(d.get(k, plain), -1e6, 1e6)
+               for k, plain in _RELIEF.items()})
+
+
+# what an appearance is written with only when it has it
+_RELIEF: Dict[str, Any] = {
+    "texture_rotation": 0.0, "texture_x": 0.0, "texture_y": 0.0,
+    "bump": 0.0, "bump_map": "", "bump_scale": 0.0, "bump_rotation": 0.0}
+
+# how much relief a picture that ships has, by what it is of
+_DEPTH = {"Brick": 0.6, "Stone": 0.5, "Rock": 0.7, "Ground": 0.6,
+          "Roofing": 0.6, "Tiles": 0.4, "Wood": 0.25, "Fabric": 0.5, "Leather": 0.5,
+          "Plaster": 0.4, "Concrete": 0.4, "Metal": 0.25, "Paint": 0.2}
+_FLAT = ("marble", "granite")
+# and what is folded or stamped is deep whatever it is of
+_DEEP = ("corrugated", "shutter", "profile", "checker", "container")
+
+# the relief of the plain finishes: what they are called or, failing that,
+# the category they are in, with the bump map that is drawn for it
+# (tools/make_bumps.py), millimetres across its tile, and how deep
+_FINISH = (
+    ("print-layers", 6.4, 0.35, ("pla,", "petg,", "filament")),
+    ("orange-peel", 24.0, 0.14, ("paint, gloss", "paint, machine")),
+    ("paint-matte", 14.0, 0.14, ("paint, matte",)),
+    ("powder-coat", 14.0, 0.24, ("powder coat",)),
+    ("cast", 24.0, 0.28, (", cast",)),
+    ("bead-blast", 12.0, 0.18, ("anodised", "titanium")),
+    ("brushed", 30.0, 0.10, ("brass", "copper")),
+    ("polished", 40.0, 0.03, ("steel, polished", "gold")),
+    ("sanded", 30.0, 0.10, ("sanded",)),
+    ("fibreboard", 20.0, 0.08, ("mdf",)),
+    ("moulded", 10.0, 0.15, ("plastic",)),
+    ("rubber", 14.0, 0.24, ("rubber",)),
+    ("frosted", 8.0, 0.05, ("frosted",)),
+)
+
+
+def finish_of(bump: str):
+    """(millimetres across, depth) a finish's bump map is laid at."""
+    return next(((across, deep) for name, across, deep, _n in _FINISH
+                 if name == bump), (16.0, 0.3))
+
+
+def _finish(look: "Appearance") -> None:
+    """A plain finish given the relief it has in the hand.  A mirror
+    (chrome, clear glass) has none."""
+    name = look.name.lower()
+    for bump, across, deep, names in _FINISH:
+        if any(n in name for n in names):
+            look.bump_map = "bumps/%s.png" % bump
+            look.bump_scale, look.bump = across, deep
+            return
 
 
 @dataclass
@@ -173,6 +243,22 @@ def texture_file(appearance, base_dir: str = "") -> str:
     return ""
 
 
+def bump_file(appearance, base_dir: str = "") -> str:
+    """The file an appearance's relief is read from: the picture of its
+    own, else the heights measured with a texture that ships, else the
+    texture's own light and dark."""
+    own = str(getattr(appearance, "bump_map", "") or "")
+    if not own:
+        texture = texture_file(appearance, base_dir)
+        if texture and os.path.dirname(texture) == TEXTURES:
+            measured = os.path.join(TEXTURES, "bumps",
+                                    os.path.basename(texture))
+            if os.path.isfile(measured):
+                return measured
+        return texture
+    return texture_file(Appearance(texture=own), base_dir)
+
+
 def _clamp(value: Any, low: float, high: float) -> float:
     try:
         return max(low, min(high, float(value)))
@@ -231,8 +317,8 @@ def _plain_appearances() -> List[Appearance]:
         Appearance("Anodised, Red", "Metal", "#a3262a", 0.32, True),
         Appearance("Anodised, Blue", "Metal", "#2a4f9a", 0.32, True),
         Appearance("Anodised, Gold", "Metal", "#c09a45", 0.32, True),
-        Appearance("Carbon Fibre, Gloss", "Composite", "#202326", 0.14,
-                   False),
+        Appearance("Carbon Fibre, Gloss", "Composite", "#2a2d31", 0.14,
+                   False, texture="carbon-twill.png", texture_scale=16.0),
 
         Appearance("Plywood, Birch", "Wood", "#d8b483", 0.58, False,
                    texture="plywood-birch.png", texture_scale=400.0),
@@ -355,6 +441,12 @@ def builtin_appearances() -> List[Appearance]:
         if look.name not in by_name:
             plain.append(look)
             by_name[look.name] = look
+    for look in plain:
+        if not look.texture:
+            _finish(look)
+        elif not any(w in look.name.lower() for w in _FLAT):
+            look.bump = 0.8 if any(w in look.name.lower() for w in _DEEP) \
+                else _DEPTH.get(look.category, 0.3)
     return plain
 
 
@@ -482,6 +574,8 @@ class MaterialLibrary:
         self._builtin_materials: set = set()
         self._builtin_appearances: set = set()
         self.path = ""
+        # counted up with every change, for whoever keeps looks they read
+        self.version = 0
         self.load_builtins()
 
     # ------------------------------------------------------------ loading
@@ -504,6 +598,7 @@ class MaterialLibrary:
                 data = json.load(handle)
         except (OSError, ValueError):
             return
+        self.version += 1
         for raw in data.get("appearances", []):
             appearance = Appearance.from_dict(raw)
             if appearance.name:
@@ -595,7 +690,49 @@ class MaterialLibrary:
 
     def put_appearance(self, appearance: Appearance) -> Appearance:
         self.appearances[appearance.name] = appearance
+        self.version += 1
         return appearance
+
+    def shipped(self, name: str) -> Optional[Appearance]:
+        """An appearance as it came with InventCraft; None for the user's
+        own."""
+        if not hasattr(self, "_shipped"):
+            self._shipped = {a.name: a for a in builtin_appearances()}
+        return self._shipped.get(name)
+
+    def is_adjusted(self, name: str) -> bool:
+        """Whether one that ships has been changed here."""
+        was, now = self.shipped(name), self.appearances.get(name)
+        return was is not None and now is not None \
+            and was.to_dict() != now.to_dict()
+
+    def reset_appearance(self, name: str) -> Optional[Appearance]:
+        """One that ships, as it came."""
+        was = self.shipped(name)
+        return self.put_appearance(copy.deepcopy(was)) if was else None
+
+    # a file carries the looks it uses that are not as they ship, so that
+    # it looks the same on another computer
+
+    def to_carry(self, names) -> Dict[str, Any]:
+        out = {}
+        for name in names:
+            look = self.appearances.get(name)
+            if look is not None and (self.shipped(name) is None
+                                     or self.is_adjusted(name)):
+                out[name] = look.to_dict()
+        return out
+
+    def carried(self, name: str, looks) -> Appearance:
+        """The named appearance: this library's, unless it does not have
+        it or has it only as it ships and the file came with another."""
+        raw = (looks or {}).get(name)
+        if isinstance(raw, dict) and (
+                name not in self.appearances
+                or self.shipped(name) is not None
+                and not self.is_adjusted(name)):
+            return Appearance.from_dict(raw)
+        return self.appearance(name)
 
     def remove(self, name: str, appearance: bool = False) -> bool:
         """Drop a user-made entry.  Built-ins are never removed."""

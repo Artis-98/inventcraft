@@ -1870,6 +1870,11 @@ class MainWindow(QtWidgets.QMainWindow):
                                "A quick ray traced picture of the model")
         render.clicked.connect(self.render_picture)
 
+        self.adjust_btn = panel.add_small(
+            "material", "Adjust",
+            "Adjust the appearance: colour, texture and bump, seen on the "
+            "model as you change them")
+        self.adjust_btn.clicked.connect(self.adjust_appearance)
         self.light_button = panel.add_split(
             [("default", "render", "Lighting", "Default"),
              ("soft", "shaded", "Soft", "Diffuse lighting"),
@@ -2242,6 +2247,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.material_bar.material_changed.connect(self.set_material)
         self.material_bar.appearance_changed.connect(self.set_appearance)
         self.material_bar.browse_requested.connect(self.browse_materials)
+        self.material_bar.adjust_requested.connect(self.adjust_appearance)
 
     def _material_target(self):
         """What the material pickers are pointing at right now.
@@ -2456,7 +2462,54 @@ class MainWindow(QtWidgets.QMainWindow):
             self.set_appearance(name) if is_appearance
             else self.set_material(name))
         dialog.exec()
+        if dialog.edited and document is not None:
+            self._material_changed()        # seen on what is open too
         self.material_bar.set_document(self._material_target())
+
+    def adjust_appearance(self) -> None:
+        """Adjust: the appearance in use, changed while it is looked at.
+        The window stays beside the model, which can be turned meanwhile;
+        Cancel puts everything back."""
+        from ..core import materials as _materials
+        from .materials_ui import MaterialEditor
+        held = getattr(self, "_adjusting", None)
+        if held is not None:
+            held.raise_()
+            return
+        document = self._material_target()
+        if document is None:
+            return
+        bodies = self._picked_bodies()
+        look = (document.appearance_of(bodies[0]) if bodies else None) \
+            or document.material_appearance
+        dialog = MaterialEditor(self, look, True)
+        dialog.setWindowTitle("Adjust: " + look.name)
+        dialog.setModal(False)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        self._adjusting = dialog
+        dialog.previewed.connect(
+            lambda now: self.viewport.preview_appearance(look.name, now))
+
+        def finish(result: int) -> None:
+            self._adjusting = None
+            dialog._settling.stop()
+            if result == QtWidgets.QDialog.Accepted:
+                now = dialog.result_item()
+                library = _materials.library()
+                if now.to_dict() != look.to_dict():
+                    library.put_appearance(now)
+                    if library.path:
+                        library.save_user()
+                    if now.name != look.name:
+                        # called something else: a new one, put on what
+                        # this was adjusted for
+                        self.set_appearance(now.name)
+                    if self.document is not None:
+                        self.document.modified = True
+            self._material_changed()
+
+        dialog.finished.connect(finish)
+        dialog.show()
 
     # -- status bar ---------------------------------------------------------
 
@@ -5693,7 +5746,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if not b.valid or b.name not in looks:
                 continue
             look = document.appearance_of(b.name)
-            if look is not None and look.texture:
+            if look is not None and look.pictured:
                 out.append((b.shape, look))
         return out
 

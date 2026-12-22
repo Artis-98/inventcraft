@@ -133,9 +133,12 @@ class RenderDialog(QtWidgets.QDialog):
         self.fov.setToolTip("10–100° vertical. Temporarily use perspective for this image.")
         self.fov.editingFinished.connect(self.start)
         self.bump = QtWidgets.QDoubleSpinBox()
-        self.bump.setRange(-2, 2)
+        self.bump.setRange(-2.1, 2)
+        self.bump.setSpecialValueText("As adjusted")
         self.bump.setSingleStep(.1)
-        self.bump.setToolTip("Planar textures only. Zero is flat. Negative reverses the relief.")
+        self.bump.setValue(-2.1)
+        self.bump.setToolTip("Every texture this deep, for this picture only. Negative reverses "
+                             "the relief.")
         self.bump.editingFinished.connect(self.start)
         self.bump_map = QtWidgets.QLineEdit()
         self.bump_map.setPlaceholderText("Use texture brightness")
@@ -158,12 +161,17 @@ class RenderDialog(QtWidgets.QDialog):
         layout.addLayout(buttons)
         self._image = QtGui.QImage()
 
+    def _bump_wanted(self) -> float:
+        """0 for each appearance's own; as good as nothing for flat."""
+        value = self.bump.value()
+        return 0.0 if value <= -2.1 else value or 1e-9
+
     def _pick_height(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Height map", "", "Height maps (*.png *.jpg *.jpeg *.bmp)")
         if path:
             self.bump_map.setText(path)
-            if not self.bump.value():
+            if self.bump.value() <= -2.1:
                 self.bump.setValue(.5)
             self.start()
 
@@ -404,7 +412,7 @@ class RenderDialog(QtWidgets.QDialog):
                 edges=self.edges.isChecked(), white=self.white.isChecked(),
                 soft_shadows=self.soft.isChecked(), smooth=self.smooth.isChecked(),
                 fov=self.fov.value() if self.fov.value() >= 10 else None,
-                bump=self.bump.value(), bump_map=self.bump_map.text().strip(),
+                bump=self._bump_wanted(), bump_map=self.bump_map.text().strip(),
                 scene=self.quick_scene.currentData(),
                 floor=self.quick_floor.currentData(),
                 rotation=self.quick_rotation.value(), exposure=self.quick_exposure.value())
