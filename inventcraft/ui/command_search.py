@@ -198,6 +198,8 @@ def ribbon_commands(ribbon) -> List[Command]:
         label = ribbon._buttons[title].text() if title in ribbon._buttons \
             else title
         for panel in tab.findChildren(rb.RibbonPanel):
+            if panel.title == "User Commands":
+                continue                # the same commands over again
             for b in panel.findChildren(QtWidgets.QToolButton):
                 if isinstance(b, rb.RibbonSplitButton):
                     for key, _icon, head, sub in b.options:

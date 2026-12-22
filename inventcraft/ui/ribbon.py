@@ -94,6 +94,8 @@ class RibbonButton(_Squeezable, QtWidgets.QToolButton):
                  checkable: bool = False, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("RibbonButton")
+        # its English name, whatever language it reads or state it shows
+        self.command = text
         self.setIcon(icons.icon(name, 26))
         self.setIconSize(QtCore.QSize(26, 26))
         self.setText(text)
@@ -137,6 +139,8 @@ class RibbonSmallButton(_Squeezable, QtWidgets.QToolButton):
                  checkable: bool = False, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("RibbonSmallButton")
+        self.command = text
+        self.textless = False           # a user command kept to its icon
         self.setIcon(icons.icon(name, 17))
         self.setIconSize(QtCore.QSize(17, 17))
         self.setText(" " + text)
@@ -151,9 +155,10 @@ class RibbonSmallButton(_Squeezable, QtWidgets.QToolButton):
 
     def set_compact(self, on: bool) -> None:
         """Icon only, packed tight, or icon and caption."""
-        self.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly if on
+        self.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly
+                                if on or self.textless
                                 else QtCore.Qt.ToolButtonTextBesideIcon)
-        self.setMaximumWidth(26 if on else 16777215)
+        self.setMaximumWidth(26 if on or self.textless else 16777215)
 
 
 class SplitMenuEntry(QtWidgets.QWidget):

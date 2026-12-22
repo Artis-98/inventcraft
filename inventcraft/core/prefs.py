@@ -18,10 +18,13 @@ system's keyring, not in a plain file beside the preferences.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+
+from . import workspaces
 
 APP_FOLDER = "InventCraft"
 ORG_FOLDER = "IITEG"
@@ -169,6 +172,10 @@ class Preferences:
     # one is picked, and what was shown or hidden in each by hand; see
     # workspaces.py
     workspace: str = ""
+    # workspaces somebody made, and the commands put on the tabs of each
+    workspaces_own: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    workspace_commands: Dict[str, Dict[str, List[Dict[str, Any]]]] = field(
+        default_factory=dict)
     workspace_changes: Dict[str, Dict[str, bool]] = field(
         default_factory=dict)
 
@@ -203,6 +210,8 @@ class Preferences:
                 "sketch_autoproject": self.sketch_autoproject,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
                 "show_cog": self.show_cog, "workspace": self.workspace,
+                "workspaces_own": copy.deepcopy(self.workspaces_own),
+                "workspace_commands": copy.deepcopy(self.workspace_commands),
                 "workspace_changes": {
                     k: dict(v) for k, v in self.workspace_changes.items()}}
 
@@ -263,6 +272,9 @@ class Preferences:
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             show_cog=bool(data.get("show_cog", False)),
             workspace=str(data.get("workspace") or ""),
+            workspaces_own=workspaces.read_own(data.get("workspaces_own")),
+            workspace_commands=workspaces.read_commands(
+                data.get("workspace_commands")),
             workspace_changes={
                 str(k): {str(p): bool(on) for p, on in v.items()}
                 for k, v in (data.get("workspace_changes") or {}).items()

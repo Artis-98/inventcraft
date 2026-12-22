@@ -620,9 +620,16 @@ reverse settings, with a live readout of the six axes.
 
 The ribbon can show a trade's tools and leave out the rest: **General**
 (everything), **Metal Fabrication**, **Woodwork**, **3D Printing** or
-**Machining**. The start page asks once; the name at the bottom right of the
-window changes it any time. Nothing is taken away: Search commands (`Ctrl+F`)
-still finds and runs every command, and any file opens in any workspace.
+**Machining**. The start page asks, and until you answer it is Metal
+Fabrication. The **Workspace** button on Fabricate and on View changes it any
+time, as does the name at the bottom right of the window. Nothing is taken
+away: Search commands (`Ctrl+F`) still finds and runs every command, and any
+file opens in any workspace.
+
+**New Workspace...** on that button makes one of your own, with a name, an
+icon and a workspace to start from. **Customize...** puts any command on any
+tab, in its User Commands panel, large or small, with or without its words,
+and ticks which tabs and panels show.
 
 Right click the ribbon for **Show Panels** and **Show Tabs**, which show or
 hide one at a time in the workspace you are in, and **Reset Ribbon**.

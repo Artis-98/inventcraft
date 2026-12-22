@@ -1687,6 +1687,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 made.clicked.connect(
                     lambda _c=False, k=cls: self.new_print_feature(k))
 
+        from .workspace_ui import add_button
+        add_button(self, print_tab)
         panel = print_tab.add_panel("Prepare")
         panel.add_big("print_check", "Print\nCheck",
                       "Fit, overhangs, bridges, thin walls, which way up, "
@@ -1927,6 +1929,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "spacemouse", "Space\nMouse", "3Dconnexion settings",
             checkable=True)
         self.spacemouse_btn.clicked.connect(self._spacemouse_clicked)
+        from .workspace_ui import add_button
+        add_button(self, view)
 
     def update_mass(self) -> None:
         """Inventor's Update for physical properties."""
@@ -3136,27 +3140,43 @@ class MainWindow(QtWidgets.QMainWindow):
     def _show_trade(self) -> None:
         from ..core import prefs as user_prefs, workspaces
         mine = user_prefs.prefs()
+        own = mine.workspaces_own
+        from . import workspace_ui
+        workspace_ui.fill_user_panels(self)
         self.ribbon.withhold(lambda place: workspaces.shows(
-            mine.workspace, place, mine.workspace_changes))
-        self.status_trade.setText(mine.workspace or workspaces.GENERAL)
+            mine.workspace, place, mine.workspace_changes, own))
+        self.status_trade.setText(workspaces.current(mine.workspace, own))
+        workspace_ui.show_current(self)
+        held = getattr(self, "_customize", None)
+        if held is not None and held.isVisible() and not held._filling:
+            held.fill()
 
     def _fill_trades(self, menu) -> None:
         from ..core import prefs as user_prefs, workspaces
-        now = user_prefs.prefs().workspace or workspaces.GENERAL
+        own = user_prefs.prefs().workspaces_own
+        now = workspaces.current(user_prefs.prefs().workspace, own)
         menu.clear()
-        for name in workspaces.names():
+        for name in workspaces.names(own):
             act = menu.addAction(name)
             act.setCheckable(True)
             act.setChecked(name == now)
-            act.setToolTip(workspaces.describe(name))
+            act.setIcon(icons.icon(workspaces.icon(name, own), 18))
+            act.setToolTip(workspaces.describe(name, own))
             act.triggered.connect(lambda _c=False, n=name: self.set_trade(n))
+        from . import workspace_ui
+        menu.addSeparator()
+        menu.addAction("New Workspace...").triggered.connect(
+            lambda: workspace_ui.new_workspace(self))
+        menu.addAction("Customize...").triggered.connect(
+            lambda: workspace_ui.customize(self))
         menu.setToolTipsVisible(True)
 
     def show_place(self, place: str, on: bool) -> None:
         """Show or hide a tab, or a panel in one, in this workspace."""
         from ..core import prefs as user_prefs, workspaces
         mine = user_prefs.prefs()
-        workspaces.change(mine.workspace_changes, mine.workspace, place, on)
+        workspaces.change(mine.workspace_changes, mine.workspace, place, on,
+                          mine.workspaces_own)
         self._keep_prefs(mine)
         self._show_trade()
 
@@ -3176,8 +3196,9 @@ class MainWindow(QtWidgets.QMainWindow):
         def tick(sub, text, place):
             act = sub.addAction(text)
             act.setCheckable(True)
-            act.setChecked(workspaces.shows(mine.workspace, place,
-                                            mine.workspace_changes))
+            act.setChecked(workspaces.shows(
+                mine.workspace, place, mine.workspace_changes,
+                mine.workspaces_own))
             act.setEnabled(place not in workspaces.KEPT)
             act.triggered.connect(
                 lambda on, p=place: self.show_place(p, on))
@@ -3194,17 +3215,23 @@ class MainWindow(QtWidgets.QMainWindow):
         trades = menu.addMenu("Workspace")
         self._fill_trades(trades)
         reset = menu.addAction("Reset Ribbon")
-        reset.setToolTip("This workspace's tabs and panels as they come")
-        reset.setEnabled((mine.workspace or workspaces.GENERAL)
-                         in mine.workspace_changes)
+        reset.setToolTip("This workspace's tabs and panels as they come, "
+                         "without User Commands")
+        now = workspaces.current(mine.workspace, mine.workspaces_own)
+        reset.setEnabled(now in mine.workspace_changes
+                         or now in mine.workspace_commands)
         reset.triggered.connect(self.reset_trade)
+        from . import workspace_ui
+        menu.addAction("Customize...").triggered.connect(
+            lambda: workspace_ui.customize(self))
         return menu
 
     def reset_trade(self) -> None:
         from ..core import prefs as user_prefs, workspaces
         mine = user_prefs.prefs()
-        mine.workspace_changes.pop(mine.workspace or workspaces.GENERAL,
-                                   None)
+        now = workspaces.current(mine.workspace, mine.workspaces_own)
+        mine.workspace_changes.pop(now, None)
+        mine.workspace_commands.pop(now, None)
         self._keep_prefs(mine)
         self._show_trade()
 

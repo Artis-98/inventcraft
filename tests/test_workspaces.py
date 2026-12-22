@@ -46,7 +46,7 @@ places = set(ribbon._tabs) | {"%s/%s" % (k, p.title)
                               for k, t in ribbon._tabs.items()
                               for p in t.panels}
 gone = {p for name in workspaces.names()
-        for p in workspaces.WORKSPACES[name][1] if p not in places}
+        for p in workspaces.hides(name) if p not in places}
 check("in the ribbon as it is now", not gone, gone)
 
 
@@ -60,7 +60,10 @@ def panels(key):
 
 print("the first start")
 check("the start page asks", win.start_page.trade.isVisible()
-      and win.status_trade.text() == "General")
+      and win.status_trade.text() == workspaces.DEFAULT)
+check("Metal Fabrication until answered", workspaces.DEFAULT
+      == "Metal Fabrication" and "Snap Fit" not in panels("Fabricate")
+      and "Clips and Hinges" not in panels("Fabricate"))
 win.start_page.workspace_picked.emit("Machining")
 pump()
 check("once", not win.start_page.trade.isVisible()
@@ -84,11 +87,11 @@ for name in workspaces.names():
         ribbon.grab().save(os.path.join(SHOTS, "trade %s.png" % name))
         ribbon.show_tab("3D Model")
 check("General has everything", "Fabricate" in whole["General"][0]
-      and len(whole["General"][1]) == 5, whole["General"])
+      and len(whole["General"][1]) == 6, whole["General"])
 check("Woodwork keeps the joints", "Joints" in whole["Woodwork"][1]
       and "Prepare" not in whole["Woodwork"][1], whole["Woodwork"])
 check("3D Printing keeps all of Fabricate",
-      len(whole["3D Printing"][1]) == 5, whole["3D Printing"])
+      len(whole["3D Printing"][1]) == 6, whole["3D Printing"])
 
 print("found by name")
 win.set_trade("Machining")
@@ -139,6 +142,141 @@ win.set_trade("3D Printing")
 check("the tab in front left out: another comes forward",
       ribbon.current_tab() == "Assemble", ribbon.current_tab())
 check("the next window has it too", prefs.load().workspace == "3D Printing")
+
+print("the Workspace button")
+from inventcraft.ui import workspace_ui                          # noqa: E402
+
+view, fab = win._workspace_buttons[1], win._workspace_buttons[0]
+check("on Fabricate and on View", {view.parent().title,
+                                   fab.parent().title} == {"Workspace"}
+      and {b.parent().parent().title for b in (view, fab)}
+      == {"Fabricate", "View"})
+
+
+def tiles():
+    menu = view.menu()
+    workspace_ui.fill_menu(win, menu)
+    return {t.text(): t for t in menu.findChildren(QtWidgets.QToolButton,
+                                                   "WorkspaceTile")}
+
+
+held = tiles()
+check("a picture each, the one in use marked",
+      list(held) == workspaces.names() and all(
+          not t.icon().isNull() for t in held.values())
+      and [n for n, t in held.items() if t.isChecked()] == ["3D Printing"])
+held["Woodwork"].click()
+pump()
+check("one picked", prefs.load().workspace == "Woodwork"
+      and view.text().replace("\n", " ") == "Woodwork", view.text())
+
+print("one of your own")
+mine = prefs.prefs()
+win.show_place("Frame/Analysis", True)
+workspaces.make(mine, "Doors", "dovetail", "Woodwork")
+win.set_trade("Doors")
+pump()
+check("starts as the other is now, changes and all",
+      "Analysis" in panels("Frame") and "Pipe" not in panels("Frame"),
+      panels("Frame"))
+for bad in ("", "doors", "General", "x" * 41):
+    check("refused: %r" % bad[:8], bool(workspaces.problem(
+        bad, mine.workspaces_own)))
+
+box = workspace_ui.customize(win)
+pump()
+win.set_trade("Doors")
+box.target.setCurrentIndex(box.target.findData("3D Model"))
+box.search.setText("snap fit")
+check("searched", box.commands.count() == 1, box.commands.count())
+box.commands.item(0).setSelected(True)
+box.add()
+box.search.setText("rib")
+rib = next(i for i in range(box.commands.count())
+           if box.commands.item(i).text() == "Rib")
+box.commands.item(rib).setSelected(True)
+box.add()
+box.shift(-1)
+kept = prefs.load().workspace_commands["Doors"]["3D Model"]
+check("kept, in order", [r["command"] for r in kept] == [
+    "Fabricate|Shape|Rib", "Fabricate|Clips and Hinges|Snap Fit"], kept)
+win.new_document(prompt=False)
+pump()
+
+
+def user(tab="3D Model"):
+    p = [p for p in ribbon.tab(tab).panels if p.title == "User Commands"]
+    return p[0].findChildren(QtWidgets.QToolButton) if p else []
+
+
+check("on the ribbon", [b.command for b in user()] == ["Rib", "Snap Fit"]
+      and all(b.isVisible() for b in user()), [b.command for b in user()])
+ran = []
+source = next(c for c in win._commands() if c.name == "Snap Fit").button
+source.clicked.connect(lambda _c=False: ran.append(1))
+source.setEnabled(False)
+check("grey when the command is", not user()[1].isEnabled())
+source.setEnabled(True)
+check("and back", user()[1].isEnabled())
+user()[1].click()
+pump()
+check("runs the command", ran == [1], ran)
+win.cancel_command() if hasattr(win, "cancel_command") else None
+check("search finds each once", len([c for c in win._commands()
+                                     if c.name == "Snap Fit"]) == 1)
+box.chosen.topLevelItem(0).setCheckState(1, workspace_ui.QtCore.Qt.Unchecked)
+box.chosen.topLevelItem(0).setCheckState(2, workspace_ui.QtCore.Qt.Unchecked)
+pump()
+check("small and without its words", user()[0].toolButtonStyle()
+      == workspace_ui.QtCore.Qt.ToolButtonIconOnly
+      and user()[0].height() < 30)
+if SHOTS:
+    win.resize(1700, 900)
+    pump(20)
+    ribbon.grab().save(os.path.join(SHOTS, "user commands.png"))
+    box.grab().save(os.path.join(SHOTS, "customize.png"))
+    box.pages.setCurrentIndex(1)
+    box.places.expandAll()
+    pump()
+    box.grab().save(os.path.join(SHOTS, "places.png"))
+    box.pages.setCurrentIndex(0)
+    menu = view.menu()
+    workspace_ui.fill_menu(win, menu)
+    menu.popup(win.mapToGlobal(win.rect().center()))
+    pump(10)
+    menu.grab().save(os.path.join(SHOTS, "menu.png"))
+    menu.close()
+    new = workspace_ui.NewDialog(win)
+    new.show()
+    pump(10)
+    new.grab().save(os.path.join(SHOTS, "new.png"))
+    new.close()
+top = next(box.places.topLevelItem(i) for i in range(
+    box.places.topLevelItemCount())
+    if box.places.topLevelItem(i).text(0) == "Inspect")
+top.setCheckState(0, workspace_ui.QtCore.Qt.Unchecked)
+pump()
+check("a tab unticked goes", "Inspect" not in tabs(), tabs())
+workspaces.rename(mine, "Doors", "Doors and drawers")
+win.set_trade("Doors and drawers")
+check("renamed, with everything it had", len(user()) == 2
+      and "Inspect" not in tabs() and "Doors" not in tiles())
+again = prefs.load()
+check("the next start has it", again.workspaces_own.keys()
+      == {"Doors and drawers"} and again.workspace == "Doors and drawers")
+win.set_trade("General")
+check("the others are as they were", not user() and "Inspect" in tabs())
+win.set_trade("Doors and drawers")
+box._reset()
+check("Reset takes the commands off", not user() and "Inspect" in tabs())
+workspaces.remove(mine, "Doors and drawers")
+win.set_trade(mine.workspace)
+check("deleted", prefs.load().workspaces_own == {}
+      and win.status_trade.text() == "General")
+check("junk in the file does no harm", workspaces.read_commands(
+    {"a": 3, "b": {"c": [1, {"x": 2}, {"command": "k"}]}})
+    == {"b": {"c": [{"command": "k", "large": True, "text": True}]}}
+    and workspaces.read_own([1]) == {})
 
 print()
 print("%d failure(s)" % len(FAILS))

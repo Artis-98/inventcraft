@@ -129,6 +129,8 @@ def build_tabs(host) -> None:
         r._tabs[key].fit()
     r._tabs[TAB_PLUGINS].fit()
     host._command_list = None           # Search commands finds them anew
+    if hasattr(host, "status_trade"):   # user commands that are plugins'
+        host._show_trade()
 
 
 def reload_plugins(host) -> None:

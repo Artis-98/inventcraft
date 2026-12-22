@@ -4,8 +4,9 @@ from ..bridge.render import view_direction
 
 
 def _workspace():
-    from ..core import prefs
-    return prefs.prefs().workspace
+    from ..core import prefs, workspaces
+    mine = prefs.prefs()
+    return workspaces.current(mine.workspace, mine.workspaces_own)
 
 
 def control(window, entry, action="state", view=None, up=None, lighting=None,
@@ -22,8 +23,8 @@ def control(window, entry, action="state", view=None, up=None, lighting=None,
     if action != "apply" and any(v is not None for v in (
             view, up, lighting, style, orthographic, shadows, fov)):
         raise BridgeError("BAD_VALUE", "Use action=apply to change camera or appearance")
-    from ..core import workspaces
-    names = workspaces.names()
+    from ..core import prefs, workspaces
+    names = workspaces.names(prefs.prefs().workspaces_own)
     if workspace is not None:
         found = next((n for n in names
                       if n.lower() == str(workspace).strip().lower()), None)
