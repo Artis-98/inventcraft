@@ -1,0 +1,10 @@
+{
+ "id": "send_to_slicer",
+ "name": "Send to Slicer",
+ "version": "1.0",
+ "api": 1,
+ "entry": "plugin.py",
+ "description": "The open part or assembly to the slicer you use, the right way up and in its colours: OPF Slicer, Bambu Studio, OrcaSlicer, PrusaSlicer, SuperSlicer, Anycubic Slicer Next, Creality Print or Cura. With OPF it can also go sliced into a printer's queue, and the queue is shown here.",
+ "author": "IITEG",
+ "homepage": "https://ic.iiteg.com"
+}

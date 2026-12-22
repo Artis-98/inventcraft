@@ -636,6 +636,12 @@ class AgentRunner:
     def run_builder(self, builder: str, values) -> Any:
         return run(self.ws, builder, values, folder=self.folder)
 
+    def export(self, path: str, up: str = "") -> str:
+        entry = self._entry() if self.ws.entries else None
+        if entry is None:
+            raise ValueError("no part or assembly is open")
+        return export_document(entry.document, path, up)
+
     def ask(self, title, fields, given) -> Optional[Dict[str, Any]]:
         from ..plugin_api import read_values
         return read_values(fields, {k: v for k, v in self.given.items()
@@ -644,6 +650,52 @@ class AgentRunner:
 
     def say(self, text: str) -> None:
         self.said.append(text)
+
+
+def export_document(document, path: str, up: str = "") -> str:
+    """``Context.export``: a part or assembly written over ``path``."""
+    from . import exportall, kernel, printing, threemf
+    ext = os.path.splitext(path)[1].lower()
+    occurrences = getattr(document, "occurrences", None)
+    if occurrences is not None:
+        # an assembly: each component an object of its own
+        parts = []
+        for o in occurrences:
+            placed = o.placed()
+            if placed is None or placed.IsNull() or o.suppressed \
+                    or not o.visible:
+                continue
+            parts.append((o.label, placed,
+                          getattr(o, "colour", "") or ""))
+        shape = kernel.compound([p[1] for p in parts]) if parts else None
+    else:
+        parts = exportall._parts(document)
+        shape = document.shape
+    if shape is None or not parts:
+        raise ValueError("there is nothing to export")
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    if up == "best":
+        up = printing.suggest(shape)[0].up
+    if up and up not in printing.UPS:
+        raise ValueError("up is one of %s, or best" % ", ".join(
+            printing.UPS))
+    if ext == ".3mf":
+        if up:
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+            turn = printing.turn_to(up)
+            parts = [(n, BRepBuilderAPI_Transform(b, turn, True).Shape(), c)
+                     for n, b, c in parts]
+        x, y, z = kernel.bounding_box(kernel.compound(
+            [b for _n, b, _c in parts]))[:3]
+        threemf.write(path, [(n, kernel.translate(b, (-x, -y, -z)), c)
+                             for n, b, c in parts],
+                      source=getattr(document, "path", "") or "")
+        return path
+    from . import fileio
+    if ext == ".stl" and up:
+        shape = printing.orient(shape, up)
+    fileio.write_shape(shape, path)
+    return path
 
 
 def run(ws, builder: str, values=None, doc: str = "", folder: str = "",

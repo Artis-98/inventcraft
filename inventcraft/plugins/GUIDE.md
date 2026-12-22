@@ -138,6 +138,8 @@ def setup(api):
 * `ctx.path`, `ctx.parameters()`: the open document's file and numbers
 * `ctx.build(steps)`: into the open part, one undoable change
 * `ctx.new_part(steps)`: a new part
+* `ctx.export(path, up="best")`: the open part or assembly written as 3MF,
+  STL, STEP or another format; `up` turns it for printing
 * `ctx.run_builder("Cabinet", {...})`: any builder, yours or another's
 * `ctx.ask(title, fields)`: a dialog; the answers, or None
 * `ctx.say(text)`: a line in the status bar

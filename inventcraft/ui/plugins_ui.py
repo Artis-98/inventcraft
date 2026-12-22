@@ -124,6 +124,12 @@ class WindowRunner:
 
     interactive = True
 
+    def export(self, path: str, up: str = "") -> str:
+        from ..core import plugins
+        if self.kind() not in ("part", "assembly"):
+            raise ValueError("open a part or an assembly first")
+        return plugins.export_document(self.host.active_document, path, up)
+
     def run_builder(self, builder: str, values) -> Any:
         return run_builder(self.host, builder, values)
 

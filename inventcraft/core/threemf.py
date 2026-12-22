@@ -13,9 +13,10 @@ multi-material printer maps to its filaments.
 from __future__ import annotations
 
 import io
+import os
 import zipfile
 from typing import List, Optional, Sequence, Tuple
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 from . import printing
 
@@ -51,7 +52,7 @@ def _num(v: float) -> str:
 
 
 def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
-              deflection: float = 0.05) -> str:
+              deflection: float = 0.05, source: str = "") -> str:
     """The model file for (name, shape, colour) parts, each placed where
     it already is."""
     colours: List[str] = []
@@ -64,6 +65,11 @@ def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
     w('<?xml version="1.0" encoding="UTF-8"?>\n')
     w('<model unit="millimeter" xml:lang="en-US" xmlns="%s">\n' % NS)
     w(' <metadata name="Application">InventCraft</metadata>\n')
+    if source:
+        # which file it came from, for the way back; the name only, since
+        # a 3MF gets shared and a folder says whose computer it was
+        w(' <metadata name="Title">%s</metadata>\n' % escape(
+            os.path.splitext(os.path.basename(source))[0]))
     w(' <resources>\n')
     w('  <basematerials id="1">\n')
     for i, c in enumerate(colours):
@@ -90,11 +96,11 @@ def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
 
 
 def write(path: str, parts: Sequence[Tuple[str, object, Optional[str]]],
-          deflection: float = 0.05) -> str:
+          deflection: float = 0.05, source: str = "") -> str:
     """One 3MF of (name, shape, colour) parts, as they are placed."""
     if not parts:
         raise ValueError("nothing to write")
-    model = model_xml(parts, deflection)
+    model = model_xml(parts, deflection, source)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", CONTENT_TYPES)
         z.writestr("_rels/.rels", RELS)

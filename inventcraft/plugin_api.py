@@ -270,6 +270,16 @@ class Context:
     def new_part(self, steps: List[Dict[str, Any]]) -> str:
         return self._runner.build(steps, new=True)
 
+    def export(self, path: str, up: str = "") -> str:
+        """The open part or assembly written to ``path``, over what is
+        there: .3mf (every solid an object of its own, in its colour),
+        .stl, .step or another format of Export; the path back.  ``up``
+        turns it for printing, .3mf and .stl: the side of the model that
+        is up on the bed, "+Z", "-Z", "+X", "-X", "+Y" or "-Y", or
+        "best", the way up that needs the least support.  Without it the
+        model stays as it stands."""
+        return self._runner.export(str(path), str(up or ""))
+
     def run_builder(self, builder: str,
                     values: Optional[Dict[str, Any]] = None) -> Any:
         return self._runner.run_builder(builder, values or {})
