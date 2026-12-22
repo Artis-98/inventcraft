@@ -876,10 +876,14 @@ def _soft(material: str) -> bool:
                                 "acrylic", "aluminium", "aluminum"))
 
 
-def _spans(shape, origin, d, length) -> List[Tuple[float, float]]:
-    """Where along a line from ``origin`` it is inside ``shape``."""
+def _spans(shape, origin, d, length, inside_of=None
+           ) -> List[Tuple[float, float]]:
+    """Where along a line from ``origin`` it is inside ``shape``;
+    ``inside_of`` is its kernel.inside_test, when many lines are asked."""
     hits = kernel.ray_hits(shape, tuple(origin), tuple(d))
-    inside = kernel.point_inside(shape, tuple(origin + d * 1e-3))
+    at = tuple(origin + d * 1e-3)
+    inside = inside_of(at) if inside_of is not None \
+        else kernel.point_inside(shape, at)
     spans, start = [], 0.0 if inside else None
     if inside:
         # starting on its face: that face is where the span begins
@@ -949,7 +953,18 @@ def fastener_check(doc) -> Report:
     if not found:
         report.add("note", "No screws or bolts from the library here.")
         return report
+    placed = live
+    boxes = np.array([kernel.bounding_box(s) for _o, s in placed])
+    tests: Dict[int, Any] = {}
     for f in found:
+        # only the parts near enough to be met: asking every part of a
+        # machine about every screw took a minute on a hundred parts
+        reach = max(0.8 * f.d, f.d / 2.0 + 1.0, f.head / 2.0 + 0.3) + 0.1
+        ends = np.array([f.under - f.axis * f.head_height,
+                         f.under + f.axis * f.length])
+        lo, hi = ends.min(axis=0) - reach, ends.max(axis=0) + reach
+        near_it = np.all((boxes[:, :3] <= hi) & (boxes[:, 3:] >= lo), axis=1)
+        live = [placed[i] for i in np.flatnonzero(near_it)]
         name = f.occurrence.label
         # the shank's own axis runs down the holes, through no material:
         # look a little way out, where the parts round the hole are
@@ -968,7 +983,10 @@ def fastener_check(doc) -> Report:
                 for t in np.linspace(0, 2 * math.pi, 4, endpoint=False):
                     start = f.under + out * (math.cos(t) * u
                                              + math.sin(t) * v)
-                    spans += _spans(shape, start, f.axis, f.length)
+                    if o.id not in tests:
+                        tests[o.id] = kernel.inside_test(shape)
+                    spans += _spans(shape, start, f.axis, f.length,
+                                    tests[o.id])
             # one stretch per part per run of material
             spans.sort()
             for a, b in spans:

@@ -210,6 +210,22 @@ def point_inside(shape: TopoDS_Shape, p: Sequence[float]) -> bool:
         return False
 
 
+def inside_test(shape: TopoDS_Shape):
+    """``point_inside`` for many points of one solid: the solid is taken
+    in once, which is most of what asking costs."""
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+    probe = BRepClass3d_SolidClassifier(shape)
+
+    def inside(p: Sequence[float]) -> bool:
+        try:
+            probe.Perform(pnt(p), 1e-6)
+            return probe.State() == TopAbs_IN
+        except Exception:
+            return False
+    return inside
+
+
 def same_shape(a: Optional[TopoDS_Shape],
                b: Optional[TopoDS_Shape]) -> bool:
     """Whether two shapes are the same geometry, not merely equal-looking.
