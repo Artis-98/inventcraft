@@ -952,6 +952,7 @@ class AssemblyController(QtCore.QObject):
         b.visibility_toggled.connect(self.toggle_visibility)
         b.transparency_toggled.connect(self.toggle_transparency)
         b.reference_toggled.connect(self.toggle_reference)
+        b.weld_size_requested.connect(self._edit_weld)
         b.together_requested.connect(self.fix_together)
         b.suppress_toggled.connect(self.toggle_suppress)
         b.isolate_requested.connect(self.isolate)
@@ -2650,6 +2651,10 @@ class AssemblyController(QtCore.QObject):
         self.close_dialogs()
         doc.push_undo()
         self._open(ConstraintDialog(self, constraint=constraint))
+
+    def _edit_weld(self, oid: int) -> None:
+        from . import weld_ui
+        weld_ui.edit_size(self.host, oid)
 
     def delete_constraint(self, constraint_id: int) -> None:
         self.delete_items([], [constraint_id])

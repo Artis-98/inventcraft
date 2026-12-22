@@ -140,6 +140,7 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     visibility_toggled = QtCore.Signal(int)
     transparency_toggled = QtCore.Signal(int)
     reference_toggled = QtCore.Signal(int)
+    weld_size_requested = QtCore.Signal(int)
     together_requested = QtCore.Signal(int)
     suppress_toggled = QtCore.Signal(int)
     isolate_requested = QtCore.Signal(int)
@@ -1573,6 +1574,11 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 "Draw it see-through, to look at what is behind or inside it")
             see_through.triggered.connect(
                 lambda: self.transparency_toggled.emit(oid))
+
+            if occurrence.weld:
+                size = menu.addAction("Edit Weld Size...")
+                size.triggered.connect(
+                    lambda: self.weld_size_requested.emit(oid))
 
             layout_only = menu.addAction("Reference")
             layout_only.setCheckable(True)

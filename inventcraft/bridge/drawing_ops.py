@@ -2050,7 +2050,8 @@ DRAWING_TOOL_ACTIONS = {
                   "every hole's position from the datum, beside the view",
     "bend_table": "{view} of a sheet metal part: its bends in brake order, "
                   "direction, angle, radius, length",
-    "weld_symbols": "{view} of a frame: a fillet weld symbol at every joint",
+    "weld_symbols": "{view} of a frame or a welded assembly: a weld symbol "
+                    "at every bead, and every joint without one",
     "symbol": "{view, kind surface|fcf|datum|weld, at [x, y] view mm, "
               "text?, shape? (surface: removal|no_removal)}",
     "revision": "{description, rev? (next after the last), approved?}: a "
@@ -2206,17 +2207,20 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
             manual.keep_on_sheet(sh, note)
             made.append(note)
         elif action == "weld_symbols":
-            from ..core import framework
+            from ..core import welds as core_welds
             from ..core.assembly import AssemblyDocument
             frame_doc = AssemblyDocument.load(model_path())
-            if getattr(frame_doc, "frame", None) is None:
-                raise BridgeError("BAD_VALUE", "the view is not of a frame")
+            frame_doc.rebuild()
+            wanted = core_welds.symbols(frame_doc)
+            if not wanted:
+                raise BridgeError("BAD_VALUE", "the view is not of a frame "
+                                  "or an assembly with welds")
             direction, up = generator(entry).orientation(d, sh, v)
             camera = hlr.camera(direction, up)
             centre = v.projection.centre
             seen: List[Tuple[float, float]] = []
-            for w in framework.weld_points(frame_doc):
-                x, y = hlr.to_paper(w.at, camera, centre)
+            for place, said in wanted:
+                x, y = hlr.to_paper(place, camera, centre)
                 on = (x * scale, y * scale)
                 if any(math.hypot(on[0] - a, on[1] - b) < 1.0
                        for a, b in seen):
@@ -2224,7 +2228,7 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                 seen.append(on)
                 note = Annotation(kind=dwg.WELD, view=v.id,
                                   points=[list(on)], offset=[10.0, 10.0],
-                                  text=w.text())
+                                  text=said)
                 d.add_annotation(sh, note)
                 made.append(note)
         elif action == "symbol":

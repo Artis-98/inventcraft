@@ -7,12 +7,11 @@ Use real IDs from ids.top. Offset per edge in mm (+out, -in). Patterns:
 none, corners or single with corner e.g. bottom_left in profile XY.
 Apply without dry_run, open plates[].path and call flat_pattern (+sheetmetal).
 Static geometry. Confirm venting and drainage with the galvanizer.
-
 For a straight railing use `frame_railing(length=3000, height=1100,
 bays=3, rail_count=1, pickets=2, dry_run=True)` with +frames. Supply a
 new absolute folder instead of dry_run for editable geometry and grouped
 member IDs. No plugin needed. `frame_tool(action="connection_sites")`
-lists end transforms. With Structural Steel enabled, preview with
+lists end transforms. With Structural Steel on, preview with
 `frame_tool(action="connection_plan", args={"builder":"steel_connections.foot",
 "members":[1],"values":{"style":"base"}})` then use action="fit_connection"
 to save a static fit. For steel_connections.node use style end_plate and
@@ -42,6 +41,8 @@ cut list. `--tools +frames`:
    the angle each end is away from square, quantity, mass; `path` writes a
    .csv for the saw.
 
+6. `assembly_tool(action="calc", args={"calc":"weld_joints","frame":path})`
+   lays a real bead at every joint; `action="weld"` between any two parts.
 A member is a part like any other; `bom()` puts equal ones on one line.
 Check with `assembly_check()`; mitred frames show no interference.
 
@@ -85,5 +86,4 @@ Inside one part, without a skeleton, there are two older routes:
 `{"op":"frame_member","family":"din-en-10219-2-square","size":"40 x 40 x 3",
 "length":"L"}` is one member's solid, and a `code` feature can union
 profile solids along lines and follow its parameters (ic://guide/scripts).
-Not there: pipes (the app has the pipe cut list), notch and corner
-joints are less checked than mitres.
+Not there: pipes. Notch and corner joints are less checked than mitres.

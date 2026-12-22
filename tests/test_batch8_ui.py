@@ -205,7 +205,7 @@ labels = {b.text().replace("\n", " ").strip()
           for b in win.findChildren(QtWidgets.QAbstractButton)}
 check("the Design tab has the fabrication tools",
       {"Corners by Intent", "Saw Cut List", "Base Plate", "Gusset",
-       "Welds", "Pipe Bends", "Line Number", "Spool Drawing",
+       "Fillet Weld", "Weld All Joints", "Weld Bead Report", "Pipe Bends", "Line Number", "Spool Drawing",
        "Wire Lengths"} <= labels)
 check("and the CAM tab Write G-code and Simulate",
       {"Write G-code", "Simulate"} <= labels)

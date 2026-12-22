@@ -136,6 +136,8 @@ class Occurrence:
     # here to lay things out by, not a part of the thing: left out of the
     # parts list, the weight and the clash check
     reference: bool = False
+    # a weld bead between two components, and what it is (welds.py)
+    weld: Dict[str, Any] = field(default_factory=dict)
     # filled in by a rebuild
     error: str = ""
     shape: Optional[TopoDS_Shape] = None
@@ -214,6 +216,7 @@ class Occurrence:
             **({"flexible": True, "flex": dict(self.flex)}
                if self.flexible else {}),
             **({"reference": True} if self.reference else {}),
+            **({"weld": dict(self.weld)} if self.weld else {}),
         }
 
     @classmethod
@@ -236,7 +239,8 @@ class Occurrence:
                    flexible=bool(data.get("flexible", False)),
                    flex={str(k): str(v) for k, v in
                          (data.get("flex") or {}).items()},
-                   reference=bool(data.get("reference", False)))
+                   reference=bool(data.get("reference", False)),
+                   weld=dict(data.get("weld") or {}))
 
 
 @dataclass
@@ -1133,6 +1137,9 @@ class AssemblyDocument:
                 if occurrence.follows else None
             if target is not None:
                 occurrence.placement = target.placement.copy()
+        if any(o.weld for o in self.occurrences):
+            from .welds import sync
+            report.warnings.extend(sync(self))
         if self.patterns:
             from .asmtools import place_patterns
             place_patterns(self)

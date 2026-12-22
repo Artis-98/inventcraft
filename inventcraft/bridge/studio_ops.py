@@ -12,7 +12,6 @@ from typing import Any, Dict, List, Optional
 from ..core import asmtools, explode, kernel, materials
 from ..core import studio as core
 from . import ops, render, shade
-from .assembly5_ops import _constraint
 from .assembly_ops import (_apply, _stamped, find_occurrence,
                            need_assembly)
 from .errors import BridgeError
@@ -29,6 +28,12 @@ VIEW_ROOM = 1.08            # what is left round the model in a named view
 
 
 # ------------------------------------------------------------- animations
+
+
+def _constraint(*args, **kwargs):
+    # asked for when it is needed: that module brings this one in
+    from .assembly5_ops import _constraint as find
+    return find(*args, **kwargs)
 
 
 def _view(d, value: Any) -> Dict[str, Any]:

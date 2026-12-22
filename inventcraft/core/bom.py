@@ -206,7 +206,7 @@ def rows_for(document, base_dir: str = "", library=None,
     grouped: Dict[str, Row] = {}
     order: List[str] = []
     for occurrence in occurrences:
-        if occurrence.suppressed or occurrence.reference:
+        if occurrence.suppressed or occurrence.reference or occurrence.weld:
             continue
         _collect(occurrence, base, library, recurse, grouped, order, document)
 
@@ -228,7 +228,8 @@ def _collect(occurrence, base: str, library, recurse: bool,
         inner = _open(path, library)
         if inner is not None:
             for child in getattr(inner, "occurrences", []):
-                if not child.suppressed and not child.reference:
+                if not child.suppressed and not child.reference \
+                        and not child.weld:
                     _collect(child, os.path.dirname(os.path.abspath(path)),
                              library, recurse, grouped, order, inner)
             return

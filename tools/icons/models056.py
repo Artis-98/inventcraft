@@ -296,3 +296,30 @@ def _decal():
     prism("Hill", [(-0.55, 0.45), (-0.1, -0.15), (0.35, 0.45)], 0.02,
           at_z=0.92, mats_=("dark",))
     cyl("Sun", 0.16, 0.02, at=(0.35, -0.25, 0.92), mat="dark")
+
+
+@model("weld_joints")
+def _weld_joints():
+    # a whole gate of tube, a bead at each of its joints
+    for name, x in (("Left", -0.95), ("Right", 0.95)):
+        t = square_tube(name, 2.2, s=0.42, t=0.08, end_mat="grey", axis="Z")
+        t.location = (x, 0, 0)
+    for k, z in enumerate((0.45, 1.75)):
+        r = square_tube("Rail %d" % k, 1.48, s=0.42, t=0.08, end_mat="grey")
+        r.location = (-0.74, 0, z)
+        for m, x in enumerate((-0.74, 0.74)):
+            h = 0.21 + 0.05
+            _tube_path("Bead %d%d" % (k, m), [
+                (x, -h, z - h), (x, -h, z + h), (x, h, z + h)],
+                r=0.1, mat="accent", bend=0)
+
+
+@model("weld_report")
+def _weld_report():
+    # the table a report is, lying flat, a bead across the top of it
+    box_object("Page", 2.0, 2.4, 0.14, mat="grey")
+    for k in range(3):
+        box_object("Line %d" % k, 1.4, 0.17, 0.1, mat="dark",
+                   at=(0, -0.8 + 0.45 * k, 0.12))
+    _tube_path("Bead", [(-0.7, 0.75, 0.2), (0.7, 0.75, 0.2)], r=0.2,
+               mat="accent", bend=0)

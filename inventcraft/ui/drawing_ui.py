@@ -1399,21 +1399,24 @@ class DrawingController(QtCore.QObject):
         return note
 
     def add_weld_symbols(self, view_id: Optional[int] = None) -> int:
-        """A fillet weld symbol at every joint of a frame seen in a view,
-        sized from the thinner wall, all round where a tube is welded."""
-        from ..core import framework
+        """A weld symbol at every bead of the assembly in a view, and at
+        every joint of a frame not welded yet: sized from the thinner
+        wall, all round where a tube is welded."""
+        from ..core import welds as core_welds
         from ..core.assembly import AssemblyDocument
         doc, sheet, view = self._selected_view(view_id)
         if view is None or view.projection is None:
-            self._complain("Pick a view of a frame first.")
+            self._complain("Pick a view of a frame or a welded assembly "
+                           "first.")
             return 0
         path = self._view_model_path(doc, view)
         try:
             frame_doc = AssemblyDocument.load(path)
-            if getattr(frame_doc, "frame", None) is None:
-                raise ValueError("%s is not a frame"
+            frame_doc.rebuild()
+            welds = core_welds.symbols(frame_doc)
+            if not welds:
+                raise ValueError("%s has no welds and is not a frame"
                                  % os.path.basename(path))
-            welds = framework.weld_points(frame_doc)
         except Exception as exc:                        # noqa: BLE001
             self._complain("No weld symbols: %s" % exc)
             return 0
@@ -1423,13 +1426,13 @@ class DrawingController(QtCore.QObject):
         scale = doc.view_scale(sheet, view)
         seen: List[Tuple[float, float]] = []
         made = 0
-        for w in welds:
-            x, y = hlr.to_paper(w.at, camera, centre)
+        for place, text in welds:
+            x, y = hlr.to_paper(place, camera, centre)
             on = (x * scale, y * scale)
             if any(math.hypot(on[0] - a, on[1] - b) < 1.0 for a, b in seen):
                 continue                    # one behind another in this view
             seen.append(on)
-            self.add_symbol(sheet, view, dwg.WELD, list(on), w.text())
+            self.add_symbol(sheet, view, dwg.WELD, list(on), text)
             made += 1
         self.host.status_message.setText(
             "%d weld symbol(s) on %s." % (made, view.name))

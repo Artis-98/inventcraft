@@ -1311,7 +1311,8 @@ def clashes(doc, ids: Optional[Sequence[int]] = None,
     bodies = []
     made = {o.id: o.shape for o in doc.active()}
     for occ in doc.active():
-        if occ.shape is None or not occ.visible or occ.reference:
+        if occ.shape is None or not occ.visible or occ.reference \
+                or occ.weld:
             continue
         if ids is not None and occ.id not in ids:
             continue

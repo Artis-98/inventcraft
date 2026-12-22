@@ -61,6 +61,12 @@ ACTIONS = {
              "kind finger|tabs|dovetail|twist, count?, tab?, angle?, "
              "clearance?, turn?, diameter?}; no components: the first two "
              "that meet",
+    "weld": "a real bead where two components meet: {components [a, b], "
+            "throat? mm (0.7 of the thinner wall)} on every seam they make, "
+            "or {a, b, throat?} on two faces named as constrain names them; "
+            "{component 'Weld 1', throat} changes one. It follows the "
+            "joint, weighs, and stays off the parts list",
+    "weld_report": "every bead's throat, length and mass; read only",
     "holes_from": "{component, into, clearance?, diameter?, depth?}",
     "keepout": "{name, min [x,y,z], max [x,y,z], turn? degrees about Z "
                "round its middle}",
@@ -83,8 +89,9 @@ ACTIONS = {
             "wire_lengths {slack?, ends?}, base_plate {member?, end? "
             "start|end, margin?, thickness?, hole?} (a leg's foot when "
             "none is said), gusset {members? [a, b], leg?, thickness?} "
-            "(where a leg meets a rail when none are said); the two "
-            "plates are written into the frame; no document needed",
+            "(where a leg meets a rail when none are said), weld_joints "
+            "(a real bead at every joint without one); those three are "
+            "written into the frame; no document needed",
     "bolted": "a bolted connection at a hole's mouth: {component, port, "
               "kind? socket_head|hex_bolt|button|countersunk, size?, "
               "washers?, end_at? [x,y,z] a point on the face it ends at "
@@ -115,7 +122,7 @@ ACTIONS = {
                 "belt_tensioner {bore?, outside?, width?} a fork for an "
                 "idler, pulled by an M4 screw",
 }
-READ_ONLY = assembly_assist.QUERIES + ("ports", "drive", "keepouts", "clashes", "check", "calc")
+READ_ONLY = assembly_assist.QUERIES + ("weld_report", "ports", "drive", "keepouts", "clashes", "check", "calc")
 
 
 def _calc(args: Dict[str, Any]) -> Dict[str, Any]:
@@ -344,11 +351,20 @@ def _manufacture_calc(calc: str, args: Dict[str, Any], f):
         return {"calc": calc, "points": [[round(c, 4) for c in p]
                                          for p in pts]}
     if calc in ("corners", "saw_cut_list", "welds", "pipe_bends",
-                "wire_lengths", "base_plate", "gusset"):
+                "wire_lengths", "base_plate", "gusset", "weld_joints"):
         from ..core import cables, frames, framework, piping
         frame_doc = frames.open_frame(str(args["frame"]))
         if frame_doc.frame is None:
             raise ValueError("%s is not a frame" % args["frame"])
+        if calc == "weld_joints":
+            from ..core import welds
+            frame_doc.rebuild()
+            made = welds.weld_frame(frame_doc)
+            if made:
+                frame_doc.save(frame_doc.path)
+            return {"calc": calc, "made": [o.name for o in made],
+                    "welds": welds.report(frame_doc),
+                    "frame": frame_doc.path}
         if calc in ("base_plate", "gusset"):
             from ..ui.manufacture_ui import _foot, _leg_and_rail
             every = [m.id for m in frame_doc.frame.members]
@@ -522,6 +538,12 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         return {"doc": entry.handle, "in_the_way": [
             {"keepout": k, "component": who, "volume": round(v, 3)}
             for k, who, v in asmtools.keepout_clashes(d)]}
+    if action == "weld_report":
+        from ..core import welds
+        rows = welds.report(d)
+        return {"doc": entry.handle, "welds": rows,
+                "length": round(sum(r["length"] for r in rows), 1),
+                "mass_g": round(sum(r["mass_g"] for r in rows), 1)}
     if action == "clashes":
         return {"doc": entry.handle, "clashes": [
             {"a": a, "b": b, "volume": round(v, 3)}
@@ -701,6 +723,29 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 float(args.get("clearance", 0.15)),
                 float(args.get("turn", 30)),
                 float(args.get("diameter", 0) or 0))
+        if action == "weld":
+            from ..core import welds
+            from .assembly_ops import AssemblyResolver, _attach
+            throat = float(args.get("throat", 0) or 0)
+            try:
+                if args.get("component"):
+                    o = occ()
+                    if not welds.is_weld(o):
+                        raise ValueError("%s is not a weld" % o.label)
+                    welds.set_size(d, o, throat)
+                    return o
+                if args.get("a") and args.get("b"):
+                    res = AssemblyResolver(entry)
+                    fa = _attach(res, args["a"], "a")
+                    fb = _attach(res, args["b"], "b")
+                    return welds.add(d, fa.occurrence, fb.occurrence,
+                                     throat, [fa], [fb])
+                ids = occs("components")
+                if len(ids) != 2:
+                    raise ValueError("name the two components")
+                return welds.add(d, ids[0], ids[1], throat)
+            except ValueError as exc:
+                raise BridgeError("BAD_VALUE", str(exc))
         if action == "cutout_for":
             return asmtools.cutout_for(d, occ().id, occs("into"),
                                        float(args.get("clearance", 0.5)))

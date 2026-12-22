@@ -2213,6 +2213,10 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       kind finger|tabs|dovetail|twist, count?, tab?, angle?, clearance?,
       turn?, diameter?}: fingers, tabs, dovetails or a twist lock where
       two parts meet, found by itself with no components.
+    weld {components [a, b], throat?} or {a, b, throat?} on two faces: a
+      real bead where they meet, that follows the joint and weighs;
+      weld_report: every bead's length and mass; a frame's joints all at
+      once: calc {calc weld_joints, frame}.
     keepout {name, min, max}: room to keep clear; keepouts: what is in one
       (boards carry their cables' own); clashes: what runs into what.
     check {check, ...}, read only, each a list of findings (fault, warning,

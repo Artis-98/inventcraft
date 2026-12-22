@@ -108,7 +108,7 @@ def bodies(doc, ids: Optional[Sequence[int]] = None) -> List[Tuple[Any, Any]]:
     """(occurrence, placed shape) of what is there and shown."""
     out = []
     for o in doc.active():
-        if o.shape is None or not o.visible or o.reference:
+        if o.shape is None or not o.visible or o.reference or o.weld:
             continue
         if ids is not None and o.id not in ids:
             continue

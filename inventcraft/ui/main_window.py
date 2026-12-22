@@ -1206,9 +1206,20 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("gusset", "Gusset", "A gusset in the corner "
                         "two picked members make").clicked.connect(
             lambda: _manufacture().gusset(self))
-        panel.add_small("welds", "Welds", "Where the members meet "
-                        "and the fillet weld each joint takes"
-                        ).clicked.connect(lambda: _manufacture().welds(self))
+        panel = frame.add_panel("Weld")
+        panel.add_big("welds", "Fillet\nWeld",
+                      "A weld bead where two parts meet: a face on each, and "
+                      "the throat. A real body, that follows the joint and "
+                      "counts in the weight").clicked.connect(
+            lambda: _weld().fillet_weld(self))
+        panel.add_small("weld_joints", "Weld All Joints",
+                        "A bead at every joint of the frame, sized from the "
+                        "thinner wall").clicked.connect(
+            lambda: _weld().weld_joints(self))
+        panel.add_small("weld_report", "Weld Bead Report",
+                        "Every bead's size, length and weight; in a frame "
+                        "not welded yet, the welds its joints call for"
+                        ).clicked.connect(lambda: _weld().bead_report(self))
         panel = frame.add_panel("Piping and Cables")
         panel.add_small("pipe_bends", "Pipe Bends", "Each pipe against "
                         "the bender, with its XYZ and YBC bend tables"
@@ -10681,6 +10692,11 @@ class MainWindow(QtWidgets.QMainWindow):
             event.accept()
         else:
             event.ignore()
+
+
+def _weld():
+    from . import weld_ui
+    return weld_ui
 
 
 def _manufacture():
