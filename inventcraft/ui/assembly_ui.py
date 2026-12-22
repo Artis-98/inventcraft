@@ -1522,6 +1522,13 @@ class AssemblyController(QtCore.QObject):
             if live is not None:
                 part = live(path)
             if part is None and hasattr(host, "component_document"):
+                try:
+                    # most parts show none, and need not be opened for it
+                    if not fileformat.glance(path)["sketches"]:
+                        continue
+                except (OSError, ValueError, KeyError,
+                        fileformat.FileFormatError):
+                    continue
                 part = host.component_document(path)
             if part is None or not hasattr(part, "visible_sketches"):
                 continue

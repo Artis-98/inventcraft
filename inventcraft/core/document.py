@@ -680,6 +680,9 @@ class Document:
         # rebuilds of nearby parameter values done on spare cores while a
         # icLogic form is open; see ahead.BuildAhead
         self.ahead = None
+        # what came off the disk without the regions' bounds: learned from
+        # when something is about to change, not on every open
+        self._unlearned: Optional[BuildContext] = None
         self._chain: Optional[str] = None
         self._applied_chain: Optional[str] = None
         self._named_for: Optional[str] = None
@@ -1568,7 +1571,9 @@ class Document:
             if _results_from_disk(final, ctx):
                 restored = True
                 chain = final
-                learn_regions(ctx, self.features)
+                self._unlearned = ctx
+        if not restored:
+            self._learn()
 
         parallel_done: set = set()
         if (not restored and not self._built and limit > 0
@@ -1701,6 +1706,12 @@ class Document:
         report.feature_count = min(limit, len(self.features))
         self.last_report = report
         return report
+
+    def _learn(self) -> None:
+        """What bounds each picked region, before a change moves them."""
+        ctx, self._unlearned = self._unlearned, None
+        if ctx is not None:
+            learn_regions(ctx, self.features)
 
     def forget_results(self) -> None:
         """Build every feature from scratch next time."""
@@ -2261,6 +2272,8 @@ class Document:
     # -- serialisation ------------------------------------------------------
 
     def to_dict(self) -> Dict[str, Any]:
+        # a copy, a worker and an undo step all start from this
+        self._learn()
         return {
             "units": self.units,
             "properties": dict(self.properties),
@@ -2317,6 +2330,7 @@ class Document:
         }
 
     def load_dict(self, data: Dict[str, Any]) -> None:
+        self._unlearned = None
         self.units = data.get("units", "mm")
         self.properties = {str(k): str(v)
                            for k, v in (data.get("properties") or {}).items()}

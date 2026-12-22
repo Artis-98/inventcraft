@@ -122,15 +122,9 @@ def imported_files(path: str) -> List[str]:
     """The files a part's import features read, as absolute paths."""
     from . import fileformat
 
-    geometry = fileformat.read(path).geometry
     folder_of = os.path.dirname(os.path.abspath(path))
     out = []
-    for feature in geometry.get("features", []) or []:
-        if feature.get("type") != "import" or feature.get("suppressed"):
-            continue
-        place = str(feature.get("path") or "")
-        if not place:
-            continue
+    for place in fileformat.glance(path)["imports"]:
         if not os.path.isabs(place):
             place = os.path.normpath(os.path.join(folder_of, place))
         out.append(place)

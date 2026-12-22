@@ -1762,6 +1762,26 @@ def window_glyph_colour() -> str:
     return _LINE
 
 
+def _dimmed(image: QtGui.QImage) -> QtGui.QImage:
+    """Grey and see-through.  The ribbon makes some six hundred of these
+    as the window opens, so the pixels are done all at once: one by one
+    they were most of the start."""
+    import numpy as np
+    image = image.convertToFormat(QtGui.QImage.Format_ARGB32)
+    w, h = image.width(), image.height()
+    if not w or not h:
+        return image
+    # B, G, R, A in memory, four bytes a pixel, so no row has padding
+    px = np.frombuffer(image.constBits(), dtype=np.uint8,
+                       count=w * h * 4).reshape(h, w, 4)
+    out = np.empty_like(px)
+    out[..., :3] = (0.2 * px[..., 0] + 0.45 * px[..., 1]
+                    + 0.35 * px[..., 2]).astype(np.uint8)[..., None]
+    out[..., 3] = (px[..., 3] * 0.45).astype(np.uint8)
+    return QtGui.QImage(out.tobytes(), w, h, w * 4,
+                        QtGui.QImage.Format_ARGB32).copy()
+
+
 def icon(name: str, size: int = 24) -> QtGui.QIcon:
     key = (name, size, "n")
     if key not in _cache:
@@ -1770,15 +1790,7 @@ def icon(name: str, size: int = 24) -> QtGui.QIcon:
             ic.addPixmap(pixmap(name, size, ratio))
         # a dimmed copy for the disabled state
         dis = pixmap(name, size, 2.0)
-        img = dis.toImage()
-        for y in range(img.height()):
-            for x in range(img.width()):
-                c = img.pixelColor(x, y)
-                if c.alpha():
-                    grey = int(0.35 * c.red() + 0.45 * c.green() + 0.2 * c.blue())
-                    c.setRgb(grey, grey, grey, int(c.alpha() * 0.45))
-                    img.setPixelColor(x, y, c)
-        dim = QtGui.QPixmap.fromImage(img)
+        dim = QtGui.QPixmap.fromImage(_dimmed(dis.toImage()))
         dim.setDevicePixelRatio(2.0)
         ic.addPixmap(dim, QtGui.QIcon.Disabled)
         _cache[key] = ic

@@ -395,6 +395,45 @@ def read(path: str, expected_type: Optional[str] = None) -> DocumentArchive:
                      migrated_from=migrated_from, extra=extra, blobs=blobs)
 
 
+# a file as it stands (path, size, time) -> what glance() saw in it
+_GLANCED: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
+
+
+def glance(path: str) -> Dict[str, Any]:
+    """The few things an assembly asks of every part it holds, read once
+    for as long as the file stays as it is: ``type``, ``imports`` (the
+    paths its import features read, as written), ``decals`` and
+    ``sketches`` (whether one shows).  Opening sixty five parts asked for
+    these with a whole read, and a whole part, each time."""
+    from . import gittree
+    gittree.freshen(path)
+    stat = os.stat(path)
+    key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+    held = _GLANCED.get(key)
+    if held is not None:
+        return held
+    archive = read(path)
+    features = [f for f in archive.geometry.get("features") or []
+                if isinstance(f, dict)]
+    shows = False
+    if archive.manifest.type == PART and any(
+            f.get("type") == "sketch" for f in features):
+        from .document import Document
+        doc = Document()
+        doc.load_dict(archive.geometry)
+        shows = bool(doc.visible_sketches())
+    held = {"type": archive.manifest.type,
+            "imports": [str(f["path"]) for f in features
+                        if f.get("type") == "import" and f.get("path")
+                        and not f.get("suppressed")],
+            "decals": any(f.get("type") == "decal" for f in features),
+            "sketches": shows}
+    _GLANCED[key] = held
+    while len(_GLANCED) > 4096:
+        _GLANCED.pop(next(iter(_GLANCED)))
+    return held
+
+
 def thumbnail_of(path: str) -> Optional[bytes]:
     """The stored preview image, if the archive carries one."""
     try:

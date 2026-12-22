@@ -175,9 +175,7 @@ class PartLibrary:
 
     @staticmethod
     def _part_decals(path: str) -> list:
-        data = fileformat.read(path).geometry
-        if not any(isinstance(f, dict) and f.get("type") == "decal"
-                   for f in data.get("features", [])):
+        if not fileformat.glance(path)["decals"]:
             return []
         from .document import Document
         from .printjoints import DecalFeature
