@@ -25,6 +25,8 @@ import zipfile
 from typing import List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
+import numpy as np
+
 from . import printing
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8"?>
@@ -202,7 +204,9 @@ def at_origin(parts: Sequence[Tuple]) -> List[Tuple]:
     from . import kernel
     solid = [p[1] for p in parts if not (len(p) > 3 and p[3].get("as"))] \
         or [p[1] for p in parts]
-    x, y, z = kernel.bounding_box(kernel.compound(solid))[:3]
+    # by the triangles that get written: a bounding box is a little larger
+    # than the part, and left it hovering a few hundredths over the bed
+    x, y, z = np.min([printing.lowest(s) for s in solid], axis=0).tolist()
     return [(p[0], kernel.translate(p[1], (-x, -y, -z))) + tuple(p[2:])
             for p in parts]
 

@@ -5294,8 +5294,9 @@ class FlangeFeature(Feature):
         r = ctx.evaluate(self.bend_radius, "%s bend radius" % self.name)
         h = ctx.evaluate(self.height, "%s height" % self.name)
         a = ctx.evaluate(self.angle, "%s angle" % self.name)
+        # its own gap, or the one of the part's sheet metal rules
         gap = ctx.evaluate(self.miter_gap, "%s miter gap" % self.name) \
-            if self.miter_gap.strip() else None
+            if self.miter_gap.strip() else getattr(ctx, "sheet_gap", None)
         size = ctx.evaluate(self.relief_size, "%s relief size"
                             % self.name) if self.relief_size.strip() \
             else None
@@ -5308,6 +5309,11 @@ class FlangeFeature(Feature):
                 getattr(ctx, "k_factor", 0.44))
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        least = sheetmetal.setback(t, r, a)
+        if h < least - 1e-6:
+            ctx.log.append("%s: a height of %.4g is less than its bend, which "
+                           "is %.4g by itself: there is no wall, only the "
+                           "bend" % (self.name, h, least))
 
     def summary(self) -> str:
         return "%s: %s high at %s deg on %d edge(s)" % (
@@ -5389,6 +5395,14 @@ class HemFeature(Feature):
                 "join")
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        if self.kind == sheetmetal.SINGLE and b < a / 2.0 + t - 1e-6:
+            ctx.log.append("%s: a length of %.4g is less than its bend, which "
+                           "is %.4g by itself: there is only the bend"
+                           % (self.name, b, a / 2.0 + t))
+        turned = sheetmetal.hem_turn(self.kind, t, a, b)
+        if turned < b - 1e-6:
+            ctx.log.append("%s: turned %.4g degrees, not %.4g, where it would "
+                           "run into the sheet" % (self.name, turned, b))
 
     def labels(self) -> Tuple[str, str]:
         return (("gap", "length") if self.kind in ("single", "double")
@@ -5913,6 +5927,11 @@ class ThreadFeature(Feature):
         length = None if self.full_length else ctx.evaluate(
             self.length, "%s length" % self.name)
         marks = []
+        # the solids it is cut in: the picked faces' own, not a nut that
+        # stands on the same shaft
+        self._own = list(self.solids) or sorted(
+            {b.name for b in map(ctx.owner_of, targets) if b is not None}) \
+            if len(ctx.live) > 1 else list(self.solids)
         for face in targets:
             m = threads.mark_for_face(face, offset, length,
                                       self.pitch or 1.0, self.left_hand)
@@ -5968,7 +5987,7 @@ class ThreadFeature(Feature):
             band, sleeve = threads.sleeve(mark, major, self.profile,
                                           clearance)
             plain = 0.0
-            for b in ctx.live:
+            for b in self._owned(ctx):
                 try:
                     plain += kernel.volume(kernel.boolean(
                         b.shape, band, "intersect"))
@@ -5977,8 +5996,8 @@ class ThreadFeature(Feature):
             # only where the ring is all metal: a chamfer or a cross hole
             # in it would be filled
             if abs(plain - kernel.volume(band)) < 0.002 * plain + 1e-3:
-                ctx.apply(band, "cut", self.id, targets=self.solids)
-                ctx.apply(sleeve, "join", self.id, targets=self.solids)
+                ctx.apply(band, "cut", self.id, targets=self._own)
+                ctx.apply(sleeve, "join", self.id, targets=self._own)
                 taken = before - sum(kernel.volume(b.shape)
                                      for b in ctx.live)
                 if abs(taken - want) < 0.02 * want:
@@ -5988,6 +6007,9 @@ class ThreadFeature(Feature):
         self._put_back(kept)
         raise FeatureError("%s: the thread could not be cut cleanly"
                            % self.name)
+
+    def _owned(self, ctx):
+        return [b for b in ctx.live if not self._own or b.name in self._own]
 
     @staticmethod
     def _keep(ctx):
@@ -6021,7 +6043,7 @@ class ThreadFeature(Feature):
                 raise FeatureError("%s: %s" % (self.name, exc))
             tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
             try:
-                ctx.apply(tool, "cut", self.id, targets=self.solids)
+                ctx.apply(tool, "cut", self.id, targets=self._own)
             except (KernelError, FeatureError):
                 self._put_back(kept)
                 continue

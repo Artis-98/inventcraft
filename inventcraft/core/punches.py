@@ -19,7 +19,7 @@ import numpy as np
 
 from . import kernel
 from .features import BuildContext, Feature, FeatureError
-from .printfeatures import _along, _plane_axes, _polygon_face, _sketch_points
+from .printfeatures import _along, _plane_axes, _sketch_points
 
 SHAPES = ("round", "square", "rect", "obround", "d", "double_d", "keyhole",
           "outline")
@@ -80,6 +80,87 @@ class Punch:
         if s == "keyhole":
             return _keyhole(a / 2, b / 2, c, n)
         raise ValueError("no punch shape %r" % s)
+
+    def pieces(self) -> List[tuple]:
+        """The outline as it is cut: ("line", a, b) and ("arc", a, on the
+        way, b) in order, or ("circle", radius) alone.  A round hole is a
+        round hole, not a ring of short lines."""
+        s, a, b, c = self.shape, self.a, self.b, self.c
+
+        def at(x, r, deg):
+            t = math.radians(deg)
+            return (x + r * math.cos(t), r * math.sin(t))
+
+        def ring(parts):
+            """Arcs in order, joined by lines where they do not touch."""
+            out = []
+            for k, part in enumerate(parts):
+                out.append(part)
+                nxt = parts[(k + 1) % len(parts)]
+                if math.dist(part[-1], nxt[1]) > 1e-9:
+                    out.append(("line", part[-1], nxt[1]))
+            return out
+        if s == "round":
+            return [("circle", a / 2.0)]
+        if s == "obround":
+            r = b / 2.0
+            half = max(a / 2.0 - r, 0.0)
+            if half < 1e-9:
+                return [("circle", r)]
+            return ring([("arc", at(half, r, -90), at(half, r, 0),
+                          at(half, r, 90)),
+                         ("arc", at(-half, r, 90), at(-half, r, 180),
+                          at(-half, r, 270))])
+        if s in ("d", "double_d"):
+            r = a / 2.0
+            flat = b / 2.0 if s == "double_d" else b - r
+            if flat >= r - 1e-9:
+                return [("circle", r)]
+            if -r < flat and (s == "d" or flat > 0):
+                g = math.degrees(math.acos(flat / r))
+                if s == "d":
+                    return ring([("arc", at(0, r, g), at(0, r, 180),
+                                  at(0, r, 360 - g))])
+                return ring([("arc", at(0, r, g), at(0, r, 90),
+                              at(0, r, 180 - g)),
+                             ("arc", at(0, r, 180 + g), at(0, r, 270),
+                              at(0, r, 360 - g))])
+        if s == "keyhole" and a > b > 0 and c > math.sqrt(
+                a * a - b * b) / 2.0:
+            big, small = a / 2.0, b / 2.0
+            g = math.degrees(math.asin(small / big))
+            return ring([("arc", at(0, big, g), at(0, big, 180),
+                          at(0, big, 360 - g)),
+                         ("arc", at(c, small, -90), at(c, small, 0),
+                          at(c, small, 90))])
+        pts = self.outline()
+        return [("line", p, q) for p, q in zip(pts, pts[1:] + pts[:1])]
+
+    def face(self, start, x, y):
+        """The outline as a flat face at ``start``, along x and y."""
+        from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
+                                        BRepBuilderAPI_MakeFace,
+                                        BRepBuilderAPI_MakeWire)
+        from OCP.GC import GC_MakeArcOfCircle
+        from OCP.gp import gp_Ax2, gp_Circ, gp_Dir
+
+        def put(p):
+            return kernel.pnt(tuple(float(v) for v in
+                                    start + x * p[0] + y * p[1]))
+        wire = BRepBuilderAPI_MakeWire()
+        for piece in self.pieces():
+            if piece[0] == "circle":
+                n = np.cross(x, y)
+                edge = BRepBuilderAPI_MakeEdge(gp_Circ(
+                    gp_Ax2(put((0.0, 0.0)), gp_Dir(*(float(v) for v in n)),
+                           gp_Dir(*(float(v) for v in x))), piece[1]))
+            elif piece[0] == "arc":
+                edge = BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(
+                    put(piece[1]), put(piece[2]), put(piece[3])).Value())
+            else:
+                edge = BRepBuilderAPI_MakeEdge(put(piece[1]), put(piece[2]))
+            wire.Add(edge.Edge())
+        return BRepBuilderAPI_MakeFace(wire.Wire(), True).Face()
 
     def describe(self) -> str:
         if self.shape == "outline":
@@ -308,8 +389,7 @@ class PunchFeature(Feature):
         tools = []
         for p in points:
             start = p + n * (reach / 2 if depth <= 0 else 0.01)
-            face = _polygon_face([start + x * u + y * v
-                                  for u, v in punch.outline()])
+            face = punch.face(start, x, y)
             tools.append(_along(face, -n, reach + 0.02))
         tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
         ctx.apply(tool, "cut", self.id, targets=self.solids)

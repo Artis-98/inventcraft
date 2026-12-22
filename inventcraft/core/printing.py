@@ -191,12 +191,21 @@ def orient(shape, up: str = "+Z", rotate90: bool = False, along=()):
                       math.radians(90))
         t = r.Multiplied(t)
     turned = BRepBuilderAPI_Transform(shape, t, True).Shape()
-    x0, y0, z0, _x1, _y1, _z1 = kernel.bounding_box(turned)
+    x0, y0, z0 = lowest(turned)
     if along:
         return [kernel.translate(s, (-x0, -y0, -z0)) for s in [turned] + [
             BRepBuilderAPI_Transform(other, t, True).Shape()
             for other in along]]
     return kernel.translate(turned, (-x0, -y0, -z0))
+
+
+def lowest(shape) -> Tuple[float, float, float]:
+    """The least x, y and z of a shape as it is printed, its triangles'
+    and not a box's, which is drawn a little wider."""
+    net = triangulate(shape)
+    if not len(net.tris):
+        return tuple(kernel.bounding_box(shape)[:3])
+    return tuple(float(v) for v in net.tris.min(axis=(0, 1)))
 
 
 def extents(shape, up: str = "+Z") -> Tuple[float, float, float]:
@@ -287,8 +296,12 @@ def check(shape, printer_name: str = "Bambu A1", up: str = "+Z",
 
     if report.fits is None:
         add(Finding("fit", False, "%.0f x %.0f x %.0f mm does not fit the "
-                    "%s (%.0f x %.0f x %.0f): split it or stand it another "
-                    "way" % (size + (p.name,) + p.bed)))
+                    "%s: %.0f x %.0f x %.0f of its %.0f x %.0f bed can be "
+                    "used, %.0f mm kept clear round the edge; split it or "
+                    "stand it another way" % (size + (
+                        p.name, p.bed[0] - 2 * BED_MARGIN,
+                        p.bed[1] - 2 * BED_MARGIN, p.bed[2], p.bed[0],
+                        p.bed[1], BED_MARGIN))))
     else:
         add(Finding("fit", True, "%.0f x %.0f x %.0f mm fits the %s%s"
                     % (size + (p.name,)
@@ -308,10 +321,10 @@ def check(shape, printer_name: str = "Bambu A1", up: str = "+Z",
     # flat ceilings, face by face: a short one bridges, a long one does not
     long_bridges, longest = 0.0, 0.0
     bridge_faces = set(net.face[flat].tolist())
+    spans = _spans(net, flat, bridge_faces, upv)
     for fi in bridge_faces:
         mask = flat & (net.face == fi)
-        pts = net.tris[mask].reshape(-1, 3)
-        span = _span(pts, upv)
+        span = spans[fi]
         longest = max(longest, span)
         if span > BRIDGE_LIMIT:
             long_bridges += float(net.areas[mask].sum())
@@ -328,7 +341,7 @@ def check(shape, printer_name: str = "Bambu A1", up: str = "+Z",
     if long_bridges:
         for fi in bridge_faces:
             mask = flat & (net.face == fi)
-            if _span(net.tris[mask].reshape(-1, 3), upv) > BRIDGE_LIMIT:
+            if spans[fi] > BRIDGE_LIMIT:
                 needs |= mask
     heights = h[needs].mean(axis=1) if needs.any() else np.zeros(0)
     report.support_volume = float((net.areas[needs] * heights).sum()) * 0.15
@@ -366,14 +379,133 @@ def check(shape, printer_name: str = "Bambu A1", up: str = "+Z",
     return report
 
 
-def _span(pts: np.ndarray, up: np.ndarray) -> float:
-    """The shorter side of a flat patch's box, across the bed plane: how
-    far a bridge has to reach."""
+def _spans(net: Net, flat: np.ndarray, faces, up: np.ndarray
+           ) -> Dict[int, float]:
+    """How far a bridge has to reach under each flat ceiling."""
     k = int(np.argmax(np.abs(up)))
     other = [i for i in range(3) if i != k]
-    flat = pts[:, other]
-    a = flat.max(axis=0) - flat.min(axis=0)
-    return float(a.min())
+    level = (net.tris @ up)
+    plan = net.tris[:, :, other]
+    out: Dict[int, float] = {}
+    boxes = {}
+    for fi in faces:
+        pts = plan[flat & (net.face == fi)].reshape(-1, 2)
+        size = pts.max(axis=0) - pts.min(axis=0)
+        out[fi] = float(size.min())
+        if float(size.max()) > BRIDGE_LIMIT:
+            boxes[fi] = float(size.max())
+    # a ceiling smaller than a bridge every way is one; the rest, the
+    # largest of a great many, are looked at for what holds them up
+    for fi in sorted(boxes, key=boxes.get, reverse=True)[:60]:
+        mask = flat & (net.face == fi)
+        out[fi] = _reach(plan[mask], float(level[mask].mean()), plan, level)
+    return out
+
+
+def _reach(patch: np.ndarray, height: float, plan: np.ndarray,
+           level: np.ndarray) -> float:
+    """The longest a strand of plastic has to hang under one flat ceiling:
+    from every place on it the shortest line, any of eight ways, with
+    something standing under both its ends. Where nothing does at one end
+    it only hangs out, which counts double."""
+    lo, hi = patch.reshape(-1, 2).min(axis=0), patch.reshape(-1, 2).max(axis=0)
+    size = np.maximum(hi - lo, 1e-6)
+    n = np.clip(np.ceil(size / (float(size.max()) / 64.0)), 3, 64).astype(int)
+    step = size / n
+    # which cells of a grid over it are ceiling, one cell more all round
+    gx, gy = np.meshgrid(np.arange(-1, n[0] + 1), np.arange(-1, n[1] + 1),
+                         indexing="ij")
+    at = np.stack([lo[0] + (gx + 0.5) * step[0],
+                   lo[1] + (gy + 0.5) * step[1]], axis=-1)
+    inside = _covered(at.reshape(-1, 2), patch).reshape(gx.shape)
+    if not inside.any():
+        return float(size.min())
+    # the cells beside it with material just under the ceiling's height
+    near = np.zeros_like(inside)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            near |= np.roll(np.roll(inside, dx, 0), dy, 1)
+    rim = np.argwhere(near & ~inside)
+    under = height - 0.2
+    above = (level.max(axis=1) > under)
+    box_lo, box_hi = plan.min(axis=1), plan.max(axis=1)
+    above &= ((box_hi > lo - 2 * step) & (box_lo < hi + 2 * step)).all(axis=1)
+    held = np.zeros_like(inside)
+    if len(rim) and above.any():
+        tris, tops = plan[above], level[above]
+        for ox in (-0.45, -0.2, 0.05, 0.3, 0.48):
+            for oy in (-0.45, -0.2, 0.05, 0.3, 0.48):
+                q = at[rim[:, 0], rim[:, 1]] + np.array([ox, oy]) * step
+                odd = _crossings(q, under, tris, tops) % 2 == 1
+                held[rim[odd, 0], rim[odd, 1]] = True
+    ways = [(1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)]
+    cells = np.argwhere(inside)
+    best = np.full(len(cells), np.inf)
+    hang = np.full(len(cells), np.inf)
+    shape = np.array(inside.shape)
+
+    def walk(way):
+        """Steps from each cell till it is off the ceiling, and whether
+        something stands there."""
+        count = np.zeros(len(cells))
+        ends = np.zeros(len(cells), bool)
+        going = np.ones(len(cells), bool)
+        # half steps of a slanted way, so none jumps a wall's corner
+        d = np.array(way, float) / max(abs(way[0]), abs(way[1]))
+        for i in range(1, int(shape.max()) + 2):
+            ij = np.floor(cells[going] + d * i + 0.5).astype(int)
+            idx = np.flatnonzero(going)
+            ok = ((ij >= 0) & (ij < shape)).all(axis=1)
+            off = np.ones(len(idx), bool)
+            off[ok] = ~inside[ij[ok, 0], ij[ok, 1]]
+            stood = np.zeros(len(idx), bool)
+            stood[ok] = held[ij[ok, 0], ij[ok, 1]]
+            count[idx[off]] = i
+            ends[idx[off]] = stood[off]
+            going[idx[off]] = False
+            if not going.any():
+                break
+        return count, ends, float(np.hypot(*(d * step)))
+    for way in ways:
+        a, held_a, pace = walk(way)
+        b, held_b, _pace = walk((-way[0], -way[1]))
+        both = held_a & held_b
+        best[both] = np.minimum(best[both], ((a + b - 1) * pace)[both])
+        for count, ends in ((a, held_a), (b, held_b)):
+            hang[ends] = np.minimum(hang[ends],
+                                    2.0 * ((count - 0.5) * pace)[ends])
+    reach = np.where(np.isfinite(best), best, hang)
+    reach[~np.isfinite(reach)] = 2.0 * float(size.max())
+    return float(np.percentile(reach, 99.0))
+
+
+def _covered(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """Which points of a plane lie on any of its triangles."""
+    return _crossings(points, -1.0, tris, np.zeros(tris.shape[:2])) > 0
+
+
+def _crossings(points: np.ndarray, height: float, tris: np.ndarray,
+               levels: np.ndarray) -> np.ndarray:
+    """How many triangles, given in plan with their corners' heights, are
+    over each point at a height."""
+    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+    det = ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1])
+           - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1]))
+    keep = np.abs(det) > 1e-12
+    a, b, c, det, levels = a[keep], b[keep], c[keep], det[keep], levels[keep]
+    out = np.zeros(len(points), int)
+    chunk = max(1, int(2.0e6 // max(len(a), 1)))
+    for i in range(0, len(points), chunk):
+        p = points[i:i + chunk, None, :]
+        u = ((p[..., 0] - a[:, 0]) * (c[:, 1] - a[:, 1])
+             - (c[:, 0] - a[:, 0]) * (p[..., 1] - a[:, 1])) / det
+        v = ((b[:, 0] - a[:, 0]) * (p[..., 1] - a[:, 1])
+             - (p[..., 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / det
+        on = (u >= 0) & (v >= 0) & (u + v <= 1)
+        z = (levels[:, 0] + u * (levels[:, 1] - levels[:, 0])
+             + v * (levels[:, 2] - levels[:, 0]))
+        out[i:i + chunk] = (on & (z > height)).sum(axis=1)
+    return out
 
 
 def thin_walls(shape, minimum: float, limit: int = 300) -> List[float]:
@@ -469,9 +601,11 @@ def suggest(shape, printer_name: str = "Bambu A1") -> List[Choice]:
         h, dot, on_bed, flat, sloped = _down(net, upv)
         contact = float(net.areas[on_bed].sum())
         support = float(net.areas[sloped].sum())
-        for fi in set(net.face[flat].tolist()):
+        ceilings = set(net.face[flat].tolist())
+        spans = _spans(net, flat, ceilings, upv)
+        for fi in ceilings:
             mask = flat & (net.face == fi)
-            if _span(net.tris[mask].reshape(-1, 3), upv) > BRIDGE_LIMIT:
+            if spans[fi] > BRIDGE_LIMIT:
                 support += float(net.areas[mask].sum())
         reasons = []
         if f is None:

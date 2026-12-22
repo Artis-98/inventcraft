@@ -752,10 +752,18 @@ class FacePatternFeature(Feature):
         if self.mode == "through":
             some = [np.zeros(2)] + list(points[::max(1, len(points) // 6)])
             deep, room = 0.0, 1.0
+            through = []
             for q in some:
                 hits = wall.hits(centre + x * q[0] * 0.98 + y * q[1] * 0.98
                                  + n * top, -n)
                 if len(hits) < 2:
+                    continue
+                through.append(hits)
+            # one that runs down inside a wall standing behind the face, at
+            # its edge, says how deep that wall is and not how thick this
+            thin = min((h[1] - h[0] for h in through), default=0.0)
+            for hits in through:
+                if hits[1] - hits[0] > 2.5 * thin + 0.05:
                     continue
                 deep = max(deep, hits[1] - top)
                 if len(hits) > 2:

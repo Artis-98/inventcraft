@@ -1037,6 +1037,10 @@ class KnurlFeature(Feature):
             except (ValueError, kernel.KernelError) as exc:
                 raise FeatureError("%s: %s" % (self.name, exc))
             ctx.apply(tool, "cut", self.id, targets=self.solids)
+        if not all(kernel.sound(b.shape) for b in ctx.live):
+            raise FeatureError("%s: these grooves do not come out as a sound "
+                               "solid; try another depth, pitch or angle"
+                               % self.name)
 
     def summary(self) -> str:
         return "%s: %s, pitch %s%s" % (self.name, self.pattern, self.pitch,
@@ -1302,7 +1306,7 @@ def knurl_swap(body, mark, count: int, depth: float, angle: float):
                        if not _on_cylinder(f, r_in)])
     if out is None:
         out = _algo(BRepAlgoAPI_Fuse, core, [sleeve], glue=True)
-    if not kernel.is_valid(out):
+    if not kernel.is_valid(out) or not kernel.sound(out):
         return None
     return out
 

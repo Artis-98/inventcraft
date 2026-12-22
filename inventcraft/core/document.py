@@ -1057,7 +1057,23 @@ class Document:
         """What of Sheet Metal Defaults a feature's result depends on that
         is not in the feature: the K-factor."""
         sheet = getattr(self, "sheet_metal", None)
-        return sheet.k_factor if sheet is not None else ""
+        if sheet is None:
+            return ""
+        gap = self._sheet_gap()
+        return sheet.k_factor if gap is None \
+            else "%s|%.9g" % (sheet.k_factor, gap)
+
+    def _sheet_gap(self) -> Optional[float]:
+        """The rules' corner gap, where it is not the sheet's thickness."""
+        from .params import ExpressionError, evaluate
+        sheet = getattr(self, "sheet_metal", None)
+        if sheet is None or sheet.gap.strip() in ("", "Thickness"):
+            return None
+        try:
+            return max(0.0, float(evaluate(sheet.gap,
+                                           self.parameter_scope())))
+        except (ExpressionError, ValueError):
+            return None
 
     def solid_label(self, name: str) -> str:
         """What a solid is called on screen."""
@@ -1511,6 +1527,7 @@ class Document:
                                               ctx.scope))
             except (ExpressionError, ValueError):
                 pass
+            ctx.sheet_gap = self._sheet_gap()
         report = RebuildReport()
 
         # what <Model.Mass> and the like in this part's sketch text read:

@@ -198,6 +198,9 @@ class FlatPattern:
     # K-factor), "toward" ("front" when it folds toward the face the flat
     # lies on, "back" when away from it)}
     bend_info: List[Dict[str, Any]] = field(default_factory=list)
+    # what of the part is not in it: material joined on without a bend,
+    # another solid
+    left_out: List[str] = field(default_factory=list)
 
     def outline(self) -> TopoDS_Shape:
         return (self.faces[0] if len(self.faces) == 1
@@ -295,14 +298,15 @@ def unfold(shape: TopoDS_Shape, k_factor: float = 0.44,
                                    k_factor)
                     if made is None:
                         continue
-                    child, child_where, strip, bend, info = made
+                    children, child_where, strip, bend, info = made
                     order.append((other, where))      # marks it done
                     strips.append(strip)
                     bends.append(bend)
                     infos.append(info)
-                    if child is not None and not seen(child):
-                        order.append((child, child_where))
-                        queue.append((child, child_where))
+                    for child in children:
+                        if not seen(child):
+                            order.append((child, child_where))
+                            queue.append((child, child_where))
 
     flat_faces = []
     for face, where in order:
@@ -326,6 +330,25 @@ def unfold(shape: TopoDS_Shape, k_factor: float = 0.44,
             "the body cannot be laid flat: it has a corner that is not a "
             "bend (sharp, or not round), or it is not all one thickness")
     result.bend_info = infos
+    # Under that much it is laid flat, but what is missing is said.  A bend
+    # is a little more or less in the flat than in the part, at the
+    # K-factor: taken back out, so a small lip shows for what it is
+    laid = flat_area * t
+    for strip, info in zip(strips, infos):
+        r = info["radius"]
+        laid += kernel.face_area(strip) * t * (
+            (r + t / 2.0) / max(r + k_factor * t, 1e-9) - 1.0)
+    missing = body - laid
+    if missing > max(12.0 * t ** 3, 1e-4 * body):
+        result.left_out.append(
+            "%.4g mm3 of the part is not in the flat pattern: something is "
+            "joined on without a bend" % missing)
+    others = len(solids) - 1
+    if others:
+        result.left_out.append(
+            "%d other solid%s in the part %s not in the flat pattern"
+            % (others, "" if others == 1 else "s",
+               "is" if others == 1 else "are"))
     for (a, b), angle in bends:
         pa = gp_Pnt(*a).Transformed(to_xy)
         pb = gp_Pnt(*b).Transformed(to_xy)
@@ -439,6 +462,15 @@ def _unbend(solid, found, face, bend, edge, where: gp_Trsf, t: float,
     off = _sub(near_mid, a_loc)
     r0 = _unit(_sub(off, _mul(a_dir, _dot(off, a_dir))))
     widest = 1e-6
+    children: List[TopoDS_Shape] = []
+    beyond = None
+
+    def past(e):
+        """The flat face that carries on from the bend across an edge."""
+        return next((f for f in _faces_of(found, e)
+                     if not f.IsSame(bend) and not f.IsSame(face)
+                     and _kind(f) == GeomAbs_Plane
+                     and _tangent(found, bend, f, e)), None)
     for e in lines:
         m = _mid(e)
         off = _sub(m, a_loc)
@@ -446,17 +478,22 @@ def _unbend(solid, found, face, bend, edge, where: gp_Trsf, t: float,
         if abs(math.sqrt(_dot(radial, radial)) - radius) > 1e-4:
             continue
         # the far edge is the one turned furthest from the near one: a
-        # relief cut part way round leaves straight edges between
+        # relief cut part way round leaves straight edges between.  One the
+        # sheet carries on from comes first: a notch at the wall's foot
+        # leaves a bare piece of the same edge beside it, as far round
         turned = math.acos(max(-1.0, min(1.0, _dot(_unit(radial), r0))))
+        if turned < 1e-6:
+            continue
+        child = past(e)
+        if child is not None:
+            children.append(child)
+            if beyond is None:
+                beyond = e
         if turned > widest:
             widest, far = turned, e
+    far = beyond if beyond is not None else far
     if far is None:
         return None
-    child = None
-    for other in _faces_of(found, far):
-        if not other.IsSame(bend) and _kind(other) == GeomAbs_Plane \
-                and _tangent(found, bend, other, far):
-            child = other
 
     # inner or outer side: material just outside this radius means inner
     mid_u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0
@@ -537,7 +574,7 @@ def _unbend(solid, found, face, bend, edge, where: gp_Trsf, t: float,
     front = _dot(_sub(a_loc, near_mid), n_face) > 0.0
     info = {"radius": r_inner, "angle": math.degrees(angle),
             "allowance": length, "toward": "front" if front else "back"}
-    return child, child_where, strip, (line, math.degrees(angle)), info
+    return children, child_where, strip, (line, math.degrees(angle)), info
 
 
 def _unrolled(bend, a_loc, a_dir, near_mid, inside, e0, d, u, per_radian,
@@ -2076,8 +2113,22 @@ def hem_defaults(kind: str) -> Tuple[str, str]:
     """A new hem's two values, as Inventor gives them."""
     return {SINGLE: ("Thickness * 0.5", "Thickness * 4"),
             DOUBLE: ("Thickness * 0.5", "Thickness * 4"),
-            TEARDROP: ("Thickness", "300"),
+            # Inventor's own goes on to 300, where a radius of the
+            # thickness already touches the sheet it comes back to
+            TEARDROP: ("Thickness", "290"),
             ROLLED: ("Thickness", "180")}[kind]
+
+
+def hem_turn(kind: str, thickness: float, radius: float,
+             angle: float) -> float:
+    """How far a Teardrop or Rolled hem can turn, up to ``angle``: past
+    that its end runs into the sheet, a quarter of the thickness kept."""
+    if kind not in (TEARDROP, ROLLED) or angle <= 180.0:
+        return angle
+    c = (radius - thickness / 4.0) / (radius + thickness)
+    if not 0.0 <= c < 1.0:
+        return min(angle, 270.0) if c < 0.0 else angle
+    return min(angle, 360.0 - math.degrees(math.acos(c)))
 
 
 def hem_steps(kind: str, thickness: float, first: float, second: float):
@@ -2118,18 +2169,20 @@ def hem_steps(kind: str, thickness: float, first: float, second: float):
             raise KernelError("a hem's radius must be more than 0 and its "
                               "angle between 0 and 360")
         back = r + t
+        angle = hem_turn(kind, t, r, angle)
         steps = [("bend", angle, r)]
         if kind == TEARDROP:
             # past the half turn the strip heads back at the sheet: it
-            # runs on until its inner face is t / 4 off the sheet's face
+            # runs on until its nearest corner is t / 4 off the sheet's face
             a = math.radians(angle)
-            # the inner edge, measured from the sheet's face, at the bend's
-            # end, and how fast the straight closes on it
-            height = r - r * math.cos(a)
-            closing = -math.sin(a - math.pi / 2) if angle > 180 else 0.0
+            # that corner, measured from the sheet's face, at the bend's
+            # end (the strip's outside once it is past three quarters round)
+            # and how fast the straight closes on it
+            c = math.cos(a)
+            height = r - (r + t if c > 0 else r) * c
             closing = math.sin(a) * -1.0
             if angle > 180 and closing > 1e-9:
-                run = (height + 0.0 - t / 4.0) / closing
+                run = (height - t / 4.0) / closing
                 if run > 1e-9:
                     steps.append(("straight", run))
         return back, steps
@@ -3233,6 +3286,7 @@ class FlatFeature:
         cutter = faces[0] if len(faces) == 1 else kernel.compound(faces)
         outline = _cut_faces(flat.outline(), cutter)
         out = FlatPattern(faces=kernel.faces(outline), bends=list(flat.bends),
+                          left_out=list(flat.left_out),
                           bend_info=list(flat.bend_info),
                           thickness=flat.thickness)
         try:

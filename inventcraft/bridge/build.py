@@ -546,6 +546,11 @@ class Build:
                        "axis", "origin_axis") and isinstance(value, str) \
                     and value.startswith("$"):
                 return self.datum(value, what)
+            words = ir.CHOICES.get(type_name, {}).get(key)
+            if words and str(value) not in words:
+                raise BridgeError("BAD_VALUE", "%s: there is no %r"
+                                  % (what, value),
+                                  ["It is one of: %s" % ", ".join(words)])
             return str(value)
         if kind == "bool":
             return bool(value)
@@ -895,6 +900,18 @@ class Build:
             if self.number(feature.distance, "distance") <= 0:
                 raise BridgeError("BAD_VALUE", "distance must be positive",
                                   ["Use reversed: true to go the other way."])
+
+    def sugar_hem(self, spec, feature, new=False) -> None:
+        """A hem whose values are not said gets its own kind's: a teardrop
+        took the single hem's length for its angle."""
+        if not new and "kind" not in spec:
+            return
+        from ..core import sheetmetal
+        first, second = sheetmetal.hem_defaults(feature.kind)
+        if "first" not in spec:
+            feature.first = first
+        if "second" not in spec:
+            feature.second = second
 
     def sugar_revolve(self, spec, feature, new=False) -> None:
         op = spec.get("operation")

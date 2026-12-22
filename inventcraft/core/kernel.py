@@ -3084,7 +3084,10 @@ def boolean_h(base: TopoDS_Shape, tool: TopoDS_Shape, op: str
     elif op == "intersect" or not given:
         given = [tool]
     result, hist = _run_boolean(builders[op], base, given, op)
-    if not _misjudged(base, given, result, op, hist):
+    # plain integration is a hair out on faces that taper, enough to call a
+    # good cut wrong: a doubt it raises is settled by the real volume
+    if not (_misjudged(base, given, result, op, hist)
+            and _misjudged(base, given, result, op, hist, volume)):
         healed, mended = mend_h(result)
         return healed, hist.then(mended)
     # Two round faces of one size lying against each other all along a line
@@ -3100,11 +3103,11 @@ def boolean_h(base: TopoDS_Shape, tool: TopoDS_Shape, op: str
                 grown.append(mk.Shape())
                 became.append(mk)
             again, step = _run_boolean(builders[op], base, grown, op, 1e-7)
-            same = (abs(_quick_size(again) - _quick_size(result))
-                    <= abs(_quick_size(result)) * 1e-4)
+            before = volume(result)
+            same = abs(volume(again) - before) <= abs(before) * 1e-4
             if same and op == "intersect":
                 break                   # asked twice, answered the same
-            if (same or _misjudged(base, grown, again, op, step)
+            if (same or _misjudged(base, grown, again, op, step, volume)
                     or not sound(again)):
                 continue
         except KernelError:
@@ -3134,7 +3137,8 @@ def _crowded(shapes: Sequence[TopoDS_Shape]) -> bool:
 
 
 def _misjudged(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
-               result: TopoDS_Shape, op: str, hist: History) -> bool:
+               result: TopoDS_Shape, op: str, hist: History,
+               size: Callable[[TopoDS_Shape], float] = _quick_size) -> bool:
     """Whether a boolean says two shapes do not meet when they do.
 
     Only a result that changed nothing is looked at twice (a join as big as
@@ -3143,8 +3147,8 @@ def _misjudged(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
     nothing."""
     if not explore(base, TopAbs_SOLID):
         return False
-    a, r = abs(_quick_size(base)), abs(_quick_size(result))
-    sizes = [abs(_quick_size(t)) for t in tools]
+    a, r = abs(size(base)), abs(size(result))
+    sizes = [abs(size(t)) for t in tools]
     b = sum(sizes)
     if not (math.isfinite(b) and b < 1e18) or any(
             max(map(abs, _box_of(t))) > 1e9 for t in tools):
