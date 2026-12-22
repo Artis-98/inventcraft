@@ -191,21 +191,50 @@ def gap_along(moving, still, direction: Sequence[float],
         if (d[k] <= 1e-9 and still.box[k] > moving.box[k + 3] + 0.1) or \
                 (d[k] >= -1e-9 and still.box[k + 3] < moving.box[k] - 0.1):
             return FAR
-    best = FAR
+    met = []
     back = 0.01
     for one, other, way in ((moving, still, d), (still, moving, -d)):
         points = one.points(count)
         starts = points - way * back
         for i in np.flatnonzero(other.met_by(starts, way)):
-            hit = next((h for h in kernel.ray_hits(
-                other.shape, tuple(starts[i]), tuple(way)) if h >= 0.0),
-                None)
+            hits = [h - back for h in kernel.ray_hits(
+                other.shape, tuple(starts[i]), tuple(way)) if h >= 0.0]
             # a point already in the other part (a thread in its tapped
             # hole) says nothing about the way out
-            if hit is not None and hit - back < best \
-                    and not other.inside(points[i]):
-                best = hit - back
-    return max(best, 0.0) if best < FAR else FAR
+            if not hits or other.inside(points[i]):
+                continue
+            if kernel.distance_to_point(other.shape, tuple(
+                    points[i])) < 1e-3 and not other.inside(
+                        points[i] + 0.02 * way):
+                continue                # slides along a face they share
+            met.append(max(hits[0], 0.0))
+    if not met:
+        return FAR
+    # A ray that runs along a face the two share meets its edge and stops
+    # nothing: a block sliding on a plate is not blocked by the plate. Told
+    # apart by going a little further and looking for shared material
+    met.sort()
+    before, tries = None, 0
+    for i, g in enumerate(met):
+        if i and g - met[i - 1] < 1e-3 and tries:
+            continue
+        if tries >= 8:
+            return g
+        tries += 1
+        if before is None:
+            before = _shared(moving.shape, still.shape)
+        ahead = kernel.translate(moving.shape, tuple(
+            float(c) for c in d * (g + 0.05)))
+        if _shared(ahead, still.shape) > before + 1e-6:
+            return g
+    return FAR
+
+
+def _shared(a, b) -> float:
+    try:
+        return kernel.volume(kernel.boolean(a, b, "intersect"))
+    except Exception:                                   # noqa: BLE001
+        return 0.0
 
 
 # ---------------------------------------------------- 93: interference
@@ -345,6 +374,15 @@ def sweep(doc, constraint_id: int, start: float, end: float,
     done = drive(doc, constraint_id, start, end, steps, collisions=True)
     report = Report("sweep", data={"constraint": c.name or str(c.id),
                                    "steps": len(done)})
+    stuck = [st for st in done if st.unmet]
+    if stuck:
+        report.data["cannot_reach"] = [_g(st.value) for st in stuck]
+        report.add("fault", "It cannot get to %s: %s does not go there"
+                   % (", ".join(_g(st.value) for st in stuck[:6])
+                      + (" and %d more" % (len(stuck) - 6)
+                         if len(stuck) > 6 else ""), c.name),
+                   list(stuck[0].unmet))
+        done = [st for st in done if not st.unmet]
     if not done:
         return report
     first = done[0].placements
@@ -684,12 +722,19 @@ def order(doc, sequence: Optional[Sequence[int]] = None,
             continue
         box = kernel.bounding_box(shape)
         reach = travel or 2.0 * math.dist(box[:3], box[3:]) + 10.0
-        blocked = []
-        for other_id, other in there.items():
-            g = gap_along(solids[oid], solids[other_id], d)
-            if g < reach and g < FAR and g > 1e-3:
-                # it would have to pass through to get there
-                blocked.append((live[other_id][0].label, g))
+        def in_the_way(way):
+            found = []
+            for other_id in there:
+                g = gap_along(solids[oid], solids[other_id], way)
+                if g < reach and g < FAR and g > 1e-3:
+                    # it would have to pass through to get there
+                    found.append((live[other_id][0].label, g))
+            return found
+        blocked = in_the_way(d)
+        if blocked and not in_the_way(-d):
+            # the picked face or axis looks one way or the other as it
+            # happens to: the part goes in from the other side
+            blocked = []
         if blocked:
             report.add("fault", "%s cannot go in along %s: %s %s in the "
                        "way" % (o.label, _axis_name(d), ", ".join(

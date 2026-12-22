@@ -1042,6 +1042,7 @@ class AssemblyDocument:
             except ExpressionError:
                 continue
             value = self._driven(driver, value, scope, 1)
+            value = self._held_in(driver, value)
             occ.flexible = True
             occ.flex[link.inside] = "%.9g" % motion_value(self, link, value)
 
@@ -1134,11 +1135,27 @@ class AssemblyDocument:
         free = [o.id for o in self.active()
                 if o.shape is not None and not o.grounded
                 and not o.pattern and not o.weld and o.id not in led]
-        solved = constraints3d.solve(placements, resolved, free)
-        for occurrence in self.active():
-            if occurrence.id in placements:
-                occurrence.placement = placements[occurrence.id]
-        rigid.place(self)
+        copies = [o for o in self.active() if o.pattern and any(
+            o.id in (c.occ_a, c.occ_b) for c in resolved)]
+        for _turn in range(4):
+            solved = constraints3d.solve(placements, resolved, free)
+            for occurrence in self.active():
+                if occurrence.id in placements:
+                    occurrence.placement = placements[occurrence.id]
+            rigid.place(self)
+            if not copies:
+                break
+            # something is constrained to a pattern's copy: the copies go
+            # where their originals now are, and it goes after them
+            from .asmtools import place_patterns, pose
+            was = {o.id: pose(o.placement) for o in copies}
+            place_patterns(self)
+            if all(abs(pose(o.placement) - was[o.id]).max() < 1e-7
+                   for o in copies):
+                break
+            placements = {o.id: o.placement.copy() for o in self.active()
+                          if o.shape is not None}
+            fixed_placements(placements, resolved)
         for occurrence in self.active():
             target = self.occurrence(occurrence.follows) \
                 if occurrence.follows else None
@@ -1293,7 +1310,14 @@ class AssemblyDocument:
         except ExpressionError:
             return offset
         value = self._driven(driver, value, scope, depth + 1)
-        return motion_value(self, link, value)
+        return motion_value(self, link, self._held_in(driver, value))
+
+    def _held_in(self, constraint: "AssemblyConstraint", value: float
+                 ) -> float:
+        """A driving constraint's value as its own limits leave it."""
+        from .asmtools import clamp
+        return clamp(self, constraint, value) \
+            if constraint.low or constraint.high else value
 
     def follow_name(self, attachment: Attachment,
                     occurrence: "Occurrence") -> bool:

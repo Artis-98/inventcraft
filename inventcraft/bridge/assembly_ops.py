@@ -1194,10 +1194,32 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
             out["feature"] = dict(info, type=what)
             out["summary"] = "changed %s | %s | %s | rev @REV@" % (
                 item.name, _counts(d), report.solver or "solved")
+            if what == "constraint" and ("offset" in params
+                                         or "angle" in params):
+                note = _not_as_said(d, item)
+                if note:
+                    out["warnings"] = [note]
+                    out["summary"] += " | " + note
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "edit_feature",
                            expected_revision))
+
+
+def _not_as_said(d: AssemblyDocument, c) -> str:
+    """Why a constraint does not stand at the value it was given."""
+    from ..core import asmtools
+    link = asmtools.driving(d, c)
+    if link is not None:
+        return "%s is set by the %s joint from %s, not by its own value" % (
+            c.name, link.kind, d.constraint(link.driver).name)
+    scope = dict(d.component_values or {})
+    scope.update(d.params.scope())
+    said = asmtools._eval(c.offset or "0", scope, 0.0)
+    held = asmtools.clamp(d, c, said)
+    if abs(held - said) > 1e-9:
+        return "%s stops at its limit, %g" % (c.name, held)
+    return ""
 
 
 def properties(ws: Workspace, entry: Entry, parameters: Optional[Dict],
@@ -1544,13 +1566,15 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
             info["dof"] = 0
             info["status"] = "grounded"
         else:
-            dof = 0 if o.weld else f.dof.get(o.id, 6)
+            dof = 0 if o.weld or o.pattern else f.dof.get(o.id, 6)
             info["dof"] = dof
             info["status"] = ("fully constrained" if dof == 0
                               else "under-constrained"
                               if d.constraints_on(o.id) else "unconstrained")
             if o.follows:
                 info["status"] = "follows another component"
+            if o.pattern:
+                info["dof"], info["status"] = 0, "placed by its pattern"
         info["constraints"] = len(d.constraints_on(o.id))
         occurrences.append(info)
     failed = [dict(constraint_info(d, c), error=c.error)
@@ -1789,6 +1813,7 @@ def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
         raise BridgeError("BAD_VALUE", "steps must be a non-empty list")
     before_state = d.snapshot()
     undo_depth = len(d._undo)
+    revision = entry.revision
     answers = []
     try:
         for i, step in enumerate(steps):
@@ -1816,11 +1841,13 @@ def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
         d.load_dict(json.loads(before_state))
         del d._undo[undo_depth:]
         d.rebuild()
+        entry.revision = revision       # nothing of it was kept
         raise
     if dry_run:
         d.load_dict(json.loads(before_state))
         del d._undo[undo_depth:]
         d.rebuild()
+        entry.revision = revision
     else:
         # the steps' own undo steps folded into one
         del d._undo[undo_depth:]

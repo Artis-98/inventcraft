@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from OCP.TopoDS import TopoDS_Shape
 
 from . import fileformat
-from .paramlink import stamp as stamp_of
+from .paramlink import stamp as own_stamp
 from .fileformat import ASSEMBLY, PART, FileFormatError
 
 MAX_NESTING = 8
@@ -65,6 +65,40 @@ def leaf_parts(path: str, depth: int = 0, seen=None) -> List[str]:
             place = os.path.normpath(os.path.join(base, place))
         out += leaf_parts(place, depth + 1, seen)
     return out
+
+# what each assembly file places, by its own stamp, so the files under it are
+# looked at without reading it again
+_PLACED: Dict[str, Any] = {}
+
+
+def stamp_of(path: str, depth: int = 0):
+    """What a file's body goes by: its own stamp and, for an assembly, that
+    of every file under it, however deep. An assembly is not written when a
+    part in it is, and one two levels up went on showing the old part.
+    Raises OSError when the file itself is gone."""
+    own = own_stamp(path)
+    if not path.lower().endswith(".icasm") or depth > MAX_NESTING:
+        return own
+    key = os.path.normcase(os.path.abspath(path))
+    hit = _PLACED.get(key)
+    if hit is None or hit[0] != own:
+        found = []
+        try:
+            base = os.path.dirname(os.path.abspath(path))
+            for raw in fileformat.peek(path).references:
+                where = fileformat.ComponentRef.from_dict(raw).resolve(base)
+                if where and where not in found:
+                    found.append(where)
+        except Exception:                               # noqa: BLE001
+            pass
+        hit = _PLACED[key] = (own, found)
+    under = []
+    for other in hit[1]:
+        try:
+            under.append(stamp_of(other, depth + 1))
+        except OSError:
+            under.append(None)
+    return (own, tuple(under))
 
 
 class PartLibrary:

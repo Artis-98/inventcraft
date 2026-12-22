@@ -459,6 +459,7 @@ class Player:
         self._walk: List[Tuple] = [
             (None, {o.id: o.placement.copy() for o in doc.active()}, {})]
         self._solves = 0
+        self._unmet: Dict[Any, List[str]] = {}
         self._scope = doc.params.scope()
         self._start: Dict[Tuple, float] = {}
         self._views: Dict[str, Any] = {}
@@ -596,7 +597,11 @@ class Player:
             i = len(self._walk) - 1
             self._walk.append(self._solve(self._wanted(i * self.STEP),
                                           self._walk[-1]))
-        return self._solve(wanted, self._walk[n + 1])
+        stood = self._solve(wanted, self._walk[n + 1])
+        for name in self._unmet.get(stood[0], ()):
+            out.limited.append("%s cannot be met here: the mechanism does "
+                               "not reach this" % name)
+        return stood
 
     def _solve(self, wanted: Tuple, came: Tuple) -> Tuple:
         """The assembly solved with these values, from where it was, and
@@ -629,6 +634,7 @@ class Player:
                     if c is not None:
                         c.offset = text
             doc.resolve()
+            self._unmet[wanted] = asmtools.unmet(doc)
             return (wanted,
                     {o.id: o.placement.copy() for o in doc.active()},
                     {o.id: o.shape for o in doc.active() if o.flexible})

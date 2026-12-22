@@ -521,19 +521,28 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                 "ports": _port_list(d, o)}
     if action == "drive":
         c = _constraint(d, args.get("constraint"))
-        steps = asmtools.drive(d, _which(c), float(args.get("start", 0)),
-                               float(args.get("end", 90)),
-                               int(args.get("steps", 10)),
-                               collisions=bool(args.get("collisions")),
-                               stop_at_clash=bool(args.get("collisions")))
+        try:
+            steps = asmtools.drive(d, _which(c), float(args.get("start", 0)),
+                                   float(args.get("end", 90)),
+                                   int(args.get("steps", 10)),
+                                   collisions=bool(args.get("collisions")),
+                                   stop_at_clash=bool(args.get("collisions")))
+        except ValueError as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
+        stuck = [st for st in steps if st.unmet]
         return {"doc": entry.handle, "constraint": c.name, "steps": [
+            {"value": round(st.value, 6), "unreachable": st.unmet}
+            if st.unmet else
             {"value": round(st.value, 6),
              "placements": {d.occurrence(i).name: {
                  "position": [round(v, 4) for v in p.position]}
                  for i, p in st.placements.items() if d.occurrence(i)},
              **({"clashes": [{"a": a, "b": b, "volume": round(v, 3)}
                              for a, b, v in st.clashes]}
-                if st.clashes else {})} for st in steps]}
+                if st.clashes else {})} for st in steps],
+            **({"summary": "%s cannot get to %s: the other constraints do "
+                "not hold there" % (c.name, ", ".join(
+                    "%g" % st.value for st in stuck[:8]))} if stuck else {})}
     if action == "keepouts":
         return {"doc": entry.handle, "in_the_way": [
             {"keepout": k, "component": who, "volume": round(v, 3)}
@@ -659,8 +668,13 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             if isinstance(c, asmtools.Inside):
                 raise BridgeError("BAD_VALUE", "limits are set in the "
                                   "sub-assembly's own file")
-            c.low = str(args.get("low", "") or "")
-            c.high = str(args.get("high", "") or "")
+            for side in ("low", "high"):
+                held = args.get(side)
+                # 0 is a limit like any other; nothing said is none
+                text = "" if held is None else str(held).strip()
+                if text:
+                    asmtools.must_work_out(d, text, side)
+                setattr(c, side, text)
             return c
         if action == "joint":
             return asmtools.add_motion(
@@ -702,9 +716,28 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             return name
         if action == "flexible":
             o = occ()
-            o.model_state = str(args.get("representation", "") or "")
+            path = d.component_path(o) or ""
+            if not path.lower().endswith(".icasm"):
+                raise BridgeError("WRONG_TYPE", "%s is not a sub-assembly"
+                                  % o.name)
+            sub = d.library.sub_assembly(path)
+            rep = str(args.get("representation", "") or "")
+            if rep and rep != asmtools.MASTER \
+                    and rep not in sub.representations:
+                raise BridgeError("NOT_FOUND", "%s has no representation %r"
+                                  % (o.name, rep), ["It has: %s" % (", ".join(
+                                      sub.representations) or "none")])
             values = {str(k): str(v) for k, v in
                       (args.get("values") or {}).items()}
+            names = [c.name for c in sub.constraints]
+            wrong = [k for k in values if k not in names]
+            if wrong:
+                raise BridgeError("NOT_FOUND", "%s has no constraint %s" % (
+                    o.name, ", ".join(map(repr, wrong))),
+                    ["It has: %s" % (", ".join(names) or "none")])
+            for k, v in values.items():
+                asmtools.must_work_out(sub, v, k)
+            o.model_state = rep
             o.flexible, o.flex = bool(values), values
             return o
         if action == "hole":
@@ -875,6 +908,9 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
     try:
         got = _apply(entry, mutate, finish, dry_run, action,
                      expected_revision)
+    except ValueError as exc:
+        parts.restore()
+        raise BridgeError("BAD_VALUE", str(exc)) from exc
     except Exception:
         parts.restore()
         raise

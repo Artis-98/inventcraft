@@ -402,9 +402,12 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
         return None
     try:
         stamp = os.stat(path)
+        # an assembly weighs what is under it, however deep
+        from .parts import stamp_of
+        under = stamp_of(path) if fileformat.is_assembly(path) else None
     except OSError:
         return None
-    key = (key_for(path), stamp.st_mtime_ns, stamp.st_size)
+    key = (key_for(path), stamp.st_mtime_ns, stamp.st_size, under)
     if key in _MASSES:
         return _MASSES[key]
     found = None
