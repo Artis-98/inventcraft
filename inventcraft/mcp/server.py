@@ -712,7 +712,8 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
                remove: Optional[List[str]] = None,
                props: Optional[Dict[str, str]] = None,
                material: str = "", appearance: str = "",
-               body_colours: Optional[Dict[str, str]] = None) -> Any:
+               body_colours: Optional[Dict[str, str]] = None,
+               print_as: Optional[Dict[str, Any]] = None) -> Any:
     """Read or change a part's parameters, iProperties, material and
     appearance (or an assembly's).
 
@@ -730,13 +731,18 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
     to look like its material again. An assembly shows each part in the
     part's own appearance, as last saved. body_colours maps a solid's
     name (model_tree's bodies) to "#rrggbb", "" to drop it: a
-    multi-material print's filaments, carried by STEP and 3MF."""
+    multi-material print's filaments, carried by STEP and 3MF. print_as
+    maps a solid's name to what the slicer makes of it: {"as": part |
+    infill | blocker | enforcer | cutout, "infill": %, "walls": n,
+    "pattern": "gyroid"}, {} to drop it. An area is modelled as a solid of
+    its own, is not in the mass, STEP or STL, and goes in the 3MF."""
     changing = bool(parameters or remove or props or material or appearance
-                    or body_colours)
+                    or body_colours or print_as)
     return _call("properties", doc=doc or None, parameters=parameters,
                  remove=remove, props=props, material=material or None,
                  appearance=appearance or None,
                  body_colours=body_colours or None,
+                 print_as=print_as or None,
                  expected_revision=_changing(doc) if changing else None)
 
 

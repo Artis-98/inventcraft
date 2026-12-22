@@ -611,6 +611,9 @@ class Document:
         # multi-material print's filaments, and the colours a STEP or 3MF
         # carries out
         self.body_colours: Dict[str, str] = {}
+        # what a solid is to the slicer, by name (printareas): an infill
+        # area, a support blocker, or plastic with an infill of its own
+        self.print_areas: Dict[str, Dict[str, Any]] = {}
         # an appearance of its own per solid, by body name, textures and
         # all: what Save Copy As Part keeps of each component's look
         self.body_appearances: Dict[str, str] = {}
@@ -1671,7 +1674,7 @@ class Document:
         # failure, or held at its last good value; the table shows it
 
         self.bodies = list(ctx.bodies)
-        self.shape = ctx.shape
+        self.shape = self._part_shape(ctx.shape)
         self._sketch_cache = dict(ctx.sketches)
         self.planes = dict(ctx.planes)
         self.axes = dict(ctx.axes)
@@ -1854,8 +1857,9 @@ class Document:
         self._applied_chain = result.get("chain")
         self.bodies = bodies
         live = [b for b in bodies if b.valid]
-        self.shape = (None if not live else live[0].shape if len(live) == 1
-                      else kernel.compound([b.shape for b in live]))
+        self.shape = self._part_shape(
+            None if not live else live[0].shape if len(live) == 1
+            else kernel.compound([b.shape for b in live]))
         self._sketch_cache = {
             fid: self.feature(fid).sketch for fid in result.get("sketches", [])
             if self.feature(fid) is not None
@@ -1974,6 +1978,47 @@ class Document:
             self.hidden_bodies = set()
             self.modified = True
 
+    # -- what the slicer reads in a solid ------------------------------------
+
+    def is_print_area(self, name: str) -> bool:
+        """A solid that is not plastic: an infill area, a support blocker."""
+        return bool(self.print_areas.get(name, {}).get("as"))
+
+    def _part_shape(self, whole):
+        """The part: every solid that is not an area for the slicer."""
+        if not any(v.get("as") for v in self.print_areas.values()):
+            return whole
+        live = [b for b in self.bodies
+                if b.valid and not self.is_print_area(b.name)]
+        if not live:
+            return whole                # nothing left: it is the part, then
+        return live[0].shape if len(live) == 1 \
+            else kernel.compound([b.shape for b in live])
+
+    def set_print_area(self, name: str, settings: Dict[str, Any]) -> None:
+        """What a solid prints as, {} for the part's own plastic."""
+        from .printareas import clean
+        held = clean(settings)
+        if held:
+            self.print_areas[name] = held
+        else:
+            self.print_areas.pop(name, None)
+        live = [b.shape for b in self.bodies if b.valid]
+        self.shape = self._part_shape(
+            None if not live else live[0] if len(live) == 1
+            else kernel.compound(live))
+        self.note_change()
+
+    def print_pieces(self) -> List[Tuple[str, Any, str, Dict[str, Any]]]:
+        """(name, shape, colour, settings) of every visible solid, the
+        areas after the plastic: what goes in a 3MF."""
+        out = [(b.name, b.shape, self.colour_of(b.name),
+                dict(self.print_areas.get(b.name, {})))
+               for b in self.bodies if b.valid
+               and b.name not in self.hidden_bodies]
+        out.sort(key=lambda p: bool(p[3].get("as")))
+        return out
+
     def visible_shape(self):
         """The part as it is drawn: every body not hidden from the tree.
 
@@ -1983,7 +2028,8 @@ class Document:
         hidden = self.hidden_bodies & {b.name for b in self.bodies}
         if not hidden:
             return self.shape
-        live = [b for b in self.bodies if b.valid and b.name not in hidden]
+        live = [b for b in self.bodies if b.valid and b.name not in hidden
+                and not self.is_print_area(b.name)]
         if not live:
             return None
         if len(live) == 1:
@@ -2051,7 +2097,8 @@ class Document:
         exports."""
         hidden = getattr(self, "hidden_bodies", set())
         return [(b.name, b.shape, self.colour_of(b.name))
-                for b in self.bodies if b.valid and b.name not in hidden]
+                for b in self.bodies if b.valid and b.name not in hidden
+                and not self.is_print_area(b.name)]
 
     @property
     def material_appearance(self):
@@ -2206,6 +2253,9 @@ class Document:
             "material": self.material,
             "appearance": self.appearance,
             "body_colours": dict(self.body_colours),
+            **({"print_areas": {k: dict(v) for k, v in
+                                self.print_areas.items()}}
+               if self.print_areas else {}),
             "body_appearances": dict(self.body_appearances),
             **({"looks": looks} if (looks := self._looks_carried()) else {}),
             # written so a file still weighs the right thing on a machine
@@ -2260,6 +2310,8 @@ class Document:
         self.requirements.load(data.get("requirements"))
         self.material = data.get("material", "Generic")
         self.appearance = str(data.get("appearance", ""))
+        self.print_areas = {str(k): dict(v) for k, v in
+                            (data.get("print_areas") or {}).items()}
         self.body_colours = {str(k): str(v) for k, v in
                              (data.get("body_colours") or {}).items()}
         self.body_appearances = {str(k): str(v) for k, v in

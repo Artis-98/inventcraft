@@ -16,7 +16,7 @@ from typing import Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import exportall, printing
+from ..core import exportall, printareas, printing
 
 
 class PrintDialog(QtWidgets.QDialog):
@@ -210,9 +210,10 @@ class PrintDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "Export 3MF", str(exc))
             return []
         document = self.host.active_document
-        parts = getattr(document, "coloured_bodies", lambda: [])()
+        parts = threemf.pieces_of(document) if hasattr(
+            document, "coloured_bodies") else []
         colour = parts[0][2] if len(parts) == 1 else None
-        if len(parts) > 1:
+        if len(parts) > 1 or threemf.has_settings(parts):
             # a multi-material part: each plate copy is its bodies, each
             # in its own colour
             written = self._export_bodies(path, plates, parts, up)
@@ -228,31 +229,30 @@ class PrintDialog(QtWidgets.QDialog):
         """A multi-material part on plates: each copy is all its solids,
         each solid its own object in its own colour."""
         from ..core import kernel, threemf
-        whole = kernel.compound([b for _n, b, _c in parts])
+        settings = [dict(p[3]) if len(p) > 3 else {} for p in parts]
+        special = threemf.has_settings(parts)
+        parts = [p[:3] for p in parts]
+        # laid down by the plastic; the slicer's areas go along with it
+        whole = kernel.compound([p[1] for p, s in zip(parts, settings)
+                                 if not s.get("as")])
         ready = {}
         for turned in (False, True):
-            moved = printing.orient(kernel.compound(
-                [whole] + [b for _n, b, _c in parts]), up, turned)
-            # orient moved the lot together; take the solids back out
-            from OCP.TopoDS import TopoDS_Iterator
-            kids = []
-            it = TopoDS_Iterator(moved)
-            while it.More():
-                kids.append(it.Value())
-                it.Next()
-            ready[turned] = kids[1:]
+            ready[turned] = printing.orient(
+                whole, up, turned, along=[p[1] for p in parts])[1:]
         base, ext = os.path.splitext(path)
         written = []
         for i, plate in enumerate(plates):
             out = []
             for placed in plate:
-                for (name, _b, colour), body in zip(parts,
-                                                    ready[placed.turned]):
+                for (name, _b, colour), body, own in zip(
+                        parts, ready[placed.turned], settings):
                     out.append(("%s %s %d" % (self.name(), name,
                                               placed.copy + 1),
                                 kernel.translate(body, (placed.x,
                                                         placed.y, 0.0)),
-                                colour))
+                                colour) + ((dict(own, group="%s %d" % (
+                                    self.name(), placed.copy + 1)),)
+                                    if special else ()))
             target = path if len(plates) == 1 else "%s plate %d%s" % (
                 base, i + 1, ext or ".3mf")
             written.append(threemf.write(target, out))
@@ -281,7 +281,9 @@ class PrintDialog(QtWidgets.QDialog):
 
 class BodyColoursDialog(QtWidgets.QDialog):
     """A colour per solid of a multi-body part: what a multi-material
-    printer prints each in, and the colours the STEP and 3MF carry."""
+    printer prints each in, and the colours the STEP and 3MF carry; and
+    what each is to the slicer (core/printareas): plastic, an infill area,
+    a support blocker."""
 
     def __init__(self, host, parent=None):
         super().__init__(parent or host)
@@ -292,12 +294,18 @@ class BodyColoursDialog(QtWidgets.QDialog):
         note = QtWidgets.QLabel(
             "A colour for each solid of this part: the filament a "
             "multi-material printer prints it in, and the colour it has "
-            "in STEP and 3MF files. Click a colour to change it.")
+            "in STEP and 3MF files. Click a colour to change it. A solid "
+            "can also be an area for the slicer: denser infill, or where "
+            "no support goes. It is then left out of the mass, the STEP "
+            "and the STL, and goes in the 3MF for Bambu Studio and "
+            "OrcaSlicer.")
         note.setWordWrap(True)
         note.setProperty("hint", True)
         lay.addWidget(note)
-        self.table = QtWidgets.QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Solid", "Colour"])
+        self.table = QtWidgets.QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(
+            ["Solid", "Colour", "Prints as", "Infill %", "Walls"])
+        self.table.setMinimumSize(560, 200)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
         lay.addWidget(self.table)
@@ -335,6 +343,50 @@ class BodyColoursDialog(QtWidgets.QDialog):
                                   self.set_colour(n, ""))
             h.addWidget(clear)
             self.table.setCellWidget(row, 1, cell)
+            held = doc.print_areas.get(name, {})
+            kind = QtWidgets.QComboBox()
+            kind.setObjectName("prints_" + name)
+            for key, label in printareas.KINDS:
+                kind.addItem(label, key)
+            kind.setCurrentIndex(kind.findData(held.get("as", "")))
+            kind.activated.connect(
+                lambda _i, n=name, w=kind: self.set_print(
+                    n, "as", w.currentData()))
+            self.table.setCellWidget(row, 2, kind)
+            plain = held.get("as", "") in (printareas.PART,
+                                           printareas.INFILL)
+            for column, key in ((3, "infill"), (4, "walls")):
+                field = QtWidgets.QLineEdit(str(held.get(key, "")))
+                field.setObjectName("%s_%s" % (key, name))
+                field.setPlaceholderText("slicer's")
+                field.setEnabled(plain)
+                field.editingFinished.connect(
+                    lambda n=name, k=key, w=field: self.set_print(
+                        n, k, w.text()))
+                self.table.setCellWidget(row, column, field)
+        self.table.resizeColumnToContents(0)
+        self.table.resizeColumnToContents(2)
+        self.table.setColumnWidth(1, 130)
+
+    def set_print(self, name: str, key: str, value) -> None:
+        """One of a solid's print settings changed."""
+        doc = self.document()
+        held = dict(doc.print_areas.get(name, {}))
+        if str(held.get(key, "")) == str(value):
+            return
+        held[key] = value
+        if key == "as" and value == printareas.INFILL \
+                and "infill" not in held:
+            held["infill"] = 40         # an area with nothing to say is none
+        doc.push_undo()
+        try:
+            doc.set_print_area(name, held)
+        except ValueError as exc:
+            self.host.status_message.setText(str(exc))
+            self.fill()
+            return
+        self.host.redisplay_body_colours()
+        self.fill()
 
     def pick(self, name: str) -> None:
         doc = self.document()

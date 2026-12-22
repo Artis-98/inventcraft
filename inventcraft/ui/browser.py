@@ -380,6 +380,11 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                         0, "%s  -  %.3f cm3" % (label, vol / 1000.0))
                 else:
                     item.setToolTip(0, label)
+                prints = getattr(doc, "print_areas", {}).get(body.name)
+                if prints:
+                    from ..core import printareas
+                    item.setText(0, "%s (%s)" % (label,
+                                                 printareas.text(prints)))
             folder.setExpanded(True)
 
         self._add_model_states(root, doc)
@@ -785,6 +790,19 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             self._set_hovered(("", ""))
         super().mouseMoveEvent(event)
 
+    def _print_as_menu(self, menu, name: str) -> None:
+        """Prints As: plastic, or an area the slicer reads."""
+        from ..core import printareas
+        held = getattr(self._doc, "print_areas", {}).get(name, {})
+        sub = menu.addMenu(i18n.tr("Prints As"))
+        for key, label in printareas.KINDS:
+            act = sub.addAction(i18n.tr(label))
+            act.setCheckable(True)
+            act.setChecked(held.get("as", "") == key)
+            act.triggered.connect(
+                lambda _=False, k=key: self.body_visibility_requested.emit(
+                    "print:" + k, name))
+
     def _add_ucs_items(self, row, feature) -> None:
         """A UCS's own planes, axes and centre point under it, as Origin
         has the part's: each to sketch on, turn about or pick."""
@@ -1062,6 +1080,7 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             every.triggered.connect(
                 lambda: self.body_visibility_requested.emit("all", name))
             menu.addSeparator()
+            self._print_as_menu(menu, name)
             self.add_rename_action(
                 menu, lambda: self._rename_solid(name, item))
             return menu

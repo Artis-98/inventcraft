@@ -363,11 +363,9 @@ def export(ws: Workspace, path: str, doc: str = "",
         return {"path": path, **done}
     coloured = getattr(entry.document, "coloured_bodies", None)
     if ext == ".3mf":
-        from ..core import exportall, kernel, threemf
-        parts = exportall._parts(entry.document)
-        x0, y0, z0 = kernel.bounding_box(shape)[:3]
-        threemf.write(path, [(n, kernel.translate(b, (-x0, -y0, -z0)), c)
-                             for n, b, c in parts])
+        from ..core import threemf
+        threemf.write(path, threemf.at_origin(
+            threemf.pieces_of(entry.document)))
     elif ext in (".step", ".stp") and coloured is not None:
         # a part's solids by name, each in its colour
         bodies = coloured()
@@ -555,7 +553,8 @@ def properties(ws: Workspace, doc: str = "",
                material: str = "",
                expected_revision: Optional[int] = None,
                appearance: str = "",
-               body_colours: Optional[Dict[str, str]] = None
+               body_colours: Optional[Dict[str, str]] = None,
+               print_as: Optional[Dict[str, Any]] = None
                ) -> Dict[str, Any]:
     """Read, or change, parameters, iProperties, material, appearance and
     each solid's own colour."""
@@ -571,7 +570,7 @@ def properties(ws: Workspace, doc: str = "",
                                       material, expected_revision)
     d = _need_part(entry)
     changed = bool(parameters or remove or props or material or appearance
-                   or body_colours)
+                   or body_colours or print_as)
     if changed:
         _check_revision(entry, expected_revision)
         d.push_undo()
@@ -630,6 +629,16 @@ def properties(ws: Workspace, doc: str = "",
                     d.body_colours[name] = colour
                 else:
                     d.body_colours.pop(name, None)
+            for name, settings in (print_as or {}).items():
+                if names and name not in names:
+                    raise BridgeError("BAD_VALUE", "no solid %r: %s"
+                                      % (name, ", ".join(names)))
+                if not isinstance(settings, dict):
+                    settings = {"as": settings}
+                try:
+                    d.set_print_area(name, settings)
+                except ValueError as exc:
+                    raise BridgeError("BAD_VALUE", "%s: %s" % (name, exc))
             bad = [p for p in _parameters(d) if p.get("error")]
             if bad:
                 raise BridgeError("BAD_EXPRESSION", "; ".join(
@@ -646,6 +655,8 @@ def properties(ws: Workspace, doc: str = "",
             "material": d.material, "appearance": d.appearance,
             "colour": d.material_appearance.colour,
             "body_colours": dict(getattr(d, "body_colours", {}) or {}),
+            **({"print_as": {k: dict(v) for k, v in d.print_areas.items()}}
+               if getattr(d, "print_areas", None) else {}),
             "rebuild": _report(d),
             **({"reqs": _requirements(d)["summary"]}
                if d.requirements else {})}

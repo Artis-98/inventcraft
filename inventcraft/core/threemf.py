@@ -8,6 +8,13 @@ an STL loses: units, names, colours and more than one part.
 
 Bodies of different colours go in as separate objects, which a
 multi-material printer maps to its filaments.
+
+A part may carry a fourth item, its print settings (printareas): infill
+and walls of its own, or that it is no plastic but an infill area or a
+support blocker.  Then all the solids of a part are one object of several
+volumes, and ``Metadata/model_settings.config`` says what each is, the way
+Bambu Studio, OrcaSlicer and the slicers made from them write theirs.
+Other slicers ignore that file, so to them an area is one more body.
 """
 
 from __future__ import annotations
@@ -51,13 +58,71 @@ def _num(v: float) -> str:
     return "0" if text in ("-0", "") else text
 
 
+SETTINGS = "Metadata/model_settings.config"
+
+
+def _groups(parts) -> List[Tuple[str, List[int]]]:
+    """The parts that make one object: (its name, their places).  A part's
+    settings say which in "group"; without, all are of one."""
+    out: List[Tuple[str, List[int]]] = []
+    for i, part in enumerate(parts):
+        name = part[3].get("group", "") if len(part) > 3 else ""
+        held = next((g for n, g in out if n == name), None)
+        if held is None:
+            out.append((name, [i]))
+        else:
+            held.append(i)
+    # the plastic first: a slicer takes the first volume for the part
+    return [(n, sorted(g, key=lambda i: bool(
+        len(parts[i]) > 3 and parts[i][3].get("as")))) for n, g in out]
+
+
+def has_settings(parts) -> bool:
+    return any(len(p) > 3 and set(p[3]) - {"group"} for p in parts)
+
+
+def settings_xml(parts, title: str = "Part") -> str:
+    """What each volume is, for the slicer."""
+    from . import printareas
+    colours: List[str] = []
+    for part in parts:
+        if _colour(part[2]) not in colours and not (
+                len(part) > 3 and part[3].get("as")):
+            colours.append(_colour(part[2]))
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"]
+
+    def put(key, value, deep):
+        out.append('%s<metadata key="%s" value=%s/>' % (
+            " " * deep, key, quoteattr(str(value))))
+
+    for k, (name, members) in enumerate(_groups(parts)):
+        out.append(' <object id="%d">' % (len(parts) + 2 + k))
+        put("name", name or title, 2)
+        for i in members:
+            settings = parts[i][3] if len(parts[i]) > 3 else {}
+            kind = settings.get("as", "")
+            out.append('  <part id="%d" subtype="%s">' % (
+                i + 2, printareas.SUBTYPES[kind]))
+            put("name", parts[i][0], 3)
+            if not kind and len(colours) > 1:
+                put("extruder", colours.index(_colour(parts[i][2])) + 1, 3)
+            for key, value in printareas.slicer_keys(settings):
+                put(key, value, 3)
+            out.append("  </part>")
+        out.append(" </object>")
+    out.append("</config>")
+    return "\n".join(out) + "\n"
+
+
 def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
               deflection: float = 0.05, source: str = "") -> str:
     """The model file for (name, shape, colour) parts, each placed where
     it already is."""
     colours: List[str] = []
-    for _n, _s, colour in parts:
-        c = _colour(colour)
+    grouped = has_settings(parts)
+    parts = [tuple(p) for p in parts]
+    for part in parts:
+        c = _colour(part[2])
         if c not in colours:
             colours.append(c)
     out = io.StringIO()
@@ -76,7 +141,7 @@ def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
         w('   <base name=%s displaycolor="%s"/>\n'
           % (quoteattr("Colour %d" % (i + 1)), c))
     w('  </basematerials>\n')
-    for k, (name, shape, colour) in enumerate(parts):
+    for k, (name, shape, colour) in enumerate(p[:3] for p in parts):
         points, tris = printing.indexed(shape, deflection)
         w('  <object id="%d" type="model" name=%s pid="1" pindex="%d">\n'
           % (k + 2, quoteattr(name), colours.index(_colour(colour))))
@@ -88,9 +153,20 @@ def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
         for a, b, c in tris:
             w('     <triangle v1="%d" v2="%d" v3="%d"/>\n' % (a, b, c))
         w('    </triangles>\n   </mesh>\n  </object>\n')
+    build = list(range(2, len(parts) + 2))
+    if grouped:
+        # each part one object, made of its solids and its areas
+        build = []
+        for k, (_name, members) in enumerate(_groups(parts)):
+            build.append(len(parts) + 2 + k)
+            w('  <object id="%d" type="model">\n   <components>\n'
+              % build[-1])
+            for i in members:
+                w('    <component objectid="%d"/>\n' % (i + 2))
+            w('   </components>\n  </object>\n')
     w(' </resources>\n <build>\n')
-    for k in range(len(parts)):
-        w('  <item objectid="%d"/>\n' % (k + 2))
+    for number in build:
+        w('  <item objectid="%d"/>\n' % number)
     w(' </build>\n</model>\n')
     return out.getvalue()
 
@@ -105,7 +181,30 @@ def write(path: str, parts: Sequence[Tuple[str, object, Optional[str]]],
         z.writestr("[Content_Types].xml", CONTENT_TYPES)
         z.writestr("_rels/.rels", RELS)
         z.writestr("3D/3dmodel.model", model)
+        if has_settings(parts):
+            z.writestr(SETTINGS, settings_xml(parts, os.path.splitext(
+                os.path.basename(source or path))[0]))
     return path
+
+
+def pieces_of(document) -> List[Tuple]:
+    """A document's solids for a 3MF, the slicer's areas among them."""
+    from . import exportall
+    pieces = getattr(document, "print_pieces", None)
+    if pieces is not None and getattr(document, "print_areas", None):
+        return [p for p in pieces() if p[1] is not None]
+    return exportall._parts(document)
+
+
+def at_origin(parts: Sequence[Tuple]) -> List[Tuple]:
+    """The parts moved together so the plastic's corner is at zero; an area
+    may stick out past it."""
+    from . import kernel
+    solid = [p[1] for p in parts if not (len(p) > 3 and p[3].get("as"))] \
+        or [p[1] for p in parts]
+    x, y, z = kernel.bounding_box(kernel.compound(solid))[:3]
+    return [(p[0], kernel.translate(p[1], (-x, -y, -z))) + tuple(p[2:])
+            for p in parts]
 
 
 def write_plates(path: str, plates: Sequence[Sequence[printing.Placed]],

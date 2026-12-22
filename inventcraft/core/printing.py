@@ -177,9 +177,10 @@ def turn_to(up: str):
     return t
 
 
-def orient(shape, up: str = "+Z", rotate90: bool = False):
+def orient(shape, up: str = "+Z", rotate90: bool = False, along=()):
     """A copy turned so ``up`` points up, set down at z 0 with its corner
-    at the origin."""
+    at the origin.  With ``along``, a list: it first, then each of those
+    moved exactly as it was, wherever that leaves them."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
     from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt
     t = turn_to(up)
@@ -191,6 +192,10 @@ def orient(shape, up: str = "+Z", rotate90: bool = False):
         t = r.Multiplied(t)
     turned = BRepBuilderAPI_Transform(shape, t, True).Shape()
     x0, y0, z0, _x1, _y1, _z1 = kernel.bounding_box(turned)
+    if along:
+        return [kernel.translate(s, (-x0, -y0, -z0)) for s in [turned] + [
+            BRepBuilderAPI_Transform(other, t, True).Shape()
+            for other in along]]
     return kernel.translate(turned, (-x0, -y0, -z0))
 
 

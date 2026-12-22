@@ -111,7 +111,7 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
     if method == "properties":
         return bool(p.get("parameters") or p.get("remove")
                     or p.get("props") or p.get("material")
-                    or p.get("body_colours"))
+                    or p.get("body_colours") or p.get("print_as"))
     if method == "studio":
         return p.get("action") in ("set", "add", "delete") \
             and not p.get("dry_run")

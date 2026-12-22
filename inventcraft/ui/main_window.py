@@ -1776,7 +1776,9 @@ class MainWindow(QtWidgets.QMainWindow):
         panel = print_tab.add_panel("Output")
         panel.add_small("material", "Body Colours",
                         "A colour per solid: a multi-material print's "
-                        "filaments, and the colours the STEP and 3MF carry"
+                        "filaments, and the colours the STEP and 3MF carry; "
+                        "and solids that are infill areas or support "
+                        "blockers"
                         ).clicked.connect(self.show_body_colours)
         panel.add_small("export_all", "Export All",
                         "STEP, STL, 3MF, a plate's DXF and the parts list "
@@ -5900,6 +5902,17 @@ class MainWindow(QtWidgets.QMainWindow):
                 o[i] - (plane.xdir[i] + plane.ydir[i]) * reach * 0.18
                 for i in range(3)), C.warn, 13.0)
 
+    def _draw_print_areas(self) -> None:
+        """What the slicer reads and does not print: seen through, in the
+        colour of what it is."""
+        from ..core import printareas
+        doc = self.document
+        for body in doc.bodies:
+            if body.valid and doc.is_print_area(body.name) \
+                    and doc.body_visible(body.name):
+                self.viewport.draw_ghost(body.shape, printareas.COLOURS[
+                    doc.print_areas[body.name]["as"]])
+
     def _new_ucs(self) -> None:
         if self.in_part:
             taken = {f.name for f in self.document.features}
@@ -5912,6 +5925,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Each work axis as a long dashed line through the model, named,
         and each UCS as three short arrows in the axes' colours."""
         self._draw_ucs()
+        self._draw_print_areas()
         made = [f for f in self.document.features
                 if isinstance(f, WorkAxisFeature) and not f.suppressed]
         if not made:
@@ -6022,8 +6036,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def redisplay_body_colours(self) -> None:
         document = self.active_document
-        self.viewport.set_shape(document.shape, keep_camera=True,
+        self.viewport.set_shape(document.visible_shape(), keep_camera=True,
                                 appearance=document.material_appearance)
+        if self.in_part:
+            self._draw_visible_sketches()
+        self._refresh_trees()
         self._update_title()
 
     def add_to_library(self, folder: str = "", category: str = "",
@@ -10200,8 +10217,16 @@ class MainWindow(QtWidgets.QMainWindow):
             doc.hide_other_bodies(name)
         elif action == "all":
             doc.show_all_bodies()
+        elif action.startswith("print:"):
+            # an area for the slicer, or the part's plastic again
+            kind = action[len("print:"):]
+            doc.push_undo()
+            doc.set_print_area(name, {"as": kind, "infill": 40}
+                               if kind == "infill" else {"as": kind})
         self.viewport.set_shape(doc.visible_shape(), keep_camera=True,
                                 appearance=doc.material_appearance)
+        if doc.print_areas or action.startswith("print:"):
+            self._draw_visible_sketches()
         self._refresh_trees()
         self._update_title()
 

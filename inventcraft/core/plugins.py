@@ -680,7 +680,8 @@ def export_document(document, path: str, up: str = "") -> str:
                           getattr(o, "colour", "") or ""))
         shape = kernel.compound([p[1] for p in parts]) if parts else None
     else:
-        parts = exportall._parts(document)
+        parts = (threemf.pieces_of(document) if ext == ".3mf"
+                 else exportall._parts(document))
         shape = document.shape
     if shape is None or not parts:
         raise ValueError("there is nothing to export")
@@ -694,12 +695,9 @@ def export_document(document, path: str, up: str = "") -> str:
         if up:
             from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
             turn = printing.turn_to(up)
-            parts = [(n, BRepBuilderAPI_Transform(b, turn, True).Shape(), c)
-                     for n, b, c in parts]
-        x, y, z = kernel.bounding_box(kernel.compound(
-            [b for _n, b, _c in parts]))[:3]
-        threemf.write(path, [(n, kernel.translate(b, (-x, -y, -z)), c)
-                             for n, b, c in parts],
+            parts = [(p[0], BRepBuilderAPI_Transform(p[1], turn, True)
+                      .Shape()) + tuple(p[2:]) for p in parts]
+        threemf.write(path, threemf.at_origin(parts),
                       source=getattr(document, "path", "") or "")
         return path
     from . import fileio
