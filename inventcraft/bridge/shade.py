@@ -200,11 +200,14 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
                  size: Tuple[int, int] = (800, 600), edges: bool = True,
                  section: Any = None, highlight: Optional[Sequence] = None,
                  focus: Optional[Sequence[float]] = None, lighting="default",
-                 frame: Optional[Tuple[Sequence[float], float]] = None
+                 frame: Optional[Tuple[Sequence[float], float]] = None,
+                 tags: Optional[Sequence[Dict[str, Any]]] = None
                  ) -> Tuple[bytes, Dict[str, Any]]:
     """``items`` are {shape, look} (a materials.Appearance); ``focus`` is a
     box [x0, y0, z0, x1, y1, z1] to fill the picture with; ``frame`` instead
-    is what the middle of the picture looks at and how many mm high it is."""
+    is what the middle of the picture looks at and how many mm high it is.
+    ``tags`` are names to write on it: {name, items: [index]} for whole
+    items, or {name, shapes: [...]} for faces of them."""
     width, height = size
     over = 2 if width * height <= 2_200_000 else 1
     w, h = width * over, height * over
@@ -233,8 +236,9 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
                                     else np.vstack([flat(b) for b in boxes]))
     sag = 0.35 * over / rough_scale     # about a third of a pixel
     meshes = []
+    whose = []              # which item each mesh is, for the names on it
     window = np.array((w, h), float) / 2.0 / rough_scale
-    for it, box in zip(items, boxes):
+    for number, (it, box) in enumerate(zip(items, boxes)):
         if focus is not None:
             corners = flat(box)[:, :2] - rough_middle
             if ((corners.min(axis=0) > window).any()
@@ -245,6 +249,7 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
         got = mesh(it["shape"], min(sag, own))
         if got is not None:
             meshes.append((it["look"], got, 0.0))
+            whose.append(number)
     if not meshes:
         raise BridgeError("RENDER_FAILED", "nothing in the model would mesh")
     flats = [got[0].dot(cam.T) for _look, got, _lift in meshes]
@@ -313,6 +318,7 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
         if edges:
             image[outlines(solid, 1.0 / scale)] *= EDGE
 
+    through: Dict[int, List[np.ndarray]] = {}
     # see-through parts, the furthest first
     glass.sort(key=lambda g: g[0])
     for n, (_z, opacity, lift, job) in enumerate(glass[-LAYERS:]):
@@ -320,6 +326,8 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
         layer.draw(*job, behind=solid, lift=lift)
         at = np.nonzero(layer.who >= 0)[0]
         if len(at):
+            if tags:
+                through.setdefault(job[3], []).append(at)
             colour = light(layer.normal[at], looks, layer.who[at], world_up, lighting)
             a = max(float(opacity), 0.12)
             image[at] = image[at] * (1 - a) + colour * a
@@ -353,9 +361,61 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
         info["see_through_not_drawn"] = len(glass) - LAYERS
     from . import render
     picture = _mark_axes(picture, render.axis_segments(direction, up, size))
+    if tags:
+        written, unseen = _find_tags(tags, whose, solid, through, sag, cam,
+                                     scale, middle, cut)
+        from . import labels
+        labels.write(picture, [dict(t, at=[t["at"][0] // over,
+                                           t["at"][1] // over])
+                               for t in written])
+        info["labels"] = [
+            {"label": t["text"], "name": t["name"],
+             "at": [t["at"][0] // over, t["at"][1] // over]}
+            if t["text"] != t["name"] else
+            {"name": t["name"], "at": [t["at"][0] // over,
+                                       t["at"][1] // over]}
+            for t in written]
+        info["not_seen_from_here"] = unseen
     info["looking"] = render.describe_view(direction)
     info["axes"] = "marked bottom left: X red, Y green, Z blue"
     return png((picture * 255.0 + 0.5).clip(0, 255).astype(np.uint8)), info
+
+
+def _find_tags(tags, whose, solid: Buffer, through, sag, cam, scale, middle,
+               cut) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Where in the picture each named thing shows, and what does not."""
+    from . import labels
+    w, h = solid.w, solid.h
+    enough = 12             # pixels, or it is a sliver nobody would see
+    written, unseen = [], []
+    for tag in tags:
+        if "items" in tag:
+            mine = [n for n, i in enumerate(whose) if i in tag["items"]]
+            seen = np.nonzero(np.isin(solid.who, mine))[0] if mine \
+                else np.zeros(0, np.int64)
+            seen = np.concatenate([seen] + [at for n in mine
+                                            for at in through.get(n, [])])
+        else:
+            layer = Buffer(w, h)
+            for shape in tag["shapes"]:
+                got = mesh(shape, sag)
+                if got is None:
+                    continue
+                pts, normals, tri = got
+                p = pts.dot(cam.T)
+                layer.draw(np.column_stack(
+                    ((p[:, 0] - middle[0]) * scale + w / 2.0,
+                     h / 2.0 - (p[:, 1] - middle[1]) * scale, p[:, 2])),
+                    normals.dot(cam.T), tri, 0,
+                    pts.dot(cut[0]) - cut[1] if cut else None)
+            seen = np.nonzero((layer.who >= 0) & (
+                layer.depth >= solid.depth - 3.0 / scale))[0]
+        if len(seen) < enough:
+            unseen.append(tag["name"])
+            continue
+        written.append(dict(name=tag["name"], text=tag.get("text")
+                            or tag["name"], at=labels.middle_of(seen, w)))
+    return written, unseen
 
 
 def _mark_axes(picture: np.ndarray, segments) -> np.ndarray:

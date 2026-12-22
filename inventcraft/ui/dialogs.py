@@ -2893,6 +2893,15 @@ class EdgeOpDialog(FeatureDialog):
 
         self.size = self.expression(self._size_value())
         self.form.add(self.size_label, self.size)
+        # shown when the size asked for will not go on: the one that will
+        self.use_largest = QtWidgets.QPushButton()
+        self.use_largest.setObjectName("use_largest")
+        self.use_largest.setToolTip("The largest size that works on these "
+                                    "edges")
+        self.use_largest.clicked.connect(self._take_largest)
+        self.use_largest.setAutoDefault(False)
+        self.use_largest.hide()
+        self.form.add("", self.use_largest)
 
         self.all_edges.toggled.connect(self._sync_enabled)
         QtCore.QTimer.singleShot(0, lambda: self.picker.set_picking(True))
@@ -2976,7 +2985,30 @@ class EdgeOpDialog(FeatureDialog):
 
     def preview(self):
         super().preview()
+        self._offer_largest()
         self._mark_edges()
+
+    def _offer_largest(self) -> None:
+        fits = getattr(self.feature, "largest", None) \
+            if self.feature.error else None
+        self.use_largest.setVisible(bool(fits))
+        if fits:
+            self.use_largest.setText("Use %s, the largest that fits"
+                                     % unitlib.length_text(
+                                         fits, self.doc.units))
+
+    def _take_largest(self) -> None:
+        fits = getattr(self.feature, "largest", None)
+        if not fits:
+            return
+        unit = unitlib.known(self.doc.units)
+        # rounded down in the document's unit, so it still fits
+        step = 10.0 ** (math.floor(math.log10(
+            unitlib.to_unit(fits, unit))) - 3)
+        shown = math.floor(unitlib.to_unit(fits, unit) / step + 1e-6) * step
+        self.size.set_text("%.6g" % shown if unit == "mm"
+                           else "%.6g %s" % (shown, unit))
+        self.preview()
 
     def _mark_edges(self) -> None:
         vp = getattr(self.host, "viewport", None)

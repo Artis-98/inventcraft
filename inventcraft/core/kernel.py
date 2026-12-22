@@ -89,6 +89,9 @@ _mesh.enable_parallel_default()
 class KernelError(RuntimeError):
     """A modelling operation failed."""
 
+    # the largest size of a round or a chamfer that would have worked
+    largest: Optional[float] = None
+
 
 # What to try, by the feature that failed, when the kernel only says it
 # could not do it (FreeCAD #19255: "BRep_API: command not done" is not an
@@ -1417,9 +1420,21 @@ def sketch_wires(sketch: Sketch) -> List[Any]:
 
 
 def _loop_polyline(sketch: Sketch, loop: Sequence[int]) -> List[Tuple[float, float]]:
+    pieces = [p for p in (list(sketch.entity_polyline(eid, 24))
+                          for eid in loop) if p]
     pts: List[Tuple[float, float]] = []
-    for eid in loop:
-        pts.extend(sketch.entity_polyline(eid, 24))
+    for n, piece in enumerate(pieces):
+        # a line drawn the other way round the loop is walked backwards
+        if n:
+            turn = (math.dist(pts[-1], piece[-1])
+                    < math.dist(pts[-1], piece[0]))
+        else:
+            ends = ([pieces[1][0], pieces[1][-1]] if len(pieces) > 1
+                    else [])
+            turn = bool(ends) and (
+                min(math.dist(piece[0], e) for e in ends)
+                < min(math.dist(piece[-1], e) for e in ends))
+        pts.extend(reversed(piece) if turn else piece)
     return pts
 
 
@@ -1902,6 +1917,133 @@ def sketch_faces(sketch: Sketch) -> List[TopoDS_Face]:
     return _loop_faces(sketch) + lettering
 
 
+def _meetings(polys: Sequence[Sequence[Tuple[float, float]]]
+              ) -> List[Tuple[int, int, bool]]:
+    """Which closed outlines meet: (i, j, crossing). Crossing means that
+    each has a part outside the other; otherwise they only touch."""
+    import numpy as np
+    eps = 1e-6
+    rings = [np.asarray(p, float) if len(p) > 2 else None for p in polys]
+    boxes = [None if r is None else (r.min(axis=0) - eps, r.max(axis=0) + eps)
+             for r in rings]
+
+    def sides(ring, other):
+        """Of the ring's points and the middles between them: is one
+        inside the other outline, one outside it, one on it."""
+        pts = np.vstack([ring, (ring + np.roll(ring, -1, axis=0)) / 2.0])
+        a, b = other, np.roll(other, -1, axis=0)
+        run = b - a
+        long2 = np.maximum((run * run).sum(axis=1), 1e-18)
+        off = pts[:, None, :] - a[None]
+        t = np.clip((off * run[None]).sum(axis=2) / long2[None], 0.0, 1.0)
+        gap = np.linalg.norm(off - t[..., None] * run[None], axis=2)
+        # a chord stands off the arc it is drawn for: that near is on it
+        on = gap.min(axis=1) < eps
+        x, y = pts[:, 0:1], pts[:, 1:2]
+        up = (a[None, :, 1] > y) != (b[None, :, 1] > y)
+        rise = np.where(np.abs(run[:, 1]) < 1e-18, 1e-18, run[:, 1])
+        at = a[None, :, 0] + (y - a[None, :, 1]) * run[None, :, 0] / rise
+        within = ((up & (at > x)).sum(axis=1) % 2) == 1
+        return ((within & ~on).any(), (~within & ~on).any(), on.any())
+
+    out: List[Tuple[int, int, bool]] = []
+    for i, ring in enumerate(rings):
+        for j in range(i + 1, len(rings)):
+            if ring is None or rings[j] is None \
+                    or (boxes[i][0] > boxes[j][1]).any() \
+                    or (boxes[j][0] > boxes[i][1]).any():
+                continue
+            in1, out1, on1 = sides(ring, rings[j])
+            in2, out2, on2 = sides(rings[j], ring)
+            if (in1 and out1) or (in2 and out2) \
+                    or _cross(ring, rings[j]):
+                out.append((i, j, True))
+            elif on1 or on2:
+                out.append((i, j, False))
+    return out
+
+
+def _cross(p, q) -> bool:
+    """Whether two closed outlines properly cross somewhere."""
+    import numpy as np
+    a, b = p[:, None], np.roll(p, -1, axis=0)[:, None]
+    c, d = q[None], np.roll(q, -1, axis=0)[None]
+
+    def side(o, u, v):
+        w, z = u - o, v - o
+        s = w[..., 0] * z[..., 1] - w[..., 1] * z[..., 0]
+        return np.where(np.abs(s) < 1e-6 * (1.0 + np.linalg.norm(
+            w, axis=-1)), 0.0, s)
+    return bool(((side(a, b, c) * side(a, b, d) < 0)
+                 & (side(c, d, a) * side(c, d, b) < 0)).any())
+
+
+def overlapping_shapes(sketch: Sketch) -> int:
+    """How many of a sketch's closed shapes cross another one."""
+    met = _meetings([_loop_polyline(sketch, lp) for lp in _loops(sketch)])
+    return len({k for i, j, crossing in met if crossing for k in (i, j)})
+
+
+def _joined_faces(sketch: Sketch, wires, polys, met) -> List[TopoDS_Face]:
+    """The faces of outlines that cross or touch: those that cross are one
+    shape, their union, and what lies wholly inside a shape is a hole in
+    it, as it is for outlines that keep clear of each other."""
+    group = list(range(len(polys)))
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+    for i, j, crossing in met:
+        if crossing:
+            group[root(i)] = root(j)
+    clear = {frozenset((i, j)) for i, j, _c in met}
+
+    def inside(i, j) -> bool:
+        if len(polys[j]) < 3 or not polys[i]:
+            return False
+        if frozenset((i, j)) not in clear:
+            return point_in_polygon(polys[i][len(polys[i]) // 3], polys[j])
+        # they touch: a point of the outline may lie on the other one, so
+        # most of the points decide
+        pts = list(polys[i]) + [((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+                                for a, b in zip(polys[i], polys[i][1:])]
+        return (sum(point_in_polygon(p, polys[j]) for p in pts) * 2 > len(pts)
+                and abs(_ring_area(polys[i])) < abs(_ring_area(polys[j])))
+
+    pln = plane_gp(sketch.plane)
+    levels: Dict[int, List[TopoDS_Shape]] = {}
+    for i, wire in enumerate(wires):
+        if wire is None:
+            continue
+        mk = BRepBuilderAPI_MakeFace(pln, wire)
+        if not mk.IsDone():
+            continue
+        fixer = ShapeFix_Face(mk.Face())
+        fixer.FixOrientation()
+        round_it = {root(j) for j in range(len(polys))
+                    if root(j) != root(i) and inside(i, j)}
+        levels.setdefault(len(round_it), []).append(fixer.Face())
+    made: Optional[TopoDS_Shape] = None
+    for level in sorted(levels):
+        layer = fuse_all(levels[level])
+        if layer is None:
+            continue
+        if made is None:
+            made = layer
+        elif level % 2:
+            cut = BRepAlgoAPI_Cut(made, layer)
+            made = cut.Shape() if cut.IsDone() else made
+        else:
+            made = fuse_all([made, layer])
+    return faces(unify(made)) if made is not None else []
+
+
+def _ring_area(p) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1]
+               for a, b in zip(p, list(p[1:]) + [p[0]])) / 2.0
+
+
 def _loop_faces(sketch: Sketch) -> List[TopoDS_Face]:
     loops = _loops(sketch)
     if not loops:
@@ -1919,6 +2061,10 @@ def _loop_faces(sketch: Sketch) -> List[TopoDS_Face]:
                 break
             mk.Add(e)
         wires.append(mk.Wire() if ok and mk.IsDone() else None)
+
+    met = _meetings(polys)
+    if met:
+        return _joined_faces(sketch, wires, polys, met)
 
     # depth[i] = how many other loops contain loop i
     depth = [0] * len(loops)
@@ -3439,14 +3585,86 @@ def fuse_all(shapes: Sequence[TopoDS_Shape]) -> Optional[TopoDS_Shape]:
     return compound(live)
 
 
+# sizes already searched for, so a part that keeps its failed fillet does
+# not search again at every rebuild
+_FITS: Dict[tuple, Tuple[Any, Optional[float]]] = {}
+
+
+def largest_that_fits(attempt, wanted: float, key: tuple = (), held=None,
+                      seconds: float = 2.0) -> Optional[float]:
+    """The largest size, rounded down to one that can be typed, for which
+    ``attempt(size)`` works; None when not even a tiny one does, so size is
+    not what is wrong. ``key`` remembers the answer for the shape ``held``."""
+    import time
+    if key and key in _FITS and _FITS[key][0].IsSame(held):
+        return _FITS[key][1]
+
+    def works(size) -> bool:
+        try:
+            attempt(size)
+            return True
+        except Exception:                               # noqa: BLE001
+            return False
+    until = time.monotonic() + seconds
+    low, high = wanted * 0.01, float(wanted)
+    found: Optional[float] = None
+    if works(low):
+        while high - low > high * 2e-3 and time.monotonic() < until:
+            middle = (low + high) / 2.0
+            if works(middle):
+                low = middle
+            else:
+                high = middle
+        # 7.4963 is offered as 7.4 or 7.49, whichever is near enough
+        step = 10.0 ** (math.floor(math.log10(low)) - 1)
+        for each in (step, step / 10.0, step / 100.0):
+            # the search stops a hair short of 20, which itself works
+            size = round(math.ceil(low / each - 1e-9) * each, 6)
+            if size < wanted and size <= high * 1.005 and works(size):
+                found = size
+                break
+            size = round(math.floor(low / each + 1e-9) * each, 6)
+            if size >= low * 0.98 and works(size):
+                found = size
+                break
+        else:
+            found = low
+    if key:
+        if len(_FITS) > 60:
+            _FITS.clear()
+        _FITS[key] = (held, found)
+    return found
+
+
+def _still_a_body(before, after) -> bool:
+    """A round or a chamfer leaves a solid a solid, and never reaches out
+    of the box it was in. OCCT, asked for rounds that meet, may answer with
+    loose faces that call themselves done."""
+    if len(explore(after, TopAbs_SOLID)) < len(explore(before, TopAbs_SOLID)):
+        return False
+    # the quick box reaches past a curved face, so only the tight one
+    # may turn a result down
+    for box in (bounding_box, exact_bounding_box):
+        a, b = box(before), box(after)
+        room = 1e-3 + 1e-3 * max(a[i + 3] - a[i] for i in range(3))
+        if all(b[i] >= a[i] - room and b[i + 3] <= a[i + 3] + room
+               for i in range(3)):
+            return True
+    return False
+
+
+def _edges_key(kind: str, shape, edge_list, *rest) -> tuple:
+    return (kind, hash(shape), tuple(sorted(hash(e) for e in edge_list))) + rest
+
+
 def fillet(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
            radius: float) -> TopoDS_Shape:
     return fillet_h(shape, edge_list, radius)[0]
 
 
 def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
-             radius: float, radius2: Optional[float] = None
-             ) -> Tuple[TopoDS_Shape, History]:
+             radius: float, radius2: Optional[float] = None,
+             search: bool = True) -> Tuple[TopoDS_Shape, History]:
     """``fillet``; ``generated(edge)`` is the round that edge became. With
     ``radius2`` the round runs from ``radius`` at each edge's start to
     ``radius2`` at its end (a variable fillet)."""
@@ -3474,9 +3692,15 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
             continue
         if mk.IsDone() and is_valid(mk.Shape()):
             done, healed = check_h(mk.Shape(), "Fillet")
-            return done, algo_history(mk).then(healed)
-    raise KernelError("fillet failed - radius %.3f is probably too large"
-                      % radius)
+            if _still_a_body(shape, done):
+                return done, algo_history(mk).then(healed)
+    failed = KernelError("fillet failed - radius %.3f is probably too large"
+                         % radius)
+    if search and radius2 is None:
+        failed.largest = largest_that_fits(
+            lambda r: fillet_h(shape, edge_list, r, search=False), radius,
+            _edges_key("fillet", shape, edge_list, round(radius, 9)), shape)
+    raise failed
 
 
 def chamfer(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
@@ -3500,8 +3724,8 @@ def _face_of(shape: TopoDS_Shape, edge: TopoDS_Edge):
 
 def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
               distance: float, distance2: Optional[float] = None,
-              angle: Optional[float] = None, flip: bool = False
-              ) -> Tuple[TopoDS_Shape, History]:
+              angle: Optional[float] = None, flip: bool = False,
+              search: bool = True) -> Tuple[TopoDS_Shape, History]:
     """Equal chamfer by ``distance``; or two distances (``distance2``), or a
     distance and an ``angle`` in degrees, measured from one of the faces
     beside each edge (``flip`` takes the other)."""
@@ -3535,11 +3759,27 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
             if distance2 <= 0:
                 raise KernelError("chamfer distances must be positive")
             mk.Add(float(distance), float(distance2), e, face)
-    mk.Build()
-    if not mk.IsDone():
-        raise KernelError("chamfer failed - distance %.3f is probably too large"
-                          % distance)
+    try:
+        mk.Build()
+        done = mk.IsDone()
+    except Exception:                                   # noqa: BLE001
+        done = False
+
+    def too_large() -> KernelError:
+        failed = KernelError("chamfer failed - distance %.3f is probably too "
+                             "large" % distance)
+        if search and distance2 is None:
+            failed.largest = largest_that_fits(
+                lambda d: chamfer_h(shape, edge_list, d, None, angle, flip,
+                                    False), distance,
+                _edges_key("chamfer", shape, edge_list, round(distance, 9),
+                           angle, flip), shape)
+        return failed
+    if not done:
+        raise too_large()
     done, healed = check_h(mk.Shape(), "Chamfer")
+    if not _still_a_body(shape, done):
+        raise too_large()
     return done, algo_history(mk).then(healed)
 
 

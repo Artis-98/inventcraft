@@ -205,10 +205,26 @@ async def _guard(ctx: Context, *paths: Any, what: str = "path",
     return _failed(bad) if bad else None
 
 
+# requests the client gave up waiting for: sent again, the host answers
+# them with what the first one did instead of doing it twice
+_unanswered: "Dict[str, float]" = {}
+
+
+def _request_key(method: str, params: Dict[str, Any]) -> str:
+    return json.dumps([method, {k: v for k, v in params.items() if v
+                                is not None and k not in (
+        "expected_revision", "app_open", "unanswered")}],
+        sort_keys=True, default=str)
+
+
 async def _blocking(method: str, **params: Any) -> Any:
     """``_call`` off the event loop, for the tools that had to become async
     to ask the client (roots, elicitation)."""
-    return await asyncio.to_thread(lambda: _call(method, **params))
+    try:
+        return await asyncio.to_thread(lambda: _call(method, **params))
+    except asyncio.CancelledError:
+        _unanswered[_request_key(method, params)] = time.time()
+        raise
 
 
 def _failed(data: Dict[str, Any]) -> CallToolResult:
@@ -374,6 +390,8 @@ def _app_files() -> List[Dict[str, str]]:
 
 def _call(method: str, _progress: Any = None, **params: Any) -> Any:
     """Call the host a call belongs to."""
+    if _unanswered and _unanswered.pop(_request_key(method, params), None):
+        params["unanswered"] = True
     if params.get("doc"):
         params["doc"] = _canon(params["doc"])
     where = _pick(method, params)
@@ -668,14 +686,21 @@ def get_selection(doc: str = "") -> Any:
 
 
 @server.tool(annotations=READ)
-def model_tree(doc: str = "", offset: int = 0, limit: int = 0) -> Any:
+def model_tree(doc: str = "", offset: int = 0, limit: int = 0,
+               match: str = "", count_only: bool = False) -> Any:
     """The feature tree (id, name, type, summary, errors, which sketch each
     uses), the parameters with values, and the bodies. For an assembly:
     its occurrences and constraints.
 
     A long tree is paged: 200 entries by default, or limit; offset starts
-    later, and the answer says paging.next_offset when there is more."""
-    return safety.page(_call("model_tree", doc=doc or None),
+    later, and the answer says paging.next_offset when there is more. For
+    a big model ask small: count_only answers how many of each kind, and
+    match keeps what has that text in its name, type or file ("wheel";
+    "M5*30" with wildcards)."""
+    return safety.page(safety.narrow(
+                           _call("model_tree", doc=doc or None),
+                           ("features", "occurrences", "constraints",
+                            "parameters", "sheets"), match, count_only),
                        ("features", "occurrences"), offset, limit, 200,
                        also=("parameters", "constraints", "sheets"))
 
@@ -766,7 +791,7 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
                 highlight: Optional[List[str]] = None,
                 style: str = "lines", section: Any = None,
                 focus: Any = None, up: Optional[List[float]] = None,
-                lighting: str = "default") -> Any:
+                lighting: str = "default", labels: Any = None) -> Any:
     """A picture of the model, to look at what you built.
 
     style: lines (a hidden-line drawing: exact edges), shaded (in the
@@ -781,15 +806,19 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
     contrast. hidden draws hidden edges dashed.
     highlight takes references ("Hole1.wall", "@F:...", "Extrusion1.end")
     and highlight_edges an edge query (as in fillet); what they name is
-    drawn in orange: check a pick before you use it. Sizes above 2000
-    pixels are cut to 2000."""
+    drawn in orange: check a pick before you use it. labels writes on it
+    what is what: true (components, solids, or a part's features by name),
+    "numbers", or a list of names and face references; the answer lists
+    them, and not_seen_from_here. Sizes above 2000 pixels are cut to
+    2000."""
     width, capped_w = safety.clamp_side(width, 800)
     height, capped_h = safety.clamp_side(height, 600)
     result = _call("render_view", doc=doc or None, view=view, width=width,
                    height=height, hidden=hidden,
                    highlight_edges=highlight_edges, highlight=highlight,
                    style=style if style != "lines" else None,
-                   section=section, focus=focus, up=up, lighting=lighting)
+                   section=section, focus=focus, up=up, lighting=lighting,
+                   labels=labels or None)
     return _picture(result, capped_w or capped_h)
 
 
@@ -909,7 +938,9 @@ Apply a list of ops to a part as ONE change: all of it lands, or none of
 it does (unless keep_partial). A one-op build is the way to make a single
 change. Returns a summary line (volume, faces, edges, solids, revision);
 pass detail=true for everything. dry_run builds it, reports, and puts the
-model back.
+model back. An answer that got lost: send the very same build again (or
+give a request_id and repeat it); it is never built twice, and says
+repeated.
 
 Values: numbers (mm, degrees) or expressions over parameters ("w/2 - 5").
 Sketch sizes and positions are stored as driving dimensions, so changing a
@@ -1035,7 +1066,7 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
     keep = ("summary", "ok", "doc", "revision", "created", "changed",
             "removed", "notes", "lint", "error", "delta", "would_create",
             "would_change", "would_remove", "rolled_back", "dependents",
-            "refs", "waiting_for_trust", "output", "result")
+            "refs", "waiting_for_trust", "output", "result", "repeated")
     out = {k: result[k] for k in keep if result.get(k) not in (None, [], {})}
     after = result.get("after") or {}
     if after.get("bbox"):
@@ -1062,14 +1093,14 @@ BUILD_DOC = BUILD_DOC.replace("@TYPES@", _feature_types())
 @server.tool(description=BUILD_DOC, annotations=CHANGE)
 async def build(ctx: Context, ops: List[Dict[str, Any]], doc: str = "",
                 dry_run: bool = False, keep_partial: bool = False,
-                detail: bool = False
+                detail: bool = False, request_id: str = ""
                 ) -> Annotated[CallToolResult, BuildEnvelope]:
     bad = await _guard(ctx, *safety.gate_ops(ops), what="import path")
     if bad:
         return bad
     result = await _blocking(
         "build", ops=ops, doc=doc or None, dry_run=dry_run,
-        keep_partial=keep_partial,
+        keep_partial=keep_partial, request_id=request_id or None,
         expected_revision=None if dry_run else _changing(doc))
     await _settle_code(ctx, result)
     return _changed(result, detail)
@@ -1286,7 +1317,7 @@ def model_states(doc: str = "", action: str = "list", name: str = "",
 @server.tool(annotations=READ)
 def find_geometry(what: str = "face", where: Optional[Dict[str, Any]] = None,
                   doc: str = "", offset: int = 0, previews: bool = False,
-                  view: Any = "iso") -> Any:
+                  view: Any = "iso", count_only: bool = False) -> Any:
     """Find faces, edges or vertices by what they are, never by index.
     Each comes back with a handle ("@F:3a7c0e", "@E:..", "@V:..") usable
     wherever a reference goes (build picks, measure, requirements,
@@ -1306,6 +1337,7 @@ def find_geometry(what: str = "face", where: Optional[Dict[str, Any]] = None,
       component: in an assembly, Bracket:1 or a part in a sub-assembly,
       Frame:1/Rail:2 (default: every part shown). Sizes and places are
       then the assembly's, and refs read Bracket:1/@F:3a7c0e.
+    count_only answers how many there are and lists none.
     previews gives up to six numbered highlight images per page from
     view (as render_view). Use the matching ref, never the number.
     Handles are fingerprints: they follow ordinary edits and fail plainly
@@ -1323,6 +1355,9 @@ def find_geometry(what: str = "face", where: Optional[Dict[str, Any]] = None,
     if not isinstance(got, dict):
         return got
     total = got["found"]
+    if count_only:
+        return {k: got[k] for k in ("doc", "revision", "kind", "matched",
+                                    "found", "summary") if k in got}
     result = safety.page(got, ("items",), offset, limit, 100)
     items = result["items"]
     end = offset + len(items)
@@ -1864,7 +1899,7 @@ async def place_component(ctx: Context, doc: str = "", file: str = "",
                     part_doc: str = "",
                     name: str = "", transform: Optional[Dict[str, Any]] = None,
                     grounded: Optional[bool] = None, model_state: str = "",
-                    dry_run: bool = False) -> Any:
+                    dry_run: bool = False, request_id: str = "") -> Any:
     """Place a part (.icpart) or sub-assembly (.icasm) in an assembly, as
     one undoable change. doc is the assembly (default: the active
     document); give file (absolute path) or
@@ -1879,7 +1914,9 @@ async def place_component(ctx: Context, doc: str = "", file: str = "",
     Place Grounded at Origin, as Inventor's: transform={"position":[0,0,0]}
     with grounded=true puts the part's origin on the assembly's, fixed.
     Answers with the occurrence, its bounding box and the degrees of
-    freedom it has until constrained (constrain())."""
+    freedom it has until constrained (constrain()). If an answer may get
+    lost, give a request_id of your own: the same call with the same id
+    never places it twice."""
     if part_doc and not file:
         tree = await _blocking("model_tree", doc=part_doc)
         if isinstance(tree, CallToolResult):
@@ -1898,7 +1935,7 @@ async def place_component(ctx: Context, doc: str = "", file: str = "",
         "place_component", doc=doc or None, file=file or None,
         name=name or None, transform=transform,
         grounded=grounded, model_state=model_state or None,
-        dry_run=dry_run,
+        dry_run=dry_run, request_id=request_id or None,
         expected_revision=None if dry_run else _changing(doc))
 
 
@@ -2031,15 +2068,16 @@ async def create_component(ctx: Context, file: str, doc: str = "",
 
 @server.tool(annotations=CHANGE)
 def assemble(steps: List[Dict[str, Any]], doc: str = "",
-             dry_run: bool = False) -> Any:
+             dry_run: bool = False, request_id: str = "") -> Any:
     """Many placements and constraints in one call, as one change: every
     step or none, one undo step. steps is a list, each one tool with its
     own arguments: {"place_component": {"file": ..., "name": ...}},
     {"constrain": {"a": ..., "b": ..., "kind": "insert"}}, or
     {"create_component": {...}}. Use it for a part and its constraints,
-    or eight screws: a failure names the step and keeps nothing."""
+    or eight screws: a failure names the step and keeps nothing. Repeated
+    with the same request_id (yours), it is never done twice."""
     return _call("assemble", steps=steps, doc=doc or None,
-                 dry_run=dry_run or None,
+                 dry_run=dry_run or None, request_id=request_id or None,
                  expected_revision=None if dry_run else _changing(doc))
 
 
@@ -2433,7 +2471,7 @@ def library(action: str, doc: str = "", folder: str = "",
 
 @server.tool(annotations=READ)
 def bom(doc: str = "", structure: str = "both", offset: int = 0,
-        limit: int = 0) -> Any:
+        limit: int = 0, match: str = "", count_only: bool = False) -> Any:
     """The bill of materials of an assembly: `flat` (every part, counted
     through sub-assemblies) and/or `structured` (one line per file, a
     sub-assembly's parts under it as children); structure is flat,
@@ -2444,8 +2482,11 @@ def bom(doc: str = "", structure: str = "both", offset: int = 0,
     lists are paged (200 top-level rows by default). For each list, use
     paging.flat.next_offset or paging.structured.next_offset with the
     corresponding structure. Children stay with their parent. Totals
-    cover the complete assembly."""
-    return safety.page(_call("bom", doc=doc or None, structure=structure),
+    cover the complete assembly. match keeps rows with that text (wildcards
+    allowed); count_only gives only the counts and totals."""
+    return safety.page(safety.narrow(
+                           _call("bom", doc=doc or None, structure=structure),
+                           ("flat", "structured"), match, count_only),
                        ("flat", "structured"), offset, limit, 200)
 
 
@@ -3404,21 +3445,24 @@ def frame_treat(frame: str, doc: str = "", kind: str = "miter",
 async def cut_list(ctx: Context, doc: str = "", frame: str = "",
                    path: str = "", overwrite: bool = False,
                    confirm: bool = False, offset: int = 0,
-                   limit: int = 0) -> Any:
+                   limit: int = 0, match: str = "",
+                   count_only: bool = False) -> Any:
     """What to cut: every straight frame member grouped by profile,
     length (the longest it is, mitres included), the angle each end is cut
     away from square, and quantity, with the mass of one, and totals per
     profile (pieces, length, mass). All the assembly's frames, or one
     (`frame`). With an absolute `path` ending in .csv it also writes the
     list for the saw (an existing file needs overwrite=true and the user's
-    yes, or confirm=true). offset and limit page the rows of a long list.
+    yes, or confirm=true). offset and limit page the rows of a long list;
+    match and count_only narrow it (as bom's).
     Pipes have their own cut list in the app."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
     if bad:
         return bad
     got = await _blocking("cut_list", doc=doc or None, frame=frame or None,
                           path=path or None, overwrite=overwrite)
-    return safety.page(got, ("rows",), offset, limit, 200)
+    return safety.page(safety.narrow(got, ("rows",), match, count_only),
+                       ("rows",), offset, limit, 200)
 
 
 @server.tool(annotations=READ)

@@ -233,6 +233,59 @@ def size_of(data: Any) -> int:
     return len(json.dumps(data, ensure_ascii=False, default=str))
 
 
+def narrow(result: Any, keys: Iterable[str], match: str = "",
+           count_only: bool = False) -> Any:
+    """The lists named by ``keys`` cut to what was asked for: the rows with
+    ``match`` in one of their words (a wildcard pattern when it has * or
+    ?), or only how many rows there are, by kind."""
+    if not isinstance(result, dict) or not (match or count_only):
+        return result
+    import fnmatch
+    out = dict(result)
+    want = str(match).strip().lower()
+    wild = any(c in want for c in "*?")
+
+    def said(row) -> Iterable[str]:
+        for key, value in row.items():
+            if isinstance(value, str):
+                yield (value.replace("\\", "/").rsplit("/", 1)[-1]
+                       if key in ("path", "file") else value).lower()
+            elif key == "children" and isinstance(value, list):
+                for child in value:
+                    if isinstance(child, dict):
+                        yield from said(child)
+
+    def fits(row) -> bool:
+        return isinstance(row, dict) and any(
+            fnmatch.fnmatch(word, want) or fnmatch.fnmatch(
+                word, "*" + want + "*") if wild else want in word
+            for word in said(row))
+    counts: Dict[str, Any] = {}
+    for key in keys:
+        rows = out.get(key)
+        if not isinstance(rows, list):
+            continue
+        if want:
+            rows = out[key] = [r for r in rows if fits(r)]
+        counts[key] = {"count": len(rows), "of": len(result[key])} \
+            if want else {"count": len(rows)}
+        kinds: Dict[str, int] = {}
+        for row in rows:
+            kind = row.get("type") or row.get("kind") \
+                if isinstance(row, dict) else None
+            if isinstance(kind, str):
+                kinds[kind] = kinds.get(kind, 0) + 1
+        if kinds and count_only:
+            counts[key]["by_type"] = dict(sorted(
+                kinds.items(), key=lambda kv: -kv[1]))
+        if count_only:
+            del out[key]
+    if want:
+        out["match"] = match
+    out["counts"] = counts
+    return out
+
+
 def page(result: Any, keys: Iterable[str], offset: int = 0,
          limit: int = 0, default_limit: int = 0,
          max_bytes: int = 0, also: Iterable[str] = ()) -> Any:

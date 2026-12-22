@@ -843,12 +843,14 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
                 width: int = 800, height: int = 600, hidden: bool = True,
                 highlight_edges: Any = None, highlight: Any = None,
                 style: str = "lines", section: Any = None, focus: Any = None,
-                up: Any = None, lighting: str = "default"
-                ) -> Dict[str, Any]:
+                up: Any = None, lighting: str = "default",
+                labels: Any = None) -> Dict[str, Any]:
     entry = ws.get(doc)
     if entry.doc_type == "drawing":
         raise BridgeError("WRONG_TYPE", "%s is a drawing" % entry.handle,
                           ["drawing_render() shows a drawing's sheet."])
+    if labels and style == "lines":
+        style = "shaded_edges"          # names go on a shaded picture
     if style not in ("lines", "shaded", "shaded_edges"):
         raise BridgeError("BAD_VALUE", "unknown style %r" % style,
                           ["Use lines, shaded or shaded_edges."])
@@ -894,7 +896,8 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
         png, info = shade.render_items(
             items, direction, up, (width, height),
             edges=style == "shaded_edges", section=section, highlight=lit,
-            focus=box, lighting=lighting)
+            focus=box, lighting=lighting,
+            tags=_picture_tags(entry, items, labels) if labels else None)
         info["view"] = view if isinstance(view, str) else list(view)
     info.update(direction=list(direction), up=list(up), lighting=lighting)
     info["style"] = style
@@ -964,21 +967,71 @@ def _drawn_items(entry: Entry, moment=None) -> List[Dict[str, Any]]:
     return out
 
 
-def feature_box(entry: Entry, name: str) -> Optional[List[float]]:
-    """The box round the faces a feature of a part made, found by the
-    feature's name: what "show me the bearing seat" zooms to."""
+MOST_NAMES = 40         # past this many, numbers are written instead
+
+
+def _picture_tags(entry: Entry, items, labels: Any) -> List[Dict[str, Any]]:
+    """What to write on a picture. True or "names": an assembly's
+    components, a part's solids, or a part of one solid's features;
+    "numbers": the same, numbered; or a list of references."""
+    if isinstance(labels, (list, tuple)):
+        res = refs.resolver_for(entry)
+        out = []
+        for ref in labels:
+            if any(it["name"] == ref for it in items):
+                out.append({"name": ref, "items": [
+                    n for n, it in enumerate(items) if it["name"] == ref]})
+                continue
+            faces = _feature_faces(entry, str(ref))
+            if not faces:
+                faces = res.resolve(ref, "labels", ("face", "body")).shapes
+            out.append({"name": str(ref), "shapes": faces})
+        return out
+    if labels not in (True, "names", "numbers"):
+        raise BridgeError("BAD_VALUE", "labels is true, \"numbers\" or a "
+                          "list of components, features or face references")
+    out = []
+    if entry.doc_type == "assembly":
+        for name in dict.fromkeys(it["name"] for it in items):
+            out.append({"name": name, "items": [
+                n for n, it in enumerate(items) if it["name"] == name]})
+    else:
+        d = entry.document
+        solids = [b for b in d.bodies if getattr(b, "shape", None)
+                  is not None]
+        if len(solids) > 1:
+            out = [{"name": b.name, "shapes": [b.shape]} for b in solids]
+        else:
+            for f in d.features:
+                faces = _feature_faces(entry, f.name)
+                if faces:
+                    out.append({"name": f.name, "shapes": faces})
+    if labels == "numbers" or len(out) > MOST_NAMES:
+        for n, tag in enumerate(out, 1):
+            tag["text"] = str(n)
+    return out
+
+
+def _feature_faces(entry: Entry, name: str) -> List[Any]:
+    """The faces of a part that a feature, by its name, made."""
     from ..core import provenance
     if entry.doc_type != "part":
-        return None
+        return []
     d = entry.document
     feature = next((f for f in d.features if f.name == name), None)
     shape = d.shape
     if feature is None or shape is None:
-        return None
+        return []
     mark = "%d:" % feature.id
-    faces = [f for f in kernel.faces(shape)
-             if any(r.startswith(mark)
-                    for r in provenance.roles_of(shape, f))]
+    return [f for f in kernel.faces(shape)
+            if any(r.startswith(mark)
+                   for r in provenance.roles_of(shape, f))]
+
+
+def feature_box(entry: Entry, name: str) -> Optional[List[float]]:
+    """The box round the faces a feature of a part made, found by the
+    feature's name: what "show me the bearing seat" zooms to."""
+    faces = _feature_faces(entry, name)
     if not faces:
         return None
     box = kernel.exact_bounding_box(kernel.compound(faces))
@@ -1071,9 +1124,11 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
             new_errors = [(fid, msg) for fid, msg in new_errors
                           if fid not in waiting]
             if new_errors:
+                fits = getattr(d.feature(new_errors[0][0]), "largest", None)
                 raise BridgeError(
                     "FEATURE_FAILED", new_errors[0][1],
-                    classify(RuntimeError(new_errors[0][1]))["hints"])
+                    classify(RuntimeError(new_errors[0][1]))["hints"],
+                    **({"largest_mm": round(fits, 6)} if fits else {}))
             # a feature meant to change the solid that left it exactly as
             # it was is reported, never passed off as done (agents' tools
             # elsewhere report success on a cut that cut nothing)
@@ -2029,15 +2084,112 @@ def script_apply(ws: Workspace, plan: Dict[str, Any], doc: str = "",
 # ---------------------------------------------------------------- dispatch
 
 
+ANSWERS_KEPT = 30       # changes a host can still answer again
+
+
+def _asked(ws: Workspace, method: str, params: Dict[str, Any]
+           ) -> Tuple[Optional[Entry], str]:
+    """The document a request is about, and the request itself as a key."""
+    entry = None
+    if ws.entries:
+        try:
+            entry = ws.get(params.get("doc") or None)
+        except BridgeError:
+            pass
+    said = {k: v for k, v in params.items()
+            if k not in ("doc", "expected_revision", "app_open")}
+    return entry, json.dumps([method, entry.handle if entry else "", said],
+                             sort_keys=True, default=str)
+
+
+def _answered(ws: Workspace, method: str, params: Dict[str, Any], entry,
+              key: str, request_id: str, unanswered: bool
+              ) -> Optional[Dict[str, Any]]:
+    """What a change that was already made answered, when this request is
+    that one sent again because its answer got lost; else None.
+
+    It is the same request when it carries the same request_id; when the
+    server knows nobody got the answer; when it expects the revision the
+    first one started from; or when it is a build that added features and
+    nothing has happened since (the same ops twice in a row are a retry:
+    they would lay the same solid on itself)."""
+    held = getattr(ws, "answers", {}).get(request_id or key)
+    if held is None and request_id:
+        return None
+    if held is None or (request_id and held["key"] != key):
+        if held is not None:
+            raise BridgeError(
+                "BAD_VALUE", "request_id %r was another request"
+                % request_id, ["Use a new request_id for a new request, and "
+                               "the same one only to repeat it."])
+        return None
+    if not request_id:
+        if entry is None or held["doc"] != entry.handle \
+                or held["after"] != entry.revision:
+            return None
+        expected = params.get("expected_revision")
+        if not (unanswered or (expected is not None
+                               and int(expected) == held["before"])
+                or (method == "build" and held["result"].get("created"))):
+            return None
+    again = dict(held["result"], repeated=True)
+    if entry is not None and held["doc"] == entry.handle:
+        again["revision"] = entry.revision
+    again["notes"] = list(again.get("notes") or []) + [
+        "this same request was already done, so nothing was done twice: "
+        "this is its answer. To really do it again, change something in it "
+        "(a name)"]
+    return again
+
+
+def _keep_answer(ws, key, request_id, doc, before, after, result) -> None:
+    from collections import OrderedDict
+    answers = getattr(ws, "answers", None)
+    if answers is None:
+        answers = ws.answers = OrderedDict()
+    held = {"key": key, "doc": doc, "before": before, "after": after,
+            "result": result}
+    for name in filter(None, (key, request_id)):
+        answers[name] = held
+        answers.move_to_end(name)
+    while len(answers) > ANSWERS_KEPT:
+        answers.popitem(last=False)
+
+
 def call(ws: Workspace, method: str, params: Dict[str, Any]
          ) -> Dict[str, Any]:
     fn = OPS.get(method)
     if fn is None:
         raise BridgeError("UNKNOWN_METHOD", "no method %r" % method,
                           ["Methods: %s" % ", ".join(sorted(OPS))])
+    params = dict(params or {})
+    request_id = str(params.pop("request_id", "") or "")
+    unanswered = bool(params.pop("unanswered", False))
+    dry = bool(params.get("dry_run"))
+    entry, key = _asked(ws, method, params)
+    before = entry.revision if entry is not None else None
+    if not dry:
+        again = _answered(ws, method, params, entry, key, request_id,
+                          unanswered)
+        if again is not None:
+            return again
+    result = _call(ws, method, fn, params)
+    if not dry and isinstance(result, dict) and result.get("ok", True) \
+            and "png_base64" not in result:
+        if entry is not None and ws.entries.get(entry.handle) is entry \
+                and entry.revision != before:
+            _keep_answer(ws, key, request_id, entry.handle, before,
+                         entry.revision, result)
+        elif request_id:
+            _keep_answer(ws, key, request_id, "", None, None, result)
+    return result
+
+
+def _call(ws: Workspace, method: str, fn, params: Dict[str, Any]
+          ) -> Dict[str, Any]:
     from . import codepolicy
     del codepolicy.pending[:]
-    result = fn(ws, **(params or {}))
+    result = fn(ws, **params)
     # agent code this call left waiting for the user, for the server to
     # ask about (codepolicy, "asking first"); a dry run kept nothing
     if codepolicy.pending and isinstance(result, dict) and             not result.get("dry_run"):

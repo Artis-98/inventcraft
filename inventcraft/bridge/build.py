@@ -645,7 +645,14 @@ class Build:
         sugar = getattr(self, "sugar_%s" % type_name, None)
         if sugar is not None:
             sugar(spec, feature, new=True)
+        wanted = feature.name if spec.get("name") else ""
+        if wanted:
+            self._own_name(feature)
         self.doc.add_feature(feature)
+        if wanted and feature.name != wanted:
+            self.notes.append("%s is taken, so this %s is named %s"
+                              % (wanted, type_name, feature.name))
+        self._say_overlap(spec, feature)
         if isinstance(feature, SketchFeature):
             feature.sketch.name = feature.name
             pending = getattr(feature, "_names", None)
@@ -653,6 +660,44 @@ class Build:
                 self.sketch_names[feature.id] = pending
                 del feature._names
         self._record(spec, feature)
+
+    def _own_name(self, feature) -> None:
+        """A feature given the name its own sketch was given a moment ago
+        keeps it, and the sketch becomes "Plate sketch": what is meant by
+        Plate from then on is the plate."""
+        taken = next((f for f in self.doc.features
+                      if f.name == feature.name), None)
+        if not isinstance(taken, SketchFeature) \
+                or isinstance(feature, SketchFeature):
+            return
+        mine = next((c for c in self.created if c["id"] == taken.id), None)
+        if mine is None:
+            return
+        taken.name = self.doc.unique_name("%s sketch" % taken.name)
+        taken.sketch.name = mine["name"] = taken.name
+        for said in getattr(self, "sketch_dof", []):
+            if said.get("name") == feature.name:
+                said["name"] = taken.name
+        self.notes.append("the sketch %s is now %s, so the %s has the name"
+                          % (feature.name, taken.name, feature.type_name))
+
+    def _say_overlap(self, spec, feature) -> None:
+        """Shapes that cross in a sketch taken whole are one outline: said,
+        since a circle meant as a hole may be hanging over the edge."""
+        sid = getattr(feature, "sketch_id", 0)
+        if not sid or "profiles" not in ir.kinds(spec["op"]) \
+                or getattr(feature, "profiles", None):
+            return
+        held = self.doc.feature(sid)
+        if not isinstance(held, SketchFeature):
+            return
+        n = kernel.overlapping_shapes(held.sketch)
+        if n:
+            self.notes.append(
+                "%d shapes in %s overlap: %s takes them as one outline. For "
+                "only some of it say profiles: {\"at\": [x, y]} points, or "
+                "\"$sketch.region[0]\"; sketch_status lists the regions"
+                % (n, held.name, feature.name))
 
     def sugar_extrude(self, spec, feature, new=False) -> None:
         op = spec.get("operation")

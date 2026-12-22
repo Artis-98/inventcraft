@@ -856,7 +856,8 @@ class AgentBridge(QtCore.QObject):
         ws.sync()
         local = getattr(self, "_op_" + method, None)
         if local is not None:
-            return local(**params)
+            return local(**{k: v for k, v in params.items()
+                            if k not in ("request_id", "unanswered")})
         if method not in ops.OPS:
             return ops.call(ws, method, params)            # UNKNOWN_METHOD
         if method == "studio" and params.get("action") == "film":

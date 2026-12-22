@@ -29,6 +29,14 @@ class FeatureError(RuntimeError):
     """A feature could not be built."""
 
 
+def _too_large(name: str, exc: KernelError) -> FeatureError:
+    """A round or chamfer that would not go on, with the size that would."""
+    text = "%s: %s" % (name, exc)
+    if exc.largest:
+        text += ". The largest that fits is %g" % exc.largest
+    return FeatureError(text)
+
+
 # ==========================================================================
 
 
@@ -3782,7 +3790,10 @@ class FilletFeature(Feature):
     # edges picked by a rule rather than a click; see edgequery
     query: Any = None
 
+    largest = None          # after a failed build: the radius that would do
+
     def build(self, ctx: BuildContext) -> None:
+        self.largest = None
         body = ctx.require_shape(self.name)
         r = ctx.evaluate(self.radius, "%s radius" % self.name)
         r2 = (ctx.evaluate(self.radius2, "%s end radius" % self.name)
@@ -3814,7 +3825,8 @@ class FilletFeature(Feature):
                                       self.id)
                 owner.shape = result
         except KernelError as exc:
-            raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            self.largest = exc.largest
+            raise _too_large(self.name, exc) from exc
         if not self.all_edges:
             ctx.edge_ops[self.id] = ("fillet", r, list(targets))
 
@@ -3858,7 +3870,10 @@ class ChamferFeature(Feature):
     # edges picked by a rule rather than a click; see edgequery
     query: Any = None
 
+    largest = None          # after a failed build: the distance that would
+
     def build(self, ctx: BuildContext) -> None:
+        self.largest = None
         body = ctx.require_shape(self.name)
         d = ctx.evaluate(self.distance, "%s distance" % self.name)
         d2 = (ctx.evaluate(self.distance2, "%s second distance" % self.name)
@@ -3888,7 +3903,8 @@ class ChamferFeature(Feature):
                                       self.id)
                 owner.shape = result
         except KernelError as exc:
-            raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            self.largest = exc.largest
+            raise _too_large(self.name, exc) from exc
         if not self.all_edges:
             ctx.edge_ops[self.id] = ("chamfer", d, list(targets))
 
