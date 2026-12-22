@@ -2258,6 +2258,10 @@ class ProfileSelection:
 
     items: List[Tuple[int, float, float]] = field(default_factory=list)
     tolerance: float = 2.0
+    # what bounds each, the ids of the sketch's curves, learnt as it is
+    # built: a region a size moves far away is found again by these
+    bounds: Dict[Tuple[int, float, float], Tuple[int, ...]] = field(
+        default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.items)
@@ -2297,16 +2301,32 @@ class ProfileSelection:
                 seen.append(sketch_id)
         return seen
 
-    def to_list(self) -> List[List[float]]:
-        return [[e[0], e[1], e[2]] for e in self.items]
+    def follow(self, entry, centre, bounds) -> None:
+        """The region an entry stands for is here now, bounded by these."""
+        now = (entry[0], float(centre[0]), float(centre[1]))
+        if math.dist(now[1:], entry[1:]) < 1e-6:
+            now = tuple(entry)
+        elif now in self.items:
+            return
+        self.items[self.items.index(entry)] = now
+        self.bounds.pop(tuple(entry), None)
+        if bounds:
+            self.bounds[now] = tuple(bounds)
+
+    def to_list(self) -> List[List[Any]]:
+        return [[e[0], e[1], e[2]] + ([list(self.bounds[tuple(e)])]
+                                      if self.bounds.get(tuple(e)) else [])
+                for e in self.items]
 
     @classmethod
     def from_list(cls, data) -> "ProfileSelection":
         out = cls()
         for entry in (data or []):
             if len(entry) >= 3:
-                out.items.append((int(entry[0]), float(entry[1]),
-                                  float(entry[2])))
+                item = (int(entry[0]), float(entry[1]), float(entry[2]))
+                out.items.append(item)
+                if len(entry) > 3 and entry[3]:
+                    out.bounds[item] = tuple(int(i) for i in entry[3])
         return out
 
 
@@ -2352,12 +2372,29 @@ def resolve_profile(ctx: BuildContext, profiles: ProfileSelection,
 
     available = collect_regions(ctx)
 
+    def bounds_of(region) -> Tuple[int, ...]:
+        if "bounds" not in region:
+            region["bounds"] = kernel.region_bounds(region["face"],
+                                                    region["sketch"])
+        return region["bounds"]
+
     chosen: List[Dict[str, Any]] = []
-    for wanted_sketch, u, v in profiles:
+    for entry in list(profiles):
+        wanted_sketch, u, v = entry
+        here = sorted((r for r in available
+                       if r["sketch_id"] == wanted_sketch),
+                      key=lambda r: math.dist((u, v), r["centre"]))
+        known = profiles.bounds.get(tuple(entry))
+        # the one with the same curves round it, nearest first
+        same = next((r for r in here if bounds_of(r) == known), None) \
+            if known else None
+        if same is not None:
+            if same not in chosen:
+                chosen.append(same)
+                profiles.follow(entry, same["centre"], known)
+            continue
         best, best_distance = None, math.inf
-        for region in available:
-            if region["sketch_id"] != wanted_sketch:
-                continue
+        for region in here:
             distance = math.dist((u, v), region["centre"])
             # a large region's identity point can travel a long way when a
             # parameter changes; a small one must not be mistaken for its
@@ -2368,6 +2405,7 @@ def resolve_profile(ctx: BuildContext, profiles: ProfileSelection,
                 best, best_distance = region, distance
         if best is not None and best not in chosen:
             chosen.append(best)
+            profiles.follow(entry, (u, v), bounds_of(best))
 
     if not chosen:
         raise FeatureError(
@@ -2735,11 +2773,12 @@ class LoftFeature(Feature):
 
     def build(self, ctx: BuildContext) -> None:
         profiles = []
-        for sid, u, v in (self.profiles if self.profiles else []):
-            one = ProfileSelection()
-            one.tolerance = self.profiles.tolerance
-            one.items.append((sid, u, v))
+        for i, entry in enumerate(list(self.profiles)):
+            one = ProfileSelection(items=[entry],
+                                   tolerance=self.profiles.tolerance,
+                                   bounds=self.profiles.bounds)
             face, _plane = resolve_profile(ctx, one, self.name)
+            self.profiles.items[i] = one.items[0]
             profiles.append(face)
         for sid in ([] if self.profiles else self.sections):
             sketch = ctx.sketches.get(sid)

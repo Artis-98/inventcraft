@@ -32,11 +32,8 @@ import math
 from typing import Any, Dict, List, Optional, Sequence
 
 from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.GeomAbs import GeomAbs_CurveType
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
-from OCP.TopExp import TopExp
-from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
 from OCP.TopoDS import TopoDS
 
 from . import kernel
@@ -71,16 +68,16 @@ def _axis(text: str):
 def _seams(shape) -> List[Any]:
     """Edges that are only a seam of the one face they belong to."""
     found = []
-    ancestry = TopTools_IndexedDataMapOfShapeListOfShape()
-    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestry)
-    for i in range(1, ancestry.Extent() + 1):
-        edge = TopoDS.Edge_s(ancestry.FindKey(i))
-        faces = list(ancestry.FindFromIndex(i))
-        for face in faces:
+    for face in kernel.faces(shape):
+        face = TopoDS.Face_s(face)
+        if BRepAdaptor_Surface(face, False).GetType() \
+                == GeomAbs_SurfaceType.GeomAbs_Plane:
+            continue            # a flat face never meets itself
+        for edge in kernel.edges(face):
+            edge = TopoDS.Edge_s(edge)
             try:
-                if BRep_Tool.IsClosed_s(edge, TopoDS.Face_s(face)):
+                if BRep_Tool.IsClosed_s(edge, face):
                     found.append(edge)
-                    break
             except Exception:
                 pass
     return found

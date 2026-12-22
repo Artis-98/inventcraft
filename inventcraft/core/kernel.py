@@ -1994,6 +1994,61 @@ def sketch_regions(sketch: Sketch) -> List[Dict[str, Any]]:
     return out
 
 
+def region_bounds(face: TopoDS_Shape, sketch: Sketch) -> Tuple[int, ...]:
+    """Which of the sketch's curves a region's outline runs along, by id.
+
+    A size changed moves a region but not what bounds it, so this is what
+    finds a picked region again wherever it went.  Empty for text, whose
+    outline is no curve of the sketch."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    middles = []
+    for edge in edges(face):
+        try:
+            curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+            at = curve.Value((curve.FirstParameter()
+                              + curve.LastParameter()) / 2.0)
+        except Exception:                               # noqa: BLE001
+            return ()
+        middles.append(sketch.plane.to_2d((at.X(), at.Y(), at.Z())))
+    left = set(range(len(middles)))
+    out = []
+    for eid, ent in sketch.entities.items():
+        if ent.construction:
+            continue
+        on = set()
+        if ent.kind == "line":
+            a, b = (sketch.points[p] for p in ent.points[:2])
+            dx, dy = b.x - a.x, b.y - a.y
+            size = dx * dx + dy * dy
+            if size < 1e-18:
+                continue
+            for i, (x, y) in enumerate(middles):
+                t = ((x - a.x) * dx + (y - a.y) * dy) / size
+                if -1e-9 <= t <= 1.0 + 1e-9 and math.hypot(
+                        a.x + t * dx - x, a.y + t * dy - y) < 1e-5:
+                    on.add(i)
+        elif ent.kind == "circle":
+            c = sketch.points[ent.points[0]]
+            on = {i for i, (x, y) in enumerate(middles)
+                  if abs(math.hypot(x - c.x, y - c.y) - ent.radius) < 1e-5}
+        else:
+            from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+            edge = _sketch_edge(sketch, eid)
+            if edge is None:
+                continue
+            for i, (x, y) in enumerate(middles):
+                dot = BRepBuilderAPI_MakeVertex(
+                    pnt(sketch.plane.to_3d(x, y))).Vertex()
+                probe = BRepExtrema_DistShapeShape(dot, edge)
+                if probe.IsDone() and probe.Value() < 1e-5:
+                    on.add(i)
+        if on:
+            out.append(eid)
+            left -= on
+    # an outline part of which nothing accounts for cannot be told by it
+    return () if left else tuple(sorted(out))
+
+
 def _inside_point(face: TopoDS_Face, sketch: Sketch) -> Tuple[float, float]:
     """A point that really lies on the face, in sketch coordinates.
 
