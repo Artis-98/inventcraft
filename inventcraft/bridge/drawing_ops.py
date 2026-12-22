@@ -37,6 +37,7 @@ from ..core import bom as core_bom
 from ..core import drawing as dwg
 from ..core import fileformat, hlr, kernel, templates
 from ..core import views as viewgen
+from ..core import balloons as core_balloons
 from ..core.drawing import (ALIGNED, BALLOON, BASE, CENTRE_MARK, CENTRELINE,
                             DETAIL, DIAMETER, DrawingDocument, LEADER, LINEAR,
                             NOTE, PROJECTED, RADIUS, SECTION, Annotation,
@@ -406,6 +407,8 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
     elif n.kind == BALLOON:
         out["item"] = n.item
         out["component"] = os.path.basename(n.component)
+        if n.attached:
+            out["attached"] = [os.path.basename(c) for c in n.attached]
     else:
         out["text"] = n.text
     if n.sick:
@@ -1659,31 +1662,7 @@ def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
             raise BridgeError("VIEW_FAILED", "parts list: %s" % table.error)
         added: List[Annotation] = []
         if balloons:
-            existing = {a.component for a in sh.annotations_for(v.id)
-                        if a.kind == BALLOON}
-            pbox = v.projection.box
-            cx, cy = (pbox[0] + pbox[2]) / 2.0, (pbox[1] + pbox[3]) / 2.0
-            ring = max(pbox[2] - pbox[0], pbox[3] - pbox[1]) * 0.62 + 16.0
-            for index, target in enumerate(targets):
-                if target[0] in existing:
-                    continue
-                angle = math.pi * 0.75 - 2.0 * math.pi * index / max(
-                    len(targets), 1)
-                seat = (cx + math.cos(angle) * ring,
-                        cy + math.sin(angle) * ring)
-                # inside the frame, not off the paper
-                frame = frame_of(d, sh)
-                seat = (min(max(v.x + seat[0], frame[0] + 6.0),
-                            frame[2] - 6.0) - v.x,
-                        min(max(v.y + seat[1], frame[1] + 6.0),
-                            frame[3] - 6.0) - v.y)
-                point = viewgen.nearest_corner(target, seat)
-                note = Annotation(
-                    kind=BALLOON, view=v.id, points=[[point[0], point[1]]],
-                    offset=[seat[0] - point[0], seat[1] - point[1]],
-                    component=target[0])
-                d.add_annotation(sh, note)
-                added.append(note)
+            added = core_balloons.add(d, sh, v, targets)
             _rebuild(entry)
         return table, added
 
@@ -1695,7 +1674,7 @@ def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
                  "material": r.material, "mass": r.mass}
                 for r in table.rows]
         return {"parts_list": {"id": table.id, "rows": rows},
-                "balloons": len(added),
+                "balloons": sum(1 + len(n.attached) for n in added),
                 "summary": "parts list of %d item%s%s | rev @REV@" % (
                     len(rows), "" if len(rows) == 1 else "s",
                     (" | %d balloon%s" % (len(added), "" if len(added) == 1

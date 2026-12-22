@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui
 
 from ..core import drawing as dwg
+from ..core.balloons import attach_way
 from ..core import hlr
 from .theme import C
 from ..core.drawing import (
@@ -1030,16 +1031,32 @@ def _balloon(painter, doc, sheet, view, note, layout, at, colour) -> None:
         _arrow_head(painter, a, -dx, -dy,
                     layout.pen_width(style.arrow_size) * 1.2)
 
+    _bubble(painter, layout, view, note.shape, at, seat, radius, number,
+            style, colour)
+    # those attached to it, side by side and straight on from the first
+    way = attach_way(note.offset)
+    for component in note.attached:
+        number = str(doc.item_of(sheet, component) or "?")
+        wide = max(3.6, 2.0 + 1.5 * len(number))
+        seat = (seat[0] + way[0] * (radius + wide),
+                seat[1] + way[1] * (radius + wide))
+        radius = wide
+        _bubble(painter, layout, view, note.shape, at, seat, radius,
+                number, style, colour)
+
+
+def _bubble(painter, layout, view, shape, at, seat, radius, number, style,
+            colour) -> None:
     centre = QtCore.QPointF(*at(seat))
     device_r = radius * layout.scale
     painter.setBrush(QtGui.QBrush(QtGui.QColor(PAPER)))
-    if note.shape == "hex":
+    if shape == "hex":
         points = [QtCore.QPointF(
             centre.x() + device_r * math.cos(math.radians(30 + 60 * i)),
             centre.y() + device_r * math.sin(math.radians(30 + 60 * i)))
             for i in range(6)]
         painter.drawPolygon(QtGui.QPolygonF(points))
-    elif note.shape == "square":
+    elif shape == "square":
         painter.drawRect(QtCore.QRectF(centre.x() - device_r,
                                        centre.y() - device_r,
                                        device_r * 2, device_r * 2))

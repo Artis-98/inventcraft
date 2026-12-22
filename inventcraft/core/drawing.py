@@ -1324,6 +1324,8 @@ class Annotation:
     # time, so renumbering the list renumbers the balloons with it.
     component: str = ""
     item: int = 0
+    # the files whose balloons share this one's leader (Attach Balloon)
+    attached: List[str] = field(default_factory=list)
     shape: str = ""             # "" is round; "hex" and "square" also exist
     # a linear dimension: "x" reads across the page, "y" up it, and "" lets
     # the points decide, as every dimension did before it could be chosen
@@ -1376,6 +1378,8 @@ class Annotation:
             extra["valign"] = self.valign
         if self.frame:
             extra["frame"] = True
+        if self.attached:
+            extra["attached"] = list(self.attached)
         if self.tolerance:
             extra.update({"tolerance": self.tolerance, "upper": self.upper,
                           "lower": self.lower, "fit": self.fit})
@@ -1406,6 +1410,7 @@ class Annotation:
                    sick=bool(d.get("sick", False)),
                    component=str(d.get("component", "")),
                    item=int(d.get("item", 0)),
+                   attached=[str(p) for p in d.get("attached") or []],
                    shape=str(d.get("shape", "")),
                    axis=str(d.get("axis", "")),
                    font=str(d.get("font", "")),
@@ -2332,13 +2337,22 @@ class DrawingDocument:
         """
         if note.kind != BALLOON or not note.component:
             return note.item
+        return self.item_of(sheet, note.component) or note.item
+
+    def item_of(self, sheet: Sheet, component: str) -> int:
+        """A file's item number in the sheet's parts list, or 0."""
         for table in sheet.parts_lists:
             if table.kind != "parts":
                 continue
-            row = bom.row_for_key(table.rows, note.component)
+            row = bom.row_for_key(table.rows, component)
             if row is not None:
                 return row.item
-        return note.item
+        return 0
+
+    def balloon_numbers(self, sheet: Sheet, note: Annotation) -> List[int]:
+        """A balloon's own number and those attached to it."""
+        return [self.balloon_number(sheet, note)] + [
+            self.item_of(sheet, c) for c in note.attached]
 
     # ------------------------------------------------------------ references
 

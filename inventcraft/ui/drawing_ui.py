@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
+from ..core import balloons
 from ..core import bom, drawing as dwg, fileformat, hlr, kernel
 from ..core import templates, viewsetup
 from ..core import views as viewgen
@@ -1538,6 +1539,50 @@ class DrawingController(QtCore.QObject):
         self.host.status_message.setText(
             "Balloon added - drag it to place it.")
 
+    def _balloon_note(self, ident: int):
+        sheet = self.document.active() if self.document else None
+        return next((a for a in (sheet.annotations if sheet else ())
+                     if a.id == ident and a.kind == dwg.BALLOON), None)
+
+    def _fill_attach(self, menu, note) -> None:
+        """The view's parts, to put another's balloon on this leader."""
+        menu.clear()
+        doc = self.document
+        sheet = doc.active()
+        view = sheet.view(note.view)
+        have = [note.component] + list(note.attached)
+        targets = self.generator.balloon_targets(doc, sheet, view) \
+            if view is not None else []
+        for path in sorted({t[0] for t in targets if t[0] not in have},
+                           key=lambda p: doc.item_of(sheet, p)):
+            item = doc.item_of(sheet, path)
+            name = os.path.splitext(os.path.basename(path))[0]
+            menu.addAction(
+                ("%d   %s" % (item, name)) if item else name,
+                lambda p=path: self.attach_balloon(note, p))
+        if menu.isEmpty():
+            menu.addAction("No other parts").setEnabled(False)
+
+    def attach_balloon(self, note, component: Optional[str]) -> None:
+        """Another part's balloon beside this one, on the same leader; its
+        own, if it had one on the view, goes.  None takes them all off."""
+        doc = self.document
+        sheet = doc.active()
+        doc.push_undo()
+        note = self._balloon_note(note.id) or note
+        if component is None:
+            note.attached = []
+        else:
+            note.attached = note.attached + [component]
+            for other in [a for a in sheet.annotations_for(note.view)
+                          if a.kind == dwg.BALLOON and a.id != note.id
+                          and a.component == component and not a.attached]:
+                doc.remove_annotation(sheet, other.id)
+        doc.modified = True
+        self.canvas.update()
+        self.browser.refresh()
+        self.host.update_title()
+
     def arrange_balloons(self, view_id: Optional[int] = None) -> int:
         """Tidy a view's balloons into two straight columns, one each
         side of it, so no leader crosses another.
@@ -1596,7 +1641,7 @@ class DrawingController(QtCore.QObject):
             # The seats go to the leaders that make the shortest leaders
             # all told: a matching that short never has two crossing, for
             # swapping the ends of any crossing pair would make it shorter.
-            order = _shortest_matching(
+            order = balloons.shortest_matching(
                 [[math.dist(item[1], seat) for seat in seats]
                  for item in items])
             for index, (note, tip, _column) in enumerate(items):
@@ -1616,12 +1661,9 @@ class DrawingController(QtCore.QObject):
         return moved
 
     def auto_balloon(self) -> None:
-        """A balloon on every component of the selected view's assembly.
-
-        The bubbles are pushed out from the middle of the view and then
-        spread around it, so they land clear of the drawing rather than on
-        top of the thing they are pointing at.
-        """
+        """A balloon on every component of the selected view's assembly:
+        round the view, clear of everything else on the sheet, and small
+        parts that sit together sharing one leader (core/balloons.py)."""
         doc, sheet, view = self._selected_view()
         if view is None or view.projection is None:
             self._complain("Select a view that has been drawn.")
@@ -1633,31 +1675,8 @@ class DrawingController(QtCore.QObject):
             return
 
         doc.push_undo()
-        existing = {a.component for a in sheet.annotations_for(view.id)
-                    if a.kind == dwg.BALLOON}
-        box = view.projection.box
-        cx = (box[0] + box[2]) / 2.0
-        cy = (box[1] + box[3]) / 2.0
-        ring = max(box[2] - box[0], box[3] - box[1]) * 0.62 + 16.0
-
-        added = 0
-        for index, target in enumerate(targets):
-            path = target[0]
-            if path in existing:
-                continue
-            # spread them evenly round the view, starting at the top left,
-            # which is where a drawing usually has room
-            angle = math.pi * 0.75 - 2.0 * math.pi * index / max(
-                len(targets), 1)
-            seat = (cx + math.cos(angle) * ring, cy + math.sin(angle) * ring)
-            point = viewgen.nearest_corner(target, seat)
-            note = Annotation(
-                kind=dwg.BALLOON, view=view.id,
-                points=[[point[0], point[1]]],
-                offset=[seat[0] - point[0], seat[1] - point[1]],
-                component=path)
-            doc.add_annotation(sheet, note)
-            added += 1
+        made = balloons.add(doc, sheet, view, targets)
+        added = sum(1 + len(note.attached) for note in made)
         self.rebuild()
         self.host.status_message.setText(
             "%d balloon(s) added." % added if added
@@ -2434,6 +2453,19 @@ class DrawingController(QtCore.QObject):
             menu.addAction("Smaller", lambda: self.size_symbol(ident, 0.8))
             menu.addAction("Delete Symbol",
                            lambda: self.delete_annotation(ident))
+            menu.addSeparator()
+        elif notes and self._balloon_note(notes[-1]) is not None:
+            note = self._balloon_note(notes[-1])
+            attach = menu.addMenu("Attach Balloon")
+            attach.aboutToShow.connect(
+                lambda: self._fill_attach(attach, note))
+            if note.attached:
+                menu.addAction("Remove Attached Balloons",
+                               lambda: self.attach_balloon(note, None))
+            menu.addAction("Edit Text...",
+                           lambda: self.edit_annotation(notes[-1]))
+            menu.addAction("Delete Balloon",
+                           lambda: self.delete_annotation(notes[-1]))
             menu.addSeparator()
         elif notes:
             menu.addAction("Edit Text...",
@@ -4466,55 +4498,6 @@ def _box_at(centre: Sequence[float], size: Sequence[float]
     half_w, half_h = size[0] / 2.0, size[1] / 2.0
     return (centre[0] - half_w, centre[1] - half_h,
             centre[0] + half_w, centre[1] + half_h)
-
-
-def _shortest_matching(cost: List[List[float]]) -> List[int]:
-    """For each row, the column it gets, so that the costs together are
-    the least they can be (the Hungarian method, for a square table)."""
-    n = len(cost)
-    if n == 0:
-        return []
-    INF = float("inf")
-    u = [0.0] * (n + 1)
-    v = [0.0] * (n + 1)
-    p = [0] * (n + 1)          # p[j]: the row matched to column j
-    way = [0] * (n + 1)
-    for i in range(1, n + 1):
-        p[0] = i
-        j0 = 0
-        least = [INF] * (n + 1)
-        used = [False] * (n + 1)
-        while True:
-            used[j0] = True
-            i0, delta, j1 = p[j0], INF, 0
-            for j in range(1, n + 1):
-                if used[j]:
-                    continue
-                cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
-                if cur < least[j]:
-                    least[j], way[j] = cur, j0
-                if least[j] < delta:
-                    delta, j1 = least[j], j
-            for j in range(n + 1):
-                if used[j]:
-                    u[p[j]] += delta
-                    v[j] -= delta
-                else:
-                    least[j] -= delta
-            j0 = j1
-            if p[j0] == 0:
-                break
-        while True:
-            j1 = way[j0]
-            p[j0] = p[j1]
-            j0 = j1
-            if j0 == 0:
-                break
-    out = [0] * n
-    for j in range(1, n + 1):
-        if p[j]:
-            out[p[j] - 1] = j - 1
-    return out
 
 
 def _descendants(sheet: Sheet, view_id: int) -> List[View]:

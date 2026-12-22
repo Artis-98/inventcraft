@@ -87,8 +87,9 @@ def inspect_sheet(entry):
         for table in sh.parts_lists:
             boxes.append(("table #%s" % table.id, table.box()))
             if table.kind != "holes":
-                balloons = {d.balloon_number(sh, a) for a in sh.annotations
-                            if a.kind == dwg.BALLOON}
+                balloons = {n for a in sh.annotations
+                            if a.kind == dwg.BALLOON
+                            for n in d.balloon_numbers(sh, a)}
                 missing = [str(row.item) for row in table.rows if row.item not in balloons]
                 if missing:
                     findings.append("%s: check BOM items without balloons: %s"
