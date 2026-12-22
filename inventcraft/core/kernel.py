@@ -885,6 +885,20 @@ def _face_key(face: TopoDS_Shape):
             round(props.Mass(), 2))
 
 
+# past this many faces a boolean's result that is sound already is taken
+# as it is: healing a 72 tooth gear's 1300 faces to find nothing wrong was
+# most of the time a boss on it took
+HEAL_FACES = 400
+
+
+def mend_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
+    """``heal_h`` for a boolean's result, left out where it is long and
+    there is nothing to do."""
+    if len(explore(shape, TopAbs_FACE)) > HEAL_FACES and sound(shape):
+        return shape, History.identity()
+    return heal_h(shape)
+
+
 def heal_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
     """``heal`` and what it did to the faces."""
     try:
@@ -2568,7 +2582,7 @@ def boolean_h(base: TopoDS_Shape, tool: TopoDS_Shape, op: str
     result = algo.Shape()
     if not is_valid(result) or not explore(result, TopAbs_SOLID):
         raise KernelError("%s removed all material" % op)
-    healed, mended = heal_h(result)
+    healed, mended = mend_h(result)
     return healed, algo_history(algo).then(mended)
 
 
@@ -2619,7 +2633,7 @@ def boolean_many_h(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
     result = algo.Shape()
     if not is_valid(result) or not explore(result, TopAbs_SOLID):
         raise KernelError("%s removed all material" % op)
-    healed, mended = heal_h(result)
+    healed, mended = mend_h(result)
     return healed, algo_history(algo).then(mended)
 
 

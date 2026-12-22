@@ -420,6 +420,21 @@ class _Lines(dict):
         xs = [p[0] for p in poly]
         ys = [p[1] for p in poly]
         self.boxes[eid] = (min(xs), min(ys), max(xs), max(ys))
+        self._held = None
+
+    _held = None
+
+    def within(self, x: float, y: float, reach: float) -> List[int]:
+        """The entities whose box is less than ``reach`` from a point, in
+        the order they were drawn: a gear's outline has a thousand."""
+        import numpy as np
+        if self._held is None:
+            self._held = (list(self.boxes), np.asarray(
+                list(self.boxes.values()), float).reshape(-1, 4))
+        ids, b = self._held
+        bx = np.maximum(np.maximum(b[:, 0] - x, x - b[:, 2]), 0.0)
+        by = np.maximum(np.maximum(b[:, 1] - y, y - b[:, 3]), 0.0)
+        return [ids[i] for i in np.nonzero(np.hypot(bx, by) < reach)[0]]
 
 
 def _polylines(sketch) -> Dict[int, List[Tuple[float, float]]]:
@@ -449,25 +464,18 @@ def _seg_distance(p, a, b) -> float:
 
 def _entity_near(sketch, point, tol: float = 0.05,
                  lines=None) -> Optional[int]:
-    best, gap = None, math.inf
+    # a polyline stands in for an arc, so the allowance follows its size;
+    # nothing further than it counts, so nothing further is measured: no
+    # point of an entity is nearer than its box
+    best, gap = None, tol + 1e-3
     if lines is None:
         lines = _polylines(sketch)
-    boxes = getattr(lines, "boxes", {})
-    x, y = point[0], point[1]
-    for eid, poly in lines.items():
-        box = boxes.get(eid)
-        if box is not None:
-            # no point of the entity is nearer than its box: one this far
-            # cannot beat the best so far, so it is not measured
-            bx = max(box[0] - x, 0.0, x - box[2])
-            by = max(box[1] - y, 0.0, y - box[3])
-            if math.hypot(bx, by) >= gap:
-                continue
+    for eid in lines.within(point[0], point[1], gap):
+        poly = lines[eid]
         d = min(_seg_distance(point, a, b) for a, b in zip(poly, poly[1:]))
         if d < gap:
             best, gap = eid, d
-    # a polyline stands in for an arc, so the allowance follows its size
-    return best if best is not None and gap < tol + 1e-3 else None
+    return best
 
 
 def entity_of_edge(sketch, edge: TopoDS_Shape,

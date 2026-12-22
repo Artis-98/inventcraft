@@ -796,7 +796,9 @@ def tool_access(doc, tool_length: float = 0.0) -> Report:
     """Room above every screw head for its key or driver: a column the
     size of the head, ``tool_length`` long (the screw's own length plus 40
     mm when 0), straight up its axis."""
+    from .leaves import flat
     report = Report("tool_access")
+    doc = flat(doc)
     live = bodies(doc)
     found = fasteners_in(doc)
     if not found:
@@ -895,11 +897,27 @@ def _radial(shape, centre, axis, rays: int = 8) -> float:
     return best
 
 
+def _insert_hint(f: Fastener, info: Dict[str, Any]) -> str:
+    """The insert a screw into printed plastic wants."""
+    if not _soft(info.get("material", "")) or (
+            info.get("spec") or {}).get("family"):
+        return ""
+    from . import standard_parts as sp
+    try:
+        row = sp.family("heat-insert").row(f.size)
+    except Exception:                                   # noqa: BLE001
+        return ""
+    return (": set an %s heat-set insert there, in a hole %g mm and %g "
+            "deep" % (f.size, row["hole"], row["length"] + 1.0))
+
+
 def fastener_check(doc) -> Report:
     """Every screw and bolt: what it clamps, how much thread it has in
     its nut or tapped hole, whether a washer is under its head on a soft
     part, room round the head, and holes too tight for it."""
+    from .leaves import flat
     report = Report("fasteners")
+    doc = flat(doc)
     live = bodies(doc)
     nuts = {}
     washers = {}
@@ -933,9 +951,12 @@ def fastener_check(doc) -> Report:
                 continue
             got: Dict[int, Tuple[float, float]] = {}
             spans = []
-            for t in np.linspace(0, 2 * math.pi, 4, endpoint=False):
-                start = f.under + r * (math.cos(t) * u + math.sin(t) * v)
-                spans += _spans(shape, start, f.axis, f.length)
+            # and close in, for an insert or a nut thinner than that
+            for out in (r, f.d / 2.0 + 0.3):
+                for t in np.linspace(0, 2 * math.pi, 4, endpoint=False):
+                    start = f.under + out * (math.cos(t) * u
+                                             + math.sin(t) * v)
+                    spans += _spans(shape, start, f.axis, f.length)
             # one stretch per part per run of material
             spans.sort()
             for a, b in spans:
@@ -1017,8 +1038,10 @@ def fastener_check(doc) -> Report:
                            [name, last.label])
             else:
                 report.add("warning", "%s sits in a clearance hole in %s "
-                           "with nothing to thread into" % (
-                               name, last.label), [name, last.label])
+                           "with nothing to thread into%s" % (
+                               name, last.label, _insert_hint(
+                                   f, part_info(_path(doc, last)))),
+                           [name, last.label])
         # holes too tight in what it passes through
         for a, b, o, shape in crossed:
             if o.id in nuts or o.id in washers or o.id == last.id:
@@ -1070,6 +1093,8 @@ def _mass_and_centre(doc, o, shape) -> Tuple[float, np.ndarray]:
 
 
 def centre_of_gravity(doc) -> Tuple[float, np.ndarray]:
+    from .leaves import flat
+    doc = flat(doc)             # each part by its own material
     total, moment = 0.0, np.zeros(3)
     for o, shape in bodies(doc):
         try:

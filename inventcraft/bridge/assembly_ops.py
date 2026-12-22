@@ -1162,6 +1162,46 @@ def _pair_patterns(allow: Any) -> List[Tuple[str, str]]:
     return out
 
 
+def _opened(d, a: int, b: int, min_volume: float, cache: Dict[str, Any]
+            ) -> Optional[List[Tuple[Any, Any, Any, float]]]:
+    """Which parts inside two overlapping components overlap, when either
+    is a sub-assembly: (part, part, their common body, its volume). None
+    where neither can be opened."""
+    from ..core.leaves import Flat, flat
+    view = cache.setdefault("flat", flat(d))
+    if not isinstance(view, Flat):
+        return None
+    inside = [[o for o in view.inside(i) if o.visible and o.shape is not None]
+              for i in (a, b)]
+    if len(inside[0]) < 2 and len(inside[1]) < 2:
+        return None
+    boxes = cache.setdefault("boxes", {})
+
+    def body(o):
+        if o.id not in boxes:
+            shape = o.placed()
+            boxes[o.id] = (shape, kernel.bounding_box(shape))
+        return boxes[o.id]
+    out = []
+    for p in inside[0]:
+        sp, bp = body(p)
+        for q in inside[1]:
+            sq, bq = body(q)
+            if any(bp[k + 3] < bq[k] + 1e-6 or bq[k + 3] < bp[k] + 1e-6
+                   for k in range(3)):
+                continue
+            try:
+                common = kernel.boolean(sp, sq, "intersect")
+                vol = kernel.volume(common)
+            except Exception as exc:                    # noqa: BLE001
+                if "removed all material" in str(exc):
+                    continue
+                return None
+            if vol > min_volume:
+                out.append((p, q, common, vol))
+    return out
+
+
 def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
                       budget: float = 45.0, start: int = 0,
                       allow: Any = None, progress=None,
@@ -1175,7 +1215,9 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     library screw's thread in the hole tapped for it, under ``threads``.
     """
     from ..core.asmcheck import fasteners_in, in_thread
-    screws = {f.occurrence.id: f for f in fasteners_in(d)}
+    from ..core.leaves import flat
+    opened: Dict[str, Any] = {"flat": flat(d)}
+    screws = {f.occurrence.id: f for f in fasteners_in(opened["flat"])}
     threads: List[Dict[str, Any]] = []
     meant = _pair_patterns(allow)
     used = set()
@@ -1232,31 +1274,46 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
             continue
         if vol <= min_volume:
             continue
-        # the quick box of a piece of a spline face is that whole face's:
-        # an overlap 1 long was reported as 20
-        each = [kernel.exact_bounding_box(s)
-                for s in kernel.pieces(common)]
-        box = ([min(b[k] for b in each) for k in range(3)]
-               + [max(b[k] for b in each) for k in range(3, 6)])
-        # a mirrored pair overlaps twice: point at one, not between them
-        main = max(each, key=lambda b: sum((b[k + 3] - b[k]) ** 2
-                                           for k in range(3)))
-        found = {"a": names[a], "b": names[b],
-                 "volume_mm3": _num(vol, 3),
-                 "overlap_bbox": [_num(c, 3) for c in box],
-                 "at": [_num((main[k] + main[k + 3]) / 2, 2)
-                        for k in range(3)]}
+
+        def entry_for(name_a, name_b, body, size) -> Dict[str, Any]:
+            # the quick box of a piece of a spline face is that whole
+            # face's: an overlap 1 long was reported as 20
+            each = [kernel.exact_bounding_box(s)
+                    for s in kernel.pieces(body)]
+            box = ([min(b[k] for b in each) for k in range(3)]
+                   + [max(b[k] for b in each) for k in range(3, 6)])
+            # a mirrored pair overlaps twice: point at one, not between
+            main = max(each, key=lambda b: sum((b[k + 3] - b[k]) ** 2
+                                               for k in range(3)))
+            return {"a": name_a, "b": name_b,
+                    "volume_mm3": _num(size, 3),
+                    "overlap_bbox": [_num(c, 3) for c in box],
+                    "at": [_num((main[k] + main[k + 3]) / 2, 2)
+                           for k in range(3)]}
+        found = entry_for(names[a], names[b], common, vol)
         match = [n for n, (p, q) in enumerate(meant)
                  if fnmatchcase(names[a], p) and fnmatchcase(names[b], q)
                  or fnmatchcase(names[a], q) and fnmatchcase(names[b], p)]
         used.update(match)
         if match:
             expected.append(found)
-        elif any(i in screws and in_thread(common, screws[i])
-                 for i in (a, b)):
-            threads.append(found)
         else:
-            pairs.append(found)
+            # a sub-assembly is opened, to say which part of it, and to
+            # know a screw in it for one
+            deep = _opened(d, a, b, min_volume, opened)
+            if deep:
+                faults = [x for x in deep if not any(
+                    o.id in screws and in_thread(x[2], screws[o.id])
+                    for o in x[:2])]
+                for p, q, body, size in deep:
+                    (pairs if any(p is x[0] and q is x[1] for x in faults)
+                     else threads).append(entry_for(p.label, q.label, body,
+                                                    size))
+            elif any(i in screws and in_thread(common, screws[i])
+                     for i in (a, b)):
+                threads.append(found)
+            else:
+                pairs.append(found)
     pairs.sort(key=lambda p: -p["volume_mm3"])
     out: Dict[str, Any] = {
         "count": len(pairs), "pairs": pairs, "pairs_tested": at - first,

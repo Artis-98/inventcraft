@@ -392,9 +392,6 @@ class PartLibrary:
         """A sub-assembly in one of its representations, its constraints'
         values changed by name where it is flexible: built on its own,
         and kept under its path and that state."""
-        from .asmtools import activate, read_flexible
-        from .assembly import AssemblyDocument
-
         key = self._key(path) + "\x00" + state
         try:
             stamp = os.path.getmtime(path)
@@ -403,6 +400,33 @@ class PartLibrary:
         hit = self._cache.get(key)
         if hit is not None and hit[0] == stamp:
             return hit[1]
+        sub = self._build_sub(path, depth, state)
+        self._members[key] = list(getattr(sub, "members", []))
+        self._cache[key] = (stamp, sub.shape)
+        return sub.shape
+
+    def sub_assembly(self, path: str, state: str = ""):
+        """A sub-assembly as a document, solved in the state it is placed
+        in: for reading what is in it and where.  The last few are kept;
+        one of them is shared, so it is not to be changed."""
+        key = (self._key(path), state)
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return None
+        kept = self.__dict__.setdefault("_subs", {})
+        hit = kept.pop(key, None)
+        if hit is None or hit[0] != stamp:
+            hit = (stamp, self._build_sub(path, 0, state))
+        kept[key] = hit
+        while len(kept) > 24:
+            kept.pop(next(iter(kept)))
+        return hit[1]
+
+    def _build_sub(self, path: str, depth: int, state: str):
+        from .asmtools import activate, read_flexible
+        from .assembly import AssemblyDocument
+
         rep, offsets = read_flexible(state)
         sub = AssemblyDocument.load(path)
         sub.library = self
@@ -412,10 +436,7 @@ class PartLibrary:
             if constraint.name in offsets:
                 constraint.offset = offsets[constraint.name]
         sub.rebuild(depth=depth + 1)
-        self._members[self._key(path) + "\x00" + state] = list(
-            getattr(sub, "members", []))
-        self._cache[key] = (stamp, sub.shape)
-        return sub.shape
+        return sub
 
     def _state_shape(self, path: str, state: str) -> Optional[TopoDS_Shape]:
         """A part as one of its model states, built and kept like any other.
