@@ -616,6 +616,17 @@ HID interface or through 3DxWare when that has the device — see
 twist to orbit. **View → SpaceMouse** opens speed, dead-zone and per-axis
 reverse settings, with a live readout of the six axes.
 
+## Workspaces by trade
+
+The ribbon can show a trade's tools and leave out the rest: **General**
+(everything), **Metal Fabrication**, **Woodwork**, **3D Printing** or
+**Machining**. The start page asks once; the name at the bottom right of the
+window changes it any time. Nothing is taken away: Search commands (`Ctrl+F`)
+still finds and runs every command, and any file opens in any workspace.
+
+Right click the ribbon for **Show Panels** and **Show Tabs**, which show or
+hide one at a time in the workspace you are in, and **Reset Ribbon**.
+
 ## Shortcuts
 
 `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Z` / `Ctrl+Y` undo/redo ·
@@ -745,6 +756,14 @@ of the window, and what prints is what you saw. DXF is the exception - it is
 written directly, on layers per line kind, and is the one export that
 converts rather than copies: geometry and text survive, pen weights and
 paper do not.
+
+### Threads by name
+
+A tapped hole says its thread in hole notes, hole tables, automatic
+dimensions and 3D notes: `M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16)`, the drill after
+the thread. **Thread depth** in the Hole window is how deep the thread goes,
+blank for the whole hole. The thread itself is drawn, in the part and on its
+drawings. A hole made with the Thread command is called the same way.
 
 ## Projects
 

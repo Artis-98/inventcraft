@@ -638,8 +638,14 @@ def _hull(points: Sequence[Tuple[float, float]]) -> List[Tuple[float, float]]:
     return lower[:-1] + upper[:-1]
 
 
+def _nothing_before(shape, spots, toward) -> bool:
+    """Whether the eye sees any of ``spots``: no face between it and
+    there."""
+    return any(not kernel.ray_hits(shape, spot, toward) for spot in spots)
+
+
 def thread_lines(marks, direction, up, centre=(0.0, 0.0),
-                 hidden: bool = True) -> List[Polyline]:
+                 hidden: bool = True, shape=None) -> List[Polyline]:
     """Threads drawn the ISO 6410 way, in a projection's own frame
     (model millimetres about ``centre``).
 
@@ -648,6 +654,9 @@ def thread_lines(marks, direction, up, centre=(0.0, 0.0),
     internal one is the same at its crest diameter, hidden, since a hole
     seen from outside is. Seen end on, a thin three-quarter circle. Seen
     at a slant, nothing: the convention has no picture for that.
+
+    With the ``shape``, a thread seen end on that has metal in front of it
+    is drawn hidden, or not at all when hidden lines are off.
     """
     from . import threads as _threads
 
@@ -699,13 +708,27 @@ def thread_lines(marks, direction, up, centre=(0.0, 0.0),
         elif along > 0.98:
             # end on: three quarters of a circle, the gap up and right
             cx, cy = a
+            kind = THREAD
+            if shape is not None:
+                toward = tuple(-c for c in look)
+                near = max((start, end), key=lambda p: sum(
+                    p[i] * toward[i] for i in range(3)))
+                # just past the thread's end, on the circle it is drawn as
+                side = frame.XDirection().Coord()
+                spots = [tuple(near[i] + 0.01 * toward[i]
+                               + s * thin * side[i] for i in range(3))
+                         for s in (1.0, -1.0)]
+                if not _nothing_before(shape, spots, toward):
+                    if not hidden:
+                        continue
+                    kind = HIDDEN
             steps = 54
             points = []
             for k in range(steps + 1):
                 t = math.radians(100.0 + 270.0 * k / steps)
                 points.append((cx + thin * math.cos(t),
                                cy + thin * math.sin(t)))
-            out.append(Polyline(points, THREAD))
+            out.append(Polyline(points, kind))
     return out
 
 

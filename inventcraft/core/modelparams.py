@@ -112,6 +112,9 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         if feature.hole_type in ("clearance", "tapped", "forming",
                                  "insert", "nut"):
             out = [] if feature.through else [("depth", "Depth", LENGTH)]
+            if feature.hole_type == "tapped" and \
+                    feature.thread_depth.strip():
+                out.append(("thread_depth", "Thread depth", LENGTH))
             if getattr(feature, "bridge_layer", "0") not in ("0", ""):
                 out.append(("bridge_layer", "Bridge layer", LENGTH))
             return out

@@ -231,11 +231,128 @@ def _cross(a, b):
             a[0] * b[1] - a[1] * b[0])
 
 
+# the features that carry threads: Thread, and a Hole that is tapped
+_THREADED = ("thread", "hole")
+
+
+def mark_for_bore(shape, base, drill, radius: float, pitch: float,
+                  length: Optional[float] = None) -> Optional[Mark]:
+    """The thread's mark in a drilled bore: the round face of ``radius``
+    on the line through ``base`` along ``drill``, from where it starts;
+    ``length`` None for all of it.  None when there is no such face."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_SurfaceType
+    from OCP.TopoDS import TopoDS
+    from . import kernel
+    reach = []
+    for face in kernel.faces(shape):
+        surf = BRepAdaptor_Surface(TopoDS.Face_s(face))
+        if surf.GetType() != GeomAbs_SurfaceType.GeomAbs_Cylinder:
+            continue
+        cyl = surf.Cylinder()
+        if abs(cyl.Radius() - radius) > 1e-4:
+            continue
+        ax = cyl.Axis()
+        d = ax.Direction().Coord()
+        along = sum(a * b for a, b in zip(d, drill))
+        if abs(along) < 0.99999:
+            continue
+        o = ax.Location().Coord()
+        off = [a - b for a, b in zip(o, base)]
+        t = sum(a * b for a, b in zip(off, drill))
+        if sum((a - t * b) ** 2 for a, b in zip(off, drill)) > 1e-6:
+            continue
+        reach += [t + along * surf.FirstVParameter(),
+                  t + along * surf.LastVParameter()]
+    if not reach:
+        return None
+    start, span = min(reach), max(reach) - min(reach)
+    return Mark(tuple(b + d * start for b, d in zip(base, drill)),
+                tuple(drill), radius,
+                span if length is None else min(length, span), pitch, True)
+
+
+@dataclass
+class Callout:
+    """What a drawing says of one threaded bore: M8x1.25, and where it
+    is.  ``mark`` None: only the bore's size is known."""
+    text: str
+    radius: float
+    mark: Optional[Mark] = None
+
+    def fits(self, on_axis, axis, radius: float) -> bool:
+        """Whether a bore, by a point on its axis, is this one."""
+        if abs(radius - self.radius) > 1e-3:
+            return False
+        if self.mark is None:
+            return True
+        d, o = self.mark.axis, self.mark.origin
+        if abs(sum(a * b for a, b in zip(d, axis))) < 0.9999:
+            return False
+        off = [a - b for a, b in zip(on_axis, o)]
+        t = sum(a * b for a, b in zip(off, d))
+        return sum((a - t * b) ** 2 for a, b in zip(off, d)) < 1e-4
+
+
+def called(designation: str, pitch: float, left_hand: bool = False) -> str:
+    """A thread as a drawing calls it: M8x1.25, its pitch always given,
+    as Inventor has it; G1/2 as it is; LH for a left hand one."""
+    text = designation or "Thread"
+    if text[:1] == "M" and "x" not in text and pitch > 0:
+        text += "x%g" % pitch
+    return text + (" LH" if left_hand else "")
+
+
+def callouts_of(document, by_size: bool = False) -> List[Callout]:
+    """Every threaded bore of a part, for its hole notes.  ``by_size``
+    for a flat pattern, whose holes are not where the folded part has
+    them: a size then stands for its thread, when no other bore of the
+    part has that size."""
+    from . import holes
+    out: List[Callout] = []
+    plain = set()
+    for f in getattr(document, "features", None) or []:
+        if f.suppressed:
+            continue
+        kind = getattr(f, "type_name", "")
+        if kind == "thread":
+            size = f.designation if f.designation != CUSTOM else \
+                "M%g" % f.diameter
+            for v in f.marks:
+                m = Mark.from_list(v)
+                if m.internal:
+                    out.append(Callout(called(size, m.pitch, m.left_hand),
+                                       m.radius, m))
+        elif kind == "hole" and f.hole_type == "tapped":
+            screw = holes.find(f.size)
+            if screw is None:
+                continue
+            text = called(screw.size, match(screw.nominal).pitch)
+            if f.marks:
+                out += [Callout(text, m.radius, m)
+                        for m in map(Mark.from_list, f.marks)]
+            else:               # saved before holes kept their threads
+                out.append(Callout(text, screw.tap / 2.0))
+        elif kind == "hole":
+            try:
+                plain.add(round(float(f.diameter) / 2.0, 3))
+            except ValueError:
+                pass
+    if not by_size:
+        return out
+    held: Dict[float, set] = {}
+    for c in out:
+        held.setdefault(round(c.radius, 3), set()).add(c.text)
+    return [Callout(texts.pop(), radius) for radius, texts in held.items()
+            if len(texts) == 1 and radius not in plain]
+
+
 def marks_of(document) -> List[Mark]:
-    """Every thread on a part, from its Thread features as last built."""
+    """Every thread on a part, from its Thread and tapped Hole features
+    as last built."""
     out = []
     for f in getattr(document, "features", []):
-        if getattr(f, "type_name", "") == "thread" and not f.suppressed:
+        if getattr(f, "type_name", "") in _THREADED and not f.suppressed:
             out += [Mark.from_list(m) for m in getattr(f, "marks", [])]
     return out
 
@@ -249,7 +366,7 @@ def marks_in_file(path: str) -> List[Mark]:
         return []
     out = []
     for f in features:
-        if isinstance(f, dict) and f.get("type") == "thread" \
+        if isinstance(f, dict) and f.get("type") in _THREADED \
                 and not f.get("suppressed"):
             out += [Mark.from_list(m) for m in f.get("marks", [])]
     return out

@@ -127,7 +127,10 @@ NOTES = {
                  "print adds 0.2 to clearance and nut pockets; insert is "
                  "a heat set insert pocket, nut a hex pocket, both over a "
                  "clearance bore) ; `bridge_layer` (e.g. 0.2) leaves one "
-                 "layer across the bore under a counterbore, insert or nut",
+                 "layer across the bore under a counterbore, insert or nut; "
+                 "`thread_depth` how deep a tapped hole's thread goes, "
+                 "blank for the whole hole: drawings then call it "
+                 "M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16)",
     "mode": "depends on the type; see the type's own docs",
     "normal": "for a workplane of mode placed: the way it faces",
     "xdir": "for a workplane of mode placed: the way its X runs",

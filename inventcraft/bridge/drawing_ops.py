@@ -1504,8 +1504,10 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
         else:
             shape, direction, up, middle, _sc = _snap_view(entry, sh, v)
             if kind == "hole_notes":
-                found = viewgen.hole_notes(shape, direction, up, middle,
-                                           scale)
+                found = viewgen.hole_notes(
+                    shape, direction, up, middle, scale,
+                    threads=generator(entry).threads_of(
+                        entry.document, sh, v))
                 if not found:
                     raise BridgeError(
                         "NO_MATCH", "%s shows no hole end on" % v.name,

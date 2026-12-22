@@ -172,7 +172,7 @@ class ModelAnnotateTool:
             return
         annotation = core.ModelAnnotation(kind=kind, refs=refs,
                                           ref_kinds=kinds)
-        core.evaluate(annotation, document.shape)
+        core.evaluate(annotation, document.shape, document)
         if annotation.lost:
             host.status_message.setText(
                 "Those cannot be measured against each other.")

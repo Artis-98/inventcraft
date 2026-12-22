@@ -2225,7 +2225,7 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
             kind = core.HOLE
         held, kinds = core.capture(d.shape, picks)
         a = core.ModelAnnotation(kind=kind, refs=held, ref_kinds=kinds)
-        core.evaluate(a, d.shape)
+        core.evaluate(a, d.shape, d)
         if a.lost:
             raise BridgeError("BAD_REF", "those cannot be measured against "
                               "each other")

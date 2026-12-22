@@ -112,7 +112,9 @@ def for_view(doc, sheet, view, generator, overall: bool = True,
         if shape is not None:
             found: list = []
             viewgen.hole_notes(shape, direction, up, projection.centre,
-                               scale, centres_out=found)
+                               scale, centres_out=found,
+                               threads=generator.threads_of(
+                                   doc, sheet, view))
             holes = [((float(p[0]), float(p[1])), label)
                      for p, label in found]
     except Exception:                                   # noqa: BLE001

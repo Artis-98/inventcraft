@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -477,13 +478,16 @@ def fastener_callout(diameter: float, slack: float = 0.02) -> str:
 
 
 def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
-               centres_out=None, infer_fasteners=True):
+               centres_out=None, infer_fasteners=True, threads=()):
     """Inventor's Hole Notes for one view, read off the model: every hole
     seen end on, grouped by size, with its note.
 
     Returns ``[(text, (x, y) on the circle, count)]``. A hole is THRU when
     there is no material past either end of it, otherwise its depth is
     given; a wider, shallower hole round the same axis is its counterbore.
+    ``threads`` are the part's threaded bores (threads.callouts_of): one of
+    those is called by its thread, with its drill after it, as Inventor's
+    is: M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16).
     """
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cylinder
@@ -541,13 +545,28 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
                 [loc[i] + a[i] * (span[1] + step) for i in range(3)]]
         through = not any(kernel.point_inside(shape, p) for p in past)
         text = "%s%s" % ("\u00d8", _mm(2 * r))
-        text += " THRU" if through else " DEPTH %s" % _mm(v1 - v0)
+        run = " THRU" if through else " DEPTH %s" % _mm(v1 - v0)
+        tapped = next((c for c in threads if c.fits(loc, a, r)), None)
+        if tapped is None:
+            text += run
+        else:
+            deep = tapped.mark.length if tapped.mark else v1 - v0
+            whole = deep > v1 - v0 - 0.05
+            major = re.match(r"M([\d.]+)", tapped.text)
+            drilled = "" if whole else run
+            if major and float(major.group(1)) <= 2 * r + 0.05:
+                # drawn at the thread's own size: that is not its drill
+                text = "" if whole else " (HOLE%s)" % run
+            else:
+                text = " (%s%s)" % (text, drilled)
+            text = tapped.text + (run if whole
+                                  else " DEPTH %s" % _mm(deep)) + text
         wider = [b for b in group[1:] if b[2] > r + 1e-6]
         if wider:
             bore = wider[-1]
             text += "  CBORE %s%s DEPTH %s" % ("\u00d8", _mm(2 * bore[2]),
                                                _mm(bore[4] - bore[3]))
-        if infer_fasteners:
+        if infer_fasteners and tapped is None:
             text += fastener_callout(2 * r)
         centre = hlr.to_paper(loc, frame, middle)
         widest = max(b[2] for b in group)
@@ -567,13 +586,21 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             for text, at, n, _spots in notes.values()]
 
 
+def hole_size(note: str) -> float:
+    """The bore's size in a hole note, 0 when it says none."""
+    found = re.search("Ø([\\d.]+)", note) or \
+        re.search(r"\bM([\d.]+)", note)
+    return float(found.group(1).rstrip(".")) if found else 0.0
+
+
 def hole_note_at(shape, direction, up, middle, scale, point,
-                 tolerance: float = 0.05) -> str:
+                 tolerance: float = 0.05, threads=()) -> str:
     """Inventor's Hole and Thread note for the hole whose centre is at
     ``point`` on the view, counted with the holes the same: ``4x Ø8
     THRU``. Empty when no hole is seen end on there."""
     centres = []
-    hole_notes(shape, direction, up, middle, scale, centres_out=centres)
+    hole_notes(shape, direction, up, middle, scale, centres_out=centres,
+               threads=threads)
     for spot, label in centres:
         if math.dist(spot, point) <= tolerance:
             return label
@@ -989,22 +1016,19 @@ class Generator:
         scale = doc.view_scale(sheet, view) or 1.0
         spots: List = []
         hole_notes(entry[0], direction, up, view.projection.centre, scale,
-                   centres_out=spots, infer_fasteners=table.infer_fasteners)
+                   centres_out=spots, infer_fasteners=table.infer_fasteners,
+                   threads=self.threads_of(doc, sheet, view, base))
         groups: Dict[str, List] = {}
         for spot, label in spots:
-            words = label.split("x ", 1)[1] if "x " in label.split(
-                "Ø")[0] else label
+            words = re.sub(r"^\d+x ", "", label)
             groups.setdefault(words, []).append(spot)
         dx, dy = table.datum[0], table.datum[1]
         rows = []
         for letter, (words, places) in zip(
                 "ABCDEFGHJKLMNPRSTUVWXYZ", groups.items()):
             places.sort(key=lambda p: (-round(p[1], 3), round(p[0], 3)))
-            try:
-                # the hole's size on the paper, for its tag to stand clear
-                size = float(words.split("Ø", 1)[1].split()[0])
-            except (IndexError, ValueError):
-                size = 0.0
+            # the hole's size on the paper, for its tag to stand clear
+            size = hole_size(words)
             for number, (x, y) in enumerate(places, 1):
                 rows.append(bom.Row(
                     item=len(rows) + 1, quantity=1,
@@ -1127,6 +1151,32 @@ class Generator:
                 return shape
         return shape
 
+    def threads_of(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                   base_dir: Optional[str] = None) -> List:
+        """The threaded bores of a view's part, for its hole notes; none
+        for an assembly's."""
+        from . import threads
+        origin = doc.view_model(sheet, view)
+        if origin is None or not origin.ref.path:
+            return []
+        base = base_dir if base_dir is not None else doc.base_dir
+        path = origin.ref.resolve(base) if base else None
+        try:
+            if path is None or \
+                    fileformat.peek(path).type == fileformat.ASSEMBLY:
+                return []
+            at = os.stat(path)
+            key = (os.path.normcase(os.path.abspath(path)), at.st_mtime_ns,
+                   at.st_size, bool(origin.flat or view.flat))
+            held = self.__dict__.setdefault("_callouts", {})
+            if key not in held:
+                from .document import Document
+                held[key] = threads.callouts_of(Document.load(path),
+                                                by_size=key[3])
+            return held[key]
+        except Exception:                               # noqa: BLE001
+            return []
+
     @staticmethod
     def _in_order(sheet: Sheet) -> List[View]:
         """Views with every parent ahead of its children."""
@@ -1224,7 +1274,7 @@ class Generator:
             report.errors.append("%s: %s" % (view.label, projection.error))
             return
 
-        self._add_threads(doc, sheet, view, document, projection)
+        self._add_threads(doc, sheet, view, document, projection, shape)
         self._add_fills(doc, sheet, view, shape, projection, document, path)
         self._add_trails(doc, sheet, view, origin, projection)
         if len(view.crop) >= 4:
@@ -1242,7 +1292,8 @@ class Generator:
         report.generated += 1
 
     def _add_threads(self, doc: DrawingDocument, sheet: Sheet, view: View,
-                     document, projection: hlr.Projection) -> None:
+                     document, projection: hlr.Projection,
+                     shape=None) -> None:
         """A part's cosmetic threads, drawn on its plain views as ISO
         6410 has them.  Not on an assembly's views, where another part
         may stand in front of them, nor on sections and details: a detail
@@ -1265,7 +1316,7 @@ class Generator:
         scale = doc.view_scale(sheet, view) or 1.0
         hidden = doc.view_display(sheet, view) == WITH_HIDDEN
         lines = hlr.thread_lines(marks, direction, up, projection.centre,
-                                 hidden=hidden)
+                                 hidden=hidden, shape=shape)
         for line in lines:
             line.points = [(x * scale, y * scale) for x, y in line.points]
         projection.lines.extend(lines)

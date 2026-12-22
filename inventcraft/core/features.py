@@ -2809,6 +2809,11 @@ class HoleFeature(Feature):
     size: str = "M3"
     screw_fit: str = "normal"
     process: str = "print"
+    # a tapped hole's thread, how deep it goes; "" for the whole hole
+    thread_depth: str = ""
+    # where its threads are, as last built (threads.Mark), for the view
+    # and for drawings
+    marks: List[List[float]] = field(default_factory=list)
     # one layer left across the bore under a counterbore, insert or nut,
     # so the floor above prints as a bridge; drilled through afterwards
     bridge_layer: str = "0"
@@ -2951,7 +2956,32 @@ class HoleFeature(Feature):
             # a sketch of holes over two plates drills both
             targets = [b.name for b in ctx.live
                        if any(_overlaps(b.shape, t) for t in tools)]
+        thread = None
+        if self.hole_type == "tapped" and self.thread_depth.strip():
+            thread = ctx.evaluate(self.thread_depth,
+                                  "%s thread depth" % self.name)
+            if thread <= 0:
+                raise FeatureError("%s: thread depth must be positive"
+                                   % self.name)
+            if not self.through and thread > depth + 1e-6:
+                raise FeatureError("%s: the thread is deeper than its hole"
+                                   % self.name)
         ctx.apply(combined, "cut", self.id, targets=targets, tool_tags=tags)
+        self.marks = []
+        if self.hole_type == "tapped":
+            from . import threads
+            pitch = threads.match(self._nominal()).pitch
+            for c in centres:
+                for solid in ctx.live:
+                    m = threads.mark_for_bore(
+                        solid.shape, plane.to_3d(c.x, c.y), drill,
+                        dia / 2.0, pitch, thread)
+                    if m is not None:
+                        self.marks.append(m.to_list())
+
+    def _nominal(self) -> float:
+        from . import holes
+        return holes.find(self.size).nominal
 
     def _seat(self, ctx: BuildContext):
         """A bearing seat's (diameter, depth, shoulder diameter)."""
@@ -3033,6 +3063,10 @@ class HoleFeature(Feature):
             "fit": self.fit, "lead_in": self.lead_in,
             "size": self.size, "screw_fit": self.screw_fit,
             "process": self.process, "bridge_layer": self.bridge_layer,
+            **({"thread_depth": self.thread_depth}
+               if self.thread_depth.strip() else {}),
+            **({"marks": [list(m) for m in self.marks]}
+               if self.marks else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3054,6 +3088,8 @@ class HoleFeature(Feature):
         self.screw_fit = str(data.get("screw_fit", "normal"))
         self.process = str(data.get("process", "print"))
         self.bridge_layer = str(data.get("bridge_layer", "0"))
+        self.thread_depth = str(data.get("thread_depth") or "")
+        self.marks = [[float(c) for c in m] for m in data.get("marks") or []]
 
 
 _SCREW_TYPES = ("clearance", "tapped", "forming", "insert", "nut")

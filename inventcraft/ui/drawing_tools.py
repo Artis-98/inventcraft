@@ -1433,7 +1433,9 @@ class HoleNoteTool(PickTool):
             return ""
         scale = doc.view_scale(self.sheet, view)
         return viewgen.hole_note_at(shape, direction, up,
-                                    view.projection.centre, scale, item.a)
+                                    view.projection.centre, scale, item.a,
+                                    threads=controller.generator.threads_of(
+                                        doc, self.sheet, view))
 
     def paint(self, painter, layout) -> None:
         super().paint(painter, layout)

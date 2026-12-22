@@ -1806,6 +1806,13 @@ class HoleDialog(FeatureDialog):
 
         self.depth = self.expression(self.feature.depth)
         self.form.add("Depth", self.depth)
+        self.thread_depth = self.expression(self.feature.thread_depth,
+                                            optional="Full depth")
+        self.thread_depth.setToolTip(
+            "How deep the thread goes, less than the hole so the tap has "
+            "room. Blank for the whole hole. Drawings call it M8x1.25 "
+            "DEPTH 12, and its drill after it")
+        self.form.add("Thread depth", self.thread_depth)
 
         self.form.add_separator()
 
@@ -1840,6 +1847,7 @@ class HoleDialog(FeatureDialog):
                        self.lead_in):
             widget.setEnabled(seat)
         self.size.setEnabled(screw)
+        self.thread_depth.setEnabled(kind == "tapped")
         self.screw_fit.setEnabled(kind in ("clearance", "insert", "nut"))
         self.process.setEnabled(screw)
         self.bridge_layer.setEnabled(kind in ("counterbore", "insert",
@@ -2060,6 +2068,7 @@ class HoleDialog(FeatureDialog):
         self.process.setCurrentIndex(max(0, self.process.findData(
             self.feature.process)))
         self.bridge_layer.set_text(self.feature.bridge_layer)
+        self.thread_depth.set_text(self.feature.thread_depth)
         self._sync_enabled()
 
     def _bearing_name(self) -> str:
@@ -2089,6 +2098,7 @@ class HoleDialog(FeatureDialog):
         self.feature.screw_fit = self.screw_fit.currentData() or "normal"
         self.feature.process = self.process.currentData() or "print"
         self.feature.bridge_layer = self.bridge_layer.text()
+        self.feature.thread_depth = self.thread_depth.text().strip()
 
 
 class TeardropDialog(FeatureDialog):

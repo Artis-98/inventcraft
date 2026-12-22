@@ -172,7 +172,7 @@ def _points(shape) -> Tuple[Tuple[float, ...], Tuple[float, ...]]:
     return (a.X(), a.Y(), a.Z()), (b.X(), b.Y(), b.Z())
 
 
-def _hole_text(body, face) -> str:
+def _hole_text(body, face, threads=()) -> str:
     """The drawing's hole note for the bore a face belongs to."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.TopoDS import TopoDS
@@ -189,7 +189,8 @@ def _hole_text(body, face) -> str:
     frame = hlr.camera(direction, up)
     spot = hlr.to_paper((loc.X(), loc.Y(), loc.Z()), frame, (0.0, 0.0))
     centres: List[Any] = []
-    hole_notes(body, direction, up, (0.0, 0.0), 1.0, centres_out=centres)
+    hole_notes(body, direction, up, (0.0, 0.0), 1.0, centres_out=centres,
+               threads=threads)
     best, best_d = "", 0.05
     for at, label in centres:
         gap = math.dist(at, spot)
@@ -200,11 +201,14 @@ def _hole_text(body, face) -> str:
     return "Ø%s" % _mm(2.0 * surface.Cylinder().Radius())
 
 
-def evaluate(annotation: ModelAnnotation, shape) -> ModelAnnotation:
-    """Measure it again on the part as it is now."""
+def evaluate(annotation: ModelAnnotation, shape,
+             document=None) -> ModelAnnotation:
+    """Measure it again on the part as it is now.  With its ``document``,
+    a hole note calls a threaded bore by its thread."""
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 
     from .constraints3d import AXIS, CIRCLE, frame_from_shape
+    from .threads import callouts_of
     from . import kernel
 
     annotation.lost = False
@@ -263,7 +267,8 @@ def evaluate(annotation: ModelAnnotation, shape) -> ModelAnnotation:
             annotation.points = [tuple(centre), tuple(rim)]
             annotation.anchor = tuple(rim)
             if annotation.kind == HOLE and pick.ShapeType() == TopAbs_FACE:
-                annotation.display = annotation.wrap(_hole_text(shape, pick))
+                annotation.display = annotation.wrap(_hole_text(
+                    shape, pick, callouts_of(document)))
             else:
                 annotation.display = annotation.wrap(
                     "Ø" + _mm(annotation.value))
@@ -302,7 +307,7 @@ def evaluate_all(document) -> int:
     lost."""
     lost = 0
     for annotation in getattr(document, "annotations", None) or []:
-        evaluate(annotation, document.shape)
+        evaluate(annotation, document.shape, document)
         lost += annotation.lost
     return lost
 
