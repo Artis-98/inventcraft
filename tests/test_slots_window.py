@@ -141,6 +141,28 @@ check("the constraint is left as it was", turn.about is None
       and turn.offset == "40")
 pump()
 
+mover = asm.occurrences[1]
+home = tuple(mover.placement.rotation)
+tools.play(steps[:20])
+while tuple(mover.placement.rotation) == home:
+    pump()
+tools.play(steps[:2])
+check("a second drive starts from where the parts belong",
+      tools._playing is not None and tuple(mover.placement.rotation) == home)
+while tools._playing is not None:
+    pump()
+check("and leaves them there", tuple(mover.placement.rotation) == home)
+tools.play(steps[:20])
+while tuple(mover.placement.rotation) == home:
+    pump()
+mover.placement.position = [1.0, 2.0, 3.0]
+while tools._playing is not None:
+    pump()
+check("a part moved while it plays stays where it was put",
+      list(mover.placement.position) == [1.0, 2.0, 3.0])
+mover.placement.position = [0.0, 0.0, 0.0]
+ui.rebuild()
+
 print("inside a sub-assembly")
 win.new_assembly(prompt=False)
 pump()
@@ -182,6 +204,16 @@ asmtools.connect(asm, plate.id, hole.name, rail.id, face.name + "@60")
 ui.rebuild()
 box = inspect6_ui.SlotBoltDialog(win, plate.id)
 check("the rail is the one offered", box.rail.count() == 1)
+box.part.setCurrentIndex(0)
+box.picker.button.setChecked(True)
+pump()
+shapes = [(plate.id, None)]
+real, win.viewport.selected_component_shapes = (
+    win.viewport.selected_component_shapes, lambda: shapes)
+win.view_picker()
+win.viewport.selected_component_shapes = real
+check("the plate is picked in the view", box.part.currentData() == plate.id
+      and not box.picker.button.isChecked() and win.view_picker is None)
 n = len(asm.occurrences)
 ready = box.preview()
 made = box.apply()

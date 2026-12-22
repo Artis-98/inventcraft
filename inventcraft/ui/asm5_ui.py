@@ -1200,21 +1200,40 @@ class AssemblyTools:
         return None if self.doc is None else self._open(ItemsDialog(self))
 
     def play(self, steps: Sequence[asmtools.DriveStep]) -> None:
-        """Show a drive's steps one after another, then put it back."""
+        """Show a drive's steps one after another, then put it back.
+
+        One at a time: another drive started puts the first one's back
+        before it begins.  And something placed or moved meanwhile ends
+        it: that is where things are now, and nothing is put back over it.
+        """
+        if self._playing is not None:
+            self._stop_playing()
         doc = self.doc
         held = {o.id: o.placement.copy() for o in doc.occurrences}
         queue = list(steps)
         timer = QtCore.QTimer(self.host)
         timer.setInterval(40)
 
+        def where():
+            return {o.id: (tuple(o.placement.position),
+                           tuple(o.placement.rotation))
+                    for o in doc.occurrences}
+        left = [where()]
+
+        def stop():
+            timer.stop()
+            self._playing = None
+            if where() != left[0]:
+                return
+            for o in doc.occurrences:
+                if o.id in held:
+                    o.placement = held[o.id]
+            self.controller.show_components()
+        self._stop_playing = stop
+
         def tick():
-            if not queue:
-                timer.stop()
-                for o in doc.occurrences:
-                    if o.id in held:
-                        o.placement = held[o.id]
-                self.controller.show_components()
-                self._playing = None
+            if not queue or where() != left[0]:
+                stop()
                 return
             step = queue.pop(0)
             for oid, placement in step.placements.items():
@@ -1222,6 +1241,7 @@ class AssemblyTools:
                 if occ is not None:
                     occ.placement = Placement(list(placement.position),
                                               list(placement.rotation))
+            left[0] = where()
             self.controller.show_components()
 
         timer.timeout.connect(tick)

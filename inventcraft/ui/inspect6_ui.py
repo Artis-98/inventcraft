@@ -943,8 +943,9 @@ class _Generator(_Panel):
         self.host.status_message.setStyleSheet("")
         self.host.status_message.setText(text)
 
-    def components(self, label: str) -> QtWidgets.QComboBox:
-        return self.combo(label, [("(nowhere)", 0)] + [
+    def components(self, label: str, none: str = "(nowhere)"
+                   ) -> QtWidgets.QComboBox:
+        return self.combo(label, [(none, 0)] + [
             (o.label, o.id) for o in self.doc.occurrences
             if not o.suppressed])
 
@@ -1027,6 +1028,45 @@ def face_port_at_pick(doc, oid: int, shape) -> Optional[str]:
         if best is None or d < best[0]:
             best = (d, p.name)
     return best[1] if best else None
+
+
+class _PartPick:
+    """A "Pick in view" button for a component: ``took(id)`` gets the one
+    clicked, and says whether that is all that was wanted."""
+
+    def __init__(self, panel, took) -> None:
+        self.panel, self.took = panel, took
+        self.button = QtWidgets.QPushButton("Pick in view")
+        self.button.setCheckable(True)
+        self.button.setToolTip("Click the component in the view")
+        self.button.toggled.connect(self._toggled)
+        panel.form.addRow("", self.button)
+
+    def _toggled(self, on: bool) -> None:
+        host = self.panel.host
+        if on:
+            host.view_picker = self._picked
+            host.viewport.clear_selection()
+            host.viewport.set_selection_mode("face")
+        elif getattr(host, "view_picker", None) == self._picked:
+            host.view_picker = None
+            host.viewport.set_selection_mode("assembly")
+
+    def _picked(self) -> None:
+        host = self.panel.host
+        got = host.viewport.selected_component_shapes()
+        if not got or getattr(self, "_busy", False):
+            return
+        self._busy = True       # clearing says "selection changed" again
+        try:
+            host.viewport.clear_selection()
+        finally:
+            self._busy = False
+        if self.took(got[-1][0]):
+            self.button.setChecked(False)
+
+    def close(self) -> None:
+        self.button.setChecked(False)
 
 
 class _ViewPick:
@@ -1252,9 +1292,9 @@ class SlotBoltDialog(_Generator):
     longest screw that fits, in every free hole over a slot."""
 
     def __init__(self, host, occurrence: int = 0):
-        super().__init__(host, "Bolt to Slot", "bolted")
+        super().__init__(host, "Bolt to Slot", "bolt_to_slot")
         from ..core import slots
-        self.part = self.components("Plate or bracket")
+        self.part = self.components("Plate or bracket", "(pick a part)")
         if occurrence:
             self.part.setCurrentIndex(max(0, self.part.findData(
                 occurrence)))
@@ -1268,10 +1308,38 @@ class SlotBoltDialog(_Generator):
             (s, s) for s in ("M3", "M4", "M5", "M6", "M8")])
         self.washers = QtWidgets.QCheckBox("Washers")
         self.form.addRow("", self.washers)
-        for w in (self.part, self.rail):
-            w.currentIndexChanged.connect(self.preview)
+        self.picker = _PartPick(self, self._clicked)
+        self.part.currentIndexChanged.connect(self._lies_on)
+        self.rail.currentIndexChanged.connect(self.preview)
         self.button("Create", self.apply)
         self.finish_buttons()
+        self._lies_on()
+        if not occurrence:
+            # armed, as Inventor's pick buttons are when a window opens
+            QtCore.QTimer.singleShot(
+                0, lambda: self.picker.button.setChecked(self.isVisible()))
+
+    def _clicked(self, oid: int) -> bool:
+        """A component clicked: the plate, or once there is one the rail."""
+        rail = self.rail.findData(oid)
+        if rail >= 0:
+            self.rail.setCurrentIndex(rail)
+            return bool(self.part.currentData())
+        self.part.setCurrentIndex(max(0, self.part.findData(oid)))
+        return True
+
+    def _lies_on(self) -> None:
+        """The rail the plate lies on, found, unless the one chosen has
+        its holes over it already."""
+        from ..core import slots
+        plate = self.doc.occurrence(self.part.currentData() or 0)
+        if plate is not None and not self.preview():
+            over = [(len(slots.holes_over(self.doc, plate, rail)), -i)
+                    for i in range(self.rail.count())
+                    for rail in [self.doc.occurrence(self.rail.itemData(i))]
+                    if rail is not None and rail is not plate]
+            if over and max(over)[0]:
+                self.rail.setCurrentIndex(-max(over)[1])
         self.preview()
 
     def preview(self):
@@ -1314,9 +1382,9 @@ class HeatInsertDialog(_Generator):
     it, the hole cut to what the insert wants in the part's own file."""
 
     def __init__(self, host, occurrence: int = 0):
-        super().__init__(host, "Heat-Set Insert", "insert_fasteners")
+        super().__init__(host, "Heat-Set Insert", "heat_set_insert")
         from ..core import standard_parts as sp
-        self.part = self.components("Into")
+        self.part = self.components("Into", "(pick a part)")
         if occurrence:
             self.part.setCurrentIndex(max(0, self.part.findData(
                 occurrence)))

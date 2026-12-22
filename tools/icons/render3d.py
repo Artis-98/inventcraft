@@ -387,6 +387,10 @@ exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models060.py"), encoding="utf-8").read(),
              "models060.py", "exec"), globals())
+# 0.6.5's: Bolt to Slot, Heat-Set Insert, Adjust
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "models065.py"), encoding="utf-8").read(),
+             "models065.py", "exec"), globals())
 # 0.5.6's
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models056.py"), encoding="utf-8").read(),

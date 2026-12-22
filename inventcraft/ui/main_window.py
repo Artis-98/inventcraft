@@ -1243,11 +1243,11 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("insert_fasteners", "Insert\nFasteners",
                       "Bolted connections in a hole and every hole like it"
                       ).clicked.connect(lambda: self.inspect6.bolted(True))
-        panel.add_small("bolted", "Bolt to Slot", "A plate on a slotted "
+        panel.add_small("bolt_to_slot", "Bolt to Slot", "A plate on a slotted "
                         "extrusion held to it: slot nuts, and screws as "
                         "long as the slot allows").clicked.connect(
             lambda: self.inspect6.bolt_to_slot())
-        panel.add_small("insert_fasteners", "Heat-Set Insert", "Brass "
+        panel.add_small("heat_set_insert", "Heat-Set Insert", "Brass "
                         "inserts in a printed part, their holes cut to size"
                         ).clicked.connect(
             lambda: self.inspect6.heat_insert())
@@ -1878,7 +1878,7 @@ class MainWindow(QtWidgets.QMainWindow):
         render.clicked.connect(self.render_picture)
 
         self.adjust_btn = panel.add_small(
-            "material", "Adjust",
+            "adjust_look", "Adjust",
             "Adjust the appearance: colour, texture and bump, seen on the "
             "model as you change them")
         self.adjust_btn.clicked.connect(self.adjust_appearance)
