@@ -368,6 +368,8 @@ class Viewport(QtWidgets.QWidget):
         # sketch curves offered to click, for a sweep's path
         self._curve_display: List[Tuple[int, AIS_Shape]] = []
         self._clip: Optional[Graphic3d_ClipPlane] = None
+        # the second plane of a quarter section, by the cut's name
+        self._more_clips: Dict[str, list] = {}
 
         self.display_mode = "shaded_edges"
         self.lighting = "default"
@@ -1183,12 +1185,9 @@ class Viewport(QtWidgets.QWidget):
             if held is not None:
                 # one cut on the whole view only when there are no parts
                 # to cut one by one; never both
-                try:
-                    self.view.RemoveClipPlane(held)
-                except Exception:
-                    pass
+                self._uncut_view("section")
                 if not self._solid_components():
-                    self.view.AddClipPlane(held)
+                    self._cut_view("section")
         if not keep_camera:
             self.fit_all()
         self.redraw()
@@ -4936,12 +4935,15 @@ class Viewport(QtWidgets.QWidget):
                        for i in range(3))
         self.set_clip("section", (origin, plane.normal))
 
-    def set_clip(self, name: str, plane, capping: bool = True) -> None:
+    def set_clip(self, name: str, plane, capping: bool = True,
+                 second=None, corner: bool = False) -> None:
         """Cut the view away on one side of a plane, or stop cutting.
 
         ``plane`` is (origin, normal); what is kept is the side the normal
         points to.  Named, so a section view and a sketch's slice are two
-        cuts that come and go apart.  Capped, so a solid cut open shows a
+        cuts that come and go apart.  ``second`` is another plane as well:
+        only the corner both keep is left, or with ``corner`` only the
+        corner neither keeps is taken away.  Capped, so a solid cut open shows a
         face where it was cut rather than its empty inside.
 
         In an assembly the section cuts each part with a plane of its own,
@@ -4951,32 +4953,57 @@ class Viewport(QtWidgets.QWidget):
             return
         clips = getattr(self, "_clips", {})
         self._clips = clips
-        old = clips.pop(name, None)
-        if old is not None:
-            try:
-                self.view.RemoveClipPlane(old)
-            except Exception:
-                pass
+        self._uncut_view(name)
+        clips.pop(name, None)
+        self._more_clips.pop(name, None)
         if name == "section":
             self._clip = None
             self._section_def = None
             self._drop_part_cuts()
         if plane is not None:
-            origin, normal = plane
-            clip = self._make_clip(origin, normal, capping)
-            if capping:
-                model = self._model_pieces()
-                self._hatch_cut(clip, colour=self._ais_colour(model[0])
-                                if model else "")
-            clips[name] = clip
+            held = (plane, capping, second, corner)
+            model = self._model_pieces() if capping else ()
+            made = self._make_clips(held, colour=self._ais_colour(model[0])
+                                    if model else "")
+            clips[name] = made[0]
+            self._more_clips[name] = made[1:]
             if name == "section":
-                self._clip = clip
-                self._section_def = (tuple(origin), tuple(normal), capping)
+                self._clip = made[0]
+                self._section_def = held
             if name == "section" and self._solid_components():
                 self._cut_parts()
             else:
-                self.view.AddClipPlane(clip)
+                self._cut_view(name)
         self.redraw()
+
+    def _cut_view(self, name: str) -> None:
+        """A named cut's planes put on the whole view."""
+        for clip in [self._clips[name]] + self._more_clips.get(name, []):
+            self.view.AddClipPlane(clip)
+
+    def _uncut_view(self, name: str) -> None:
+        held = self._clips.get(name)
+        for clip in ([held] if held is not None else []) \
+                + self._more_clips.get(name, []):
+            try:
+                self.view.RemoveClipPlane(clip)
+            except Exception:
+                pass
+
+    def _make_clips(self, held, variant=None, colour: str = "") -> list:
+        """The planes to add for a cut: one, two that each cut, or two
+        chained, which cut only what both would take."""
+        plane, capping, second, corner = held
+        made = []
+        for origin, normal in (plane,) + ((second,) if second else ()):
+            clip = self._make_clip(origin, normal, capping)
+            if capping:
+                self._hatch_cut(clip, variant=variant, colour=colour)
+            made.append(clip)
+        if corner and len(made) > 1:
+            made[0].SetChainNextPlane(made[1])
+            made.pop()
+        return made
 
     @staticmethod
     def _make_clip(origin, normal, capping):
@@ -4999,23 +5026,23 @@ class Viewport(QtWidgets.QWidget):
         held = getattr(self, "_section_def", None)
         if held is None:
             return
-        origin, normal, capping = held
-        cuts = {}
+        cuts, more = {}, []
         try:
             picked = set(self.selected_components())
         except Exception:
             picked = set()
         for i, (oid, ais) in enumerate(self._solid_components()):
-            clip = self._make_clip(origin, normal, capping)
-            if capping:
-                self._hatch_cut(clip, variant=i, colour=(
-                    "#e8a020" if oid in picked else self._ais_colour(ais)))
+            made = self._make_clips(held, variant=i, colour=(
+                "#e8a020" if oid in picked else self._ais_colour(ais)))
             try:
-                ais.AddClipPlane(clip)
+                for clip in made:
+                    ais.AddClipPlane(clip)
             except Exception:
                 continue
-            cuts[oid] = (ais, clip)
+            cuts[oid] = (ais, made[0])
+            more += [(ais, clip) for clip in made[1:]]
         self._part_cuts = cuts
+        self._part_cuts_more = more
 
     @staticmethod
     def _ais_colour(ais) -> str:
@@ -5039,12 +5066,14 @@ class Viewport(QtWidgets.QWidget):
             self.redraw()
 
     def _drop_part_cuts(self) -> None:
-        for ais, clip in getattr(self, "_part_cuts", {}).values():
+        for ais, clip in (list(getattr(self, "_part_cuts", {}).values())
+                          + getattr(self, "_part_cuts_more", [])):
             try:
                 ais.RemoveClipPlane(clip)
             except Exception:
                 pass
         self._part_cuts = {}
+        self._part_cuts_more = []
 
     # half length of each origin axis, in screen pixels
     ORIGIN_AXIS_PIXELS = 45.0

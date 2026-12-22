@@ -36,14 +36,14 @@ from ..core.features import (
 )
 from ..core.naming import RefSet, ShapeRef
 from ..core.sketch import STANDARD_PLANES, Sketch, SketchPlane
-from . import dialogs, icons
+from . import dialogs, icons, section_ui
 from . import doctabs, i18n, session, updater
 from .assembly_browser import AssemblyBrowserPanel
 from ..core import rules as core_rules
 from ..core import document as core_document
 from ..core import ahead as core_ahead
 from ..core import mesh as mesh_core
-from ..core import stepimport, workers
+from ..core import sections, stepimport, workers
 from .rules_ui import CODE_STARTER, RulesPanel, open_form
 from .assembly_ui import AssemblyController
 from .browser import ModelBrowser
@@ -85,17 +85,6 @@ def _perpendicular(n):
     return tuple(c / length for c in v)
 
 
-def _turn(v, axis, degrees: float):
-    """A direction turned about an axis through the origin."""
-    length = math.sqrt(sum(c * c for c in axis)) or 1.0
-    k = tuple(c / length for c in axis)
-    a = math.radians(degrees)
-    c, s = math.cos(a), math.sin(a)
-    dot = sum(k[i] * v[i] for i in range(3))
-    cross = (k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2],
-             k[0] * v[1] - k[1] * v[0])
-    return tuple(v[i] * c + cross[i] * s + k[i] * dot * (1 - c)
-                 for i in range(3))
 from .measure import MeasureDialog
 from .theme import C, stylesheet
 from .viewport import Viewport
@@ -1911,6 +1900,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "section", "Section View",
             "Cut the view open at a flat face or a plane", checkable=True)
         self.section_btn.toggled.connect(self._toggle_section)
+        section_ui.dress(self)
         from ..core import prefs as _user_prefs
         self.cog_btn = panel.add_small(
             "tip_over", "Centre of Gravity",
@@ -5738,6 +5728,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._follow_plane_picker()
             self.viewport.redraw()
             return
+        if self.in_assembly:
+            # its own, not those of the part that was open before it
+            self.assembly_ui.show_planes()
+            self.viewport.redraw()
+            return
         self.viewport.show_planes(self.document.visible_planes(),
                                   self._picker_size())
         # and the part's work points, each a marker where it is (#59)
@@ -8461,6 +8456,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------- section view
 
+    # half, quarter or three quarter, and the first of its two cuts while
+    # the second is picked and placed
+    _section_kind = "half"
+    _section_first = None
+
     def _toggle_section(self, on: bool) -> None:
         """Section View: pick a flat face or a plane, then cut there.
 
@@ -8469,6 +8469,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if not on:
             self._end_section(keep=False)
             return
+        self._section_first = None
+        self._pick_section()
+
+    def _pick_section(self) -> None:
+        """Wait for the plane of a cut: the only one, or the next one."""
         self._section = None
         self._section_pick = True
         # the planes are offered to click, as for a new sketch
@@ -8580,7 +8585,10 @@ class MainWindow(QtWidgets.QMainWindow):
         n = plane.normal
         keep = n if sum(n[i] * d[i] for i in range(3)) > 0 else tuple(
             -c for c in n)
-        self._section = {"plane": plane, "keep": keep}
+        self._section = {"plane": plane, "keep": keep,
+                         "kind": self._section_kind}
+        if self._section_first is not None:
+            self._section["second"] = self._section_first
         # picked in what is on screen now, so nothing to carry
         self._section_carry = None
         bar = self._section_toolbar()
@@ -8604,25 +8612,27 @@ class MainWindow(QtWidgets.QMainWindow):
             from .panels import SectionBar
             bar = self.section_bar = SectionBar(self)
             bar.changed.connect(self._apply_section)
-            bar.accepted.connect(lambda: self._end_section(keep=True))
+            bar.accepted.connect(self._section_ok)
             bar.rejected.connect(lambda: self._end_section(keep=False))
         return bar
 
+    def _section_ok(self) -> None:
+        """OK: a quarter or three quarter section has a second plane to
+        pick; anything else is done."""
+        section = self._section
+        if (section is None or section["kind"] == "half"
+                or section.get("second") is not None):
+            self._end_section(keep=True)
+            return
+        self._section_first = section_ui.live(self)
+        self._end_section(keep=True)
+        self._pick_section()
+        self.status_message.setText(
+            "Section View: now pick the second plane. Esc to stop.")
+
     def _section_frame(self):
         """Where the cut is now: (origin, the normal of what is kept)."""
-        section = self._section
-        bar = self.section_bar
-        plane, keep = section["plane"], section["keep"]
-        n = keep
-        origin = plane.origin
-        if bar.angle:
-            # turned about the plane's own X direction through its origin
-            n = _turn(n, plane.xdir, bar.angle)
-        if bar.flipped:
-            n = tuple(-c for c in n)
-        # moved along the way it faces as first picked, so a typed distance
-        # means the same thing whichever side is kept
-        origin = tuple(origin[i] + keep[i] * bar.offset for i in range(3))
+        origin, n = sections.frame(section_ui.live(self))
         return self._carry_point(origin), self._carry_direction(n)
 
     # A section is made in the frame of the document it was made in.
@@ -8695,7 +8705,12 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         origin, n = self._section_frame()
         vp = self.viewport
-        vp.set_clip("section", (origin, n))
+        second = self._section.get("second")
+        if second is not None:
+            o, m = sections.frame(second)
+            second = (self._carry_point(o), self._carry_direction(m))
+        vp.set_clip("section", (origin, n), second=second,
+                    corner=self._section.get("kind") == "three_quarter")
         # the cut's own sheet while it is being placed
         vp.remove_drawn(getattr(self, "_section_drawn", []))
         self._section_drawn = []
@@ -8747,7 +8762,8 @@ class MainWindow(QtWidgets.QMainWindow):
             vp.hide_plane_picker()
             self.set_pick_mode(None)
         if not keep:
-            self._section = None
+            self._section = self._section_first = None
+            self._section_kind = "half"
             vp.set_clip("section", None)
             if self.section_btn.isChecked():
                 self.section_btn.blockSignals(True)

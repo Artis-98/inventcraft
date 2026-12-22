@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS_Shape
 
+from . import sections
 from . import (fileformat, kernel, materials, modelparams, modelstates,
                naming, prefs)
 from .requirements import RequirementSet
@@ -564,6 +565,8 @@ class Document:
         # that name, which never changes, so renaming one breaks nothing
         # that uses it (asked for on Reddit: in Inventor it does).
         self.solid_labels: Dict[str, str] = {}
+        # section views kept by name (core/sections.py)
+        self.section_views: Dict[str, Any] = {}
         # Inventor's named entities: a face, edge or corner given a name,
         # held by its reference so it is found again after every rebuild.
         # Rules read them by name, and assembly constraints follow a name
@@ -2175,6 +2178,7 @@ class Document:
             "hidden_sketches": sorted(self.hidden_sketches),
             "shown_sketches": sorted(self.shown_sketches),
             "solid_labels": dict(self.solid_labels),
+            "section_views": dict(self.section_views),
             "named_entities": {name: refs.to_list() for name, refs
                                in self.named_entities.items()},
             "origin_autohidden": self.origin_autohidden,
@@ -2237,6 +2241,7 @@ class Document:
                                    data.get("hidden_sketches", []))
         self.shown_sketches = set(int(i) for i in
                                   data.get("shown_sketches", []))
+        self.section_views = sections.read(data.get("section_views"))
         self.solid_labels = {str(k): str(v) for k, v in
                              (data.get("solid_labels") or {}).items()}
         from .naming import RefSet

@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.TopoDS import TopoDS_Shape
 
+from . import sections
 from . import constraints3d, fileformat, kernel, materials, prefs
 from .constraints3d import (
     Frame, KIND_LABELS, Placement, ResolvedConstraint, frame_from_shape,
@@ -496,6 +497,8 @@ class AssemblyDocument:
         # the columns its Bill of Materials shows, picked there and kept
         # with the assembly; empty is the usual set
         self.bom_columns: List[str] = []
+        # section views kept by name (core/sections.py)
+        self.section_views: Dict[str, Any] = {}
         # exploded views, for drawings and instructions: see explode.py
         self.exploded: List[Any] = []
         # what moves when, on a timeline: see studio.py
@@ -1636,6 +1639,7 @@ class AssemblyDocument:
             "appearance": self.appearance,
             "density": self.density,
             "bom_columns": list(self.bom_columns),
+            "section_views": dict(self.section_views),
             # a mirror of the occurrence list in the plain reference form, so
             # anything that only wants to know what this file depends on can
             # read it without understanding placements
@@ -1672,6 +1676,7 @@ class AssemblyDocument:
         self.units = data.get("units", "mm")
         self.properties = {str(k): str(v)
                            for k, v in (data.get("properties") or {}).items()}
+        self.section_views = sections.read(data.get("section_views"))
         self.bom_columns = [str(c) for c in data.get("bom_columns") or []]
         from .explode import ExplodedView
         from .studio import Animation

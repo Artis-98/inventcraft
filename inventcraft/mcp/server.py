@@ -799,7 +799,8 @@ def render_view(doc: str = "", view: Any = "iso", width: int = 800,
     parts' own colours: how it really looks; judge shape and finish by
     this) or shaded_edges. Only for shaded: section cuts it open, "XZ",
     {"plane":"YZ","offset":120} or {"origin":[..],"normal":[..]}, taking
-    away the half towards you ("flip":true the other); focus zooms to
+    away the half towards you ("flip":true the other), or a section view
+    saved in the file, by name; focus zooms to
     component names or a box [x0,y0,z0,x1,y1,z1].
     view: iso, front, back, left, right, top, bottom, or a direction
     [x, y, z] to look along. Names follow the document Front and Top.

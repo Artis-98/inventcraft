@@ -20,13 +20,9 @@ Entities: `rect` `circle` `arc` `line` `polyline` `point` `polygon` `spline` `el
 `p.p0` (its points); `origin` is the sketch origin. rect, circle,
 polygon and point are fully dimensioned on their own. Lines and
 polylines with plain-number coordinates get horizontal/vertical
-(`auto_constrain`); give them dimensions by name.
-
-`{"offset":{"of":"r","distance":"wall","side":"in"},"id":"i"}` copies a
-drawn loop at a held distance (side out, in or both: `i.top`,
-`i.other.top`): a wall from one outline, not a second set of sizes.
-
-Curves are a `spline` (exactly through its points; `closed` true: smooth
+(`auto_constrain`); give them dimensions by name. A wall from an outline:
+`{"offset":{"of":"r","distance":"wall","side":"in"},"id":"i"}` (out, in or
+both: `i.top`, `i.other.top`). Curves are a `spline` (exactly through its points; `closed` true: smooth
 all round, `"line"`: shut by a straight line) or an `ellipse` (`center`,
 `rx`, `ry`, `rotation`), never a many-sided polyline: it shows as flats.
 

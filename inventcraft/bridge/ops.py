@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from OCP.TopoDS import TopoDS_Iterator
 
 from .. import APP_NAME, __version__
-from ..core import edgequery, fileformat, fileio, kernel
+from ..core import edgequery, fileformat, fileio, kernel, sections
 from ..core import requirements as reqs
 from ..core import rules as core_rules
 from ..core.document import Document
@@ -888,6 +888,12 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
         from . import shade
         items = _drawn_items(entry)
         box = _focus_box(items, focus, entry) if focus else None
+        kept = getattr(entry.document, "section_views", {})
+        if isinstance(section, str) and section in kept:
+            origin, keep = sections.frame(kept[section]["cuts"][0])
+            section = {"origin": list(origin), "normal": [-c for c in keep]}
+            section["flip"] = sum(
+                a * b for a, b in zip(section["normal"], direction)) > 0
         if isinstance(section, dict) and section.get("through"):
             # a cut through the middle of a named feature
             through = feature_box(entry, str(section["through"]))
