@@ -82,7 +82,7 @@ class StartPage(QtWidgets.QWidget):
                it literally - which paints a box behind the text a shade off
                whatever it is sitting on.  Labels have no business having a
                background of their own. */
-            #StartRail QLabel { background: transparent; }
+            #StartRail QLabel, #StartTile QLabel { background: transparent; }
             #StartTile {
                 background: %s;
                 border: 1px solid %s;
@@ -296,8 +296,6 @@ class StartPage(QtWidgets.QWidget):
         self.recent_list = QtWidgets.QListWidget()
         self.recent_list.setViewMode(QtWidgets.QListView.IconMode)
         self.recent_list.setIconSize(QtCore.QSize(self.CARD, self.CARD))
-        self.recent_list.setGridSize(QtCore.QSize(self.CARD + 26,
-                                                  self.CARD + 52))
         self.recent_list.setResizeMode(QtWidgets.QListView.Adjust)
         self.recent_list.setMovement(QtWidgets.QListView.Static)
         self.recent_list.setWordWrap(True)
@@ -340,6 +338,12 @@ class StartPage(QtWidgets.QWidget):
         self.level.setCurrentIndex(
             list(levels.LEVELS).index(levels.read(prefs.prefs().level)))
         self.recent_list.clear()
+        # room for the picture and two lines of the words it is really
+        # shown in, a name and (missing), whatever the font and the scaling
+        self.recent_list.ensurePolished()
+        words = self.recent_list.fontMetrics()
+        tall = self.CARD + 2 * words.lineSpacing() + 26
+        self.recent_list.setGridSize(QtCore.QSize(self.CARD + 26, tall + 8))
         project = self.projects.active()
         self.project_button.setText(project.name)
         self.project_button.setToolTip(
@@ -359,12 +363,12 @@ class StartPage(QtWidgets.QWidget):
             # same name are told apart at a glance
             # one line, cut in the middle when it is long, so the ending
             # still shows: Bucket wrap pl...rolled.icpart
-            shown = self.recent_list.fontMetrics().elidedText(
-                name, QtCore.Qt.ElideMiddle, self.CARD + 4)
+            shown = words.elidedText(name, QtCore.Qt.ElideMiddle,
+                                     self.CARD - 8)
             item.setText(shown if exists else "%s\n(missing)" % shown)
             item.setToolTip("%s\n%s" % (name, folder))
             item.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop)
-            item.setSizeHint(QtCore.QSize(self.CARD + 18, self.CARD + 44))
+            item.setSizeHint(QtCore.QSize(self.CARD + 18, tall))
             item.setIcon(self._icon_for(path, entry.get("type")))
             if not exists:
                 item.setForeground(QtGui.QBrush(QtGui.QColor(C.text_dim)))
@@ -379,19 +383,25 @@ class StartPage(QtWidgets.QWidget):
     def _icon_for(self, path: str, doc_type: Optional[str]) -> QtGui.QIcon:
         """The preview stored in the archive, as a card's picture; a file
         without one gets its kind's icon in the middle of a blank card."""
+        # always the whole square, so every name starts at the same height
+        card = QtGui.QPixmap(self.CARD, self.CARD)
+        card.fill(QtCore.Qt.transparent)
         data = fileformat.thumbnail_of(path) if os.path.exists(path) else None
         if data:
             pixmap = QtGui.QPixmap()
             if pixmap.loadFromData(data):
-                return QtGui.QIcon(pixmap.scaled(
+                pixmap = pixmap.scaled(
                     self.CARD, self.CARD, QtCore.Qt.KeepAspectRatio,
-                    QtCore.Qt.SmoothTransformation))
+                    QtCore.Qt.SmoothTransformation)
+                p = QtGui.QPainter(card)
+                p.drawPixmap((self.CARD - pixmap.width()) // 2,
+                             (self.CARD - pixmap.height()) // 2, pixmap)
+                p.end()
+                return QtGui.QIcon(card)
         fallback = {fileformat.ASSEMBLY: "doc_assembly",
                     fileformat.CAM: "doc_cam",
                     fileformat.DRAWING: "doc_drawing"}.get(doc_type or "",
                                                            "doc_part")
-        card = QtGui.QPixmap(self.CARD, self.CARD)
-        card.fill(QtCore.Qt.transparent)
         p = QtGui.QPainter(card)
         mark = icons.icon(fallback, 56).pixmap(56, 56)
         p.drawPixmap((self.CARD - 56) // 2, (self.CARD - 56) // 2, mark)
