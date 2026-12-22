@@ -234,6 +234,21 @@ def t_nut(doc: Document, d: Dict[str, float], length: float) -> None:
     ]
 
 
+def heat_insert(doc: Document, d: Dict[str, float], length: float) -> None:
+    """A brass insert melted into a printed part: its mouth on the XY
+    plane, its body below.  Drawn at the size of the hole it goes in, as
+    the knurl outside that is in the plastic it has pushed aside."""
+    b = _Part(doc)
+    b.disc("Insert", -d["length"], d["hole"], d["length"], d["tap"])
+    doc.material = "Brass"
+    doc.properties["Hole Diameter"] = "%g" % d["hole"]
+    doc.properties["Hole Depth"] = "%g" % (d["length"] + 1.0)
+    doc.ports = [
+        Port("bore", BORE, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), d["tap"]),
+        Port("seat", FACE, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0),
+    ]
+
+
 # how a GT2 belt sits about its pitch line: the land the teeth stand on is
 # 0.254 inside it, the back 0.376 outside
 BELT_IN, BELT_OUT = 0.254, 0.376
@@ -307,7 +322,7 @@ def extrusion(doc: Document, d: Dict[str, float], length: float) -> None:
                            d["web"], d["depth"])
     b.polygon("Profile", 0.0, outline, length,
               holes=[((0.0, 0.0), d["core"])])
-    doc.material = "Aluminium 6061"
+    doc.material = "Aluminium 6063"
     doc.ports = [
         Port("end", BORE, (0.0, 0.0, 0.0), (0.0, 0.0, -1.0), d["core"]),
         Port("other end", BORE, (0.0, 0.0, length), (0.0, 0.0, 1.0),
@@ -480,9 +495,17 @@ def tables() -> List[Dict[str, Any]]:
              category="Motion/Aluminium Extrusion", build=t_nut,
              columns=["neck", "wide", "high", "neck_h", "chamfer", "long",
                       "tap"],
-             rows=[["slot 6 M5", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 4.2],
-                   ["slot 6 M4", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 3.3],
-                   ["slot 6 M3", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 2.5]]),
+             rows=[["M5 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 4.2],
+                   ["M4 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 3.3],
+                   ["M3 slot 6", 5.9, 10.0, 4.0, 0.8, 1.6, 5.9, 2.5]]),
+        dict(id="heat-insert", name="Heat-Set Insert", standard="",
+             category="Fasteners/Inserts", build=heat_insert,
+             columns=["hole", "length", "tap"],
+             rows=[["M2", 3.2, 4.0, 1.6], ["M2.5", 4.0, 5.7, 2.05],
+                   ["M3", 4.0, 5.7, 2.5], ["M4", 5.6, 8.1, 3.3],
+                   ["M5", 6.4, 9.5, 4.2], ["M6", 8.0, 12.7, 5.0]],
+             vendor="The usual long pattern; check yours against its "
+                    "maker's sheet"),
         dict(id="lead-screw", name="Lead Screw", standard="Tr8",
              category="Motion/Lead Screws", build=lead_screw,
              columns=["d", "lead"],

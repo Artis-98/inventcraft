@@ -941,9 +941,13 @@ def _symmetric(shape, M: np.ndarray) -> bool:
     return abs(common - whole) < 1e-4 * whole + 1e-6
 
 
-def _common_volume(a, b) -> float:
+def _common(a, b):
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-    return kernel.volume(BRepAlgoAPI_Common(a, b).Shape())
+    return BRepAlgoAPI_Common(a, b).Shape()
+
+
+def _common_volume(a, b) -> float:
+    return kernel.volume(_common(a, b))
 
 
 def mirror_components(doc, ids: Sequence[int], origin, normal,
@@ -1140,6 +1144,7 @@ def drive(doc, constraint_id: int, start: float, end: float,
         raise ValueError("no constraint %s" % constraint_id)
     saved = c.offset
     out: List[DriveStep] = []
+    known: Dict[Tuple[int, int], Tuple[np.ndarray, float]] = {}
     try:
         n = max(int(steps), 1)
         for i in range(n + 1):
@@ -1149,7 +1154,7 @@ def drive(doc, constraint_id: int, start: float, end: float,
             step = DriveStep(value, {o.id: o.placement.copy()
                                      for o in doc.active()})
             if collisions:
-                step.clashes = clashes(doc)
+                step.clashes = clashes(doc, known=known)
             out.append(step)
             if stop_at_clash and step.clashes:
                 break
@@ -1159,9 +1164,36 @@ def drive(doc, constraint_id: int, start: float, end: float,
     return out
 
 
+def pose(placement: Placement) -> np.ndarray:
+    """A placement as one 4 x 4 matrix."""
+    out = np.eye(4)
+    out[:3, :3] = placement.matrix()
+    out[:3, 3] = placement.position
+    return out
+
+
+def against(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Where b sits as a sees it."""
+    return np.linalg.inv(a) @ b
+
+
+def same_pose(a: Optional[np.ndarray], b: np.ndarray) -> bool:
+    return a is not None and float(np.abs(a - b).max()) < 1e-6
+
+
 def clashes(doc, ids: Optional[Sequence[int]] = None,
-            tolerance: float = 1e-3) -> List[Tuple[str, str, float]]:
-    """Which components run into which, and by how much (mm³)."""
+            tolerance: float = 1e-3,
+            known: Optional[Dict[Tuple[int, int],
+                                 Tuple[np.ndarray, float]]] = None
+            ) -> List[Tuple[str, str, float]]:
+    """Which components run into which, and by how much (mm³).  A library
+    screw's thread in the hole tapped for it is not a clash.
+
+    ``known`` carries what was found from one step of a motion to the
+    next: two parts that have not moved against each other still overlap
+    by as much as they did, which is most of the pairs in a machine."""
+    from .asmcheck import fasteners_in, in_thread
+    screws = {f.occurrence.id: f for f in fasteners_in(doc)}
     bodies = []
     for occ in doc.active():
         if occ.shape is None or not occ.visible:
@@ -1171,18 +1203,31 @@ def clashes(doc, ids: Optional[Sequence[int]] = None,
         placed = occ.placed()
         if placed is None:
             continue
-        bodies.append((occ.label, placed, kernel.bounding_box(placed)))
+        bodies.append((occ.label, placed, kernel.bounding_box(placed),
+                       occ.id, pose(occ.placement)))
     out = []
     for i in range(len(bodies)):
         for j in range(i + 1, len(bodies)):
-            (na, a, ba), (nb, b, bb) = bodies[i], bodies[j]
+            (na, a, ba, ia, pa), (nb, b, bb, ib, pb) = bodies[i], bodies[j]
             if any(ba[k] > bb[k + 3] - tolerance or bb[k] > ba[k + 3]
                    - tolerance for k in range(3)):
                 continue
-            try:
-                v = _common_volume(a, b)
-            except Exception:
-                continue
+            seen = known.get((ia, ib)) if known else None
+            held = against(pa, pb) if known is not None else None
+            if seen is not None and same_pose(seen[0], held):
+                v = seen[1]
+            else:
+                try:
+                    common = _common(a, b)
+                    v = kernel.volume(common)
+                    if v > tolerance and any(
+                            k in screws and in_thread(common, screws[k])
+                            for k in (ia, ib)):
+                        v = 0.0
+                except Exception:
+                    continue
+                if known is not None:
+                    known[(ia, ib)] = (held, v)
             if v > tolerance:
                 out.append((na, nb, v))
     return out
@@ -1190,8 +1235,19 @@ def clashes(doc, ids: Optional[Sequence[int]] = None,
 
 def motion_value(doc, link: MotionLink, driver_value: float) -> float:
     scope = doc.params.scope()
-    return link.value(driver_value, _eval(link.ratio, scope, 1.0),
-                      _eval(link.offset, scope, 0.0))
+    ratio = _eval(link.ratio, scope, 1.0)
+    offset = _eval(link.offset, scope, 0.0)
+    if link.kind in ("rack", "screw"):
+        # the same pair the other way about: the travel turns the pinion
+        driver, driven = doc.constraint(link.driver), doc.constraint(
+            link.driven)
+        if driver is not None and driven is not None and ratio \
+                and driver.kind != constraints3d.ANGLE \
+                and driven.kind == constraints3d.ANGLE:
+            turns = driver_value / ratio
+            return offset + (math.degrees(turns) if link.kind == "rack"
+                             else 360.0 * turns)
+    return link.value(driver_value, ratio, offset)
 
 
 def add_motion(doc, kind: str, driver: int, driven: int,

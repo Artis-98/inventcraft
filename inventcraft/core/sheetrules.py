@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # (least inside radius in thicknesses, K-factor)
 MATERIAL_RULES: List[Tuple[str, float, float]] = [
     ("Stainless", 1.5, 0.45),
+    ("Aluminium 5754", 1.0, 0.42),
     ("Aluminium 6061", 2.5, 0.42),      # T6 cracks on a tight bend
     ("Aluminium", 1.0, 0.43),           # 5052 and the soft grades
     ("Brass", 0.5, 0.45),

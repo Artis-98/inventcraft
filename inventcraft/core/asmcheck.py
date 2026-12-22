@@ -182,21 +182,10 @@ def interference(doc, min_volume: float = 0.01, allow=None,
         "complete": bool(found.get("complete", True))})
     # a screw's thread in its tapped hole overlaps by its thread's depth
     # all the way down: meant, and said so rather than counted
-    from .generators import TAP_DRILL
-    threads = {}
-    for f in fasteners_in(doc):
-        tap = TAP_DRILL.get(f.size, 0.8 * f.d)
-        threads[f.occurrence.label] = math.pi / 4.0 * (
-            f.d ** 2 - tap ** 2) * f.length * 1.1
+    for text in (found.get("threads") or {}).get("pairs", []):
+        report.add("note", "%s: a thread in its tapped hole" % text,
+                   text.split(" / "))
     for p in found.get("pairs", []):
-        vol = float(p["volume_mm3"])
-        thread = next((threads[n] for n in (p["a"], p["b"])
-                       if n in threads), None)
-        if thread is not None and vol <= thread:
-            report.add("note", "%s and %s: a thread in its tapped hole" % (
-                p["a"], p["b"]), [p["a"], p["b"]],
-                tuple(p.get("at") or (0, 0, 0)), vol)
-            continue
         report.add("fault", "%s and %s overlap by %s mm3" % (
             p["a"], p["b"], p["volume_mm3"]), [p["a"], p["b"]],
             tuple(p.get("at") or (0, 0, 0)), p["volume_mm3"])
@@ -308,7 +297,7 @@ def sweep(doc, constraint_id: int, start: float, end: float,
     """Drive a constraint through its range: the clashes on the way (new
     ones, not those there at rest) and the least clearance of what
     moves."""
-    from .asmtools import drive
+    from .asmtools import against, drive, pose, same_pose
     c = doc.constraint(constraint_id)
     if c is None:
         raise ValueError("no constraint %s" % constraint_id)
@@ -343,12 +332,19 @@ def sweep(doc, constraint_id: int, start: float, end: float,
     if moving and len(done) > 1:
         saved = {o.id: o.placement.copy() for o in doc.active()}
         least = (FAR, None, None, None)
+        # two parts that have not moved against each other are as far
+        # apart as they were, and two whose boxes are further apart than
+        # the least so far cannot beat it
+        poses: Dict[Tuple[int, int], np.ndarray] = {}
         try:
             for st in done:
                 for o in doc.active():
                     if o.id in st.placements:
                         o.placement = st.placements[o.id].copy()
                 live = bodies(doc)
+                boxes = {o.id: kernel.bounding_box(b) for o, b in live}
+                frames = {o.id: pose(o.placement) for o, _b in live}
+                near = []
                 for oa, a in live:
                     if oa.id not in moving:
                         continue
@@ -356,9 +352,19 @@ def sweep(doc, constraint_id: int, start: float, end: float,
                         if ob.id == oa.id or (ob.id in moving
                                               and ob.id < oa.id):
                             continue
-                        got = _closest(a, b)
-                        if got is not None and 1e-4 < got[0] < least[0]:
-                            least = (got[0], oa.label, ob.label, st.value)
+                        gap = _box_gap(boxes[oa.id], boxes[ob.id])
+                        if gap < least[0]:
+                            near.append((gap, oa, a, ob, b))
+                for gap, oa, a, ob, b in sorted(near, key=lambda n: n[0]):
+                    if gap >= least[0]:
+                        break
+                    held = against(frames[oa.id], frames[ob.id])
+                    if same_pose(poses.get((oa.id, ob.id)), held):
+                        continue
+                    poses[(oa.id, ob.id)] = held
+                    got = _closest(a, b)
+                    if got is not None and 1e-4 < got[0] < least[0]:
+                        least = (got[0], oa.label, ob.label, st.value)
         finally:
             for o in doc.active():
                 if o.id in saved:
@@ -385,7 +391,7 @@ def _world_freedom(doc):
     terms: (translation basis, rotation basis, origin)."""
     from . import lstsq
     from .assembly import AssemblyReport
-    from .constraints3d import _rows
+    from .constraints3d import _rows, _turn
     saved = {c.id: c.error for c in doc.constraints}
     resolved = doc._resolve_constraints(AssemblyReport())
     for c in doc.constraints:
@@ -415,7 +421,7 @@ def _world_freedom(doc):
             pa, ra = current[c.occ_a]
             pb, rb = current[c.occ_b]
             rows.extend(_rows(c, ra @ ao + pa, ra @ ad, rb @ bo + pb,
-                              rb @ bd))
+                              rb @ bd, _turn(c, ra)))
         return np.asarray(rows, float) if rows else np.zeros(0)
 
     out = {}
@@ -762,6 +768,28 @@ def fasteners_in(doc) -> List[Fastener]:
     return out
 
 
+def in_thread(common, fastener) -> bool:
+    """An overlap that is only a screw's thread in the hole tapped for it:
+    a sleeve round the screw's axis, inside its nominal diameter and clear
+    of its core. A screw that runs into solid metal overlaps at its core,
+    and a head sunk into a part overlaps outside the thread."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    from OCP.gp import gp_Pnt
+    try:
+        here = common.Moved(
+            fastener.occurrence.placement.location().Inverted())
+        box = kernel.exact_bounding_box(here)
+        r = fastener.d / 2.0
+        if max(abs(box[0]), abs(box[1]), abs(box[3]), abs(box[4])) \
+                > r * 1.02 + 1e-3 or box[5] > 1e-3:
+            return False
+        core = BRepBuilderAPI_MakeEdge(
+            gp_Pnt(0, 0, box[2] - 1), gp_Pnt(0, 0, box[5] + 1)).Edge()
+        return kernel.distance_between(here, core) >= 0.72 * r
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
 # ------------------------------------------------- 99: tool access
 
 def tool_access(doc, tool_length: float = 0.0) -> Report:
@@ -936,8 +964,22 @@ def fastener_check(doc) -> Report:
                                name, first.label, first_info.get(
                                    "material", "")), [name, first.label],
                            tuple(f.under))
-        # what it ends in
-        last_a, last_b, last, last_shape = crossed[-1]
+        # what it ends in: the last part with a hole its thread bites
+        # into, which need not be the last it passes (a slot nut has the
+        # profile's own web behind it)
+        def bites(c) -> bool:
+            wall = _radial(c[3], f.under + f.axis * (
+                (c[0] + min(c[1], f.length)) / 2.0), f.axis)
+            if 0.72 * f.d / 2.0 <= wall < f.d / 2.0 - 1e-3:
+                return True
+            # library parts model their threads at the nominal size
+            return bool((part_info(_path(doc, c[2])).get("spec") or {}
+                         ).get("family")) and c[2].id not in washers \
+                and abs(wall - f.d / 2.0) <= 0.01 * f.d
+        into = crossed[-1]
+        if into[2].id not in nuts:
+            into = next((c for c in reversed(crossed) if bites(c)), into)
+        last_a, last_b, last, last_shape = into
         held = min(last_b, f.length) - last_a
         if last.id in nuts:
             beyond = f.length - last_b
@@ -951,6 +993,10 @@ def fastener_check(doc) -> Report:
             else:
                 report.add("ok", "%s: through %s with %.1f mm to spare"
                            % (name, last.label, beyond), [name])
+        elif (part_info(_path(doc, last)).get("spec") or {}).get(
+                "family") and bites(into):
+            report.add("ok", "%s: %.1f mm into the thread of %s" % (
+                name, held, last.label), [name, last.label])
         else:
             wall = _radial(last_shape, f.under + f.axis * (
                 (last_a + last_b) / 2.0), f.axis)
@@ -974,9 +1020,8 @@ def fastener_check(doc) -> Report:
                            "with nothing to thread into" % (
                                name, last.label), [name, last.label])
         # holes too tight in what it passes through
-        for a, b, o, shape in crossed[:-1] if last.id not in nuts \
-                else crossed:
-            if o.id in nuts or o.id in washers:
+        for a, b, o, shape in crossed:
+            if o.id in nuts or o.id in washers or o.id == last.id:
                 continue
             wall = _radial(shape, f.under + f.axis * ((a + b) / 2.0),
                            f.axis)

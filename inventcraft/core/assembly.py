@@ -295,6 +295,10 @@ class AssemblyConstraint:
     # Drive and dragging respect; "" is no limit
     low: str = ""
     high: str = ""
+    # an angle measured one way round: the axis it turns about, as a
+    # direction in the first component's own space; None measures the
+    # plain angle between the two, 0 to 180
+    about: Optional[List[float]] = None
     # filled in by a rebuild
     error: str = ""
 
@@ -326,6 +330,8 @@ class AssemblyConstraint:
                              "  (opposed)" if self.flip else "")
         return "%s  %s %s%s" % (KIND_LABELS.get(self.kind, self.kind),
                                 self.offset or "0", unit,
+                                "  (one way round)" if self.about and
+                                self.kind == constraints3d.ANGLE else
                                 "  (flipped)" if self.flip else "")
 
     def to_dict(self) -> Dict[str, Any]:
@@ -334,7 +340,8 @@ class AssemblyConstraint:
                 "offset": self.offset, "flip": self.flip,
                 "suppressed": self.suppressed,
                 **({"low": self.low} if self.low else {}),
-                **({"high": self.high} if self.high else {})}
+                **({"high": self.high} if self.high else {}),
+                **({"about": list(self.about)} if self.about else {})}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AssemblyConstraint":
@@ -347,7 +354,9 @@ class AssemblyConstraint:
                    flip=bool(data.get("flip", False)),
                    suppressed=bool(data.get("suppressed", False)),
                    low=str(data.get("low", "") or ""),
-                   high=str(data.get("high", "") or ""))
+                   high=str(data.get("high", "") or ""),
+                   about=[float(v) for v in data["about"]]
+                   if data.get("about") else None)
 
 
 @dataclass
@@ -1168,7 +1177,9 @@ class AssemblyDocument:
                 id=constraint.id, kind=constraint.kind,
                 occ_a=constraint.a.occurrence, occ_b=constraint.b.occurrence,
                 frame_a=frames[0], frame_b=frames[1],
-                offset=offset, flip=constraint.flip))
+                offset=offset, flip=constraint.flip,
+                about=tuple(constraint.about) if constraint.about
+                else None))
         return out
 
     def _driven(self, constraint: "AssemblyConstraint", offset: float,

@@ -441,6 +441,8 @@ def constraint_info(d: AssemblyDocument, c: AssemblyConstraint
         "offset": c.offset, "summary": c.summary()}
     if c.flip:
         out["flip"] = True
+    if c.about:
+        out["about"] = list(c.about)
     if c.suppressed:
         out["suppressed"] = True
     if c.error:
@@ -677,6 +679,31 @@ def _offset_text(kind: str, offset: Any, angle: Any) -> str:
     return str(offset)
 
 
+def _about(res: "AssemblyResolver", about: Any, a: Any,
+           kind: str) -> Optional[List[float]]:
+    """The axis a directed angle turns about, in component a's space."""
+    if about in (None, "", False):
+        return None
+    if kind != c3.ANGLE:
+        raise BridgeError("BAD_VALUE", "about is for kind=\"angle\"")
+    att = _attach(res, about, "about")
+    if att.occurrence != a.occurrence:
+        raise BridgeError(
+            "BAD_VALUE", "about must be on the same component as a",
+            ["Name an axis or a face of a, such as \"<a>/origin.Z\"."])
+    n = [float(v) for v in att.frame.direction]
+    size = sum(v * v for v in n) ** 0.5
+    if att.frame.kind == c3.POINT or size < 1e-9:
+        raise BridgeError("BAD_VALUE", "about needs a direction: an axis, "
+                          "a round face or a flat one")
+    n = [v / size for v in n]
+    if abs(sum(p * q for p, q in zip(n, a.frame.direction))) > 1e-3:
+        raise BridgeError(
+            "BAD_VALUE", "about must be square to a's direction",
+            ["For a turn about Z use a = origin.XZ or origin.YZ."])
+    return n
+
+
 def _check_offset(d: AssemblyDocument, text: str, what: str) -> None:
     if not d.component_values:
         # an expression may name a part's parameter (Skeleton_L) before
@@ -731,7 +758,8 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
               a: Any = None, b: Any = None, offset: Any = None,
               angle: Any = None, flip: bool = False, name: str = "",
               dry_run: bool = False,
-              expected_revision: Optional[int] = None) -> Dict[str, Any]:
+              expected_revision: Optional[int] = None,
+              about: Any = None) -> Dict[str, Any]:
     """Constrain a face or edge of one occurrence to one of another."""
     entry = ws.get(doc)
     d = need_assembly(entry)
@@ -765,7 +793,8 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
                  "circles; tangent a round and a flat or round; angle and "
                  "parallel anything with a direction."])
         c = AssemblyConstraint(kind=kind, a=aa, b=bb, offset=text,
-                               flip=bool(flip), name=name or "")
+                               flip=bool(flip), name=name or "",
+                               about=_about(res, about, aa, kind))
         if name and any(x.name == name for x in d.constraints):
             raise BridgeError("BAD_NAME", "a constraint is already "
                               "called %r" % name)
@@ -974,7 +1003,7 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
     allowed = ({"transform", "grounded", "visible", "transparent",
                 "model_state"}
                if what == "occurrence" else
-               {"offset", "angle", "flip", "kind", "a", "b"})
+               {"offset", "angle", "flip", "kind", "a", "b", "about"})
     unknown = set(params) - allowed
     if unknown:
         raise BridgeError(
@@ -1035,6 +1064,10 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 if side in params:
                     att = _attach(res, params[side], side)
                     setattr(item, side, att)
+            if "about" in params:
+                item.about = _about(res, params["about"], item.a, kind)
+            elif "a" in params or kind != c3.ANGLE:
+                item.about = None       # it was an axis of the old one
             if item.a.occurrence == item.b.occurrence:
                 raise BridgeError("SAME_OCCURRENCE",
                                   "a and b are on one component")
@@ -1138,8 +1171,12 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     The pairs whose boxes meet are numbered in a fixed order. A check
     that runs out of ``budget`` says where to ``start`` the next from, so
     one of any size can be finished. An overlap that matches a pair in
-    ``allow`` is meant: it is reported apart and is not a fault.
+    ``allow`` is meant: it is reported apart and is not a fault. So is a
+    library screw's thread in the hole tapped for it, under ``threads``.
     """
+    from ..core.asmcheck import fasteners_in, in_thread
+    screws = {f.occurrence.id: f for f in fasteners_in(d)}
+    threads: List[Dict[str, Any]] = []
     meant = _pair_patterns(allow)
     used = set()
     live = [o for o in d.active() if o.shape is not None and o.visible]
@@ -1213,12 +1250,24 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
                  if fnmatchcase(names[a], p) and fnmatchcase(names[b], q)
                  or fnmatchcase(names[a], q) and fnmatchcase(names[b], p)]
         used.update(match)
-        (expected if match else pairs).append(found)
+        if match:
+            expected.append(found)
+        elif any(i in screws and in_thread(common, screws[i])
+                 for i in (a, b)):
+            threads.append(found)
+        else:
+            pairs.append(found)
     pairs.sort(key=lambda p: -p["volume_mm3"])
     out: Dict[str, Any] = {
         "count": len(pairs), "pairs": pairs, "pairs_tested": at - first,
         "pairs_total": len(near), "complete": at >= len(near),
         "components": len(live), "min_volume_mm3": min_volume}
+    if threads:
+        out["threads"] = {"count": len(threads),
+                          "pairs": sorted("%s / %s" % (p["a"], p["b"])
+                                          for p in threads),
+                          "note": "screws in holes tapped for them, not "
+                                  "clashes"}
     if meant:
         out["allowed"] = {"count": len(expected),
                           "pairs": sorted({"%s / %s" % (p["a"], p["b"])
@@ -1315,6 +1364,8 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
     if inter is not None:
         bits.append("%d interference%s" % (
             inter["count"], "" if inter["count"] == 1 else "s"))
+        if inter.get("threads"):
+            bits.append("%d screwed in" % inter["threads"]["count"])
     if inter is not None and inter.get("not_tested"):
         bits.append("INCOMPLETE: %d pairs not tested, next start=%d"
                     % (inter["not_tested"], inter["next_start"]))

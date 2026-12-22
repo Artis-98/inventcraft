@@ -468,10 +468,22 @@ class ResolvedConstraint:
     frame_b: Frame = field(default_factory=Frame)
     offset: float = 0.0
     flip: bool = False
+    # an Angle measured one way round: the axis it turns about, in the
+    # first component's own space
+    about: Optional[Tuple[float, float, float]] = None
+
+
+def _turn(c: ResolvedConstraint, rotation: np.ndarray
+          ) -> Optional[np.ndarray]:
+    """The axis a directed angle turns about, in world space."""
+    if c.about is None:
+        return None
+    return rotation @ np.asarray(c.about, dtype=float)
 
 
 def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
-          ob: np.ndarray, db: np.ndarray) -> List[float]:
+          ob: np.ndarray, db: np.ndarray,
+          about: Optional[np.ndarray] = None) -> List[float]:
     """Residuals for one constraint, given both frames in world space."""
     ka, kb = c.frame_a.kind, c.frame_b.kind
     axis_a, axis_b = ka in AXIAL, kb in AXIAL
@@ -480,8 +492,18 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
     out: List[float] = []
 
     if c.kind == ANGLE:
-        # one residual, one degree of freedom removed
-        out.append(float(np.dot(da, db)) - math.cos(math.radians(c.offset)))
+        # one residual, one degree of freedom removed.  The angle itself
+        # and not its cosine, which has no slope at 0 and 180 degrees: a
+        # part starting there could not be turned off it
+        cross, along = np.cross(da, db), float(np.dot(da, db))
+        want = math.radians(c.offset)
+        if about is not None:
+            # one way round, so 350 is not 10 and a full turn is a turn
+            off = math.atan2(float(np.dot(cross, about)), along) - want
+            out.append(math.atan2(math.sin(off), math.cos(off)))
+            return out
+        out.append(math.atan2(float(np.linalg.norm(cross)), along)
+                   - math.acos(max(-1.0, min(1.0, math.cos(want)))))
         return out
 
     if c.kind == PARALLEL:
@@ -731,7 +753,7 @@ def _solve_group(placements: Dict[int, Placement],
             pa, Ra = current[c.occ_a]
             pb, Rb = current[c.occ_b]
             rows.extend(_rows(c, Ra @ ao + pa, Ra @ ad,
-                              Rb @ bo + pb, Rb @ bd))
+                              Rb @ bo + pb, Rb @ bd, _turn(c, Ra)))
         return np.asarray(rows, dtype=float) if rows else np.zeros(0)
 
     span = _span(prepared, state(x0))
@@ -820,7 +842,8 @@ def _unsatisfied(prepared, current) -> List[int]:
     for c, ao, ad, bo, bd in prepared:
         pa, Ra = current[c.occ_a]
         pb, Rb = current[c.occ_b]
-        rows = _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd)
+        rows = _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd,
+                     _turn(c, Ra))
         if rows and max(abs(v) for v in rows) > SATISFIED:
             bad.append(c.id)
     return bad
@@ -930,7 +953,8 @@ def _group_freedom(placements: Dict[int, Placement],
         for c, ao, ad, bo, bd in prepared:
             pa, Ra = current[c.occ_a]
             pb, Rb = current[c.occ_b]
-            got = _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd)
+            got = _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd,
+                        _turn(c, Ra))
             spans.append(len(got))
             rows.extend(got)
         return np.asarray(rows, dtype=float) if rows else np.zeros(0)

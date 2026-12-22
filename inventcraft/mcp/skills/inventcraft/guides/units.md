@@ -18,5 +18,5 @@
   (`angle`, `taper`) are degrees.
 - Trigonometry is in degrees too: `cos(30)`, not `cos(pi/6)`.
 - Mass needs a material, by its exact name (some hold commas):
-  properties(material="Steel, Mild"). The names are `ABS` `ASA` `Acrylic (PMMA)` `Aluminium 6061` `Brass` `Concrete` `Copper` `Elastomeric Foam` `Generic` `Glass` `MDF` `Nylon 6/6` `Oak` `PA12 (Nylon)` `PC` `PETG` `PETG-CF` `PLA` `PLA-CF` `POM (Acetal)` `Plywood, Birch` `Rubber, EPDM` `Steel, Mild` `Steel, Stainless 304` `TPU 95A` `Timber, Pine`; ic://materials gives
+  properties(material="Steel, Mild"). The names are `ABS` `ASA` `Acrylic (PMMA)` `Aluminium 5754` `Aluminium 6061` `Aluminium 6063` `Brass` `Concrete` `Copper` `Elastomeric Foam` `Generic` `Glass` `MDF` `Nylon 6/6` `Oak` `PA12 (Nylon)` `PC` `PETG` `PETG-CF` `PLA` `PLA-CF` `POM (Acetal)` `Plywood, Birch` `Rubber, EPDM` `Steel, Mild` `Steel, Stainless 304` `TPU 95A` `Timber, Pine`; ic://materials gives
   their densities.

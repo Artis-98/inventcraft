@@ -826,6 +826,10 @@ def library_search(ws: Workspace, text: str, limit: int = 20,
             folder = os.path.join(base, "Library")
             path = sp.write_part(hit.spec, folder)
         out["placed"] = place_component(ws, doc=entry.handle, file=path)
+        # the assembly has changed: say so where a change says it, or the
+        # next one is refused as made on an old revision
+        out["doc"] = entry.handle
+        out["revision"] = out["placed"]["revision"]
     return out
 
 

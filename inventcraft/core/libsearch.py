@@ -55,6 +55,11 @@ KINDS: Sequence[Tuple[Tuple[str, ...], Tuple[str, ...]]] = (
     (("pulley", "gt2", "belt"), ("gt2-pulley",)),
     (("lead screw", "leadscrew", "acme", "trapezoidal", "tr8"),
      ("lead-screw", "lead-nut")),
+    (("v-wheel", "v wheel", "v-slot wheel", "v slot wheel", "slot wheel"),
+     ("v-wheel",)),
+    (("heat set insert", "heat-set insert", "heat insert", "brass insert",
+      "threaded insert", "melt-in insert"), ("heat-insert",)),
+    (("t-nut", "t nut", "slot nut", "tee nut", "drop-in nut"), ("t-nut",)),
     (("extrusion", "2020", "3030", "4040", "v-slot", "t-slot"),
      ("slot-extrusion",)),
     (("o-ring", "oring", "o ring", "seal"), ("o-ring",)),
@@ -134,8 +139,16 @@ def read(text: str) -> Want:
     """What a sentence asks for: the kind of part, a size, and limits."""
     want = Want()
     low = " " + text.lower().replace("ø", " ").replace("⌀", " ") + " "
+    # a slot nut is not a nut, nor a V-slot wheel a length of V-slot
+    named = low
     for words, kinds in KINDS:
-        if any(re.search(r"\b%s\b" % re.escape(w), low) for w in words):
+        if kinds in (("v-wheel",), ("t-nut",), ("heat-insert",)):
+            for w in words:
+                if re.search(r"\b%s\b" % re.escape(w), low):
+                    want.kinds += [k for k in kinds if k not in want.kinds]
+                    named = " "
+    for words, kinds in KINDS:
+        if any(re.search(r"\b%s\b" % re.escape(w), named) for w in words):
             for k in kinds:
                 if k not in want.kinds:
                     want.kinds.append(k)
@@ -216,6 +229,9 @@ def _names(low: str, size: str) -> bool:
            for t in tokens):
         return True
     words = [t for t in tokens if re.fullmatch(r"[a-z]{2,}", t)]
+    if tokens[0][:1].isdigit():
+        # "20T 5 mm 10 wide" is its numbers; "mm" and "wide" are anyone's
+        return False
     return len(words) >= 2 and all(" %s " % w in low for w in words)
 
 
@@ -260,6 +276,9 @@ def search(text: str, limit: int = 30, own: Optional[Sequence[str]] = None
         # Pi 4": that size of this family and no other
         named_rows = [str(r[0]) for r in fam.rows
                       if _names(low, str(r[0]))]
+        # "20T 5 mm idler" names that one, not the plain "20T 5 mm" in it
+        named_rows = [n for n in named_rows
+                      if not any(n != o and n in o for o in named_rows)]
         for row in fam.rows:
             size = str(row[0])
             if named_rows and size not in named_rows:

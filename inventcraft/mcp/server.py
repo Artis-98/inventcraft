@@ -2034,7 +2034,8 @@ def assemble(steps: List[Dict[str, Any]], doc: str = "",
 @server.tool(annotations=CHANGE)
 def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
               offset: Any = None, angle: Any = None, flip: bool = False,
-              name: str = "", dry_run: bool = False) -> Any:
+              name: str = "", dry_run: bool = False,
+              about: str = "") -> Any:
     """Constrain a face or edge of one occurrence to one of another, as one
     undoable change (a constraint nothing can satisfy is refused and the
     assembly is left as it was). a and b are occurrence references,
@@ -2051,6 +2052,10 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
     tangent (a round face touching a flat or round one), angle (degrees
     between two directions), parallel. offset is a distance in mm (or an
     expression over the assembly's parameters); angle is for kind angle.
+    An angle alone is 0..180 either way round. For anything that turns
+    (a wheel, a crank, a gear) add about, an axis on a, square to it:
+    a="Base:1/origin.XZ", b="Wheel:1/origin.XZ", about="Base:1/origin.Z"
+    then runs the full circle, counter-clockwise seen against that axis.
     The first component placed is grounded, so constraints move the other.
     Answers with the degrees of freedom left on the two components;
     assembly_check() reports the whole assembly. Constrain until DOF is 0,
@@ -2058,6 +2063,7 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
     return _call("constrain", doc=doc or None, kind=kind, a=a, b=b,
                  offset=offset,
                  angle=angle, flip=flip, name=name or None,
+                 about=about or None,
                  dry_run=dry_run,
                  expected_revision=None if dry_run else _changing(doc))
 
@@ -2104,7 +2110,9 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     limits {constraint, low, high}; drive {constraint, start, end, steps,
       collisions} answers each step's placements and the first clash.
     joint {kind gear|belt|screw|rack|cam, driver, driven, ratio, offset}:
-      one constraint's value driven by another's (screw: ratio is the lead).
+      one constraint's value driven by another's. gear and belt: driven =
+      ratio x driver; screw: ratio is the lead; rack: the pitch radius. A
+      travel may drive the turn, or the turn the travel.
     representation {name, do capture|activate|delete}: positional
       representations; flexible {component, representation?, values?}: a
       sub-assembly placed in one of its representations or with its
@@ -2181,7 +2189,8 @@ def assembly_check(doc: str = "", interference: bool = True,
     grounded ones are fixed), constraints that fail or conflict, constraints
     that add nothing (redundant), and interference: every pair of components
     whose volumes overlap, with the overlap's volume and place. min_volume
-    (mm3) ignores slivers. Faces that only touch are not interference.
+    (mm3) ignores slivers. Faces that only touch are not interference, and
+    a library screw's thread in its tapped hole is listed under threads.
 
     reviews adds named checks on the same rebuild: play, order, fasteners,
     tool_access, thermal, tip_over. Faults and skipped checks fail the

@@ -114,9 +114,29 @@ class SketchBuilder:
                 "BAD_OP", "entity %d: give exactly one shape, not %s"
                 % (n, sorted(ent)),
                 ["Entities: %s." % ", ".join(ENTITY_SHAPES)])
-        getattr(self, "_" + shapes[0])(ent, ent[shapes[0]],
-                                       bool(ent.get("construction")),
-                                       ent.get("id"))
+        shape, given = shapes[0], ent[shapes[0]]
+        if shape in ("polyline", "spline") and isinstance(given, dict):
+            # {"points": [...], "closed": ...} is what every other shape
+            # looks like, so it is taken as well as the bare list
+            extra = set(given) - {"points", "closed"}
+            if extra or not isinstance(given.get("points"), (list, tuple)):
+                raise BridgeError(
+                    "BAD_OP", "a %s takes points and closed%s" % (
+                        shape, ", not %s" % ", ".join(sorted(extra))
+                        if extra else ""),
+                    ['{"%s": [[0, 0], [10, 5], [20, 0]], "closed": false}'
+                     % shape])
+            if "closed" in given:
+                ent = dict(ent, closed=given["closed"])
+            given = given["points"]
+        elif shape == "circle" and isinstance(given, dict):
+            for long, short in (("radius", "r"), ("diameter", "d")):
+                if long in given and short not in given:
+                    given = dict(given)
+                    given[short] = given.pop(long)
+        getattr(self, "_" + shape)(ent, given,
+                                   bool(ent.get("construction")),
+                                   ent.get("id"))
 
     def _rect(self, ent, r, construction, key) -> None:
         if not isinstance(r, dict) or "size" not in r:

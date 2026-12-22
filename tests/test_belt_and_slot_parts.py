@@ -122,6 +122,38 @@ with tempfile.TemporaryDirectory() as folder:
     check("a sketch's own work plane is put away", pd.planes
           and "Side plane" in pd.hidden_planes, pd.hidden_planes)
 
+    got = call("library_search", text="608 bearing", place=1, doc=doc)
+    check("placing from the search answers with the new revision",
+          got.get("doc") == doc
+          and got.get("revision") == ws.get(doc).revision, got)
+    shapes = call("new_document")["doc"]
+    got = call("build", doc=shapes, ops=[
+        {"op": "sketch", "id": "s", "plane": "XY", "entities": [
+            {"polyline": {"points": [[0, 0], [40, 0], [40, 30], [0, 30]],
+                          "closed": True}},
+            {"circle": {"center": [20, 15], "radius": 5}}]},
+        {"op": "extrude", "sketch": "$s", "distance": 1}])
+    sd = ws.get(shapes).document
+    check("a polyline by points and closed, a circle by radius",
+          sd.shape is not None and abs(kernel.volume(sd.shape)
+                                       - (1200 - math.pi * 25)) < 0.01, got)
+
+from inventcraft.core import libsearch                               # noqa: E402
+
+for text, first in (
+        ("V-slot wheel", "v-wheel"), ("slot nut M5", "t-nut"),
+        ("M4 heat set insert", "heat-insert"),
+        ("nylon insert lock nut M4", "din-985"),
+        ("M5 hex nut", "iso-4032"), ("2020 extrusion", "slot-extrusion"),
+        ("GT2 pulley 20 teeth 5 mm bore 6 wide", "gt2-pulley")):
+    hits = libsearch.search(text, 3)
+    check("the library finds a %s" % text,
+          bool(hits) and hits[0].family == first,
+          [h.description for h in hits])
+hits = libsearch.search("20T 5 mm idler", 3)
+check("and the idler by its name", hits
+      and hits[0].spec["size"] == "20T 5 mm idler", hits[:1])
+
 from inventcraft.mcp import server                                 # noqa: E402
 
 got = asyncio.run(server.server.call_tool(

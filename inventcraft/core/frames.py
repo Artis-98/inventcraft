@@ -486,7 +486,7 @@ COLUMNS = {"angle": ["b", "t", "r1", "r2"],
            "slot_rail": ["h", "b", "cell", "slot", "lip", "cavity", "web",
                          "depth", "core", "vee", "r"]}
 # what a member is made of when nobody says: extrusions are never steel
-KIND_MATERIALS = {"slot_rail": "Aluminium 6061"}
+KIND_MATERIALS = {"slot_rail": "Aluminium 6063"}
 # the kinds routed along their lines and bent at the corners, not sawn
 ROUTED_KINDS = ("pipe", "cable")
 CATEGORIES = {"angle": "Angles", "square_tube": "Square Tubes",
