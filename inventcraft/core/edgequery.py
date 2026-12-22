@@ -138,12 +138,41 @@ def check(where: Any) -> None:
                 ["Known: %s" % ", ".join(KNOWN)])
 
 
-def edges(shape, where: Any) -> List[Any]:
-    """The edges of ``shape`` that ``where`` asks for, in a stable order."""
+def numbers(where: Any, value=None) -> Any:
+    """``where`` with its sizes worked out: a size may be an expression
+    ("T-0.01"), which ``value`` evaluates."""
+    def number(key, raw):
+        if not isinstance(raw, str):
+            return raw
+        try:
+            return float(raw) if value is None else float(value(raw))
+        except Exception as exc:                        # noqa: BLE001
+            raise QueryError("BAD_VALUE", "%s: %r is not a number or an "
+                             "expression of the parameters (%s)"
+                             % (key, raw, exc),
+                             ['e.g. {"min_length": "T-0.01"}']) from exc
+
+    def one(query):
+        if not isinstance(query, dict):
+            return query
+        out = dict(query)
+        for key in ("min_length", "max_length", "min_area", "count"):
+            if key in out:
+                out[key] = number(key, out[key])
+        if isinstance(out.get("near"), (list, tuple)):
+            out["near"] = [number("near", c) for c in out["near"]]
+        return out
+    return [one(q) for q in where] if isinstance(where, list) else one(where)
+
+
+def edges(shape, where: Any, value=None) -> List[Any]:
+    """The edges of ``shape`` that ``where`` asks for, in a stable order.
+    ``value`` evaluates the expressions among its sizes."""
     if shape is None:
         raise QueryError("NO_BODY", "there is no solid to pick edges on",
                          ["Extrude a sketch before a fillet or chamfer."])
     check(where)
+    where = numbers(where, value)
     seams = _seams(shape)
     pool = [e for e in kernel.edges(shape)
             if not any(e.IsSame(s) for s in seams)]

@@ -94,6 +94,9 @@ def _scale_feature(feature: Any, old: str, new: str, f: float) -> None:
             for ref in value:
                 _scale_ref(ref, f)
         elif isinstance(value, ProfileSelection):
+            bounds = value.bounds
+            value.bounds = {(k[0], k[1] * f, k[2] * f): v
+                            for k, v in bounds.items()}
             value.items = [(sid, u * f, v * f) for sid, u, v in value.items]
 
 

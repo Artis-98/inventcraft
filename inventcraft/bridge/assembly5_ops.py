@@ -271,6 +271,7 @@ def _port_list(d, o) -> List[Dict[str, Any]]:
                     "diameter": round(p.diameter, 4),
                     "at": [round(c, 4) for c in w.origin],
                     "facing": [round(c, 4) for c in w.direction],
+                    **({"thread": p.thread} if p.thread else {}),
                     **({"used": True} if p.name in used else {})})
     from ..core import slots
     for s in slots.slots_in(d, o, world=True):

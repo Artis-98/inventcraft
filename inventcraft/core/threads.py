@@ -347,6 +347,20 @@ def callouts_of(document, by_size: bool = False) -> List[Callout]:
             if len(texts) == 1 and radius not in plain]
 
 
+def named(mark: Mark) -> str:
+    """The metric thread a mark in a bore is, M8x1.25: by its pitch and
+    the size it was drilled, or cut, at.  "" when it is no metric one."""
+    from .generators import NOMINAL, PITCH, TAP_DRILL
+    size = 2.0 * mark.radius
+    best = min(NOMINAL, key=lambda n: min(abs(TAP_DRILL[n] - size),
+                                          abs(NOMINAL[n] - size))
+               + abs(PITCH[n] - mark.pitch))
+    if min(abs(NOMINAL[best] - size), abs(TAP_DRILL[best] - size),
+           abs(NOMINAL[best] - mark.pitch - size)) > 0.25:
+        return ""
+    return called(best, mark.pitch, mark.left_hand)
+
+
 def marks_of(document) -> List[Mark]:
     """Every thread on a part, from its Thread and tapped Hole features
     as last built."""

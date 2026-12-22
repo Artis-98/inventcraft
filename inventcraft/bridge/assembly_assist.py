@@ -110,7 +110,9 @@ def suggest(d, focus, args, start, limit):
         choices.append(dict(
             target=other.name, kind="align bores" if a.kind == b.kind == ports.BORE
             else "%s to %s" % (a.kind, b.kind),
-            diameters_mm=[a.diameter, b.diameter], travel_mm=round(distance, 4),
+            diameters_mm=[a.diameter, b.diameter],
+            **({"screw": asmtools.bolted_size(a, b)}
+               if asmtools.bolted_size(a, b) else {}), travel_mm=round(distance, 4),
             turn_deg=round(math.degrees(math.acos(max(-1, min(1, -dot)))), 2),
             preview=dict(action="connect", dry_run=True,
                          args=dict(component=focus.id, port=a.name, onto=other.id,
@@ -163,7 +165,8 @@ def bolt_plan(d, focus, args, start, limit):
 def query(ws, entry, action, args):
     d = entry.document
     start = _number(args, "start", 0, 10000000)
-    limit = _number(args, "limit", 10, 100)
+    # a check is asked for the answer, not for a page of it
+    limit = _number(args, "limit", 100 if action == "verify" else 10, 100)
     if not isinstance(start, int) or not isinstance(limit, int) or not limit:
         raise BridgeError("BAD_VALUE", "Use integer start and limit, limit 1 to 100")
     focus = find_occurrence(d, args["component"]) if "component" in args else None
@@ -174,7 +177,7 @@ def query(ws, entry, action, args):
             not focus or focus.suppressed or focus.shape is None):
         raise BridgeError("BAD_VALUE", "Choose an active component with a body")
     if action == "verify":
-        budget = _number(args, "budget", 5, 120)
+        budget = _number(args, "budget", 30, 120)
         if not budget:
             raise BridgeError("BAD_VALUE", "Use a positive time budget")
         result = find_interference(d, budget=budget, start=start,
@@ -211,7 +214,8 @@ def locate(d, moving, target, args):
     used = asmtools.used_ports(d)
     a = ports.find(asmtools.ports_of(d, moving), str(args.get("port", "")))
     b = ports.find(asmtools.ports_of(d, target), str(args.get("onto_port", "")))
-    if (not a or not b or abs(a.diameter - b.diameter) > slack or
+    if (not a or not b or (abs(a.diameter - b.diameter) > slack
+                           and not asmtools.bolted_size(a, b)) or
             a.name in used.get(moving.id, ()) or b.name in used.get(target.id, ())):
         raise BridgeError("NO_FIT", "Choose two free bore mouths of matching diameter")
     for p, q, _, _ in asmtools.locating_pairs(d, moving, a, target, b, slack):
@@ -239,7 +243,8 @@ def adopt_mount(d, moving, target, args, dry_run):
     matches = [(a, b) for a in mouths(moving) for b in targets
                if math.dist(a.origin, b.origin) < 1e-6
                and math.dist(a.direction, [-x for x in b.direction]) < 1e-6
-               and abs(a.diameter - b.diameter) <= slack]
+               and (abs(a.diameter - b.diameter) <= slack
+                    or asmtools.bolted_size(a, b))]
     if len(matches) < 2:
         raise BridgeError("NO_FIT", "Need two seated pairs of opposite, coaxial bore mouths")
     for side in zip(*matches):

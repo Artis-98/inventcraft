@@ -51,6 +51,8 @@ class Port:
     # a shaft's root: where it leaves a shoulder or a head, the face
     # beside it looking down the shaft; what goes into a hole's mouth
     root: bool = False
+    # what a tapped hole is tapped for, M8x1.25; "" when it is not
+    thread: str = ""
 
     def frame(self) -> Frame:
         if self.kind in (FACE, CONNECTOR):
@@ -78,7 +80,8 @@ class Port:
             return "%s (face)" % self.name
         if self.kind == CONNECTOR:
             return "%s (connector)" % self.name
-        return "%s (%s %s)" % (self.name, self.kind, _mm(self.diameter))
+        return "%s (%s %s%s)" % (self.name, self.kind, _mm(self.diameter),
+                                 ", " + self.thread if self.thread else "")
 
 
 def _mm(value: float) -> str:

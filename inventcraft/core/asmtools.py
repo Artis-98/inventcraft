@@ -476,14 +476,63 @@ def ports_of(doc, occurrence) -> List[portlib.Port]:
     for port in _FOUND[key]:
         if not any(portlib._same(port, n) for n in named):
             out.append(port)
+    if path and not path.lower().endswith(".icasm"):
+        out = _threaded(out, doc.library.threads(path))
     return out
+
+
+def _threaded(ports, marks):
+    """The ports with the thread of each tapped hole on it."""
+    from dataclasses import replace
+    from . import threads
+    marks = [m for m in marks if m.internal]
+    if not marks:
+        return ports
+    out = []
+    for port in ports:
+        if port.kind == portlib.BORE:
+            for m in marks:
+                off = np.subtract(port.origin, m.origin)
+                t = float(np.dot(off, m.axis))
+                if (abs(2 * m.radius - port.diameter) < 1e-3
+                        and abs(np.dot(port.direction, m.axis)) > 0.9999
+                        and np.linalg.norm(off - t * np.asarray(m.axis))
+                        < 1e-2 and -port.diameter <= t
+                        <= m.length + port.diameter):
+                    port = replace(port, thread=threads.named(m))
+                    break
+        out.append(port)
+    return out
+
+
+def bolted_size(a, b) -> str:
+    """The screw that joins two holes, M8: a clearance hole over one tapped
+    for it.  "" when they are no such pair, and for two alike."""
+    from .generators import CLEARANCE, NOMINAL, TAP_DRILL
+    if a.kind != portlib.BORE or b.kind != portlib.BORE:
+        return ""
+    small, big = (a, b) if a.diameter <= b.diameter else (b, a)
+    if big.thread:
+        return ""
+    size = small.thread.split("x")[0].split(" ")[0]
+    if not size:
+        # no thread is known of it: drilled at just the size for one
+        size = next((n for n, d in TAP_DRILL.items()
+                     if abs(d - small.diameter) < 0.02
+                     and any(abs(c - big.diameter) < 0.02
+                             for c in CLEARANCE[n])), "")
+    if size not in CLEARANCE:
+        return ""
+    return size if (NOMINAL[size] < big.diameter
+                    <= CLEARANCE[size][2] + 0.05) else ""
 
 
 def world(occurrence, port: portlib.Port) -> portlib.Port:
     """A port where the component sits."""
     p = occurrence.placement
     return portlib.Port(port.name, port.kind, p.apply_point(port.origin),
-                        p.apply_direction(port.direction), port.diameter)
+                        p.apply_direction(port.direction), port.diameter,
+                        thread=port.thread)
 
 
 def used_ports(doc) -> Dict[int, set]:
@@ -591,7 +640,7 @@ def connect(doc, a_id: int, a_port: str, b_id: int, b_port: str,
 def _pair_cost(pa, wa, pb, wb) -> float:
     """Closest size first, a shaft's root into a hole's mouth before its
     tip (a bolt goes in to its head), then the nearest."""
-    size = abs(pa.diameter - pb.diameter)
+    size = 0.0 if bolted_size(pa, pb) else abs(pa.diameter - pb.diameter)
     tip = 0.0 if (pa.root or pb.root or pa.kind == portlib.BORE) else 1.0
     return size * 10.0 + tip + math.dist(wa.origin, wb.origin) * 0.001
 
@@ -629,7 +678,8 @@ def fit_candidates(doc, moving_id: int, target_id: int = 0, slack: float = 1.0,
                 locating = align_bores and pa.kind == pb.kind == portlib.BORE
                 if not locating and not portlib.fits(pa, pb):
                     continue
-                if abs(pa.diameter - pb.diameter) > slack:
+                if (abs(pa.diameter - pb.diameter) > slack
+                        and not (locating and bolted_size(pa, pb))):
                     continue
                 distance = math.dist(wa.origin, wb.origin)
                 facing = sum(a * b for a, b in zip(wa.direction, wb.direction))
@@ -672,7 +722,8 @@ def locating_pairs(doc, moving, a, target, b, slack=1.0):
         by_pitch.setdefault(round(pitch, 5), []).append((q, pitch, vector))
     for p, pitch, vector in neighbours(moving, a):
         for q, length, other in by_pitch.get(round(pitch, 5), ()):
-            if abs(p.diameter - q.diameter) <= slack and abs(pitch - length) < 1e-6:
+            if ((abs(p.diameter - q.diameter) <= slack or bolted_size(p, q))
+                    and abs(pitch - length) < 1e-6):
                 yield p, q, pitch, float(np.dot(rotation @ vector, other))
 
 

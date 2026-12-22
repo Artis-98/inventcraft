@@ -207,7 +207,7 @@ def kinds(type_name: str) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for name, default in fields.items():
         attr = getattr(inst, name, default)
-        if name in ("solids",):
+        if name in ("solids", "marks"):         # marks: found by building
             continue
         if name == "profiles":
             out[name] = "profiles"
@@ -428,7 +428,8 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
             elif kind == "features":
                 value = [ref(v) for v in value]
             elif kind == "profiles":
-                value = [[ref(int(s)), u, v] for s, u, v in value]
+                # not what bounds each: those ids are this part's own
+                value = [[ref(int(p[0])), p[1], p[2]] for p in value]
             elif kind == "sketch":
                 value = json.loads(json.dumps(value))
                 for p in value.get("projections", []):

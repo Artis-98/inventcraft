@@ -1296,6 +1296,9 @@ def find_geometry(what: str = "face", where: Optional[Dict[str, Any]] = None,
       created_by: a feature (what it added that is still there)
       on: a reference (its edges or vertices)
       limit: how many to list (default 25; offset pages the rest)
+      component: in an assembly, Bracket:1 or a part in a sub-assembly,
+      Frame:1/Rail:2 (default: every part shown). Sizes and places are
+      then the assembly's, and refs read Bracket:1/@F:3a7c0e.
     previews gives up to six numbered highlight images per page from
     view (as render_view). Use the matching ref, never the number.
     Handles are fingerprints: they follow ordinary edits and fail plainly
@@ -2086,8 +2089,8 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       Symmetric patterns may have several valid orientations. Review first.
     bolt_plan {component, port?, kind?, size?, washers?} plans only. Choose
       one mouth per hole. Review the stack before using placement.
-    verify {component?, budget? seconds} interference on visible bodies. Follow resume
-      until complete. Collect failures and pairs from every page.
+    verify {component?, budget? seconds (30), limit? pairs (100)} interference
+      on visible bodies. Follow resume until complete. Collect failures and pairs from every page.
     Pass args.revision to reject stale plans and args.compact=true for
     before/after motion (first ten changed poses) instead of all components.
     Existing actions (ports, drive, keepouts, clashes, check and calc read):

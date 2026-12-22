@@ -368,6 +368,20 @@ class PartLibrary:
         self._cache[key] = (stamp, found)
         return found
 
+    def threads(self, path: str) -> List[Any]:
+        """The threads a part carries, read from its file and kept until
+        the file changes."""
+        from .threads import marks_in_file
+        key = self._key(path) + "\x00threads"
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return []
+        hit = self._cache.get(key)
+        if hit is None or hit[0] != stamp:
+            hit = self._cache[key] = (stamp, marks_in_file(path))
+        return hit[1]
+
     def keepouts(self, path: str) -> List[Dict[str, Any]]:
         """The keep-outs a part carries, read from its file."""
         key = self._key(path) + "\x00keepouts"

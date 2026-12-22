@@ -1028,6 +1028,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     failure: Optional[Dict[str, Any]] = None
     done = 0
     no_effect: List[Dict[str, Any]] = []
+    strays: List[str] = []
     last = before
     for i, spec in enumerate(ops):
         try:
@@ -1071,6 +1072,9 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                     and _unchanged(last, now)):
                 no_effect.append({"index": i, "op": spec.get("op"),
                                   "name": spec.get("name") or spec.get("id")})
+            said = _join_went(d, job, spec)
+            if said:
+                strays.append("op %d: %s" % (i, said))
             if clear_path is not None and i == len(ops) - 1:
                 path_check = part_assist.check_path(d.shape, clear_path)
                 if not path_check["clear"]:
@@ -1104,6 +1108,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         result["refs"] = job.vias
     if getattr(job, "sketch_dof", None) and not roll_back:
         result["sketches"] = job.sketch_dof
+    if strays:
+        result.setdefault("warnings", []).extend(strays)
     if no_effect and not roll_back:
         result["no_effect"] = no_effect
         result.setdefault("warnings", [])
@@ -1169,6 +1175,40 @@ NO_EFFECT_HINTS = {
     "mirror": "the mirror may land on top of the original",
     "combine": "the tool body may not touch the target",
 }
+
+
+def _join_went(d: Document, job, spec: Dict[str, Any]) -> str:
+    """What to say of a join in a part with several solids that may have
+    gone where the caller did not mean: nothing when it is plain."""
+    if not job.created or job.created[-1].get("op_id") != spec.get("id") \
+            or spec.get("op") not in SHAPE_OPS | {"primitive"}:
+        return ""
+    f = d.feature(job.created[-1]["id"])
+    if f is None or getattr(f, "operation", "") != "join" or f.solids \
+            or f.suppressed:
+        return ""
+    parts = d.preview_parts(f.id)
+    if not parts or not parts["before"] or not parts["tool"]:
+        return ""
+    before = dict(parts["before"])
+    held = d._built[f.id][0][1].tool_bodies.get(f.id)
+    named = str(getattr(f, "body_name", "") or "")
+    if named in before and named != held:
+        return ("%s joined the solid %s, not %s: body_name only names a new "
+                "solid; say solids: [\"%s\"] to choose the one it joins"
+                % (f.name, held, named, named))
+    if len(before) < 2 or held not in before:
+        return ""
+    try:
+        from ..core.requirements import min_distance
+        apart = min_distance(before[held], parts["tool"][0])["distance"]
+    except Exception:                                   # noqa: BLE001
+        return ""
+    if apart > 1e-6:
+        return ("%s touches no solid, so it went into the first, %s, as a "
+                "loose piece; say solids: [...] to choose, or operation "
+                "\"new\" for a solid of its own" % (f.name, held))
+    return ""
 
 
 def _unchanged(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
@@ -1603,8 +1643,15 @@ def find_geometry(ws: Workspace, doc: str = "", what: str = "face",
                   where: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Faces, edges or vertices by rule, each with an @ handle."""
     entry = ws.get(doc)
-    _need_part(entry)
-    out = refs.find(entry, what, where or {})
+    if entry.doc_type == "assembly":
+        from . import assembly_ops
+        out = assembly_ops.find_geometry(entry, what, where or {})
+    else:
+        _need_part(entry)
+        if "component" in (where or {}):
+            raise BridgeError("BAD_QUERY", "component is for an assembly; "
+                              "this is a part")
+        out = refs.find(entry, what, where or {})
     out["summary"] = "%d %s(s) matched%s" % (
         out["matched"], out["kind"],
         "" if out["found"] == out["matched"]

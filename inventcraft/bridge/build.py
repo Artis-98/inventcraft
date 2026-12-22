@@ -297,7 +297,7 @@ class Build:
         return self.doc.shape
 
     def faces(self, query: Any) -> List[Any]:
-        return select_faces(self.shape(), query)
+        return select_faces(self.shape(), query, self.doc.params.eval)
 
     def role(self, fid: int, role: str) -> List[Any]:
         """Faces a feature made, by what they are to it."""
@@ -364,7 +364,8 @@ class Build:
                 got, k = self.faces(v["faces"]), "face"
             elif isinstance(v, dict) and "edges" in v:
                 try:
-                    got = edgequery.edges(self.shape(), v["edges"])
+                    got = edgequery.edges(self.shape(), v["edges"],
+                                          self.doc.params.eval)
                 except edgequery.QueryError as exc:
                     raise BridgeError(exc.kind, str(exc), exc.hints) from exc
                 k = "edge"
@@ -713,7 +714,8 @@ class Build:
                               % (feature.name, len(shapes)))
             return
         try:
-            picked = edgequery.edges(self.shape(), where)
+            picked = edgequery.edges(self.shape(), where,
+                                     self.doc.params.eval)
         except edgequery.QueryError as exc:
             raise BridgeError(exc.kind, str(exc), exc.hints) from exc
         # the rule is what the feature keeps, so a parameter change finds
@@ -1483,7 +1485,7 @@ def outward_normal(face):
     return n
 
 
-def select_faces(shape, where: Any) -> List[Any]:
+def select_faces(shape, where: Any, value=None) -> List[Any]:
     """Faces by rule, as edgequery picks edges: all conditions of a dict
     must hold, a list takes the union.
 
@@ -1493,6 +1495,10 @@ def select_faces(shape, where: Any) -> List[Any]:
         {"near": [x,y,z], "count": 1}, {"largest": true}, {"min_area": 5}
     """
     from OCP.TopoDS import TopoDS
+    try:
+        where = edgequery.numbers(where, value)
+    except edgequery.QueryError as exc:
+        raise BridgeError(exc.kind, str(exc), exc.hints) from exc
     queries = where if isinstance(where, list) else [where]
     pool = [TopoDS.Face_s(f) for f in kernel.faces(shape)]
     box = kernel.bounding_box(shape)

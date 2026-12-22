@@ -147,11 +147,65 @@ def component_file(d: AssemblyDocument, o: Occurrence) -> str:
     return path
 
 
-def part_entry(entry: Entry, o: Occurrence) -> Entry:
+MOST_PLACED = 60        # parts one find_geometry looks through
+
+
+def leaf_of(d: AssemblyDocument, text: str):
+    """The part inside a sub-assembly that ``Platform:1/Deck panel 3:1/...``
+    starts with, seen from the top, its file, and the rest of the text."""
+    from ..core.leaves import flat
+    opened = flat(d)
+    low = text.lower()
+    best = max((o for o in opened.active()
+                if "/" in (o.name or "")
+                and (low + "/").startswith(o.name.lower() + "/")),
+               key=lambda o: len(o.name), default=None)
+    if best is None:
+        return None
+    return best, opened.component_path(best), text[len(best.name) + 1:]
+
+
+def find_geometry(entry: Entry, what: str, where: Dict[str, Any]
+                  ) -> Dict[str, Any]:
+    """Faces, edges or vertices of the placed parts, by rule, in the
+    assembly's coordinates. ``where["component"]`` is a component, or a
+    part inside one; without it, every part that is shown."""
+    from ..core.leaves import flat
+    d = need_assembly(entry)
+    where = dict(where)
+    name = where.pop("component", None)
+    opened = flat(d)
+    parts = [o for o in opened.active()
+             if o.shape is not None and not o.shape.IsNull()]
+    if name:
+        text = str(name).strip().strip("/")
+        inner = leaf_of(d, text)
+        if inner is not None and not inner[2]:
+            parts = [inner[0]]
+        else:
+            top = find_occurrence(d, text, "component")
+            parts = [o for o in parts if o.id == top.id
+                     or getattr(opened, "top", {}).get(o.id) == top.id]
+    else:
+        parts = [o for o in parts if o.visible]
+    if not parts:
+        raise BridgeError("NO_BODY", "there is no part with a body to look "
+                          "through")
+    if len(parts) > MOST_PLACED:
+        raise BridgeError(
+            "BAD_QUERY", "that is %d parts; name one with component"
+            % len(parts),
+            ["where: {\"component\": \"%s\", ...}" % parts[0].name])
+    placed = [(o.name, part_entry(entry, o, opened.component_path(o)),
+               o.placement.location()) for o in parts]
+    return refs.find_placed(entry, what, where, placed)
+
+
+def part_entry(entry: Entry, o: Occurrence, path: str = "") -> Entry:
     """The component's part as a document (to resolve references in),
     built from the file the assembly reads, kept until the file changes."""
     d = entry.document
-    path = component_file(d, o)
+    path = path or component_file(d, o)
     if fileformat.is_assembly(path):
         raise BridgeError(
             "NOT_YET", "%s is a sub-assembly: its faces cannot be named "
@@ -212,7 +266,7 @@ class AssemblyResolver:
     def resolve(self, ref: Any, what: str = "ref",
                 allow: Tuple[str, ...] = ("face", "edge", "vertex")
                 ) -> "refs.Resolved":
-        got = self.locate(ref, what, allow=allow)
+        got = self.locate(ref, what, allow=allow, inside=True)
         if got.frame is not None:
             raise BridgeError(
                 "BAD_REF", "%s: %s is an origin plane or axis, which has "
@@ -228,10 +282,17 @@ class AssemblyResolver:
         return refs.Resolved(got.text, got.kind, [shape], got.via, got.note)
 
     def locate(self, ref: Any, what: str = "ref",
-               allow: Tuple[str, ...] = ("face", "edge")) -> Located:
+               allow: Tuple[str, ...] = ("face", "edge"),
+               inside: bool = False) -> Located:
+        """``inside`` reaches into sub-assemblies too, to look at and
+        measure; a constraint cannot hold on to what is in one."""
         d = self.doc
         head, rest = split_ref(ref, what)
-        occ = find_occurrence(d, head, what)
+        occ, path = find_occurrence(d, head, what), ""
+        if inside and rest and not ORIGIN_RE.match(rest):
+            inner = leaf_of(d, "%s/%s" % (occ.name, rest))
+            if inner is not None:
+                occ, path, rest = inner
         text = "%s/%s" % (occ.name, rest) if rest else occ.name
         if occ.shape is None or occ.shape.IsNull():
             raise BridgeError(
@@ -244,12 +305,13 @@ class AssemblyResolver:
         m = ORIGIN_RE.match(rest)
         if m:
             return self._origin(occ, text, m.group(1))
-        part = part_entry(self.entry, occ)
+        path = path or component_file(d, occ)
+        part = part_entry(self.entry, occ, path)
         if self.entry.workspace is not None:
             # the part is also open in this host: its handles (from
             # find_geometry) and the names its build gave sketch entities
             # are kept with that document, not in the file
-            held = self.entry.workspace.by_path(component_file(d, occ))
+            held = self.entry.workspace.by_path(path)
             if held is not None and held is not part:
                 part.handles.update(held.handles)
                 part.sketch_names.update(held.sketch_names)
@@ -264,7 +326,7 @@ class AssemblyResolver:
                 "%s is the part %s; its references are listed in "
                 "ic://schema/ref, and find_geometry(doc=<the part>) "
                 "finds faces" % (occ.name,
-                                 os.path.basename(component_file(d, occ)))]
+                                 os.path.basename(path))]
             raise
         if len(found.shapes) != 1:
             raise BridgeError(
@@ -1358,9 +1420,14 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     if at < len(near):
         out["not_tested"] = len(near) - at
         out["next_start"] = at
-        out["note"] = ("stopped after %.0f s; %d pairs not tested: call "
-                       "again with start=%d, or a longer budget"
-                       % (time.perf_counter() - started, len(near) - at, at))
+        paged = pair_limit and at - first >= pair_limit
+        out["note"] = ("%s; %d pairs not tested: call again with start=%d, "
+                       "or a %s" % (
+                           "stopped at the limit of %d pairs" % pair_limit
+                           if paged else "stopped after %.0f s"
+                           % (time.perf_counter() - started),
+                           len(near) - at, at,
+                           "higher limit" if paged else "longer budget"))
     if failed:
         out["failed"] = failed
     return out

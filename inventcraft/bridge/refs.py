@@ -802,7 +802,33 @@ def created_by(entry, feature, kind: str) -> List[Dict[str, Any]]:
 def find(entry, what: str, where: Dict[str, Any], job=None
          ) -> Dict[str, Any]:
     """Faces, edges or vertices of a part by rule, each with a handle."""
-    from OCP.TopoDS import TopoDS
+    kind, where = asked(what, where)
+    shape = Resolver(entry, job).shape()
+    rows = matching(entry, kind, where, job)
+    return answer(entry, kind, where, [
+        (f, lambda s=s: handle_for(entry, s, kind, shape)) for s, f in rows])
+
+
+def find_placed(entry, what: str, where: Dict[str, Any],
+                placed: List[Any]) -> Dict[str, Any]:
+    """The same on components of an assembly, in its coordinates.
+    ``placed``: (name, the part's entry, where it sits)."""
+    kind, where = asked(what, where)
+    boxes = [kernel.bounding_box(Resolver(part).shape().Moved(at))
+             for _name, part, at in placed]
+    box = ([min(b[i] for b in boxes) for i in range(3)]
+           + [max(b[i] for b in boxes) for i in range(3, 6)])
+    found = []
+    for name, part, at in placed:
+        shape = Resolver(part).shape()
+        for s, f in matching(part, kind, where, None, at, box):
+            found.append((dict(f, component=name),
+                          lambda s=s, name=name, part=part, shape=shape:
+                          "%s/%s" % (name, handle_for(part, s, kind, shape))))
+    return answer(entry, kind, where, found)
+
+
+def asked(what: str, where) -> Tuple[str, Dict[str, Any]]:
     kind = {"face": "face", "faces": "face", "edge": "edge",
             "edges": "edge", "vertex": "vertex", "vertices": "vertex"
             }.get(str(what).lower())
@@ -814,10 +840,21 @@ def find(entry, what: str, where: Dict[str, Any], job=None
         raise BridgeError("BAD_QUERY", "unknown condition(s): %s"
                           % ", ".join(sorted(unknown)),
                           ["Known: %s" % ", ".join(FIND_KEYS)])
+    return kind, where
+
+
+def matching(entry, kind: str, where: Dict[str, Any], job=None,
+             at=None, box=None) -> List[Tuple[Any, Dict[str, Any]]]:
+    """The pieces of a part that hold to ``where``, with their facts.
+    ``at`` is where the part sits: everything asked and answered is then
+    in those coordinates, and ``box`` is what "at" is the side of."""
+    from OCP.TopoDS import TopoDS
     res = Resolver(entry, job)
     shape = res.shape()
-    tol = res.tolerance()
-    box = kernel.bounding_box(shape)
+    if box is None:
+        box = kernel.bounding_box(shape)
+    tol = 1e-4 * max(1.0, box[3] - box[0], box[4] - box[1],
+                     box[5] - box[2])
 
     if "on" in where:
         base = res.resolve(where["on"], "on", ("face", "edge", "region"))
@@ -851,7 +888,8 @@ def find(entry, what: str, where: Dict[str, Any], job=None
                 if any(ShapeRef.capture(s, kind, 0).same_as(m)
                        for m in made)]
 
-    rows = [(s, facts(s, kind)) for s in pool]
+    rows = [(s, facts(s if at is None else s.Moved(at), kind))
+            for s in pool]
 
     def keep(f) -> bool:
         if "type" in where:
@@ -898,7 +936,12 @@ def find(entry, what: str, where: Dict[str, Any], job=None
             return False
         return True
 
-    rows = [(s, f) for s, f in rows if keep(f)]
+    return [(s, f) for s, f in rows if keep(f)]
+
+
+def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
+    """The nearest, the largest or all of ``rows`` (facts, and what gives
+    the handle), as find_geometry says them."""
     total = len(rows)
 
     def size(f):
@@ -908,21 +951,21 @@ def find(entry, what: str, where: Dict[str, Any], job=None
     if "near" in where:
         p = [float(c) for c in where["near"]]
         rows.sort(key=lambda r: math.dist(
-            r[1].get("centre") or r[1].get("point"), p))
+            r[0].get("centre") or r[0].get("point"), p))
         count = int(count or 1)
     elif where.get("largest"):
-        rows.sort(key=lambda r: -size(r[1]))
+        rows.sort(key=lambda r: -size(r[0]))
         count = int(count or 1)
     elif where.get("smallest"):
-        rows.sort(key=lambda r: size(r[1]))
+        rows.sort(key=lambda r: size(r[0]))
         count = int(count or 1)
     if count:
         rows = rows[:int(count)]
     limit = int(where.get("limit", 25))
     shown = rows[:limit]
     items = []
-    for s, f in shown:
-        item = {"ref": handle_for(entry, s, kind, shape)}
+    for f, handle in shown:
+        item = {"ref": handle()}
         item.update(f)
         item["what"] = describe(f)
         items.append(item)

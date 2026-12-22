@@ -2,6 +2,10 @@
 sketch's curves round them, not by where they were."""
 import os
 import sys
+import tempfile
+
+os.environ["INVENTCRAFT_CONFIG_DIR"] = tempfile.mkdtemp(prefix="ic_regions_")
+os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -95,6 +99,36 @@ O["build"](ws, doc=h, ops=[
         {"op": "parameter", "name": "ih", "expression": str(44)}])
 check("and learns them the first time it is built", cut(d) == 1440
       and not errors(d), (cut(d), errors(d)))
+
+print("a file from before, opened off the disk")
+import json                                                      # noqa: E402
+
+from inventcraft.core import document as documents               # noqa: E402
+
+documents.DISK_AFTER = 0.0
+ws, h, d = part(TWO, "all")
+text = json.loads(json.dumps(d.to_dict()))
+for f in text["features"]:
+    if f.get("profiles"):
+        f["profiles"] = [e[:3] for e in f["profiles"]]
+
+
+def opened():
+    again = documents.Document()
+    again.load_dict(json.loads(json.dumps(text)))
+    again._built = {}
+    again.rebuild()
+    return again
+
+
+opened()
+second = opened()
+check("the second time nothing is built", not second._built_now,
+      second._built_now)
+second.params["ih"].expression = "44"
+second.rebuild()
+check("and a size changed still finds them", cut(second) == 1440
+      and not errors(second), (cut(second), errors(second)))
 
 print()
 print("%d failure(s)" % len(FAILS))

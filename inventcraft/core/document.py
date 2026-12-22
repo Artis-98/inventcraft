@@ -276,6 +276,21 @@ def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
         return False
 
 
+def learn_regions(ctx: "BuildContext", features) -> None:
+    """What bounds each picked region, for features that were not built to
+    learn it (their results came off the disk): so the first size changed
+    finds the regions it moves."""
+    from .features import FeatureError, resolve_profile
+    for f in features:
+        picked = getattr(f, "profiles", None)
+        if f.suppressed or not picked or len(picked.bounds) >= len(picked):
+            continue
+        try:
+            resolve_profile(ctx, picked, f.name)
+        except (FeatureError, kernel.KernelError, AttributeError):
+            continue
+
+
 class _Footprint:
     """Which bodies one feature read and changed as it built.
 
@@ -1508,6 +1523,7 @@ class Document:
         # of the whole tree.  Only on the first build of a document here,
         # and only a whole tree; after that, edits build as they always do.
         restored = False
+        asked = ""
         # a code feature's output is not in the file, so a part with one
         # is built, to have it
         if reuse and not self._built and limit == len(self.features) \
@@ -1520,9 +1536,11 @@ class Document:
                 else:
                     final = _fingerprint(final, _definition(
                         feature, scope, ctx.base_dir))
+            asked = final
             if _results_from_disk(final, ctx):
                 restored = True
                 chain = final
+                learn_regions(ctx, self.features)
 
         parallel_done: set = set()
         if (not restored and not self._built and limit > 0
@@ -1629,6 +1647,10 @@ class Document:
                 and limit == len(self.features) and not report.errors \
                 and built_cost > DISK_AFTER:
             _results_to_disk(chain, ctx)
+            if asked and asked != chain:
+                # a file from before something a build learns was kept in
+                # it opens by what it says, every time until it is saved
+                _results_to_disk(asked, ctx)
         # sent back by a worker, so the window knows what its answer is for
         self._chain = chain if reuse else None
         self._applied_chain = None

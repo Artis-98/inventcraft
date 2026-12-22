@@ -390,7 +390,9 @@ class BuildContext:
 
         body = self.body(target) if target else None
         if body is None:
-            body = self._touching(tool) or self.live[0]
+            body = (self._touching(tool)
+                    or (self._against(tool) if op == JOIN else None)
+                    or self.live[0])
         body.shape, body.tags = self._merge(body.shape, self.tags_of(body),
                                             tool, own, op)
         self.tool_bodies[feature_id] = body.name
@@ -434,6 +436,27 @@ class BuildContext:
                 if _overlaps(body.shape, tool):
                     return body
             except Exception:
+                continue
+        return None
+
+    def _against(self, tool: TopoDS_Shape) -> Optional[Body]:
+        """The solid new material lies flush against, sharing a face or an
+        edge with it but no volume: a knuckle put on the end of the second
+        leaf belongs to that leaf, not to the first solid of the part."""
+        from .requirements import min_distance
+        live = self.live
+        if len(live) < 2:
+            return None
+        ours = kernel.bounding_box(tool)
+        for body in live:
+            box = kernel.bounding_box(body.shape)
+            if any(box[i] > ours[i + 3] + 1e-4 or ours[i] > box[i + 3] + 1e-4
+                   for i in range(3)):
+                continue
+            try:
+                if min_distance(body.shape, tool)["distance"] < 1e-6:
+                    return body
+            except Exception:                           # noqa: BLE001
                 continue
         return None
 
@@ -3721,12 +3744,14 @@ def _rounded(ctx: BuildContext, old, hist, result: TopoDS_Shape,
     return tags
 
 
-def _queried_edges(body: TopoDS_Shape, query: Any, name: str) -> list:
+def _queried_edges(body: TopoDS_Shape, query: Any, name: str,
+                   ctx: BuildContext) -> list:
     """The edges an edge query finds on the body as it is now."""
     from . import edgequery
 
     try:
-        return edgequery.edges(body, query)
+        return edgequery.edges(body, query,
+                               lambda t: evaluate(t, ctx.scope))
     except edgequery.QueryError as exc:
         raise FeatureError("%s: %s" % (name, exc)) from exc
 
@@ -3766,7 +3791,7 @@ class FilletFeature(Feature):
         if self.all_edges:
             targets = kernel.edges(body)
         elif self.query is not None:
-            targets = _queried_edges(body, self.query, self.name)
+            targets = _queried_edges(body, self.query, self.name, ctx)
         else:
             targets, lost = self.refs.resolve_all(body)
             if lost and not targets:
@@ -3844,7 +3869,7 @@ class ChamferFeature(Feature):
         if self.all_edges:
             targets = kernel.edges(body)
         elif self.query is not None:
-            targets = _queried_edges(body, self.query, self.name)
+            targets = _queried_edges(body, self.query, self.name, ctx)
         else:
             targets, lost = self.refs.resolve_all(body)
             if lost:
