@@ -1199,6 +1199,15 @@ class Build:
                     ["Give one: value takes a number or an expression "
                      "string, such as \"s/cos(30)\"."])
             spec["value"] = expr
+        if "link" in spec:
+            self._link_parameters(spec)
+            return
+        if spec.get("unlink"):
+            from ..core import paramlink
+            if not paramlink.unlink(self.doc, [name] if name else None):
+                raise BridgeError("BAD_OP", "%s is not linked" % (
+                    name or "no parameter"))
+            return
         if not name or "value" not in spec:
             raise BridgeError("BAD_OP", "a parameter op needs name and value",
                               ["value takes a number or an expression "
@@ -1225,6 +1234,27 @@ class Build:
         if params[name].error:
             raise BridgeError("BAD_EXPRESSION", "%s: %s"
                               % (name, params[name].error))
+
+    def _link_parameters(self, spec) -> None:
+        """{"op": "parameter", "link": file, "name"?, "of"?, "names"?,
+        "prefix"?}: taken from another file, and changed there."""
+        from ..core import paramlink
+        extra = set(spec) - {"op", "id", "link", "name", "of", "names",
+                             "prefix"}
+        if extra:
+            raise BridgeError("BAD_OP", "parameter link: unknown field(s) %s"
+                              % ", ".join(sorted(extra)))
+        from .ops import _absolute
+        path = _absolute(str(spec["link"]), "link")
+        name, of = spec.get("name"), spec.get("of")
+        names = [of or name] if (of or name) else spec.get("names")
+        try:
+            made = paramlink.link(self.doc, path, names,
+                                  str(spec.get("prefix", "") or ""))
+            if of and name and name != of:
+                self.doc.rename_parameter(made[0], name)
+        except (ValueError, OSError) as exc:
+            raise BridgeError("BAD_OP", "parameter link: %s" % exc)
 
     def op_properties(self, spec) -> None:
         extra = set(spec) - {"op", "id", "material", "appearance", "props"}

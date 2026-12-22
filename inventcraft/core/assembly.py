@@ -868,6 +868,9 @@ class AssemblyDocument:
         started = time.perf_counter()
         report = AssemblyReport()
         base = base_dir if base_dir is not None else self.base_dir
+        from . import paramlink
+        paramlink.refresh(self)
+        report.warnings.extend(paramlink.problems(self))
 
         if depth == 0:
             # every part not built yet, built on every core before the
@@ -1783,6 +1786,8 @@ class AssemblyDocument:
         elif os.path.normcase(previous) != os.path.normcase(new_base):
             self._rebase(previous, new_base)
 
+        from . import paramlink
+        paramlink.rebase(self, written_path)
         # the manifest carries the reference list too, so a broken assembly
         # can be diagnosed without unpacking the model data
         written = fileformat.write(
@@ -1790,7 +1795,8 @@ class AssemblyDocument:
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
             references=[{"path": c.path, "name": c.name}
-                        for c in self.components],
+                        for c in self.components]
+            + paramlink.references(self),
         )
         self.path = written
         self.modified = False

@@ -446,6 +446,10 @@ def _parameters(document: Document) -> List[Dict[str, Any]]:
                 "value": round(p.value, 6)}
         if p.comment:
             item["comment"] = p.comment
+        if p.link_file:
+            item["linked"] = {"file": p.link_file, "name": p.link_name}
+            if p.link_error:
+                item["link_error"] = p.link_error
         tol = (getattr(document, "tolerances", {}) or {}).get(name)
         if tol:
             item["tolerance"] = tol

@@ -674,6 +674,12 @@ is kept by the assembly (its Parameters table in the app). To stop it,
 `derive_part(drives={}, release=["Top_Tray_TL"])` keeps the value.
 Not there: a derived part that projects the skeleton's edges (the app's
 adaptive projection), or a skeleton without any body.
+
+Only the numbers, no geometry: link them. `{"op":"parameter",
+"link":"C:/.../Master.icpart","names":["W","H"]}` in a build (all of
+them without names; a .csv works too), or `properties(parameters=
+{"W":{"link":file}})` on an assembly. They change in the master only,
+and every file linked to it follows at its next rebuild.
 """
 
 

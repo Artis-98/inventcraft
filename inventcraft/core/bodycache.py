@@ -111,7 +111,8 @@ def key_for_part(path: str) -> str:
 
     digest = hashlib.sha256()
     digest.update(key_for(path).encode("ascii"))
-    for place in imported_files(path):
+    from . import paramlink
+    for place in imported_files(path) + paramlink.chain(path):
         digest.update(b"\nimport ")
         digest.update(key_for(place).encode("ascii"))
     return digest.hexdigest()

@@ -1204,6 +1204,18 @@ def properties(ws: Workspace, entry: Entry, parameters: Optional[Dict],
     if changed:
         def mutate():
             for pname, spec in (parameters or {}).items():
+                if isinstance(spec, dict) and "link" in spec:
+                    # taken from another file: {"W": {"link": file, "of"?}}
+                    from ..core import paramlink
+                    of = str(spec.get("of") or pname)
+                    try:
+                        made = paramlink.link(d, ops._absolute(
+                            str(spec["link"]), "link"), [of])
+                        if of != pname:
+                            d.params.rename(made[0], pname)
+                    except (ValueError, OSError) as exc:
+                        raise BridgeError("BAD_VALUE", str(exc))
+                    continue
                 expr, comment = ((spec.get("expression", spec.get("value")),
                                   spec.get("comment"))
                                  if isinstance(spec, dict) else (spec, None))

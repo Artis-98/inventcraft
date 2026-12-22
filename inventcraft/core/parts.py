@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from OCP.TopoDS import TopoDS_Shape
 
 from . import fileformat
+from .paramlink import stamp as stamp_of
 from .fileformat import ASSEMBLY, PART, FileFormatError
 
 MAX_NESTING = 8
@@ -123,7 +124,7 @@ class PartLibrary:
 
         key = self._key(path)
         try:
-            stamp = (os.path.getmtime(path), materials.library().version)
+            stamp = (stamp_of(path), materials.library().version)
         except OSError:
             return materials.library().appearance("Default")
 
@@ -154,7 +155,7 @@ class PartLibrary:
         """
         key = self._key(path)
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return []
         hit = self._decals.get(key)
@@ -207,7 +208,7 @@ class PartLibrary:
 
         hit = self._cache.get(self._key(path))
         try:
-            if hit is not None and hit[0] == os.path.getmtime(path):
+            if hit is not None and hit[0] == stamp_of(path):
                 return True
         except OSError:
             return False
@@ -292,7 +293,7 @@ class PartLibrary:
 
         key = self._key(path)
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             self._cache.pop(key, None)
             return None
@@ -319,7 +320,7 @@ class PartLibrary:
         if hit is None:
             return None
         try:
-            if hit[0] != os.path.getmtime(path):
+            if hit[0] != stamp_of(path):
                 return None
         except OSError:
             return None
@@ -331,7 +332,7 @@ class PartLibrary:
         changes."""
         key = self._key(path) + "\x00names"
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return {}
         hit = self._cache.get(key)
@@ -353,7 +354,7 @@ class PartLibrary:
 
         key = self._key(path) + "\x00ports"
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return []
         hit = self._cache.get(key)
@@ -374,7 +375,7 @@ class PartLibrary:
         from .threads import marks_in_file
         key = self._key(path) + "\x00threads"
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return []
         hit = self._cache.get(key)
@@ -386,7 +387,7 @@ class PartLibrary:
         """The keep-outs a part carries, read from its file."""
         key = self._key(path) + "\x00keepouts"
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return []
         hit = self._cache.get(key)
@@ -407,7 +408,7 @@ class PartLibrary:
         and kept under its path and that state."""
         key = self._key(path) + "\x00" + state
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return None
         hit = self._cache.get(key)
@@ -432,7 +433,7 @@ class PartLibrary:
         one of them is shared, so it is not to be changed."""
         key = (self._key(path), state)
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             return None
         kept = self.__dict__.setdefault("_subs", {})
@@ -472,7 +473,7 @@ class PartLibrary:
 
         key = self._key(path) + "\x00" + state
         try:
-            stamp = os.path.getmtime(path)
+            stamp = stamp_of(path)
         except OSError:
             self._cache.pop(key, None)
             return None

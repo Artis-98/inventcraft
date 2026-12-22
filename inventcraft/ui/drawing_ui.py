@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 from ..core import balloons
 from ..core import bom, drawing as dwg, fileformat, hlr, kernel
-from ..core import templates, viewsetup
+from ..core import paramlink, templates, viewsetup
 from ..core import views as viewgen
 from ..core.drawing import (
     ANGULAR, AUXILIARY, Annotation, BASE, DETAIL, DIAMETER, DrawingDocument,
@@ -599,7 +599,7 @@ class DrawingController(QtCore.QObject):
     def model_box(self, path: str):
         """A model's bounding box, worked out once per file."""
         boxes = self._boxes
-        stamp = os.path.getmtime(path) if os.path.exists(path) else 0.0
+        stamp = paramlink.stamp(path) if os.path.exists(path) else 0.0
         held = boxes.get(path)
         if held is not None and held[0] == stamp:
             return held[1]
@@ -3685,7 +3685,7 @@ class PreviewProjections(QtCore.QObject):
 
     def get(self, path: str, direction, up,
             hidden: bool) -> Optional[hlr.Projection]:
-        stamp = os.path.getmtime(path) if os.path.exists(path) else 0.0
+        stamp = paramlink.stamp(path) if os.path.exists(path) else 0.0
         key = (os.path.abspath(path), stamp,
                tuple(round(float(c), 9) for c in direction),
                tuple(round(float(c), 9) for c in up), bool(hidden))

@@ -356,7 +356,10 @@ TREE_OPS = {
                   "(\"#rrggbb\", an appearance by name, or \"material\"), "
                   "material and iProperties",
     "parameter": "{op, name, value, comment?, unit?}: create or change a "
-                 "user parameter",
+                 "user parameter; {op, link: file, names? or name, of?, "
+                 "prefix?}: taken from another part, assembly or CSV, "
+                 "changed there and followed here ({op, name, unlink: true} "
+                 "lets go)",
     "edit": "{op, feature, set: {field: value}}: change a feature's fields "
             "(any field its op takes, and name, suppressed)",
     "remove": "{op, feature, dependents?: \"refuse\"|\"remove\"}: delete a "

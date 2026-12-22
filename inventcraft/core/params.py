@@ -221,9 +221,16 @@ class Parameter:
     comment: str = ""
     value: float = 0.0
     error: str = ""
+    # taken from another file's parameter (paramlink.py): the file, what
+    # it is called there, and why it could not be read
+    link_file: str = ""
+    link_name: str = ""
+    link_error: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            **({"linked": {"file": self.link_file, "name": self.link_name}}
+               if self.link_file else {}),
             "name": self.name,
             "expression": self.expression,
             "unit": self.unit,
@@ -237,6 +244,8 @@ class Parameter:
             expression=str(data.get("expression", "0")),
             unit=data.get("unit", "mm"),
             comment=data.get("comment", ""),
+            link_file=str((data.get("linked") or {}).get("file", "")),
+            link_name=str((data.get("linked") or {}).get("name", "")),
         )
 
 
@@ -299,7 +308,12 @@ class ParameterTable:
         return param
 
     def set_expression(self, name: str, expression: str) -> None:
-        self._params[name].expression = str(expression)
+        param = self._params[name]
+        if param.link_file and str(expression) != param.expression:
+            raise ExpressionError(
+                "%s comes from %s: change it there, or unlink it"
+                % (name, param.link_file.rsplit("/", 1)[-1]))
+        param.expression = str(expression)
         self.evaluate_all()
 
     def rename(self, old: str, new: str) -> None:

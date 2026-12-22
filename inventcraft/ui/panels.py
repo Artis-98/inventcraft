@@ -98,6 +98,17 @@ class ParametersDialog(QtWidgets.QDialog):
             bar.addWidget(b)
         self.export_btn.clicked.connect(self.export_csv)
         self.import_btn.clicked.connect(self.import_csv)
+        self.link_btn = QtWidgets.QPushButton("Link...")
+        self.link_btn.setToolTip(
+            "Take parameters from another part, an assembly or a CSV file: "
+            "they are changed there, and follow here")
+        self.link_btn.clicked.connect(lambda: self.link())
+        self.unlink_btn = QtWidgets.QPushButton("Unlink")
+        self.unlink_btn.setToolTip("Make the selected linked parameter an "
+                                   "ordinary one, at the value it has")
+        self.unlink_btn.clicked.connect(self._unlink)
+        bar.addWidget(self.link_btn)
+        bar.addWidget(self.unlink_btn)
         bar.addStretch(1)
         hint = QtWidgets.QLabel(
             "Any parameter can be written in terms of another, "
@@ -207,8 +218,11 @@ class ParametersDialog(QtWidgets.QDialog):
 
         if self.components is not None:
             self.components.refresh_assembly()
+        from ..core import paramlink
+        paramlink.refresh(self.doc)
         self.doc.params.evaluate_all()
-        users = list(self.doc.params)
+        linked = paramlink.linked(self.doc)
+        users = [p for p in self.doc.params if not p.link_file]
         if self._has_model:
             self._add_header("User Parameters", len(users))
         elif self.components is not None:
@@ -220,6 +234,14 @@ class ParametersDialog(QtWidgets.QDialog):
                           param.comment)
             if param.error:
                 errors.append("%s: %s" % (param.name, param.error))
+
+        for file in paramlink.files(self.doc):
+            held = [p for p in linked if p.link_file == file]
+            self._add_header("Linked from %s" % file, len(held))
+            for param in held:
+                self._add_linked(param)
+                if param.link_error:
+                    errors.append("%s: %s" % (param.name, param.link_error))
 
         if self.components is not None:
             errors += self._add_parts()
@@ -262,6 +284,59 @@ class ParametersDialog(QtWidgets.QDialog):
                 if error:
                     errors.append("%s: %s" % (row.qualified, error))
         return errors
+
+    def _add_linked(self, param) -> None:
+        """A row read from another file: renamed and described here, its
+        value set there."""
+        self._add_row(USER, param.name,
+                      ", ".join(self._consumers(param.name)), param.unit,
+                      param.expression, param.value, param.error,
+                      param.comment)
+        row = self.table.rowCount() - 1
+        for col in (EXPRESSION, UNIT):
+            item = self.table.item(row, col)
+            item.setFlags(QtCore.Qt.ItemIsEnabled
+                          | QtCore.Qt.ItemIsSelectable)
+            font = item.font()
+            font.setItalic(True)
+            item.setFont(font)
+        item = self.table.item(row, EXPRESSION)
+        item.setToolTip(param.link_error or "%s in %s: change it there" % (
+            param.link_name, param.link_file))
+        if param.link_error:
+            item.setForeground(QtGui.QBrush(QtGui.QColor(C.error)))
+
+    def link(self, path: str = "", names=None, prefix: str = ""):
+        """Link...: a file, then which of its parameters."""
+        from ..core import paramlink
+        if not path:
+            start = os.path.dirname(getattr(self.doc, "path", "") or "")
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Link Parameters", start, paramlink.FILTER)
+        if not path:
+            return []
+        try:
+            if names is None:
+                dialog = LinkParametersDialog(self, path)
+                if dialog.exec() != QtWidgets.QDialog.Accepted:
+                    return []
+                names, prefix = dialog.chosen(), dialog.prefix.text().strip()
+            if hasattr(self.doc, "push_undo"):
+                self.doc.push_undo()
+            made = paramlink.link(self.doc, path, names, prefix)
+        except (ValueError, OSError, ExpressionError) as exc:
+            QtWidgets.QMessageBox.warning(self, "Link Parameters", str(exc))
+            return []
+        self.reload()
+        self.changed.emit()
+        return made
+
+    def _unlink(self) -> None:
+        from ..core import paramlink
+        kind, name = self._selected()
+        if kind == USER and paramlink.unlink(self.doc, [name]):
+            self.reload()
+            self.changed.emit()
 
     def _add_header(self, title: str, count: int) -> None:
         row = self.table.rowCount()
@@ -350,6 +425,9 @@ class ParametersDialog(QtWidgets.QDialog):
     def _sync_buttons(self) -> None:
         kind, name = self._selected()
         self.del_btn.setEnabled(kind == USER)
+        held = self.doc.params.get(name) if kind == USER else None
+        self.unlink_btn.setEnabled(bool(held is not None
+                                        and held.link_file))
         self.release_btn.setEnabled(
             kind == PART and self.components is not None
             and name in (getattr(self.doc, "drivers", {}) or {}))
@@ -529,6 +607,52 @@ class ParametersDialog(QtWidgets.QDialog):
         if changed:
             self.parts_changed.emit(changed)
         self.changed.emit()
+
+
+class LinkParametersDialog(QtWidgets.QDialog):
+    """Which of a file's parameters to link: the ones somebody named are
+    ticked, its dimensions are there to tick."""
+
+    def __init__(self, parent, path: str) -> None:
+        super().__init__(parent)
+        from ..core import paramlink
+        self.setWindowTitle("Link Parameters")
+        self.resize(420, 440)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addWidget(QtWidgets.QLabel("From %s" % os.path.basename(
+            path)))
+        named = set(paramlink.user_names(path))
+        self.list = QtWidgets.QTreeWidget()
+        self.list.setHeaderLabels(["Parameter", "Value", "Comment"])
+        self.list.setRootIsDecorated(False)
+        offered = paramlink.values(path)
+        for name in sorted(offered, key=lambda n: n not in named):
+            value, unit, comment = offered[name]
+            row = QtWidgets.QTreeWidgetItem([
+                name, ("%.6g %s" % (value, unit)).strip(), comment])
+            row.setFlags(row.flags() | QtCore.Qt.ItemIsUserCheckable)
+            row.setCheckState(0, QtCore.Qt.Checked if name in named
+                              else QtCore.Qt.Unchecked)
+            self.list.addTopLevelItem(row)
+        self.list.resizeColumnToContents(0)
+        layout.addWidget(self.list, 1)
+        form = QtWidgets.QFormLayout()
+        self.prefix = QtWidgets.QLineEdit()
+        self.prefix.setToolTip("Put in front of every name here, when a "
+                               "name is already taken")
+        form.addRow("Prefix", self.prefix)
+        layout.addLayout(form)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def chosen(self) -> List[str]:
+        rows = [self.list.topLevelItem(k)
+                for k in range(self.list.topLevelItemCount())]
+        return [r.text(0) for r in rows
+                if r.checkState(0) == QtCore.Qt.Checked]
 
 
 class DocumentProperties(QtWidgets.QWidget):

@@ -1237,7 +1237,12 @@ class Document:
     def rebuild(self) -> RebuildReport:
         """Bring the body up to date with the tree, and check the
         requirements against what it became."""
+        from . import paramlink
+        paramlink.refresh(self)
         report = self._rebuild_tree()
+        for problem in paramlink.problems(self):
+            if problem not in report.warnings:
+                report.warnings.append(problem)
         if getattr(self, "_checking", False):
             # a requirement's reference being resolved rebuilt the part
             # (to read a sketch, say): that is not a new check
@@ -2296,8 +2301,11 @@ class Document:
         if not path:
             raise ValueError("no path given")
 
+        from . import paramlink
+        paramlink.rebase(self, path)
         written = fileformat.write(
             path, self.doc_type, self.to_dict(), units=self.units,
+            references=paramlink.references(self),
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
             blobs=self.file_blobs(),
