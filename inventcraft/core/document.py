@@ -614,6 +614,8 @@ class Document:
         # what a solid is to the slicer, by name (printareas): an infill
         # area, a support blocker, or plastic with an infill of its own
         self.print_areas: Dict[str, Dict[str, Any]] = {}
+        # tolerance stack-ups worked out on this part (core/stackup.py)
+        self.stackups: List[Dict[str, Any]] = []
         # an appearance of its own per solid, by body name, textures and
         # all: what Save Copy As Part keeps of each component's look
         self.body_appearances: Dict[str, str] = {}
@@ -2253,6 +2255,8 @@ class Document:
             "material": self.material,
             "appearance": self.appearance,
             "body_colours": dict(self.body_colours),
+            **({"stackups": [dict(s) for s in self.stackups]}
+               if self.stackups else {}),
             **({"print_areas": {k: dict(v) for k, v in
                                 self.print_areas.items()}}
                if self.print_areas else {}),
@@ -2310,6 +2314,7 @@ class Document:
         self.requirements.load(data.get("requirements"))
         self.material = data.get("material", "Generic")
         self.appearance = str(data.get("appearance", ""))
+        self.stackups = [dict(s) for s in data.get("stackups") or []]
         self.print_areas = {str(k): dict(v) for k, v in
                             (data.get("print_areas") or {}).items()}
         self.body_colours = {str(k): str(v) for k, v in

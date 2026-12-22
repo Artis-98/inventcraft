@@ -1663,6 +1663,11 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("hand_checks", "Hand\nChecks",
                       "A snap fit, a beam, bolts in shear, a bearing's life"
                       ).clicked.connect(lambda: self.inspect6.hand_checks())
+        panel.add_big("stackup", "Tolerance\nStack-up",
+                      "What a gap can come out as when every size in it is "
+                      "off by its tolerance: worst case, statistical, and "
+                      "the size it is down to"
+                      ).clicked.connect(lambda: self.inspect6.stackup())
 
         panel = inspect.add_panel("Selection Filter")
         for key, icon_name, label in (("solid", "select_body", "Body"),

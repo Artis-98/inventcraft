@@ -786,7 +786,10 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
     flat face; compare {file} what changed from an older file: features,
     parameters, volume, mass, faces new and gone; contents {name, mass
     "5 kg", centre?} fills the part (a spool's filament), so its mass and
-    centre count it; make {process milling|moulding|laser|plasma|waterjet|
+    centre count it; stackup {links [{sign "+"|"-", param "d3" (Box_d3 in
+    an assembly) or nominal, tol?, name?, times?}], low?, high?} what a gap
+    can come out as, worst case and statistical, and which size it is down
+    to (no links: the ones kept in the document); make {process milling|moulding|laser|plasma|waterjet|
     print} says whether it can be made that way and which faces stop it."""
     return _call("inspect", doc=doc or None, expected=expected,
                  printer=printer, up=up, filament=filament,

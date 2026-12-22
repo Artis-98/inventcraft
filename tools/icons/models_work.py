@@ -379,3 +379,18 @@ def _make_check():
     tick.matrix_world = Matrix.Translation((0.05, -1.05, 0.15)) \
         @ Matrix.Rotation(math.radians(90), 4, "X")
     turn_round(180.0)
+
+
+@model("stackup")
+def _stackup():
+    # blocks in a row, the gap left at the end of them in the accent
+    box_object("Tray", 2.5, 1.3, 0.22, (0, 0, -0.11))
+    box_object("End A", 0.22, 1.3, 1.5, (-1.36, 0, 0.53))
+    box_object("End B", 0.22, 1.3, 0.5, (1.36, 0, 0.03))
+    x = -1.25
+    for i, (w, h) in enumerate(((0.55, 1.15), (0.7, 1.15), (0.5, 1.15))):
+        box_object("Block %d" % i, w - 0.04, 1.0, h,
+                   (x + w / 2, 0, h / 2), mat="dark" if i == 1 else "grey")
+        x += w
+    box_object("Gap", 1.25 - x - 0.02, 1.0, 1.15,
+               ((x + 1.25) / 2, 0, 0.575), mat="accent")

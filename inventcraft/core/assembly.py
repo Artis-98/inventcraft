@@ -542,6 +542,8 @@ class AssemblyDocument:
         self.shape: Optional[TopoDS_Shape] = None
         self.last_report = AssemblyReport()
 
+        # tolerance stack-ups worked out on it (core/stackup.py)
+        self.stackups: List[Dict[str, Any]] = []
         self._next_id = 1
         self._undo: List[str] = []
         self._redo: List[str] = []
@@ -1675,6 +1677,8 @@ class AssemblyDocument:
                if self.cuts_end is not None else {}),
             **({"keepouts": [dict(k) for k in self.keepouts]}
                if self.keepouts else {}),
+            **({"stackups": [dict(s) for s in self.stackups]}
+               if self.stackups else {}),
             **({"animations": [a.to_dict() for a in self.animations]}
                if self.animations else {}),
             **({"representations": dict(self.representations),
@@ -1743,6 +1747,7 @@ class AssemblyDocument:
         end = data.get("cuts_end")
         self.cuts_end = int(end) if end is not None else None
         self.keepouts = [dict(k) for k in data.get("keepouts") or []]
+        self.stackups = [dict(s) for s in data.get("stackups") or []]
         self.representations = {str(k): dict(v) for k, v in
                                 (data.get("representations") or {}).items()}
         self.representation = str(data.get("representation", "") or "")

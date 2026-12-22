@@ -739,6 +739,28 @@ def _analysis(entry, shape, a: Dict[str, Any]) -> Dict[str, Any]:
                                  float(a.get("minimum", 1.0)))
         elif kind == "thickness":
             m = inspection.thickness(shape, float(a.get("minimum", 1.2)))
+        elif kind == "stackup":
+            from ..core import stackup
+            doc = entry.document
+            if not a.get("links"):
+                kept = stackup.stacks_of(doc)
+                name = str(a.get("name", ""))
+                if name:
+                    kept = [s for s in kept if s.name == name]
+                    if not kept:
+                        raise ValueError("no stack-up called %r" % name)
+                elif not kept:
+                    raise ValueError("no stack-ups kept here: give links")
+            else:
+                kept = [stackup.Stack.from_dict(a)]
+            rows = []
+            for s in kept:
+                stackup.refresh(s, doc)
+                got = stackup.analyse(s)
+                rows.append({"name": s.name, **got.to_dict(), "links": [
+                    k.to_dict() for k in s.links], "lines": got.lines()})
+            return {"kind": kind, **(rows[0] if a.get("links")
+                                     else {"stackups": rows})}
         elif kind == "make":
             from ..core import makeable
             from . import refs

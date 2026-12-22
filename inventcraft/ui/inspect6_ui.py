@@ -1934,6 +1934,225 @@ class HandChecksDialog(_Panel):
         return got
 
 
+class StackupDialog(_Panel):
+    """Tolerance Stack-up: the sizes from one side of a gap to the other,
+    and what the gap can come out as (core/stackup.py)."""
+
+    def __init__(self, host) -> None:
+        super().__init__(host, "Tolerance Stack-up", "stackup")
+        from ..core import stackup
+        self.lib = stackup
+        self.doc = host.active_document
+        self.was = ""
+        self._filling = False
+        self.setMinimumWidth(620)
+        row = QtWidgets.QHBoxLayout()
+        self.kept = QtWidgets.QComboBox()
+        self.kept.setEditable(True)
+        self.kept.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+        self.kept.setToolTip("Type to rename; pick another to open it")
+        row.addWidget(self.kept, 1)
+        for text, slot in (("New", self.new), ("Delete", self.delete)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        self.form.addRow("Name", row)
+        self.table = QtWidgets.QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(
+            ["Gap", "Size", "Value", "Tolerance", "Times"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setMinimumHeight(170)
+        head = self.table.horizontalHeader()
+        head.setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        self.table.setColumnWidth(0, 60)
+        self.table.setColumnWidth(4, 60)
+        self.layout_.insertWidget(1, self.table, 1)
+        self.low = self.line("Smallest it may be", "",
+                             "Empty: it does not matter")
+        self.high = self.line("Largest it may be", "",
+                              "Empty: it does not matter")
+        self.low.setPlaceholderText("any")
+        self.high.setPlaceholderText("any")
+        self.button("Add Size", self.add_row)
+        self.button("Remove Size", self.remove_row)
+        self.finish_buttons()
+        self.low.editingFinished.connect(self.run)
+        self.high.editingFinished.connect(self.run)
+        self.table.itemChanged.connect(lambda _i: self.run())
+        self.sizes = self.lib.model_sizes(self.doc, self._reader())
+        self.kept.activated.connect(self.open_kept)
+        self.kept.lineEdit().editingFinished.connect(self.run)
+        if self.doc.stackups:
+            self.show_stack(self.lib.stacks_of(self.doc)[0])
+        else:
+            self.new()
+
+    def _reader(self):
+        return getattr(self.doc, "component_reader", None)
+
+    def _scale(self) -> float:
+        return unitlib.to_mm(1.0, self.unit())
+
+    # -- the rows
+
+    def _names(self) -> List[str]:
+        return [str(d.get("name")) for d in self.doc.stackups]
+
+    def new(self) -> None:
+        n = 1
+        while "Stack %d" % n in self._names():
+            n += 1
+        self.show_stack(self.lib.Stack("Stack %d" % n))
+        self.was = ""
+        self.say(["Walk from one side of the gap to the other: + for a "
+                  "size that makes it bigger, - for one that takes from "
+                  "it. Pick a size of the model, or type a name and a "
+                  "value of your own."])
+
+    def delete(self) -> None:
+        name = self.kept.currentText().strip()
+        if name in self._names():
+            self.doc.push_undo()
+            self.lib.drop(self.doc, name)
+            self.host._update_title()
+        if self.doc.stackups:
+            self.show_stack(self.lib.stacks_of(self.doc)[0])
+        else:
+            self.new()
+
+    def open_kept(self, _index: int = 0) -> None:
+        for s in self.lib.stacks_of(self.doc):
+            if s.name == self.kept.currentText():
+                self.show_stack(s)
+                return
+
+    def show_stack(self, stack) -> None:
+        self._filling = True
+        try:
+            self.kept.clear()
+            names = self._names()
+            self.kept.addItems(names)
+            self.kept.setEditText(stack.name)
+            self.was = stack.name if stack.name in names else ""
+            self.table.setRowCount(0)
+            self.lib.refresh(stack, self.doc, self._reader())
+            for k in stack.links:
+                self._row(k)
+            s = self._scale()
+            for w, v in ((self.low, stack.low), (self.high, stack.high)):
+                w.setText("" if v is None else "%.6g" % (v / s))
+        finally:
+            self._filling = False
+        if stack.links:
+            self.run()
+
+    def _row(self, k) -> None:
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        sign = QtWidgets.QComboBox()
+        sign.addItems(["+", "-"])
+        sign.setCurrentIndex(0 if k.sign > 0 else 1)
+        sign.currentIndexChanged.connect(lambda _i: self.run())
+        self.table.setCellWidget(row, 0, sign)
+        size = QtWidgets.QComboBox()
+        size.setEditable(True)
+        size.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+        for name, (value, tol, whose) in self.sizes.items():
+            size.addItem("%s  =  %.6g%s%s" % (
+                name, value / self._scale(), "  " + tol if tol else "",
+                "   (%s)" % whose if whose else ""), name)
+        at = size.findData(k.param) if k.param else -1
+        size.setCurrentIndex(at)
+        if at < 0:
+            size.setEditText(k.name or k.param)
+        size.activated.connect(lambda _i, w=size: self._chosen(w))
+        size.lineEdit().editingFinished.connect(self.run)
+        self.table.setCellWidget(row, 1, size)
+        for column, text in ((2, "%.6g" % (k.nominal / self._scale())),
+                             (3, k.tol), (4, "%g" % k.times)):
+            item = QtWidgets.QTableWidgetItem(text)
+            if column == 2 and at >= 0:
+                # the model's own: changed there, not here
+                item.setFlags(item.flags() & ~QtCore.Qt.ItemIsEditable)
+            self.table.setItem(row, column, item)
+
+    def _chosen(self, size) -> None:
+        """A size of the model picked: its value and tolerance come too."""
+        for row in range(self.table.rowCount()):
+            if self.table.cellWidget(row, 1) is size:
+                value, tol, _w = self.sizes[size.currentData()]
+                self._filling = True
+                self.table.item(row, 2).setText(
+                    "%.6g" % (value / self._scale()))
+                self.table.item(row, 2).setFlags(
+                    self.table.item(row, 2).flags()
+                    & ~QtCore.Qt.ItemIsEditable)
+                self.table.item(row, 3).setText(tol)
+                self._filling = False
+        self.run()
+
+    def add_row(self) -> None:
+        self._filling = True
+        self._row(self.lib.Link("Size %d" % (self.table.rowCount() + 1)))
+        self._filling = False
+        self.table.setCurrentCell(self.table.rowCount() - 1, 1)
+
+    def remove_row(self) -> None:
+        row = self.table.currentRow()
+        self.table.removeRow(row if row >= 0 else self.table.rowCount() - 1)
+        self.run()
+
+    # -- the answer
+
+    def stack(self):
+        s = self._scale()
+        links = []
+        for row in range(self.table.rowCount()):
+            size = self.table.cellWidget(row, 1)
+            at = size.currentIndex()
+            # typed over, a picked size is one of your own again
+            param = size.itemData(at) if at >= 0 and size.itemText(
+                at) == size.currentText() else ""
+            links.append(self.lib.Link(
+                param or size.currentText().strip(),
+                1 if self.table.cellWidget(row, 0).currentIndex() == 0
+                else -1, _num(self.table.item(row, 2).text(), 0.0) * s,
+                self.table.item(row, 3).text().strip(), param or "",
+                _num(self.table.item(row, 4).text(), 1.0) or 1.0))
+
+        def limit(w):
+            t = w.text().strip()
+            return _num(t, 0.0) * s if t else None
+        return self.lib.Stack(self.kept.currentText().strip() or "Stack 1",
+                              links, limit(self.low), limit(self.high))
+
+    def run(self):
+        """Worked out as you type, and kept with the document."""
+        if self._filling or not self.table.rowCount():
+            return None
+        stack = self.stack()
+        try:
+            got = self.lib.analyse(stack)
+        except Exception as exc:                        # noqa: BLE001
+            self.fail(exc)
+            return None
+        self.say(got.lines(self._scale(), self.unit()))
+        kept = next((d for d in self.doc.stackups
+                     if d.get("name") == (self.was or stack.name)), None)
+        if kept != stack.to_dict():
+            self.doc.push_undo()
+            self.lib.keep(self.doc, stack, self.was)
+            self.was = stack.name
+            self._filling = True
+            self.kept.clear()
+            self.kept.addItems(self._names())
+            self.kept.setEditText(stack.name)
+            self._filling = False
+            self.doc.modified = True
+            self.host._update_title()
+        return got
+
+
 # ------------------------------------------------------- the controller
 
 class Inspect6:
@@ -2002,6 +2221,15 @@ class Inspect6:
 
     def hand_checks(self):
         return self._show("hand", lambda: HandChecksDialog(self.host))
+
+    def stackup(self):
+        doc = self.host.active_document
+        if not hasattr(doc, "stackups"):
+            self.host.status_message.setText(
+                "A tolerance stack-up is worked out in a part or an "
+                "assembly.")
+            return None
+        return self._show("stackup", lambda: StackupDialog(self.host))
 
     def bolted(self, insert: bool = False):
         if not self._assembly():
