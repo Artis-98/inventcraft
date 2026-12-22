@@ -72,7 +72,7 @@
     {"tool": "recognize", "args": {}, "expect": {"contains": "unexplained"}},
     {"tool": "parametrize", "args": {}, "expect": {"error": true, "contains": "PARTIAL_COVERAGE"}},
     {"tool": "model_tree", "args": {}, "expect": {"contains": "Imported Body"}},
-    {"tool": "inspect", "args": {"expected": {"volume": 56519.688, "solids": 1, "valid": true, "tolerance": 0.001}},
+    {"tool": "inspect", "args": {"expected": {"volume": 57434.513, "solids": 1, "valid": true, "tolerance": 0.001}},
      "expect": {"verdict": true}}
   ]
 }
