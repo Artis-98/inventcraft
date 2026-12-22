@@ -166,9 +166,11 @@ def query(ws, entry, action, args):
     d = entry.document
     start = _number(args, "start", 0, 10000000)
     # a check is asked for the answer, not for a page of it
-    limit = _number(args, "limit", 100 if action == "verify" else 10, 100)
+    limit = _number(args, "limit", *((1000, 1000) if action == "verify"
+                                    else (10, 100)))
     if not isinstance(start, int) or not isinstance(limit, int) or not limit:
-        raise BridgeError("BAD_VALUE", "Use integer start and limit, limit 1 to 100")
+        raise BridgeError("BAD_VALUE", "Use integer start and limit, limit "
+                          "1 to 100 (verify: 1000)")
     focus = find_occurrence(d, args["component"]) if "component" in args else None
     if action == "verify" and focus and (
             focus.suppressed or focus.shape is None or not focus.visible):

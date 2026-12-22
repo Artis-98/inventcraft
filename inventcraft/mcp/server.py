@@ -822,7 +822,8 @@ def viewport_control(doc: str, action: str = "state", view: Any = None,
                      style: Optional[str] = None, orthographic: Optional[bool] = None,
                      shadows: Optional[bool] = None, capture: bool = False,
                      clean: bool = True, quick: Optional[Dict[str, Any]] = None,
-                     fov: Optional[float] = None) -> Any:
+                     fov: Optional[float] = None,
+                     workspace: Optional[str] = None) -> Any:
     """Live InventCraft window only. Use status to get the active g handle.
     state reads the camera. capture=true returns the actual viewport, clean=false
     retains the cube. apply takes a view name or look vector, optional up, lighting
@@ -833,14 +834,20 @@ def viewport_control(doc: str, action: str = "state", view: Any = None,
     quick={} ray traces the window in InventCraft. Optional scene current/studio/
     daylight/midnight/warm, floor none/matte/polished for studio scenes,
     rotation +/-360, exposure +/-3 EV, edges, reflections, shadows, white, smooth, soft_shadows,
-    width and height 128-2000, bump -2..2 (height from texture brightness).
+    width and height 128-2000, bump -2..2
+    (0: each appearance's own relief; else this depth for all that have a
+    texture or relief; appearances() sets one for good).
     fov=10..100 degrees vertical sets perspective in apply, or use quick.fov
-    for one render only. For a polished floor enable reflections."""
+    for one render only. For a polished floor enable reflections.
+    workspace switches the tabs and panels shown (state lists them: General,
+    Metal Fabrication, Woodwork, 3D Printing, Machining); it is the user's
+    own setting, so only when they ask."""
     if HOST_MODE == "headless" or not _is_gui(doc):
         return _failed(dict(kind="BAD_VIEW", message="Use the active GUI g handle or render_view"))
     result = _call("viewport_control", doc=doc, action=action, view=view, up=up,
                    lighting=lighting, style=style, orthographic=orthographic,
-                   shadows=shadows, capture=capture, clean=clean, quick=quick, fov=fov)
+                   shadows=shadows, capture=capture, clean=clean, quick=quick, fov=fov,
+                   workspace=workspace)
     return _picture(result) if capture or quick is not None else result
 
 
@@ -2089,7 +2096,7 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       Symmetric patterns may have several valid orientations. Review first.
     bolt_plan {component, port?, kind?, size?, washers?} plans only. Choose
       one mouth per hole. Review the stack before using placement.
-    verify {component?, budget? seconds (30), limit? pairs (100)} interference
+    verify {component?, budget? seconds (30), limit? pairs (1000)} interference
       on visible bodies. Follow resume until complete. Collect failures and pairs from every page.
     Pass args.revision to reject stale plans and args.compact=true for
     before/after motion (first ten changed poses) instead of all components.
@@ -2497,6 +2504,118 @@ def explode(action: str = "auto", doc: str = "", view: str = "",
                  carry=carry, move=move, title=title or None,
                  spacing=spacing, dry_run=dry_run,
                  expected_revision=None if dry_run else _changing(doc))
+
+
+@server.tool(annotations=SET)
+async def studio(ctx: Context, action: str = "list", doc: str = "",
+                 name: str = "", steps: Optional[List[Dict[str, Any]]] = None,
+                 length: Optional[float] = None, fps: Optional[int] = None,
+                 repeat: Optional[bool] = None,
+                 remove: Optional[List[int]] = None, rename: str = "",
+                 at: Optional[List[float]] = None, view: Any = None,
+                 up: Optional[List[float]] = None,
+                 width: Optional[int] = None, height: Optional[int] = None,
+                 path: str = "", scene: str = "studio", floor: str = "matte",
+                 traced: bool = True, reflections: bool = False,
+                 smooth: bool = True, overwrite: bool = False,
+                 confirm: bool = False, dry_run: bool = False) -> Any:
+    """Animate an assembly on a timeline (InventCraft Studio): a mechanism
+    through its strokes, an exploded view opening, a camera going round.
+    It is kept in the assembly and never moves the design itself.
+
+    action:
+      list    the animations, their steps, what does not go as said
+              (problems), and what can move: constraints with their limits,
+              parameters, exploded views.
+      set     make the animation name, or replace its steps; length seconds
+              (default: to the last step), fps, repeat, rename.
+      add     more steps; one with an id takes that step's place.
+              remove=[ids] takes steps out.
+      delete  the animation.
+      frames  pictures at the times at=[0, 1.5, ...] (default six over the
+              whole), framed alike from view. Look before you film. These
+              say nothing of textures.
+      film    write path: .mp4 needs a g handle of the assembly the window
+              shows (scene studio/daylight/midnight/warm/current, floor
+              matte/polished/none, traced, reflections, smooth); .png
+              writes a numbered picture a frame, from any host.
+
+    A step takes one thing from one value to another between two times:
+      {"kind":"constraint","target":"Angle1","start":0,"end":3,"to":90}
+      kind parameter (target its name), explode (target the exploded view,
+      0 together to 100 apart), fade (components, 0 gone to 100 solid),
+      component (components, motion slide mm or turn deg, direction +X..-Z
+      or [x,y,z], origin?), camera ({"view":"front"} or {"view":[x,y,z],
+      "zoom":2,"at":[x,y,z]}, or turns: times round the model).
+      from: where it starts (default where the step before it ended);
+      speed smooth (default) or constant. Arm:1/Angle2 is a constraint
+      inside a placed assembly. Constraint values stop at their limits;
+      drive the driver of a joint, not what follows it."""
+    reads = action in ("list", "frames", "film")
+    if path:
+        bad = await _guard(ctx, path, write=(path, overwrite, confirm))
+        if bad:
+            return bad
+    params = dict(action=action, doc=doc or None, name=name or None,
+                  steps=steps, length=length, fps=fps, repeat=repeat,
+                  remove=remove, rename=rename or None, at=at, view=view,
+                  up=up, width=width, height=height, path=path or None,
+                  dry_run=dry_run or None, expected_revision=None
+                  if reads or dry_run else _changing(doc))
+    if action != "film" or not doc or not _is_gui(doc):
+        result = await _long(ctx, "studio", **params)
+    else:
+        result = await _long(ctx, "studio", scene=scene, floor=floor,
+                             traced=traced, reflections=reflections,
+                             smooth=smooth, **params)
+    if action != "frames" or not isinstance(result, dict):
+        return result
+    blocks, left = [], safety.MAX_IMAGE_B64
+    for row in result["pictures"]:
+        png = row.pop("png_base64")
+        if len(png) > left:
+            row["image_omitted"] = "ask for it alone, or smaller"
+            continue
+        left -= len(png)
+        blocks += [_text("%g s" % row["time"]),
+                   ImageContent(type="image", data=png,
+                                mime_type="image/png")]
+    return CallToolResult(content=blocks + [_text(result)])
+
+
+@server.tool(annotations=SET)
+async def appearances(ctx: Context, action: str = "list", name: str = "",
+                      query: str = "", category: str = "", base: str = "",
+                      values: Optional[Dict[str, Any]] = None,
+                      limit: int = 40, offset: int = 0, doc: str = "") -> Any:
+    """The looks a part can be given with properties(appearance=name):
+    colour, gloss, texture and relief (bump). They are the user's library,
+    shared by every document; a part file carries the ones it uses.
+
+    action: list (query, category; also bump_maps, the reliefs that ship),
+    get, set (make name, from base when given, or change it), reset (one
+    that ships, as it came), delete (one that was made).
+    values: colour "#rrggbb", roughness 0 (a mirror) to 1 (dead
+    matt), metallic, opacity 0..1, category; texture (a picture: a shipped one as
+    get shows it, or an absolute path), texture_scale (mm across a tile),
+    texture_rotation (deg), texture_x, texture_y (mm); bump -2..2 (depth, 0
+    flat, below 0 dark stands proud), bump_map ("bumps/orange-peel.png",
+    an absolute path, or "" for the texture's own), bump_scale (mm, 0 as
+    the texture), bump_rotation.
+    To change a look for one part only, set a new name with base= rather
+    than one that ships. Give doc a g handle to see it in the window
+    (viewport_control capture or quick); render_view shows colour and
+    gloss only."""
+    files = [str(v) for k, v in (values or {}).items()
+             if k in ("texture", "bump_map") and os.path.isabs(str(v))]
+    if files:
+        bad = await _guard(ctx, *files)
+        if bad:
+            return bad
+    return await _blocking("appearances", action=action, name=name or None,
+                           query=query or None, category=category or None,
+                           base=base or None, values=values, limit=limit,
+                           offset=offset, doc=doc or None)
 
 
 @server.tool(annotations=SET)
@@ -3366,7 +3485,7 @@ GROUPS: Dict[str, List[str]] = {
                  "assemble", "assembly_tool",
                  "assembly_check", "bom", "build_project"],
     # exploded views and manuals, how parts are made, 3D milling
-    "making": ["exploded_views", "explode", "manual", "manufacturing",
+    "making": ["exploded_views", "explode", "studio", "appearances", "manual", "manufacturing",
                "pack_and_go",
                "mill", "library", "cam_sheet"],
     "sheetmetal": ["sheet_rules", "flat_pattern", "sheet_check",

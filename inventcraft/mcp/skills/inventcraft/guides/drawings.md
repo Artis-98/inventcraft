@@ -46,12 +46,12 @@ steps. Continue there with the individual tools below.
 6. `drawing_dimension(view=..., kind="overall")` (width and height), kind
    `diameter` for every round hole (`4x` for equal ones), `linear` between
    two points. `drawing_note(kind="hole_notes")` and `"centre_marks"` are
-   automatic. For an assembly: `drawing_parts_list(balloons=true)`.
+   automatic; a tapped Hole reads `M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16)`, from
+   its size and `thread_depth`. For an assembly: `drawing_parts_list(balloons=true)`.
    `drawing_tool(action=...)` has the rest: auto_dimension, hole_table,
    bend_table, weld_symbols, symbol, revision, break, crop, sheet,
    check_layout, gdt_check.
-   `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a
-   logo or photo on the sheet (sheet mm from the bottom left).
+   `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a logo on.
 7. **drawing_render()** and look at it; model_tree() has every view's
    position and size as numbers, and warns of overlaps and overflow.
 8. save_document(path=...) writes the .icdraw;

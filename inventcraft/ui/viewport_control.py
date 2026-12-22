@@ -3,8 +3,14 @@ from ..bridge.errors import BridgeError
 from ..bridge.render import view_direction
 
 
+def _workspace():
+    from ..core import prefs
+    return prefs.prefs().workspace
+
+
 def control(window, entry, action="state", view=None, up=None, lighting=None,
-            style=None, orthographic=None, shadows=None, capture=False, clean=True, quick=None, fov=None):
+            style=None, orthographic=None, shadows=None, capture=False, clean=True, quick=None, fov=None,
+            workspace=None):
     vp = window.viewport
     tab = window.session.active
     if (not tab or tab.document is not entry.document or window.in_cam
@@ -16,6 +22,15 @@ def control(window, entry, action="state", view=None, up=None, lighting=None,
     if action != "apply" and any(v is not None for v in (
             view, up, lighting, style, orthographic, shadows, fov)):
         raise BridgeError("BAD_VALUE", "Use action=apply to change camera or appearance")
+    from ..core import workspaces
+    names = workspaces.names()
+    if workspace is not None:
+        found = next((n for n in names
+                      if n.lower() == str(workspace).strip().lower()), None)
+        if found is None:
+            raise BridgeError("BAD_VALUE", "Unknown workspace. Use "
+                              + ", ".join(names))
+        window.set_trade(found)
     if lighting not in (None, "default", "soft", "contrast"):
         raise BridgeError("BAD_VALUE", "Unknown lighting style")
     if style not in (None, "shaded", "shaded_edges", "wireframe", "xray", "realistic"):
@@ -74,7 +89,7 @@ def control(window, entry, action="state", view=None, up=None, lighting=None,
     result = dict(doc=entry.handle, revision=entry.revision, eye=eye, centre=centre,
                   direction=[-x for x in vp.view_direction()], up=vertical, scale=scale,
                   orthographic=ortho, fov=vp.view.Camera().FOVy(), lighting=vp.lighting, style=vp.display_mode,
-                  shadows=vp.object_shadows, section=window.section_btn.isChecked())
+                  shadows=vp.object_shadows, workspace=_workspace(), workspaces=names, section=window.section_btn.isChecked())
     if capture or quick is not None:
         import base64
         from pathlib import Path

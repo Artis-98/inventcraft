@@ -1,9 +1,9 @@
 # Assemblies
 
 Start with `assembly_tool(action="overview")`, then suggest with args.component.
+With align_bores a clearance hole pairs with one tapped for its screw (`screw`: M8).
 Run a candidate's preview, check motion, repeat with dry_run=False, then verify.
-Follow resume across pages. Use bolt_plan before placing hardware.
-build_project() places parts in situ. Preview adopt_mount for grounded bore pairs.
+Follow resume. bolt_plan before hardware; adopt_mount for grounded bore pairs.
 
 ## The loop
 

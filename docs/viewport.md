@@ -59,6 +59,9 @@ Agents can use the [viewport MCP group](MCP.md#cameras-and-quick-renders).
 
 ## Studio: animate an assembly
 
+Agents write, look at and film the same animations with the
+[studio tool](MCP.md#animate-an-assembly).
+
 **Environments → Studio** opens the Studio tab and the Animation Timeline.
 The assembly itself never moves: Finish Studio, and everything is where it was.
 Animations are kept in the assembly's file.

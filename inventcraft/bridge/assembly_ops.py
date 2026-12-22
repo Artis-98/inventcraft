@@ -147,7 +147,7 @@ def component_file(d: AssemblyDocument, o: Occurrence) -> str:
     return path
 
 
-MOST_PLACED = 60        # parts one find_geometry looks through
+MOST_PLACED = 400       # parts one find_geometry looks through
 
 
 def leaf_of(d: AssemblyDocument, text: str):
@@ -196,6 +196,22 @@ def find_geometry(entry: Entry, what: str, where: Dict[str, Any]
             "BAD_QUERY", "that is %d parts; name one with component"
             % len(parts),
             ["where: {\"component\": \"%s\", ...}" % parts[0].name])
+    near = where.get("near")
+    if near is not None and "at" not in where and len(parts) > 12:
+        # only what could hold the nearest few: by how far off its box is
+        try:
+            p = [float(c) for c in near]
+        except (TypeError, ValueError):
+            raise BridgeError("BAD_QUERY", "near is [x, y, z]")
+        ranked = []
+        for o in parts:
+            b = kernel.bounding_box(o.placed())
+            ranked.append((math.dist(p, [min(max(c, b[i]), b[i + 3])
+                                         for i, c in enumerate(p)]),
+                           len(ranked), o))
+        ranked.sort(key=lambda r: r[:2])
+        parts = [o for _d, _n, o in ranked[
+            :max(12, 4 * int(where.get("count", 1) or 1))]]
     placed = [(o.name, part_entry(entry, o, opened.component_path(o)),
                o.placement.location()) for o in parts]
     return refs.find_placed(entry, what, where, placed)

@@ -64,6 +64,10 @@ find_geometry(what="edge", where={"on":"Extrusion1.end","type":"line"})
 find_geometry(what="face", where={"created_by":"Boss","largest":true})
 ```
 
+In an assembly, `where={"component":"Frame:1/Rail:2","normal":"+z",...}`
+(or no component: every part shown) answers in assembly coordinates, with
+refs measure() and constrain() take as they are.
+
 Each row has a handle and one line saying what it is. Use the handle in
 build picks, measure(), requirements() and render_view(highlight=[...]).
 

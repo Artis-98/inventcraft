@@ -82,7 +82,7 @@ MUTATING = {"build", "edit_feature", "part_assist", "properties", "requirements"
             "drawing_tool", "plugins", "model_annotation", "rules",
             "sheet_tool", "frame_tool", "sheet_rules", "frame_insert", "frame_treat",
             "derive_part",
-            "skeleton_set", "optimise", "parametrize"}
+            "skeleton_set", "optimise", "parametrize", "studio"}
 DRAWING_EDITS = {"drawing_base_view", "drawing_projected_view",
                  "drawing_section_view", "drawing_detail_view",
                  "drawing_dimension", "drawing_note", "drawing_parts_list",
@@ -111,6 +111,9 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
         return bool(p.get("parameters") or p.get("remove")
                     or p.get("props") or p.get("material")
                     or p.get("body_colours"))
+    if method == "studio":
+        return p.get("action") in ("set", "add", "delete") \
+            and not p.get("dry_run")
     if method in ("model_annotation", "rules"):
         return p.get("action", "list") != "list"
     if method == "sheet_tool":
@@ -856,6 +859,8 @@ class AgentBridge(QtCore.QObject):
             return local(**params)
         if method not in ops.OPS:
             return ops.call(ws, method, params)            # UNKNOWN_METHOD
+        if method == "studio" and params.get("action") == "film":
+            return self._film(params)
         entry = None
         if method in MUTATING:
             try:
@@ -899,6 +904,85 @@ class AgentBridge(QtCore.QObject):
     def _op_viewport_control(self, doc: str, **params):
         from .viewport_control import control
         return control(self.window, self.workspace.get(doc), **params)
+
+    def _op_appearances(self, **params):
+        """The window's own library, so that what is changed shows."""
+        ws = self.workspace
+        params.pop("doc", None)
+        result = ops.call(ws, "appearances", params)
+        if params.get("action", "list") in ("set", "reset", "delete"):
+            self.window._material_changed()
+        return result
+
+    def _film(self, params):
+        """An animation written to a video by the window's own Studio."""
+        window = self.window
+        entry = self.workspace.get(params.get("doc") or None)
+        tab = window.session.active
+        if not tab or tab.document is not entry.document \
+                or not window.in_assembly:
+            raise BridgeError("BAD_VIEW", "Film the assembly the window is "
+                              "showing: ask the user to bring its tab up")
+        from ..bridge import studio_ops
+        from ..core import studio as core
+        path = ops._absolute(params.get("path") or "", "film")
+        if not path.lower().endswith((".mp4", ".png")):
+            raise BridgeError("BAD_PATH", "path ends in .mp4, or .png for a "
+                              "numbered picture of each frame")
+        animation = studio_ops.pick(entry.document, params.get("name") or "")
+        fps = int(params.get("fps") or animation.fps)
+        width = int(params.get("width") or 1280)
+        height = int(params.get("height") or 720)
+        n = int(round(animation.length * fps))
+        if not (1 <= fps <= 60 and 128 <= width <= 3840
+                and 128 <= height <= 2160 and n <= 3600):
+            raise BridgeError("BAD_VALUE", "fps 1 to 60, up to 3840 x 2160, "
+                              "at most 3600 pictures")
+        film = window.studio
+        was, shown = film.active, film.name
+        if not film.enter():
+            raise BridgeError("BAD_VIEW", "Studio did not open")
+        report = self.workspace.progress
+        try:
+            film.show(animation.name)
+            film._forget()
+            view = params.get("view")
+            if view is not None:
+                c = studio_ops._view(entry.document, {
+                    "view": view, "up": params.get("up")})
+                window.viewport.finish_animation()
+                window.viewport._set_camera(c["eye"], c["at"], c["up"],
+                                            c["scale"])
+                film._home = window.viewport.camera_state()
+            times = [min(animation.length, i / fps) for i in range(n + 1)]
+
+            def progress(done):
+                report(done, len(times), "filming")
+                return not self.workspace.should_cancel()
+            try:
+                made = film.film(
+                    path, times, width, height, fps,
+                    traced=bool(params.get("traced", True)),
+                    scene=params.get("scene") or "studio",
+                    floor=params.get("floor") or "matte",
+                    reflections=bool(params.get("reflections")),
+                    smooth=bool(params.get("smooth", True)),
+                    progress=progress)
+            except (ValueError, OSError) as exc:
+                raise BridgeError("RENDER_FAILED", str(exc)) from exc
+        finally:
+            if was:
+                film.show(shown)
+            else:
+                film.leave()
+        if not made:
+            raise BridgeError("CANCELLED", "stopped; nothing was kept")
+        return {"doc": entry.handle, "revision": entry.revision,
+                "animation": animation.name, "path": path, "frames": made,
+                "fps": fps, "seconds": round(made / fps, 3),
+                "problems": core.check(entry.document, animation),
+                "summary": "%d pictures, %d x %d, to %s" % (
+                    made, width, height, os.path.basename(path))}
 
     def _op_get_selection(self, doc: str = "") -> Dict[str, Any]:
         """What the user has picked now, as references (see

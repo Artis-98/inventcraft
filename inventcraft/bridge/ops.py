@@ -15,6 +15,7 @@ inch part still shows it in inches.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -907,9 +908,10 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
     return info
 
 
-def _drawn_items(entry: Entry) -> List[Dict[str, Any]]:
+def _drawn_items(entry: Entry, moment=None) -> List[Dict[str, Any]]:
     """What a shaded view draws: shapes, each with the look the app would
-    give it, down to the parts inside a sub-assembly."""
+    give it, down to the parts inside a sub-assembly. ``moment`` is one of
+    an animation (core.studio): where things are then, and how solid."""
     d = entry.document
     if entry.doc_type != "assembly":
         return [{"name": entry.handle, "shape": shape_of(entry),
@@ -936,8 +938,14 @@ def _drawn_items(entry: Entry) -> List[Dict[str, Any]]:
     for o in d.active():
         if o.shape is None or not o.visible:
             continue
-        placed = o.placed()
-        if placed is None or placed.IsNull():
+        solid = 1.0
+        if moment is None:
+            placed = o.placed()
+        else:
+            placed = moment.shapes.get(o.id, o.shape).Moved(
+                moment.placements.get(o.id, o.placement).location())
+            solid = moment.opacity.get(o.id, 1.0)
+        if placed is None or placed.IsNull() or solid < 0.02:
             continue
         path = o.ref.resolve(d.base_dir) if d.base_dir else None
         look, looks = materials.library().appearance("Default"), None
@@ -945,7 +953,12 @@ def _drawn_items(entry: Entry) -> List[Dict[str, Any]]:
             look = d.library.appearance(path)
             if fileformat.is_assembly(path):
                 looks = d.library.looks(path)
+        first = len(out)
         add(o.name, placed, look, looks)
+        if solid < 1.0:
+            for item in out[first:]:
+                item["look"] = dataclasses.replace(
+                    item["look"], opacity=item["look"].opacity * solid)
     if not out:
         raise BridgeError("NO_BODY", "there is nothing to draw yet")
     return out
@@ -2090,6 +2103,7 @@ from . import project_ops  # noqa: E402,F401
 from . import import_ops  # noqa: E402,F401
 from . import make_ops  # noqa: E402,F401
 from . import plugin_ops  # noqa: E402,F401
+from . import studio_ops  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- self check

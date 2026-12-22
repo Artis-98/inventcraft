@@ -86,7 +86,11 @@ if len(lines) == 2:
     check("20 long, as the thread is", abs(length - 40.0) < 1e-6, length)
 
 print("end on")
-end = drawn(SHAFT, "top")
+# threaded from the bottom up: from the top, plain shaft is before it
+far = drawn(SHAFT, "top").projection
+check("behind the shaft from the other end, so not a thin solid line",
+      not far.of_kind(hlr.THREAD) and len(far.of_kind(hlr.HIDDEN)) >= 1)
+end = drawn(SHAFT, "bottom")
 arc = end.projection.of_kind(hlr.THREAD)
 check("one three-quarter circle", len(arc) == 1, len(arc))
 if arc:

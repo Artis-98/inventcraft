@@ -12,6 +12,7 @@ section plane. No Qt and no graphics card, so it works in a headless host.
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -39,8 +40,40 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / np.where(n < 1e-12, 1.0, n)
 
 
+# solids already meshed, by what they are and how finely: the frames of an
+# animation, and the twelve screws of a plate, are one mesh put in place
+_MESHED: "OrderedDict[tuple, tuple]" = OrderedDict()
+MESHED_KEPT = 400
+
+
 def mesh(shape, deflection: float, angle: float = 0.3):
-    """Triangles of a copy: (points, normals, triangles wound outwards)."""
+    """Triangles of a solid where it sits: (points, normals, triangles
+    wound outwards)."""
+    place = shape.Location()
+    move = place.Transformation()
+    if move.IsNegative() or abs(move.ScaleFactor() - 1.0) > 1e-12:
+        return _mesh(shape, deflection, angle)
+    # steps of a fifth: a size that is all but the same is the same mesh
+    fine = 1.25 ** math.floor(math.log(max(deflection, 1e-4), 1.25))
+    bare = shape.Located(TopLoc_Location())
+    key = (hash(bare), bare.Orientation(), fine, angle)
+    held = _MESHED.get(key)
+    if held is None or not held[0].IsSame(bare):
+        held = _MESHED[key] = (bare, _mesh(bare, fine, angle))
+        while len(_MESHED) > MESHED_KEPT:
+            _MESHED.popitem(last=False)
+    else:
+        _MESHED.move_to_end(key)
+    got = held[1]
+    if got is None or place.IsIdentity():
+        return got
+    turn = np.array([[move.Value(r, c) for c in (1, 2, 3)]
+                     for r in (1, 2, 3)])
+    off = np.array([move.Value(r, 4) for r in (1, 2, 3)])
+    return got[0].dot(turn.T) + off, got[1].dot(turn.T), got[2]
+
+
+def _mesh(shape, deflection: float, angle: float):
     work = BRepBuilderAPI_Copy(shape, True, False).Shape()
     BRepMesh_IncrementalMesh(work, max(deflection, 1e-4), False, angle, True)
     all_p: List[np.ndarray] = []
@@ -166,15 +199,17 @@ def section_plane(spec: Any, towards: np.ndarray
 def render_items(items: Sequence[Dict[str, Any]], direction, up,
                  size: Tuple[int, int] = (800, 600), edges: bool = True,
                  section: Any = None, highlight: Optional[Sequence] = None,
-                 focus: Optional[Sequence[float]] = None, lighting="default"
+                 focus: Optional[Sequence[float]] = None, lighting="default",
+                 frame: Optional[Tuple[Sequence[float], float]] = None
                  ) -> Tuple[bytes, Dict[str, Any]]:
     """``items`` are {shape, look} (a materials.Appearance); ``focus`` is a
-    box [x0, y0, z0, x1, y1, z1] to fill the picture with."""
+    box [x0, y0, z0, x1, y1, z1] to fill the picture with; ``frame`` instead
+    is what the middle of the picture looks at and how many mm high it is."""
     width, height = size
     over = 2 if width * height <= 2_200_000 else 1
     w, h = width * over, height * over
-    frame = hlr.camera(direction, up)
-    axes = [frame.XDirection(), frame.YDirection(), frame.Direction()]
+    axis = hlr.camera(direction, up)
+    axes = [axis.XDirection(), axis.YDirection(), axis.Direction()]
     cam = np.array([(d.X(), d.Y(), d.Z()) for d in axes])
     if not items:
         raise BridgeError("NO_BODY", "there is nothing to draw yet")
@@ -184,6 +219,9 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
                          for j in (0, 3) for k in (0, 3)]).dot(cam.T)
 
     def fit(points: np.ndarray) -> Tuple[float, np.ndarray]:
+        if frame is not None:
+            return (h / float(frame[1]),
+                    np.asarray(frame[0], float).dot(cam.T)[:2])
         low, high = points[:, :2].min(axis=0), points[:, :2].max(axis=0)
         room = 1.0 - 2 * 0.035
         scale = min(w * room / max(high[0] - low[0], 1e-6),

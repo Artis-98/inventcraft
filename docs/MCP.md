@@ -169,7 +169,7 @@ What you see and can do:
 | `drawing` | no | `drawing_package`, `drawing_layout`, `drawing_tool`, `model_annotation`, `drawing_create`, `drawing_base_view`, `drawing_projected_view`, `drawing_section_view`, `drawing_detail_view`, `drawing_dimension`, `drawing_note`, `drawing_image`, `drawing_parts_list`, `drawing_render`, `drawing_export` |
 | `sheetmetal` | no | `sheet_rules`, `flat_pattern`, `sheet_check`, `sheet_tool` |
 | `frames` | no | `frame_profiles`, `frame_railing`, `frame_insert`, `frame_treat`, `cut_list`, `frame_tool` |
-| `making` | no | `exploded_views`, `explode`, `manual`, `manufacturing`, `pack_and_go`, `mill`, `library`, `cam_sheet` |
+| `making` | no | `exploded_views`, `explode`, `studio`, `appearances`, `manual`, `manufacturing`, `pack_and_go`, `mill`, `library`, `cam_sheet` |
 | `rules` | no | `rules` |
 | `skeleton` | no | `skeleton_params`, `derive_part`, `skeleton_set` |
 | `viewport` | no | `viewport_control`, `render_views`, `studio_render` |
@@ -700,8 +700,21 @@ They never switch tabs. Use the actual handle in place of `g1`.
 Studio, daylight, warm and midnight support a ground plane and rotated lights.
 The default current scene keeps the viewport environment. Enable reflections
 for a polished floor. Soft shadows average six renders and take longer.
-Bump strength from −2 to 2 uses texture brightness on planar faces. Negative
-values invert height. A separate height image is available in the dialog.
+Each appearance is drawn with its own relief. `bump` from −2 to 2 (not 0) draws
+everything textured at that depth for this one image; negative values invert it.
+`appearances(action="set")` changes an appearance's texture and relief for good.
+
+`viewport_control(workspace="Woodwork")` switches the tabs and panels the window
+shows, when the user asks for it; the answer lists the workspaces there are.
+
+### Animate an assembly
+
+`studio()` (group `making`) writes, looks at and films the animations described
+in [Studio](viewport.md#studio-animate-an-assembly). `action="list"` says what can
+move, `"set"` writes a whole timeline in one undoable change, `"frames"` answers
+with up to twelve pictures at the times asked, from any host. `"film"` writes an
+MP4 with the InventCraft window (a `g` handle of the assembly it shows), or a
+numbered PNG for each frame without one. See `ic://guide/studio`.
 
 For a contact sheet of labelled views without moving the camera use
 `render_views(doc=handle, views=["front", "right", "iso"])`. It returns

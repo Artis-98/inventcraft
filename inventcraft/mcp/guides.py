@@ -54,6 +54,9 @@ TOPICS: Dict[str, tuple] = {
     "making": ("Making: exploded views, manuals, processes, milling",
                "Exploded views in steps, picture manuals, how each part "
                "is made, 3D milling G-code: the +making tool group."),
+    "studio": ("Studio and appearances", "Animations of an assembly, "
+               "looked at and filmed to MP4; colours, textures and relief: "
+               "the +making tool group."),
     "recipes": ("Recipes", "Proven plans for common jobs: a bracket, an "
                 "electronics enclosure, a bearing housing, a two part spool "
                 "on a stand, a welded frame; and the check and repair loop "
@@ -320,6 +323,10 @@ find_geometry(what="face", where={"type":"cylinder","hole":true})
 find_geometry(what="edge", where={"on":"Extrusion1.end","type":"line"})
 find_geometry(what="face", where={"created_by":"Boss","largest":true})
 ```
+
+In an assembly, `where={"component":"Frame:1/Rail:2","normal":"+z",...}`
+(or no component: every part shown) answers in assembly coordinates, with
+refs measure() and constrain() take as they are.
 
 Each row has a handle and one line saying what it is. Use the handle in
 build picks, measure(), requirements() and render_view(highlight=[...]).
@@ -677,9 +684,9 @@ def _assemblies(f: Dict[str, Any]) -> str:
 # Assemblies
 
 Start with `assembly_tool(action="overview")`, then suggest with args.component.
+With align_bores a clearance hole pairs with one tapped for its screw (`screw`: M8).
 Run a candidate's preview, check motion, repeat with dry_run=False, then verify.
-Follow resume across pages. Use bolt_plan before placing hardware.
-build_project() places parts in situ. Preview adopt_mount for grounded bore pairs.
+Follow resume. bolt_plan before hardware; adopt_mount for grounded bore pairs.
 
 ## The loop
 
@@ -814,12 +821,12 @@ steps. Continue there with the individual tools below.
 6. `drawing_dimension(view=..., kind="overall")` (width and height), kind
    `diameter` for every round hole (`4x` for equal ones), `linear` between
    two points. `drawing_note(kind="hole_notes")` and `"centre_marks"` are
-   automatic. For an assembly: `drawing_parts_list(balloons=true)`.
+   automatic; a tapped Hole reads `M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16)`, from
+   its size and `thread_depth`. For an assembly: `drawing_parts_list(balloons=true)`.
    `drawing_tool(action=...)` has the rest: auto_dimension, hole_table,
    bend_table, weld_symbols, symbol, revision, break, crop, sheet,
    check_layout, gdt_check.
-   `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a
-   logo or photo on the sheet (sheet mm from the bottom left).
+   `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a logo on.
 7. **drawing_render()** and look at it; model_tree() has every view's
    position and size as numbers, and warns of overlaps and overflow.
 8. save_document(path=...) writes the .icdraw;
@@ -1180,6 +1187,65 @@ passed `keep_partial`.
 """ % rows
 
 
+def _studio(_f: Dict[str, Any]) -> str:
+    return """# Studio and appearances
+
+The `+making` tool group. An animation is a timeline kept in the assembly;
+playing or filming one never moves the design.
+
+## An animation
+
+1. `studio(action="list")` says what can move: constraints with their
+   limits (the ones to drive first), parameters, exploded views. A
+   mechanism needs the constraint that drives it: an angle or a distance
+   with `low` and `high` (`assembly_tool(action="limits", ...)`).
+2. Write it in one call. Steps on the same thing follow one another; each
+   starts where the last ended unless it says `from`:
+
+```json
+studio(action="set", name="Demo", fps=30, steps=[
+  {"kind":"constraint","target":"Slide","start":0,"end":3,"from":0,"to":400},
+  {"kind":"constraint","target":"Slide","start":3.5,"end":6,"to":0},
+  {"kind":"constraint","target":"Head:1/Tilt","start":1,"end":4,"to":35},
+  {"kind":"camera","start":0,"end":6,"turns":0.25}])
+```
+
+3. Read `problems`: a value past a limit, a constraint that only follows
+   another through a joint (drive that one), two steps at once.
+4. `studio(action="frames", at=[0, 1.5, 3])` and look: does it go the way
+   you meant, does anything pass through anything? For a clash check, run
+   `assembly_tool(action="drive", collisions=true)` on the same constraint.
+5. `studio(action="film", path=".../Demo.mp4")` on the g handle of the
+   assembly the window shows. Without the app, a path ending in .png
+   writes each frame as a picture.
+
+Other kinds: `parameter`, `explode` (0 together to 100 apart; make the view
+with explode() first), `fade` (0 gone to 100 solid, to look inside) and
+`component` (slid or turned on top of where its constraints put it).
+An animation that reads well: 5 to 10 s, one thing at a time, a rest of
+half a second between moves, `smooth` speed, the camera moving slowly or
+not at all.
+
+## Appearances
+
+`appearances(query="paint")` finds a look, `properties(appearance=name)`
+puts it on a part (save the part; an assembly shows it as saved).
+For one of your own, start from one that is close:
+
+```json
+appearances(action="set", name="Yellow Housing",
+  base="Paint, Machine Yellow", values={"bump":0.8,"bump_map":"bumps/orange-peel.png","bump_scale":14})
+```
+
+Leave the ones that ship alone unless the user asks: they are used by all
+their parts (`reset` puts one back). `bump_maps` in the list are the
+reliefs that ship: orange peel, powder coat, cast, brushed, print layers
+and more. `render_view(style="shaded")` shows colour and gloss only; for
+texture and relief use `viewport_control(quick={"scene":"studio"})` on a g
+handle.
+"""
+
+
 def _making(_f: Dict[str, Any]) -> str:
     return """# Making: exploded views, manuals, processes, milling
 
@@ -1396,7 +1462,7 @@ RENDER: Dict[str, Callable[[Dict[str, Any]], str]] = {
     "requirements": _requirements, "scripts": _scripts,
     "sheet-metal": _sheet_metal, "frames": _frames, "skeleton": _skeleton,
     "assemblies": _assemblies, "drawings": _drawings,
-    "making": _making, "recipes": _recipes, "plugins": _plugins,
+    "making": _making, "studio": _studio, "recipes": _recipes, "plugins": _plugins,
     "model-states": _model_states, "branches": _branches,
     "explore": _explore, "import": _import, "errors": _errors,
 }
