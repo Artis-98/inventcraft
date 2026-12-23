@@ -7,7 +7,7 @@
 **Free, open source parametric CAD for people who make things.**<br>
 Sketch, model, assemble, draw, print and cut, in one desktop app, in your language.
 
-**New in 0.6.2: open Autodesk Inventor and Fusion files with the bundled
+**New in 0.6.2: open Inventor and Fusion files with the bundled
 Inventor & Fusion Import plugin.** [Supported files and how to enable it](#open-inventor-and-fusion-files).
 
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
