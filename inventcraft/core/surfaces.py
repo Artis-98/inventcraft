@@ -118,7 +118,7 @@ def _facing(shell: TopoDS_Shape) -> TopoDS_Shape:
 
 def stitch(shapes: Sequence[TopoDS_Shape], tolerance: float = 0.01,
            solid: bool = True) -> TopoDS_Shape:
-    """Inventor's Stitch: quilts made one where their edges lie within the
+    """Stitch: quilts made one where their edges lie within the
     tolerance, and a solid of it when nothing is left open."""
     out = quilt(shapes, tolerance)
     if not solid:
@@ -181,7 +181,6 @@ def loops(edges: Sequence[TopoDS_Shape], tolerance: float = 1e-3
 
 
 def _open_ends(wire) -> float:
-    from OCP.ShapeAnalysis import ShapeAnalysis_WireVertex
     from OCP.TopExp import TopExp
     from OCP.TopoDS import TopoDS_Vertex
     a, b = TopoDS_Vertex(), TopoDS_Vertex()
@@ -193,7 +192,7 @@ def _open_ends(wire) -> float:
 
 def patch(edges: Sequence[TopoDS_Shape], beside: Sequence[Any] = (),
           condition: str = "contact") -> TopoDS_Shape:
-    """Inventor's Boundary Patch: a surface over each closed loop of edges.
+    """A surface over each closed loop of edges.
     ``beside`` is the face next to each edge, or None, which a "tangent"
     or "smooth" patch leaves in line with."""
     if not edges:
@@ -221,6 +220,9 @@ def _filled(wire, edges, beside, order):
     from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeFilling
     made = BRepOffsetAPI_MakeFilling()
     contact = GeomAbs_Shape.GeomAbs_C0
+    if order != contact:
+        for spot in _crown(wire, edges, beside):
+            made.Add(gp_Pnt(*[float(c) for c in spot]))
     for edge in kernel.explore(wire, TopAbs_EDGE):
         edge = TopoDS.Edge_s(edge)
         face = next((f for e, f in zip(edges, beside)
@@ -229,17 +231,86 @@ def _filled(wire, edges, beside, order):
             made.Add(edge, contact, True)
         else:
             made.Add(edge, TopoDS.Face_s(face), order, True)
+    why = ("no surface fits those edges" if order == contact else
+           "no surface can be in line with every face round that opening. "
+           "Faces that meet at a sharp corner there cannot both be "
+           "followed: round the corner, or use contact")
     try:
         made.Build()
         done = made.IsDone()
     except Exception as exc:                            # noqa: BLE001
-        raise KernelError("no surface fits those edges") from exc
-    if not done:
-        raise KernelError("no surface fits those edges")
-    faces = kernel.explore(made.Shape(), TopAbs_FACE)
+        raise KernelError(why) from exc
+    faces = kernel.explore(made.Shape(), TopAbs_FACE) if done else []
     if not faces:
-        raise KernelError("no surface fits those edges")
+        raise KernelError(why)
+    if order != contact and _off_line(faces[0], wire, edges,
+                                      beside) > OFF_LINE:
+        raise KernelError(why)
     return faces[0]
+
+
+OFF_LINE = 5.0          # degrees a patch in line may be out by
+
+
+def _off_line(patched, wire, edges, beside) -> float:
+    """The most a patch leans away from its neighbours, in degrees, at
+    three places on each edge."""
+    patched = TopoDS.Face_s(patched)
+    worst = 0.0
+    for edge in kernel.explore(wire, TopAbs_EDGE):
+        face = next((f for e, f in zip(edges, beside)
+                     if e.IsSame(edge) and f is not None), None)
+        if face is None:
+            continue
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        for part in (0.25, 0.5, 0.75):
+            p = curve.Value(a + (b - a) * part)
+            at = (p.X(), p.Y(), p.Z())
+            lean = abs(float(np.dot(_normal_at(patched, at),
+                                    _normal_at(TopoDS.Face_s(face), at))))
+            worst = max(worst, float(np.degrees(np.arccos(min(lean, 1.0)))))
+    return worst
+
+
+def _crown(wire, edges, beside) -> List[np.ndarray]:
+    """Where the middle of a patch in line with its neighbours rises to.
+
+    Left to itself the solver answers walls standing square to the
+    opening with a flat lid: its slope there is nothing, which is in line
+    with anything.  The arc that leaves the edge at the wall's own slope
+    and is level in the middle rises by the radius times tan(slope / 2),
+    exact for a round opening.  No points when the neighbours lie flat
+    or disagree, since the edges then say enough."""
+    spots, ways, weights = [], [], []
+    for edge in kernel.explore(wire, TopAbs_EDGE):
+        face = next((f for e, f in zip(edges, beside)
+                     if e.IsSame(edge) and f is not None), None)
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        ends = np.linspace(curve.FirstParameter(), curve.LastParameter(), 17)
+        size = kernel.edge_length(edge) / 16.0
+        for u in (ends[:-1] + ends[1:]) / 2.0:
+            p, v = gp_Pnt(), gp_Vec()
+            curve.D1(float(u), p, v)
+            at = np.array([p.X(), p.Y(), p.Z()])
+            spots.append(at)
+            weights.append(size)
+            ways.append(np.zeros(3) if face is None else _outward(
+                TopoDS.Face_s(face), edge, at, _unit([v.X(), v.Y(), v.Z()])))
+    spots, ways = np.array(spots), np.array(ways)
+    weights = np.array(weights) / sum(weights)
+    middle, mean = weights @ spots, weights @ ways
+    if np.linalg.norm(mean) < 0.05:
+        return []
+    up = _unit(mean)
+    inward = middle - spots
+    inward -= np.outer(inward @ up, up)
+    reach = np.linalg.norm(inward, axis=1)
+    level = weights @ (np.einsum("ij,ij->i", ways, inward)
+                       / np.maximum(reach, 1e-9))
+    rise = float(weights @ (ways @ up))
+    height = (weights @ reach) * min(rise / max(1.0 + level, 1e-6), 2.0)
+    return [middle + up * height]
 
 
 # ------------------------------------------------------ along an edge
@@ -322,7 +393,7 @@ def ruled(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
           distance: float, kind: str = "normal", angle: float = 0.0,
           vector: Sequence[float] = (0, 0, 1), flip: bool = False,
           faces: Sequence[Any] = ()) -> TopoDS_Shape:
-    """Inventor's Ruled Surface: straight out from edges by a distance,
+    """Ruled surface: straight out from edges by a distance,
     square to the face beside each one, in line with it, or along a
     vector, turned about the edge by an angle in degrees."""
     if kind not in KINDS:
@@ -585,7 +656,7 @@ def side_of(tool: TopoDS_Shape, point) -> int:
 
 def trim(shape: TopoDS_Shape, tool: TopoDS_Shape, flip: bool = False,
          at: Sequence[Sequence[float]] = ()) -> TopoDS_Shape:
-    """Inventor's Trim Surface: cut by a surface or a plane, and the pieces
+    """Trim: cut by a surface or a plane, and the pieces
     on one side of it taken away; ``at`` names them by points on them
     instead."""
     pieces = kernel.explore(split(shape, [tool]), TopAbs_FACE)
@@ -611,7 +682,7 @@ def trim(shape: TopoDS_Shape, tool: TopoDS_Shape, flip: bool = False,
 
 def extend(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
            distance: float) -> TopoDS_Shape:
-    """Inventor's Extend Surface: a surface made longer past its open
+    """Extend: a surface made longer past its open
     edges, on the surface it is when it can go on, else straight on."""
     if distance <= 1e-9:
         raise KernelError("the distance must be more than nothing")
@@ -739,7 +810,7 @@ def _in_solid(solid, cell) -> bool:
 
 def sculpt(surfaces: Sequence[TopoDS_Shape], solid=None,
            operation: str = "new", flip: bool = False) -> TopoDS_Shape:
-    """Inventor's Sculpt: the space surfaces shut in, between themselves or
+    """The space surfaces shut in, between themselves or
     with a solid, made solid ("new"), added to it ("join") or taken from
     it ("cut", the side the surfaces face, or the other when flipped)."""
     if not surfaces:
@@ -801,7 +872,7 @@ def _heart(solid) -> np.ndarray:
 
 def replace_faces(solid: TopoDS_Shape, faces: Sequence[Any],
                   tool: TopoDS_Shape) -> TopoDS_Shape:
-    """Inventor's Replace Face: faces of a solid given up for a surface,
+    """Replace face: faces of a solid given up for a surface,
     the faces round them run on, or cut back, to meet it."""
     reach = 0.0
     for face in faces:
@@ -868,7 +939,7 @@ def faults(shape: TopoDS_Shape) -> List[str]:
 
 
 def repair(shape: TopoDS_Shape, tolerance: float = 0.01) -> TopoDS_Shape:
-    """Inventor's Repair Bodies: bad faces and edges mended, small gaps
+    """Repair: bad faces and edges mended, small gaps
     sewn, and a solid again when it closes."""
     from OCP.ShapeFix import ShapeFix_Shape
     was_solid = not is_surface(shape)
