@@ -724,6 +724,9 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
     if job.get("what") in ("vibration", "buckling"):
         from . import modes
         return modes.solve(folder, job, say)
+    if job.get("what") == "motion":
+        from . import motion_solver
+        return motion_solver.solve(folder, job, say)
     if job.get("what") == "heat":
         from . import heat
         return heat.solve(folder, job, say)

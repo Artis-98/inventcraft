@@ -139,7 +139,8 @@ def fresh_name(document) -> str:
 # ------------------------------------------------------------ the shapes
 
 def triangles(shape, deflection: float) -> np.ndarray:
-    """A shape's skin as (n, 3, 3)."""
+    """A shape's skin as (n, 3, 3), every one looking out."""
+    from OCP.TopAbs import TopAbs_REVERSED
     from OCP.BRep import BRep_Tool
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -157,9 +158,11 @@ def triangles(shape, deflection: float) -> np.ndarray:
         nodes = np.array([[p.X(), p.Y(), p.Z()] for p in (
             mesh.Node(i + 1).Transformed(move)
             for i in range(mesh.NbNodes()))])
-        out.append(nodes[np.array([
+        some = nodes[np.array([
             mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())])
-            - 1])
+            - 1]
+        out.append(some[:, ::-1] if face.Orientation() == TopAbs_REVERSED
+                   else some)
     return np.concatenate(out) if out else np.zeros((0, 3, 3))
 
 

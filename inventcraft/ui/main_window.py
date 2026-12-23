@@ -131,6 +131,7 @@ TAB_ENVIRONMENTS = "Environments"
 TAB_STUDIO = "Studio"
 TAB_SIMULATION = "Simulation"
 TAB_AIRFLOW = "Airflow"
+TAB_MOTION = "Motion"
 # Inventor's: what goes to and fro with other people
 TAB_COLLABORATE = "Collaborate"
 # what plugins add: a panel per plugin with its builders
@@ -2194,7 +2195,7 @@ class MainWindow(QtWidgets.QMainWindow):
             TAB_CAM, TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS,
             TAB_DRAWING_MANAGE, TAB_INSPECT, TAB_TOOLS, TAB_MANAGE,
             TAB_ASM_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_STUDIO,
-            TAB_SIMULATION, TAB_AIRFLOW,
+            TAB_SIMULATION, TAB_AIRFLOW, TAB_MOTION,
             TAB_PLUGINS, TAB_COLLABORATE))
 
     def update_mass(self) -> None:
@@ -2474,7 +2475,8 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("finish", "Finish\nSimulation", "Back to the model"
                       ).clicked.connect(lambda: sim.leave())
         self._build_airflow(r, begin)
-        self.simulations = [self.simulation, self.airflow]
+        self._build_motion(r, begin)
+        self.simulations = [self.simulation, self.airflow, self.motion]
 
     def _build_airflow(self, r, begin) -> None:
         """Airflow through an enclosure, beside Static Simulation."""
@@ -2516,6 +2518,42 @@ class MainWindow(QtWidgets.QMainWindow):
         panel = tab.add_panel_right("Exit")
         panel.add_big("finish", "Finish\nAirflow", "Back to the model"
                       ).clicked.connect(lambda: flow.leave())
+
+    def _build_motion(self, r, begin) -> None:
+        """An assembly let go: gravity, motors, springs, bumps."""
+        from .motion_ui import ICONS, WHAT, Motion
+        from ..simulation import motion as core
+        go = self.motion = Motion(self)
+        begin.add_big("motion", "Motion", "Let an assembly go and watch it: "
+                      "gravity, motors, springs, and parts that bump into "
+                      "each other").clicked.connect(lambda: go.enter())
+        tab = r.add_tab(TAB_MOTION)
+        panel = tab.add_panel("Manage")
+        panel.add_big("new", "Create\nStudy", "A copy of this study to try "
+                      "it another way").clicked.connect(lambda: go.new())
+        panel.add_small("rename", "Rename", "Rename the study"
+                        ).clicked.connect(lambda: go.rename())
+        panel.add_small("delete", "Delete Study", "Delete the study shown"
+                        ).clicked.connect(lambda: go.delete_study())
+        panel = tab.add_panel("Make It Move")
+        for kind in core.KINDS:
+            panel.add_big(ICONS[kind], core.LABELS[kind], WHAT[kind]
+                          ).clicked.connect(
+                lambda _c=False, k=kind: go.add(k))
+        panel = tab.add_panel("World")
+        panel.add_big("mot_world", "Surroundings", "Which way is down, the "
+                      "floor, and how things rub and bounce"
+                      ).clicked.connect(lambda: go.settings())
+        panel = tab.add_panel("Solve")
+        panel.add_big("mot_run", "Simulate", "Let it go"
+                      ).clicked.connect(lambda: go.simulate())
+        panel = tab.add_panel("Result")
+        panel.add_big("sim_result", "Show\nResult", "The motion, or the "
+                      "model as it is").clicked.connect(
+            lambda: go.toggle_result())
+        panel = tab.add_panel_right("Exit")
+        panel.add_big("finish", "Finish\nMotion", "Back to the assembly"
+                      ).clicked.connect(lambda: go.leave())
 
     def _simulations_changed(self) -> None:
         for study in self.simulations:
@@ -3681,6 +3719,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ribbon.set_tab_visible(TAB_STUDIO, False)
         self.ribbon.set_tab_visible(TAB_SIMULATION, False)
         self.ribbon.set_tab_visible(TAB_AIRFLOW, False)
+        self.ribbon.set_tab_visible(TAB_MOTION, False)
         wanted = {fileformat.ASSEMBLY: ASSEMBLY_TABS,
                   fileformat.CAM: CAM_TABS,
                   fileformat.DRAWING: DRAWING_TABS}.get(doc_type, PART_TABS)
