@@ -156,6 +156,9 @@ def independent_body_branches(
     feats = doc.features[:limit]
     if len(feats) < 4:
         return None
+    from .surfacefeatures import any_surface
+    if any_surface(feats):
+        return None                     # a branch hands back solids alone
 
     # Find the longest prefix free of full-model serial barriers.
     prefix: List[Any] = []

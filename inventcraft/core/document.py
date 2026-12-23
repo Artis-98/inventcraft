@@ -219,9 +219,11 @@ def _results_to_disk(chain: str, ctx: "BuildContext") -> None:
         key = _disk_key(chain)
         bodies = [b for b in ctx.bodies if b.shape is not None
                   and not b.shape.IsNull()]
-        if not bodies or bodycache.has(key):
+        quilts = [b for b in ctx.quilts if b.valid]
+        if not bodies + quilts or bodycache.has(key):
             return
-        info = {"names": [b.name for b in bodies],
+        info = {"names": [b.name for b in bodies + quilts],
+                "quilts": len(quilts),
                 "sketches": {str(k): v.to_dict()
                              for k, v in ctx.sketches.items()},
                 "planes": {str(k): v.to_dict()
@@ -236,7 +238,8 @@ def _results_to_disk(chain: str, ctx: "BuildContext") -> None:
         with open(side + ".part", "w", encoding="utf-8") as handle:
             json.dump(info, handle)
         os.replace(side + ".part", side)
-        bodycache.store(key, kernel.compound([b.shape for b in bodies]))
+        bodycache.store(key, kernel.compound([b.shape
+                                              for b in bodies + quilts]))
     except Exception:
         pass
 
@@ -264,8 +267,9 @@ def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
         names = info.get("names") or []
         if len(shapes) != len(names):
             return False
-        ctx.bodies = [Body(name, shape) for name, shape in zip(names,
-                                                               shapes)]
+        held = [Body(name, shape) for name, shape in zip(names, shapes)]
+        solids = len(held) - int(info.get("quilts") or 0)
+        ctx.bodies, ctx.quilts = held[:solids], held[solids:]
         ctx.sketches = {int(k): Sketch.from_dict(v)
                         for k, v in (info.get("sketches") or {}).items()}
         ctx.planes = {k: SketchPlane.from_dict(v)
@@ -401,6 +405,9 @@ def body_groups(document: "Document", most: int):
     """
     if document.rollback_index is not None:
         return None
+    from .surfacefeatures import any_surface
+    if any_surface(document.features):
+        return None                     # the marks tell of solids alone
     marks = document._footprints
     parent: Dict[str, str] = {}
 
@@ -460,7 +467,7 @@ class _Built:
 
     __slots__ = ("bodies", "sketches", "planes", "axes", "points", "tools",
                  "edge_ops", "tool_bodies", "curves", "log", "error", "tags",
-                 "tool_tags")
+                 "tool_tags", "quilts")
 
     @classmethod
     def take(cls, ctx: BuildContext, error: str) -> "_Built":
@@ -468,6 +475,7 @@ class _Built:
         # the bodies by name and shape, not the Body objects: a later
         # feature changes a body in place, and this has to stay as it was
         built.bodies = [(b.name, b.shape) for b in ctx.bodies]
+        built.quilts = [(b.name, b.shape, b.tags) for b in ctx.quilts]
         # which feature made which face, beside the shape it is for
         built.tags = {b.name: b.tags for b in ctx.bodies
                       if b.tags is not None}
@@ -488,6 +496,7 @@ class _Built:
                 live: Optional[Dict[int, Any]] = None) -> None:
         ctx.bodies = [Body(name, shape, self.tags.get(name))
                       for name, shape in self.bodies]
+        ctx.quilts = [Body(*held) for held in self.quilts]
         ctx.tool_tags = dict(self.tool_tags)
         ctx.settle()
         # A sketch is a live object that every build solves in place, and
@@ -550,6 +559,9 @@ class Document:
         # a part may hold more than one solid; ``shape`` is all of them
         # together, which is what everything downstream still wants
         self.bodies: List[Any] = []
+        # its surfaces, each a Body whose shape shuts nothing in; they are
+        # drawn and picked, and have no mass
+        self.quilts: List[Any] = []
         self.planes: Dict[str, Any] = dict(STANDARD_PLANES)
         self.axes: Dict[str, Any] = dict(STANDARD_AXES)
         # the part's work points by name, from the last rebuild (GitHub #59)
@@ -1724,6 +1736,7 @@ class Document:
         # failure, or held at its last good value; the table shows it
 
         self.bodies = list(ctx.bodies)
+        self.quilts = list(ctx.quilts)
         self.shape = self._part_shape(ctx.shape)
         self._sketch_cache = dict(ctx.sketches)
         self.planes = dict(ctx.planes)
@@ -1823,7 +1836,8 @@ class Document:
         for result in results:
             unpacked = _unpack(result)
             for entry in result.get("bodies", []):
-                if entry.get("name") in self.hidden_bodies:
+                if entry.get("quilt") or \
+                        entry.get("name") in self.hidden_bodies:
                     continue
                 pieces = entry["pieces"] if "pieces" in entry else [entry]
                 for piece in pieces:
@@ -1872,7 +1886,8 @@ class Document:
             shapes[key] = shape
             return shape
 
-        bodies = []
+        bodies: List[Any] = []
+        quilts: List[Any] = []
         for entry in result.get("bodies", []):
             if "pieces" in entry:
                 # a body sent a piece at a time: the pieces the window
@@ -1886,7 +1901,7 @@ class Document:
             if entry.get("prov"):
                 from . import provenance
                 body.tags = provenance.restore(shape, entry["prov"])
-            bodies.append(body)
+            (quilts if entry.get("quilt") else bodies).append(body)
 
         sent = {f.get("id"): json.dumps(f, sort_keys=True)
                 for f in request["data"].get("features", [])}
@@ -1912,6 +1927,7 @@ class Document:
         # the tree this answer is for; see rebuild()
         self._applied_chain = result.get("chain")
         self.bodies = bodies
+        self.quilts = quilts
         live = [b for b in bodies if b.valid]
         self.shape = self._part_shape(
             None if not live else live[0].shape if len(live) == 1
@@ -2074,6 +2090,18 @@ class Document:
                and b.name not in self.hidden_bodies]
         out.sort(key=lambda p: bool(p[3].get("as")))
         return out
+
+    def visible_quilts(self) -> List[Any]:
+        """The surfaces as they are drawn: every one not switched off."""
+        return [q for q in self.quilts
+                if q.valid and q.name not in self.hidden_bodies]
+
+    @property
+    def everything(self):
+        """The solids and the surfaces together, for picks on either."""
+        held = [b.shape for b in self.bodies + self.quilts if b.valid]
+        return None if not held else held[0] if len(held) == 1 \
+            else kernel.compound(held)
 
     def visible_shape(self):
         """The part as it is drawn: every body not hidden from the tree.

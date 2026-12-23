@@ -986,3 +986,31 @@ def turned_line(wire: TopoDS_Shape, origin, axis, angle: float
     else:
         made = BRepPrimAPI_MakeRevol(wire, about, math.radians(angle))
     return quilt([made.Shape()])
+
+
+def sides_of(tool: TopoDS_Shape, tags=None, fid: int = 0) -> TopoDS_Shape:
+    """A solid a profile was swept into, without its two ends: what the
+    sweep makes when a surface is asked for.  Once all the way round has
+    no ends, and is kept whole."""
+    ends = []
+    if tags is not None:
+        for role in ("start", "end"):
+            ends += tags.faces_for("%d:%s" % (fid, role))
+    left = [f for f in kernel.faces(tool)
+            if not any(f.IsSame(e) for e in ends)]
+    return quilt(left or [tool])
+
+
+def open_line(ctx, feature):
+    """(wire, plane) of the sketch's open line, or None when it has a
+    closed profile, or nothing drawn."""
+    sketch = ctx.sketches.get(feature.sketch_id)
+    if sketch is None:
+        return None
+    try:
+        if kernel.sketch_regions(sketch):
+            return None
+        wire = kernel.open_chain_wire(sketch)
+    except KernelError:
+        return None
+    return None if wire is None else (wire, sketch.plane)

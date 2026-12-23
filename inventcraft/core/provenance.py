@@ -62,7 +62,7 @@ def split_role(text: str) -> Tuple[int, str]:
 class FaceTags:
     """The roles of the faces of one shape."""
 
-    __slots__ = ("shape", "faces", "map", "tags")
+    __slots__ = ("shape", "faces", "map", "tags", "rims")
 
     def __init__(self, shape: TopoDS_Shape) -> None:
         self.shape = shape
@@ -71,6 +71,9 @@ class FaceTags:
         self.faces: Optional[List[TopoDS_Shape]] = None
         # face index (0-based) -> its roles; only faces that have any
         self.tags: Dict[int, Set[str]] = {}
+        # a surface's open edges by the end that was left off there, "7:end":
+        # both rims of a tube are on its one wall, and this tells them apart
+        self.rims: List[Tuple[TopoDS_Shape, Set[str]]] = []
 
     # -- the shape ----------------------------------------------------------
 
@@ -100,6 +103,23 @@ class FaceTags:
     def roles(self, face: TopoDS_Shape) -> Set[str]:
         i = self.index_of(face)
         return self.tags.get(i, set()) if i >= 0 else set()
+
+    def rim(self, edge: TopoDS_Shape) -> Set[str]:
+        return next((r for e, r in self.rims if e.IsSame(edge)), set())
+
+    def followed(self, shape: TopoDS_Shape) -> "FaceTags":
+        """The roles on a surface that was trimmed, extended or sewn to
+        another: one face is still that face whatever its size, more are
+        found by where they are, and a rim that did not move is itself."""
+        out = FaceTags(shape)
+        if self.count == 1 and out.count == 1:
+            out.tags = {i: set(r) for i, r in self.tags.items()}
+        else:
+            out.merged(self.transfer(shape))
+        if self.rims:
+            from .surfaces import free_edges
+            out.rims = _same_edges(self.rims, free_edges(shape))
+        return out
 
     def faces_for(self, role: str) -> List[TopoDS_Shape]:
         return [self.face(i) for i in sorted(self.tags)
@@ -177,9 +197,15 @@ class FaceTags:
             c, size, geom = _brief(self.face(i))
             marks[str(i)] = [round(c[0], 4), round(c[1], 4), round(c[2], 4),
                              round(size, 3), geom]
-        return {"n": self.count,
-                "roles": {r: ix for r, ix in self.all_roles().items()},
-                "marks": marks}
+        out = {"n": self.count,
+               "roles": {r: ix for r, ix in self.all_roles().items()},
+               "marks": marks}
+        if self.rims:
+            pool = kernel.edges(self.shape)
+            out["rims"] = [
+                [i, sorted(roles)] for edge, roles in self.rims
+                for i, e in enumerate(pool) if e.IsSame(edge)]
+        return out
 
     @classmethod
     def from_dict(cls, shape: TopoDS_Shape, data: Dict[str, Any]
@@ -190,6 +216,10 @@ class FaceTags:
         out = cls(shape)
         if int(data.get("n", -1)) != out.count:
             return None
+        if data.get("rims"):
+            pool = kernel.edges(shape)
+            out.rims = [(pool[i], set(roles)) for i, roles in data["rims"]
+                        if 0 <= i < len(pool)]
         marks = data.get("marks", {})
         wrong: Dict[int, List[str]] = {}
         for role, indices in data.get("roles", {}).items():
@@ -212,6 +242,55 @@ class FaceTags:
                 if hit and len(hit) == 1:
                     out.tags.setdefault(hit[0], set()).update(roles)
         return out
+
+
+def _same_edges(rims, edges):
+    """Each rim's roles on the edge of ``edges`` in the same place."""
+    out = []
+    spots = [(e, kernel.shape_centre(e), kernel.edge_length(e))
+             for e in edges]
+    for edge, roles in rims:
+        at, size = kernel.shape_centre(edge), kernel.edge_length(edge)
+        for e, c, n in spots:
+            if math.dist(at, c) < 1e-3 and abs(n - size) < 1e-3:
+                out.append((e, set(roles)))
+                break
+    return out
+
+
+def tag_quilt(shape: TopoDS_Shape, source: "FaceTags", fid: int
+              ) -> "FaceTags":
+    """Tags for the sides of a tagged tool, kept as a surface: the sides'
+    own roles, and on each rim the role of the end left off there."""
+    out = source.followed(shape)
+    rims = [(e, {role_name(fid, end)}) for end in ("start", "end")
+            for f in source.faces_for(role_name(fid, end))
+            for e in kernel.edges(f)]
+    from .surfaces import free_edges
+    out.rims = _same_edges(rims, free_edges(shape))
+    return out
+
+
+def tag_pushed(shape: TopoDS_Shape, fid: int, sketch, plane,
+               forward: float) -> "FaceTags":
+    """Tags for a line pushed along its sketch's normal: each face by the
+    entity it was drawn as, each long rim by which end it is."""
+    from .surfaces import free_edges
+    out = classify_extrusion(shape, fid, sketch, plane)
+    flat = []
+    for e in free_edges(shape):
+        ends = [plane.distance_to(kernel.vertex_point(v)) * forward
+                for v in kernel.vertices(e)]
+        if max(ends) - min(ends) < 1e-6:
+            flat.append((ends[0], e))
+    if flat:
+        low, high = min(f[0] for f in flat), max(f[0] for f in flat)
+        for at, e in flat:
+            role = ("start" if abs(at - low) < 1e-6
+                    else "end" if abs(at - high) < 1e-6 else "")
+            if role:
+                out.rims.append((e, {role_name(fid, role)}))
+    return out
 
 
 def _brief(face: TopoDS_Shape) -> Tuple[Tuple[float, float, float], float, str]:
@@ -251,7 +330,8 @@ _KEEP = 512
 
 
 def register(shape: Optional[TopoDS_Shape], tags: Optional[FaceTags]) -> None:
-    if shape is None or tags is None or shape.IsNull() or not tags:
+    if shape is None or tags is None or shape.IsNull() \
+            or not (tags or tags.rims):
         return
     key = hash(shape)
     bucket = [(s, t) for s, t in _REGISTRY.pop(key, [])
@@ -560,8 +640,20 @@ def describe(shape: TopoDS_Shape, sub: TopoDS_Shape, kind: str
         return None
     if kind == "face":
         return sorted(roles_of(shape, sub)) or None
-    sides = [sorted(roles_of(shape, f)) for f in adjacent_faces(shape, sub)]
+    sides = [sorted(r) for r in _sides(shape, sub)]
     return sides if any(sides) else None
+
+
+def _sides(shape: TopoDS_Shape, edge: TopoDS_Shape) -> List[Set[str]]:
+    """The roles on each side of an edge; past a surface's rim, the role of
+    the end that was left off there."""
+    out = [roles_of(shape, f) for f in adjacent_faces(shape, edge)]
+    for tags in lookup(shape):
+        rim = tags.rim(edge)
+        if rim:
+            out.append(rim)
+            break
+    return out
 
 
 def _fits(stored: List[List[str]], faces_roles: List[Set[str]]) -> bool:
@@ -607,7 +699,7 @@ def find(shape: TopoDS_Shape, kind: str, roles: Sequence[str] = (),
         for e in kernel.edges(f):
             if any(e.IsSame(o) for o in out):
                 continue
-            sides = [roles_of(shape, g) for g in adjacent_faces(shape, e)]
+            sides = _sides(shape, e)
             if _fits(stored, sides):
                 out.append(e)
     return out
