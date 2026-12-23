@@ -14,7 +14,7 @@ Inventor & Fusion Import plugin.** [Supported files and how to enable it](#open-
 [![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-e8702a)](LICENSE)
 ![Windows, Linux and macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-5a6570)
-![8 languages](https://img.shields.io/badge/languages-8-c0392b)
+![9 languages](https://img.shields.io/badge/languages-9-c0392b)
 [![MCP for AI agents](https://img.shields.io/badge/AI%20agents-MCP-7b4fd6)](docs/MCP.md)
 [![Kernel: OpenCASCADE](https://img.shields.io/badge/kernel-OpenCASCADE-0d807e)](https://dev.opencascade.org)
 
@@ -161,7 +161,7 @@ all ready to open and change.
 | 🎨 **Display** | Realistic ray-traced view, textured materials, decals, sections and exploded assembly instructions |
 | 💬 **AI Chat** | Say what to build or change and watch it happen in the window, as features you can edit and undo. It runs on Claude with an Anthropic API key of your own, kept in the system's password store |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
-| 🌍 **Your language** | English, Deutsch, Español, Français, Polski, Русский, 简体中文 and 日本語: pick one in Application Options |
+| 🌍 **Your language** | English, Čeština, Deutsch, Español, Français, Polski, Русский, 简体中文 and 日本語: pick one in Application Options |
 
 ## Get it
 

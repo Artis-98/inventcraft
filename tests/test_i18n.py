@@ -120,12 +120,12 @@ dialog.gather()
 check("and keeps the choice", dialog.prefs.language == "de")
 prefs.prefs().language = "en"
 
-print("five languages, every table the same size")
+print("six languages, every table the same size")
 langs = i18n.languages()
-check("German, French, Spanish and Polish offered",
-      all(c in langs for c in ("de", "fr", "es", "pl")), langs)
+check("German, French, Spanish, Polish and Czech offered",
+      all(c in langs for c in ("de", "fr", "es", "pl", "cs")), langs)
 sizes = {}
-for code in ("de", "fr", "es", "pl"):
+for code in ("de", "fr", "es", "pl", "cs"):
     i18n.load(code)
     sizes[code] = len(i18n._table)
 check("each has as many entries as German",
@@ -153,6 +153,11 @@ i18n.load("pl")
 check("Polish puts the number where it reads",
       i18n.tr("Projected 4 edge(s). Keep clicking, or Esc to finish.")
       .startswith("Zrzutowano krawędzie: 4."))
+
+i18n.load("cs")
+check("Czech drops the English plural s", i18n.tr("Deleted 3 features.")
+      == "Odstran\u011bno prvk\u016f: 3.", ascii(i18n.tr(
+          "Deleted 3 features.")))
 
 print("a long caption on a big ribbon button")
 from inventcraft.ui import ribbon                                      # noqa: E402
