@@ -56,6 +56,13 @@ Edit only when nothing drives it, as on a STEP body.
 sweep. Flat first: extrude straight, then `bend_part`, or `twist`. Holes or
 dimples over a curved wall: `face_pattern`.
 
+## Shapes a sketch cannot sweep
+
+Skin first, then close it: `extrude` (revolve, sweep, loft) with
+`operation: "surface"`, `surface_patch` over each opening, `surface_stitch`
+for the solid; the build's `surfaces` lists names and open edges. Or
+`surface_sculpt` into a solid, `surface_thicken` to a sheet.
+
 ## Bearing housing
 
 Bore = bearing outside diameter plus the press allowance for the process
