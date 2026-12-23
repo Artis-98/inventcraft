@@ -1064,8 +1064,73 @@ def mend_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
     none, not a face, an order or a tolerance, and it was nearly half of
     the time a cut took."""
     if sound(shape):
-        return shape, History.identity()
+        return in_walking_order(shape)
     return heal_h(shape)
+
+
+_WALKED = TopTools_IndexedMapOfShape()
+
+
+def in_walking_order(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
+    """The edges of each outline listed as one would walk round it.
+
+    A boolean lists those of a face it changed as it found them. The next
+    step takes its faces and edges in the order it meets them, and a saved
+    reference leans on that order between two places that are equally near,
+    so parts made before the repair was left out need it kept. Only the
+    outlines out of order are touched, which are the ones just made."""
+    from OCP.BRepTools import BRepTools_ReShape
+    from OCP.ShapeFix import ShapeFix_Wire
+    swap = None
+    # a face nothing touched is the very one it was a feature ago
+    if _WALKED.Extent() > 20000:
+        _WALKED.Clear()
+    try:
+        for face in explore(shape, TopAbs_FACE):
+            seen = _WALKED.Extent()
+            if _WALKED.Add(face) <= seen:
+                continue
+            forward = TopoDS.Face_s(face.Oriented(TopAbs_FORWARD))
+            walk = TopoDS_Iterator(forward)
+            while walk.More():
+                wire = walk.Value().Oriented(TopAbs_FORWARD)
+                walk.Next()
+                if wire.ShapeType() != TopAbs_WIRE or _walkable(wire):
+                    continue
+                fixer = ShapeFix_Wire(TopoDS.Wire_s(wire), forward, 1e-7)
+                fixer.ModifyTopologyMode = True
+                fixer.FixReorder()
+                if swap is None:
+                    swap = BRepTools_ReShape()
+                swap.Replace(wire, fixer.Wire())
+        if swap is None:
+            return shape, History.identity()
+        done = swap.Apply(shape)
+    except Exception:                                   # noqa: BLE001
+        return shape, History.identity()
+    if not is_valid(done):
+        return shape, History.identity()
+
+    def image(face):
+        now = swap.Value(face)
+        return [now] if not now.IsNull() else [face]
+    return done, History(image=image)
+
+
+def _walkable(wire: TopoDS_Shape) -> bool:
+    """Whether the edges of a wire follow one another, in the order they are
+    listed or in just the opposite one, which the repair left alone too."""
+    ends, edge = [], TopoDS_Iterator(wire)
+    while edge.More():
+        here = TopoDS.Edge_s(edge.Value())
+        edge.Next()
+        ends.append((TopExp.FirstVertex_s(here, True),
+                     TopExp.LastVertex_s(here, True)))
+    if len(ends) < 2:
+        return True
+    return (all(ends[n - 1][1].IsSame(ends[n][0]) for n in range(len(ends)))
+            or all(ends[n][1].IsSame(ends[n - 1][0])
+                   for n in range(len(ends))))
 
 
 def heal_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
@@ -3490,8 +3555,10 @@ def boolean_many(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
 
 
 def boolean_many_h(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
-                   op: str) -> Tuple[TopoDS_Shape, History]:
-    """``boolean_many`` and the history of the faces of base and tools."""
+                   op: str, part: bool = True
+                   ) -> Tuple[TopoDS_Shape, History]:
+    """``boolean_many`` and the history of the faces of base and tools.
+    ``part``: on as much of the base as the tools reach, where it can."""
     tools = [t for t in tools if is_valid(t)]
     if not tools:
         return base, History.identity()
@@ -3504,6 +3571,12 @@ def boolean_many_h(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
     builders = {"join": BRepAlgoAPI_Fuse, "cut": BRepAlgoAPI_Cut}
     if op not in builders:
         raise KernelError("unknown boolean operation %r" % op)
+    if part:
+        from . import islands
+        got = islands.boolean(base, tools, lambda piece: boolean_many_h(
+            piece, tools, op, part=False))
+        if got is not None:
+            return got
     algo = builders[op]()
     arguments = TopTools_ListOfShape()
     arguments.Append(base)
@@ -4186,6 +4259,18 @@ def combine(base: TopoDS_Shape, tool: TopoDS_Shape, op: str) -> TopoDS_Shape:
 
 
 def _boolean_unified(base, tool, op) -> Tuple[TopoDS_Shape, History]:
+    """A boolean and a tidy-up, on as much of the base as the tool reaches
+    where the base is a plate full of holes or studs (`islands`)."""
+    if op in ("cut", "join") and is_valid(base) and is_valid(tool):
+        from . import islands
+        got = islands.boolean(base, [tool],
+                              lambda part: _whole_unified(part, tool, op))
+        if got is not None:
+            return got
+    return _whole_unified(base, tool, op)
+
+
+def _whole_unified(base, tool, op) -> Tuple[TopoDS_Shape, History]:
     done, hist = boolean_h(base, tool, op)
     tidy, merged = unify_h(done)
     return tidy, hist.then(merged)
@@ -4369,7 +4454,8 @@ def edge_middle(edge: TopoDS_Shape) -> Tuple[float, float, float]:
 
 def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
              radius: float, radius2: Optional[float] = None,
-             search: bool = True) -> Tuple[TopoDS_Shape, History]:
+             search: bool = True, part: bool = True
+             ) -> Tuple[TopoDS_Shape, History]:
     """``fillet``; ``generated(edge)`` is the round that edge became. With
     ``radius2`` the round runs from ``radius`` at each edge's start to
     ``radius2`` at its end (a variable fillet)."""
@@ -4377,6 +4463,13 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         raise KernelError("fillet radius must be positive")
     if not edge_list:
         raise KernelError("no edges selected for fillet")
+    if part:
+        from . import islands
+        got = islands.rounded(shape, edge_list, lambda piece, some, _at, _f:
+                              fillet_h(piece, some, radius, radius2, False,
+                                       False))
+        if got is not None:
+            return got
     # A radius that is exactly half a wall, rounding both of its edges, is
     # a full round: the two fillets meet in a line with nothing flat left
     # between them.  OCCT will not build two surfaces that touch along an
@@ -4445,8 +4538,8 @@ def faces_beside(shape: TopoDS_Shape, edge: TopoDS_Shape) -> List[TopoDS_Face]:
 def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
               distance: float, distance2: Optional[float] = None,
               angle: Optional[float] = None, flip: bool = False,
-              search: bool = True, beside: Optional[Sequence[Any]] = None
-              ) -> Tuple[TopoDS_Shape, History]:
+              search: bool = True, beside: Optional[Sequence[Any]] = None,
+              part: bool = True) -> Tuple[TopoDS_Shape, History]:
     """Equal chamfer by ``distance``; or two distances (``distance2``), or a
     distance and an ``angle`` in degrees, measured from one of the faces
     beside each edge (``flip`` takes the other)."""
@@ -4454,6 +4547,16 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         raise KernelError("chamfer distance must be positive")
     if not edge_list:
         raise KernelError("no edges selected for chamfer")
+    # which face a size is measured on is asked of the whole body
+    if part and (beside or (distance2 is None and angle is None)):
+        from . import islands
+        got = islands.rounded(shape, edge_list, lambda piece, some, at, flat:
+                              chamfer_h(piece, some, distance, distance2,
+                                        angle, flip, False,
+                                        [flat(beside[n]) for n in at]
+                                        if beside else None, False))
+        if got is not None:
+            return got
     mk = BRepFilletAPI_MakeChamfer(shape)
     for number, e in enumerate(edge_list):
         if distance2 is None and angle is None:
