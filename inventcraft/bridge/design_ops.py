@@ -145,6 +145,15 @@ def sheet_rules(ws: Workspace, doc: str = "", thickness: Any = None,
                     raise BridgeError("BAD_VALUE", "k_factor is between 0 "
                                       "and 1, not %s" % k_factor)
                 sm.k_factor = ("%.6g" % kk)
+            for given, least, what in ((thickness, 1e-6, "thickness"),
+                                       (bend_radius, 0.0, "bend_radius"),
+                                       (gap, 0.0, "gap")):
+                if given is not None and float(job.number(
+                        given, what)) < least:
+                    raise BridgeError("BAD_VALUE", "%s: %s is not a sheet's; "
+                                      "it must be %s" % (
+                                          what, given, "more than 0"
+                                          if least else "0 or more"))
             if gap is not None:
                 sm.gap = job.stored(gap, "length", "gap")
             d.sheet_metal = sm
@@ -307,8 +316,8 @@ def flat_pattern(ws: Workspace, doc: str = "", path: str = "",
     }
     errors = [(f.name, f.error) for f in d.sheet_metal.flat_features
               if getattr(f, "error", "")] if d.sheet_metal else []
-    if errors:
-        out["warnings"] = ["%s: %s" % e for e in errors]
+    if errors or flat.left_out:
+        out["warnings"] = ["%s: %s" % e for e in errors] + flat.left_out
     if path:
         written = sheetmetal.flat_to_dxf(flat, path, bend_lines)
         out["path"] = written
@@ -320,6 +329,8 @@ def flat_pattern(ws: Workspace, doc: str = "", path: str = "",
         "" if len(flat.bends) == 1 else "s", len(holes),
         "" if len(holes) == 1 else "s",
         " | wrote %s" % os.path.basename(path) if path else "")
+    if flat.left_out:
+        out["summary"] += " | NOT ALL OF IT: " + "; ".join(flat.left_out)
     return out
 
 
@@ -378,6 +389,7 @@ def _sheet_report(ws, doc, limits, shop=None, on_violation=None, on_flat=None):
 
     # every flange, from what it says
     flanges = []
+    hems: List[float] = []
     seams = 0
     for f in d.features:
         if getattr(f, "suppressed", False):
@@ -397,20 +409,66 @@ def _sheet_report(ws, doc, limits, shop=None, on_violation=None, on_flat=None):
                 except Exception:                              # noqa: BLE001
                     heights = []
             for h in heights:
-                leg = h - ft - fr
+                fa = 90.0
+                try:
+                    fa = float(evaluate(f.angle, scope))
+                except Exception:                              # noqa: BLE001
+                    pass
+                back = sheetmetal.setback(ft, fr, fa)
+                leg = h - back
+                least = back + 2 * ft if abs(fa - 90.0) > 1e-6 else \
+                    max(4 * ft, back + 2 * ft)
                 row = {"feature": f.name, "height": _num(h, 3),
-                       "leg": _num(leg, 3), "min_height": _num(4 * ft, 3),
+                       "leg": _num(leg, 3), "min_height": _num(least, 3),
                        "edges": len(f.edges)}
                 flanges.append(row)
-                if h < 4 * ft - 1e-9 or leg < 2 * ft - 1e-9:
+                if h < least - 1e-9:
                     findings.append(_check(
                         "error", "min_flange", "%s: the flange is %.3g mm "
                         "high outside (the leg after the bend %.3g mm); the "
-                        "least a press brake holds is 4 t = %.3g mm (leg "
-                        "2 t)" % (f.name, h, leg, 4 * ft),
-                        feature=f.name, height=h, minimum=4 * ft))
+                        "least a press brake holds at %g degrees is %.3g mm "
+                        "(leg 2 t)" % (f.name, h, max(leg, 0.0), fa, least),
+                        feature=f.name, height=h, minimum=least))
+            if isinstance(f, ContourFlangeFeature):
+                from ..core.features import _path_points
+                held = d.feature(f.sketch_id)
+                try:
+                    steps = sheetmetal.contour_steps(
+                        _path_points(held.sketch), ft, fr, f.flipped)[4]
+                except Exception:                              # noqa: BLE001
+                    steps = []
+                legs = [s[1] for s in steps if s[0] == "straight"]
+                flanges.append({"feature": f.name,
+                                "legs": [_num(x, 3) for x in legs]})
+                for n, leg in enumerate(legs):
+                    if leg < 2 * ft - 1e-9:
+                        findings.append(_check(
+                            "error", "min_flange", "%s: line %d of its path "
+                            "leaves %.3g mm of flat sheet beside its bend; "
+                            "the least a press brake holds is 2 t = %.3g mm"
+                            % (f.name, n + 1, leg, 2 * ft),
+                            feature=f.name, leg=leg, minimum=2 * ft))
         if isinstance(f, HemFeature):
             flanges.append({"feature": f.name, "hem": True})
+            try:
+                ft = float(evaluate(f.thickness, scope))
+                a = float(evaluate(f.first, scope))
+                b = float(evaluate(f.second, scope))
+            except Exception:                                  # noqa: BLE001
+                continue
+            round_ = f.kind in ("teardrop", "rolled")
+            hems.append(a if round_ else a / 2.0)
+            turned = sheetmetal.hem_turn(f.kind, ft, a, b)
+            if turned < b - 1e-6:
+                findings.append(_check(
+                    "warning", "hem", "%s: turned %.4g degrees, not %.4g, "
+                    "where it would run into the sheet" % (
+                        f.name, turned, b), feature=f.name))
+            if not round_ and b < a / 2.0 + ft - 1e-6:
+                findings.append(_check(
+                    "error", "min_flange", "%s: a length of %.3g mm is less "
+                    "than the hem's own bend, %.3g mm" % (
+                        f.name, b, a / 2.0 + ft), feature=f.name))
 
     # the flat: unfolds only if every bend is round and ends in relief
     flat = None
@@ -418,6 +476,8 @@ def _sheet_report(ws, doc, limits, shop=None, on_violation=None, on_flat=None):
     try:
         flat = _flat(d, None)
         relief["unfolds"] = True
+        for said in flat.left_out:
+            findings.append(_check("error", "flat", said))
     except BridgeError as exc:
         findings.append(_check(
             "error", "relief", str(exc),
@@ -437,6 +497,10 @@ def _sheet_report(ws, doc, limits, shop=None, on_violation=None, on_flat=None):
         for row in bends:
             ratio = row["radius"] / t if t else 0.0
             row["radius_over_t"] = _num(ratio, 3)
+            if any(abs(row["radius"] - r) < 1e-4 for r in hems):
+                # a hem is folded flat on purpose, not bent round a punch
+                row["hem"] = True
+                continue
             if row["radius"] < 0.5 * t - 1e-9 and not any(
                     f["check"] == "bend_radius" for f in findings):
                 findings.append(_check(
@@ -449,6 +513,8 @@ def _sheet_report(ws, doc, limits, shop=None, on_violation=None, on_flat=None):
         else:
             for v in clearances["violations"]:
                 kind = v["kind"]
+                if kind == "radius" and bends[v["bend"] - 1].get("hem"):
+                    continue
                 message = "%s %.4g mm below minimum %.4g mm" % (
                     kind, v["measured_mm"], v["minimum_mm"])
                 for key, label in (("cut", "cut"), ("other_cut", "other cut"), ("bend", "bend")):
@@ -570,6 +636,48 @@ def _frame_occurrence(d: AssemblyDocument, frame: Any):
     return o, path
 
 
+def _frame_files(fpath: str) -> List[str]:
+    """The folders a change to a frame writes in."""
+    base = os.path.dirname(os.path.abspath(fpath))
+    return [base, os.path.join(base, "OldVersions")]
+
+
+def _new_frame_files(d: AssemblyDocument) -> List[str]:
+    """The folder the next new frame of an assembly gets."""
+    number = 1
+    while os.path.exists(frames.frame_folder(d, number)):
+        number += 1
+    folder = frames.frame_folder(d, number)
+    parent = os.path.dirname(folder)
+    # the folder of all its frames comes with the first one
+    return [folder] if os.path.isdir(parent) else [parent]
+
+
+def _frame_material(name: Any) -> str:
+    """A material the library has, by its own spelling."""
+    from ..core import materials
+    name = str(name or "").strip()
+    held = materials.library().materials
+    known = {m.lower(): m for m in held}
+    if name and name.lower() not in known:
+        raise BridgeError("UNKNOWN_MATERIAL", "no material %r" % name,
+                          ops._material_hints(name, held))
+    return known[name.lower()] if name else ""
+
+
+def _unweighed(frame_doc) -> List[str]:
+    """Members nobody said a material for: they weigh as water."""
+    bare = [m.id for m in frame_doc.frame.members if not m.material
+            and frames.family(m.family).kind not in frames.KIND_MATERIALS
+            and frames.family(m.family).kind not in frames.ROUTED_KINDS]
+    return [] if not bare else [
+        "member%s %s ha%s no material, so the weight is wrong: "
+        "frame_tool(action=\"change\", args={\"members\": %s, "
+        "\"material\": \"Steel, Mild\"})" % (
+            "" if len(bare) == 1 else "s", ", ".join(map(str, bare)),
+            "s" if len(bare) == 1 else "ve", bare)]
+
+
 def _member_rows(frame_doc, sketches=None) -> List[Dict[str, Any]]:
     fd = frame_doc.frame
     if sketches is None:
@@ -639,6 +747,7 @@ def frame_insert(ws: Workspace, doc: str = "", skeleton: Any = "",
     if not dry_run:
         for target in (os.path.join(d.base_dir, d.title),):
             ops._refuse_app_file(target, app_open, "writing the frame in it")
+    material = _frame_material(material)
     box: Dict[str, Any] = {}
 
     def mutate():
@@ -647,7 +756,8 @@ def frame_insert(ws: Workspace, doc: str = "", skeleton: Any = "",
             offset_a=offset_a, offset_b=offset_b, rotate=rotate,
             mirror=mirror, merge=merge, material=material,
             frame_occurrence=frame_occ)
-        box["problems"] = problems
+        box["problems"] = list(problems) + (
+            _unweighed(frame_doc) if not material else [])
         d.rebuild()
         return frame_doc, occ
 
@@ -668,7 +778,9 @@ def frame_insert(ws: Workspace, doc: str = "", skeleton: Any = "",
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "frame_insert",
-                           expected_revision))
+                           expected_revision, _frame_files(component_file(
+                               d, frame_occ)) if frame_occ is not None
+                           else _new_frame_files(d)))
 
 
 def _corner_pairs(frame_doc, sketches, within: Optional[Sequence[int]]
@@ -799,12 +911,13 @@ def frame_treat(ws: Workspace, doc: str = "", frame: Any = "",
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "frame_treat",
-                           expected_revision))
+                           expected_revision, _frame_files(fpath)))
 
 
 def _end_angles(part_doc) -> Tuple[float, float, List[str]]:
-    """How far from square each end of a member is cut, in degrees, and
-    what else is done to it."""
+    """How far from square each end of a member is cut, in degrees, how the
+    two cuts lie to each other, and what else is done to it."""
+    from ..core import samepiece
     from ..core.features import FrameEndsFeature
     cut = next((f for f in part_doc.features
                 if isinstance(f, FrameEndsFeature)), None)
@@ -815,12 +928,19 @@ def _end_angles(part_doc) -> Tuple[float, float, List[str]]:
     except (TypeError, ValueError):
         length = 0.0
     angles = {"a": 0.0, "b": 0.0}
+    ways = {}
+    several = []
     for c in cut.cuts or []:
         z, nz = float(c[2]), float(c[5])
         end = "a" if z < (length + float(cut.extend_a) - float(
             cut.extend_b)) / 2.0 - float(cut.extend_a) else "b"
         angles[end] = math.degrees(math.acos(min(1.0, abs(nz))))
-    extra = []
+        if end in ways:
+            several.append(end)
+        ways[end] = tuple(float(v) for v in c[3:6])
+    extra = [t for t in [samepiece.lean(ways.get("a"), ways.get("b"))] if t]
+    if several:
+        extra.append("more than one cut at an end: see its part")
     if cut.notches:
         extra.append("%d notch(es)" % len(cut.notches))
     return angles["a"], angles["b"], extra
@@ -871,26 +991,40 @@ def cut_list(ws: Workspace, doc: str = "", frame: Any = "", path: str = "",
                 length = 0.0
             a, b, extra = _end_angles(part)
             mass = core_bom.mass_grams(ppath, d.library)
-            pieces.append({"frame": o.name, "member": m.id,
+            fam = frames.family(m.family)
+            pieces.append({"body": d.library.shape(ppath), "kind": fam.kind,"frame": o.name, "member": m.id,
                            "profile": m.size, "family": m.family,
                            "length": _num(length, 2),
                            "end_a": _num(a, 2), "end_b": _num(b, 2),
                            "extra": extra,
                            "material": m.material or part.material,
                            "mass_g": None if mass is None else _num(mass, 1)})
-    grouped: Dict[Tuple, Dict[str, Any]] = {}
-    for p in pieces:
-        key = (p["profile"], p["family"], round(p["length"], 1),
-               round(p["end_a"], 1), round(p["end_b"], 1),
-               tuple(p["extra"]))
-        g = grouped.setdefault(key, {
+    from ..core import samepiece
+
+    def same(p, q) -> bool:
+        """One line of the list: cut from the same bar, to the same piece,
+        whichever way round it was drawn."""
+        if any(p[k] != q[k] for k in ("profile", "family", "material")) \
+                or abs(p["length"] - q["length"]) > 0.05:
+            return False
+        for one in (p, q):
+            if "piece" not in one:
+                one["piece"] = None if one["body"] is None else \
+                    samepiece.Piece(one["body"], one["kind"])
+        if p["piece"] is None or q["piece"] is None:
+            return (p["end_a"], p["end_b"], p["extra"]) == (
+                q["end_a"], q["end_b"], q["extra"])
+        return p["piece"].same(q["piece"])
+    grouped = []
+    for g in samepiece.grouped(pieces, same):
+        p = g[0]
+        grouped.append({
             "profile": p["profile"], "family": p["family"],
-            "length": p["length"], "end_a": p["end_a"], "end_b": p["end_b"],
-            "extra": p["extra"], "qty": 0, "members": [],
+            "material": p["material"], "length": p["length"],
+            "end_a": p["end_a"], "end_b": p["end_b"], "extra": p["extra"],
+            "qty": len(g), "members": [(q["frame"], q["member"]) for q in g],
             "mass_each_g": p["mass_g"]})
-        g["qty"] += 1
-        g["members"].append((p["frame"], p["member"]))
-    rows = sorted(grouped.values(), key=lambda r: (
+    rows = sorted(grouped, key=lambda r: (
         r["profile"], -r["length"], r["end_a"], r["end_b"]))
     for i, r in enumerate(rows):
         r["item"] = i + 1
@@ -914,11 +1048,13 @@ def cut_list(ws: Workspace, doc: str = "", frame: Any = "", path: str = "",
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["item", "profile", "length_mm", "end_a_deg",
-                        "end_b_deg", "qty", "mass_each_g", "notes"])
+                        "end_b_deg", "qty", "mass_each_g", "notes",
+                        "material"])
             for r in rows:
                 w.writerow([r["item"], r["profile"], r["length"],
                             r["end_a"], r["end_b"], r["qty"],
-                            r["mass_each_g"], "; ".join(r["extra"])])
+                            r["mass_each_g"], "; ".join(r["extra"]),
+                            r["material"]])
         out["path"] = path
     out["summary"] = "cut list | %d piece%s in %d line%s | %s" % (
         len(pieces), "" if len(pieces) == 1 else "s", len(rows),
@@ -1487,6 +1623,8 @@ def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
         members = [int(i) for i in (args.get("members") or [])]
         if action == "change":
             fields = {k: v for k, v in args.items() if k != "members"}
+            if "material" in fields:
+                fields["material"] = _frame_material(fields["material"])
             if not members or not fields:
                 raise BridgeError("BAD_VALUE", "members, and what to "
                                   "change: %s" % ", ".join(
@@ -1528,7 +1666,7 @@ def frame_tool(ws: Workspace, action: str, doc: str = "", frame: Any = "",
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "frame_tool",
-                           expected_revision))
+                           expected_revision, _frame_files(fpath)))
 
 
 SHEET_TOOL_ACTIONS = {
@@ -1581,6 +1719,31 @@ def sheet_tool(ws: Workspace, action: str, doc: str = "",
         return {"doc": entry.handle, "perforations": [
             f.to_dict() for f in sm.flat_features]}
     ops._check_revision(entry, expected_revision)
+    index = args.pop("index", None)
+    remove = args.pop("remove", False)
+    if action == "perforation":
+        have = len(sm.flat_features)
+        if remove and index is None:
+            raise BridgeError("BAD_VALUE", "index: which perforation")
+        if index is not None and not (str(index).strip().isdigit()
+                                      and int(index) < have):
+            raise BridgeError("BAD_VALUE", "there is no perforation %s"
+                              % index, ["The flat has %s" % (
+                                  "index 0 to %d" % (have - 1) if have
+                                  else "none yet: leave index out to add "
+                                  "one")])
+        known = sheetmetal.FlatFeature().to_dict()
+        for key in args:
+            if key not in known or key in ("kind", "custom"):
+                raise BridgeError("BAD_VALUE", "a perforation has no %s"
+                                  % key)
+        held = sm.flat_features[int(index)].style \
+            if index is not None else ""
+        if args.get("style", held or "zigzag") not in (
+                "trapezoid", "zigzag", "straight", held):
+            raise BridgeError("BAD_VALUE", "there is no perforation style %r"
+                              % args["style"],
+                              ["It is trapezoid, zigzag or straight."])
     d.push_undo()
     if action == "convert_to_standard":
         sheetmetal.convert_to_standard(d)
@@ -1588,10 +1751,7 @@ def sheet_tool(ws: Workspace, action: str, doc: str = "",
         entry.touch()
         return {"doc": entry.handle, "revision": entry.revision,
                 "summary": "a standard part now | rev %d" % entry.revision}
-    index = args.pop("index", None)
-    if args.pop("remove", False):
-        if index is None or not 0 <= int(index) < len(sm.flat_features):
-            raise BridgeError("BAD_VALUE", "index: which perforation")
+    if remove:
         sm.flat_features.pop(int(index))
     else:
         if index is not None:
@@ -1599,11 +1759,7 @@ def sheet_tool(ws: Workspace, action: str, doc: str = "",
         else:
             feature = sheetmetal.FlatFeature()
             sm.flat_features.append(feature)
-        known = feature.to_dict()
         for key, value in args.items():
-            if key not in known or key in ("kind", "custom"):
-                raise BridgeError("BAD_VALUE", "a perforation has no %s"
-                                  % key)
             setattr(feature, key, bool(value) if key in (
                 "alternate", "suppressed") else str(value))
     d.rebuild()

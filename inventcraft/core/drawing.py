@@ -1074,6 +1074,11 @@ class View:
     # in a step, arrows along the trails showing which way parts go on
     arrows: bool = True
 
+    # What the view was centred on when last drawn (the middle, the way it
+    # looks, its up): a part that grows moves the middle, and what is drawn
+    # on the view is carried back to the same place on the part
+    middle: List[float] = field(default_factory=list)
+
     # filled in by a rebuild; never written to the drawing.json
     projection: Optional[hlr.Projection] = None
     error: str = ""
@@ -1106,6 +1111,7 @@ class View:
             **({"crop": list(self.crop)} if self.crop else {}),
             **({"exploded": self.exploded, "step": self.step,
                 "arrows": self.arrows} if self.exploded else {}),
+            **({"middle": list(self.middle)} if self.middle else {}),
         }
 
     @classmethod
@@ -1142,6 +1148,7 @@ class View:
             crop=[float(v) for v in d.get("crop") or []][:4],
             exploded=str(d.get("exploded", "") or ""),
             step=max(0, int(d.get("step", 0) or 0)),
+            middle=[float(v) for v in d.get("middle") or []],
             arrows=bool(d.get("arrows", True)))
 
     @property
@@ -1416,6 +1423,14 @@ class Annotation:
     # these the dimension follows the model when it changes; without them
     # the points are wherever they were dropped and stay there.
     anchors: List[Optional[ShapeRef]] = field(default_factory=list)
+    # Where a point goes besides its anchor, one word per point: "x0,y0" is
+    # the lower left corner of the view's outline, "x1,y1" the upper right,
+    # and ",y0" takes its x from the anchor and its y from the outline.
+    # "rim:45" keeps a hole note's arrow on the hole's edge, at 45 degrees.
+    follow: List[str] = field(default_factory=list)
+    # text or prefix as it was last worked out from the model: while it
+    # still reads that, it is worked out again; typed over, it is left alone
+    read: str = ""
     offset: List[float] = field(default_factory=lambda: [0.0, 8.0])
     text: str = ""              # override; empty means the measured value
     prefix: str = ""
@@ -1496,7 +1511,9 @@ class Annotation:
                 "prefix": self.prefix, "suffix": self.suffix,
                 "value": self.value, "sick": self.sick,
                 "component": self.component, "item": self.item,
-                "shape": self.shape, "axis": self.axis}
+                "shape": self.shape, "axis": self.axis,
+                **({"follow": list(self.follow)} if self.follow else {}),
+                **({"read": self.read} if self.read else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Annotation":
@@ -1505,6 +1522,8 @@ class Annotation:
                    points=[[float(c) for c in p] for p in d.get("points", [])],
                    anchors=[ShapeRef.from_dict(a) if a else None
                             for a in d.get("anchors", [])],
+                   follow=[str(f or "") for f in d.get("follow") or []],
+                   read=str(d.get("read", "") or ""),
                    offset=[float(v) for v in d.get("offset", [0.0, 8.0])],
                    text=str(d.get("text", "")),
                    prefix=str(d.get("prefix", "")),
@@ -1538,6 +1557,24 @@ class Annotation:
     def anchored(self) -> bool:
         """Whether this is tied to the model or just sitting on the paper."""
         return any(a is not None for a in self.anchors)
+
+    def loose_ends(self) -> List[int]:
+        """The points of a dimension that will not follow the model."""
+        # a circle's size and place both come from its first point
+        count = (1 if self.kind in (RADIUS, DIAMETER, LEADER)
+                 else len(self.points))
+        out = []
+        for i in range(min(count, len(self.points))):
+            tied = i < len(self.anchors) and self.anchors[i] is not None
+            word = self.follow[i] if i < len(self.follow) else ""
+            if not tied and not ("x" in word and "y" in word):
+                out.append(i)
+        return out
+
+    @property
+    def tied(self) -> bool:
+        """Whether every end of it follows the model."""
+        return bool(self.points) and not self.loose_ends()
 
     def measure(self) -> float:
         """What this dimension reads, from the points it holds."""
@@ -1843,6 +1880,8 @@ class PartsList:
     # the view's own millimetres
     kind: str = "parts"
     datum: List[float] = field(default_factory=lambda: [0.0, 0.0])
+    # the datum is the outline's lower left corner, wherever that goes
+    datum_corner: bool = False
     # filled in by a rebuild
     rows: List[Any] = field(default_factory=list)
     error: str = ""
@@ -1904,6 +1943,7 @@ class PartsList:
                 "wrap_rows": self.wrap_rows, "kind": self.kind,
                 "infer_fasteners": self.infer_fasteners,
                 "datum": [float(c) for c in self.datum[:2]],
+                **({"datum_corner": True} if self.datum_corner else {}),
                 # written out so a drawing opened away from its models can
                 # still show the list it had when it was last built
                 "rows": [r.to_dict() for r in self.rows]}
@@ -1930,6 +1970,7 @@ class PartsList:
                    infer_fasteners=bool(d.get("infer_fasteners", True)),
                    datum=[float(c) for c in (d.get("datum")
                                              or [0.0, 0.0])[:2]],
+                   datum_corner=bool(d.get("datum_corner", False)),
                    rows=[bom.Row.from_dict(r) for r in d.get("rows", [])])
 
 

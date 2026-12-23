@@ -546,6 +546,11 @@ class Build:
                        "axis", "origin_axis") and isinstance(value, str) \
                     and value.startswith("$"):
                 return self.datum(value, what)
+            words = ir.CHOICES.get(type_name, {}).get(key)
+            if words and str(value) not in words:
+                raise BridgeError("BAD_VALUE", "%s: there is no %r"
+                                  % (what, value),
+                                  ["It is one of: %s" % ", ".join(words)])
             return str(value)
         if kind == "bool":
             return bool(value)
@@ -751,7 +756,7 @@ class Build:
     def axis(self, value, sid, data) -> str:
         text = str(value)
         if text.upper() in ("X", "Y"):
-            return text.upper()
+            return self._flat_axis(text.upper(), sid)
         if text.startswith("axis:") or text in ("entity",):
             return text
         if text.upper() == "Z":
@@ -769,6 +774,23 @@ class Build:
                               "line" % value)
         data["axis_entity"] = eid
         return "entity"
+
+    def _flat_axis(self, letter: str, sid) -> str:
+        """The origin axis of that letter where it lies in the sketch's
+        plane; else the sketch's own X or Y, which is all a revolve can
+        turn about by that name."""
+        held = self.doc.feature(sid) if sid else None
+        if not isinstance(held, SketchFeature):
+            return letter
+        plane = held.sketch.plane
+        d = (1.0, 0.0, 0.0) if letter == "X" else (0.0, 1.0, 0.0)
+        own = plane.xdir if letter == "X" else plane.ydir
+        lies = (abs(sum(a * b for a, b in zip(plane.normal, d))) < 1e-9
+                and abs(sum(a * b for a, b in zip(plane.normal,
+                                                  plane.origin))) < 1e-9)
+        if not lies or abs(abs(sum(a * b for a, b in zip(own, d))) - 1) < 1e-9:
+            return letter
+        return "axis:" + letter
 
     def raw_sketch(self, value: Dict[str, Any]) -> Dict[str, Any]:
         out = dict(value)
@@ -797,6 +819,9 @@ class Build:
             # is; 10 off is for one pulled off a plane
             data["offset"] = "0"
         data = self.fields(type_name, spec, data)
+        if type_name == "pattern" and spec.get("angle") is not None \
+                and "full_circle" not in spec:
+            data["full_circle"] = False         # an angle asked for is used
         feature = Feature.from_dict(data)
         feature.id = 0
         sugar = getattr(self, "sugar_%s" % type_name, None)
@@ -875,6 +900,18 @@ class Build:
             if self.number(feature.distance, "distance") <= 0:
                 raise BridgeError("BAD_VALUE", "distance must be positive",
                                   ["Use reversed: true to go the other way."])
+
+    def sugar_hem(self, spec, feature, new=False) -> None:
+        """A hem whose values are not said gets its own kind's: a teardrop
+        took the single hem's length for its angle."""
+        if not new and "kind" not in spec:
+            return
+        from ..core import sheetmetal
+        first, second = sheetmetal.hem_defaults(feature.kind)
+        if "first" not in spec:
+            feature.first = first
+        if "second" not in spec:
+            feature.second = second
 
     def sugar_revolve(self, spec, feature, new=False) -> None:
         op = spec.get("operation")

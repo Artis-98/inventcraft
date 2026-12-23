@@ -711,10 +711,12 @@ class RibFeature(Feature):
                     hits = kernel.ray_hits(body, tuple(from_ + down * 0.5),
                                            tuple(way))
                     if hits:
+                        # into the wall, never out of the other side of it
+                        into = hits[0] + _bite(hits, t)
                         if end == 0:
-                            a = p0 + way * (hits[0] + t)
+                            a = p0 + way * into
                         else:
-                            b = p1 + way * (hits[0] + t)
+                            b = p1 + way * into
             depth = h
             if depth <= 0:
                 if body is None:
@@ -725,12 +727,12 @@ class RibFeature(Feature):
                     q = a + (b - a) * f
                     hits = kernel.ray_hits(body, tuple(q), tuple(down))
                     if hits:
-                        reach.append(hits[0])
+                        reach.append(hits[0] + _bite(hits, t / 2.0))
                 if not reach:
                     raise FeatureError("%s: nothing under the sketch to "
                                        "stand on; give it a height"
                                        % self.name)
-                depth = max(reach) + t / 2.0
+                depth = max(reach)
             tools.append(_bar(a, b, side, down, t, depth))
         ctx.apply(_combine(tools), JOIN, self.id, targets=self.solids)
 
@@ -751,6 +753,13 @@ class RibFeature(Feature):
 
 
 # ---------------------------------------------------------------- rest
+
+def _bite(hits, most: float) -> float:
+    """How far to run into a wall a ray meets first at ``hits[0]``: half
+    way through it at the most."""
+    past = [h for h in hits if h > hits[0] + 1e-6]
+    return min(most, (past[0] - hits[0]) / 2.0) if past else most
+
 
 @dataclass
 class RestFeature(Feature):
@@ -1028,6 +1037,10 @@ class KnurlFeature(Feature):
             except (ValueError, kernel.KernelError) as exc:
                 raise FeatureError("%s: %s" % (self.name, exc))
             ctx.apply(tool, "cut", self.id, targets=self.solids)
+        if not all(kernel.sound(b.shape) for b in ctx.live):
+            raise FeatureError("%s: these grooves do not come out as a sound "
+                               "solid; try another depth, pitch or angle"
+                               % self.name)
 
     def summary(self) -> str:
         return "%s: %s, pitch %s%s" % (self.name, self.pattern, self.pitch,
@@ -1293,7 +1306,7 @@ def knurl_swap(body, mark, count: int, depth: float, angle: float):
                        if not _on_cylinder(f, r_in)])
     if out is None:
         out = _algo(BRepAlgoAPI_Fuse, core, [sleeve], glue=True)
-    if not kernel.is_valid(out):
+    if not kernel.is_valid(out) or not kernel.sound(out):
         return None
     return out
 

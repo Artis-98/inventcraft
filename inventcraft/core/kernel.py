@@ -35,6 +35,7 @@ from OCP.BRepPrimAPI import (
 from OCP.BRepOffset import BRepOffset_Mode
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.GProp import GProp_GProps
 from OCP.GeomAPI import GeomAPI_PointsToBSpline
 from OCP.GeomAbs import GeomAbs_JoinType
@@ -43,7 +44,7 @@ from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TopAbs import (
     TopAbs_EDGE, TopAbs_FACE, TopAbs_ShapeEnum, TopAbs_SHELL, TopAbs_SOLID,
     TopAbs_VERTEX,
-    TopAbs_WIRE, TopAbs_COMPOUND,
+    TopAbs_WIRE, TopAbs_COMPOUND, TopAbs_IN, TopAbs_OUT,
 )
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -928,11 +929,26 @@ def heal_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
         fixed = fixer.Shape()
         if not is_valid(fixed):
             return shape, History.identity()
+        if not _same_size(shape, fixed) and sound(shape):
+            # nothing was wrong with it and the repair changed it: a ring
+            # on its own came back as nothing at all
+            return shape, History.identity()
         copied = History(image=lambda f: _list(cp.Modified(f)))
         return fixed, copied.then(remap_history(work, fixed,
                                                 fixer.Context()))
     except Exception:
         return shape, History.identity()
+
+
+def _same_size(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
+    """Whether two shapes hold as many solids, of the same volume."""
+    solids_a = len(explore(a, TopAbs_SOLID))
+    if solids_a != len(explore(b, TopAbs_SOLID)):
+        return False
+    if not solids_a:
+        return True
+    va, vb = _quick_size(a), _quick_size(b)
+    return abs(va - vb) <= max(1e-6, abs(va) * 1e-6)
 
 
 def check_h(shape: TopoDS_Shape, what: str) -> Tuple[TopoDS_Shape, History]:
@@ -2621,7 +2637,7 @@ def sweep_h(profile: TopoDS_Shape, path_wire: Any
     if _has_corners(path_wire):
         # a mitred sweep cannot say which face became which: no history,
         # so the caller matches faces by geometry
-        return _mitred_sweep(profile, path_wire), History()
+        return _swept(_mitred_sweep(profile, path_wire)), History()
     mk = BRepOffsetAPI_MakePipe(path_wire, profile)
     mk.Build()
     if not mk.IsDone():
@@ -2630,9 +2646,44 @@ def sweep_h(profile: TopoDS_Shape, path_wire: Any
     if shape.ShapeType() == TopAbs_SOLID and _quick_size(shape) < 0:
         # a profile that starts off the path can come out inside out
         shape = shape.Reversed()
+    if explore(profile, TopAbs_FACE):
+        shape = _swept(shape)
     made = History(image=lambda f: [f], generated=lambda e: _list(
         mk.Generated(e)), first=mk.FirstShape(), last=mk.LastShape())
     return shape, made.then(healed)
+
+
+def path_crosses(path_wire: Any) -> bool:
+    """Whether a path runs across itself (a figure of eight), its ends and
+    the corners between its curves not counted."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.BRepTools import BRepTools_WireExplorer
+    walk, run = BRepTools_WireExplorer(TopoDS.Wire_s(path_wire)), []
+    while walk.More():
+        run.append(walk.Current())
+        walk.Next()
+    n = len(run)
+    if n < 3 or n > 200:
+        return False
+    boxes = [_box_of(e) for e in run]
+    ends = [edge_ends(e) for e in run]
+    for i in range(n):
+        for j in range(i + 2, n):
+            if not _boxes_meet(boxes[i], boxes[j], 1e-6) or min(
+                    math.dist(p, q) for p in ends[i] for q in ends[j]) < 1e-5:
+                continue
+            gap = BRepExtrema_DistShapeShape(run[i], run[j])
+            if gap.IsDone() and gap.Value() < 1e-5:
+                return True
+    return False
+
+
+def _swept(shape: TopoDS_Shape) -> TopoDS_Shape:
+    """A swept region has to be a solid with something in it."""
+    if not explore(shape, TopAbs_SOLID) or abs(_quick_size(shape)) < 1e-9:
+        raise KernelError("sweep made no solid: the path turns tighter, or "
+                          "has a leg shorter, than the profile is wide")
+    return shape
 
 
 def _has_corners(path_wire: Any, tolerance_deg: float = 0.5) -> bool:
@@ -2756,6 +2807,16 @@ def _unit3(v: Sequence[float]) -> List[float]:
     return [c / n for c in v]
 
 
+def _box_corners(box):
+    return [(x, y, z) for x in (box[0], box[3]) for y in (box[1], box[4])
+            for z in (box[2], box[5])]
+
+
+def _axis_square(d: Sequence[float]) -> bool:
+    """Whether a direction runs along X, Y or Z, so a box measures it."""
+    return sum(1 for c in _unit3(d) if abs(c) > 1e-9) == 1
+
+
 def coil(profile: TopoDS_Shape, axis_origin: Sequence[float],
          axis_dir: Sequence[float], pitch: float, turns: float,
          taper_deg: float = 0.0, left_hand: bool = False,
@@ -2797,6 +2858,14 @@ def coil(profile: TopoDS_Shape, axis_origin: Sequence[float],
         out = solid if out is None else boolean(out, solid, "join")
     if out is None:
         raise KernelError("the coil has no profile")
+    if not spiral and abs(taper_deg) < 1e-9 and turns > 1:
+        spread = [sum(c * d for c, d in zip(corner, _unit3(axis_dir)))
+                  for corner in _box_corners(exact_bounding_box(profile))]
+        tall = max(spread) - min(spread)
+        if tall > pitch * (1 + 1e-6) and _axis_square(axis_dir):
+            raise KernelError(
+                "the coil runs into itself: the profile is %.4g tall along "
+                "the axis and the pitch is only %.4g" % (tall, pitch))
     return check(out, "Coil")
 
 
@@ -2811,7 +2880,140 @@ def loft_h(profiles: Sequence[Any], solid: bool = True,
 
     if len(profiles) < 2:
         raise KernelError("loft needs at least two profiles")
+    if solid:
+        layout = [_regions_of(p) for p in profiles]
+        if any(len(r) > 1 or any(len(w) > 1 for w in r) for r in layout):
+            return _loft_regions(layout, ruled)
+    try:
+        return _loft_wires(profiles, solid, ruled, True)
+    except KernelError as exc:
+        # The pass that makes the sections alike first gives up on some
+        # pairs of free curves that loft perfectly well as they are.
+        counts = {len(explore(p, TopAbs_EDGE)) for p in profiles}
+        if "ProfilesInconsistent" not in str(exc) or len(counts) != 1:
+            raise
+        try:
+            return _loft_wires(profiles, solid, ruled, False)
+        except KernelError:
+            raise exc from None
+
+
+def _regions_of(profile) -> List[List[TopoDS_Shape]]:
+    """Each face of a section as its outline followed by its holes."""
+    from OCP.BRepTools import BRepTools
+    out = []
+    for face in explore(profile, TopAbs_FACE):
+        outer = BRepTools.OuterWire_s(TopoDS.Face_s(face))
+        out.append([outer] + [w for w in explore(face, TopAbs_WIRE)
+                              if not w.IsSame(outer)])
+    return out
+
+
+def _wire_centre(wire) -> Tuple[float, float, float]:
+    props = GProp_GProps()
+    BRepGProp.LinearProperties_s(wire, props)
+    c = props.CentreOfMass()
+    return (c.X(), c.Y(), c.Z())
+
+
+def _matched(wires_, others) -> List[TopoDS_Shape]:
+    """``others`` in the order of ``wires_``, each with the one lying most
+    alike about the middle of its own section, the closest pairs first."""
+    if len(wires_) <= 1:
+        return list(others)
+
+    def placed(group):
+        at = [_wire_centre(w) for w in group]
+        mid = [sum(p[i] for p in at) / len(at) for i in range(3)]
+        return [[p[i] - mid[i] for i in range(3)] for p in at]
+    a, b = placed(wires_), placed(others)
+    pairs = sorted((math.dist(a[i], b[j]), i, j) for i in range(len(a))
+                   for j in range(len(b)))
+    out: List[Any] = [None] * len(a)
+    used = set()
+    for _d, i, j in pairs:
+        if out[i] is None and j not in used:
+            out[i] = others[j]
+            used.add(j)
+    return out
+
+
+def _loft_regions(layout, ruled: bool) -> Tuple[TopoDS_Shape, History]:
+    """Sections of several regions, or with holes: region lofted to region,
+    each hole lofted to its own and taken out."""
+    first = layout[0]
+    for number, regions in enumerate(layout[1:], start=2):
+        if len(regions) != len(first):
+            raise KernelError(
+                "loft section 1 has %d closed region(s) and section %d has "
+                "%d: give every section the same, or pick the one to use"
+                % (len(first), number, len(regions)))
+    tracks = [[region] for region in first]
+    for regions in layout[1:]:
+        outers = _matched([t[-1][0] for t in tracks], [r[0] for r in regions])
+        for track, outer in zip(tracks, outers):
+            track.append(next(r for r in regions if r[0] is outer))
+    out, steps = None, []
+    for track in tracks:
+        holes = [len(r) - 1 for r in track]
+        if len(set(holes)) != 1:
+            raise KernelError(
+                "loft: the sections of one region have %s holes; each hole "
+                "needs one to run to in every section"
+                % " and ".join(str(h) for h in sorted(set(holes))))
+        body, hist = _loft_wires([r[0] for r in track], True, ruled, True)
+        lines = [[w] for w in track[0][1:]]
+        for region in track[1:]:
+            for line, wire in zip(lines, _matched([x[-1] for x in lines],
+                                                  region[1:])):
+                line.append(wire)
+        mine = [hist]
+        for line in lines:
+            tool, made = _loft_wires(line, True, ruled, True)
+            body, cut = boolean_h(body, tool, "cut")
+            mine = [h.then(cut) for h in mine] + [made.then(cut)]
+        if out is None:
+            out, steps = body, mine
+        else:
+            out, joined = boolean_h(out, body, "join")
+            steps = [h.then(joined) for h in steps + mine]
+    shape, healed = check_h(out, "Loft")
+    steps = [h.then(healed) for h in steps]
+
+    def generated(edge):
+        return [f for h in steps for f in h.generated(edge)]
+
+    def ends(which):
+        """The caps, found again by the plane they lie in."""
+        plane = _face_plane(face_from_wire(layout[which][0][0]))
+        if plane is None:
+            return None
+        origin, normal = plane
+        caps = []
+        for f in explore(shape, TopAbs_FACE):
+            here = _face_plane(f)
+            if here is None or abs(abs(sum(
+                    a * b for a, b in zip(here[1], normal))) - 1) > 1e-6:
+                continue
+            if abs(sum((a - b) * n for a, b, n in zip(
+                    here[0], origin, normal))) < 1e-5:
+                caps.append(f)
+        return compound(caps) if caps else None
+    return shape, History(image=lambda f: [f], generated=generated,
+                          first=ends(0), last=ends(-1))
+
+
+def face_from_wire(wire) -> TopoDS_Shape:
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    return BRepBuilderAPI_MakeFace(TopoDS.Wire_s(wire), True).Face()
+
+
+def _loft_wires(profiles: Sequence[Any], solid: bool, ruled: bool,
+                alike: bool) -> Tuple[TopoDS_Shape, History]:
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
     mk = BRepOffsetAPI_ThruSections(solid, ruled, 1e-6)
+    if not alike:
+        mk.CheckCompatibility(False)
     for number, prof in enumerate(profiles, start=1):
         wires_ = explore(prof, TopAbs_WIRE)
         if not wires_:
@@ -2822,9 +3024,27 @@ def loft_h(profiles: Sequence[Any], solid: bool = True,
                               "its outline crosses itself or leaves its "
                               "plane" % number)
         mk.AddWire(TopoDS.Wire_s(wires_[0]))
-    mk.Build()
-    if not mk.IsDone():
-        raise KernelError("loft failed")
+    try:
+        mk.Build()
+        done = mk.IsDone()
+    except Exception:
+        done = False
+    if not done:
+        why = ""
+        try:
+            why = str(mk.GetStatus()).rsplit("_", 1)[-1].split(":")[0]
+        except Exception:
+            pass
+        hint = {
+            "ProfilesInconsistent": "the sections cannot be matched to each "
+            "other; give them the same number of lines and curves, drawn "
+            "the same way round",
+            "NotSameTopology": "some sections are closed and some are open",
+            "WrongUsage": "a point can only be the first or last section",
+            "NotDone": "the sections may be too far turned from each other",
+        }.get(why, "")
+        raise KernelError("loft failed%s%s" % (
+            ": " + hint if hint else "", " (%s)" % why if why else ""))
     shape, healed = check_h(mk.Shape(), "Loft")
     if solid:
         found = solids(shape)
@@ -2857,15 +3077,240 @@ def boolean_h(base: TopoDS_Shape, tool: TopoDS_Shape, op: str
     }
     if op not in builders:
         raise KernelError("unknown boolean operation %r" % op)
-    algo = builders[op]()
+    given = pieces(tool)
+    if op == "intersect" and _crowded(given):
+        fused = fuse_all(given)
+        given = [fused] if fused is not None else given
+    elif op == "intersect" or not given:
+        given = [tool]
+    result, hist = _run_boolean(builders[op], base, given, op)
+    # plain integration is a hair out on faces that taper, enough to call a
+    # good cut wrong: a doubt it raises is settled by the real volume
+    if not (_misjudged(base, given, result, op, hist)
+            and _misjudged(base, given, result, op, hist, volume)):
+        healed, mended = mend_h(result)
+        return healed, hist.then(mended)
+    # Two round faces of one size lying against each other all along a line
+    # (a bar bent on in line with a ring of the same wire) are missed by the
+    # intersection. A tool a millionth bigger is not.
+    for grow in (1e-6, 1e-5, 1e-4):
+        try:
+            grown, became = [], []
+            for one in given:
+                t = gp_Trsf()
+                t.SetScale(pnt(shape_centre(one)), 1.0 + grow)
+                mk = BRepBuilderAPI_Transform(one, t, True)
+                grown.append(mk.Shape())
+                became.append(mk)
+            again, step = _run_boolean(builders[op], base, grown, op, 1e-7)
+            before = volume(result)
+            same = abs(volume(again) - before) <= abs(before) * 1e-4
+            if same and op == "intersect":
+                break                   # asked twice, answered the same
+            if (same or _misjudged(base, grown, again, op, step, volume)
+                    or not sound(again)):
+                continue
+        except KernelError:
+            continue
+
+        def image(face, became=became, step=step, given=given):
+            for one, mk in zip(given, became):
+                if any(f.IsSame(face) for f in explore(one, TopAbs_FACE)):
+                    return [g for moved in _list(mk.Modified(face))
+                            for g in step.image(moved) or []]
+            return step.image(face) or []
+        healed, mended = mend_h(again)
+        return healed, History(image=image).then(mended)
+    if op == "intersect":
+        healed, mended = mend_h(result)
+        return healed, hist.then(mended)
+    raise KernelError("%s could not work out where the two shapes meet: "
+                      "their faces only just touch. Make one of them a "
+                      "little bigger, or move it slightly" % op)
+
+
+def _crowded(shapes: Sequence[TopoDS_Shape]) -> bool:
+    """Whether any two of these come near each other."""
+    boxes = [_box_of(s) for s in shapes]
+    return any(_boxes_meet(boxes[i], boxes[j], 1e-6)
+               for i in range(len(boxes)) for j in range(i))
+
+
+def _misjudged(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
+               result: TopoDS_Shape, op: str, hist: History,
+               size: Callable[[TopoDS_Shape], float] = _quick_size) -> bool:
+    """Whether a boolean says two shapes do not meet when they do.
+
+    Only a result that changed nothing is looked at twice (a join as big as
+    both, a cut that took nothing, a common part as big as the tool), and
+    only then are points of one tried in the other, so this costs next to
+    nothing."""
+    if not explore(base, TopAbs_SOLID):
+        return False
+    a, r = abs(size(base)), abs(size(result))
+    sizes = [abs(size(t)) for t in tools]
+    b = sum(sizes)
+    if not (math.isfinite(b) and b < 1e18) or any(
+            max(map(abs, _box_of(t))) > 1e9 for t in tools):
+        return False                    # a half space has no size to weigh
+    close = max(1e-6, (a + b) * 2e-6)
+    # a size alone would call a pin hole in a big plate no change at all: a
+    # cut that did anything has faces of its tool in it, and a join that
+    # did has lost the faces that ended up inside
+    if op == "cut":
+        if r > a + max(1e-5, a * 1e-5):
+            return True                 # a cut that added
+        if r < a - b - close:
+            # took away more than the tool is: something was dropped
+            outside = [_state_of(s) for t in tools
+                       for s in explore(t, TopAbs_SOLID)]
+            left = [p for p in _samples(base)
+                    if all(state(p) == TopAbs_OUT for state in outside)]
+            return _lost(result, left)
+        if abs(r - a) > close:
+            return False
+        held = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(result, TopAbs_FACE, held)
+        if any(held.Contains(f) and _is_wall(result, f) for t in tools
+               for g in explore(t, TopAbs_FACE) for f in hist.image(g) or []):
+            return any(_share_a_ball(base, t, 10 * close) for t in tools)
+    elif op == "join":
+        if r <= max([a] + sizes) + close and b > close:
+            # no more than the biggest of them: right only when that one
+            # holds all the others
+            return any(_lost(result, _samples(s)) for s in [base, *tools])
+        if abs(r - a - b) > close:
+            return r > a + b + max(1e-5, (a + b) * 1e-5)
+        count = sum(len(explore(s, TopAbs_FACE)) for s in [base, *tools])
+        if len(explore(result, TopAbs_FACE)) < count:
+            return False
+    else:
+        # weighed against the smaller of the two: a small probe that is
+        # partly outside a big body is a common part like any other
+        close = max(1e-6, min(a, b) * 2e-6)
+        if abs(r - b) > close and abs(r - a) > close:
+            return False
+    box = _box_of(base) if base.ShapeType() != TopAbs_COMPOUND \
+        else bounding_box(base)
+    near = [t for t in tools if _boxes_meet(box, _box_of(t), -1e-4)]
+    if op != "intersect":
+        return any(_reaches_into(base, t) for t in near)
+    # a common part as big as the tool is right when the tool is inside
+    small, big = (tools, base) if abs(r - b) <= close else ([base], None)
+    if big is None:
+        return False
+    return any(_sticks_out(big, t) for t in small)
+
+
+def _samples(shape: TopoDS_Shape, most: int = 24):
+    got = explore(shape, TopAbs_FACE)
+    step = max(1, len(got) // most)
+    return [p for p in map(point_on_face, got[::step]) if p is not None]
+
+
+def _state_of(shape: TopoDS_Shape):
+    probe = BRepClass3d_SolidClassifier(shape)
+
+    def state(p):
+        probe.Perform(pnt(p), 1e-3)
+        return probe.State()
+    return state
+
+
+def _reaches_into(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
+    """Whether a point of one's surface is well inside the other."""
+    for one, other in ((a, b), (b, a)):
+        points = _samples(other)
+        for solid in explore(one, TopAbs_SOLID):
+            state = _state_of(solid)
+            if any(state(p) == TopAbs_IN for p in points):
+                return True
+    return False
+
+
+def _is_wall(solid: TopoDS_Shape, face: TopoDS_Shape) -> bool:
+    """Whether a face has the solid on one side of it and air on the other,
+    and is not left standing in the middle of the material."""
+    from OCP.BRepGProp import BRepGProp_Face
+    at = point_on_face(face)
+    if at is None:
+        return False
+    foot = _uv_of(face, at)
+    if foot is None:
+        return True
+    p, n = gp_Pnt(), gp_Vec()
+    BRepGProp_Face(TopoDS.Face_s(face)).Normal(foot[0], foot[1], p, n)
+    if n.Magnitude() < 1e-12:
+        return True
+    n.Normalize()
+    probe = BRepClass3d_SolidClassifier()
+    sides = []
+    for step in (2e-3, -2e-3):
+        q = p.Translated(n.Multiplied(step))
+        inside = False
+        for one in explore(solid, TopAbs_SOLID):
+            probe.Load(one)
+            probe.Perform(q, 1e-5)
+            inside = inside or probe.State() == TopAbs_IN
+        sides.append(inside)
+    return sides[0] != sides[1]
+
+
+def _uv_of(face: TopoDS_Shape, p):
+    from OCP.BRep import BRep_Tool
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    foot = GeomAPI_ProjectPointOnSurf(pnt(p), BRep_Tool.Surface_s(
+        TopoDS.Face_s(face)))
+    return foot.LowerDistanceParameters() if foot.NbPoints() else None
+
+
+def _share_a_ball(a: TopoDS_Shape, b: TopoDS_Shape, size: float) -> bool:
+    """Whether a ball of more than this volume fits inside both, tried at
+    points between the points of ``b``'s skin."""
+    points = _samples(b, 9)
+    if not points:
+        return False
+    tries = [shape_centre(b)] + [
+        tuple((p[i] + q[i]) / 2.0 for i in range(3))
+        for n, p in enumerate(points) for q in points[:n]]
+    skins = [compound(explore(s, TopAbs_FACE)) for s in (a, b)]
+    inside = [[_state_of(s) for s in explore(one, TopAbs_SOLID)]
+              for one in (a, b)]
+    for p in tries:
+        if all(any(state(p) == TopAbs_IN for state in states)
+               for states in inside):
+            r = min(distance_to_point(skin, p) for skin in skins)
+            if 4.0 / 3.0 * math.pi * r ** 3 > size:
+                return True
+    return False
+
+
+def _lost(result: TopoDS_Shape, points) -> bool:
+    """Whether any of these points, on the skin of something that should
+    still be there, is well outside the result."""
+    states = [_state_of(s) for s in explore(result, TopAbs_SOLID)]
+    return any(all(state(p) == TopAbs_OUT for state in states)
+               for p in points)
+
+
+def _sticks_out(big: TopoDS_Shape, small: TopoDS_Shape) -> bool:
+    states = [_state_of(s) for s in explore(big, TopAbs_SOLID)]
+    return any(all(state(p) == TopAbs_OUT for state in states)
+               for p in _samples(small))
+
+
+def _run_boolean(builder, base: TopoDS_Shape, given, op: str,
+                 fuzzy: float = 1e-6) -> Tuple[TopoDS_Shape, History]:
+    algo = builder()
     arguments = TopTools_ListOfShape()
     arguments.Append(base)
     tools = TopTools_ListOfShape()
-    tools.Append(tool)
+    for one in given:
+        tools.Append(one)
     algo.SetArguments(arguments)
     algo.SetTools(tools)
     algo.SetRunParallel(True)
-    algo.SetFuzzyValue(1e-6)
+    algo.SetFuzzyValue(fuzzy)
     # Left to itself a boolean may rework the faces of the shapes it was
     # given, in place, and those faces are shared: a cut late in the tree
     # was quietly changing the body as it stood several features earlier.
@@ -2877,8 +3322,7 @@ def boolean_h(base: TopoDS_Shape, tool: TopoDS_Shape, op: str
     result = algo.Shape()
     if not is_valid(result) or not explore(result, TopAbs_SOLID):
         raise KernelError("%s removed all material" % op)
-    healed, mended = mend_h(result)
-    return healed, algo_history(algo).then(mended)
+    return result, algo_history(algo)
 
 
 def boolean_many(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
@@ -3758,6 +4202,22 @@ def fillet(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
     return fillet_h(shape, edge_list, radius)[0]
 
 
+def edge_ends(edge: TopoDS_Shape):
+    """Where an edge starts and where it ends, the way it is walked."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    c = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    ends = [c.Value(c.FirstParameter()), c.Value(c.LastParameter())]
+    return [(p.X(), p.Y(), p.Z()) for p in ends]
+
+
+def edge_middle(edge: TopoDS_Shape) -> Tuple[float, float, float]:
+    """The point half way along an edge."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    c = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    p = c.Value((c.FirstParameter() + c.LastParameter()) / 2.0)
+    return (p.X(), p.Y(), p.Z())
+
+
 def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
              radius: float, radius2: Optional[float] = None,
              search: bool = True) -> Tuple[TopoDS_Shape, History]:
@@ -3818,10 +4278,26 @@ def _face_of(shape: TopoDS_Shape, edge: TopoDS_Edge):
     return TopoDS.Face_s(found.First()) if found.Size() else None
 
 
+def measured_face(shape: TopoDS_Shape, edge: TopoDS_Edge, flip: bool = False):
+    """The face a chamfer's first distance or its angle is measured on."""
+    beside = faces_beside(shape, edge)
+    return None if not beside else beside[-1 if flip else 0]
+
+
+def faces_beside(shape: TopoDS_Shape, edge: TopoDS_Shape) -> List[TopoDS_Face]:
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    by_edge = TopTools_IndexedDataMapOfShapeListOfShape()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, by_edge)
+    if not by_edge.Contains(edge):
+        return []
+    return [TopoDS.Face_s(f) for f in _list(by_edge.FindFromKey(edge))]
+
+
 def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
               distance: float, distance2: Optional[float] = None,
               angle: Optional[float] = None, flip: bool = False,
-              search: bool = True) -> Tuple[TopoDS_Shape, History]:
+              search: bool = True, beside: Optional[Sequence[Any]] = None
+              ) -> Tuple[TopoDS_Shape, History]:
     """Equal chamfer by ``distance``; or two distances (``distance2``), or a
     distance and an ``angle`` in degrees, measured from one of the faces
     beside each edge (``flip`` takes the other)."""
@@ -3830,22 +4306,13 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
     if not edge_list:
         raise KernelError("no edges selected for chamfer")
     mk = BRepFilletAPI_MakeChamfer(shape)
-    for e in edge_list:
+    for number, e in enumerate(edge_list):
         if distance2 is None and angle is None:
             mk.Add(float(distance), e)
             continue
-        face = _face_of(shape, e)
+        face = beside[number] if beside else measured_face(shape, e, flip)
         if face is None:
             raise KernelError("a chamfer edge has no face beside it")
-        if flip:
-            from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
-            from OCP.TopoDS import TopoDS
-            faces_by_edge = TopTools_IndexedDataMapOfShapeListOfShape()
-            TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE,
-                                           faces_by_edge)
-            found = faces_by_edge.FindFromKey(e)
-            if found.Size() > 1:
-                face = TopoDS.Face_s(found.Last())
         if angle is not None:
             if not 0 < angle < 90:
                 raise KernelError("a chamfer angle is between 0 and 90 "
@@ -3944,7 +4411,15 @@ def shell(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
         if not sound(result):
             return False
         after = volume(result)
-        return 0 < after < before * (1 - 1e-6)
+        return (0 < after < before * (1 - 1e-6)
+                and _walls_hold(shape, open_faces, result, t))
+
+    for f in open_faces:
+        if _face_plane(f) is None and len(explore(shape, TopAbs_FACE)) \
+                - len(open_faces) > 0 and _wraps(f):
+            raise KernelError("a face that goes right round the body cannot "
+                              "be left open: pick a flat face, or cut the "
+                              "body first")
 
     removed = TopTools_ListOfShape()
     for f in open_faces:
@@ -3984,11 +4459,17 @@ def shell(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
         cavity = inner
         for face in open_faces:
             mouth = _mouth(inner, face, t)
-            if mouth is not None:
-                try:
-                    cavity = BRepAlgoAPI_Fuse(cavity, mouth).Shape()
-                except Exception:
-                    pass
+            if mouth is None:
+                # left closed without a word it would look like a success
+                last_error = "one of the open faces could not be opened"
+                cavity = None
+                break
+            try:
+                cavity = BRepAlgoAPI_Fuse(cavity, mouth).Shape()
+            except Exception:
+                pass
+        if cavity is None:
+            continue
         try:
             result = unify(BRepAlgoAPI_Cut(shape, cavity).Shape())
         except Exception as exc:
@@ -4000,6 +4481,58 @@ def shell(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
     raise KernelError(
         "shell failed - the wall is probably too thick for the smallest "
         "feature on the body%s" % (": %s" % last_error if last_error else ""))
+
+
+def _wraps(face: TopoDS_Shape) -> bool:
+    """Whether a curved face closes on itself all the way round."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    s = BRepAdaptor_Surface(TopoDS.Face_s(face))
+    return ((s.IsUPeriodic() and s.LastUParameter() - s.FirstUParameter()
+             > s.UPeriod() * (1 - 1e-6))
+            or (s.IsVPeriodic() and s.LastVParameter() - s.FirstVParameter()
+                > s.VPeriod() * (1 - 1e-6)))
+
+
+def _walls_hold(shape: TopoDS_Shape, open_faces, result: TopoDS_Shape,
+                t: float) -> bool:
+    """Whether a shell's inside stays a wall away from its outside: every
+    face it was given, tried at a point or two. A boss narrower than twice
+    the wall came back with a wall a fifth of what was asked."""
+    kept = [f for f in explore(shape, TopAbs_FACE)
+            if not any(f.IsSame(o) for o in open_faces)]
+    if not kept:
+        return True
+    outside, whole = compound(kept), compound(explore(shape, TopAbs_FACE))
+    got = explore(result, TopAbs_FACE)
+    spots = [0.5] if len(got) > 20 else [0.15, 0.5, 0.85]
+    step = max(1, len(got) // 60)
+    for face in got[::step]:
+        for p in _face_points(face, spots):
+            if distance_to_point(whole, p) < min(1e-3, t * 0.01):
+                continue                    # the outside itself, or a rim
+            if distance_to_point(outside, p) < t * 0.98 - 1e-4:
+                return False
+    return True
+
+
+def _face_points(face: TopoDS_Shape, spots):
+    """Points on a face at these fractions of its spread, those that fall
+    in a hole of it left out."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt2d
+    f = TopoDS.Face_s(face)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
+    surface = BRepAdaptor_Surface(f)
+    for a in spots:
+        for b in spots:
+            u, v = u0 + (u1 - u0) * a, v0 + (v1 - v0) * b
+            if BRepClass_FaceClassifier(f, gp_Pnt2d(u, v), 1e-7).State() \
+                    != TopAbs_IN:
+                continue
+            p = surface.Value(u, v)
+            yield (p.X(), p.Y(), p.Z())
 
 
 def _unified_with(shape: TopoDS_Shape, keep: List[TopoDS_Face]):

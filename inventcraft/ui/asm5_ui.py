@@ -469,6 +469,10 @@ class DriveDialog(_Form):
             a, b, v = clash.clashes[0]
             self.tools.say("%s runs into %s at %g (%.1f mm3)."
                            % (a, b, clash.value, v))
+        elif any(st.unmet for st in steps):
+            st = next(st for st in steps if st.unmet)
+            self.tools.say("It cannot get to %g: %s does not hold there."
+                           % (st.value, st.unmet[0]))
         else:
             self.tools.say("Driven from %g to %g." % (steps[0].value,
                                                       steps[-1].value))

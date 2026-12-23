@@ -2893,6 +2893,10 @@ class SweepFeature(Feature):
             tool, hist = kernel.sweep_h(profile, path)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        if kernel.path_crosses(path):
+            ctx.log.append("%s: the sweep runs into itself, because its path "
+                           "crosses itself: where it does, the volume and "
+                           "mass count the overlap twice" % self.name)
         tags = None
         if provenance.ENABLED:
             try:
@@ -3163,7 +3167,8 @@ class HoleFeature(Feature):
                 except Exception:
                     pass
 
-        # separate holes do not touch, so a compound is fine here
+        # holes that run into each other are fine too: the cut takes each
+        # as a tool of its own
         combined = kernel.compound(tools) if len(tools) > 1 else tools[0]
         tags = None
         if parts:
@@ -3978,7 +3983,7 @@ class FilletFeature(Feature):
             self.largest = exc.largest
             raise _too_large(self.name, exc) from exc
         if not self.all_edges:
-            ctx.edge_ops[self.id] = ("fillet", r, list(targets))
+            ctx.edge_ops[self.id] = ("fillet", (r, r2), list(targets))
 
     def summary(self) -> str:
         n = ("all edges" if self.all_edges else _query_text(self.query)
@@ -4044,6 +4049,11 @@ class ChamferFeature(Feature):
             raise FeatureError("%s: no edges selected" % self.name)
 
         try:
+            sided = d2 is not None or a is not None
+            measured = [None] * len(targets)
+            if sided:
+                measured = [kernel.measured_face(body, TopoDS.Edge_s(e),
+                                                 self.flip) for e in targets]
             for owner, mine in ctx.by_owner(targets, self.name):
                 old = ctx.tags_of(owner)
                 edge_list = [TopoDS.Edge_s(e) for e in mine]
@@ -4056,7 +4066,8 @@ class ChamferFeature(Feature):
             self.largest = exc.largest
             raise _too_large(self.name, exc) from exc
         if not self.all_edges:
-            ctx.edge_ops[self.id] = ("chamfer", d, list(targets))
+            ctx.edge_ops[self.id] = ("chamfer", (d, d2, a, measured),
+                                     list(targets))
 
     def summary(self) -> str:
         n = ("all edges" if self.all_edges else _query_text(self.query)
@@ -4148,6 +4159,40 @@ class ShellFeature(Feature):
         self.unique_thickness = str(data.get("unique_thickness", "4"))
 
 
+def _copied_sizes(kind, sizes, edges, moved, mine, shape, move):
+    """The edges of a copy in groups, each with the sizes it takes: all of
+    them together, unless the sizes depend on which way an edge runs or on
+    the face beside it, when each is worked out from the one it copies."""
+    if kind == "fillet" and sizes[1] is None:
+        return [(mine, (sizes[0], None))]
+    if kind == "chamfer" and sizes[1] is None and sizes[2] is None:
+        return [(mine, (sizes[0], None, None, None))]
+    out = []
+    for edge in mine:
+        ends = kernel.edge_ends(edge)
+        middle = kernel.edge_middle(edge)
+        k = min(range(len(moved)), key=lambda i: math.dist(
+            kernel.edge_middle(moved[i]), middle))
+        if kind == "fillet":
+            r, r2 = sizes
+            was = kernel.edge_ends(moved[k])
+            if math.dist(was[0], ends[0]) > math.dist(was[0], ends[1]):
+                r, r2 = r2, r
+            out.append(([edge], (r, r2)))
+        else:
+            face = sizes[3][k]
+            at = None if face is None else kernel.point_on_face(move(face))
+            out.append(([edge], (sizes[0], sizes[1], sizes[2], at)))
+    return out
+
+
+def _nearest_face(shape, edge, at):
+    """Of the two faces beside an edge, the one this point is on."""
+    beside = kernel.faces_beside(shape, TopoDS.Edge_s(edge))
+    return min(beside, key=lambda f: kernel.distance_to_point(f, at)) \
+        if beside else None
+
+
 def replay_edge_op(ctx: BuildContext, entry, move: Callable,
                    name: str) -> bool:
     """Round or chamfer, on a copy, the edges a fillet or chamfer did.
@@ -4156,21 +4201,32 @@ def replay_edge_op(ctx: BuildContext, entry, move: Callable,
     under them are the ones worked on.  False when none are there, a copy
     that landed where it cut nothing, say.
     """
-    kind, size, edges = entry
-    found = kernel.edges_along(ctx.shape, [move(e) for e in edges])
+    kind, sizes, edges = entry
+    moved = [move(e) for e in edges]
+    found = kernel.edges_along(ctx.shape, moved)
     if not found:
         return False
     try:
-        if len(ctx.live) > 1:
-            # on the body the copied edges are on, which stays a body of
-            # its own
-            work = kernel.fillet if kind == "fillet" else kernel.chamfer
-            for owner, mine in ctx.by_owner(found, name):
-                owner.shape = work(owner.shape, mine, size)
-        elif kind == "fillet":
-            ctx.shape = kernel.fillet(ctx.shape, found, size)
-        else:
-            ctx.shape = kernel.chamfer(ctx.shape, found, size)
+        # on the body the copied edges are on, which stays a body of its own
+        for owner, mine in (ctx.by_owner(found, name) if len(ctx.live) > 1
+                            else [(None, found)]):
+            shape = ctx.shape if owner is None else owner.shape
+            for edge_list, size in _copied_sizes(kind, sizes, edges, moved,
+                                                 mine, shape, move):
+                edge_list = kernel.edges_along(shape, edge_list) or edge_list
+                if kind == "fillet":
+                    shape = kernel.fillet_h(shape, edge_list, *size)[0]
+                else:
+                    d, d2, angle, beside = size
+                    shape = kernel.chamfer_h(
+                        shape, edge_list, d, d2, angle,
+                        beside=None if beside is None else [
+                            _nearest_face(shape, e, beside)
+                            for e in edge_list])[0]
+            if owner is None:
+                ctx.shape = shape
+            else:
+                owner.shape = shape
     except KernelError as exc:
         raise FeatureError("%s: the %s on a copy failed: %s"
                            % (name, kind, exc)) from exc
@@ -5238,8 +5294,9 @@ class FlangeFeature(Feature):
         r = ctx.evaluate(self.bend_radius, "%s bend radius" % self.name)
         h = ctx.evaluate(self.height, "%s height" % self.name)
         a = ctx.evaluate(self.angle, "%s angle" % self.name)
+        # its own gap, or the one of the part's sheet metal rules
         gap = ctx.evaluate(self.miter_gap, "%s miter gap" % self.name) \
-            if self.miter_gap.strip() else None
+            if self.miter_gap.strip() else getattr(ctx, "sheet_gap", None)
         size = ctx.evaluate(self.relief_size, "%s relief size"
                             % self.name) if self.relief_size.strip() \
             else None
@@ -5252,6 +5309,11 @@ class FlangeFeature(Feature):
                 getattr(ctx, "k_factor", 0.44))
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        least = sheetmetal.setback(t, r, a)
+        if h < least - 1e-6:
+            ctx.log.append("%s: a height of %.4g is less than its bend, which "
+                           "is %.4g by itself: there is no wall, only the "
+                           "bend" % (self.name, h, least))
 
     def summary(self) -> str:
         return "%s: %s high at %s deg on %d edge(s)" % (
@@ -5333,6 +5395,14 @@ class HemFeature(Feature):
                 "join")
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        if self.kind == sheetmetal.SINGLE and b < a / 2.0 + t - 1e-6:
+            ctx.log.append("%s: a length of %.4g is less than its bend, which "
+                           "is %.4g by itself: there is only the bend"
+                           % (self.name, b, a / 2.0 + t))
+        turned = sheetmetal.hem_turn(self.kind, t, a, b)
+        if turned < b - 1e-6:
+            ctx.log.append("%s: turned %.4g degrees, not %.4g, where it would "
+                           "run into the sheet" % (self.name, turned, b))
 
     def labels(self) -> Tuple[str, str]:
         return (("gap", "length") if self.kind in ("single", "double")
@@ -5857,6 +5927,11 @@ class ThreadFeature(Feature):
         length = None if self.full_length else ctx.evaluate(
             self.length, "%s length" % self.name)
         marks = []
+        # the solids it is cut in: the picked faces' own, not a nut that
+        # stands on the same shaft
+        self._own = list(self.solids) or sorted(
+            {b.name for b in map(ctx.owner_of, targets) if b is not None}) \
+            if len(ctx.live) > 1 else list(self.solids)
         for face in targets:
             m = threads.mark_for_face(face, offset, length,
                                       self.pitch or 1.0, self.left_hand)
@@ -5912,7 +5987,7 @@ class ThreadFeature(Feature):
             band, sleeve = threads.sleeve(mark, major, self.profile,
                                           clearance)
             plain = 0.0
-            for b in ctx.live:
+            for b in self._owned(ctx):
                 try:
                     plain += kernel.volume(kernel.boolean(
                         b.shape, band, "intersect"))
@@ -5921,8 +5996,8 @@ class ThreadFeature(Feature):
             # only where the ring is all metal: a chamfer or a cross hole
             # in it would be filled
             if abs(plain - kernel.volume(band)) < 0.002 * plain + 1e-3:
-                ctx.apply(band, "cut", self.id, targets=self.solids)
-                ctx.apply(sleeve, "join", self.id, targets=self.solids)
+                ctx.apply(band, "cut", self.id, targets=self._own)
+                ctx.apply(sleeve, "join", self.id, targets=self._own)
                 taken = before - sum(kernel.volume(b.shape)
                                      for b in ctx.live)
                 if abs(taken - want) < 0.02 * want:
@@ -5932,6 +6007,9 @@ class ThreadFeature(Feature):
         self._put_back(kept)
         raise FeatureError("%s: the thread could not be cut cleanly"
                            % self.name)
+
+    def _owned(self, ctx):
+        return [b for b in ctx.live if not self._own or b.name in self._own]
 
     @staticmethod
     def _keep(ctx):
@@ -5965,7 +6043,7 @@ class ThreadFeature(Feature):
                 raise FeatureError("%s: %s" % (self.name, exc))
             tool = tools[0] if len(tools) == 1 else kernel.compound(tools)
             try:
-                ctx.apply(tool, "cut", self.id, targets=self.solids)
+                ctx.apply(tool, "cut", self.id, targets=self._own)
             except (KernelError, FeatureError):
                 self._put_back(kept)
                 continue

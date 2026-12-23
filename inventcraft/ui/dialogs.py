@@ -5795,7 +5795,7 @@ class FlangeDialog(FeatureDialog):
         self.bind(self.automiter)
         self.form.add("Corners", self.automiter)
         self.miter_gap = self.expression(self.feature.miter_gap
-                                         or "Thickness")
+                                         or self._own_gap())
         self.miter_gap.setToolTip("The gap between two walls at a corner, "
                                   "the sheet's thickness to start with, as "
                                   "Inventor's; a formula like "
@@ -5849,7 +5849,7 @@ class FlangeDialog(FeatureDialog):
         self.flip.setChecked(self.feature.flipped)
         self.position.set_value(self.feature.position)
         self.automiter.setChecked(self.feature.automiter)
-        self.miter_gap.set_text(self.feature.miter_gap or "Thickness")
+        self.miter_gap.set_text(self.feature.miter_gap or self._own_gap())
         # Square is no longer offered: a part that has it is made Round
         self.relief.setCurrentIndex(max(0, self.relief.findData(
             "round" if self.feature.relief == "square"
@@ -5863,8 +5863,15 @@ class FlangeDialog(FeatureDialog):
         self.feature.flipped = self.flip.isChecked()
         self.feature.position = self.position.value()
         self.feature.automiter = self.automiter.isChecked()
-        self.feature.miter_gap = self.miter_gap.text().strip()
+        # left as the rules have it, it goes on following them
+        gap = self.miter_gap.text().strip()
+        self.feature.miter_gap = "" if gap == self._own_gap() else gap
         self.feature.relief = self.relief.currentData() or "trim"
+
+    def _own_gap(self) -> str:
+        """The corner gap of the part's Sheet Metal Defaults."""
+        sheet = getattr(self.host.document, "sheet_metal", None)
+        return (sheet.gap if sheet is not None else "") or "Thickness"
 
     # -- the arrow that drags the height ----------------------------------
 

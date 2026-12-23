@@ -403,7 +403,7 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
         out["text"] = n.caption(scale)
         out["value"] = _num(n.measure() / scale
                             if n.kind != dwg.ANGULAR else n.measure())
-        out["anchored"] = n.anchored
+        out["anchored"] = n.tied
     elif n.kind == BALLOON:
         out["item"] = n.item
         out["component"] = os.path.basename(n.component)
@@ -1321,35 +1321,44 @@ def _overall(entry, sh, view, axis: str, gap: float):
             and abs(pair[1][0][k] - box[k + 2]) < 0.05):
         (pa, ia), (pb, ib), shape = pair[0], pair[1], pair[2]
         points = [[pa[0], pa[1]], [pb[0], pb[1]]]
-        anchors = [_ref(shape, ia), _ref(shape, ib)]
+        anchors, follow = [_ref(shape, ia), _ref(shape, ib)], []
     else:
         points = ([[box[0], box[1]], [box[2], box[1]]] if axis == "x"
                   else [[box[2], box[1]], [box[2], box[3]]])
         anchors = []
+        follow = (["x0,y0", "x1,y0"] if axis == "x" else ["x1,y0", "x1,y1"])
     if axis == "x":
         offset = [0.0, (box[1] - points[0][1]) - gap]
     else:
         offset = [(box[2] - points[0][0]) + gap, 0.0]
     return Annotation(kind=LINEAR, view=view.id, points=points,
-                      anchors=anchors, axis=axis, offset=offset)
+                      anchors=anchors, follow=follow, axis=axis,
+                      offset=offset)
 
 
-def _end_on_circles(entry, sh, view):
+def _end_on_circles(entry, sh, view, at=None, arcs: bool = False):
     """Every distinct circle seen end on in a view: (centre, radius_sheet,
-    count) in the view's own sheet millimetres."""
-    shape, direction, up, middle, scale = _snap_view(entry, sh, view)
-    if shape is None:
-        return []
-    marks, _lines = viewgen.centre_features(shape, direction, up, middle,
-                                            scale, overhang=0.0)
-    out: Dict[Tuple[float, ...], List[Any]] = {}
-    for centre, reach in marks:
-        key = (round(reach, 3),)
-        out.setdefault(key, []).append((centre, reach))
-    result = []
-    for key, items in sorted(out.items(), key=lambda kv: -kv[0][0]):
-        result.append((items[0][0], items[0][1], len(items)))
-    return result
+    count) in the view's own sheet millimetres; ``at`` the one there.
+    Slot ends and fillets are left out unless ``arcs`` or asked for by
+    their place: eight slot ends are not eight holes."""
+    found = viewgen.round_features(*_snap_view(entry, sh, view))
+    whole = [f for f in found if f[2] > 185]
+    if at is not None:
+        near = sorted((math.dist(f[0], at), -f[2], f[1], f) for f in found
+                      if math.dist(f[0], at) < max(0.5, f[1]))
+        near = [f for _d, _s, _r, f in near
+                if math.dist(f[0], near[0][3][0]) < 0.01]
+        # a counterbore round its hole: both, as they always were
+        return [(f[0], f[1], sum(1 for w in (whole if f[2] > 185 else ())
+                                 if abs(w[1] - f[1]) < 1e-3) or 1)
+                for f in sorted(near, key=lambda f: -f[1])
+                if arcs or f[2] > 185 or not any(
+                    n[2] > 185 for n in near)]
+    out: Dict[float, List[Any]] = {}
+    for feature in (found if arcs else whole):
+        out.setdefault(round(feature[1], 3), []).append(feature)
+    return [(items[0][0], items[0][1], len(items))
+            for _r, items in sorted(out.items(), key=lambda kv: -kv[0])]
 
 
 @op
@@ -1397,8 +1406,15 @@ def drawing_dimension(ws: Workspace, doc: str = "", view: Any = "",
             shape, direction, up, middle, _sc = _snap_view(entry, sh, v)
             for p in pair:
                 sheet_pt = [p[0] * scale, p[1] * scale]
+                near = 0.05 * scale + 0.3
                 moved, ref = viewgen.snap(shape, direction, up, sheet_pt,
-                                          middle, scale, 0.05 * scale + 0.3)
+                                          middle, scale, near)
+                hole = viewgen.snap_centre(shape, direction, up, sheet_pt,
+                                           middle, scale, near)
+                if hole is not None and (ref is None or math.dist(
+                        hole[0], sheet_pt) < math.dist(moved, sheet_pt)):
+                    # a hole's centre: tied to the hole
+                    moved, ref = list(hole[0]), hole[1]
                 pts.append(moved)
                 anchors.append(ref)
             ax = axis
@@ -1415,12 +1431,12 @@ def drawing_dimension(ws: Workspace, doc: str = "", view: Any = "",
             made.append(note)
         else:
             sym = DIAMETER if kind == "diameter" else RADIUS
-            circles = _end_on_circles(entry, sh, v)
             wanted = _at(at, "at")
+            circles = _end_on_circles(
+                entry, sh, v, None if wanted is None else
+                (wanted[0] * scale, wanted[1] * scale),
+                arcs=kind == "radius")
             if wanted is not None:
-                wanted = (wanted[0] * scale, wanted[1] * scale)
-                circles = [c for c in circles if math.dist(
-                    c[0], wanted) < max(0.5, c[1])]
                 if not circles:
                     raise BridgeError(
                         "NO_MATCH", "no circle seen end on at %s in %s"
@@ -1445,6 +1461,9 @@ def drawing_dimension(ws: Workspace, doc: str = "", view: Any = "",
                 ref = viewgen.snap_circle(shape, direction, up, centre, r,
                                           middle, scale)
                 note.anchors = [ref, None] if ref is not None else []
+                if ref is not None and not prefix and wanted is None \
+                        and kind == "diameter":
+                    note.read = "n" + note.prefix   # counted again
                 made.append(note)
         for note in made:
             note.value = note.measure()
@@ -1453,7 +1472,13 @@ def drawing_dimension(ws: Workspace, doc: str = "", view: Any = "",
 
     def finish(made: List[Annotation], report):
         rows = [_note_info(d, sh, n) for n in made]
+        loose = [n for n in made if not n.tied]
         return {"dimensions": rows,
+                **({"warnings": ["dimension %s: end %s is not on a corner "
+                                 "or a hole's centre, so it will not follow "
+                                 "the part" % (n.id, " and ".join(
+                                     str(i + 1) for i in n.loose_ends()))
+                                 for n in loose]} if loose else {}),
                 "summary": "%d dimension%s on %s: %s | rev @REV@" % (
                     len(rows), "" if len(rows) == 1 else "s", v.name,
                     ", ".join(r["text"] for r in rows))}
@@ -1516,8 +1541,9 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
         else:
             shape, direction, up, middle, _sc = _snap_view(entry, sh, v)
             if kind == "hole_notes":
+                spots: List[Any] = []
                 found = viewgen.hole_notes(
-                    shape, direction, up, middle, scale,
+                    shape, direction, up, middle, scale, centres_out=spots,
                     threads=generator(entry).threads_of(
                         entry.document, sh, v))
                 if not found:
@@ -1529,6 +1555,12 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
                         kind=LEADER, view=v.id, points=[list(spot)],
                         offset=list(offset) if offset else [10.0, 10.0],
                         text=label))
+                    centre = min((c for c, text in spots if text == label),
+                                 key=lambda c: math.dist(c, spot),
+                                 default=None)
+                    if centre is not None:
+                        viewgen.tie_hole_note(made[-1], shape, direction, up,
+                                              centre, middle, scale)
             else:
                 sh.annotations = [
                     a for a in sh.annotations
@@ -1645,6 +1677,8 @@ def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
     _need_drawn(entry, sh, v)
     gen = generator(entry)
     targets = gen.balloon_targets(d, sh, v)
+    hidden = sorted({os.path.splitext(os.path.basename(p))[0]
+                     for p in getattr(gen, "out_of_sight", [])})
     if not targets:
         raise BridgeError(
             "WRONG_TYPE", "%s is not drawn from an assembly, so there is "
@@ -1684,6 +1718,12 @@ def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
                 for r in table.rows]
         return {"parts_list": {"id": table.id, "rows": rows},
                 "balloons": sum(1 + len(n.attached) for n in added),
+                **({"warnings": [
+                    "cannot be seen in %s, so the balloon points at where "
+                    "it is behind something: %s. Put its balloon on a view "
+                    "or section that shows it" % (v.name,
+                                                  ", ".join(hidden))]}
+                   if hidden and balloons else {}),
                 "summary": "parts list of %d item%s%s | rev @REV@" % (
                     len(rows), "" if len(rows) == 1 else "s",
                     (" | %d balloon%s" % (len(added), "" if len(added) == 1
@@ -2185,6 +2225,12 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                 made.append(note)
         elif action == "hole_table":
             box = v.projection.box
+            if not viewgen.hole_notes(*_snap_view(entry, sh, v)):
+                raise BridgeError(
+                    "NO_MATCH", "%s shows no hole end on, so there is "
+                    "nothing to list" % v.name,
+                    ["Use a view that looks along the holes."])
+            corner = not args.get("datum")
             datum = _at(args.get("datum"), "datum")
             datum = ((datum[0] * scale, datum[1] * scale) if datum
                      else (box[0], box[1]))
@@ -2192,7 +2238,7 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                                   infer_fasteners=bool(args.get("infer_fasteners", True)),
                                   columns=list(dwg.HOLE_COLUMNS),
                                   datum=[float(datum[0]), float(datum[1])],
-                                  corner="top-left",
+                                  datum_corner=corner, corner="top-left",
                                   x=v.x + box[2] + 12.0, y=v.y + box[3])
             d.add_parts_list(sh, table)
             made.append(table)

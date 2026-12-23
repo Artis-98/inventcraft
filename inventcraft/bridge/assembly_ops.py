@@ -582,9 +582,12 @@ def _problems(d: AssemblyDocument) -> Dict[int, str]:
 
 
 def _apply(entry: Entry, mutate, finish, dry_run: bool = False,
-           what: str = "change", expected_revision: Optional[int] = None
-           ) -> Dict[str, Any]:
+           what: str = "change", expected_revision: Optional[int] = None,
+           folders: Sequence[str] = ()) -> Dict[str, Any]:
     """One atomic change to an assembly.
+
+    ``folders`` are the ones the change writes files in, a frame's: they
+    are put back as they were with it, and are part of its undo step.
 
     ``mutate()`` edits the document and returns what it made; the
     assembly is then solved. Anything wrong that was not wrong before (a
@@ -595,6 +598,7 @@ def _apply(entry: Entry, mutate, finish, dry_run: bool = False,
     d = need_assembly(entry)
     ops._check_revision(entry, expected_revision)
     before_state = d.snapshot()
+    saved = d._folders_now(list(folders)) if folders else None
     known = _problems(d)
     known_errors = set(d.last_report.errors) | set(d.last_report.missing)
     failure: Optional[Exception] = None
@@ -625,6 +629,9 @@ def _apply(entry: Entry, mutate, finish, dry_run: bool = False,
     except Exception as exc:                         # noqa: BLE001
         failure = exc
     if failure is not None or dry_run:
+        if saved is not None:
+            d._put_folders(saved)
+            d.reload_changed = True
         d.load_dict(json.loads(before_state))
         d.rebuild()
         if failure is not None:
@@ -633,7 +640,7 @@ def _apply(entry: Entry, mutate, finish, dry_run: bool = False,
         result["doc"] = entry.handle
         result["revision"] = entry.revision
         return result
-    d._undo.append(before_state)
+    d._undo.append(before_state if saved is None else (before_state, saved))
     del d._undo[:-60]
     d._redo.clear()
     d.modified = True
@@ -1187,10 +1194,32 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
             out["feature"] = dict(info, type=what)
             out["summary"] = "changed %s | %s | %s | rev @REV@" % (
                 item.name, _counts(d), report.solver or "solved")
+            if what == "constraint" and ("offset" in params
+                                         or "angle" in params):
+                note = _not_as_said(d, item)
+                if note:
+                    out["warnings"] = [note]
+                    out["summary"] += " | " + note
         return out
 
     return _stamped(_apply(entry, mutate, finish, dry_run, "edit_feature",
                            expected_revision))
+
+
+def _not_as_said(d: AssemblyDocument, c) -> str:
+    """Why a constraint does not stand at the value it was given."""
+    from ..core import asmtools
+    link = asmtools.driving(d, c)
+    if link is not None:
+        return "%s is set by the %s joint from %s, not by its own value" % (
+            c.name, link.kind, d.constraint(link.driver).name)
+    scope = dict(d.component_values or {})
+    scope.update(d.params.scope())
+    said = asmtools._eval(c.offset or "0", scope, 0.0)
+    held = asmtools.clamp(d, c, said)
+    if abs(held - said) > 1e-9:
+        return "%s stops at its limit, %g" % (c.name, held)
+    return ""
 
 
 def properties(ws: Workspace, entry: Entry, parameters: Optional[Dict],
@@ -1310,6 +1339,39 @@ def _opened(d, a: int, b: int, min_volume: float, cache: Dict[str, Any]
     return out
 
 
+def _within(view, shown) -> List[Tuple[Any, Any]]:
+    """The pairs of parts inside the same sub-assembly whose boxes meet, by
+    id, each sub-assembly that is the same file in the same pose once."""
+    from ..core.leaves import Flat
+    if not isinstance(view, Flat):
+        return []
+    out, done = [], set()
+    for top in dict.fromkeys(view.top[o.id] for o in view.occurrences):
+        if top not in shown:
+            continue
+        inside = [o for o in view.inside(top) if o.visible
+                  and o.shape is not None and not o.reference]
+        if len(inside) < 2:
+            continue
+        holder = view.source.occurrence(top)
+        mark = (view.source.component_path(holder), holder.state_key)
+        if mark in done:
+            continue
+        done.add(mark)
+        beads = {frozenset((p.id, q.id)) for p in inside if p.weld
+                 for q in inside if q.id != p.id}
+        boxes = [kernel.bounding_box(o.placed()) for o in inside]
+        for i, a in enumerate(boxes):
+            for j in range(i + 1, len(boxes)):
+                b = boxes[j]
+                if any(a[k + 3] < b[k] + 1e-6 or b[k + 3] < a[k] + 1e-6
+                       for k in range(3)) or frozenset(
+                           (inside[i].id, inside[j].id)) in beads:
+                    continue
+                out.append((inside[i].id, inside[j].id))
+    return out
+
+
 def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
                       budget: float = 45.0, start: int = 0,
                       allow: Any = None, progress=None,
@@ -1335,6 +1397,9 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     boxes = {i: kernel.bounding_box(s) for i, s in placed.items()
              if s is not None}
     names = {o.id: o.name for o in live}
+    # a bead is laid on the parts it joins and touches both all along
+    beads = {frozenset((o.id, o.weld.get(side))) for o in live if o.weld
+             for side in ("a", "b")}
     ids = list(boxes)
     near: List[Tuple[Any, Any]] = []
     # For single-component checks, only inspect the selected rows and
@@ -1348,9 +1413,21 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
             bb = boxes[b]
             if (ba[3] < bb[0] + 1e-6 or bb[3] < ba[0] + 1e-6
                     or ba[4] < bb[1] + 1e-6 or bb[4] < ba[1] + 1e-6
-                    or ba[5] < bb[2] + 1e-6 or bb[5] < ba[2] + 1e-6):
+                    or ba[5] < bb[2] + 1e-6 or bb[5] < ba[2] + 1e-6
+                    or frozenset((a, b)) in beads):
                 continue
             near.append((a, b))
+    # the parts inside each sub-assembly against each other: it is one body
+    # to the assembly it is in, so what overlaps in it is only seen opened.
+    # One that is placed many times is looked into once
+    within: Dict[Tuple[Any, Any], Tuple[Any, Any]] = {}
+    if focus is None:
+        for pair in _within(opened["flat"], set(boxes)):
+            near.append(pair)
+            within[pair] = pair
+            for o in (opened["flat"].occurrence(i) for i in pair):
+                if o.id not in placed:
+                    placed[o.id], names[o.id] = o.placed(), o.label
     first = int(start or 0)
     if not 0 <= first <= len(near):
         raise BridgeError("BAD_VALUE", "start is %d; there are %d pairs"
@@ -1409,7 +1486,8 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         else:
             # a sub-assembly is opened, to say which part of it, and to
             # know a screw in it for one
-            deep = _opened(d, a, b, min_volume, opened)
+            deep = None if (a, b) in within else _opened(
+                d, a, b, min_volume, opened)
             if deep:
                 faults = [x for x in deep if not any(
                     o.id in screws and in_thread(x[2], screws[o.id])
@@ -1488,13 +1566,15 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
             info["dof"] = 0
             info["status"] = "grounded"
         else:
-            dof = f.dof.get(o.id, 6)
+            dof = 0 if o.weld or o.pattern else f.dof.get(o.id, 6)
             info["dof"] = dof
             info["status"] = ("fully constrained" if dof == 0
                               else "under-constrained"
                               if d.constraints_on(o.id) else "unconstrained")
             if o.follows:
                 info["status"] = "follows another component"
+            if o.pattern:
+                info["dof"], info["status"] = 0, "placed by its pattern"
         info["constraints"] = len(d.constraints_on(o.id))
         occurrences.append(info)
     failed = [dict(constraint_info(d, c), error=c.error)
@@ -1733,6 +1813,7 @@ def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
         raise BridgeError("BAD_VALUE", "steps must be a non-empty list")
     before_state = d.snapshot()
     undo_depth = len(d._undo)
+    revision = entry.revision
     answers = []
     try:
         for i, step in enumerate(steps):
@@ -1760,11 +1841,13 @@ def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
         d.load_dict(json.loads(before_state))
         del d._undo[undo_depth:]
         d.rebuild()
+        entry.revision = revision       # nothing of it was kept
         raise
     if dry_run:
         d.load_dict(json.loads(before_state))
         del d._undo[undo_depth:]
         d.rebuild()
+        entry.revision = revision
     else:
         # the steps' own undo steps folded into one
         del d._undo[undo_depth:]

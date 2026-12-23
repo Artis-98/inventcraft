@@ -119,7 +119,9 @@ DESCRIPTIONS = {
                 "dimple.",
     "grill": "Vent slots through a sketch region: slot, web, margin, "
              "angle; pattern staggered (with length) is a living hinge "
-             "through a thin plate.",
+             "through a thin plate. It cuts every wall in line with the "
+             "region, the far one too: solids limits it to some bodies, and "
+             "face_pattern goes through one wall only.",
     "tab_slot": "Tabs or slots along a sketch's lines: kind tab or slot, "
                 "count per line, width, height (the other plate), thickness "
                 "(this plate), clearance (slots).",
@@ -179,7 +181,8 @@ NOTES = {
     "xdir": "for a workplane of mode placed: the way its X runs",
     "plane": "an origin plane (XY, XZ, YZ) or a work plane by name",
     "axis": "an origin axis (X, Y, Z) or a work axis by name; revolve "
-            "also takes a sketch line as \"$s1.l1\"",
+            "also takes a sketch line as \"$s1.l1\"; X or Y that is not in "
+            "the revolve's sketch plane means the sketch's own X or Y",
     "body_name": "the name the new solid gets",
     "query": "an edge query, run again on every rebuild",
     "closed": "true (default) caps the ends and gives a solid; false gives "
@@ -225,6 +228,39 @@ SUGAR: Dict[str, Dict[str, Any]] = {
 SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
                            "description": "the sketch: $id or its name "
                            "(sets sketch_id)"}}
+
+
+# the words an option takes, for those a feature would otherwise read as its
+# default without a word: "engraved" raised the text it was to cut
+CHOICES: Dict[str, Dict[str, Any]] = {
+    "emboss": {"mode": ("emboss", "engrave")},
+    "hole": {"hole_type": ("simple", "counterbore", "countersink", "bearing",
+                           "clearance", "tapped", "forming", "insert", "nut"),
+             "screw_fit": ("close", "normal", "loose")},
+    "flange": {"position": ("inside", "adjacent"),
+               "relief": ("trim", "round", "square", "tear")},
+    "corner_seam": {"relief": ("trim", "round", "square", "tear")},
+    "hem": {"kind": ("single", "double", "teardrop", "rolled")},
+    "contour_flange": {"direction": ("positive", "negative", "symmetric")},
+    "lip": {"kind": ("lip", "groove")},
+    "snap_fit": {"style": ("hook", "nub")},
+    "knurl": {"pattern": ("diamond", "straight")},
+    "grill": {"pattern": ("slots", "staggered")},
+    "face_pattern": {"pattern": ("hex", "voronoi", "square", "diamond",
+                                 "triangle", "circle", "slot"),
+                     "mode": ("through", "recess", "raise", "ribs")},
+    "lightening": {"pattern": ("square", "triangle", "hex")},
+    "bed_split": {"connector": ("pins", "none")},
+    "tab_slot": {"kind": ("tab", "slot")},
+    "dovetail": {"kind": ("tongue", "groove")},
+    "finger_joint": {"side": ("a", "b")},
+    "rest": {"kind": ("raise", "recess")},
+    "twist_lock": {"kind": ("spigot", "socket")},
+    "coupon": {"kind": ("hole", "peg")},
+    "thread": {"profile": ("iso", "printable")},
+    "coil": {"method": ("pitch_turns", "turns_height", "pitch_height",
+                        "spiral")},
+}
 
 
 def _is_number_text(value: Any) -> bool:

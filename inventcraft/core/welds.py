@@ -443,6 +443,10 @@ def lay(shape_a, shape_b, size: float, picked_a=(), picked_b=()):
     """The bead, its seams, and the length of flare weld beside them."""
     found = seams(shape_a, shape_b, picked_a, picked_b)
     if not found:
+        apart, way = _apart(shape_a, shape_b)
+        if 1e-7 < apart <= bridged(size):
+            return _over_gap(shape_a, shape_b, size, picked_a, picked_b,
+                             apart, way)
         return None, [], 0.0
     a, b = _Body(shape_a), _Body(shape_b)
     plain, skins = [], []
@@ -475,6 +479,61 @@ def lay(shape_a, shape_b, size: float, picked_a=(), picked_b=()):
                 break
     return (pieces[0] if len(pieces) == 1
             else kernel.compound(pieces)), found, flared
+
+
+def bridged(size: float) -> float:
+    """The widest gap between two parts a bead of this throat is laid over:
+    what is left in a tack welded joint, not a missing part."""
+    return min(2.0, size / 2.0)
+
+
+def _apart(shape_a, shape_b) -> Tuple[float, np.ndarray]:
+    """How far apart two bodies are, and the way from b to a."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    probe = BRepExtrema_DistShapeShape(shape_a, shape_b)
+    if not probe.IsDone() or not probe.NbSolution():
+        return 0.0, np.zeros(3)
+    p, q = probe.PointOnShape1(1), probe.PointOnShape2(1)
+    return probe.Value(), np.array([p.X() - q.X(), p.Y() - q.Y(),
+                                    p.Z() - q.Z()])
+
+
+def _over_gap(shape_a, shape_b, size, picked_a, picked_b, apart, way):
+    """A bead over a small fit up gap: laid as if the two were pushed
+    together, then run on to where the second really is."""
+    shut = kernel.translate(shape_b, tuple(map(float, way)))
+    moved = [_shifted(f, way) for f in picked_b]
+    body, found, flared = lay(shape_a, shut, size, picked_a, moved)
+    if body is None:
+        return None, [], 0.0
+    if apart > 0.01:
+        back = kernel.translate(body, tuple(map(float, -way)))
+        body = kernel.fuse_all(kernel.pieces(body) + kernel.pieces(back))
+    for part in (shape_a, shape_b):
+        cut = kernel.boolean(body, part, "cut")
+        if cut is not None and kernel.volume(cut) > 0:
+            body = cut
+    return body, found, flared
+
+
+def _shifted(frame, way):
+    from OCP.gp import gp_Trsf, gp_Vec
+    trsf = gp_Trsf()
+    trsf.SetTranslation(gp_Vec(*map(float, way)))
+    return _moved(frame, trsf)
+
+
+def why_not(doc, weld) -> str:
+    """Why no bead goes between the two parts of a weld."""
+    a, b = _pair(doc, weld)
+    apart, _way = _apart(a.placed(), b.placed())
+    size = float(weld.get("size", 3.0))
+    if apart > bridged(size):
+        return ("%s and %s are %.3g mm apart: a bead of throat %.3g goes "
+                "over a gap of %.3g mm at most" % (
+                    a.label, b.label, apart, size, bridged(size)))
+    return ("%s and %s do not meet in a corner a bead fits in"
+            % (a.label, b.label))
 
 
 def _simple(seam: Seam) -> bool:
@@ -609,8 +668,7 @@ def add(doc, a_id: int, b_id: int, size: float = 0.0, faces_a=(),
         weld["faces_b"] = [f.to_dict() for f in faces_b]
     body, found, flared = _make(doc, weld)
     if body is None:
-        raise ValueError("%s and %s do not meet in a corner a bead fits in"
-                         % (a.label, b.label))
+        raise ValueError(why_not(doc, weld))
     _describe(weld, found, flared)
     weld["made"] = _state(doc, weld)
     numbers = [int(o.name.rsplit(" ", 1)[-1]) for o in welds_of(doc)

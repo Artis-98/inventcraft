@@ -2571,7 +2571,7 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
         if shape is None or shape.IsNull():
             findings.append("there is no solid yet")
         else:
-            if kernel.is_valid(shape):
+            if kernel.sound(shape):
                 passed.append("the solid is valid")
             else:
                 findings.append("the solid is not valid: a feature left "
@@ -2583,6 +2583,9 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                                 % solids)
             else:
                 passed.append("one solid")
+        crossing = [w for w in getattr(d.last_report, "warnings", [])
+                    if "runs into itself" in w]
+        findings.extend(crossing)
         failed = [f.name for f in d.features if getattr(f, "error", "")]
         if failed:
             findings.append("features with errors: %s" % ", ".join(failed))

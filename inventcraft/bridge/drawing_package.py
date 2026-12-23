@@ -204,10 +204,18 @@ def populate(ws, doc, assembly, section, detail, row):
                         args={"infer_fasteners": False})
         dr.drawing_note(ws, doc=doc, view=name, kind="centre_marks")
         if detail:
-            dr.drawing_detail_view(ws, doc=doc, parent=name,
-                                   centre=[x / scale for x in holes[0][0]],
-                                   radius=21 / scale, scale=scale * 2)
-            enlarged = sh.views[-1]
+            # a hole wider than the circle is taken at its edge: round its
+            # middle there is nothing to see
+            at = [x / scale for x in holes[0][0]]
+            half = views.hole_size(holes[0][1]) / 2.0
+            if half * scale > 15:
+                at[0] += half
+            try:
+                dr.drawing_detail_view(ws, doc=doc, parent=name, centre=at,
+                                       radius=21 / scale, scale=scale * 2)
+                enlarged = sh.views[-1]
+            except dr.BridgeError as exc:
+                row["findings"].append("No detail view: %s" % exc)
     elif detail:
         row["findings"].append("No end-on hole for a detail view")
     arrange(entry, base, side, below, iso, enlarged)

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Shape
 
 from . import bom, drawing, fileformat, hlr, kernel, partial, projcache
@@ -348,6 +349,64 @@ def _circle_of(edge, whole: bool = False):
     return (centre.X(), centre.Y(), centre.Z()), circle.Radius()
 
 
+def snap_centre(shape, direction, up, centre, middle=(0.0, 0.0),
+                scale: float = 1.0, tolerance: float = 0.05):
+    """The hole or round corner centred at a point on the paper: where its
+    centre is exactly, and a reference to its edge, or None.  A whole
+    circle before a part of one: a slot's end, a fillet."""
+    if shape is None:
+        return None
+    frame = hlr.camera(direction, up)
+    pool = kernel.edges(shape)
+    best = None
+    for index, edge in enumerate(pool):
+        found = _circle_of(edge)
+        if found is None:
+            continue
+        x, y = hlr.to_paper(found[0], frame, middle)
+        off = math.hypot(x * scale - centre[0], y * scale - centre[1])
+        if off > tolerance:
+            continue
+        # the widest, for a counterbore's note to stand on its outside
+        rank = (_circle_of(edge, True) is None, round(off, 6), -found[1])
+        if best is None or rank < best[0]:
+            best = (rank, index, (x * scale, y * scale))
+    if best is None:
+        return None
+    return best[2], _hole_ref(shape, pool[best[1]], best[1])
+
+
+def _hole_ref(shape, edge, index: int) -> ShapeRef:
+    """A reference to a circle that knows what made it, where the part
+    does: a hole moved in its sketch is still that hole, however far."""
+    ref = ShapeRef.capture(edge, "edge", index, within=shape)
+    try:
+        ref.attach_roles(shape, edge)
+    except Exception:
+        pass                # followed by where it is, then
+    return ref
+
+
+def tie_hole_note(note, shape, direction, up, centre, middle=(0.0, 0.0),
+                  scale: float = 1.0) -> None:
+    """Tie a hole's note to the hole centred at ``centre``: its arrow goes
+    where the hole goes and its text is read again with the model.  The
+    arrow stays on the hole's edge if that is where it is."""
+    tip = note.points[0]
+    out = math.dist(tip, centre)
+    ref = (snap_circle(shape, direction, up, centre, out, middle, scale)
+           if out > 0.05 else None)
+    if ref is None:
+        found = snap_centre(shape, direction, up, centre, middle, scale)
+        if found is None:
+            return
+        ref = found[1]
+    note.anchors = [ref]
+    note.follow = ["rim:%.3f" % math.degrees(math.atan2(
+        tip[1] - centre[1], tip[0] - centre[0]))] if out > 0.05 else []
+    note.read = note.text
+
+
 def snap_circle(shape, direction, up, centre, radius, middle=(0.0, 0.0),
                 scale: float = 1.0, tolerance: float = 0.05,
                 whole: bool = False):
@@ -370,8 +429,50 @@ def snap_circle(shape, direction, up, centre, radius, middle=(0.0, 0.0),
         if (math.hypot(x * scale - centre[0], y * scale - centre[1])
                 <= tolerance and (radius is None
                                   or abs(r * scale - radius) <= tolerance)):
-            return ShapeRef.capture(edge, "edge", index, within=shape)
+            return _hole_ref(shape, edge, index)
     return None
+
+
+def round_features(shape, direction, up, middle=(0.0, 0.0),
+                   scale: float = 1.0) -> List[Tuple]:
+    """Every round face seen end on: (centre, radius, how far round it goes
+    in degrees), in the view's own millimetres.  A hole split by a seam or
+    a keyway is one of them; two ends of a slot are two, 180 each."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.TopoDS import TopoDS
+
+    d = _unit(direction)
+    frame = hlr.camera(direction, up)
+    turned: Dict[Tuple, List] = {}
+    for face in (kernel.faces(shape) if shape is not None else ()):
+        try:
+            surface = BRepAdaptor_Surface(TopoDS.Face_s(face))
+            if surface.GetType() != GeomAbs_Cylinder:
+                continue
+            cylinder = surface.Cylinder()
+        except Exception:
+            continue
+        a = cylinder.Axis().Direction()
+        if abs(a.X() * d[0] + a.Y() * d[1] + a.Z() * d[2]) <= 0.999:
+            continue
+        loc = cylinder.Location()
+        x, y = hlr.to_paper((loc.X(), loc.Y(), loc.Z()), frame, middle)
+        r = cylinder.Radius()
+        key = (round(x, 3), round(y, 3), round(r, 4))
+        held = turned.setdefault(key, [(x * scale, y * scale), r * scale,
+                                       set()])
+        # which of 360 directions from the centre the face is in: two
+        # faces one above the other cover the same ones, and count once
+        u0, u1 = surface.FirstUParameter(), surface.LastUParameter()
+        v = surface.FirstVParameter()
+        steps = max(1, int(round(math.degrees(u1 - u0))))
+        for k in range(steps):
+            p = surface.Value(u0 + (u1 - u0) * (k + 0.5) / steps, v)
+            px, py = hlr.to_paper((p.X(), p.Y(), p.Z()), frame, middle)
+            held[2].add(int(math.floor(math.degrees(
+                math.atan2(py - y, px - x)))) % 360)
+    return [(centre, r, len(seen)) for centre, r, seen in turned.values()]
 
 
 def centre_features(shape, direction, up, middle=(0.0, 0.0),
@@ -393,6 +494,11 @@ def centre_features(shape, direction, up, middle=(0.0, 0.0),
     d = _unit(direction)
     frame = hlr.camera(direction, up)
     marks, lines = [], []
+    # a fillet's corner is not a hole: only what goes half way round or
+    # more, a hole, a boss, the end of a slot, has its centre marked
+    whole = {(round(c[0], 2), round(c[1], 2), round(r, 3))
+             for c, r, sweep in round_features(shape, direction, up, middle,
+                                               scale) if sweep >= 175}
 
     def paper(p):
         x, y = hlr.to_paper(p, frame, middle)
@@ -415,6 +521,9 @@ def centre_features(shape, direction, up, middle=(0.0, 0.0),
         along = sum(a[i] * d[i] for i in range(3))
         if abs(along) > 0.999:
             centre = paper(loc)
+            if not any(abs(r - w[2]) < 2e-3 and math.dist(centre, w[:2])
+                       < 0.02 for w in whole):
+                continue
             reach = r + overhang
             if not any(math.dist(centre, m[0]) < 1e-3
                        and abs(m[1] - reach) < 1e-3 for m in marks):
@@ -586,6 +695,14 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             for text, at, n, _spots in notes.values()]
 
 
+def counted(features, radius: float) -> str:
+    """A diameter's prefix, "4x ", for how many holes and bosses of that
+    size a view shows; slot ends and fillets are not any."""
+    n = sum(1 for _c, r, sweep in features
+            if sweep > 185 and abs(r - radius) < 1e-3 * max(1.0, radius))
+    return "%dx " % n if n > 1 else ""
+
+
 def hole_size(note: str) -> float:
     """The bore's size in a hole note, 0 when it says none."""
     found = re.search("Ø([\\d.]+)", note) or \
@@ -615,8 +732,34 @@ def half_space(shape: TopoDS_Shape, point: Sequence[float],
     """The part of ``shape`` behind the plane through ``point``.
 
     Built as an oversized box placed on the far side, because a bounded
-    solid is what booleans are reliable with.
+    solid is what booleans are reliable with.  Each piece is cut on its
+    own: a nut on its bolt is two solids one inside the other, and cut
+    together one of them came back missing.
     """
+    parts = kernel.pieces(shape)
+    if len(parts) > 1:
+        from OCP.BRep import BRep_Builder
+        from OCP.TopoDS import TopoDS_Compound
+        builder, whole = BRep_Builder(), TopoDS_Compound()
+        builder.MakeCompound(whole)
+        n = _unit(normal)
+        for part in parts:
+            try:
+                x0, y0, z0, x1, y1, z1 = kernel.bounding_box(part)
+            except Exception:
+                continue
+            past = [sum((c[i] - point[i]) * n[i] for i in range(3))
+                    for c in ((x, y, z) for x in (x0, x1) for y in (y0, y1)
+                              for z in (z0, z1))]
+            if min(past) >= 0.0:
+                continue
+            kept = part if max(past) <= 0.0 else half_space(part, point,
+                                                            normal)
+            if kept is None:
+                return None
+            for piece in kernel.pieces(kept):
+                builder.Add(whole, piece)
+        return whole
     try:
         box = kernel.bounding_box(shape)
     except Exception:
@@ -683,6 +826,8 @@ class Generator:
                 for view in self._in_order(sheet):
                     had = view.projection
                     self._one(doc, sheet, view, base, models, report, force)
+                    if view.projection is not None:
+                        self._settle(doc, sheet, view, view.projection)
                     if view.projection is not None and (
                             view.projection is not had
                             or getattr(view, "drawn_as", None) is None):
@@ -863,6 +1008,7 @@ class Generator:
                 continue
             self._one(doc, sheet, view, base, models, report, True)
             if view.projection is not None:
+                self._settle(doc, sheet, view, view.projection)
                 view.drawn_as = self._drawn_direction(doc, sheet, view)
         report.ok = not report.missing and not report.errors
         return report
@@ -878,8 +1024,9 @@ class Generator:
         on the sheet, because silently deleting somebody's dimension is a
         far worse answer than showing it in red.
         """
+        holes: Dict[int, List] = {}
         for note in sheet.annotations:
-            if not note.anchored:
+            if not note.anchored and not any(note.follow):
                 continue
             view = sheet.view(note.view)
             if view is None:
@@ -887,9 +1034,13 @@ class Generator:
                 continue
             origin = doc.view_model(sheet, view)
             entry = models.get(origin.id) if origin is not None else None
-            if entry is None or entry[0] is None or view.projection is None:
+            if view.projection is None:
+                continue
+            if entry is None or entry[0] is None:
                 # nothing was reloaded this pass, so there is nothing new to
                 # say; leave the dimension exactly as it was
+                if not note.anchored:
+                    note.points = self._followed(note, view, note.points)
                 continue
 
             shape = entry[0]
@@ -921,9 +1072,15 @@ class Generator:
                 note.points = [[cx, cy], [cx + dx / length * r,
                                           cy + dy / length * r]]
                 note.sick = False
+                if note.read and note.read == "n" + note.prefix:
+                    direction, up = self._resolved_orientation(doc, sheet,
+                                                               view)
+                    note.prefix = counted(round_features(
+                        shape, direction, up, middle, scale), r)
+                    note.read = "n" + note.prefix
                 continue
 
-            moved, lost = [], False
+            moved, lost, centre = [], False, None
             for index, ref in enumerate(note.anchors):
                 if ref is None:
                     moved.append(note.points[index]
@@ -933,8 +1090,21 @@ class Generator:
                 if found is None or not ref.resolved:
                     lost = True
                     break
-                x, y = hlr.to_paper(kernel.shape_centre(found), frame, middle)
-                moved.append([x * scale, y * scale])
+                # a circle's edge stands for its centre, whole or not
+                circle = _circle_of(found) if ref.kind == "edge" else None
+                x, y = hlr.to_paper(circle[0] if circle is not None
+                                    else kernel.shape_centre(found),
+                                    frame, middle)
+                x, y = x * scale, y * scale
+                if circle is not None:
+                    centre = centre or (x, y)
+                    word = (note.follow[index] if index < len(note.follow)
+                            else "")
+                    if word.startswith("rim:"):
+                        way = math.radians(float(word[4:]))
+                        x += circle[1] * scale * math.cos(way)
+                        y += circle[1] * scale * math.sin(way)
+                moved.append([x, y])
 
             if lost:
                 if not note.sick:
@@ -944,7 +1114,92 @@ class Generator:
                 note.sick = True
                 continue
             note.sick = False
-            note.points = moved
+            moved += [list(p) for p in note.points[len(moved):]]
+            note.points = self._followed(note, view, moved)
+            if note.kind == drawing.LEADER and centre is not None \
+                    and note.read and note.text == note.read:
+                if view.id not in holes:
+                    holes[view.id] = spots = []
+                    direction, up = self._resolved_orientation(doc, sheet,
+                                                               view)
+                    hole_notes(shape, direction, up, middle, scale,
+                               centres_out=spots,
+                               threads=self.threads_of(doc, sheet, view))
+                for spot, label in holes[view.id]:
+                    if math.dist(spot, centre) <= 0.05:
+                        note.text = note.read = label
+                        break
+
+    @staticmethod
+    def _followed(note, view: View, points) -> List[List[float]]:
+        """An annotation's points, those that follow the view's outline
+        put where the outline now is."""
+        box = view.projection.box
+        edge = {"x0": box[0], "y0": box[1], "x1": box[2], "y1": box[3]}
+        out = [list(p) for p in points]
+        for index, word in enumerate(note.follow[:len(out)]):
+            for part in word.split(","):
+                if part in edge:
+                    out[index][0 if part[0] == "x" else 1] = edge[part]
+        return out
+
+    def _settle(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                projection: hlr.Projection) -> bool:
+        """Keep what is drawn on a view on the same place of the part.
+
+        A view is centred on the middle of the part, and everything on it,
+        a section's line, a detail's circle, a dimension's ends, is kept
+        from that middle.  A part made longer at one end has its middle
+        somewhere else, and all of it slid off what it was drawn on.
+        True when anything moved.
+        """
+        if view.kind == DETAIL:
+            return False                # it is centred on its own circle
+        try:
+            direction, up = self._resolved_orientation(doc, sheet, view)
+        except Exception:
+            return False
+        if view.kind == SECTION and len(view.cut) >= 4:
+            # what a section shows also turns on its line
+            line = _unit([view.cut[2] - view.cut[0],
+                          view.cut[3] - view.cut[1], 0.0])
+            direction = tuple(direction) + (line[0], line[1])
+        now = [float(c) for c in (*projection.centre, *direction, *up)]
+        was, view.middle = view.middle, now
+        if len(was) != len(now) or any(
+                abs(a - b) > 1e-6 for a, b in zip(was[2:], now[2:])):
+            return False
+        scale = doc.view_scale(sheet, view) or 1.0
+        dx, dy = (was[0] - now[0]) * scale, (was[1] - now[1]) * scale
+        if math.hypot(dx, dy) < 1e-6:
+            return False
+
+        def shift(points):
+            return [[p[0] + dx, p[1] + dy, *p[2:]] for p in points]
+        for note in sheet.annotations:
+            # words beside the view stay beside it
+            if note.view == view.id and note.kind not in (
+                    drawing.NOTE, drawing.TOOL):
+                note.points = shift(note.points)
+        for child in sheet.views:
+            if child.parent != view.id:
+                continue
+            if child.kind == SECTION and len(child.cut) >= 4:
+                child.cut = [child.cut[0] + dx, child.cut[1] + dy,
+                             child.cut[2] + dx, child.cut[3] + dy]
+            elif child.kind == DETAIL and len(child.centre) >= 2:
+                child.centre = [child.centre[0] + dx, child.centre[1] + dy]
+        for table in sheet.parts_lists:
+            if table.kind == "holes" and table.view == view.id \
+                    and not table.datum_corner:
+                table.datum = [table.datum[0] + dx, table.datum[1] + dy]
+        if len(view.crop) >= 4:
+            view.crop = [view.crop[0] + dx, view.crop[1] + dy,
+                         view.crop[2] + dx, view.crop[3] + dy]
+        view.breakout = shift(view.breakout)
+        view.breaks = [[b[0], b[1] + (dy if b[0] else dx),
+                        b[2] + (dy if b[0] else dx)] for b in view.breaks]
+        return True
 
     def _recount(self, doc: DrawingDocument, sheet: Sheet, base: str,
                  models: Dict, report: DrawingReport) -> None:
@@ -977,7 +1232,8 @@ class Generator:
             folder = os.path.dirname(os.path.abspath(entry[2]))
             try:
                 table.rows = bom.rows_for(entry[1], folder, self.library,
-                                          table.recurse)
+                                          table.recurse,
+                                          mass="mass" in table.columns)
                 table.error = ""
             except Exception as exc:
                 table.error = str(exc)
@@ -1022,6 +1278,8 @@ class Generator:
         for spot, label in spots:
             words = re.sub(r"^\d+x ", "", label)
             groups.setdefault(words, []).append(spot)
+        if table.datum_corner:
+            table.datum = [float(c) for c in view.projection.box[:2]]
         dx, dy = table.datum[0], table.datum[1]
         rows = []
         for letter, (words, places) in zip(
@@ -1093,8 +1351,9 @@ class Generator:
         frame = hlr.camera(*self._resolved_orientation(doc, sheet, view))
         inner = os.path.dirname(os.path.abspath(path))
 
-        out: List[Tuple[str, Tuple[float, float]]] = []
-        seen = set()
+        # every place a part is used, for the balloon to go to the one that
+        # can be seen: the first of eight bolts may be behind a plate
+        held: Dict[str, List] = {}
         for occurrence in occurrences:
             if occurrence.suppressed or not occurrence.visible:
                 continue
@@ -1102,9 +1361,30 @@ class Generator:
             if placed is None:
                 continue
             key = bom.key_for(occurrence.ref.resolve(inner) or "")
-            if key in seen:
-                continue           # one balloon per part, not per instance
-            seen.add(key)
+            held.setdefault(key, []).append((occurrence, placed))
+
+        out: List[Tuple[str, Tuple[float, float], List]] = []
+        self.out_of_sight = []
+        spots = None
+        if view.kind != DETAIL and not getattr(origin, "exploded", ""):
+            try:
+                spots = self._in_sight(
+                    doc, sheet, view,
+                    [placed for places in held.values()
+                     for _o, placed in places], frame, middle, scale)
+            except Exception:
+                spots = None
+        count = 0
+        for places in held.values():
+            mine = (spots[count:count + len(places)] if spots is not None
+                    else [None] * len(places))
+            count += len(places)
+            # the first of them that shows about as much as any does
+            most = max((len(m[0]) for m in mine if m is not None), default=0)
+            pick = next((i for i, m in enumerate(mine)
+                         if m is not None and most
+                         and len(m[0]) >= 0.6 * most), 0)
+            occurrence, placed = places[pick]
             try:
                 centre = kernel.shape_centre(placed)
             except Exception:
@@ -1118,9 +1398,100 @@ class Generator:
                     corners.append((vx * scale, vy * scale))
             except Exception:
                 corners = []
-            out.append((occurrence.ref.resolve(inner) or occurrence.ref.path,
-                        (x * scale, y * scale), corners))
+            name = occurrence.ref.resolve(inner) or occurrence.ref.path
+            centre = (x * scale, y * scale)
+            if mine[pick] is not None:
+                seen, shows = mine[pick]
+                if not len(seen):
+                    self.out_of_sight.append(name)
+                else:
+                    if not shows(centre):
+                        near = min(seen, key=lambda p: math.dist(p, centre))
+                        centre = (float(near[0]), float(near[1]))
+                    # its corners that can be seen, or else places on it
+                    corners = [c for c in corners if shows(c)] or [
+                        (float(p[0]), float(p[1]))
+                        for p in seen[::max(1, len(seen) // 60)]]
+            out.append((name, centre, corners))
         return out
+
+    def _in_sight(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                  shapes: Sequence, frame, middle, scale: float) -> List:
+        """What of each shape a view shows: places on the paper where it is
+        the nearest thing, and whether a given place is one of them."""
+        import numpy as np
+
+        from .cam3d import triangles
+        from .raster import Buffer
+        nets = self.__dict__.setdefault("_nets", {})
+        way = [np.array([v.X(), v.Y(), v.Z()]) for v in
+               (frame.XDirection(), frame.YDirection(), frame.Direction())]
+        o = frame.Location()
+        origin = np.array([o.X(), o.Y(), o.Z()])
+        clip = None
+        if view.kind == SECTION and len(view.cut) >= 4:
+            parent = sheet.view(view.parent)
+            shape = self.model_of(doc, sheet, view)
+            point, normal = self._cut_plane(doc, sheet, view, parent,
+                                            shape)[:2]
+            clip = (np.array(point), np.array(normal))
+        flat = []
+        for shape in shapes:
+            where = shape.Location()
+            plain = shape.Located(TopLoc_Location())
+            key = plain.TShape()
+            net = next((n for t, n in nets.get(hash(key), ())
+                        if t.IsSame(plain)), None)
+            if net is None:
+                box = kernel.bounding_box(plain)
+                size = max(box[3] - box[0], box[4] - box[1],
+                           box[5] - box[2], 1e-3)
+                try:
+                    net = triangles(plain, size / 150.0, 0.6)
+                except ValueError:
+                    net = np.zeros((0, 3, 3))
+                nets.setdefault(hash(key), []).append((plain, net))
+            t = where.Transformation()
+            turn = np.array([[t.Value(r, c) for c in (1, 2, 3)]
+                             for r in (1, 2, 3)])
+            move = np.array([t.Value(r, 4) for r in (1, 2, 3)])
+            real = net.reshape(-1, 3) @ turn.T + move
+            rel = real - origin
+            flat.append((np.column_stack((
+                (rel @ way[0] - middle[0]) * scale,
+                (rel @ way[1] - middle[1]) * scale, rel @ way[2])),
+                None if clip is None else (real - clip[0]) @ clip[1]))
+        every = np.concatenate([p for p, _c in flat])
+        if not len(every):
+            return [([], lambda _p: False) for _s in shapes]
+        low, high = every[:, :2].min(axis=0), every[:, :2].max(axis=0)
+        per = 1000.0 / max(*(high - low), 1e-6)
+        wide = int(math.ceil((high[0] - low[0]) * per)) + 1
+        tall = int(math.ceil((high[1] - low[1]) * per)) + 1
+        buffer = Buffer(wide, tall)
+        for who, (points, past) in enumerate(flat):
+            if not len(points):
+                continue
+            xyz = points.copy()
+            xyz[:, 0] = (xyz[:, 0] - low[0]) * per
+            xyz[:, 1] = (high[1] - xyz[:, 1]) * per
+            buffer.draw(xyz, np.zeros_like(xyz),
+                        np.arange(len(xyz)).reshape(-1, 3), who, clip=past)
+        image = buffer.who.reshape(tall, wide)
+        out = []
+        for who in range(len(shapes)):
+            rows, columns = np.nonzero(image == who)
+            seen = np.column_stack((low[0] + (columns + 0.5) / per,
+                                    high[1] - (rows + 0.5) / per))
+
+            def shows(p, who=who):
+                c = int((p[0] - low[0]) * per)
+                r = int((high[1] - p[1]) * per)
+                return bool((image[max(0, r - 1):r + 2,
+                                   max(0, c - 1):c + 2] == who).any())
+            out.append((seen, shows))
+        return out
+
     def model_of(self, doc: DrawingDocument, sheet: Sheet, view: View,
                  base_dir: Optional[str] = None):
         """The body a view is drawn from, for snapping and measuring."""
@@ -1274,6 +1645,9 @@ class Generator:
             report.errors.append("%s: %s" % (view.label, projection.error))
             return
 
+        if self._settle(doc, sheet, view, projection) and view.breakout:
+            # what was opened up was worked out before it was moved
+            projection = self._project(doc, sheet, view, shape)
         self._add_threads(doc, sheet, view, document, projection, shape)
         self._add_fills(doc, sheet, view, shape, projection, document, path)
         self._add_trails(doc, sheet, view, origin, projection)
@@ -1922,10 +2296,10 @@ class Generator:
             return projected_orientation(pd, pu, dx, dy, doc.angle)
         return (pd, pu)
 
-    def _section(self, doc: DrawingDocument, sheet: Sheet, view: View,
-                 parent: View, shape: TopoDS_Shape, show_hidden: bool,
-                 scale: float) -> hlr.Projection:
-        """Cut the model on the line drawn across the parent, and look at it.
+    def _cut_plane(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                   parent: View, shape: TopoDS_Shape):
+        """The plane a section is cut on, from the line drawn for it: a
+        point on it and its normal, and what they were worked out from.
 
         The cut line is in the parent's own paper millimetres, so it has to
         be lifted back into the model before it means anything.
@@ -1962,7 +2336,16 @@ class Generator:
                 lift = [0.0, 0.0, 0.0]
         point = [right[i] * mid[0] + pu[i] * mid[1] + lift[i]
                  for i in range(3)]
+        return (point, normal, along, right, pd, pu, lift,
+                (x1, y1, x2, y2))
 
+    def _section(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                 parent: View, shape: TopoDS_Shape, show_hidden: bool,
+                 scale: float) -> hlr.Projection:
+        """Cut the model on the line drawn across the parent, and look at
+        it."""
+        (point, normal, along, right, pd, pu, lift,
+         (x1, y1, x2, y2)) = self._cut_plane(doc, sheet, view, parent, shape)
         cut = half_space(shape, point, normal)
         if cut is None or cut.IsNull():
             raise ValueError("the cut line does not pass through the model")

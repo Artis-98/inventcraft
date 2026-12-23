@@ -4320,8 +4320,9 @@ class MainWindow(QtWidgets.QMainWindow):
         length, width = flat.extents()
         self.status_message.setStyleSheet("")
         self.status_message.setText(
-            "Flat pattern: %.3f x %.3f, %d bend(s)."
-            % (length, width, len(flat.bends)))
+            "Flat pattern: %.3f x %.3f, %d bend(s).%s"
+            % (length, width, len(flat.bends),
+               "".join(" Note: %s." % n for n in flat.left_out)))
 
     def edit_flat_feature(self, index: int = -1) -> bool:
         """Add a Bend Perforation to the flat pattern, or edit one."""

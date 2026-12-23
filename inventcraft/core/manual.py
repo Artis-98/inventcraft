@@ -957,6 +957,7 @@ def overlaps(doc, sheets=None):
                     out.append((sheet.name, "a framed note", na))
         out += _off_the_page(sheet)
         out += _labels_on_dimensions(sheet)
+        out += _words_in_the_way(doc, sheet, boxes)
     return out
 
 
@@ -972,14 +973,147 @@ def _text_box(note, view):
         return None
     ox, oy = (view.x, view.y) if view is not None else (0.0, 0.0)
     box = getattr(note, "box", None)
-    x, y = note.points[-1 if note.kind == dwg.LEADER else 0][:2]
-    if box:
+    off = (list(note.offset or []) + [0.0, 0.0])[:2]
+    x, y = note.points[0][0] + off[0], note.points[0][1] + off[1]
+    if box and note.kind != dwg.LEADER:
         return (ox + x, oy + y - box[1], ox + x + box[0], oy + y)
     h = note.size or 3.5
     lines = text.split("\n")
     w = max(len(line) for line in lines) * h * 0.62
-    tall = len(lines) * h * 1.4
-    return (ox + x, oy + y - tall, ox + x + w, oy + y)
+    # the first line stands on the point, a leader's a little lower and
+    # past its landing
+    base = oy + y + (-0.3 * h if note.kind == dwg.LEADER else 1.2)
+    left = ox + x + (4.0 if note.kind == dwg.LEADER else 0.0)
+    left -= {"centre": w / 2.0, "right": w}.get(note.align or "left", 0.0)
+    return (left, base - (len(lines) - 1) * h * 1.5, left + w, base + h)
+
+
+def _written(doc, sheet):
+    """Everything written on a sheet and where: (what it is, its view, the
+    kind of annotation or "", (x0, y0, x1, y1)).  As the sheet is painted,
+    a letter taken as 0.62 of its height."""
+    out = []
+    size = getattr(doc.styles.get("dimension"), "text_height", 3.5) or 3.5
+    for note in sheet.annotations:
+        view = sheet.view(note.view)
+        ox, oy = (view.x, view.y) if view is not None else (0.0, 0.0)
+        if note.kind in (dwg.NOTE, dwg.LEADER):
+            b = _text_box(note, view)
+            if b is not None:
+                first = note.text.strip().split("\n")[0][:30]
+                out.append(('the note "%s"' % first, note.view, note.kind, b))
+            continue
+        if note.kind not in (dwg.LINEAR, dwg.ALIGNED, dwg.RADIUS,
+                             dwg.DIAMETER, dwg.ORDINATE) \
+                or len(note.points) < 2:
+            continue
+        said = note.caption(doc.view_scale(sheet, view)
+                            if view is not None else 1.0)
+        h = note.size or size
+        w = len(said) * h * 0.62
+        x, y = dwg.label_at(note)
+        if note.kind in (dwg.RADIUS, dwg.DIAMETER):
+            b = (x, y + 1.2, x + w, y + 1.2 + h)
+        elif note.kind == dwg.ORDINATE:
+            off = (list(note.offset or []) + [0.0, 0.0])[:2]
+            if note.axis == "x":
+                mid = y + (1.0 if off[1] >= 0 else -1.0) * (
+                    len(said) * h * 0.32 + 1.0)
+                b = (x - 0.4 - h, mid - w / 2, x - 0.4, mid + w / 2)
+            else:
+                mid = x + (1.0 if off[0] >= 0 else -1.0) * (
+                    len(said) * h * 0.32 + 1.0)
+                b = (mid - w / 2, y - h * 0.4, mid + w / 2, y + h * 0.6)
+        else:
+            a, c, _at = dwg.dimension_line(note)
+            if abs(c[1] - a[1]) <= abs(c[0] - a[0]) * 0.02:
+                b = (x - w / 2, y + 1.2, x + w / 2, y + 1.2 + h)
+            elif abs(c[0] - a[0]) <= abs(c[1] - a[1]) * 0.02:
+                b = (x - 1.2 - h, y - w / 2, x - 1.2, y + w / 2)
+            else:
+                b = (x - h / 2, y - h / 2, x + h / 2, y + h / 2)
+        out.append(("the dimension %s" % said, note.view, note.kind,
+                    (b[0] + ox, b[1] + oy, b[2] + ox, b[3] + oy)))
+    for v in sheet.views:
+        p = getattr(v, "projection", None)
+        if p is None or not v.label_visible or not v.label:
+            continue
+        big = v.kind in (dwg.SECTION, dwg.DETAIL)
+        words, h = (v.label, 5.0) if big else (v.name, 3.5)
+        if not words:
+            continue
+        # under the view and whatever of its own hangs lowest there
+        low = min([p.box[1]] + [
+            q[1] + (list(n.offset or []) + [0.0, 0.0])[1]
+            for n in sheet.annotations if n.view == v.id
+            for q in n.points if len(q) >= 2])
+        half = len(words) * h * 0.62 / 2.0
+        y = v.y + low - 6.0
+        out.append(("the label %s" % words, v.id, "",
+                    (v.x - half, y, v.x + half, y + h)))
+    return out
+
+
+def _crosses(points, box) -> bool:
+    """Whether a line drawn on the sheet goes through a box."""
+    x0, y0, x1, y1 = box
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        if max(ax, bx) < x0 or min(ax, bx) > x1 or max(ay, by) < y0 \
+                or min(ay, by) > y1:
+            continue
+        t0, t1 = 0.0, 1.0
+        for p, q in ((ax - bx, ax - x0), (bx - ax, x1 - ax),
+                     (ay - by, ay - y0), (by - ay, y1 - ay)):
+            if abs(p) < 1e-12:
+                if q < 0:
+                    break
+            elif p < 0:
+                t0 = max(t0, q / p)
+            else:
+                t1 = min(t1, q / p)
+        else:
+            if t0 <= t1:
+                return True
+    return False
+
+
+def _words_in_the_way(doc, sheet, views):
+    """Writing over other writing, over a table or the title block, and
+    over the lines of a view."""
+    out = []
+    words = _written(doc, sheet)
+
+    def over(a, b, least=0.5):
+        return (min(a[2], b[2]) - max(a[0], b[0]) > least
+                and min(a[3], b[3]) - max(a[1], b[1]) > least)
+    solid = [("a table", t.box()) for t in sheet.parts_lists]
+    block = doc.title_blocks.get(sheet.title_block)
+    if block is not None:
+        from .balloons import _frame
+        frame = _frame(doc, sheet)
+        solid.append(("the title block", (
+            frame[2] - block.width, frame[1], frame[2],
+            frame[1] + block.height)))
+    for i, (name, on, kind, box) in enumerate(words):
+        for other, _on, _kind, there in words[i + 1:]:
+            if over(box, there):
+                out.append((sheet.name, name, other))
+        out += [(sheet.name, name, what) for what, there in solid
+                if over(box, there)]
+        for title, v, there in views:
+            # a dimension's own number is read across its own view's lines
+            # often enough; a note's words, and anything on another view
+            # than its own, are not meant to be there
+            if (v.id == on and kind not in (dwg.NOTE, dwg.LEADER)) \
+                    or not over(box, there):
+                continue
+            inner = (box[0] + 0.3 - v.x, box[1] + 0.3 - v.y,
+                     box[2] - 0.3 - v.x, box[3] - 0.3 - v.y)
+            if any(line.kind in (hlr.VISIBLE, hlr.CUT)
+                   and _crosses(line.points, inner)
+                   for line in getattr(v.projection, "lines", ())):
+                out.append((sheet.name, name, "the lines of " + title))
+    return out
 
 
 def keep_on_sheet(sheet, note) -> bool:
@@ -1005,7 +1139,11 @@ def keep_on_sheet(sheet, note) -> bool:
         dy = (BORDER + 1.0) - b[1]
     if not dx and not dy:
         return False
-    i = -1 if note.kind == dwg.LEADER else 0
+    if note.kind == dwg.LEADER:
+        off = (list(note.offset or []) + [0.0, 0.0])[:2]
+        note.offset = [off[0] + dx, off[1] + dy]
+        return True
+    i = 0
     pt = list(note.points[i])
     pt[0] += dx
     pt[1] += dy

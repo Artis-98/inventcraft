@@ -48,7 +48,7 @@ from . import prefs
 # 4: the roles of a body's faces (which feature made each) are kept
 # beside it, as an index map.  5: meeting curves make profiles, and
 # splines that left their plane are put back on it.
-CACHE_VERSION = 5
+CACHE_VERSION = 7
 
 FOLDER = "bodies"
 # how much disk this may use before the oldest of it goes

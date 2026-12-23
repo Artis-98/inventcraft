@@ -773,7 +773,9 @@ def copy_occurrence(doc, occurrence, placement: Optional[Placement] = None):
                      name=doc.unique_name(_base_label(occurrence)),
                      placement=(placement or occurrence.placement).copy(),
                      model_state=occurrence.model_state)
+    new.flexible, new.flex = occurrence.flexible, dict(occurrence.flex)
     new.shape = occurrence.shape
+    new._built = occurrence._built
     doc.occurrences.append(new)
     doc.modified = True
     return new
@@ -904,6 +906,20 @@ def _transforms(doc, pattern: ComponentPattern
     return out
 
 
+def must_work_out(doc, text, what: str) -> str:
+    """A number or an expression as typed, refused when it cannot be worked
+    out: a misspelt name used to count as some default number."""
+    from .params import ExpressionError, evaluate
+    text = str(text).strip()
+    scope = dict(getattr(doc, "component_values", None) or {})
+    scope.update(doc.params.scope())
+    try:
+        evaluate(text, scope)
+    except ExpressionError as exc:
+        raise ValueError("%s %r: %s" % (what, text, exc)) from exc
+    return text
+
+
 def _eval(text: str, scope, fallback: float) -> float:
     from .params import evaluate
 
@@ -921,6 +937,8 @@ def pattern_components(doc, sources: Sequence[int], kind: str = "rect",
     for key, value in values.items():
         if not hasattr(pattern, key):
             raise ValueError("a component pattern has no %s" % key)
+        if key in ("spacing", "spacing2", "angle"):
+            must_work_out(doc, value, key)
         setattr(pattern, key, value)
     pattern.name = "Component Pattern %d" % (len(doc.patterns) + 1)
     doc.patterns.append(pattern)
@@ -957,6 +975,12 @@ def place_patterns(doc) -> None:
                 source, copy = doc.occurrence(sid), doc.occurrence(oid)
                 if source is None or copy is None:
                     continue
+                if (copy.flexible, copy.flex) != (source.flexible,
+                                                  source.flex):
+                    # a sub-assembly moved inside moves in its copies too
+                    copy.flexible, copy.flex = source.flexible, dict(
+                        source.flex)
+                    copy.shape, copy._built = source.shape, source._built
                 P = source.placement
                 rot = R @ P.matrix()
                 pos = R @ np.asarray(P.position, float) + t
@@ -1030,16 +1054,7 @@ def mirror_components(doc, ids: Sequence[int], origin, normal,
         occ = doc.occurrence(oid)
         if occ is None or occ.shape is None:
             continue
-        own = None
-        for plane in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
-            M = _reflection(plane)
-            if _symmetric(occ.shape, M):
-                own = M
-                break
-        path = doc.component_path(occ)
-        if own is None:
-            own = _reflection((1, 0, 0))
-            path = _mirrored_part(doc, occ, path, folder)
+        own, path = _mirror_way(doc, occ, S, o, folder)
         P = occ.placement
         rot = S @ P.matrix() @ own
         pos = S @ (np.asarray(P.position, float) - o) + o
@@ -1056,6 +1071,63 @@ def mirror_components(doc, ids: Sequence[int], origin, normal,
     return out
 
 
+def _mirrored_assembly(doc, occ, path: str, folder: str) -> str:
+    """The mirror image of a sub-assembly, about its YZ plane: an assembly
+    of its own holding each part mirrored, so every one keeps its material
+    and its line in a parts list. It stands as it is, all of it fixed."""
+    from . import fileformat
+    from .assembly import AssemblyDocument
+    from .constraints3d import Placement as _P
+
+    sub = doc.library.sub_assembly(path, occ.state_key)
+    if sub is None or not any(o.shape is not None for o in sub.active()):
+        return ""
+    folder = folder or doc.base_dir or os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(path))[0] + " Mirrored"
+    end = fileformat.extension_for(fileformat.ASSEMBLY)
+    target = os.path.join(folder, stem + end)
+    number = 2
+    while occ.state_key and os.path.exists(target):
+        # the same one standing another way inside is another mirror image
+        target = os.path.join(folder, "%s %d%s" % (stem, number, end))
+        number += 1
+    new = AssemblyDocument()
+    new.library, new.path = doc.library, target
+    new.properties.update(sub.properties)
+    new.material, new.density = sub.material, sub.density
+    S, o = _reflection((1, 0, 0)), np.zeros(3)
+    for child in sub.active():
+        if child.shape is None:
+            continue
+        own, where = _mirror_way(sub, child, S, o, folder)
+        name = _base_label(child)
+        made = new.place(where, name if where == sub.component_path(child)
+                         else name + " Mirrored")
+        P = child.placement
+        made.placement = _P(
+            [float(c) for c in S @ np.asarray(P.position, float)],
+            list(constraints3d.rotation_vector(S @ P.matrix() @ own)))
+        made.grounded = True
+        made.visible, made.reference = child.visible, child.reference
+        if where == sub.component_path(child):
+            made.model_state = child.model_state
+            made.flexible, made.flex = child.flexible, dict(child.flex)
+    new.rebuild()
+    return new.save(target)
+
+
+def _mirror_way(doc, occ, S, o, folder: str):
+    """How a component is mirrored: (the reflection of its own that is
+    used up, the file that then stands there)."""
+    for plane in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+        M = _reflection(plane)
+        if _symmetric(occ.shape, M):
+            return M, doc.component_path(occ)
+    return _reflection((1, 0, 0)), _mirrored_part(
+        doc, occ, doc.component_path(occ), folder)
+
+
 def _mirrored_part(doc, occ, path: str, folder: str) -> str:
     """A part that is the mirror image of another about its YZ plane,
     kept beside the assembly: its body brought in reflected."""
@@ -1067,6 +1139,10 @@ def _mirrored_part(doc, occ, path: str, folder: str) -> str:
     from .document import Document
     from .features import ImportFeature
 
+    if path and fileformat.is_assembly(path):
+        made = _mirrored_assembly(doc, occ, path, folder)
+        if made:
+            return made
     folder = folder or doc.base_dir or os.path.dirname(path or "") or "."
     os.makedirs(folder, exist_ok=True)
     stem = os.path.splitext(os.path.basename(path or occ.label))[0]
@@ -1195,6 +1271,9 @@ def clamp(doc, constraint, value: float) -> float:
 class DriveStep:
     value: float
     placements: Dict[int, Placement]
+    # the constraints that cannot be met there: the mechanism does not reach
+    # this value, and where things stand is only as near as they got
+    unmet: List[str] = field(default_factory=list)
     # the body of a sub-assembly with something moving in it
     shapes: Dict[int, Any] = field(default_factory=dict)
     clashes: List[Tuple[str, str, float]] = field(default_factory=list)
@@ -1252,7 +1331,15 @@ def drive(doc, constraint_id: int, start: float, end: float,
         else doc.constraint(constraint_id)
     if c is None:
         raise ValueError("no constraint %s" % constraint_id)
+    link = driving(doc, c)
+    if link is not None:
+        by = doc.constraint(link.driver)
+        raise ValueError("%s is driven by the %s joint from %s: drive %s"
+                         % (c.name, link.kind, by.name, by.name))
     saved = c.offset
+    stood = [(o, o.placement.copy(), o.shape, o._uncut, o._built)
+             for o in doc.occurrences]
+    good = {o.id: o.placement.copy() for o in doc.active()}
     out: List[DriveStep] = []
     known: Dict[Tuple[int, int], Tuple[Any, float]] = {}
     try:
@@ -1263,9 +1350,17 @@ def drive(doc, constraint_id: int, start: float, end: float,
             doc.resolve()
             step = DriveStep(value, {o.id: o.placement.copy()
                                      for o in doc.active()},
-                             {o.id: o.shape for o in doc.active()
-                              if o.flexible})
-            if collisions:
+                             shapes={o.id: o.shape for o in doc.active()
+                                     if o.flexible},
+                             unmet=unmet(doc))
+            if step.unmet:
+                # on from where it last held together, not from a tangle
+                for o in doc.active():
+                    if o.id in good:
+                        o.placement = good[o.id].copy()
+            else:
+                good = step.placements
+            if collisions and not step.unmet:
                 step.clashes = clashes(doc, known=known)
             out.append(step)
             if stop_at_clash and step.clashes:
@@ -1274,8 +1369,36 @@ def drive(doc, constraint_id: int, start: float, end: float,
         c.offset = saved
         if isinstance(c, Inside):
             c.put_back()
+
+        def back():
+            for o, placement, shape, uncut, built in stood:
+                o.placement = placement.copy()
+                o.shape, o._uncut, o._built = shape, uncut, built
+        # solved from where everything stood, and left exactly there: from
+        # the last step it could close the other way round
+        back()
         doc.resolve()
+        back()
     return out
+
+
+def unmet(doc) -> List[str]:
+    """The constraints that do not hold as things stand after a solve."""
+    return [c.name or str(c.id) for c in doc.constraints
+            if not c.suppressed and c.error == "cannot be satisfied with "
+            "the others"]
+
+
+def driving(doc, c) -> Optional[MotionLink]:
+    """The joint that sets a constraint's value, if one does."""
+    if isinstance(c, Inside):
+        found = next((m for m in doc.motions if m.within == c.occurrence.id
+                      and m.inside == c.name), None)
+    else:
+        found = next((m for m in doc.motions if not m.within
+                      and m.driven == c.id), None)
+    by = doc.constraint(found.driver) if found is not None else None
+    return found if by is not None and not by.suppressed else None
 
 
 def pose(placement: Placement) -> np.ndarray:
@@ -1415,6 +1538,8 @@ def add_motion(doc, kind: str, driver: int, driven: int,
     """A joint passing motion from one constraint to another."""
     if kind not in MOTION_KINDS:
         raise ValueError("a motion is one of %s" % ", ".join(MOTION_KINDS))
+    must_work_out(doc, ratio, "ratio")
+    must_work_out(doc, offset, "offset")
     if isinstance(driven, Inside):
         if doc.constraint(driver) is None:
             raise ValueError("no constraint %s" % driver)
@@ -1430,6 +1555,19 @@ def add_motion(doc, kind: str, driver: int, driven: int,
             raise ValueError("no constraint %s" % cid)
     if driver == driven:
         raise ValueError("a constraint cannot drive itself")
+    at, seen = int(driver), set()
+    while at and at not in seen:
+        seen.add(at)
+        up = next((m for m in doc.motions if not m.within
+                   and m.driven == at), None)
+        at = up.driver if up is not None else 0
+        if at == int(driven):
+            raise ValueError("%s already drives %s, so it cannot be driven "
+                             "by it too" % (doc.constraint(driven).name,
+                                            doc.constraint(driver).name))
+    # one value has one joint setting it: the new one takes its place
+    doc.motions = [m for m in doc.motions
+                   if m.within or m.driven != int(driven)]
     link = MotionLink(doc.new_id(), kind, int(driver), int(driven),
                       str(ratio), str(offset))
     doc.motions.append(link)
@@ -1456,6 +1594,10 @@ def _state(doc) -> Dict[str, Any]:
         "hidden": [o.id for o in doc.occurrences if not o.visible],
         "placements": {str(o.id): o.placement.to_dict()
                        for o in doc.occurrences},
+        # how each sub-assembly stands inside
+        "inside": {str(o.id): [bool(o.flexible), dict(o.flex), o.model_state]
+                   for o in doc.occurrences
+                   if o.flexible or o.flex or o.model_state},
         # the assembly's features: which are off, and where the End of
         # Features stands, kept with the rest of the representation
         "suppressed_cuts": [c.id for c in getattr(doc, "cuts", [])
@@ -1506,6 +1648,11 @@ def apply_state(doc, state: Dict[str, Any]) -> None:
         o.visible = o.id not in hidden
         if str(o.id) in placed:
             o.placement = Placement.from_dict(placed[str(o.id)])
+        if "inside" in state:           # not in one kept before 0.6.6
+            flexible, flex, model = (state["inside"] or {}).get(
+                str(o.id), (False, {}, ""))
+            o.flexible, o.flex = bool(flexible), dict(flex)
+            o.model_state = str(model or "")
     if "suppressed_cuts" in state:
         off_f = set(int(i) for i in state.get("suppressed_cuts") or [])
         for cut in getattr(doc, "cuts", []):

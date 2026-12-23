@@ -144,6 +144,8 @@ def key_for(path: str) -> str:
 
 
 _SHARED: Dict[str, Any] = {}
+# the cut pieces met so far, by everything about them but their shape
+_PIECES: Dict[str, List[Any]] = {}
 # what a frame writes a member's part as; anything more in it was put
 # there by hand, and makes it a part of its own
 _MEMBER_FEATURES = {"sketch", "extrude", "frame_ends"}
@@ -179,14 +181,46 @@ def _member_key(path: str) -> str:
         return ""
     ends = {k: v for k, v in features[-1].items()
             if k not in ("id", "name", "source", "sketch_id", "extrude_id")}
-    return "member " + json.dumps([
-        os.path.dirname(key_for(path)), ends, held.get("properties"),
-        held.get("material"), held.get("density"),
-        held.get("appearance")], sort_keys=True, default=str)
+    said = {k: v for k, v in (held.get("properties") or {}).items()
+            if k != "Length"}
+
+    def key(what) -> str:
+        return "member " + json.dumps([
+            os.path.dirname(key_for(path)), what, said,
+            held.get("material"), held.get("density"),
+            held.get("appearance")], sort_keys=True, default=str)
+    if not ends.get("cuts") and not ends.get("notches"):
+        return key(ends)
+    # Cut ends can be the same piece turned round, which their numbers do
+    # not show: the pieces themselves are held against each other
+    try:
+        from . import frames, samepiece
+        piece = samepiece.Piece(frames.member_solid(
+            ends["kind"], ends["dims"], features[-1].get("source", ""),
+            bool(ends.get("mirror")), float(ends["length"]),
+            float(ends.get("extend_a", 0)), float(ends.get("extend_b", 0)),
+            ends.get("cuts") or [], ends.get("notches") or []), ends["kind"])
+    except Exception:                                   # noqa: BLE001
+        return key(ends)
+    alike = _PIECES.setdefault(key([ends.get("family"), ends.get("size")]), [])
+    for other, own in alike:
+        if other.same(piece):
+            return own
+    own = key(ends)
+    alike.append((piece, own))
+    return own
+
+
+def weight_text(grams: Optional[float]) -> str:
+    """A weight as a parts list has it."""
+    if not grams:
+        return ""
+    return "%.1f g" % grams if grams < 10000.0 else "%.2f kg" % (
+        grams / 1000.0)
 
 
 def rows_for(document, base_dir: str = "", library=None,
-             recurse: bool = False) -> List[Row]:
+             recurse: bool = False, mass: bool = False) -> List[Row]:
     """The parts list for a document, as rows in item order.
 
     An assembly is counted occurrence by occurrence; a part is one row of
@@ -196,11 +230,15 @@ def rows_for(document, base_dir: str = "", library=None,
     ``recurse`` walks into sub-assemblies and counts the parts inside them
     instead of the sub-assembly itself - Inventor calls that a parts-only
     list.  Left off, a sub-assembly is one line, which is the structured
-    view and the one a shop floor usually wants.
+    view and the one a shop floor usually wants.  ``mass`` also weighs
+    one of each, which means building every part.
     """
     occurrences = getattr(document, "occurrences", None)
     if occurrences is None:
-        return [_row_for_part(document, base_dir)]
+        row = _row_for_part(document, base_dir)
+        if mass:
+            row.mass = weight_text(mass_grams(row.path, library))
+        return [row]
 
     base = base_dir or getattr(document, "base_dir", "") or ""
     grouped: Dict[str, Row] = {}
@@ -214,6 +252,8 @@ def rows_for(document, base_dir: str = "", library=None,
     for index, key in enumerate(order):
         row = grouped[key]
         row.item = index + 1
+        if mass:
+            row.mass = weight_text(mass_grams(row.path, library))
         out.append(row)
     return out
 
@@ -376,9 +416,12 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
         return None
     try:
         stamp = os.stat(path)
+        # an assembly weighs what is under it, however deep
+        from .parts import stamp_of
+        under = stamp_of(path) if fileformat.is_assembly(path) else None
     except OSError:
         return None
-    key = (key_for(path), stamp.st_mtime_ns, stamp.st_size)
+    key = (key_for(path), stamp.st_mtime_ns, stamp.st_size, under)
     if key in _MASSES:
         return _MASSES[key]
     found = None
@@ -404,10 +447,24 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
                 held = contents(document)
                 if held:
                     found += held[1]
+            elif _empty(path):
+                found = 0.0
         except Exception:
             found = None
     _MASSES[key] = found
     return found
+
+
+def _empty(path: str) -> bool:
+    """Whether a part has no body because it was never given one.
+
+    A skeleton of sketches weighs nothing.  Taken for a part that could
+    not be weighed, it left the whole assembly around it unweighed, and
+    the title block fell back to the volume of it all in one density.
+    """
+    from .document import Document
+    part = Document.load(path)
+    return part.shape is None and not any(f.error for f in part.features)
 
 
 # --------------------------------------------------------------- writing

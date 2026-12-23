@@ -936,7 +936,7 @@
    "tool": "bom",
    "args": {},
    "expect": {
-    "contains": "13 line items"
+    "contains": "9 line items"
    }
   },
   {

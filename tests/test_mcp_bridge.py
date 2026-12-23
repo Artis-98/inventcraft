@@ -1532,7 +1532,8 @@ check("only the eight bolt holes get a grouped callout", notes["count"] == 1
       and notes["annotations"][0]["text"].startswith("8x \u00d86.6 THRU"), notes)
 marks = dh.call("drawing_note", {"doc": dr, "view": top["name"],
                                  "kind": "centre_marks"})
-check("and so are centre marks", marks["count"] >= 8, marks)
+check("centre marks on the eight holes and the boss, not on corners",
+      marks["count"] == 9, marks)
 dh.call("drawing_note", {"doc": dr, "view": "View1", "kind": "note",
                          "text": "BREAK ALL EDGES"})
 det = dh.call("drawing_detail_view", {
@@ -1549,9 +1550,10 @@ check("a parts list needs an assembly", raises(
 tr = dh.call("model_tree", {"doc": dr})
 sheet0 = tr["sheets"][0]
 check("model_tree lists the views, the annotations and the sheet",
-      len(sheet0["views"]) == 6 and len(sheet0["annotations"]) > 20
-      and tr["type"] == "drawing" and "frame" in sheet0, len(
-          sheet0["views"]))
+      len(sheet0["views"]) == 6 and len(sheet0["annotations"]) == 18
+      and tr["type"] == "drawing" and "frame" in sheet0, (len(
+          sheet0["views"]), [(a["kind"], ascii(a.get("text")))
+                             for a in sheet0["annotations"]]))
 check("with no view stale and none overlapping", "stale_views" not in tr)
 steps_before = undo_steps()
 r = dh.call("edit_feature", {"doc": dr, "feature": top["name"],
@@ -1645,7 +1647,9 @@ check("an isometric alone is sized to the free area",
 pl = dh.call("drawing_parts_list", {"doc": ca})
 check("a parts list of the cart with a balloon for each part",
       pl["balloons"] == 10 and len(pl["parts_list"]["rows"]) == 11
-      and not pl.get("warnings"), pl["summary"])
+      # the collar stands behind the frame and the welder in this view
+      and len(pl.get("warnings", [])) == 1
+      and "Bottle Collar" in pl["warnings"][0], pl)
 rows = {x["part_number"]: x["qty"] for x in pl["parts_list"]["rows"]}
 check("with the quantities", rows.get("Caster Plate") == 4, rows)
 

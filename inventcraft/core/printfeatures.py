@@ -126,6 +126,23 @@ def _picked_face(ctx: BuildContext, refs: RefSet, what: str):
     return found[0], frame
 
 
+def _outline_points(face) -> np.ndarray:
+    """The corners of a flat face, and points along its curved edges close
+    enough together to say how far it reaches."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line
+    from OCP.TopoDS import TopoDS
+    pts = [kernel.vertex_point(v) for v in kernel.vertices(face)]
+    for e in kernel.edges(face):
+        c = BRepAdaptor_Curve(TopoDS.Edge_s(e))
+        if c.GetType() == GeomAbs_Line:
+            continue
+        for t in np.linspace(c.FirstParameter(), c.LastParameter(), 181):
+            p = c.Value(float(t))
+            pts.append((p.X(), p.Y(), p.Z()))
+    return np.array(pts or [kernel.shape_centre(face)], float)
+
+
 def _along(face, direction, distance: float):
     return kernel.extrude(face, tuple(float(c) for c in direction),
                           float(distance))
@@ -171,6 +188,7 @@ class BedSplitFeature(Feature):
         limit = [min(p.bed[0], p.bed[1]) - 2 * printing.BED_MARGIN] * 3
         limit[k_up] = p.bed[2]
         made = 0
+        pin_number = 0
         for body in list(targets):
             box = kernel.bounding_box(body.shape)
             lo, hi = np.array(box[:3]), np.array(box[3:])
@@ -189,9 +207,12 @@ class BedSplitFeature(Feature):
             pins = []
             if self.connector == "pins":
                 holes = []
+                bare = 0
                 for origin, normal in planes:
-                    for centre in self._pin_spots(shape, origin, normal,
-                                                  d / 2.0 + 2.0):
+                    spots = self._pin_spots(shape, origin, normal,
+                                            d / 2.0 + 2.0)
+                    bare += not spots
+                    for centre in spots:
                         start = tuple(centre[i] - normal[i] * depth
                                       for i in range(3))
                         holes.append(kernel.cylinder((d + c) / 2.0,
@@ -202,6 +223,13 @@ class BedSplitFeature(Feature):
                                           for i in range(3))
                         pins.append(kernel.cylinder(d / 2.0, pin_len,
                                                     pin_start, normal))
+                if bare:
+                    ctx.log.append(
+                        "%s: no pins at %s of %s: a %g mm pin needs the part "
+                        "more than %g mm thick there" % (
+                            self.name, "%d of the %d cuts" % (
+                                bare, len(planes)) if len(planes) > 1
+                            else "the cut", body.name, d, d + 4.0))
                 for hole in holes:
                     shape = kernel.boolean(shape, hole, "cut")
             pieces = [shape]
@@ -214,8 +242,12 @@ class BedSplitFeature(Feature):
             body.shape = pieces[0]
             for piece in pieces[1:]:
                 ctx.bodies.append(Body(ctx.next_name(), piece))
-            for k, pin in enumerate(pins):
-                ctx.bodies.append(Body("Pin%d" % (k + 1), pin))
+            taken = {b.name for b in ctx.bodies}
+            for pin in pins:
+                pin_number += 1
+                while "Pin%d" % pin_number in taken:
+                    pin_number += 1
+                ctx.bodies.append(Body("Pin%d" % pin_number, pin))
             made += 1
         if not made:
             raise FeatureError("%s: it already fits the %s" % (self.name,
@@ -673,9 +705,9 @@ class GrillFeature(Feature):
             region = _offset(face, -margin)
             if region is None:
                 continue
-            pts = np.array([kernel.vertex_point(v)
-                            for v in kernel.vertices(face)] or
-                           [kernel.shape_centre(face)])
+            # as far as its outline goes, arcs and all: a circle has one
+            # corner, and no height between them
+            pts = _outline_points(face)
             u = (pts - o) @ x
             v = (pts - o) @ y
             pitch = slot + web
