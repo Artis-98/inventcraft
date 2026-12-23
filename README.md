@@ -999,7 +999,8 @@ it SmartScreen warns on first run and on every update.
 Python 3.14, `cadquery-ocp` (OpenCASCADE 7.9), `PySide6`, `numpy`.
 `hidapi` and `comtypes` are optional and only needed for the SpaceMouse.
 The `mcp` SDK is optional and only needed for the MCP server; the AI Chat
-needs `mcp`, `anthropic` and `keyring`.
+needs `mcp`, `anthropic` and `keyring`. Static Simulation needs
+`netgen-mesher`, `scipy` and `pyamg`.
 
 ## SpaceMouse
 

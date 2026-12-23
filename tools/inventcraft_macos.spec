@@ -26,6 +26,13 @@ ICON = ROOT / "build" / "InventCraft.icns"
 
 binaries = collect_dynamic_libs("OCP")
 
+# the mesher and solver behind Static Simulation
+import sys as _sys
+_sys.path.insert(0, str(ROOT / "tools"))
+import simulation_bundle
+_sim_binaries, _sim_imports = simulation_bundle.collect()
+binaries += _sim_binaries
+
 # the Inventor & Fusion reader (autodesk2sc, MIT or Apache-2.0) ships inside:
 # this platform's pinned release fetched, its SHA-256 checked, into the
 # plugin's bin folder, which the plugins entry below carries along
@@ -72,7 +79,7 @@ excluded_qt = [
 
 excludes = excluded_qt + [
     "vtkmodules", "vtk",              # the libraries stay, the Python goes
-    "matplotlib", "PIL", "pandas", "scipy", "IPython", "jupyter",
+    "matplotlib", "PIL", "pandas", "IPython", "jupyter",
     "tkinter", "unittest", "pydoc", "doctest", "pytest",
     "PyInstaller", "setuptools", "pip",
 ]
@@ -99,7 +106,7 @@ a = Analysis(
     pathex=[str(ROOT)],
     binaries=binaries,
     datas=datas,
-    hiddenimports=_agent_imports + [
+    hiddenimports=_agent_imports + _sim_imports + [
         # imported where the Machine panel opens a link
         "PySide6.QtSerialPort", "PySide6.QtWebSockets",
         "cryptography.hazmat.primitives.asymmetric.ed25519",

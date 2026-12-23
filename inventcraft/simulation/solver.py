@@ -75,7 +75,31 @@ def _strain(x, tets, at) -> Tuple[np.ndarray, np.ndarray]:
 # --------------------------------------------------------------------- mesh
 
 
+def _libraries() -> None:
+    """In a packaged InventCraft, the OpenCASCADE Netgen uses, loaded from
+    the netgen folder (tools/simulation_bundle.py puts it there). Windows
+    looks in that folder by itself."""
+    if not getattr(sys, "frozen", False) or sys.platform == "win32":
+        return
+    import ctypes
+    import glob
+    left = sorted(glob.glob(os.path.join(
+        getattr(sys, "_MEIPASS", ""), "netgen", "libTK*")))
+    # in whichever order they will go: each needs some of the others
+    while left:
+        again = []
+        for path in left:
+            try:
+                ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                again.append(path)
+        if len(again) == len(left):
+            return              # the import after this says what is wrong
+        left = again
+
+
 def make_mesh(folder: str, job: Dict[str, Any]) -> Dict[str, np.ndarray]:
+    _libraries()
     from netgen.occ import OCCGeometry
 
     shape = OCCGeometry(os.path.join(folder, "shape.brep"))

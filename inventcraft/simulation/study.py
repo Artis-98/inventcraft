@@ -716,11 +716,11 @@ def prepare(document, study: Study, folder: str) -> Job:
 
 def available() -> str:
     """"" when the solver can run here, or what is missing."""
-    if getattr(sys, "frozen", False):
-        return ""
     from importlib.util import find_spec
     missing = [n for n in ("netgen", "scipy", "pyamg")
                if find_spec(n) is None]
+    if missing and getattr(sys, "frozen", False):
+        return "simulation is not part of InventCraft on this computer yet"
     return "" if not missing else (
         "simulation needs %s: pip install netgen-mesher scipy pyamg"
         % ", ".join(missing))
