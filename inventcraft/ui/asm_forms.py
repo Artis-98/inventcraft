@@ -16,7 +16,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..core import asmtools, constraints3d
 from ..core.params import evaluate
 from . import icons
-from .cadform import PickButton, group, option_button, row, sign
+from .cadform import (PickButton, group, heading, option_button, row,
+                      sign)
 from .theme import C
 from .widgets import DocumentView, ExpressionEdit, FormRows
 
@@ -74,9 +75,14 @@ class _Form(QtWidgets.QDialog):
                             | QtCore.Qt.WindowCloseButtonHint)
         if icon:
             self.setWindowIcon(icons.icon(icon, 24))
-        self.layout_ = QtWidgets.QVBoxLayout(self)
-        self.layout_.setContentsMargins(12, 12, 12, 10)
+        whole = QtWidgets.QVBoxLayout(self)
+        whole.setContentsMargins(12, 10, 12, 10)
+        whole.setSpacing(9)
+        self.head = heading(title, icon)
+        whole.addLayout(self.head)
+        self.layout_ = QtWidgets.QVBoxLayout()
         self.layout_.setSpacing(9)
+        whole.addLayout(self.layout_, 1)
         self.form = Rows()
         self.layout_.addWidget(self.form)
         self.note = _Note("")
@@ -197,7 +203,7 @@ class PickForm(_Form):
         self.role = ""
         self._busy = False
         super().__init__(tools, title, icon)
-        self.layout_.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.layout().setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
 
     def arrow(self, role: str, tip: str, under: str = "") -> PickButton:
         out = PickButton(tip, under)
@@ -797,7 +803,7 @@ class MirrorDialog(PickForm):
 # ------------------------------------------------------------------ drive
 
 class DriveDialog(_Form):
-    """Inventor's Drive: a constraint's value stepped from Start to End,
+    """Drive: a constraint's value run from Start to End along a timeline,
     and what follows it watched."""
 
     def __init__(self, tools, constraint_id: int = 0):
@@ -806,13 +812,23 @@ class DriveDialog(_Form):
         self.which = QtWidgets.QComboBox()
         for text, data in _drivable(self.doc):
             self.which.addItem(text, data)
-        self.which.setMinimumWidth(150)
         self.which.setToolTip("The constraint to drive")
         if constraint_id:
             self.which.setCurrentIndex(max(0, self.which.findData(
                 constraint_id)))
+        self.form.setMinimumWidth(350)
+        self.form.add("Constraint", self.which)
         self.position = QtWidgets.QLabel()
-        self.layout_.insertLayout(0, row(self.which, self.position))
+        self.position.setObjectName("BigValue")
+        self.position.setAlignment(QtCore.Qt.AlignCenter)
+        self.form.add("", self.position)
+        # the way from Start to End, in thousandths: dragged, it goes there
+        self.slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.slider.setRange(0, 1000)
+        self.slider.setAccessibleName("Position")
+        self.slider.setToolTip("Drag to any step of the way")
+        self.slider.valueChanged.connect(self._slid)
+        self.form.add("", self.slider)
         # where everything stood, for Cancel; and where a drive left it
         self._stood = self._where()
         self._left: Dict[int, Any] = {}
@@ -821,15 +837,10 @@ class DriveDialog(_Form):
         self.start = self.value("0", "mm")
         self.end = self.value("10", "mm")
         self.delay = self.value("0", "", "Seconds each step is held")
-        heads = QtWidgets.QGridLayout()
-        heads.setHorizontalSpacing(10)
-        for k, (words, box) in enumerate((("Start", self.start),
-                                          ("End", self.end),
-                                          ("Pause Delay (s)", self.delay))):
-            box.edit.setMinimumWidth(70)
-            heads.addWidget(QtWidgets.QLabel(words), 0, k)
-            heads.addWidget(box, 1, k)
-        self.layout_.insertLayout(1, heads)
+        ends = row("Start", self.start, "End", self.end, stretch=False)
+        ends.setStretch(1, 1)
+        ends.setStretch(3, 1)
+        self.form.addRow(ends)
 
         def transport(icon, tip, slot):
             b = QtWidgets.QToolButton()
@@ -841,83 +852,66 @@ class DriveDialog(_Form):
             b.setAccessibleName(tip)
             b.clicked.connect(lambda _=False: slot())
             return b
-        self.play_button = transport("t_play", "Forward", self.play)
-        self.play_back = transport("t_back", "Reverse",
+        self.play_button = transport("t_play", "Play", self.play)
+        self.play_back = transport("t_back", "Play backwards",
                                    lambda: self.play(True))
         self.stop_button = transport("t_stop", "Stop", tools.stop)
-        self.to_start = transport("t_first", "Minimum",
+        self.to_start = transport("t_first", "To the start",
                                   lambda: self.step(-1, True))
-        self.step_back = transport("t_stepback", "Reverse Step",
+        self.step_back = transport("t_stepback", "One step back",
                                    lambda: self.step(-1))
-        self.step_on = transport("t_step", "Forward Step",
+        self.step_on = transport("t_step", "One step on",
                                  lambda: self.step(1))
-        self.to_end = transport("t_last", "Maximum",
+        self.to_end = transport("t_last", "To the end",
                                 lambda: self.step(1, True))
-        keys = row(self.play_button, self.play_back, self.stop_button)
-        keys.takeAt(keys.count() - 1)
-        keys.addSpacing(16)
-        for b in (self.to_start, self.step_back, self.step_on, self.to_end):
+        keys = QtWidgets.QHBoxLayout()
+        keys.setSpacing(6)
+        keys.addStretch(1)
+        for b in (self.to_start, self.step_back, self.play_back,
+                  self.stop_button, self.play_button, self.step_on,
+                  self.to_end):
             keys.addWidget(b)
         keys.addStretch(1)
-        self.layout_.insertLayout(2, keys)
+        self.form.addRow(keys)
+        self.times = QtWidgets.QSpinBox()
+        self.times.setRange(1, 100)
+        self.times.setSuffix(" \u00d7")
+        self.back = QtWidgets.QCheckBox("And back again")
+        self.form.addRow("Repeat", row(self.times, self.back))
 
-        self.more = QtWidgets.QWidget()
-        inside = QtWidgets.QVBoxLayout(self.more)
-        inside.setContentsMargins(0, 0, 0, 0)
-        self.collisions = QtWidgets.QCheckBox("Collision Detection")
-        self.collisions.setToolTip("Stop where parts run into each other")
-        inside.addWidget(self.collisions)
-        box, inner = group("Increment")
+        self.more = self.form
+        self.fold = self.form.add_section("Drive options", folded=True)
+        self.by_total = QtWidgets.QRadioButton("Number of steps")
+        self.by_amount = QtWidgets.QRadioButton("Size of a step")
+        self.by_total.setChecked(True)
+        self.form.addRow("Go by", row(self.by_total, self.by_amount))
         self.steps = QtWidgets.QSpinBox()
         self.steps.setRange(1, 2000)
         self.steps.setValue(30)
         self.amount = self.value("1", "mm")
-        self.by_amount = QtWidgets.QRadioButton("amount of value")
-        self.by_total = QtWidgets.QRadioButton("total # of steps")
-        self.by_total.setChecked(True)
-        inner.addWidget(self.by_amount)
-        inner.addWidget(self.by_total)
-        inner.addWidget(self.steps)
-        inner.addWidget(self.amount)
-        self.amount.hide()
+        self.form.add("Steps", self.steps)
+        self.form.add("Step size", self.amount)
+        self.form.set_visible(self.amount, False)
 
         def counted(on: bool) -> None:
-            self.amount.setVisible(on)
-            self.steps.setVisible(not on)
+            self.form.set_visible(self.amount, on)
+            self.form.set_visible(self.steps, not on)
         self.by_amount.toggled.connect(counted)
-        boxes = QtWidgets.QHBoxLayout()
-        boxes.addWidget(box, 1)
-        box, inner = group("Repetitions")
-        self.there = QtWidgets.QRadioButton("Start/End")
-        self.back = QtWidgets.QRadioButton("Start/End/Start")
-        self.there.setChecked(True)
-        self.times = QtWidgets.QSpinBox()
-        self.times.setRange(1, 100)
-        inner.addWidget(self.there)
-        inner.addWidget(self.back)
-        inner.addWidget(self.times)
-        boxes.addWidget(box, 1)
-        inside.addLayout(boxes)
-        self.more.hide()
+        self.form.add("Pause (s)", self.delay)
+        self.collisions = QtWidgets.QCheckBox("Stop at a collision")
+        self.collisions.setToolTip("Stop where parts run into each other")
+        self.form.add("", self.collisions)
         ok = self.buttons.button(QtWidgets.QDialogButtonBox.Ok)
         ok.setEnabled(False)
         ok.setToolTip("Leave it where the drive stopped")
+        ok.setText("Keep position")
+        self.buttons.button(QtWidgets.QDialogButtonBox.Cancel).setText(
+            "Put it back")
         self._ok_button = ok
-        self.fold = QtWidgets.QPushButton(">>")
-        self.fold.setProperty("slim", True)
-        self.fold.setAutoDefault(False)
-        self.fold.setToolTip("More")
-        self.fold.clicked.connect(self._fold)
-        self.footer.addWidget(self.fold)
-        self.layout_.addWidget(self.more)
-        self.layout_.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.layout().setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
         self.steps_done: List[asmtools.DriveStep] = []
         self.which.currentIndexChanged.connect(lambda _i: self._kind())
         self._kind()
-
-    def _fold(self) -> None:
-        self.more.setVisible(self.more.isHidden())
-        self.fold.setText(">>" if self.more.isHidden() else "<<")
 
     def _held(self):
         from .asm5_ui import _driven_by
@@ -949,8 +943,17 @@ class DriveDialog(_Form):
         self._say_position(now)
 
     def _say_position(self, value: float) -> None:
-        self.position.setText("Position = (%.3f %s)" % (value,
-                                                        self.start.unit))
+        self.position.setText("%.3f %s" % (value, self.start.unit))
+        a, b = _num(self.start), _num(self.end, 90.0)
+        way = (value - a) / (b - a) if abs(b - a) > 1e-9 else 0.0
+        self.slider.blockSignals(True)
+        self.slider.setValue(round(1000 * max(0.0, min(1.0, way))))
+        self.slider.blockSignals(False)
+
+    def _slid(self, at: int) -> None:
+        """The timeline dragged: to the step nearest there."""
+        a, b = _num(self.start), _num(self.end, 90.0)
+        self.step(0, value=a + (b - a) * at / 1000.0)
 
     # ------------------------------------------------ where things stand
     def _where(self) -> Dict[int, Any]:
@@ -988,10 +991,12 @@ class DriveDialog(_Form):
         self._say_position(step.value)
         self._ok_button.setEnabled(True)
 
-    def step(self, way: int, to_end: bool = False) -> None:
-        """One increment on or back, or all the way to an end."""
+    def step(self, way: int, to_end: bool = False,
+             value: Optional[float] = None) -> None:
+        """One increment on or back, all the way to an end, or to the step
+        nearest a value."""
         try:
-            at = self.at
+            at = self.at if value is None else value
             steps = self._steps(False)
             if at is None:
                 k = 0

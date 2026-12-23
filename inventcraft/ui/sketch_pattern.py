@@ -1,5 +1,5 @@
 """The Sketch tab's Pattern panel (GitHub #63): Rectangular Pattern, Circular
-Pattern and Mirror, laid out and worked through as Inventor's are.
+Pattern and Mirror, each a panel read from the top down.
 
 Geometry is picked in the sketch, then a line for each direction or a point
 for the axis; the numbers take a value, an expression or a dimension clicked
@@ -14,14 +14,13 @@ from PySide6 import QtWidgets
 
 from ..core import sketchedit
 from ..core.sketchedit import SketchPattern
-from .cadform import (SketchForm, dimmed, group, option_button,
-                      polylines_shape, row, sign)
+from .cadform import SketchForm, counted, polylines_shape, row
 from .theme import C
 
 PREVIEWED = 400             # occurrences drawn before OK, the rest implied
-INCLUDE = (("whole", "Include what fits whole"),
-           ("centre", "Include by the middle"),
-           ("base", "Include by a base point"))
+INCLUDE = (("whole", "That fit whole"),
+           ("centre", "With their centre inside"),
+           ("base", "With their origin inside"))
 
 
 class PatternForm(SketchForm):
@@ -43,6 +42,8 @@ class PatternForm(SketchForm):
         super().__init__(host)
         if pattern:
             self.setWindowTitle("Edit " + self.TITLE)
+            self.head.title.setText("Edit " + self.TITLE)
+            self.main_button.setText("Update pattern")
             self.editor.selected_entities = list(pattern.sources)
 
     def fresh(self) -> SketchPattern:
@@ -50,48 +51,72 @@ class PatternForm(SketchForm):
 
     # -- the parts both share -----------------------------------------------
 
-    def extents(self) -> None:
-        box, inside = group("Extents")
-        self.boundary_arrow = self.arrow("boundary", "Boundary", "#5b6ee1")
-        inside.addLayout(row(self.boundary_arrow, "Boundary"))
-        self.include = {}
-        kinds = QtWidgets.QButtonGroup(self)
-        line = row(stretch=False)
-        for kind, tip in INCLUDE:
-            b = option_button(kind, tip)
-            b.setChecked(self.pattern.include == kind)
-            b.toggled.connect(lambda on, k=kind: on and self._include(k))
-            kinds.addButton(b)
-            self.include[kind] = b
-            line.addWidget(b)
-        self.boundary_words = [dimmed("Include Geometry"),
-                               dimmed("Occurrence Base Point")]
-        line.addWidget(self.boundary_words[0])
-        line.addStretch(1)
-        inside.addLayout(line)
-        self.base_arrow = self.arrow("base", "Occurrence Base Point")
-        inside.addLayout(row(self.base_arrow, self.boundary_words[1]))
-        self.body.addWidget(box)
+    def sides(self, k: int):
+        """The two boxes that say which way a direction runs."""
+        p = self.pattern
+        flip = QtWidgets.QCheckBox("Reverse")
+        flip.setChecked(getattr(p, "flip%d" % k))
+        flip.toggled.connect(lambda on: self._flip("flip%d" % k, on))
+        middle = QtWidgets.QCheckBox("Both sides")
+        middle.setToolTip("Copies to both sides of the original")
+        middle.setChecked(getattr(p, "mid%d" % k))
+        middle.toggled.connect(lambda on: self._flip("mid%d" % k, on))
+        holder = QtWidgets.QWidget()
+        line = row(flip, middle)
+        line.setContentsMargins(0, 0, 0, 0)
+        holder.setLayout(line)
+        self.form.add("", holder)
+        return flip, middle
 
-    def more(self) -> QtWidgets.QWidget:
-        out = QtWidgets.QWidget()
-        grid = QtWidgets.QGridLayout(out)
-        grid.setContentsMargins(0, 4, 0, 0)
-        self.suppress_arrow = self.arrow("suppress", "Suppress")
-        self.associative = QtWidgets.QCheckBox("Associative")
+    def extents(self) -> None:
+        p = self.pattern
+        self.form.add_section("Boundary options", folded=not p.boundary)
+        self.boundary_arrow = self.form.add(
+            "Boundary", self.arrow("boundary", "Pick a closed loop"))
+        self.boundary_arrow.needed = False
+        self.boundary_arrow.words_changed()
+        self.include = QtWidgets.QComboBox()
+        for kind, words in INCLUDE:
+            self.include.addItem(words, kind)
+        self.include.setCurrentIndex(self.include.findData(p.include))
+        self.include.currentIndexChanged.connect(
+            lambda _i: self._include(self.include.currentData()))
+        self.form.add("Keep copies", self.include)
+        self.base_arrow = self.form.add(
+            "Instance origin", self.arrow("base", "Pick point"))
+
+    def more(self) -> None:
+        self.form.add_section("Pattern options", folded=True)
+        self.suppress_arrow = self.form.add(
+            "Leave out", self.arrow("suppress", "Click copies"))
+        self.suppress_arrow.needed = False
+        self.suppress_arrow.words_changed()
+        self.associative = QtWidgets.QCheckBox("Copies follow the original")
         self.associative.setChecked(True)
-        self.associative.setToolTip(
-            "The copies follow the original, and the pattern can be edited")
-        self.fitted = QtWidgets.QCheckBox("Fitted")
+        self.associative.setToolTip("And the pattern can be edited later")
+        self.fitted = QtWidgets.QCheckBox("Size is that of the whole run")
         self.fitted.setChecked(self.pattern.fitted)
         self.fitted.setToolTip(
-            "The distance or angle is that of the whole run, shared out "
-            "evenly; unticked, it is the one between two copies")
+            "The distance or angle is shared out evenly over all of them; "
+            "unticked, it is the one between two copies")
         self.fitted.toggled.connect(self._fitted)
-        grid.addLayout(row(self.suppress_arrow, "Suppress"), 0, 0)
-        grid.addWidget(self.associative, 0, 1)
-        grid.addWidget(self.fitted, 1, 1)
-        return out
+        self.form.add("", self.associative)
+        self.form.add("", self.fitted)
+
+    def let_go(self, role: str) -> None:
+        super().let_go(role)
+        if role in ("line1", "line2", "axis", "boundary", "base"):
+            setattr(self.pattern, role,
+                    getattr(SketchPattern(kind=self.pattern.kind), role))
+        elif role == "suppress":
+            self.pattern.suppressed = []
+
+    def sum_up(self, layout) -> None:
+        self.summary.say(counted(len(layout.places) + 1, "instance"),
+                         self.size())
+
+    def size(self) -> str:
+        return ""
 
     def _fitted(self, on: bool) -> None:
         self.pattern.fitted = on
@@ -220,7 +245,9 @@ class PatternForm(SketchForm):
         layout = self._layout()
         self.main_button.setEnabled(layout is not None)
         if layout is None:
+            self.summary.say()
             return
+        self.sum_up(layout)
         gone = {tuple(a) for a in p.suppressed}
         for places, colour, dashed in (
                 (layout.places, C.sketch_hover, False),
@@ -281,41 +308,41 @@ class RectForm(PatternForm):
 
     def build(self) -> None:
         p = self.pattern
-        self.body.addLayout(row(self.arrow("geometry", "Geometry"),
-                                "Geometry"))
-        both = QtWidgets.QHBoxLayout()
-        both.setSpacing(8)
+        self.form.add("Geometry", self.arrow("geometry", "Pick objects"))
         self.parts = {}
-        for k, count in ((1, "count"), (2, "count_down")):
-            box, inside = group("Direction %d" % k)
-            flip = option_button("flip", "Flip the direction")
-            flip.setChecked(getattr(p, "flip%d" % k))
-            flip.toggled.connect(lambda on, n=k: self._flip("flip%d" % n, on))
-            middle = option_button("middle",
-                                   "Midplane: copies to both sides")
-            middle.setChecked(getattr(p, "mid%d" % k))
-            middle.toggled.connect(lambda on, n=k: self._flip("mid%d" % n, on))
-            inside.addLayout(row(self.arrow("line%d" % k,
-                                            "Direction %d" % k),
-                                 flip, middle))
+        for k, side in ((1, "A"), (2, "B")):
+            self.form.add_section("Direction " + side)
+            self.form.add("Axis", self.arrow("line%d" % k, "Pick a line"))
             n = self.value(getattr(p, "count%d" % k), "")
             n.changed.connect(lambda w=n, a="count%d" % k:
                               self._typed(a, w))
+            n.setToolTip("How many, the original included")
             gap = self.value(getattr(p, "spacing%d" % k))
             gap.changed.connect(lambda w=gap, a="spacing%d" % k:
                                 self._typed(a, w))
-            inside.addLayout(row(sign(count, "How many, the original "
-                                             "included"), n))
-            inside.addLayout(row(sign("spacing", "How far apart"), gap))
-            self.parts[k] = (flip, middle, n, gap)
-            both.addWidget(box)
-        self.body.addLayout(both)
+            self.form.add("Instances", n)
+            self.form.add("Spacing", gap)
+            self.parts[k] = self.sides(k) + (n, gap)
+        self.arrows["line2"].needed = False
+        self.arrows["line2"].words_changed()
         self.count, self.spacing = self.parts[1][2:]
         self.count2, self.spacing2 = self.parts[2][2:]
         self.extents()
-        self.footer(("OK", self.apply, True), ("Cancel", self.reject, False),
-                    more=self.more())
+        self.more()
+        self.footer(("Cancel", self.reject, False),
+                    ("Create pattern", self.apply, True))
         self.refresh()
+
+    def size(self) -> str:
+        p, runs = self.pattern, []
+        if p.boundary:
+            return ""
+        for k in (1, 2):
+            if getattr(p, "line%d" % k):
+                _flip, _mid, n, gap = self.parts[k]
+                runs.append(gap.value() * (1 if p.fitted else
+                                           max(0, round(n.value()) - 1)))
+        return " \u00d7 ".join(self.length(r) for r in runs)
 
     def _typed(self, name: str, box) -> None:
         setattr(self.pattern, name, box.text())
@@ -329,7 +356,7 @@ class RectForm(PatternForm):
         filled = bool(p.boundary)
         for k in (1, 2):
             line = getattr(p, "line%d" % k)
-            self.arrows["line%d" % k].set_filled(bool(line))
+            self.arrows["line%d" % k].set_words(self.line_words(line))
             for w in self.parts[k]:
                 w.setEnabled(bool(line))
             self.parts[k][1].setEnabled(bool(line) and not filled)
@@ -339,14 +366,14 @@ class RectForm(PatternForm):
     def _extents_state(self) -> None:
         p = self.pattern
         on = bool(p.boundary)
-        self.boundary_arrow.set_filled(True)    # nothing is wanted here
-        for b in self.include.values():
-            b.setEnabled(on)
+        self.boundary_arrow.set_words(counted(len(p.boundary), "edge"))
+        self.include.setEnabled(on)
         self.base_arrow.setEnabled(on and p.include == "base")
-        self.boundary_words[0].setEnabled(on)
-        self.boundary_words[1].setEnabled(self.base_arrow.isEnabled())
-        self.base_arrow.set_filled(bool(p.base) or not on)
-        self.suppress_arrow.set_filled(True)
+        s = self.editor.sketch
+        self.base_arrow.set_words(self.point_words(
+            s.points[p.base].as_tuple()) if p.base in s.points else "")
+        self.suppress_arrow.set_words(counted(len(p.suppressed), "copy")
+                                      .replace("copys", "copies"))
         self.fitted.setEnabled(not on)
 
 
@@ -361,28 +388,25 @@ class CircForm(PatternForm):
 
     def build(self) -> None:
         p = self.pattern
-        self.flip = option_button("flip", "Flip the direction")
-        self.flip.setChecked(p.flip1)
-        self.flip.toggled.connect(lambda on: self._flip("flip1", on))
-        self.middle = option_button("middle",
-                                    "Midplane: copies to both sides")
-        self.middle.setChecked(p.mid1)
-        self.middle.toggled.connect(lambda on: self._flip("mid1", on))
-        self.body.addLayout(row(
-            self.arrow("geometry", "Geometry"), "Geometry", None,
-            self.arrow("axis", "Axis"), "Axis", None, self.flip,
-            self.middle))
+        self.form.add("Geometry", self.arrow("geometry", "Pick objects"))
+        self.form.add("Axis", self.arrow("axis", "Pick a point or a circle"))
         self.count = self.value(p.count1, "")
+        self.count.setToolTip("How many, the original included")
         self.count.changed.connect(lambda: self._typed("count1", self.count))
         self.angle = self.value(p.angle, "deg")
         self.angle.changed.connect(lambda: self._typed("angle", self.angle))
-        self.body.addLayout(row(
-            sign("count_round", "How many, the original included"),
-            self.count, sign("angle", "Over what angle"), self.angle))
+        self.form.add("Instances", self.count)
+        self.form.add("Angle", self.angle)
+        self.flip, self.middle = self.sides(1)
         self.extents()
-        self.footer(("OK", self.apply, True), ("Cancel", self.reject, False),
-                    more=self.more())
+        self.more()
+        self.footer(("Cancel", self.reject, False),
+                    ("Create pattern", self.apply, True))
         self.refresh()
+
+    def size(self) -> str:
+        return "%g\u00b0" % self.angle.value() \
+            + ("" if self.pattern.fitted else " apart")
 
     _typed = RectForm._typed
     _extents_state = RectForm._extents_state
@@ -392,7 +416,9 @@ class CircForm(PatternForm):
 
     def refresh(self) -> None:
         p = self.pattern
-        self.arrows["axis"].set_filled(bool(p.axis))
+        s = self.editor.sketch
+        self.arrows["axis"].set_words(self.point_words(
+            s.points[p.axis].as_tuple()) if p.axis in s.points else "")
         for w in (self.flip, self.middle, self.count, self.angle):
             w.setEnabled(bool(p.axis))
         if p.boundary:
@@ -402,7 +428,7 @@ class CircForm(PatternForm):
 
 
 class MirrorForm(SketchForm):
-    """Inventor's sketch Mirror: apply as many times as wanted, then Done."""
+    """Mirror, as many times as wanted, then Finish."""
 
     TITLE = "Mirror"
     ICON = "mirror"
@@ -412,10 +438,15 @@ class MirrorForm(SketchForm):
 
     def build(self) -> None:
         self.line: Optional[int] = None
-        self.body.addLayout(row(self.arrow("geometry", "Select"), "Select",
-                                None, self.arrow("line", "Mirror line"),
-                                "Mirror line"))
-        self.footer(("Apply", self.apply, True), ("Done", self.done_, False))
+        self.form.add("Selection", self.arrow("geometry", "Pick objects"))
+        self.form.add("Mirror line", self.arrow("line", "Pick a line"))
+        self.footer(("Finish", self.done_, False),
+                    ("Mirror", self.apply, True))
+
+    def let_go(self, role: str) -> None:
+        super().let_go(role)
+        if role == "line":
+            self.line = None
 
     def picked(self, role, eid, pid, point) -> bool:
         s = self.editor.sketch
@@ -428,7 +459,7 @@ class MirrorForm(SketchForm):
         return True
 
     def refresh(self) -> None:
-        self.arrows["line"].set_filled(self.line is not None)
+        self.arrows["line"].set_words(self.line_words(self.line))
         self.main_button.setEnabled(bool(self._sources())
                                     and self.line is not None)
 
@@ -437,6 +468,7 @@ class MirrorForm(SketchForm):
 
     def draw(self, viewport) -> None:
         s = self.editor.sketch
+        self.summary.say()
         if self.line not in s.entities:
             self.line = None
             return
@@ -455,6 +487,7 @@ class MirrorForm(SketchForm):
             self.say(str(exc))
             return
         self.say()
+        self.summary.say(counted(len(made), "new object"))
         shape = polylines_shape([[to3d(q) for q in
                                   trial.entity_polyline(e, 32)]
                                  for e in made])

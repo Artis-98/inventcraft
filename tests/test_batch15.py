@@ -637,9 +637,9 @@ for row in range(grid.rowCount()):
     w = item.widget() if item is not None else None
     if w is not None and w.property("section"):
         sections.append(w.text())
-check("Inventor's four sections, in its order",
-      sections == ["Input Geometry", "Behavior", "Output",
-                   "Advanced Properties"],
+check("what, what it does, how far, and the rest",
+      sections == ["Selection", "Result", "Parameters",
+                   "Additional options"],
       sections)
 check("Direction is a row of four buttons, Asymmetric last",
       [k for k, _i, _t in dialog.DIRECTIONS]

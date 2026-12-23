@@ -1,6 +1,7 @@
-"""The pieces Inventor's dialogs are made of, so ours read the same way:
-the arrow that picks, red until it has something; a value box with its
-arrow menu; a framed group; and the row along the bottom.
+"""The pieces every InventCraft window is made of, so they read as one
+family: the heading with its icon, the field that takes picks and counts
+them, a value box, a choice in words, the line that sums up what will be
+made, and the row along the bottom with what it does on its button.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import icons
 from .theme import C
-from .widgets import ExpressionEdit
+from .widgets import ExpressionEdit, FormRows, SelectionField
 
 SIZE = 28                       # the side of a pick or option button
 RED = "#e0463c"
@@ -31,18 +32,29 @@ def _drawn(paint, size: int = 20) -> QtGui.QIcon:
     return out
 
 
-def arrow_icon(filled: bool, under: str = "") -> QtGui.QIcon:
-    """The pick arrow: red while it still wants something."""
+def arrow_icon(filled: bool, under: str = "", needed: bool = True
+               ) -> QtGui.QIcon:
+    """The sign on a pick field: a target while it still wants something,
+    ticked once it has it.  One that may be left empty is grey."""
     def paint(p):
-        shape = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in (
-            (5, 2), (5, 15), (8.2, 12.2), (10.4, 17.2), (12.6, 16.2),
-            (10.4, 11.4), (14.6, 11.2))])
-        p.setPen(QtGui.QPen(QtGui.QColor(C.text), 1.1))
-        p.setBrush(QtGui.QColor(C.panel_alt if filled else RED))
-        p.drawPolygon(shape)
-        if under:
-            p.setPen(QtGui.QPen(QtGui.QColor(under), 1.6))
-            p.drawLine(QtCore.QPointF(2, 18.6), QtCore.QPointF(18, 18.6))
+        warm = QtGui.QColor(under or (C.accent if needed or filled
+                                      else C.text_dim))
+        p.setPen(QtGui.QPen(warm, 1.7))
+        if filled:
+            p.setBrush(warm)
+            p.drawEllipse(QtCore.QPointF(10, 10), 6.6, 6.6)
+            pen = QtGui.QPen(QtGui.QColor(C.panel), 1.9)
+            pen.setCapStyle(QtCore.Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(QtCore.Qt.NoBrush)
+            p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in (
+                (7, 10.2), (9.2, 12.4), (13.2, 7.8))]))
+            return
+        p.setBrush(QtCore.Qt.NoBrush)
+        p.drawEllipse(QtCore.QPointF(10, 10), 5.2, 5.2)
+        for x1, y1, x2, y2 in ((10, 2, 10, 6), (10, 14, 10, 18),
+                               (2, 10, 6, 10), (14, 10, 18, 10)):
+            p.drawLine(QtCore.QPointF(x1, y1), QtCore.QPointF(x2, y2))
     return _drawn(paint)
 
 
@@ -157,6 +169,112 @@ def dots_icon(kind: str) -> QtGui.QIcon:
     return _drawn(paint)
 
 
+class PickRow(SelectionField):
+    """A pick field of a form: says what it wants, then what it has, with
+    a cross that lets it go."""
+
+    def __init__(self, tip: str = "", under: str = "", parent=None) -> None:
+        super().__init__(tip, parent)
+        self.clicked = self.button.clicked
+        self.button.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.button.setToolTip(tip)
+        if under:
+            self.set_mark(under)
+
+    def isChecked(self) -> bool:
+        return self.button.isChecked()
+
+    def setChecked(self, on: bool) -> None:
+        self.button.setChecked(on)
+
+    def set_words(self, text: str) -> None:
+        """What it has; nothing at all when it still wants something."""
+        if text != self.count.text():
+            self.count.setText(text)
+
+    def set_filled(self, on: bool) -> None:
+        if on != self.filled:
+            self.set_words("Picked" if on else "")
+
+
+class Choice(QtWidgets.QWidget):
+    """One of a few, each said in a word, side by side."""
+
+    changed = QtCore.Signal(str)
+
+    def __init__(self, options: Sequence[Tuple], parent=None) -> None:
+        super().__init__(parent)
+        line = QtWidgets.QHBoxLayout(self)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(0)
+        self._group = QtWidgets.QButtonGroup(self)
+        self.buttons: Dict[str, QtWidgets.QPushButton] = {}
+        for key, words, *tip in options:
+            b = QtWidgets.QPushButton(words)
+            b.setObjectName("ChoiceButton")
+            b.setCheckable(True)
+            b.setAutoDefault(False)
+            b.setFocusPolicy(QtCore.Qt.NoFocus)
+            b.setToolTip(tip[0] if tip else "")
+            b.clicked.connect(lambda _=False, k=key: self.changed.emit(k))
+            self._group.addButton(b)
+            line.addWidget(b, 1)
+            self.buttons[key] = b
+        next(iter(self.buttons.values())).setChecked(True)
+
+    def value(self) -> str:
+        return next(k for k, b in self.buttons.items() if b.isChecked())
+
+    def set_value(self, key: str) -> None:
+        if key in self.buttons:
+            self.buttons[key].setChecked(True)
+
+
+def heading(title: str, icon: str, help_text: str = "", *right
+            ) -> QtWidgets.QHBoxLayout:
+    """The top of every window: its icon, its name, and what helps."""
+    out = QtWidgets.QHBoxLayout()
+    out.setSpacing(8)
+    if icon:
+        badge = QtWidgets.QLabel()
+        badge.setPixmap(icons.icon(icon, 22).pixmap(22, 22))
+        out.addWidget(badge)
+    words = QtWidgets.QLabel(title)
+    words.setObjectName("PanelTitle")
+    out.addWidget(words)
+    out.addStretch(1)
+    if help_text:
+        mark = QtWidgets.QLabel("?")
+        mark.setObjectName("PanelHelp")
+        mark.setAlignment(QtCore.Qt.AlignCenter)
+        mark.setFixedSize(20, 20)
+        mark.setToolTip(help_text)
+        out.addWidget(mark)
+    for w in right:
+        out.addWidget(w)
+    out.title = words
+    return out
+
+
+class Summary(QtWidgets.QLabel):
+    """What will be made, in one line: 12 instances, 60 x 30 mm."""
+
+    def __init__(self) -> None:
+        super().__init__("")
+        self.setObjectName("Summary")
+        self.setWordWrap(True)
+        self.hide()
+
+    def say(self, *parts) -> None:
+        words = " \u00b7 ".join(str(p) for p in parts if p)
+        self.setText("\u2713  " + words if words else "")
+        self.setVisible(bool(words))
+
+
+def counted(n: int, noun: str) -> str:
+    return "%d %s%s" % (n, noun, "" if n == 1 else "s") if n else ""
+
+
 class PickButton(QtWidgets.QToolButton):
     """An arrow that takes picks from the view while it is down."""
 
@@ -212,8 +330,9 @@ def dimmed(text: str) -> QtWidgets.QLabel:
 
 def group(title: str) -> Tuple[QtWidgets.QGroupBox, QtWidgets.QVBoxLayout]:
     box = QtWidgets.QGroupBox(title)
+    box.setObjectName("FlatGroup")
     layout = QtWidgets.QVBoxLayout(box)
-    layout.setContentsMargins(8, 8, 8, 8)
+    layout.setContentsMargins(0, 8, 0, 4)
     layout.setSpacing(6)
     return box, layout
 
@@ -254,7 +373,6 @@ def value_box(text: str, params, unit: str = "mm", width: int = 84
               ) -> ExpressionEdit:
     out = ExpressionEdit(text, params, unit, compact=True)
     out.edit.setMinimumWidth(width)
-    out.edit.setMaximumWidth(width + 40)
     return out
 
 
@@ -264,7 +382,9 @@ class SketchForm(QtWidgets.QDialog):
     last used."""
 
     TITLE = ""
+    HELP = ""
     ICON = "select"
+    NOUN = "object"
     TOOL = "select"         # the sketch tool that runs under it
 
     def __init__(self, host) -> None:
@@ -282,10 +402,16 @@ class SketchForm(QtWidgets.QDialog):
         self.body.setContentsMargins(12, 12, 12, 10)
         self.body.setSpacing(9)
         self.body.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.head = heading(self.TITLE, self.ICON, self.HELP)
+        self.body.addLayout(self.head)
+        self.form = FormRows()
+        self.form.setMinimumWidth(296)
+        self.body.addWidget(self.form)
         self.note = QtWidgets.QLabel("")
         self.note.setProperty("error", True)
         self.note.setWordWrap(True)
         self.note.hide()
+        self.summary = Summary()
         self.build()
 
     # -- what a dialog says -------------------------------------------------
@@ -309,12 +435,37 @@ class SketchForm(QtWidgets.QDialog):
 
     # -- the parts of it ----------------------------------------------------
 
-    def arrow(self, role: str, tip: str, under: str = "") -> PickButton:
-        out = PickButton(tip, under)
+    def arrow(self, role: str, tip: str, under: str = "") -> PickRow:
+        out = PickRow(tip, under)
         out.setAccessibleName(tip)
         out.clicked.connect(lambda _=False, r=role: self.take(r))
+        out.cleared.connect(lambda r=role: (self.let_go(r), self.take(r),
+                                            self.after_pick()))
         self.arrows[role] = out
         return out
+
+    def let_go(self, role: str) -> None:
+        """The cross on a field: what it had is not wanted."""
+        if role in self.SELECTS:
+            self.editor.clear_selection()
+
+    def line_words(self, eid) -> str:
+        s = self.editor.sketch
+        if s is None or eid not in s.entities:
+            return ""
+        return "Line, %s" % self.length(self._size_of(eid))
+
+    def point_words(self, at) -> str:
+        from ..core import units as unitlib
+        if at is None:
+            return ""
+        return "%s, %s" % tuple(unitlib.fmt(unitlib.to_unit(
+            c, self.editor.units)) for c in at)
+
+    def length(self, mm: float) -> str:
+        from ..core import units as unitlib
+        return "%s %s" % (unitlib.fmt(unitlib.to_unit(
+            mm, self.editor.units)), self.editor.units)
 
     def value(self, text: str, unit: str = "mm", width: int = 84
               ) -> ExpressionEdit:
@@ -324,9 +475,11 @@ class SketchForm(QtWidgets.QDialog):
             out.measure = lambda b=out: self._measure(b)
         return out
 
-    def footer(self, *buttons, more: Optional[QtWidgets.QWidget] = None
-               ) -> None:
+    def footer(self, *buttons) -> None:
+        """What sums it up, and the buttons: (words, slot, whether it is
+        the one that does it), that one last."""
         self.body.addWidget(self.note)
+        self.body.addWidget(self.summary)
         line = QtWidgets.QHBoxLayout()
         line.setSpacing(6)
         line.addStretch(1)
@@ -340,22 +493,7 @@ class SketchForm(QtWidgets.QDialog):
                 b.setDefault(True)
                 self.main_button = b
             line.addWidget(b)
-        if more is not None:
-            fold = QtWidgets.QPushButton(">>")
-            fold.setProperty("slim", True)
-            fold.setAutoDefault(False)
-            fold.setToolTip("More")
-            more.hide()
-
-            def swap():
-                more.setVisible(more.isHidden())
-                fold.setText(">>" if more.isHidden() else "<<")
-            fold.clicked.connect(swap)
-            self.fold = fold
-            line.addWidget(fold)
         self.body.addLayout(line)
-        if more is not None:
-            self.body.addWidget(more)
 
     # -- picking ------------------------------------------------------------
 
@@ -371,6 +509,9 @@ class SketchForm(QtWidgets.QDialog):
         s = self.editor.sketch
         return [e for e in self.editor.selected_entities
                 if s is not None and e in s.entities]
+
+    def how_many(self) -> int:
+        return len(self.geometry_ids())
 
     @property
     def selecting(self) -> bool:
@@ -433,7 +574,8 @@ class SketchForm(QtWidgets.QDialog):
     def after_pick(self) -> None:
         for name in self.SELECTS:
             if name in self.arrows:
-                self.arrows[name].set_filled(bool(self.geometry_ids()))
+                self.arrows[name].set_words(counted(
+                    self.how_many(), self.NOUN))
         self.refresh()
         self.show_preview()
 

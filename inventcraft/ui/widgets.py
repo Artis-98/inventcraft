@@ -433,10 +433,7 @@ class SelectionField(QtWidgets.QWidget):
 
         # one that may be left empty keeps a plain arrow
         self.needed = needed
-        self.prompt = " ".join(
-            w if k and w in ("a", "an", "or", "of", "the", "to", "and")
-            else w[:1].upper() + w[1:]
-            for k, w in enumerate(label.split()))
+        self.prompt = label[:1].upper() + label[1:]
         self._mark: Optional[str] = None
         self.button = QtWidgets.QPushButton(self.prompt)
         self.button.setObjectName("PickField")
@@ -470,14 +467,14 @@ class SelectionField(QtWidgets.QWidget):
         filled = self.filled
         words = self.count.text() if filled else self.prompt
         self.button.setText(words[:1].upper() + words[1:])
-        self.button.setIcon(arrow_icon(filled or not self.needed))
+        self.button.setIcon(arrow_icon(filled, needed=self.needed))
         self.clear_btn.setVisible(filled)
 
     def set_mark(self, colour: Optional[str]) -> None:
-        """Underline the button in the colour its pick is shown in."""
+        """Edge the button in the colour its pick is shown in."""
         self._mark = colour
         self.button.setStyleSheet(
-            "#PickField { border-bottom: 3px solid %s; }" % colour
+            "#PickField { border-left: 4px solid %s; }" % colour
             if colour else "")
 
     def set_count(self, n: int, noun: str = "edge") -> None:
@@ -490,6 +487,21 @@ class SelectionField(QtWidgets.QWidget):
 
     def set_picking(self, on: bool) -> None:
         self.button.setChecked(on)
+
+
+# what the groups of a panel are called on screen
+SECTION_WORDS = {"Input Geometry": "Selection", "Behavior": "Parameters",
+                 "Output": "Result",
+                 "Advanced Properties": "Additional options"}
+
+
+# and its rows
+ROW_WORDS = {"Boolean": "Operation", "Solids": "Target bodies",
+             "Distance A": "Distance", "Distance B": "Distance 2",
+             "Taper A": "Draft angle", "Taper B": "Draft angle 2",
+             "Angle A": "Angle", "Angle B": "Angle 2",
+             "Toolbodies": "Tool bodies", "Basebody": "Base body",
+             "Occurrence Base Point": "Instance origin", "Number": "Count"}
 
 
 class SectionBand(QtWidgets.QToolButton):
@@ -505,7 +517,7 @@ class SectionBand(QtWidgets.QToolButton):
         self.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
                            QtWidgets.QSizePolicy.Fixed)
-        self.setFixedHeight(24)
+        self.setFixedHeight(26)
         self.setFocusPolicy(QtCore.Qt.NoFocus)
         self.toggled.connect(self._arrow)
         self.setChecked(True)
@@ -521,13 +533,15 @@ class FormRows(QtWidgets.QWidget):
     LABEL_WIDTH = 86
     # the groups left folded, by title, for every panel opened after
     shut: set = set()
+    # those folded to begin with, once: opened by hand they stay open
+    begun: set = set()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.grid = QtWidgets.QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(8)
-        self.grid.setVerticalSpacing(5)
+        self.grid.setVerticalSpacing(6)
         self.grid.setColumnStretch(1, 1)
         self._row = 0
         self._labels: "dict[int, QtWidgets.QLabel]" = {}
@@ -574,7 +588,7 @@ class FormRows(QtWidgets.QWidget):
         return widget
 
     def _label(self, text: str) -> QtWidgets.QLabel:
-        out = QtWidgets.QLabel(text)
+        out = QtWidgets.QLabel(ROW_WORDS.get(text, text))
         out.setObjectName("RowLabel")
         out.setContentsMargins(6, 0, 0, 0)
         out.setMinimumWidth(self.LABEL_WIDTH)
@@ -595,12 +609,13 @@ class FormRows(QtWidgets.QWidget):
     def rows(self) -> list:
         return [w for w in self._items if not isinstance(w, SectionBand)]
 
-    def arrange(self, layout) -> str:
+    def arrange(self, layout, fold_rest: Optional[bool] = None) -> str:
         """Put the rows into Inventor's groups, order and words, whatever
         order they were made in: ``layout`` is (heading, [(label, widget)])
         pairs, a label of None left as it is.  Rows it does not name go
         under Advanced Properties.  The notes among them are taken out and
-        returned, to be said as a tip instead."""
+        returned, to be said as a tip instead.  ``fold_rest``: whether the
+        additional options start folded; False, open whatever was left."""
         rows = self.rows()
         notes, left = [], {}
         for w in rows:
@@ -624,7 +639,7 @@ class FormRows(QtWidgets.QWidget):
                 if label is not None:
                     old = self._labels.pop(id(w), None)
                     if label and old is not None:
-                        old.setText(label)
+                        old.setText(ROW_WORDS.get(label, label))
                         self._labels[id(w)] = old
                     elif label:
                         made = self._labels[id(w)] = self._label(label)
@@ -650,7 +665,13 @@ class FormRows(QtWidgets.QWidget):
         while self.grid.count():
             self.grid.takeAt(0)
         for title, mine in groups:
-            self.add_section(title)
+            rest = title == "Advanced Properties"
+            held = rest and fold_rest is False and title in self.shut
+            if held:
+                self.shut.discard(title)
+            self.add_section(title, folded=bool(rest and fold_rest))
+            if held:
+                self.shut.add(title)
             for w in mine:
                 self._items.append(w)
                 self._put(w)
@@ -662,7 +683,7 @@ class FormRows(QtWidgets.QWidget):
         """Retitle a row whose meaning changes with the mode it is in."""
         label = self._labels.get(id(widget))
         if label is not None:
-            label.setText(text)
+            label.setText(ROW_WORDS.get(text, text))
 
     def has(self, widget: QtWidgets.QWidget) -> bool:
         """Whether a widget is a row of its own here."""
@@ -686,9 +707,13 @@ class FormRows(QtWidgets.QWidget):
 
     # -- the groups ---------------------------------------------------------
 
-    def add_section(self, title: str) -> SectionBand:
-        """A heading over the rows that follow, as Inventor groups its panels."""
-        head = SectionBand(title)
+    def add_section(self, title: str, folded: bool = False) -> SectionBand:
+        """A heading over the rows that follow; ``folded``, put away until
+        it is first opened."""
+        head = SectionBand(SECTION_WORDS.get(title, title))
+        if folded and title not in self.begun:
+            self.begun.add(title)
+            self.shut.add(title)
         self._items.append(head)
         self._put(head)
         self._sections[title] = head

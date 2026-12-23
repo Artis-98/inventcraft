@@ -3105,10 +3105,18 @@ class BaseViewDialog(QtWidgets.QDialog):
         # file, the sheet metal view, the style and the label, and a
         # Display Options tab
         root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        from .cadform import heading
+        root.addLayout(heading(
+            self.windowTitle(), "dv_base",
+            "Point the view with the cube beside it, and drag it "
+            "where it goes. Click beside, above or below it for projections, "
+            "off a corner for an isometric; drag those too, right-click one "
+            "to drop it."))
         tabs = QtWidgets.QTabWidget()
         root.addWidget(tabs)
         component = QtWidgets.QWidget()
-        tabs.addTab(component, "Component")
+        tabs.addTab(component, "Model")
         grid = QtWidgets.QVBoxLayout(component)
 
         files = QtWidgets.QGroupBox("File")
@@ -3213,7 +3221,7 @@ class BaseViewDialog(QtWidgets.QDialog):
         right.addStretch(1)
 
         options = QtWidgets.QWidget()
-        tabs.addTab(options, "Display Options")
+        tabs.addTab(options, "Appearance")
         opts = QtWidgets.QVBoxLayout(options)
         self.tangents = QtWidgets.QCheckBox("Tangent Edges")
         self.tangents.setChecked(True)
@@ -3227,11 +3235,12 @@ class BaseViewDialog(QtWidgets.QDialog):
         opts.addWidget(self.centrelines)
         opts.addStretch(1)
 
-        buttons = bottom_row(
-            self, root, "Point the view with the cube beside it, and drag it "
-            "where it goes. Click beside, above or below it for projections, "
-            "off a corner for an isometric; drag those too, right-click one "
-            "to drop it.")
+        buttons = bottom_row(self, root)
+        if editing is None:
+            buttons.button(QtWidgets.QDialogButtonBox.Ok).setText(
+                "Place views")
+        for box in self.findChildren(QtWidgets.QGroupBox):
+            box.setObjectName("FlatGroup")
         # OK makes the views, then closes
         buttons.accepted.disconnect(self.accept)
         buttons.accepted.connect(self.place_requested)

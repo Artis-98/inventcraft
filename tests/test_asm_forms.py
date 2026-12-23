@@ -75,8 +75,9 @@ ui.constrain("mate")
 pump()
 d = ui.dialog
 check("OK waits for both picks", not d.ok_button.isEnabled())
-check("the numbers stand on the arrows", d.first.button.text() == "1"
-      and d.second.button.text() == "2")
+check("each field says what it wants",
+      d.first.button.text() == "First reference"
+      and d.second.button.text() == "Second reference")
 for kind, shown in (("insert", True), ("tangent", True), ("angle", False)):
     d.kind.set_value(kind)
     d._kind_changed(kind)
@@ -107,7 +108,8 @@ check("Predict Offset starts from where it is",
       and abs(doc.occurrence(ids[2]).placement.position[2] - 7.0) < 1e-6,
       d.offset.text())
 d.fold.click()
-check(">> opens the name and the limits", d.name.isVisible())
+pump()
+check("the options open to its name", d.name.isVisible())
 d.name.setText("Lift")
 d.limits["high"][0].setChecked(True)
 d.limits["high"][1].set_text("20")
@@ -280,12 +282,15 @@ check("and a step back from it", d.at in (15.0, 20.0), d.at)
 d.to_start.click()
 d.step_on.click()
 check("a step on from the start", d.at == 5.0, d.at)
+d.fold.setChecked(True)
 d.by_amount.setChecked(True)
 d.amount.setText("2")
 check("an amount instead of a count", d.count() == 15
       and d.amount.isVisibleTo(d.more), d.count())
 d.by_total.setChecked(True)
 was = lift.offset
+d.slider.setValue(500)
+check("the timeline goes to the step nearest", d.at in (10.0, 15.0), d.at)
 d.reject()
 check("Cancel puts it back", placed() == stood and lift.offset == was)
 d = ui.tools.drive(lift.id)

@@ -1,6 +1,6 @@
-"""The Sketch tab's Modify tools that ask for something first, as Inventor's
-do: Move, Copy, Rotate, Scale and Stretch, and the small boxes beside Fillet,
-Chamfer and Polygon.
+"""The Sketch tab's Modify tools that ask for something first: Move, Copy,
+Rotate, Scale and Stretch, one Transform panel with what each needs, and the
+small ones for Fillet, Chamfer and Polygon.
 """
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from PySide6 import QtWidgets
 
 from ..core import sketchedit
 from ..core.sketch import Sketch
-from .cadform import (SketchForm, group, option_button, polylines_shape, row,
-                      sign)
+from .cadform import (Choice, SketchForm, counted, option_button,
+                      polylines_shape, row)
 from .theme import C
 
-# what the >> page says, for everything opened after
+# what Additional options say, for everything opened after
 POLICY = {"relax": "prompt", "break": "prompt"}
 
 
@@ -28,86 +28,97 @@ class MoveForm(SketchForm):
     HINTS = {"geometry": "Pick what to work on, or drag a box round it.",
              "base": "Click the base point.",
              "to": "Click where the base point goes."}
-    BASE = "Base Point"
+    HELP = ("Pick what to work on and a reference point, then click where "
+            "that point goes. Coordinates takes the distance typed.")
+    BASE, ASK = "Reference point", "Pick point"
+    HOW = "Movement"
     APART = True
 
     def build(self) -> None:
         self.base: Optional[Tuple[float, float]] = None
-        self.top()
+        self.form.add("Selection", self.arrow("geometry", "Pick objects"))
+        self.form.add(self.BASE, self.arrow("base", self.ASK))
+        self.places()
         self.middle()
-        self.single = QtWidgets.QCheckBox("Optimize for Single Selection")
-        self.single.setToolTip("Go on to the base point after one pick")
-        self.body.addWidget(self.single)
-        self.bottom()
-
-    def top(self) -> None:
-        self.body.addLayout(row(self.arrow("geometry", "Select"), "Select",
-                                None, self.arrow("base", self.BASE),
-                                sign("point"), self.BASE))
-
-    def middle(self) -> None:
-        line = row(stretch=False)
-        self.copy = QtWidgets.QCheckBox("Copy")
+        self.copy = QtWidgets.QCheckBox("Create a copy")
         self.copy.setToolTip("Leave the original where it is")
         if self.COPY is False:
-            line.addWidget(self.copy)
-            line.addSpacing(24)
-        self.precise_box(line)
-        self.body.addLayout(line)
-        self.body.addWidget(self.precise_row)
+            self.form.add("", self.copy)
+        self.form.add_section("Transform options", folded=True)
+        self.single = QtWidgets.QCheckBox("Go on after one pick")
+        self.single.setToolTip("One object picked, and the next click is "
+                               "the point")
+        self.form.add("", self.single)
+        self.policy()
+        self.bottom()
 
-    def precise_box(self, line) -> None:
-        self.precise = QtWidgets.QCheckBox("Precise Input")
-        self.precise.setToolTip("Type how far, across and up")
-        line.addWidget(self.precise)
-        line.addStretch(1)
-        self.precise_row = QtWidgets.QWidget()
-        inside = QtWidgets.QHBoxLayout(self.precise_row)
-        inside.setContentsMargins(0, 0, 0, 0)
+    def places(self) -> None:
+        """Clicked in the sketch, or typed."""
+        self.how = Choice((("free", "Free", "Click it in the sketch"),
+                           ("typed", "Coordinates", "Type it")))
+        self.form.add(self.HOW, self.how)
+        self.precise = QtWidgets.QCheckBox(self)
+        self.precise.hide()
         self.dx, self.dy = self.value("0"), self.value("0")
-        inside.addWidget(QtWidgets.QLabel("X"))
-        inside.addWidget(self.dx)
-        inside.addWidget(QtWidgets.QLabel("Y"))
-        inside.addWidget(self.dy)
-        self.precise_go = QtWidgets.QPushButton("Apply")
-        self.precise_go.setAutoDefault(False)
-        self.precise_go.clicked.connect(self.apply)
-        inside.addWidget(self.precise_go)
-        self.precise_row.hide()
+        self.form.add("X", self.dx)
+        self.form.add("Y", self.dy)
 
         def swap(on):
-            self.precise_row.setVisible(on)
+            self.how.set_value("typed" if on else "free")
+            for w in (self.dx, self.dy):
+                self.form.set_visible(w, on)
+            self.refresh()
             self.show_preview()
+        self.how.changed.connect(
+            lambda k: self.precise.setChecked(k == "typed"))
         self.precise.toggled.connect(swap)
+        for w in (self.dx, self.dy):
+            self.form.set_visible(w, False)
+
+    def middle(self) -> None:
+        """What one of them asks for besides."""
 
     def bottom(self) -> None:
-        self.footer(("Done", self.done_, True), more=self.policy_page())
+        self.footer(("Finish", self.done_, False),
+                    (self.TITLE, self.apply, True))
 
-    def policy_page(self) -> QtWidgets.QWidget:
-        out = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(out)
-        layout.setContentsMargins(0, 4, 0, 0)
+    def policy(self) -> None:
+        if self.COPY is None and self.APART:
+            return      # nothing it copies is moved, so nothing is in the way
         for key, title, choices in (
-                ("relax", "Relax Dimensional Constraints",
-                 (("never", "Never"), ("no_equation", "If No Equation"),
-                  ("always", "Always"), ("prompt", "Prompt"))),
-                ("break", "Break Geometric Constraints",
-                 (("never", "Never"), ("always", "Always"),
-                  ("prompt", "Prompt")))):
-            box, inside = group(title)
+                ("relax", "Dimensions",
+                 (("prompt", "Ask when one is in the way"),
+                  ("always", "Give them new values"),
+                  ("no_equation", "Only those without an equation"),
+                  ("never", "Never change them"))),
+                ("break", "Constraints",
+                 (("prompt", "Ask when one is in the way"),
+                  ("always", "Remove those in the way"),
+                  ("never", "Never remove them")))):
+            box = QtWidgets.QComboBox()
             for value, text in choices:
-                b = QtWidgets.QRadioButton(text)
-                b.setChecked(POLICY[key] == value)
-                b.toggled.connect(lambda on, k=key, v=value:
-                                  on and POLICY.__setitem__(k, v))
-                inside.addWidget(b)
-            layout.addWidget(box)
-        return out
+                box.addItem(text, value)
+            box.setCurrentIndex(max(0, box.findData(POLICY[key])))
+            box.currentIndexChanged.connect(
+                lambda _i, k=key, b=box: POLICY.__setitem__(
+                    k, b.currentData()))
+            self.form.add(title, box)
 
     # -- picks --------------------------------------------------------------
 
     def refresh(self) -> None:
-        self.arrows["base"].set_filled(self.base is not None)
+        self.arrows["base"].set_words(self.point_words(self.base))
+        # clicked into place it is done by the click, typed by the button
+        self.main_button.setVisible(self.precise.isChecked())
+        self.main_button.setEnabled(bool(self.moving()))
+
+    def let_go(self, role: str) -> None:
+        super().let_go(role)
+        if role == "base":
+            self.base = None
+
+    def how_many(self) -> int:
+        return sum(map(len, self.moving() or ((),)))
 
     def selection_changed(self) -> None:
         super().selection_changed()
@@ -181,7 +192,7 @@ class MoveForm(SketchForm):
             return
         found = self.change(at)
         if found is None:
-            self.say("Pick the base point first.")
+            self.say("Pick the %s first." % self.BASE.lower())
             return
         self.say()
         move, factor = found
@@ -245,10 +256,6 @@ class CopyForm(MoveForm):
     ICON = "sk_copy"
     COPY = None
 
-    def bottom(self) -> None:
-        # nothing it copies is moved, so nothing is in the way
-        self.footer(("Done", self.done_, True))
-
 
 class StretchForm(MoveForm):
     """The ends inside the box go; what they belong to follows."""
@@ -307,42 +314,23 @@ class StretchForm(MoveForm):
 class RotateForm(MoveForm):
     TITLE = "Rotate"
     ICON = "sk_rotate"
-    BASE = "Center Point"
+    BASE, HOW = "Pivot", "Pivot from"
+    HELP = ("Pick what to turn and the pivot, then click where to turn to, "
+            "or type the angle and press Rotate.")
     HINTS = dict(MoveForm.HINTS, base="Click the centre to turn about.",
                  to="Click where to turn to, or type the angle and press "
-                    "Apply.")
+                    "Rotate.")
     turned = True
-
-    def top(self) -> None:
-        self.body.addLayout(row(self.arrow("geometry", "Select"), "Select"))
-        box, inside = group("Center Point")
-        self.centre_line = row(self.arrow("base", "Center Point"), "Select",
-                               stretch=False)
-        inside.addLayout(self.centre_line)
-        self.body.addWidget(box)
-        self.centre_box = inside
-
-    def middle(self) -> None:
-        self.precise_box(self.centre_line)
-        self.precise.setToolTip("Type where the centre is")
-        self.precise_go.hide()
-        self.centre_box.addWidget(self.precise_row)
-        self.amount = self.value("", self.UNIT)
-        self.copy = QtWidgets.QCheckBox("Copy")
-        self.body.addWidget(QtWidgets.QLabel(self.AMOUNT))
-        line = row(self.amount, None)
-        if self.COPY is False:
-            line.insertWidget(2, self.copy)
-        self.body.addLayout(line)
 
     UNIT, AMOUNT = "deg", "Angle"
 
-    def bottom(self) -> None:
-        self.footer(("Apply", self.apply, True), ("Done", self.done_, False),
-                    more=self.policy_page())
+    def middle(self) -> None:
+        self.amount = self.value("", self.UNIT)
+        self.form.add(self.AMOUNT, self.amount)
 
     def refresh(self) -> None:
         super().refresh()
+        self.main_button.setVisible(True)
         self.main_button.setEnabled(bool(self.moving())
                                     and self.centre() is not None)
 
@@ -396,21 +384,13 @@ class ScaleForm(RotateForm):
     TITLE = "Scale"
     ICON = "sk_scale"
     COPY = "none"
-    BASE = "Base Point"
+    BASE, HOW = "Reference point", "Point from"
+    HELP = ("Pick what to scale and the point that stays, then click how "
+            "big, or type the factor and press Scale.")
     HINTS = dict(MoveForm.HINTS, to="Click how big, or type the factor and "
-                                    "press Apply.")
+                                    "press Scale.")
     turned = False
-    UNIT, AMOUNT = "", "Scale Factor"
-
-    def top(self) -> None:
-        MoveForm.top(self)
-        self.centre_line = row(stretch=False)
-        self.centre_box = self.body
-
-    def middle(self) -> None:
-        super().middle()
-        line = self.body.itemAt(self.body.count() - 1).layout()
-        line.insertLayout(line.count() - 1, self.centre_line)
+    UNIT, AMOUNT = "", "Factor"
 
     def typed(self, c, value):
         if value <= 0:
@@ -513,18 +493,21 @@ class CornerForm(SketchForm):
 
 
 class FilletForm(CornerForm):
-    TITLE = "2D Fillet"
+    TITLE = "Fillet"
+    HELP = "Click two lines, or the corner they share, again and again."
     ICON = "fillet2d"
     last = "3"
 
     def build(self) -> None:
         self.radius = self.value(FilletForm.last)
-        self.equal = option_button("equal", "Equal: the ones after the "
-                                            "first are held equal to it")
+        self.equal = QtWidgets.QCheckBox("Keep the next ones equal")
+        self.equal.setToolTip("The ones after the first are held equal to "
+                              "it")
         self.equal.setChecked(True)
         self.radius.changed.connect(self._changed)
-        self.body.addLayout(row(self.radius, self.equal))
-        self.body.addWidget(self.note)
+        self.form.add("Radius", self.radius)
+        self.form.add("", self.equal)
+        self.footer(("Finish", self.done_, False))
 
     def _changed(self) -> None:
         # another radius is another run of equal ones
@@ -550,64 +533,54 @@ class FilletForm(CornerForm):
 
 
 class ChamferForm(CornerForm):
-    TITLE = "2D Chamfer"
+    TITLE = "Chamfer"
+    HELP = "Click two lines, or the corner they share, again and again."
     ICON = "chamfer2d"
     last = ["2", "2", "45"]
 
     def build(self) -> None:
-        line = QtWidgets.QHBoxLayout()
-        line.setSpacing(8)
-        box, inside = group("")
-        self.dims = option_button("dims", "Apply Dimensions")
-        self.dims.setChecked(True)
-        self.equal = option_button("equal", "Equal: the ones after the "
-                                            "first take its sizes")
-        self.equal.setChecked(True)
-        inside.addWidget(self.dims)
-        inside.addWidget(self.equal)
-        inside.addStretch(1)
-        line.addWidget(box)
-        box, inside = group("")
         self.kinds = QtWidgets.QButtonGroup(self)
         self.kind_buttons = {}
-        for kind, tip in (("chamfer_equal", "Equal Distance"),
-                          ("chamfer_two", "Two Distances"),
-                          ("chamfer_angle", "Distance and Angle")):
+        ways = QtWidgets.QWidget()
+        line = row()
+        line.setContentsMargins(0, 0, 0, 0)
+        ways.setLayout(line)
+        for k, (kind, tip) in enumerate((
+                ("chamfer_equal", "Equal distance"),
+                ("chamfer_two", "Two distances"),
+                ("chamfer_angle", "Distance and angle"))):
             b = option_button(kind, tip)
             b.toggled.connect(lambda on, k=kind: on and self._kind(k))
             self.kinds.addButton(b)
             self.kind_buttons[kind] = b
-            inside.addWidget(b)
-        line.addWidget(box)
-        box, inside = group("")
-        self.captions = [QtWidgets.QLabel("Distance"),
-                         QtWidgets.QLabel("Distance 2")]
+            line.insertWidget(k, b)
+        self.form.add("Type", ways)
         self.one = self.value(self.last[0])
         self.two = self.value(self.last[1])
         self.turn = self.value(self.last[2], "deg")
-        for w in (self.captions[0], self.one, self.captions[1], self.two,
-                  self.turn):
-            inside.addWidget(w)
-        inside.addStretch(1)
-        for k, w in enumerate((self.one, self.two, self.turn)):
+        for k, (words, w) in enumerate((("Distance", self.one),
+                                        ("Distance 2", self.two),
+                                        ("Angle", self.turn))):
+            self.form.add(words, w)
             w.changed.connect(lambda n=k, b=w: self._changed(n, b))
-        line.addWidget(box)
-        self.body.addLayout(line)
+        self.dims = QtWidgets.QCheckBox("Add dimensions")
+        self.dims.setChecked(True)
+        self.equal = QtWidgets.QCheckBox("Keep the next ones equal")
+        self.equal.setToolTip("The ones after the first take its sizes")
+        self.equal.setChecked(True)
+        self.form.add("", self.dims)
+        self.form.add("", self.equal)
         self.kind = ""
         self.kind_buttons["chamfer_equal"].setChecked(True)
-        self.footer(("OK", self.done_, True))
+        self.footer(("Finish", self.done_, False))
 
     def _kind(self, kind: str) -> None:
         self.kind = kind
         self.made_before = None
-        two = kind != "chamfer_equal"
-        self.captions[0].setText("Distance" if kind != "chamfer_two"
-                                 else "Distance 1")
-        self.captions[1].setText("Angle" if kind == "chamfer_angle"
-                                 else "Distance 2")
-        self.captions[1].setVisible(two)
-        self.two.setVisible(kind == "chamfer_two")
-        self.turn.setVisible(kind == "chamfer_angle")
+        self.form.set_label(self.one, "Distance 1" if kind == "chamfer_two"
+                            else "Distance")
+        self.form.set_visible(self.two, kind == "chamfer_two")
+        self.form.set_visible(self.turn, kind == "chamfer_angle")
         self.show_preview()
 
     def _changed(self, k: int, box) -> None:
@@ -673,6 +646,7 @@ class ChamferForm(CornerForm):
 
 class PolygonForm(SketchForm):
     TITLE = "Polygon"
+    HELP = "Click the centre, then a corner or the middle of a side."
     ICON = "polygon"
     TOOL = "polygon"
     SELECTS = ()
@@ -691,8 +665,13 @@ class PolygonForm(SketchForm):
         self.outside.toggled.connect(self._flats)
         self.sides = self.value(str(ed.polygon_sides), "", 54)
         self.sides.changed.connect(self._sides)
-        self.body.addLayout(row(self.inside, self.outside, self.sides))
-        self.footer(("Done", self.done_, True))
+        ways = QtWidgets.QWidget()
+        line = row(self.inside, self.outside)
+        line.setContentsMargins(0, 0, 0, 0)
+        ways.setLayout(line)
+        self.form.add("Click sets", ways)
+        self.form.add("Sides", self.sides)
+        self.footer(("Finish", self.done_, False))
 
     def _flats(self, on: bool) -> None:
         self.editor.polygon_flats = on

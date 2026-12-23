@@ -766,22 +766,23 @@ QPushButton[slim="true"] {{
 
 /* a panel's groups, their headings and the fields that pick */
 #SectionBand {{
-    background: {panel_alt};
+    background: transparent;
     border: none;
-    border-radius: 2px;
+    border-top: 1px solid {border};
+    border-radius: 0;
     color: {text};
     font-weight: 600;
     text-align: left;
-    padding: 2px 6px;
+    padding: 4px 2px 2px 0;
 }}
 #SectionBand:hover {{
-    background: {border};
+    color: {accent};
 }}
 #PickField {{
     background: {ribbon_tab};
     border: 1px solid {border};
-    border-bottom: 2px solid {border_light};
-    border-radius: 2px;
+    border-left: 3px solid {border_light};
+    border-radius: 4px;
     text-align: left;
     padding: 3px 6px;
     min-width: 0;
@@ -791,10 +792,55 @@ QPushButton[slim="true"] {{
 }}
 #PickField:checked {{
     background: {accent_soft};
-    border-bottom: 2px solid {accent};
+    border-color: {accent};
+    border-left: 3px solid {accent};
 }}
 #PickField:disabled {{
     color: {text_disabled};
+}}
+
+/* one of a few, in words, side by side */
+#ChoiceButton {{
+    background: {panel_alt};
+    border: 1px solid {border_light};
+    border-radius: 0;
+    margin-left: -1px;
+    padding: 4px 8px;
+    min-width: 0;
+}}
+#ChoiceButton:hover {{
+    border-color: {accent};
+}}
+#ChoiceButton:checked {{
+    background: {accent_soft};
+    border-color: {accent};
+    font-weight: 600;
+}}
+#ChoiceButton:disabled {{
+    color: {text_disabled};
+}}
+
+/* how it will read, over the pages that change it */
+#Preview {{
+    background: {panel_alt};
+    border: 1px solid {border};
+    border-radius: 4px;
+    font-size: 21px;
+    padding: 8px;
+}}
+
+/* one value that is what the window is about */
+#BigValue {{
+    font-size: 19px;
+    font-weight: 600;
+    padding: 4px;
+}}
+
+/* what will be made, in one line over the buttons */
+#Summary {{
+    color: {ok};
+    border-top: 1px solid {border};
+    padding: 7px 2px 1px 2px;
 }}
 
 /* the arrows and choices of a dialog, framed as buttons are */
@@ -856,6 +902,29 @@ QGroupBox::title {{
     padding: 0 4px;
     color: {text_dim};
     font-size: 11px;
+}}
+
+/* Cancel, then what does it, at the right of every window */
+QDialogButtonBox {{
+    button-layout: 3;
+}}
+
+/* the groups of a window: a name over its rows, no frame */
+QGroupBox#FlatGroup {{
+    border: none;
+    border-top: 1px solid {border};
+    border-radius: 0;
+    margin-top: 6px;
+    padding-top: 16px;
+}}
+QGroupBox#FlatGroup::title {{
+    subcontrol-origin: padding;
+    left: 0;
+    top: 3px;
+    padding: 0;
+    color: {text};
+    font-size: 12px;
+    font-weight: 600;
 }}
 
 QLabel[hint="true"] {{
@@ -962,6 +1031,7 @@ def stylesheet() -> str:
         field_disabled=C.field_disabled,
         button_disabled=C.button_disabled,
         hover_overlay=C.hover_overlay,
+        ok=C.ok,
     )
 
 

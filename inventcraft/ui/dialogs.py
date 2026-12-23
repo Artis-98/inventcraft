@@ -9,6 +9,8 @@ restores the snapshot taken when the dialog opened.
 
 from __future__ import annotations
 
+import re
+
 import json
 import math
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -61,11 +63,24 @@ SOLID_MAKERS = (ExtrudeFeature, RevolveFeature, SweepFeature, LoftFeature,
                 FrameMemberFeature)
 
 
+def signature(said: str) -> str:
+    """A feature's summary as the line over the buttons: without its name,
+    its parts apart, one profile and two profiles."""
+    said = said.split(": ", 1)[-1]
+    said = re.sub(r"\b(\d+) ([\w ]+?)\(s\)", lambda m: "%s %s%s" % (
+        m[1], m[2], "" if m[1] == "1" else "s"), said)
+    return said.replace(", ", " \u00b7 ")
+
+
 class FeatureDialog(QtWidgets.QDialog):
     """Base class: snapshot, live rebuild, OK/Cancel."""
 
     committed = QtCore.Signal(int)
     cancelled = QtCore.Signal()
+    # titles that already say what is done
+    DOES = ("Extrude", "Revolve", "Sweep", "Loft", "Shell", "Combine",
+            "Split", "Mirror", "Emboss", "Fold", "Twist", "Thicken",
+            "Press/Pull", "Move Bodies", "Delete Face", "Replace Face")
 
     def __init__(self, host, feature: Feature, title: str, icon_name: str,
                  is_new: bool, snapshot: Optional[str] = None) -> None:
@@ -138,13 +153,15 @@ class FeatureDialog(QtWidgets.QDialog):
         root.addStretch(1)
 
         buttons = QtWidgets.QHBoxLayout()
-        self.ok_button = QtWidgets.QPushButton("OK")
+        # new, the button says what it does; edited, it is only OK
+        self.ok_button = QtWidgets.QPushButton(
+            "OK" if not is_new else title if title in self.DOES
+            else "Create %s" % title.lower())
         self.ok_button.setProperty("primary", True)
         self.ok_button.setDefault(True)
         self.cancel_button = QtWidgets.QPushButton("Cancel")
-        buttons.addWidget(self.ok_button)
-        buttons.addWidget(self.cancel_button)
-        buttons.addStretch(1)
+        for b in (self.ok_button, self.cancel_button):
+            b.setMinimumWidth(80)
         # Inventor's green plus: this one done, and on with the next
         self.again_button = option_button(
             "pp_plus", "Apply, and start another", checkable=False)
@@ -152,6 +169,9 @@ class FeatureDialog(QtWidgets.QDialog):
         self.again_button.setVisible(
             is_new and hasattr(host, "another_feature"))
         buttons.addWidget(self.again_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.ok_button)
         root.addLayout(buttons)
 
         self.ok_button.clicked.connect(self.commit)
@@ -159,7 +179,9 @@ class FeatureDialog(QtWidgets.QDialog):
 
         self.build()
         # the notes among the rows are said by the question mark instead
-        notes = self.form.arrange(self.arrangement())
+        # the extras are folded for something new; edited, nothing that may
+        # be in use is out of sight
+        notes = self.form.arrange(self.arrangement(), fold_rest=is_new)
         if notes:
             self.help_mark.setToolTip(notes)
             self.help_mark.show()
@@ -519,7 +541,9 @@ class FeatureDialog(QtWidgets.QDialog):
             self.status.setStyleSheet("color: %s;" % C.warn)
             self.ok_button.setEnabled(True)
         else:
-            self.status.setText(self.feature.summary())
+            said = self.feature.summary()
+            self.status.setText("\u2713  " + signature(said) if said
+                                else "")
             self.status.setStyleSheet("color: %s;" % C.ok)
             self.ok_button.setEnabled(True)
         self.again_button.setEnabled(self.ok_button.isEnabled())
@@ -907,12 +931,12 @@ class ExtrudeDialog(FeatureDialog):
     LAYOUT = (
         ("Input Geometry", (("Profiles", "profiles"),
                             ("From", "from_row"))),
+        ("Output", (("Boolean", "operation"), ("Body Name", "body_name"),
+                    ("Solids", "solids"))),
         ("Behavior", (("Direction", "direction"),
                       ("Distance A", "extent_row"),
                       ("Distance B", "distance2"), (None, "extend_face"),
                       (None, "next_others"))),
-        ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
-                    ("Solids", "solids"))),
         ("Advanced Properties", (("Taper A", "taper"), ("Taper B", "taper2"),
                                  (None, "match_row"), (None, "thin"),
                                  (None, "thickness"), (None, "thin_side"),
@@ -1457,10 +1481,10 @@ class RevolveDialog(FeatureDialog):
     LAYOUT = (
         ("Input Geometry", (("Profiles", "profiles"), ("Axis", "axis_pick"),
                             (" ", "axis"))),
+        ("Output", (("Boolean", "operation"), ("Body Name", "body_name"),
+                    ("Solids", "solids"))),
         ("Behavior", (("Direction", "direction"),
                       ("Angle A", "angle_row"))),
-        ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
-                    ("Solids", "solids"))),
     )
 
     def __init__(self, host, feature, is_new, snapshot=None):
@@ -1670,11 +1694,11 @@ class CoilDialog(RevolveDialog):
 
     LAYOUT = (
         RevolveDialog.LAYOUT[0],
+        RevolveDialog.LAYOUT[1],
         ("Behavior", (("Method", "method"), ("Pitch", "pitch"),
                       ("Revolution", "turns"), ("Height", "height"),
                       ("Taper", "taper"), ("Rotation", "rotation"),
                       ("Direction", "direction"), (None, "angle_row"))),
-        RevolveDialog.LAYOUT[2],
     )
 
     def __init__(self, host, feature, is_new, snapshot=None):
@@ -4483,7 +4507,7 @@ class CombineDialog(FeatureDialog):
         self.bind(self.operation)
         self.form.add("Operation", self.operation)
 
-        self.keep = QtWidgets.QCheckBox("Keep Toolbodies")
+        self.keep = QtWidgets.QCheckBox("Keep tool bodies")
         self.keep.setToolTip("Leave the tool solids in the part as they "
                              "were, instead of using them up")
         self.bind(self.keep)

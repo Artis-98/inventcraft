@@ -121,7 +121,7 @@ dialog = extrude_dialog()
 check("now there is a Boolean row", dialog.operation is not None)
 check("and no Body Name row", dialog.body_name is None)
 check("it is labelled Boolean",
-      dialog.form._labels[id(dialog.operation)].text() == "Boolean",
+      dialog.form._labels[id(dialog.operation)].text() == "Operation",
       dialog.form._labels[id(dialog.operation)].text())
 check("Join is the default", dialog.operation.value() == JOIN,
       dialog.operation.value())

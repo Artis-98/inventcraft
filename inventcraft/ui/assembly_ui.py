@@ -32,7 +32,7 @@ from ..core.constraints3d import (
 )
 from . import icons
 from .assembly_browser import AssemblyBrowser
-from .cadform import dots_icon, group, row
+from .cadform import group, heading, option_button, row
 from .theme import C
 from .widgets import (
     DocumentView, ExpressionEdit, FormRows, SegmentedControl, SelectionField,
@@ -68,26 +68,35 @@ ARROW_COLOURS = PICK_COLOURS
 TRANSPARENT = 0.65
 
 class NumberPick(SelectionField):
-    """Inventor's numbered selection: the arrow and 1 or 2, underlined in
-    the colour its pick is shown in; what it holds is its tip."""
+    """One of the references of a constraint, edged in the colour its pick
+    is shown in; the whole of what it holds is its tip."""
 
     def __init__(self, label: str, number: int, needed: bool = True) -> None:
         self.number, self.tip = number, ""
         super().__init__(label, needed=needed)
-        self.button.setMinimumWidth(50)
-        self.button.setMaximumWidth(50)
         self.button.setAccessibleName(label)
         self.clear_btn.hide()
         self.words_changed()
 
     def words_changed(self) -> None:
         super().words_changed()
-        self.button.setText(str(self.number))
         self.clear_btn.hide()
         held = self.count.text() if self.filled else ""
+        self.button.setText(self.button.fontMetrics().elidedText(
+            self.button.text(), QtCore.Qt.ElideMiddle, 170))
         self.button.setToolTip("\n".join(
             w for w in (self.prompt + (": " + held if held else ""),
                         getattr(self, "tip", "")) if w))
+
+
+def _said(signs: QtWidgets.QWidget, words: QtWidgets.QLabel
+          ) -> QtWidgets.QWidget:
+    """A row of signs with the chosen one's name after it."""
+    out = QtWidgets.QWidget()
+    line = row(signs, words)
+    line.setContentsMargins(0, 0, 0, 0)
+    out.setLayout(line)
+    return out
 
 
 def origin_attachment(doc, occurrence_id: int, what: str
@@ -132,7 +141,7 @@ def origin_attachment(doc, occurrence_id: int, what: str
 
 
 class ConstraintDialog(QtWidgets.QDialog):
-    """Inventor's Place Constraint: a kind, two picks, an offset."""
+    """Constrain: a relationship, two references, how they line up."""
 
     committed = QtCore.Signal(int)
     cancelled = QtCore.Signal()
@@ -161,7 +170,8 @@ class ConstraintDialog(QtWidgets.QDialog):
         if constraint is not None:
             self._live = True
 
-        self.setWindowTitle("Assemble" if assemble else "Place Constraint")
+        self.setWindowTitle("Assemble" if assemble else "Constrain"
+                            if self.is_new else "Edit Constraint")
         self.setWindowIcon(icons.icon("c_coincident", 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
                             | QtCore.Qt.WindowCloseButtonHint)
@@ -173,41 +183,50 @@ class ConstraintDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------- building
 
     def _build(self) -> None:
-        """Laid out as Inventor's: Type beside Selections, the value beside
-        Solution, OK, Cancel and Apply, and the name and the limits folded
-        away under >>."""
+        """Read from the top down: what holds, between which two, how they
+        line up and how far apart; the limits and the rest folded."""
         root = QtWidgets.QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
+        root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(8)
         root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.show_it = option_button(
+            "pp_eye", "Preview: the components move as soon as both are "
+                      "picked")
+        self.show_it.setAccessibleName("Preview")
+        self.show_it.setChecked(True)
+        self.show_it.toggled.connect(lambda _on: self._changed())
+        root.addLayout(heading(self.windowTitle(), "c3d_mate", "",
+                               self.show_it))
         self.tabs = QtWidgets.QTabWidget()
         root.addWidget(self.tabs)
         page = QtWidgets.QWidget()
-        grid = QtWidgets.QGridLayout(page)
-        grid.setContentsMargins(8, 8, 8, 8)
-        grid.setHorizontalSpacing(10)
-        self.tabs.addTab(page, "Assembly")
+        around = QtWidgets.QVBoxLayout(page)
+        around.setContentsMargins(8, 8, 8, 8)
+        form = self.form = FormRows()
+        form.setMinimumWidth(330)
+        around.addWidget(form)
+        around.addStretch(1)
+        self.tabs.addTab(page, "Position")
 
-        box, inside = group("Type")
         self.kind = SegmentedControl(
             [(k, KIND_ICONS[k], "%s - %s" % (KIND_LABELS[k], KIND_HINTS[k]))
              for k in TYPES])
         self.kind.changed.connect(self._kind_changed)
-        inside.addWidget(self.kind)
-        grid.addWidget(box, 0, 0)
+        # the signs, and in words the one chosen
+        self.kind_said = QtWidgets.QLabel()
+        form.add("Relationship", _said(self.kind, self.kind_said))
 
-        box, inside = group("Selections")
-        self.first = NumberPick("First selection", 1)
+        self.first = NumberPick("First reference", 1)
         self.first.set_mark(PICK_COLOURS[0])
         self.first.pick_toggled.connect(
             lambda on: self.arm(self.first if on else None))
-        self.second = NumberPick("Second selection", 2)
+        self.second = NumberPick("Second reference", 2)
         self.second.set_mark(PICK_COLOURS[1])
         self.second.pick_toggled.connect(
             lambda on: self.arm(self.second if on else None))
         # an angle measured one way round has an axis to turn about: then
         # 350 is not 10, and it can be driven round and round
-        self.axis = NumberPick("Reference vector", 3, needed=False)
+        self.axis = NumberPick("Pick an axis", 3, needed=False)
         self.axis.tip = ("An axis, a round face or a flat one square to "
                          "the first pick: the angle is then measured one "
                          "way round, past 180 and 360. Leave it empty and "
@@ -215,39 +234,16 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.axis.words_changed()
         self.axis.pick_toggled.connect(
             lambda on: self.arm(self.axis if on else None))
-        inside.addLayout(row(self.first, self.second, self.axis))
-        grid.addWidget(box, 0, 1)
-
-        held = QtWidgets.QVBoxLayout()
-        self.offset_label = QtWidgets.QLabel("Offset")
-        held.addWidget(self.offset_label)
-        self.offset = ExpressionEdit("0", DocumentView(self.doc), "mm",
-                                     compact=True)
-        self.offset.changed.connect(self._changed)
-        held.addWidget(self.offset)
-        self.suppress = QtWidgets.QCheckBox("Suppress")
-        self.suppress.toggled.connect(lambda _on: self._changed())
-        self.predict = QtWidgets.QCheckBox()
-        self.predict.setIcon(dots_icon("spacing"))
-        self.predict.setToolTip("Predict Offset and Orientation: the value "
-                                "starts at how far apart the two are now")
-        self.predict.setAccessibleName("Predict Offset and Orientation")
-        held.addLayout(row(self.suppress, None, self.predict))
-        self.show_it = QtWidgets.QCheckBox()
-        self.show_it.setIcon(icons.icon("pp_eye", 20))
-        self.show_it.setToolTip("Show Preview: move the components as soon "
-                                "as both are picked")
-        self.show_it.setAccessibleName("Show Preview")
-        self.show_it.setChecked(True)
-        self.show_it.toggled.connect(lambda _on: self._changed())
-        held.addWidget(self.show_it)
-        held.addStretch(1)
-        grid.addLayout(held, 1, 0)
+        form.add("Between", self.first)
+        form.add("And", self.second)
+        form.add("Turns about", self.axis)
 
         # Flush is not a type of its own, it is the other answer to a mate,
         # and putting it here rather than in the row above is what makes the
         # arrows in the viewport mean something
-        self.solution_box, inside = group("Solution")
+        self.solution_box = QtWidgets.QWidget()
+        inside = QtWidgets.QVBoxLayout(self.solution_box)
+        inside.setContentsMargins(0, 0, 0, 0)
         self.solution = SegmentedControl(
             [(s, KIND_ICONS[s], "%s - %s" % (KIND_LABELS[s],
                                              SOLUTION_HINTS[s]))
@@ -264,11 +260,47 @@ class ConstraintDialog(QtWidgets.QDialog):
                  for k, w in enumerate(words)], big=True)
             way.changed.connect(lambda k: self.flip.setChecked(k == "1"))
             inside.addWidget(way)
-        inside.addStretch(1)
-        grid.addWidget(self.solution_box, 1, 1)
-        grid.setColumnStretch(1, 1)
+        self.way_said = QtWidgets.QLabel()
+        self.alignment = _said(self.solution_box, self.way_said)
+        form.add("Alignment", self.alignment)
 
-        # one constraint's value from another's, on Inventor's own tab
+        self.offset = ExpressionEdit("0", DocumentView(self.doc), "mm",
+                                     compact=True)
+        self.offset.changed.connect(self._changed)
+        form.add("Offset", self.offset)
+        self.predict = QtWidgets.QCheckBox("Start from where they are now")
+        self.predict.setToolTip("The value starts at how far apart the two "
+                                "are, so nothing jumps")
+        form.add("", self.predict)
+
+        form.add_section("Limits", folded=not (self.constraint.high
+                                               or self.constraint.low))
+        self.limits = {}
+        for key, words in (("high", "Maximum"), ("low", "Minimum")):
+            on = QtWidgets.QCheckBox()
+            on.setAccessibleName(words)
+            value = ExpressionEdit("0", DocumentView(self.doc), "mm",
+                                   compact=True)
+            value.setEnabled(False)
+            on.toggled.connect(value.setEnabled)
+            on.toggled.connect(lambda _on: self._changed())
+            value.changed.connect(self._changed)
+            holder = QtWidgets.QWidget()
+            line = QtWidgets.QHBoxLayout(holder)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(on)
+            line.addWidget(value, 1)
+            form.add(words, holder)
+            self.limits[key] = (on, value)
+        self.fold = form.add_section("Constraint options", folded=True)
+        self.name = QtWidgets.QLineEdit()
+        form.add("Name", self.name)
+        self.suppress = QtWidgets.QCheckBox("Suppress")
+        self.suppress.setToolTip("Kept, but it holds nothing for now")
+        self.suppress.toggled.connect(lambda _on: self._changed())
+        form.add("", self.suppress)
+
+        # one constraint's value from another's
         self.motion = None
         self.motion_page = QtWidgets.QWidget()
         self.motion_layout = QtWidgets.QVBoxLayout(self.motion_page)
@@ -276,65 +308,36 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.tabs.currentChanged.connect(self._tab_changed)
         if self.assemble or not self.is_new:
             self.tabs.setTabVisible(1, False)
+            self.tabs.tabBar().hide()
 
         self.status = QtWidgets.QLabel("")
         self.status.setProperty("hint", True)
         self.status.setWordWrap(True)
         self.status.setMinimumHeight(30)
-        self.status.setFixedWidth(330)
+        self.status.setFixedWidth(346)
         root.addWidget(self.status)
 
-        self.ok_button = QtWidgets.QPushButton("OK")
+        self.ok_button = QtWidgets.QPushButton(
+            "Add constraint" if self.is_new else "OK")
         self.ok_button.setProperty("primary", True)
         self.ok_button.setDefault(True)
         self.cancel_button = QtWidgets.QPushButton("Cancel")
-        self.apply_button = QtWidgets.QPushButton("Apply")
+        self.apply_button = QtWidgets.QPushButton("Add, then next")
         self.apply_button.setToolTip(
             "Keep this constraint and start another of the same kind")
-        self.fold = QtWidgets.QPushButton(">>")
-        self.fold.setProperty("slim", True)
-        self.fold.setToolTip("More: its name and its limits")
+        self.apply_button.setVisible(self.is_new)
         buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(self.apply_button)
         buttons.addStretch(1)
-        for b in (self.ok_button, self.cancel_button, self.apply_button,
-                  self.fold):
-            b.setAutoDefault(b is self.ok_button)
+        for b in (self.cancel_button, self.ok_button):
             buttons.addWidget(b)
+        for b in (self.ok_button, self.cancel_button, self.apply_button):
+            b.setAutoDefault(b is self.ok_button)
         root.addLayout(buttons)
 
-        self.more = QtWidgets.QWidget()
-        inside = QtWidgets.QVBoxLayout(self.more)
-        inside.setContentsMargins(0, 0, 0, 0)
-        inside.addWidget(QtWidgets.QLabel("Name"))
-        self.name = QtWidgets.QLineEdit()
-        self.name.setMaximumWidth(210)
-        inside.addWidget(self.name)
-        box, limits = group("Limits")
-        self.limits = {}
-        for key, words in (("high", "Maximum"), ("low", "Minimum")):
-            on = QtWidgets.QCheckBox(words)
-            value = ExpressionEdit("0", DocumentView(self.doc), "mm",
-                                   compact=True)
-            value.setEnabled(False)
-            value.setMaximumWidth(200)
-            on.toggled.connect(value.setEnabled)
-            on.toggled.connect(lambda _on: self._changed())
-            value.changed.connect(self._changed)
-            limits.addWidget(on)
-            limits.addWidget(value)
-            self.limits[key] = (on, value)
-        inside.addWidget(box)
-        self.more.hide()
-        root.addWidget(self.more)
-
-        self.fold.clicked.connect(self._fold)
         self.apply_button.clicked.connect(self.apply_and_continue)
         self.ok_button.clicked.connect(self.commit)
         self.cancel_button.clicked.connect(self.cancel)
-
-    def _fold(self) -> None:
-        self.more.setVisible(self.more.isHidden())
-        self.fold.setText(">>" if self.more.isHidden() else "<<")
 
     def _load(self) -> None:
         c = self.constraint
@@ -360,8 +363,6 @@ class ConstraintDialog(QtWidgets.QDialog):
         """Motion: what makes one constraint's value follow another's."""
         from .asm5_ui import MotionDialog
         on = index == 1
-        self.fold.setEnabled(not on)
-        self.more.setVisible(not on and self.fold.text() == "<<")
         if on:
             self.arm(None)
             self.status.setText("")
@@ -409,6 +410,9 @@ class ConstraintDialog(QtWidgets.QDialog):
     def _flipped(self, on: bool) -> None:
         for way in self.ways.values():
             way.set_value("1" if on else "0")
+        kind = self.constraint.kind
+        if kind in FLIP_LABELS:
+            self.way_said.setText(FLIP_LABELS[kind][on])
         self._changed()
 
     def _kind_changed(self, chosen: str) -> None:
@@ -432,14 +436,13 @@ class ConstraintDialog(QtWidgets.QDialog):
         for _on, value in self.limits.values():
             value.set_unit(self.offset.unit)
         self.offset._validate()
-        self.offset_label.setText(OFFSET_LABELS.get(kind, "Offset"))
+        self.form.set_label(self.offset, OFFSET_LABELS.get(kind, "Offset"))
 
         self.solution.setVisible(kind in SOLUTIONS)
         # parallel holds a direction and nothing else, so it has no value
-        self.offset.setVisible(kind != PARALLEL)
-        self.offset_label.setVisible(kind != PARALLEL)
-        self.predict.setVisible(kind in (MATE, FLUSH, ANGLE))
-        self.axis.setVisible(kind == ANGLE)
+        self.form.set_visible(self.offset, kind != PARALLEL)
+        self.form.set_visible(self.predict, kind in (MATE, FLUSH, ANGLE))
+        self.form.set_visible(self.axis, kind == ANGLE)
         if kind != ANGLE:
             self.constraint.about = None
 
@@ -447,7 +450,11 @@ class ConstraintDialog(QtWidgets.QDialog):
             way.setVisible(key == kind)
             way.set_value("1" if self.flip.isChecked() else "0")
         # an angle has the one solution
-        self.solution_box.setVisible(kind != ANGLE)
+        self.form.set_visible(self.alignment, kind != ANGLE)
+        self.kind_said.setText(KIND_LABELS[type_of(kind)])
+        self.way_said.setText(
+            FLIP_LABELS[kind][self.flip.isChecked()] if kind in FLIP_LABELS
+            else KIND_LABELS[kind])
         self._show_arrows()
 
     def _sync_fields(self) -> None:
@@ -764,7 +771,8 @@ class ConstraintDialog(QtWidgets.QDialog):
                 self.ok_button.setEnabled(True)
                 self.apply_button.setEnabled(True)
                 self.status.setStyleSheet("color: %s;" % C.text_dim)
-                self.status.setText("Preview is off: OK or Apply places it.")
+                self.status.setText("Preview is off: nothing moves until it "
+                                    "is added.")
                 return
             self.doc.add_constraint(self.constraint)
             self._live = True
@@ -1054,7 +1062,7 @@ class CreateComponentDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, doc) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Create In-Place Component")
+        self.setWindowTitle("Create Component")
         self.setWindowIcon(icons.icon("create_part", 24))
         self.setMinimumWidth(480)
         folder = os.path.dirname(os.path.abspath(doc.path))
@@ -1064,12 +1072,15 @@ class CreateComponentDialog(QtWidgets.QDialog):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(12, 12, 12, 10)
         root.setSpacing(6)
-        root.addWidget(QtWidgets.QLabel("New Component Name"))
+        root.addLayout(heading("Create Component", "create_part",
+                               "A new part made here, in its place in the "
+                               "assembly"))
+        root.addWidget(QtWidgets.QLabel("Name"))
         self.name = QtWidgets.QLineEdit("Part%d" % n)
         self.name.selectAll()
         self.name.setMaximumWidth(260)
         root.addWidget(self.name)
-        root.addWidget(QtWidgets.QLabel("New File Location"))
+        root.addWidget(QtWidgets.QLabel("Saved in"))
         self.folder = QtWidgets.QLineEdit(folder)
         browse = QtWidgets.QToolButton()
         browse.setObjectName("FormButton")
@@ -1079,7 +1090,7 @@ class CreateComponentDialog(QtWidgets.QDialog):
         browse.clicked.connect(self._browse)
         root.addLayout(row(self.folder, browse, stretch=False))
         self.constrain = QtWidgets.QCheckBox(
-            "Constrain sketch plane to selected face or plane")
+            "Keep it flush to the face it starts on")
         self.constrain.setToolTip("The new part stays flush to the face or "
                                   "plane its first sketch goes on")
         self.constrain.setChecked(True)
@@ -1094,6 +1105,8 @@ class CreateComponentDialog(QtWidgets.QDialog):
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.button(QtWidgets.QDialogButtonBox.Ok).setProperty(
             "primary", True)
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText(
+            "Create component")
         buttons.accepted.connect(self._ok)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)

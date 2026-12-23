@@ -15,8 +15,9 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..core import bom, drawing as dwg, hlr, titleblocks, viewsetup
 from ..core.drawing import (AUXILIARY, BASE, DETAIL, SECTION, WITH_HIDDEN)
 from . import icons
-from .cadform import group, row
+from .cadform import group, heading, row
 from .theme import C
+from .widgets import FormRows
 
 STYLES = ((WITH_HIDDEN, "view_hidden", "Hidden Line"),
           (dwg.VISIBLE_ONLY, "view_visible", "Hidden Line Removed"),
@@ -26,8 +27,8 @@ STYLES = ((WITH_HIDDEN, "view_hidden", "Hidden Line"),
 # ------------------------------------------------------------ the pieces
 
 class DrawForm(QtWidgets.QDialog):
-    """A window with Inventor's bottom row: the question mark on the left,
-    OK and Cancel on the right."""
+    """A window of the drawing's: its heading, its rows, and on the right
+    under them Cancel and the button that does it."""
 
     def __init__(self, parent, title: str, help_text: str = "",
                  icon: str = "") -> None:
@@ -38,12 +39,15 @@ class DrawForm(QtWidgets.QDialog):
         self.root = QtWidgets.QVBoxLayout(self)
         self.root.setContentsMargins(12, 12, 12, 10)
         self.root.setSpacing(9)
-        self._help_text = help_text
+        self.root.addLayout(heading(title, icon, help_text))
 
-    def finish(self, *extra: QtWidgets.QWidget) -> None:
-        """The bottom row, with any buttons of the window's own first."""
-        self.buttons = bottom_row(self, self.root, self._help_text, *extra)
+    def finish(self, *extra: QtWidgets.QWidget, does: str = "") -> None:
+        """The bottom row, with any buttons of the window's own first;
+        ``does``, what OK is called here."""
+        self.buttons = bottom_row(self, self.root, "", *extra)
         self.ok = self.buttons.button(QtWidgets.QDialogButtonBox.Ok)
+        if does:
+            self.ok.setText(does)
 
 
 def bottom_row(dialog, root, help_text: str = "",
@@ -143,31 +147,6 @@ def labelled(text: str, widget: QtWidgets.QWidget) -> QtWidgets.QVBoxLayout:
 
 # --------------------------------------------------------- Edit Dimension
 
-class MethodList(QtWidgets.QListWidget):
-    """The tolerance methods, listed; asked and set as a combo box is."""
-
-    currentIndexChanged = QtCore.Signal(int)
-
-    def __init__(self, items: Sequence[Tuple[str, str]]) -> None:
-        super().__init__()
-        for key, label in items:
-            item = QtWidgets.QListWidgetItem(label)
-            item.setData(QtCore.Qt.UserRole, key)
-            self.addItem(item)
-        self.currentRowChanged.connect(self.currentIndexChanged)
-
-    def findData(self, key) -> int:
-        return next((i for i in range(self.count())
-                     if self.item(i).data(QtCore.Qt.UserRole) == key), -1)
-
-    def setCurrentIndex(self, index: int) -> None:
-        self.setCurrentRow(index)
-
-    def currentData(self):
-        item = self.currentItem()
-        return item.data(QtCore.Qt.UserRole) if item is not None else ""
-
-
 class PrecisionBox(QtWidgets.QComboBox):
     """Decimals as Inventor writes them, 2.12 for two; the drawing's own
     when none is picked (-1)."""
@@ -201,9 +180,8 @@ SYMBOLS = ("\u2300", "\u00b0", "\u00b1", "\u00d7", "\u2334", "\u2335",
 
 
 class DimensionDialog(DrawForm):
-    """Inventor's Edit Dimension: Text, with <<>> where the value goes,
-    and Precision and Tolerance, the methods listed on the left and the
-    decimals on the right."""
+    """Edit Dimension: how it will read on top, then its value, its
+    tolerance and its looks, each on a page."""
 
     TOLERANCES = (("", "Default"), ("basic", "Basic"),
                   ("reference", "Reference"), ("symmetric", "Symmetric"),
@@ -218,7 +196,12 @@ class DimensionDialog(DrawForm):
         self.doc, self.sheet, self.note = doc, sheet, note
         view = sheet.view(note.view)
         self.scale = doc.view_scale(sheet, view) if view else 1.0
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(430)
+        self.preview = QtWidgets.QLabel()
+        self.preview.setObjectName("Preview")
+        self.preview.setAlignment(QtCore.Qt.AlignCenter)
+        self.preview.setMinimumHeight(58)
+        self.root.addWidget(self.preview)
         tabs = self.tabs = QtWidgets.QTabWidget()
         self.root.addWidget(tabs)
 
@@ -250,104 +233,83 @@ class DimensionDialog(DrawForm):
         self.height.setSuffix(" mm")
         self.height.setSpecialValueText("By Style")
         self.height.setValue(note.size or 0.0)
-        lay.addLayout(row("Text Height", self.height))
-        lay.addStretch(1)
-        tabs.addTab(page, "Text")
-
-        page = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(page)
-        top = QtWidgets.QHBoxLayout()
         import copy
         bare = copy.copy(note)
         bare.text = bare.prefix = bare.suffix = bare.tolerance = ""
-        self.model_value = QtWidgets.QLineEdit(bare.caption(self.scale))
-        self.model_value.setReadOnly(True)
-        self.model_value.setEnabled(False)
-        self.model_value.setMaximumWidth(110)
+        form = FormRows()
+        self.model_value = QtWidgets.QLabel(bare.caption(self.scale))
+        form.add("Measured", self.model_value)
+        self.instead = QtWidgets.QCheckBox("Show something else instead")
+        self.instead.setChecked(bool(note.text))
+        form.add("", self.instead)
         self.shown = QtWidgets.QLineEdit(note.text)
         self.shown.setPlaceholderText("shown instead")
-        self.shown.setMaximumWidth(130)
-        self.instead = QtWidgets.QCheckBox("Override Displayed Value")
-        self.instead.setChecked(bool(note.text))
-        self.shown.setEnabled(bool(note.text))
-        self.instead.toggled.connect(self.shown.setEnabled)
-        for w in (self.model_value, QtWidgets.QLabel("Model Value"),
-                  self.shown, self.instead):
-            top.addWidget(w)
-        top.addStretch(1)
-        lay.addLayout(top)
-        sides = QtWidgets.QHBoxLayout()
-        lay.addLayout(sides)
+        form.add("Shown", self.shown)
+        form.set_visible(self.shown, bool(note.text))
+        self.instead.toggled.connect(
+            lambda on: form.set_visible(self.shown, on))
+        lay.addWidget(form)
+        lay.addStretch(1)
+        tabs.addTab(page, "Value")
 
-        box, inner = group("Tolerance Method")
-        self.method = MethodList(self.TOLERANCES)
-        self.method.setFixedHeight(128)
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        form = self.tolerance_rows = FormRows()
+        self.method = QtWidgets.QComboBox()
+        for key, words in self.TOLERANCES:
+            self.method.addItem(words, key)
         self.method.setCurrentIndex(max(0, self.method.findData(
             note.tolerance)))
-        inner.addWidget(self.method)
+        form.add("Method", self.method)
         self.upper = QtWidgets.QDoubleSpinBox()
         self.lower = QtWidgets.QDoubleSpinBox()
-        for spin, value in ((self.upper, note.upper), (self.lower,
-                                                       note.lower)):
+        for spin, value, sign, words in (
+                (self.upper, note.upper, "+ ", "Upper"),
+                (self.lower, note.lower, "\u2212 ", "Lower")):
             spin.setRange(-1000.0, 1000.0)
             spin.setDecimals(4)
             spin.setSingleStep(0.01)
+            spin.setPrefix(sign)
             spin.setValue(value)
+            form.add(words, spin)
         self.hole, self.shaft = QtWidgets.QComboBox(), QtWidgets.QComboBox()
-        for combo, fits in ((self.hole, HOLE_FITS), (self.shaft,
-                                                     SHAFT_FITS)):
+        for combo, fits, words in ((self.hole, HOLE_FITS, "Hole"),
+                                   (self.shaft, SHAFT_FITS, "Shaft")):
             combo.setEditable(True)
             combo.addItem("")
             combo.addItems(fits)
-            combo.setMinimumWidth(80)
+            form.add(words, combo)
         self._set_fit(note.fit)
-        grid = QtWidgets.QGridLayout()
-        grid.setHorizontalSpacing(8)
-        for col, (name, widget) in enumerate((("Upper", self.upper),
-                                              ("Hole", self.hole))):
-            grid.addWidget(QtWidgets.QLabel(name), 0, col + 1)
-            grid.addWidget(widget, 1, col + 1)
-        for col, (name, widget) in enumerate((("Lower", self.lower),
-                                              ("Shaft", self.shaft))):
-            grid.addWidget(QtWidgets.QLabel(name), 2, col + 1)
-            grid.addWidget(widget, 3, col + 1)
-        grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(2, 1)
-        grid.addWidget(QtWidgets.QLabel("+"), 1, 0)
-        grid.addWidget(QtWidgets.QLabel("\u2212"), 3, 0)
-        inner.addLayout(grid)
-        sides.addWidget(box, 3)
-
-        box, inner = group("Precision")
-        self.precision = PrecisionBox(note.precision)
-        inner.addLayout(labelled("Primary Unit", self.precision))
-        inner.addSpacing(6)
-        self.from_model_btn = QtWidgets.QPushButton("From the Model")
+        self.from_model_btn = QtWidgets.QPushButton("Take it from the model")
         self.from_model_btn.setAutoDefault(False)
         self.from_model_btn.setToolTip(
             "The tolerance the part gave the parameter this size is")
         self.from_model_btn.clicked.connect(self.from_model)
-        inner.addWidget(self.from_model_btn)
+        form.add("", self.from_model_btn)
         self.model_said = QtWidgets.QLabel("")
         self.model_said.setProperty("hint", True)
         self.model_said.setWordWrap(True)
-        inner.addWidget(self.model_said)
-        inner.addStretch(1)
-        sides.addWidget(box, 2)
-        tabs.addTab(page, "Precision and Tolerance")
+        form.add("", self.model_said)
+        lay.addWidget(form)
+        lay.addStretch(1)
+        tabs.addTab(page, "Tolerance")
 
-        self.preview = QtWidgets.QLabel()
-        self.preview.setAlignment(QtCore.Qt.AlignCenter)
-        font = self.preview.font()
-        font.setPointSizeF(font.pointSizeF() * 1.4)
-        self.preview.setFont(font)
-        self.root.addWidget(self.preview)
-        style = QtWidgets.QPushButton("Dimension Style...")
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        form = FormRows()
+        self.precision = PrecisionBox(note.precision)
+        form.add("Decimals", self.precision)
+        form.add("Text height", self.height)
+        style = QtWidgets.QPushButton("Style of every dimension...")
         style.setAutoDefault(False)
         style.setToolTip("The drawing's dimension style: text height, "
                          "arrows and line, for every dimension on it")
         style.clicked.connect(self._edit_style)
-        self.finish(style)
+        form.add("", style)
+        lay.addWidget(form)
+        lay.addStretch(1)
+        tabs.addTab(page, "Appearance")
+        self.finish()
 
         for widget in (self.words, self.shown):
             widget.textChanged.connect(lambda _t: self._show())
@@ -393,11 +355,13 @@ class DimensionDialog(DrawForm):
     def _show(self) -> None:
         import copy
         method = self.method.currentData() or ""
-        self.upper.setEnabled(method in ("symmetric", "deviation",
-                                         "limits"))
-        self.lower.setEnabled(method in ("deviation", "limits"))
+        # only what the method asks for
+        rows = self.tolerance_rows
+        rows.set_visible(self.upper, method in ("symmetric", "deviation",
+                                                "limits"))
+        rows.set_visible(self.lower, method in ("deviation", "limits"))
         for box in (self.hole, self.shaft):
-            box.setEnabled(method == "fit")
+            rows.set_visible(box, method == "fit")
         trial = copy.copy(self.note)
         self._settled(trial)
         self.preview.setText(trial.caption(self.scale))
@@ -508,7 +472,8 @@ class SheetDialog(DrawForm):
 
     def __init__(self, parent, doc, sheet) -> None:
         super().__init__(parent, "Edit Sheet",
-                         "The page, its border and its title block")
+                         "The page, its border and its title block",
+                         "doc_drawing")
         self.doc = doc
         self.sheet = sheet
         top = QtWidgets.QHBoxLayout()
@@ -815,7 +780,9 @@ class SymbolDialog(DrawForm):
                           dwg.WELD: "Under the line is the arrow side, over "
                           "it the other side. Size before the weld, length "
                           "after it."}.get(kind, "The letter this datum "
-                                           "goes by"))
+                                           "goes by"),
+                         {dwg.SURFACE: "an_surface", dwg.FCF: "an_fcf",
+                          dwg.WELD: "an_weld"}.get(kind, "an_datum"))
         self.kind = kind
         {dwg.SURFACE: self._surface, dwg.FCF: self._frame,
          dwg.WELD: self._weld}.get(kind, lambda: self._datum(letter))()
@@ -1126,63 +1093,71 @@ class SymbolDialog(DrawForm):
 
 # ------------------------------------------------------ views, placed
 
+def view_rows(box, form: FormRows, name: str, scale: float, label: bool,
+              told: bool, style: str) -> None:
+    """The rows every view has: what it is called, its scale, its looks."""
+    form.add_section("Identification")
+    box.name = form.add("Name", QtWidgets.QLineEdit(name))
+    box.show_label = QtWidgets.QCheckBox("Label under it")
+    box.show_label.setChecked(label)
+    box.show_scale = QtWidgets.QCheckBox("With its scale")
+    box.show_scale.setChecked(told)
+    shown = QtWidgets.QWidget()
+    line = row(box.show_label, box.show_scale)
+    line.setContentsMargins(0, 0, 0, 0)
+    shown.setLayout(line)
+    form.add("Show", shown)
+    form.add_section("Appearance")
+    box.scale = scale_box(scale)
+    held = QtWidgets.QWidget()
+    box.scale_line = row(box.scale, stretch=False)
+    box.scale_line.setContentsMargins(0, 0, 0, 0)
+    box.scale_line.setStretch(0, 1)
+    held.setLayout(box.scale_line)
+    form.add("Scale", held)
+    box.style_keys = StyleButtons(style)
+    form.add("Style", box.style_keys)
+
+
 class ViewDialog(DrawForm):
-    """The window for a view that is not a base view: View / Scale Label
-    and Style, as Inventor's Section, Detail and Auxiliary View have them,
-    and what is this view's own under them."""
+    """The window for a view that is not a base view: where it is taken
+    from, what it is called, its looks, and under them its own."""
 
     def __init__(self, parent, doc, sheet, view) -> None:
         super().__init__(parent, view.label, "A view taken from another "
                          "has that one's scale and style until it is given "
-                         "its own")
+                         "its own", {SECTION: "dv_section",
+                                     DETAIL: "dv_detail",
+                                     AUXILIARY: "dv_auxiliary"}.get(
+                                         view.kind, "dv_base"))
         self.doc = doc
         self.sheet = sheet
         self.view = view
-        top = QtWidgets.QHBoxLayout()
-        self.root.addLayout(top)
-
-        box, inner = group("View / Scale Label")
-        pair = QtWidgets.QHBoxLayout()
-        self.name = QtWidgets.QLineEdit(
-            view.letter if view.kind in (SECTION, DETAIL) and view.letter
-            else view.name)
-        pair.addLayout(labelled("View Identifier", self.name))
-        self.scale = scale_box(doc.view_scale(sheet, view))
-        pair.addLayout(labelled("Scale", self.scale))
-        inner.addLayout(pair)
-        self.show_label = picture_button("bulb", "Show the label", 18)
-        self.show_label.setChecked(view.label_visible)
-        self.show_scale = QtWidgets.QToolButton()
-        self.show_scale.setObjectName("FormButton")
-        self.show_scale.setCheckable(True)
-        self.show_scale.setText("1:1")
-        self.show_scale.setToolTip("Show the scale under it")
-        self.show_scale.setAccessibleName("Show the scale")
-        self.show_scale.setChecked(view.scale_visible)
+        form = self.form = FormRows()
+        form.setMinimumWidth(320)
+        self.root.addWidget(form)
+        source = sheet.view(view.parent) if view.parent else None
+        if source is not None:
+            form.add("Taken from", QtWidgets.QLabel(source.label))
+        view_rows(self, form, view.letter if view.kind in (SECTION, DETAIL)
+                  and view.letter else view.name,
+                  doc.view_scale(sheet, view), view.label_visible,
+                  view.scale_visible, doc.view_display(sheet, view))
         # A view taken from another has that one's scale, locked, unless
-        # it is given one of its own: the box says which, as Inventor's
+        # it is given one of its own: the box says which
         self.own_scale = QtWidgets.QCheckBox("Its own scale")
         self.own_scale.setToolTip("Off, it is the base view's")
-        line = row(self.show_label, self.show_scale)
         if view.parent:
             self.own_scale.setChecked(view.scale > 0)
             self.scale.setEnabled(view.scale > 0)
             self.own_scale.toggled.connect(self.scale.setEnabled)
-            line.insertWidget(2, self.own_scale)
-        inner.addLayout(line)
-        top.addWidget(box, 3)
-
-        box, inner = group("Style")
-        self.style_keys = StyleButtons(doc.view_display(sheet, view))
-        inner.addWidget(self.style_keys)
-        self.from_base = QtWidgets.QCheckBox("From the base view")
+            self.scale_line.addWidget(self.own_scale)
+        self.from_base = QtWidgets.QCheckBox("Same as the base view")
         self.from_base.setChecked(bool(view.parent) and not view.display)
-        self.from_base.setVisible(bool(view.parent))
         self.style_keys.changed.connect(
             lambda: self.from_base.setChecked(False))
-        inner.addWidget(self.from_base)
-        inner.addStretch(1)
-        top.addWidget(box, 2)
+        form.add("", self.from_base)
+        form.set_visible(self.from_base, bool(view.parent))
 
         self.orientation = QtWidgets.QComboBox()
         for key, label in sorted(hlr.ORIENTATION_LABELS.items()):
@@ -1191,11 +1166,12 @@ class ViewDialog(DrawForm):
             max(0, self.orientation.findData(view.orientation)))
         self.flat = None
         if view.kind == BASE:
-            self.root.addLayout(row("Orientation", self.orientation))
+            form.add_section("Model")
+            form.add("Seen from", self.orientation)
             self.flat = QtWidgets.QCheckBox(
                 "Flat pattern (sheet metal), with bend lines")
             self.flat.setChecked(view.flat)
-            self.root.addWidget(self.flat)
+            form.add("", self.flat)
 
         # only a section has cut faces, so only a section is asked
         self.hatch = QtWidgets.QCheckBox("Hatch the cut faces")
@@ -1210,9 +1186,9 @@ class ViewDialog(DrawForm):
         self.hatch.toggled.connect(self.pattern.setEnabled)
         self.pattern.setEnabled(view.hatch)
         if view.kind == SECTION:
-            box, inner = group("Section")
-            inner.addLayout(row(self.hatch, self.pattern))
-            self.root.addWidget(box)
+            form.add_section("Section")
+            form.add("", self.hatch)
+            form.add("Pattern", self.pattern)
         self.finish()
 
     def _setup(self):
@@ -1265,7 +1241,10 @@ class PlaceViewForm(DrawForm):
 
     def __init__(self, tool, kind: str, enlarge: float = 1.0) -> None:
         super().__init__(tool.controller.host, self.NAMES[kind],
-                         "Click on the sheet where the view goes, or OK")
+                         "Click on the sheet where the view goes, or press "
+                         "Place view", {SECTION: "dv_section",
+                                        DETAIL: "dv_detail"}.get(
+                                            kind, "dv_auxiliary"))
         self.tool, self.kind = tool, kind
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
                             | QtCore.Qt.WindowCloseButtonHint)
@@ -1275,35 +1254,16 @@ class PlaceViewForm(DrawForm):
                               tool.view)
         self.enlarge = enlarge
         self._was_scale = doc.view_scale(sheet, parent) * enlarge
-        top = QtWidgets.QHBoxLayout()
-        self.root.addLayout(top)
-        box, inner = group("View / Scale Label")
-        pair = QtWidgets.QHBoxLayout()
         self._was_name = doc.next_letter() if kind != AUXILIARY else ""
-        self.name = QtWidgets.QLineEdit(self._was_name)
-        self.name.setMinimumWidth(110)
+        form = self.form = FormRows()
+        form.setMinimumWidth(320)
+        self.root.addWidget(form)
+        form.add("Taken from", QtWidgets.QLabel(parent.label))
+        view_rows(self, form, self._was_name, self._was_scale,
+                  kind != AUXILIARY, False, doc.view_display(sheet, parent))
         if kind == AUXILIARY:
             self.name.setPlaceholderText("Auxiliary")
-        pair.addLayout(labelled("View Identifier", self.name))
-        self.scale = scale_box(self._was_scale)
-        pair.addLayout(labelled("Scale", self.scale))
-        inner.addLayout(pair)
-        self.show_label = picture_button("bulb", "Show the label", 18)
-        self.show_label.setChecked(kind != AUXILIARY)
-        self.show_scale = QtWidgets.QToolButton()
-        self.show_scale.setObjectName("FormButton")
-        self.show_scale.setCheckable(True)
-        self.show_scale.setText("1:1")
-        self.show_scale.setToolTip("Show the scale under it")
-        self.show_scale.setAccessibleName("Show the scale")
-        inner.addLayout(row(self.show_label, self.show_scale))
-        top.addWidget(box, 3)
-        box, inner = group("Style")
-        self.style_keys = StyleButtons(doc.view_display(sheet, parent))
-        inner.addWidget(self.style_keys)
-        inner.addStretch(1)
-        top.addWidget(box, 2)
-        self.finish()
+        self.finish(does="Place view")
         self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
 
     def ready(self) -> None:
@@ -1343,7 +1303,7 @@ class BreakForm(DrawForm):
     def __init__(self, tool) -> None:
         super().__init__(tool.controller.host, "Break",
                          "Click the view where the part to leave out "
-                         "starts, then where it ends")
+                         "starts, then where it ends", "dv_break")
         self.tool = tool
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
                             | QtCore.Qt.WindowCloseButtonHint)
@@ -1428,10 +1388,10 @@ class PartsListDialog(DrawForm):
         self.source.setCurrentIndex(max(0, self.source.findData(table.view)))
         if views:
             box, inner = group("Source")
-            inner.addLayout(labelled("Select View", self.source))
+            inner.addLayout(labelled("View", self.source))
             self.root.addWidget(box)
 
-        box, inner = group("BOM Settings and Properties")
+        box, inner = group("What it lists")
         self.recurse = QtWidgets.QComboBox()
         self.recurse.addItem("Structured", False)
         self.recurse.addItem("Parts Only", True)
@@ -1439,11 +1399,11 @@ class PartsListDialog(DrawForm):
             "Structured, a sub-assembly is one line; Parts Only, its parts "
             "are listed instead of it")
         self.recurse.setCurrentIndex(1 if table.recurse else 0)
-        inner.addLayout(labelled("BOM View", self.recurse))
+        inner.addLayout(labelled("Parts", self.recurse))
         self.root.addWidget(box)
 
-        box, inner = group("Table Wrapping")
-        self.wrap = QtWidgets.QCheckBox("Enable Automatic Wrap")
+        box, inner = group("Wrapping")
+        self.wrap = QtWidgets.QCheckBox("Wrap a long list into columns")
         self.wrap_rows = QtWidgets.QSpinBox()
         self.wrap_rows.setRange(2, 200)
         self.wrap.setChecked(table.wrap_rows > 0)
@@ -1451,10 +1411,10 @@ class PartsListDialog(DrawForm):
         self.wrap_rows.setEnabled(table.wrap_rows > 0)
         self.wrap.toggled.connect(self.wrap_rows.setEnabled)
         inner.addWidget(self.wrap)
-        inner.addLayout(row("Maximum Rows", self.wrap_rows))
+        inner.addLayout(row("Rows in a column", self.wrap_rows))
         self.root.addWidget(box)
 
-        look, inner = group("Table Layout")
+        look, inner = group("Appearance")
         form = QtWidgets.QFormLayout()
         self.corner = QtWidgets.QComboBox()
         for key, label in (("bottom-right", "Bottom right"),
@@ -1485,7 +1445,7 @@ class PartsListDialog(DrawForm):
         inner.addWidget(self.auto_width)
         self.root.addWidget(look)
 
-        cols, inner = group("Column Chooser")
+        cols, inner = group("Columns")
         self.columns = QtWidgets.QListWidget()
         self.columns.setMaximumHeight(150)
         # then every custom property the listed parts carry, so a Vendor
@@ -1515,7 +1475,7 @@ class PartsListDialog(DrawForm):
         # its columns and its look are asked of a list that is there
         look.setVisible(not placing)
         cols.setVisible(not placing)
-        self.finish()
+        self.finish(does="Place list" if placing else "")
 
     def apply(self) -> None:
         table = self.table
@@ -1545,7 +1505,7 @@ class RevisionTableDialog(DrawForm):
     def __init__(self, parent, current: str = "") -> None:
         super().__init__(parent, "Revision Table",
                          "OK, then click where the table goes. Double-click "
-                         "it later to add revisions.")
+                         "it later to add revisions.", "revision_table")
         box, inner = group("Revision Index")
         self.alpha = QtWidgets.QRadioButton("Alpha")
         self.numeric = QtWidgets.QRadioButton("Numeric")
