@@ -973,6 +973,7 @@ class SymbolDialog(DrawForm):
     def _standing(self) -> None:
         """How it stands: turned, mirrored and how big (#368)."""
         box, inner = group("Placement")
+        self.standing = box
         self.turn = QtWidgets.QDoubleSpinBox(box)
         self.turn.setRange(-360.0, 360.0)
         self.turn.setSingleStep(15.0)

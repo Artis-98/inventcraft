@@ -203,9 +203,7 @@ class ModelAnnotateTool:
             self.host, dwg.DATUM_ID if kind == core.DATUM else dwg.FCF,
             note=SimpleNamespace(text=text))
         # how it is turned and how big is a sheet's business
-        for widget in (dialog.turn, dialog.flip, dialog.grow):
-            if dialog._form.indexOf(widget) >= 0:
-                dialog._form.setRowVisible(widget, False)
+        dialog.standing.hide()
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return ""
         said = dialog.values()["text"]

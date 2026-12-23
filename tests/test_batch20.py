@@ -628,7 +628,17 @@ def sketch_more(*clicks, tool="rect"):
     pump()
 
 
+
+
+def open_up(dialog):
+    """Every section open: the extras of a new feature start folded."""
+    for band in dialog.form._sections.values():
+        band.setChecked(True)
+    pump()
+
+
 dialog = sketched_rectangle(20.0, 10.0)
+open_up(dialog)
 check("Direction has Asymmetric", "asymmetric" in dialog.direction._buttons)
 check("Distance B stays out of the way until then",
       not dialog.distance2.isVisibleTo(dialog))
@@ -717,6 +727,7 @@ sketch_more((10, -5), (10, 15), tool="line")
 win.new_feature(ExtrudeFeature)
 pump()
 dialog = win._active_dialog
+open_up(dialog)
 check("an open profile offers Match Shape",
       dialog.match_row.isVisibleTo(dialog))
 dialog.match.setChecked(True)

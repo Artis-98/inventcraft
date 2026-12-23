@@ -378,9 +378,7 @@ seen = {}
 
 
 def run(dialog):
-    seen["rows"] = [dialog._form.isRowVisible(w)
-                    for w in (dialog.turn, dialog.flip, dialog.grow)
-                    if dialog._form.indexOf(w) >= 0]
+    seen["rows"] = [not dialog.standing.isHidden()]
     seen["words"] = dialog.values()["text"]
     return QtWidgets.QDialog.Accepted
 
