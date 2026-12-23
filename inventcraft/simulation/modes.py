@@ -116,10 +116,7 @@ def _most(a, b, count: int, near, direct: int = 100000
                        diag_pivot_thresh=0.0,
                        options={"SymmetricMode": True}).solve
     else:
-        ml = fe._grids(b, near)
-
-        def turn(f):
-            return ml.solve(f.ravel(), tol=1e-9, accel="cg", maxiter=400)
+        turn = fe._turner(b, near, 400, 1e-6)
     mu, v = sl.eigsh(a, count, b, which="LA", tol=1e-6, maxiter=25,
                      Minv=sl.LinearOperator(b.shape, turn, dtype=float),
                      v0=np.random.default_rng(1).standard_normal(n),

@@ -34,7 +34,8 @@ ICONS = {core.TEMPERATURE: "sim_temperature", core.HEATING: "sim_heat",
          core.COOLING: "sim_cooling",core.FIXED: "sim_fixed", core.PIN: "sim_pin",
          core.FRICTIONLESS: "sim_frictionless", core.FORCE: "sim_force",
          core.PRESSURE: "sim_pressure", core.MOMENT: "sim_moment",
-         core.BEARING: "sim_bearing"}
+         core.BEARING: "sim_bearing", core.WIND: "sim_wind",
+         core.WATER: "sim_water"}
 WHAT = {core.TEMPERATURE: "Keeps a face at a temperature, whatever heat "
                           "that takes",
         core.HEATING: "So many watts go in through a face, or come from all "
@@ -51,7 +52,11 @@ WHAT = {core.TEMPERATURE: "Keeps a face at a temperature, whatever heat "
         core.PRESSURE: "The same push on every square millimetre, square "
                        "to the face",
         core.MOMENT: "Turns a face about an axis",
-        core.BEARING: "A shaft pressing on one side of its hole"}
+        core.BEARING: "A shaft pressing on one side of its hole",
+        core.WIND: "Wind on the whole model: it pushes on what it meets and "
+                   "pulls on what is behind",
+        core.WATER: "Water or another liquid against the faces it wets: the "
+                    "deeper, the more it pushes"}
 WAYS = (("Square to the face", None), ("+X", (1, 0, 0)), ("-X", (-1, 0, 0)),
         ("+Y", (0, 1, 0)), ("-Y", (0, -1, 0)), ("+Z", (0, 0, 1)),
         ("-Z", (0, 0, -1)), ("Vector", "vector"))
@@ -113,7 +118,8 @@ class ItemDialog(QtWidgets.QDialog):
             core.Item(kind=kind, value={
                 core.PRESSURE: "1", core.MOMENT: "10",
                 core.TEMPERATURE: "60", core.HEATING: "5",
-                core.COOLING: "50"}.get(kind, "100"))
+                core.COOLING: "50", core.WIND: "30",
+                core.WATER: "500"}.get(kind, "100"))
         self.setWindowTitle(core.LABELS[self.item.kind])
         self.setWindowIcon(icons.icon(ICONS[self.item.kind], 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
@@ -126,12 +132,14 @@ class ItemDialog(QtWidgets.QDialog):
         kind = self.item.kind
         self.pick = SelectionField("Faces" if kind in core.HEATS + (
             core.FRICTIONLESS, core.PRESSURE, core.MOMENT, core.PIN,
-            core.BEARING) else "Location")
+            core.BEARING, core.WATER) else "Location")
         self.pick.set_picking(True)
         self.pick.cleared.connect(self.clear)
         self.pick.setToolTip(WHAT[kind] + ". Click one again to take it "
                              "off.")
         form.addRow(self.pick)
+        # the wind takes the whole model
+        form.setRowVisible(self.pick, kind != core.WIND)
         self.value = self.way = self.vector = None
         if self.item.sized:
             self.value = QtWidgets.QLineEdit(self.item.value)
@@ -140,11 +148,35 @@ class ItemDialog(QtWidgets.QDialog):
             row = QtWidgets.QHBoxLayout()
             row.addWidget(self.value, 1)
             row.addWidget(QtWidgets.QLabel(core.UNITS[kind]))
-            form.addRow("Magnitude", row)
+            form.addRow({core.WIND: "Speed", core.WATER: "Depth"}.get(
+                kind, "Magnitude"), row)
+            if kind == core.WATER:
+                self.value.setToolTip("From the surface down to the lowest "
+                                      "point of the faces picked")
             self.value.textChanged.connect(self.changed)
-        if self.item.is_load and kind != core.PRESSURE:
+        self.preset = self.number = None
+        if kind in (core.WIND, core.WATER):
+            wind = kind == core.WIND
+            held = self.item.factor if wind else self.item.density
+            self.preset = QtWidgets.QComboBox()
+            for text, data in core.SHAPES if wind else core.LIQUIDS:
+                self.preset.addItem(text, data)
+            self.preset.addItem("Other", None)
+            at = self.preset.findData(held)
+            self.preset.setCurrentIndex(
+                at if at >= 0 else self.preset.count() - 1)
+            self.number = QtWidgets.QLineEdit(held)
+            self.number.setToolTip(
+                "How much of the wind's push it takes: 2 for a long flat "
+                "bar, 1.3 for a box, 0.4 for a ball" if wind else
+                "Its weight, kg in a cubic metre")
+            form.addRow("Shape" if wind else "Liquid", self.preset)
+            form.addRow("Factor" if wind else "kg/m\u00b3", self.number)
+            self.preset.currentIndexChanged.connect(self.changed)
+            self.number.textChanged.connect(self.changed)
+        if self.item.is_load and kind not in (core.PRESSURE, core.WATER):
             self.way = QtWidgets.QComboBox()
-            for text, data in WAYS:
+            for text, data in WAYS[kind == core.WIND:]:
                 self.way.addItem({core.MOMENT: "About the face's axis",
                                   core.BEARING: "Across the hole"}.get(
                                       kind, text) if data is None else text,
@@ -152,9 +184,9 @@ class ItemDialog(QtWidgets.QDialog):
             self.vector = QtWidgets.QLineEdit("0, 0, -1")
             self.vector.setToolTip("X, Y, Z")
             if self.item.direction:
-                at = next((i for i, (_t, d) in enumerate(WAYS)
-                           if d == tuple(self.item.direction)),
-                          len(WAYS) - 1)
+                at = next((i for i in range(self.way.count())
+                           if self.way.itemData(i) == tuple(
+                               self.item.direction)), self.way.count() - 1)
                 self.way.setCurrentIndex(at)
                 self.vector.setText("%g, %g, %g" % self.item.direction)
             form.addRow("Direction", self.way)
@@ -179,7 +211,7 @@ class ItemDialog(QtWidgets.QDialog):
             self.whole.toggled.connect(self.changed)
             form.addRow("", self.whole)
         self.flip = None
-        if self.item.is_load:
+        if self.item.is_load and self.preset is None:
             self.flip = QtWidgets.QCheckBox("Flip direction")
             self.flip.setChecked(self.item.flip)
             self.flip.toggled.connect(self.changed)
@@ -232,6 +264,9 @@ class ItemDialog(QtWidgets.QDialog):
         item.name = self.name.text().strip()
         if self.value is not None:
             item.value = self.value.text().strip()
+        if self.preset is not None:
+            setattr(item, "factor" if item.kind == core.WIND else "density",
+                    self.preset.currentData() or self.number.text().strip())
         if self.air is not None:
             item.air = self.air.text().strip()
         if self.whole is not None:
@@ -258,16 +293,21 @@ class ItemDialog(QtWidgets.QDialog):
         """Why it cannot be kept yet, or nothing."""
         try:
             self.store()
+            doc = self.ui.doc
+            if self.item.kind == core.WIND:
+                core.weather_of(doc, self.ui.study, self.item)
+                return ""
             if not self.item.targets:
                 return "Click what it goes on."
-            doc = self.ui.doc
             shapes = [core.placed(doc, t) for t in self.item.targets]
             if None in shapes:
                 return "Something it was on is not there any more."
             core.check(self.item, shapes)
             if self.item.is_heat:
                 core.heat_of(doc, self.ui.study, self.item)
-            if self.item.is_load:
+            if self.item.kind == core.WATER:
+                core.weather_of(doc, self.ui.study, self.item)
+            elif self.item.is_load:
                 core.value_of(doc, self.item)
                 if self.item.kind != core.PRESSURE:
                     core.vector_of(doc, self.item, shapes)
@@ -279,6 +319,9 @@ class ItemDialog(QtWidgets.QDialog):
         if self.way is not None:
             free = self.way.currentData() == "vector"
             self.form.setRowVisible(self.vector, free)
+        if self.preset is not None:
+            self.form.setRowVisible(self.number,
+                                    self.preset.currentData() is None)
         n = len(self.item.targets)
         self.pick.set_count(n, {"face": "face", "edge": "edge",
                                 "vertex": "corner"}.get(
@@ -286,10 +329,22 @@ class ItemDialog(QtWidgets.QDialog):
         why = self.problem()
         self.ok.setEnabled(not why)
         self.again.setEnabled(not why)
-        self.said.setText(why)
+        self.said.setText(why or self.worth())
         self.said.setStyleSheet("color: %s;" % (
-            C.text_dim if not n else C.warn))
+            C.text_dim if not n or not why else C.warn))
         self.ui.preview(self.item)
+
+    def worth(self) -> str:
+        """What the wind or the water comes to."""
+        if self.item.kind == core.WIND:
+            got = core.weather_of(self.ui.doc, self.ui.study, self.item)
+            return "%.4g km/h, %.3g N on a square metre" % (
+                core.value_of(self.ui.doc, self.item) * 3.6,
+                got["push"] * got["factor"] * 1e6)
+        if self.item.kind == core.WATER:
+            got = core.weather_of(self.ui.doc, self.ui.study, self.item)
+            return "%.3g MPa at the bottom" % (got["per"] * got["depth"])
+        return ""
 
     def apply(self) -> bool:
         if self.problem():
@@ -908,6 +963,8 @@ class Simulation(QtCore.QObject):
                         self.viewport.draw_tint(shape, colour, False)
                 if item.is_load and shapes:
                     tops += self._arrows(item, shapes, colour, size * 0.12)
+                elif item.kind == core.WIND:
+                    tops += self._gusts(item, box, colour, size * 0.2)
             if self.study.gravity and self.study.kind != core.HEAT:
                 middle = [(box[i] + box[i + 3]) / 2 for i in range(3)]
                 tops += self.viewport.draw_arrow(
@@ -917,11 +974,31 @@ class Simulation(QtCore.QObject):
         self.viewport.on_top([d for d in tops if d is not None])
         self.viewport.redraw()
 
+    def _gusts(self, item, box, colour: str, length: float) -> List[Any]:
+        """The wind: arrows before the model, on their way to it."""
+        way = np.array(item.direction or (1, 0, 0), float)
+        way /= np.linalg.norm(way)
+        low, high = np.array(box[:3]), np.array(box[3:])
+        middle, half = (low + high) / 2, (high - low) / 2
+        across = np.cross(way, np.eye(3)[int(np.abs(way).argmin())])
+        across /= np.linalg.norm(across)
+        up = np.cross(way, across)
+        start = middle - way * (np.abs(way) @ half + length * 1.3)
+        out: List[Any] = []
+        for i in (-0.6, 0.6):
+            for j in (-0.6, 0.6):
+                at = start + across * (np.abs(across) @ half) * i \
+                    + up * (np.abs(up) @ half) * j
+                out += self.viewport.draw_arrow(
+                    tuple(at), tuple(way), colour, length,
+                    preview=False) or []
+        return out
+
     def _arrows(self, item, shapes, colour: str, length: float) -> List[Any]:
         out: List[Any] = []
         for shape in shapes:
             try:
-                if item.kind == core.PRESSURE:
+                if item.kind in (core.PRESSURE, core.WATER):
                     way = core.outward(shape)
                     if way is None:
                         continue

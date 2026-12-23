@@ -33,16 +33,25 @@ from ..core.params import evaluate
 FIXED, PIN, FRICTIONLESS = "fixed", "pin", "frictionless"
 FORCE, PRESSURE, MOMENT, BEARING = "force", "pressure", "moment", "bearing"
 CONSTRAINTS = (FIXED, PIN, FRICTIONLESS)
-LOADS = (FORCE, PRESSURE, MOMENT, BEARING)
+# wind on the whole of it, water that pushes more the deeper it is
+WIND, WATER = "wind", "water"
+LOADS = (FORCE, PRESSURE, MOMENT, BEARING, WIND, WATER)
+# how much a shape takes of the wind's push, all told (EN 1991-1-4)
+SHAPES = (("Box or cabinet", "1.3"), ("Flat sign or panel", "1.8"),
+          ("Round pole or tank", "1.2"))
+# kg/m3
+LIQUIDS = (("Water", "1000"), ("Sea water", "1025"), ("Oil", "900"))
+WINDY = 1.25                                        # kg/m3, air
 # where it is so warm, what warms it, what cools it
 TEMPERATURE, HEATING, COOLING = "temperature", "heat", "cooling"
 HEATS = (TEMPERATURE, HEATING, COOLING)
 LABELS = {TEMPERATURE: "Temperature", HEATING: "Heat Source",
           COOLING: "Cooling", FIXED: "Fixed", PIN: "Pin", FRICTIONLESS: "Frictionless",
           FORCE: "Force", PRESSURE: "Pressure", MOMENT: "Moment",
-          BEARING: "Bearing Load"}
+          BEARING: "Bearing Load", WIND: "Wind", WATER: "Water"}
 UNITS = {TEMPERATURE: "\u00b0C", HEATING: "W", COOLING: "W/m\u00b2K",
-         FORCE: "N", BEARING: "N", PRESSURE: "MPa", MOMENT: "N m"}
+         FORCE: "N", BEARING: "N", PRESSURE: "MPa", MOMENT: "N m",
+         WIND: "m/s", WATER: "mm"}
 GRAVITY = 9810.0                                    # mm/s2
 # parts this close are touching
 TOUCH = 0.01
@@ -102,6 +111,8 @@ class Item:
     whole: bool = False
     # how warm the air is that cools a face: "" is the study's
     air: str = ""
+    factor: str = "1.3"                 # of the wind's push, by its shape
+    density: str = "1000"               # of the water, kg/m3
 
     @property
     def is_heat(self) -> bool:
@@ -125,6 +136,10 @@ class Item:
                 out["direction"] = list(self.direction)
             if self.flip:
                 out["flip"] = True
+            if self.kind == WIND:
+                out["factor"] = self.factor
+            if self.kind == WATER:
+                out["density"] = self.density
         if self.is_heat:
             out["value"] = self.value
             if self.whole:
@@ -152,6 +167,8 @@ class Item:
                    axial=bool(d.get("axial", True)),
                    tangential=bool(d.get("tangential", False)),
                    whole=bool(d.get("whole")), air=str(d.get("air", "")),
+                   factor=str(d.get("factor", "1.3")),
+                   density=str(d.get("density", "1000")),
                    suppressed=bool(d.get("suppressed")))
 
 
@@ -415,7 +432,8 @@ def check(item: Item, shapes: Sequence[Any]) -> None:
     if item.kind in (PIN, BEARING) and (
             not only_faces or frame is None or not frame.radius):
         raise StudyError("%s goes on a round face: a hole or a shaft" % name)
-    if item.kind in (FRICTIONLESS, PRESSURE, MOMENT) + HEATS and not only_faces:
+    if item.kind in (FRICTIONLESS, PRESSURE, MOMENT, WATER) + HEATS \
+            and not only_faces:
         raise StudyError("%s goes on faces only" % name)
     if item.is_load and not only_faces and any(
             s.ShapeType() == TopAbs_FACE for s in shapes):
@@ -443,6 +461,31 @@ def number_of(document, words: str, name: str) -> float:
     except Exception as exc:                            # noqa: BLE001
         raise StudyError("%s: %r is not a size: %s" % (name, words, exc)) \
             from None
+
+
+def weather_of(document, study: Study, item: Item) -> Dict[str, Any]:
+    """Wind or water in numbers: N, mm, MPa; or a StudyError."""
+    size, name = value_of(document, item), item.name or LABELS[item.kind]
+    if not size > 0:
+        raise StudyError("%s: its %s has to be more than nothing" % (
+            name, "speed" if item.kind == WIND else "depth"))
+    if item.kind == WIND:
+        factor = number_of(document, item.factor, name + ", its shape")
+        if not factor > 0:
+            raise StudyError("%s: its shape factor has to be more than "
+                             "nothing" % name)
+        way = np.array(item.direction or (1, 0, 0), float)
+        return {"way": (way / np.linalg.norm(way)).tolist(),
+                "push": 0.5 * WINDY * size * size * 1e-6, "factor": factor}
+    down = np.array(study.down, float)
+    if not np.linalg.norm(down) > 0:
+        raise StudyError("%s needs to know which way is down: set it in "
+                         "Gravity" % name)
+    density = number_of(document, item.density, name + ", its density")
+    if not density > 0:
+        raise StudyError("%s has to weigh something" % name)
+    return {"depth": size, "per": density * GRAVITY * 1e-12,
+            "down": (down / np.linalg.norm(down)).tolist()}
 
 
 def heat_of(document, study: Study, item: Item) -> Dict[str, Any]:
@@ -771,7 +814,7 @@ def prepare(document, study: Study, folder: str) -> Job:
                 edges.append(_points_along(shape))
             else:
                 points.append(list(kernel.vertex_point(shape)))
-        if not shapes:
+        if not shapes and item.kind != WIND:
             raise StudyError("%s is on nothing: pick a face" % item.name)
         row: Dict[str, Any] = {"name": item.name, "kind": item.kind,
                                "faces": sorted(set(faces))}
@@ -780,8 +823,11 @@ def prepare(document, study: Study, folder: str) -> Job:
         if points:
             row["points"] = points
         check(item, shapes)
-        frame = _frame(shapes[0])
-        if item.is_heat:
+        frame = _frame(shapes[0]) if shapes else None
+        if item.kind in (WIND, WATER):
+            row.update(weather_of(document, study, item))
+            loads.append(row)
+        elif item.is_heat:
             row.update(heat_of(document, study, item))
             if item.kind == HEATING and item.whole:
                 row["bodies"] = sorted({

@@ -227,6 +227,89 @@ def _near_line(m, item, size) -> np.ndarray:
     return out
 
 
+def _in_sight(m, way) -> List[np.ndarray]:
+    """For each spot of the whole skin, whether what blows along ``way``
+    meets it first: nothing of the model stands before it."""
+    skin = Skin(m, np.unique(m["face"]))
+    side = np.eye(3)[int(np.abs(way).argmin())]
+    a = np.cross(way, side)
+    a /= np.linalg.norm(a)
+    b = np.cross(way, a)
+    x = m["x"]
+    flat = np.stack([x @ a, x @ b], 1)
+    low = flat[np.unique(skin.tris)].min(0)
+    fine = np.ptp(flat[np.unique(skin.tris)], axis=0).max() / 1000.0
+    wide = int(np.ptp(flat[np.unique(skin.tris)], axis=0)[1] / fine) + 3
+    first = np.full((1003, wide), np.inf)
+    size = np.linalg.norm(flat[skin.tris[:, [1, 2, 0]]]
+                          - flat[skin.tris[:, [0, 1, 2]]], axis=2).max(1)
+    steps = 2 ** np.ceil(np.log2(np.maximum(size / fine * 1.5, 1))
+                         ).astype(int)
+    for n in np.unique(steps):
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
+        inside = i + j <= n
+        u, w = i[inside] / n, j[inside] / n
+        at = np.stack([1 - u - w, u, w])
+        share = np.stack([at[k] * (2 * at[k] - 1) for k in range(3)]
+                         + [4 * at[p] * at[q] for p, q in TRI_EDGES])
+        some = skin.tris[steps == n]
+        for k in range(0, len(some), max(1, 1000000 // share.shape[1])):
+            p = np.einsum("tni,ns->tsi", x[some[k:k + max(
+                1, 1000000 // share.shape[1])]], share).reshape(-1, 3)
+            cell = ((np.stack([p @ a, p @ b], 1) - low) / fine + 0.5
+                    ).astype(int)
+            cell = np.clip(cell, 0, (1002, wide - 1))
+            np.minimum.at(first, (cell[:, 0], cell[:, 1]), p @ way)
+    out = []
+    for _s, _area, n, where in skin.spots:
+        cell = ((np.stack([where @ a, where @ b], 1) - low) / fine + 0.5
+                ).astype(int)
+        cell = np.clip(cell, 0, (1002, wide - 1))
+        facing = -(n @ way)
+        # a slope is met over a stretch of depth within one cell
+        slack = fine * (2 + 2 / np.maximum(facing, 0.02))
+        out.append((facing > 1e-6) & (
+            where @ way <= first[cell[:, 0], cell[:, 1]] + slack))
+    return out
+
+
+def _wind(m, f, load) -> str:
+    """Pushes on what it meets and pulls on what is behind, six parts to
+    four, so that all of it comes to the shape's factor."""
+    way = np.array(load["way"], float)
+    skin = Skin(m, np.unique(m["face"]))
+    whole = load["push"] * load["factor"]
+    seen = 0.0
+    for sign, part in ((1.0, 0.6), (-1.0, 0.4)):
+        sight = _in_sight(m, sign * way)
+        across = sum(float((area * np.abs(n @ way))[on].sum())
+                     for (_s, area, n, _w), on in zip(skin.spots, sight))
+        if across <= 0:
+            raise CannotSolve("%s meets nothing" % load["name"])
+        # both sides stand for the same outline
+        seen = across if sign > 0 else seen
+        for (share, area, n, _w), on in zip(skin.spots, sight):
+            t = -sign * n * (area * on * whole * part * seen / across
+                             )[:, None]
+            for k in range(6):
+                np.add.at(f, skin.tris[:, k], t * share[k])
+    return "%s meets %.3g m2 of it and pushes with %.4g N; its gusts, and " \
+        "the pull on the sides it blows along, are left out" % (
+            load["name"], seen * 1e-6, whole * seen)
+
+
+def _water(m, f, load) -> str:
+    down = np.array(load["down"], float)
+    skin = Skin(m, load["faces"])
+    if skin.area <= 0:
+        raise CannotSolve("%s is on a face with no mesh" % load["name"])
+    top = (m["x"][np.unique(skin.tris)] @ down).max() - load["depth"]
+    skin.push(f, lambda n, w: -n * (load["per"] * np.maximum(
+        0.0, w @ down - top))[:, None])
+    return "%s stands %.4g mm deep: %.3g MPa at the bottom" % (
+        load["name"], load["depth"], load["per"] * load["depth"])
+
+
 def _forces(m, job) -> Tuple[np.ndarray, List[str]]:
     x = m["x"]
     f = np.zeros((len(x), 3))
@@ -236,7 +319,9 @@ def _forces(m, job) -> Tuple[np.ndarray, List[str]]:
             load.get("vector", (0, 0, 0)), float)
         faces = load.get("faces", [])
         before = f.copy()
-        if faces:
+        if kind in ("wind", "water"):
+            notes.append((_wind if kind == "wind" else _water)(m, f, load))
+        elif faces:
             skin = Skin(m, faces)
             if skin.area <= 0:
                 raise CannotSolve("%s is on a face with no mesh"
@@ -450,7 +535,10 @@ def _check_held(m, ways, job) -> None:
             for way in ways.get(n, ()):
                 rows.append(way @ rigid[3 * at:3 * at + 3])
         if rows:
-            _u, s, vt = np.linalg.svd(np.array(rows), full_matrices=True)
+            # six rows say as much as the thousands of a big face
+            few = np.linalg.qr(np.concatenate(
+                [np.array(rows), np.zeros((6, 6))]), mode="r")
+            _u, s, vt = np.linalg.svd(few)
             rank = int((s > 1e-5 * s[0]).sum())
             loose = vt[rank:]
         else:
@@ -508,6 +596,48 @@ def _grids(a, rigid):
         strength=("symmetric", {"theta": 0.0}))
 
 
+# past this many unknowns taking the balance apart may not fit in memory
+APART = 400000
+
+
+def _turner(a, rigid, turns: int = 150, near: float = 1e-8):
+    """What finds the balance for one push after another.  Turn by turn, as
+    a thick part settles in thirty; a thin plate hardly settles at all that
+    way, and is quick to take apart in one go, being thin.  Which of the
+    two is settled by the first push and kept: a search for shapes loses
+    some when what answers it changes halfway."""
+    import scipy.sparse.linalg as sl
+    ml, held, good = _grids(a, rigid), [], []
+
+    def turn(f):
+        f = np.ravel(f)
+        size = max(float(np.linalg.norm(f)), 1e-300)
+        if not held:
+            u = ml.solve(f, tol=1e-9, accel="cg", maxiter=turns)
+            if good or np.linalg.norm(a @ u - f) <= near * size:
+                good.append(1)
+                return u
+            if len(f) <= APART:
+                try:
+                    held.append(sl.splu(
+                        a.tocsc(), permc_spec="MMD_AT_PLUS_A",
+                        diag_pivot_thresh=0.0,
+                        options={"SymmetricMode": True}).solve)
+                except (MemoryError, RuntimeError):
+                    pass
+            if not held:
+                # again from where it got to: one long run falls apart
+                for _again in range(9):
+                    u = ml.solve(f, x0=u, tol=1e-9, accel="cg",
+                                 maxiter=turns)
+                    if np.linalg.norm(a @ u - f) <= max(near, 1e-6) * size:
+                        break
+                return u
+        u = held[0](f)
+        return u + held[0](f - a @ u)
+    return turn
+
+
 def _solve(a, f, rigid) -> Tuple[np.ndarray, float]:
     """The displacements, and how far from exact the balance is left."""
     import scipy.sparse.linalg as sl
@@ -518,7 +648,7 @@ def _solve(a, f, rigid) -> Tuple[np.ndarray, float]:
     if len(f) < 9000:
         u = sl.spsolve(a.tocsc(), f)
     else:
-        u = _grids(a, rigid).solve(f, tol=1e-9, accel="cg", maxiter=1500)
+        u = _turner(a, rigid)(f)
     left = float(np.linalg.norm(a @ u - f)) / size
     if not np.isfinite(u).all() or left > 1e-4:
         raise CannotSolve("no balance was found: something is barely held, "

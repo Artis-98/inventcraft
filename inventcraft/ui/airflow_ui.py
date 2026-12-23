@@ -37,6 +37,7 @@ WHAT = {air.BLOWER: "Air driven through an opening: a fan, a blower or a "
         air.WARM: "A part that gives off heat, a chip or a motor: how warm "
                   "it gets in this air is worked out too"}
 PATHS, SPEED, AGE, HEAT = "paths", view.SPEED, view.AGE, view.HEAT
+STEPS = 16                              # pictures from one head to the next
 FINENESS = (("draft", "Draft", 0.3), ("normal", "Normal", 1.0),
             ("fine", "Fine", 3.5))
 
@@ -253,6 +254,7 @@ class AirPanel(QtWidgets.QWidget):
     def __init__(self, ui: "Airflow") -> None:
         super().__init__()
         self.ui = ui
+        self.setMinimumWidth(300)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         self.name = QtWidgets.QComboBox()
@@ -278,6 +280,20 @@ class AirPanel(QtWidgets.QWidget):
                          "is one change of air"),
             (HEAT, "Heat", "How warm the parts and the air are")))
         inner.addWidget(self.what)
+        # how the paths are coloured, and whether the air is seen going
+        self.trail = QtWidgets.QWidget()
+        line = QtWidgets.QHBoxLayout(self.trail)
+        line.setContentsMargins(0, 0, 0, 0)
+        self.by = Choice(((SPEED, "By speed"),
+                          (HEAT, "By heat", "How warm the air is on "
+                                                   "its way")))
+        self.play = QtWidgets.QPushButton("Play")
+        self.play.setCheckable(True)
+        self.play.setToolTip("See the air go: slow where it is slow")
+        self.play.toggled.connect(ui.play)
+        line.addWidget(self.by, 1)
+        line.addWidget(self.play)
+        inner.addWidget(self.trail)
         self.cut = QtWidgets.QWidget()
         line = QtWidgets.QHBoxLayout(self.cut)
         line.setContentsMargins(0, 0, 0, 0)
@@ -307,7 +323,7 @@ class AirPanel(QtWidgets.QWidget):
         self.later.setSingleShot(True)
         self.later.setInterval(40)
         self.later.timeout.connect(ui.show_result)
-        for signal in (self.what.changed, self.axis.changed,
+        for signal in (self.what.changed, self.by.changed, self.axis.changed,
                        self.slider.valueChanged, self.stale.toggled):
             signal.connect(lambda *_a: self.later.start())
         self.step = QtWidgets.QLabel("")
@@ -365,6 +381,9 @@ class AirPanel(QtWidgets.QWidget):
         self.results.setVisible(ui.result is not None)
         warm = ui.result is not None and ui.result.t is not None
         self.what.buttons[HEAT].setVisible(warm)
+        self.by.setVisible(warm)
+        if not warm:
+            self.by.set_value(SPEED)
         if not warm and self.what.value() == HEAT:
             self.what.set_value(PATHS)
         if ui.result is not None and not ui.running:
@@ -650,12 +669,14 @@ class Airflow(Simulation):
     def show_result(self) -> None:
         if self.result is None or not self.active:
             return
+        self._rest()
         if self._map:
             self.viewport.remove_drawn(self._map)
             self._map = []
         got, p, vp = self.result, self.panel, self.viewport
         what = p.what.value()
         p.cut.setVisible(what != PATHS)
+        p.trail.setVisible(what == PATHS)
         if not self._glass:
             vp.set_bodies_shown(False)
             with vp.collecting() as drawn:
@@ -663,15 +684,16 @@ class Airflow(Simulation):
             self._glass = drawn
         with vp.collecting() as drawn:
             if what == PATHS:
-                shown = view.paths(got)
+                shown = view.paths(got, what=p.by.value())
             else:
                 shown, where = view.slice_at(
                     got, int(p.axis.value()), p.slider.value() / 100.0, what)
                 p.where.setText("%.4g mm" % where)
             vp.draw_colour_mesh(shown.points, shown.triangles,
                                 shown.colours)
-            if what == HEAT:
-                skins = view.parts_inside(got)
+            if HEAT in (what, p.by.value() if what == PATHS else ""):
+                skins = view.parts_inside(
+                    got, shown.high - shown.low)
                 if len(skins.triangles):
                     vp.draw_colour_mesh(skins.points, skins.triangles,
                                         skins.colours)
@@ -686,8 +708,37 @@ class Airflow(Simulation):
                         vp.context.SetTransparency(ais, 0.45, False)
         self._map = drawn
         p.legend.show_bands(shown, view.TITLES[
-            what if what in (AGE, HEAT) else SPEED])
+            p.by.value() if what == PATHS else what]
+            + (", and over" if what == PATHS and p.by.value() == HEAT
+               else ""))
         self._draw_marks()
+        if what == PATHS and p.play.isChecked():
+            self.play(True)
+
+    def play(self, on: bool) -> None:
+        """Heads that go along the paths with the air, round and round."""
+        self._rest()
+        p = self.panel
+        if on and self.result is not None and self._map \
+                and p.what.value() == PATHS:
+            for shown in view.moving(self.result, STEPS, p.by.value()):
+                with self.viewport.collecting() as drawn:
+                    self.viewport.draw_colour_mesh(
+                        shown.points, shown.triangles, shown.colours)
+                self.viewport.show_drawn(drawn, False)
+                self._frames.append(drawn)
+            self._at = 0
+            self._tick()
+            self._clock.start()
+        self.viewport.redraw()
+
+    def _tick(self) -> None:
+        if not self._frames:
+            return self._clock.stop()
+        was, self._at = self._at, (self._at + 1) % len(self._frames)
+        self.viewport.show_drawn(self._frames[self._at], True)
+        self.viewport.show_drawn(self._frames[was], False)
+        self.viewport.redraw()
 
     def clear_map(self, redraw: bool = True) -> None:
         if self._glass:

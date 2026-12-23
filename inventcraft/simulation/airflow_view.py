@@ -24,7 +24,11 @@ def top_of(result: AirResult, what: str) -> float:
     top = result.summary["warm"]["high"] - result.summary["warm"]["air"] \
         if what == HEAT else float(np.percentile(np.linalg.norm(
             result.u[fluid], axis=1), 99))
-    # a round number to read beside the colours
+    return _round(top)
+
+
+def _round(top: float) -> float:
+    """A round number to read beside the colours."""
     step = 10.0 ** np.floor(np.log10(max(top, 1e-9)))
     return float(np.ceil(top / step * 2) / 2 * step)
 
@@ -115,13 +119,11 @@ def _follow(result, start, step: float, steps: int) -> List[np.ndarray]:
 
 def paths(result: AirResult, count: int = 150, what: str = SPEED) -> Bands:
     """The trails as thin tubes, coloured, with heads that say which way."""
-    top = top_of(result, what)
-    field = np.linalg.norm(result.u, axis=-1) if what == SPEED \
-        else result.age
+    top, read = _along(result, what)
     size = float(np.max(result.kind.shape)) * result.h
     thick = size * 0.0016
     points, tris, value, n = [], [], [], 0
-    for line in trails(result, count):
+    for line in _trails(result, count):
         line = np.concatenate([line[:-1:3], line[-1:]])
         if len(line) < 3:
             continue
@@ -136,7 +138,7 @@ def paths(result: AirResult, count: int = 150, what: str = SPEED) -> Bands:
             sides.append(side)
         a = np.array(sides)
         b = np.cross(way, a)
-        v = at(result, line, field)
+        v = read(line)
         ring = [a * np.cos(t) + b * np.sin(t)
                 for t in (0, 2 * np.pi / 3, 4 * np.pi / 3)]
         points.append(np.stack([line + thick * r for r in ring], 1
@@ -160,9 +162,91 @@ def paths(result: AirResult, count: int = 150, what: str = SPEED) -> Bands:
         return Bands(np.zeros((0, 3)), np.zeros((0, 3), int),
                      np.zeros((0, 3)), legend, 0.0, top)
     which = np.clip((np.concatenate(value) / top * 12).astype(int), 0, 11)
-    return Bands(np.concatenate(points), np.concatenate(tris),
-                 np.array([c for _a, _b, c in legend])[which], legend, 0.0,
-                 top)
+    out = Bands(np.concatenate(points), np.concatenate(tris),
+                np.array([c for _a, _b, c in legend])[which], legend, 0.0,
+                top)
+    if what == HEAT:
+        _warmer(out, result)
+    return out
+
+
+def _trails(result: AirResult, count: int) -> List[np.ndarray]:
+    """The trails, followed once: to colour them again is quick then."""
+    held = result.__dict__.setdefault("_trails", {})
+    if count not in held:
+        held[count] = trails(result, count)
+    return held[count]
+
+
+def _along(result: AirResult, what: str):
+    """The top of the colours for the air alone, and what reads the field
+    at points of it, with nothing of the walls mixed in."""
+    if what != HEAT:
+        field = result.age if what == AGE else np.linalg.norm(result.u,
+                                                              axis=-1)
+        return top_of(result, what), lambda p: at(result, p, field)
+    fluid = (result.kind == FLUID).astype(float)
+    rise = np.where(fluid > 0, np.nan_to_num(
+        result.t - result.summary["warm"]["air"]), 0.0)
+    # the parts, and the air that touches them, are far warmer than the
+    # rest: on their colours all of it would be one blue
+    top = _round(float(max(np.percentile(rise[fluid > 0], 97),
+                           1.5 * result.summary["warm"]["leaves"]
+                           - 1.5 * result.summary["warm"]["air"], 0.1)))
+    return top, lambda p: at(result, p, rise) / np.maximum(
+        at(result, p, fluid), 1e-6)
+
+
+def moving(result: AirResult, frames: int, what: str = SPEED,
+           count: int = 150) -> List[Bands]:
+    """Heads that travel the trails as fast as the air does there: one
+    picture after another, the last leading into the first."""
+    top, read = _along(result, what)
+    colours = np.array([c for _a, _b, c in _legend(top, 12)])
+    speed = np.linalg.norm(result.u, axis=-1)
+    size = float(np.max(result.kind.shape)) * result.h
+    lines = []
+    for line in _trails(result, count):
+        v = np.maximum(at(result, line, speed), 1e-4)
+        length = np.linalg.norm(np.diff(line, axis=0), axis=1)
+        when = np.concatenate([[0], np.cumsum(length / (0.5 * (
+            v[1:] + v[:-1])))])
+        lines.append((line, when, read(line)))
+    if not lines:
+        return []
+    # how long it is from one head to the next on a trail
+    apart = float(np.median([w[-1] for _l, w, _v in lines])) / 6
+    out = []
+    for f in range(frames):
+        at_, way, value = [], [], []
+        for i, (line, when, v) in enumerate(lines):
+            # not all in step
+            t = np.arange((f / frames + i * 0.618) % 1.0 * apart, when[-1],
+                          apart)[:60]
+            if not len(t):
+                continue
+            here = np.stack([np.interp(t, when, line[:, k])
+                             for k in range(3)], 1)
+            j = np.clip(np.searchsorted(when, t), 1, len(line) - 1)
+            at_.append(here)
+            way.append(line[j] - line[j - 1])
+            value.append(np.interp(t, when, v))
+        p, d, v = np.concatenate(at_), np.concatenate(way), \
+            np.concatenate(value)
+        d /= np.maximum(np.linalg.norm(d, axis=1), 1e-12)[:, None]
+        a = np.cross(d, np.eye(3)[np.abs(d).argmin(1)])
+        a /= np.linalg.norm(a, axis=1)[:, None]
+        b = np.cross(d, a)
+        wide, long = size * 0.0055, size * 0.02
+        ring = [p + wide * (a * np.cos(t) + b * np.sin(t))
+                for t in (0, 2 * np.pi / 3, 4 * np.pi / 3)]
+        points = np.stack(ring + [p + long * d], 1).reshape(-1, 3)
+        tris = (4 * np.arange(len(p))[:, None, None] + np.array(
+            [[0, 1, 3], [1, 2, 3], [2, 0, 3], [0, 2, 1]])).reshape(-1, 3)
+        which = np.clip((v / top * 12).astype(int), 0, 11)
+        out.append(Bands(points, tris, np.repeat(colours[which], 4, 0), [],
+                         0.0, top))
+    return out
 
 
 def slice_at(result: AirResult, axis: int, part: float, what: str = SPEED
@@ -216,8 +300,9 @@ def _warmer(bands: Bands, result: AirResult) -> None:
     bands.low, bands.high = bands.low + air, bands.high + air
 
 
-def parts_inside(result: AirResult) -> Bands:
-    """The skin of every part that is wholly inside, by how warm it is."""
+def parts_inside(result: AirResult, top: float = 0.0) -> Bands:
+    """The skin of every part that is wholly inside, by how warm it is;
+    ``top`` over the air's own is where the colours end."""
     body, t = result.body, result.t
     outside = np.isnan(t)
     reached = np.zeros(int(body.max()) + 2, bool)
@@ -246,7 +331,7 @@ def parts_inside(result: AirResult) -> Bands:
         for some in ((0, 1, 2), (0, 2, 3)):
             p.append(quad[:, some])
             v.append(warm)
-    top = top_of(result, HEAT)
+    top = top or top_of(result, HEAT)
     out = _paint(np.concatenate(p), np.minimum(np.concatenate(v),
                                                top * 0.9999), top)
     _warmer(out, result)

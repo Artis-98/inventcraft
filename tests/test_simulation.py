@@ -78,6 +78,18 @@ def refused(doc, study):
     return ""
 
 
+print("a plate far wider than it is thick")
+plate = box((300, 100, 3))
+s = st.Study(fineness=1.5)
+item(plate, s, st.FIXED, (0, 50, 1.5))
+item(plate, s, st.FORCE, (300, 50, 1.5), value="5", direction=(0, 0, -1))
+r = st.run(plate, s)
+# between a beam's answer and that of a plate wide enough not to narrow
+drop, most = r.summary["max_displacement"], 5 * 300 ** 3 / (
+    3 * E * 100 * 27 / 12)
+check("bends as a plate does", 0.90 * most < drop < 1.01 * most,
+      (drop, most))
+
 print("a beam held at one end")
 beam = box((100, 10, 10))
 s = st.Study()
