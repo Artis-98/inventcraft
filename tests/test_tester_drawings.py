@@ -245,6 +245,15 @@ check("the MASS column is filled in", rows[0]["mass"] == "400.0 g"
 kept = DrawingDocument.load(save(d, "stand.icdraw"))
 tips = {os.path.basename(n.component): n.points[0]
         for n in kept.sheets[0].annotations if n.kind == dwg.BALLOON}
+# a skeleton of sketches in it weighs nothing, and does not leave the rest
+# unweighed
+bare, _r = new([sketch("s", plane((0, 0, 0)), [rect(0, 0, 50, 50)])])
+save(bare, "bare.icpart")
+from inventcraft.core import bom  # noqa: E402
+from inventcraft.core.parts import PartLibrary  # noqa: E402
+call("assemble", doc=a, steps=[put("bare.icpart", [0, 0, 0])])
+check("a skeleton does not leave an assembly unweighed", near(
+    bom.mass_grams(save(a, "stand.icasm"), PartLibrary()), 416.0, 0.01))
 # the front view, 200 wide and 220 high at 1:2: the block that is seen
 # stands on top, 150 to 170 along and above 200
 x, y = tips["block.icpart"]

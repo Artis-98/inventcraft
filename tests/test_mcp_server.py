@@ -448,7 +448,7 @@ async def replays():
             csv_ = os.path.join(TMP, "Welding Cart cut list.csv")
             check("and the cut list",
                   os.path.exists(csv_) and len(open(
-                      csv_, encoding="utf-8").read().splitlines()) == 7, csv_)
+                      csv_, encoding="utf-8").read().splitlines()) == 6, csv_)
             # the drawing replay left real files
             for name in ("DBracket.pdf", "DBracket.dxf", "DBracket.icdraw"):
                 full = os.path.join(TMP, name)

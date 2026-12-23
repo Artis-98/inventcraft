@@ -213,7 +213,7 @@ def _member_key(path: str) -> str:
 
 def weight_text(grams: Optional[float]) -> str:
     """A weight as a parts list has it."""
-    if grams is None:
+    if not grams:
         return ""
     return "%.1f g" % grams if grams < 10000.0 else "%.2f kg" % (
         grams / 1000.0)
@@ -447,10 +447,24 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
                 held = contents(document)
                 if held:
                     found += held[1]
+            elif _empty(path):
+                found = 0.0
         except Exception:
             found = None
     _MASSES[key] = found
     return found
+
+
+def _empty(path: str) -> bool:
+    """Whether a part has no body because it was never given one.
+
+    A skeleton of sketches weighs nothing.  Taken for a part that could
+    not be weighed, it left the whole assembly around it unweighed, and
+    the title block fell back to the volume of it all in one density.
+    """
+    from .document import Document
+    part = Document.load(path)
+    return part.shape is None and not any(f.error for f in part.features)
 
 
 # --------------------------------------------------------------- writing
