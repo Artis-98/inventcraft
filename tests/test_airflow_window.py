@@ -13,6 +13,7 @@ os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
+from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.features import CUT, PrimitiveFeature  # noqa: E402
 from inventcraft.simulation import airflow as air  # noqa: E402
@@ -217,6 +218,63 @@ flow.leave()
 check("out, with the model as it was", not flow.active and not flow._marks
       and not flow._map and not flow._glass
       and not buttons[mw.TAB_AIRFLOW].isVisible())
+print("an assembly: box, lid with a hair of a gap, board")
+
+
+def saved(name, *steps):
+    d = Document()
+    for step in steps:
+        add(d, *step)
+    d.rebuild()
+    path = os.path.join(WORK, name + ".icpart")
+    d.save(path)
+    return path
+
+
+asm = AssemblyDocument()
+asm.place(saved("Box", ("box", (140, 90, 47.5), (0, 0, 0)),
+                ("box", (135, 85, 60), (2.5, 2.5, 2.5), True),
+                *[("box", (10, 40, 4), (135, 40, 10 + 7 * k), True)
+                  for k in range(5)]))
+lid = asm.place(saved("Lid", ("box", (140, 90, 2.5), (0, 0, 0)),
+                      ("cylinder", (15, 10), (30, 30, -3), True)))
+lid.placement.position = [0, 0, 47.7]
+board = asm.place(saved("Board", ("box", (110, 65, 1.6), (0, 0, 0)),
+                        ("box", (24, 24, 12), (45, 18, 1.6))))
+board.placement.position = [15, 12, 7]
+asm.rebuild()
+path = os.path.join(WORK, "Unit.icasm")
+asm.save(path)
+win.open_path(path)
+pump()
+check("in, from an assembly", flow.enter())
+vp.set_view("iso")
+vp.fit_all()
+pump(40)
+seen = vp.view_direction()
+d = flow.add(air.BLOWER)
+# the rim nearest the eye
+click((30, 45, 50.2))
+check("the lid's rim, on the lid", len(d.item.targets) == 1
+      and d.item.targets[0].occurrence, (d.said.text(), seen))
+d.accept()
+pump()
+d = flow.add(air.OPENING)
+for k in range(5):
+    click((140, 60, 10 + 7 * k))
+click((140, 20, 25))
+check("a face hit by mistake costs nothing", "Clear the opening" in
+      win.status_message.text(), win.status_message.text())
+check("the box's slots", len(d.item.targets) == 20, (
+    len(d.item.targets), d.said.text()))
+d.accept()
+pump()
+flow.study.fineness = 0.3
+check("solved, the hair of a gap no matter", solve()
+      and flow.result is not None, flow.failed)
+check("drawn", bool(flow._map) and bool(flow._glass))
+shot("7_assembly")
+flow.leave()
 print("%d FAILED: %s" % (len(FAILS), FAILS) if FAILS else "ALL PASSED")
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

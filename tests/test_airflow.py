@@ -93,11 +93,11 @@ def rim(d, x, y, z=44.0):
     raise AssertionError("no rim at %s, %s" % (x, y))
 
 
-def study(d, vent_x=84, fineness=0.06, **fan):
+def study(d, vent_x=84, fineness=0.06, z=44.0, **fan):
     s = air.AirStudy(fineness=fineness)
-    s.add(air.Opening(air.BLOWER, targets=[rim(d, 20, 32)],
+    s.add(air.Opening(air.BLOWER, targets=[rim(d, 20, 32, z)],
                       flow=fan.get("flow", "1"), out=fan.get("out", False)))
-    s.add(air.Opening(air.OPENING, targets=[rim(d, vent_x, 32)]))
+    s.add(air.Opening(air.OPENING, targets=[rim(d, vent_x, 32, z)]))
     return s
 
 
@@ -141,6 +141,29 @@ check("kept with its openings", air.AirStudy.from_dict(
 wall = air.space_of(model, 5.0)
 check("a wall thinner than a cube does not leak",
       abs(wall.volume - want) < 0.25 * want, (wall.volume, want))
+
+
+two = Document()
+solid(two, "box", 104, 64, 42, (0, 0, 0))
+solid(two, "box", 100, 60, 60, (2, 2, 2), cut=True)
+two.rebuild()
+top = Document()
+solid(top, "box", 104, 64, 2, (0, 0, 42.3))
+solid(top, "cylinder", 12, 10, 0, (20, 32, 38), cut=True)
+solid(top, "cylinder", 12, 10, 0, (84, 32, 38), cut=True)
+top.rebuild()
+fits = air.model_of(top, study(top, z=44.3))
+fits.solids.insert(0, air.triangles(two.shape, 0.05))
+fits.low = np.zeros(3)
+sizes = []
+for k in range(12):
+    try:
+        sizes.append(air.space_of(fits, 1.5 + 0.083 * k).volume)
+    except st.StudyError as exc:
+        sizes.append(str(exc))
+check("a lid that fits with 0.3 mm to spare does not leak, wherever the "
+      "cubes fall", all(isinstance(v, float) and abs(v - want) < 0.06 * want
+                        for v in sizes), sizes)
 
 
 def refused(d, s):

@@ -114,11 +114,14 @@ class OpeningDialog(QtWidgets.QDialog):
         same = [t for t in held if any(t.same_as(n) for n in targets)]
         if same:
             self.item.targets = [t for t in held if t not in same]
+        elif held and targets[0].ref.kind != held[0].ref.kind:
+            # a near miss of an edge must not cost the rims picked so far
+            self.ui.say("That is a%s. Clear the opening first to use it."
+                        % (" face" if targets[0].ref.kind == "face"
+                           else "n edge"))
+            return
         else:
-            # a face and rims do not mix
-            kind = targets[0].ref.kind
-            self.item.targets = [t for t in held if t.ref.kind == kind] \
-                + list(targets)
+            self.item.targets = held + list(targets)
         self.changed()
 
     def store(self) -> None:

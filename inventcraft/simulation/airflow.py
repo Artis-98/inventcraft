@@ -159,14 +159,22 @@ def triangles(shape, deflection: float) -> np.ndarray:
 def rim_of(document, shape, occurrence: int = 0) -> List[Any]:
     """An edge clicked stands for the whole rim of its opening: the loop
     round a hole it is a part of, or itself."""
-    if shape.ShapeType() != kernel.TopAbs_EDGE:
-        return [shape]
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.BRepTools import BRepTools
     from OCP.GeomAbs import GeomAbs_Plane
-    from OCP.TopAbs import TopAbs_WIRE
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.TopoDS import TopoDS
+    if shape.ShapeType() == kernel.TopAbs_FACE:
+        shape = TopoDS.Face_s(shape)
+        if BRepAdaptor_Surface(shape).GetType() == GeomAbs_Plane:
+            return [shape]
+        # the wall of a round hole: its rim
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        rims = [e for e in kernel.edges(shape)
+                if _over([e], BRepBuilderAPI_MakeFace) is not None]
+        return rims[:1] or [shape]
+    from OCP.BRepTools import BRepTools
+    from OCP.TopAbs import TopAbs_WIRE
     whole = base._whole(document, occurrence)
+    at, box = base.a_point_on(shape), kernel.bounding_box(shape)
     for face in kernel.faces(whole) if whole is not None else []:
         if BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane:
             continue
@@ -175,7 +183,11 @@ def rim_of(document, shape, occurrence: int = 0) -> List[Any]:
             if wire.IsSame(outer):
                 continue
             edges = list(kernel.edges(wire))
-            if any(e.IsSame(shape) for e in edges):
+            # by where it is: one out of a placed component is another
+            # object than the component's own
+            if any(e.IsSame(shape) or math.dist(at, base.a_point_on(e)) < 1e-4
+                   and math.dist(box, kernel.bounding_box(e)) < 1e-3
+                   for e in edges):
                 return edges
     return [shape]
 
@@ -300,9 +312,13 @@ def crossings(tris: np.ndarray, axis: int, low: np.ndarray, h: float,
 
 
 def solid_cells(tris: np.ndarray, low: np.ndarray, h: float,
-                n: Sequence[int]) -> np.ndarray:
+                n: Sequence[int], ends=None) -> np.ndarray:
     """The cubes a solid fills: those whose middle is in it, and for a wall
-    thinner than a cube the one it runs through, so no wall leaks."""
+    thinner than a cube the one it runs through, so no wall leaks.
+
+    ``ends``, six grids, take the cubes a solid ends in without reaching
+    their middle, from below and from above along each axis: one that has
+    both is the gap between two parts that fit, and no way for air."""
     out = np.zeros(tuple(n), bool)
     for axis in range(3):
         b, c = [k for k in range(3) if k != axis]
@@ -317,6 +333,14 @@ def solid_cells(tris: np.ndarray, low: np.ndarray, h: float,
         z0 = (along[enter] - low[axis]) / h
         z1 = (along[enter + 1] - low[axis]) / h
         line = line[enter]
+        for side, z, short in ((0, z1, z1 % 1 < 0.5), (1, z0, z0 % 1 > 0.5)
+                               ) if ends is not None else ():
+            k = np.floor(z).astype(int)
+            use = short & (k >= 0) & (k < n[axis])
+            where = [None] * 3
+            where[b], where[c] = np.divmod(line[use], n[c])
+            where[axis] = k[use]
+            ends[2 * axis + side][tuple(where)] = True
         k0 = np.ceil(z0 - 0.5).astype(int)
         k1 = np.floor(z1 - 0.5).astype(int)
         thin = k1 < k0
@@ -474,14 +498,18 @@ def space_of(model: Model, h: float) -> Space:
     n = tuple(int(v) for v in np.ceil(
         (model.high - low) / h + margin).astype(int))
     solid = np.zeros(n, bool)
+    ends = np.zeros((6,) + n, bool)
     for tris in model.solids:
         # each on its own piece of the grid
         a = np.maximum(np.floor((tris.min((0, 1)) - low) / h).astype(int) - 1,
                        0)
         b = np.minimum(np.ceil((tris.max((0, 1)) - low) / h).astype(int) + 1,
                        n)
-        solid[a[0]:b[0], a[1]:b[1], a[2]:b[2]] |= solid_cells(
-            tris, low + a * h, h, b - a)
+        piece = (slice(a[0], b[0]), slice(a[1], b[1]), slice(a[2], b[2]))
+        solid[piece] |= solid_cells(tris, low + a * h, h, b - a,
+                                    ends[(slice(None),) + piece])
+    for axis in range(3):
+        solid |= ends[2 * axis] & ends[2 * axis + 1]
     kind = np.where(solid, WALL, FLUID).astype("u1")
     owner = np.full(n, -1, "i2")
     narrow = []
@@ -562,8 +590,7 @@ def _leaks(model: Model, air, owner, low, h) -> str:
                 break
             continue            # still one space: narrower yet
         # grown back through the air only: they meet in the gap
-        way = air | (owner >= 0) & (owner != fan)
-        a, b = (ndimage.binary_dilation(x, iterations=r + 3, mask=way)
+        a, b = (ndimage.binary_dilation(x, iterations=r + 3, mask=air)
                 for x in (np.isin(label, inside), label == outside))
         gaps, found = ndimage.label(air & a & b)
         if not found:
