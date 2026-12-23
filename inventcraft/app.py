@@ -311,6 +311,17 @@ def glcheck(app, window_class, report_path: str = "") -> int:
     return 0 if ok else 1
 
 
+def opens(path: str) -> bool:
+    """Whether File > Open takes this kind of file: our own, STEP and its
+    like, meshes, and what a plugin reads."""
+    from .core import fileformat, meshimport, plugins, stepimport
+    kind = os.path.splitext(path)[1].lower()
+    return kind in tuple(fileformat.EXTENSIONS.values()) \
+        or kind in stepimport.FOREIGN or meshimport.is_mesh(path) \
+        or plugins.format_for(path) is not None \
+        or plugins.registry().switched_off_for(path) is not None
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
 
@@ -471,10 +482,15 @@ def main(argv=None) -> int:
 
     from .core import fileformat
 
-    openable = tuple(fileformat.EXTENSIONS.values())
     for arg in argv[1:]:
-        if arg.lower().endswith(openable) and os.path.exists(arg):
-            window.open_path(arg)
+        if os.path.isfile(arg) and opens(arg):
+            if arg.lower().endswith(tuple(fileformat.EXTENSIONS.values())):
+                window.open_path(arg)
+            else:
+                # another system's file may ask something: the window first
+                QtCore.QTimer.singleShot(
+                    0, lambda path=os.path.abspath(arg):
+                    window.open_path(path))
             break
 
     return app.exec()

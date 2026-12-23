@@ -222,11 +222,31 @@ class FlatPattern:
 
 
 def base_face(solid) -> TopoDS_Shape:
-    """The biggest flat face: where Inventor's flat pattern lies by default."""
+    """The biggest flat face: where Inventor's flat pattern lies by default.
+
+    A flat plate has two, its front and its back, alike to the last decimal,
+    and rounding must not say which is up: a pattern seen from behind is a
+    mirrored part.  Of faces alike in area it is the one that looks the way
+    an origin plane does, so what was sketched on one reads in the pattern
+    as it did in the sketch."""
     flat = [f for f in kernel.faces(solid) if _kind(f) == GeomAbs_Plane]
     if not flat:
         raise KernelError("the body has no flat face to lay out from")
-    return max(flat, key=kernel.face_area)
+    areas = [kernel.face_area(f) for f in flat]
+    most = max(areas)
+    alike = [f for f, a in zip(flat, areas) if a >= most * (1 - 1e-6)]
+    if len(alike) == 1:
+        return alike[0]
+
+    def rank(face):
+        at = kernel.point_on_face(face) or kernel.shape_centre(face)
+        n = face_normal(face, at)
+        way = max(range(3), key=lambda i: round(abs(n[i]), 6))
+        # the origin planes look along X, against Y, and along Z
+        ahead = n[way] * (1, -1, 1)[way] > 0
+        centre = kernel.shape_centre(face)
+        return (ahead, way) + tuple(round(c, 4) for c in centre[::-1])
+    return max(alike, key=rank)
 
 
 def thickness_of(solid, base=None) -> float:

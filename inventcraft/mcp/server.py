@@ -539,6 +539,8 @@ async def open_document(ctx: Context, path: str) -> Any:
     it. A file a plugin reads (Inventor & Fusion Import: Inventor .ipt and .iam,
     Fusion .f3d) is first written out as InventCraft documents in a new
     folder beside it; the answer adds that folder and the import report.
+    A STEP or IGES file opens as it does in the app: one body as a new
+    part, several as an assembly of parts in a new folder beside it.
     Returns its handle. Opening a file that is already open returns the
     handle it has. The path must lie in the client's roots or the project
     folder (PATH_NOT_ALLOWED lists them)."""

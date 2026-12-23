@@ -430,7 +430,8 @@ def _import_assembly(path: str, folder: str,
             weight += os.path.getsize(brep)
         parts.append((weight, os.path.join(parts_dir, name)))
     parts.sort(reverse=True)
-    return {"top": top, "parts": [p for _w, p in parts]}
+    return {"top": top, "parts": [p for _w, p in parts],
+            "left_out": stepimport.LEFT_OUT.get(os.path.abspath(path), [])}
 
 
 def _forget(keys=()) -> Dict[str, Any]:

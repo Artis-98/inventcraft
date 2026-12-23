@@ -5644,8 +5644,10 @@ class MainWindow(QtWidgets.QMainWindow):
                          fileformat.PART))])
         self.status_message.setStyleSheet("")
         self.status_message.setText(
-            "Opened %s as an assembly of %d parts, saved in %s"
-            % (os.path.basename(path), parts, folder))
+            "Opened %s as an assembly of %d parts, saved in %s%s"
+            % (os.path.basename(path), parts, folder, "".join(
+                ". Left out: %s" % one for one in stepimport.LEFT_OUT.get(
+                    os.path.abspath(path), []))))
         return True
 
     def _import_elsewhere(self, path: str, folder: str, report):
@@ -5693,6 +5695,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     os.remove(leftover)
                 except OSError:
                     pass
+        stepimport.LEFT_OUT[os.path.abspath(path)] = list(
+            answer.get("left_out") or [])
         top = answer.get("top")
         if not top or not os.path.exists(top):
             return None

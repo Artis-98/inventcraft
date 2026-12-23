@@ -43,7 +43,7 @@ from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Shape
 from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TopAbs import (
     TopAbs_EDGE, TopAbs_FACE, TopAbs_ShapeEnum, TopAbs_SHELL, TopAbs_SOLID,
-    TopAbs_VERTEX, TopAbs_FORWARD,
+    TopAbs_VERTEX, TopAbs_FORWARD, TopAbs_REVERSED,
     TopAbs_WIRE, TopAbs_COMPOUND, TopAbs_IN, TopAbs_OUT,
 )
 from OCP.TopExp import TopExp, TopExp_Explorer
@@ -2071,6 +2071,132 @@ def filled_text(text: str) -> str:
         return text
 
 
+def _faces_overlap(some: Sequence[TopoDS_Shape]) -> bool:
+    """Whether any two of these flat faces share more than an edge."""
+    boxes = []
+    for face in some:
+        box = Bnd_Box()
+        BRepBndLib.Add_s(face, box)
+        low, high = box.CornerMin(), box.CornerMax()
+        boxes.append((low.X(), low.Y(), high.X(), high.Y()))
+    for i, a in enumerate(boxes):
+        for j in range(i):
+            b = boxes[j]
+            if min(a[2], b[2]) - max(a[0], b[0]) < 1e-6 \
+                    or min(a[3], b[3]) - max(a[1], b[1]) < 1e-6:
+                continue
+            shared = BRepAlgoAPI_Common(some[i], some[j]).Shape()
+            if shared is not None and sum(
+                    face_area(f) for f in faces(shared)) \
+                    > 1e-6 * face_area(some[i]):
+                return True
+    return False
+
+
+def _outline_points(wire) -> Any:
+    """An outline as short straight pieces, from and to, each the way the
+    outline goes; in no order, which going round does not need."""
+    import numpy as np
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line
+    out: List[Tuple[float, float, float, float]] = []
+    for edge in explore(wire, TopAbs_EDGE):
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        if edge.Orientation() == TopAbs_REVERSED:
+            a, b = b, a
+        n = 1 if curve.GetType() == GeomAbs_Line else 24
+        some = [curve.Value(a + (b - a) * k / n) for k in range(n + 1)]
+        out += [(p.X(), p.Y(), q.X(), q.Y())
+                for p, q in zip(some, some[1:])]
+    return np.array(out)
+
+
+def _times_round(outline, x: float, y: float) -> int:
+    """How often an outline goes round a point."""
+    import numpy as np
+    d, e = outline[:, :2] - (x, y), outline[:, 2:] - (x, y)
+    turn = np.arctan2(d[:, 0] * e[:, 1] - d[:, 1] * e[:, 0],
+                      (d * e).sum(1)).sum()
+    return int(round(float(turn) / (2 * math.pi)))
+
+
+def _clean_letters(shape: TopoDS_Shape) -> TopoDS_Shape:
+    """Letters made into proper faces.
+
+    Some fonts draw a letter from pieces that overlap, or with an outline
+    that crosses itself, and fill whatever the outlines go round.  The
+    plane is cut along every outline here, the pieces gone round are kept
+    and joined.  Letters that need none of it are left as they are.
+    """
+    some = faces(shape)
+    if all(BRepCheck_Analyzer(f).IsValid() for f in some) \
+            and not _faces_overlap(some):
+        return shape
+    from OCP.BOPTools import BOPTools_AlgoTools3D
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Splitter
+    from OCP.BRepTools import BRepTools
+    from OCP.IntTools import IntTools_Context
+    from OCP.gp import gp_Pnt2d
+    context = IntTools_Context()
+    letters = []
+    for face in some:
+        outer = BRepTools.OuterWire_s(TopoDS.Face_s(face))
+        letters.append((_outline_points(outer), [
+            _outline_points(w) for w in explore(face, TopAbs_WIRE)
+            if not w.IsSame(outer)]))
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box)
+    low, high = box.CornerMin(), box.CornerMax()
+    room = 1.0 + high.X() - low.X()
+    sheet = BRepBuilderAPI_MakeFace(
+        gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), low.X() - room,
+        high.X() + room, low.Y() - room, high.Y() + room).Face()
+    whole, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
+    whole.Append(sheet)
+    for edge in explore(shape, TopAbs_EDGE):
+        tools.Append(edge)
+    cut = BRepAlgoAPI_Splitter()
+    cut.SetArguments(whole)
+    cut.SetTools(tools)
+    cut.Build()
+    if not cut.IsDone():
+        return shape
+    kept = []
+    for cell in faces(cut.Shape()):
+        inside, flat = gp_Pnt(), gp_Pnt2d()
+        if BOPTools_AlgoTools3D.PointInFace_s(
+                TopoDS.Face_s(cell), inside, flat, context) != 0:
+            return shape
+        x, y = inside.X(), inside.Y()
+        if any(_times_round(outer, x, y)
+                and not any(_times_round(h, x, y) for h in holes)
+                for outer, holes in letters):
+            kept.append(cell)
+    if not kept:
+        return shape
+    join = ShapeUpgrade_UnifySameDomain(compound(kept), True, True, False)
+    join.Build()
+    made = join.Shape()
+    if made is None or made.IsNull() or not faces(made) or not all(
+            BRepCheck_Analyzer(f).IsValid() for f in faces(made)):
+        return shape
+    return made
+
+
+def bad_letter(text: str, font: str, size: float, bold: bool,
+               italic: bool) -> str:
+    """The first letter of a text that has no proper outline, or ""."""
+    for letter in dict.fromkeys(text):
+        if not letter.strip():
+            continue
+        made = _text_outline(letter, font, size, bold, italic)
+        if made is not None and not all(
+                BRepCheck_Analyzer(f).IsValid() for f in faces(made)):
+            return letter
+    return ""
+
+
 def _text_outline(text: str, font: str, size: float, bold: bool,
                   italic: bool) -> Optional[TopoDS_Shape]:
     """The letters of ``text`` as planar faces, holes and all, on the XY
@@ -2098,6 +2224,8 @@ def _text_outline(text: str, font: str, size: float, bold: bool,
             drop = low.CornerMax().Y() - high.CornerMax().Y()
             shape = BRepBuilderAPI_Transform(
                 shape, _translation((0.0, drop, 0.0)), True).Shape()
+    if shape is not None:
+        shape = _clean_letters(shape)
     if len(_TEXT_CACHE) > 200:
         _TEXT_CACHE.clear()
     _TEXT_CACHE[key] = shape
@@ -2132,6 +2260,15 @@ def sketch_text_faces(sketch: Sketch) -> Dict[int, List[TopoDS_Face]]:
     out: Dict[int, List[TopoDS_Face]] = {}
     for tid in getattr(sketch, "texts", {}):
         found = text_faces(sketch, tid)
+        if not all(BRepCheck_Analyzer(f).IsValid() for f in found):
+            r = sketch.texts[tid]
+            text = filled_text(sketch.shown_text(tid) if hasattr(
+                sketch, "shown_text") else r.text)
+            raise KernelError(
+                "the letter %s of %s has an outline that crosses itself and "
+                "cannot be made into a shape: use another font" % (
+                    bad_letter(text, r.font, r.size, r.bold, r.italic)
+                    or text, r.font or "Arial"))
         if found:
             out[tid] = found
     return out

@@ -206,7 +206,9 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
                 "already_open": True, "type": held.doc_type}
     if not os.path.exists(path):
         raise BridgeError("NOT_FOUND", "no such file: %s" % path)
-    from ..core import plugins
+    from ..core import plugins, stepimport
+    if os.path.splitext(path)[1].lower() in stepimport.FOREIGN:
+        return _open_foreign(ws, path)
     if plugins.format_for(path) is not None:
         return _open_with_plugin(ws, path)
     off = plugins.registry().switched_off_for(path)
@@ -240,6 +242,47 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
     if broken:
         out["warnings"] = broken
     return out
+
+
+def _open_foreign(ws: Workspace, path: str) -> Dict[str, Any]:
+    """A STEP, IGES or BREP file, as the app opens one: one body as a new
+    part, not saved yet; several as an assembly of parts, written into a
+    new folder beside the file, never over an earlier one."""
+    from ..core import stepimport
+    from ..core.features import ImportFeature
+    placements, solids = stepimport.survey(path)
+    if placements or solids > 1:
+        folder = stepimport.default_folder(path)
+        try:
+            top = stepimport.import_assembly(path, folder)
+        except Exception as exc:                        # noqa: BLE001
+            raise BridgeError("IMPORT_FAILED", "%s could not be opened: %s"
+                              % (os.path.basename(path), exc)) from exc
+        out = open_document(ws, top)
+        made = sorted(os.path.join(at, n) for at, _d, some in
+                      os.walk(folder) for n in some
+                      if n.lower().endswith(tuple(
+                          fileformat.EXTENSIONS.values())))
+        out.update(imported_from=path, folder=folder, made=len(made))
+        left = stepimport.LEFT_OUT.get(os.path.abspath(path))
+        if left:
+            out["left_out"] = list(left)
+        return out
+    document = Document()
+    feature = ImportFeature()
+    feature.path, feature.operation = path, "new"
+    feature.name = stepimport._stem(path)
+    document.add_feature(feature)
+    report = document.rebuild()
+    if not report.ok:
+        raise BridgeError("IMPORT_FAILED", "%s could not be opened: %s"
+                          % (os.path.basename(path), report.message))
+    entry = ws.add(document, "part")
+    return {"doc": entry.handle, "type": "part", "revision": entry.revision,
+            "units": _units(entry), "imported_from": path,
+            "note": "a new part holding the file's one body, not saved yet: "
+                    "save_document() keeps it. recognize() makes features "
+                    "of it"}
 
 
 def _open_with_plugin(ws: Workspace, path: str) -> Dict[str, Any]:

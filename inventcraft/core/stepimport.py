@@ -40,7 +40,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepTools import BRepTools
-from OCP.gp import gp_Trsf
+from OCP.gp import gp_Trsf, gp_TrsfForm
 from OCP.IFSelect import IFSelect_ReturnStatus
 from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
 from OCP.TCollection import TCollection_ExtendedString
@@ -58,6 +58,9 @@ from . import fileformat, kernel
 LEFT_OUT: Dict[str, List[str]] = {}
 
 Progress = Callable[[str, int, int], None]
+
+# what the reader calls a body the file gives no name of its own
+MADE_UP = ("SOLID", "COMPOUND", "COMPSOLID", "SHELL", "FACE")
 
 # the extensions a foreign file can arrive with
 FOREIGN = (".step", ".stp", ".iges", ".igs", ".brep", ".brp")
@@ -149,6 +152,7 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
     from OCP.XCAFDoc import (XCAFDoc_ColorTool, XCAFDoc_ColorType,
                              XCAFDoc_DocumentTool, XCAFDoc_ShapeTool)
 
+    LEFT_OUT.pop(os.path.abspath(path), None)
     if progress:
         progress("Reading %s" % os.path.basename(path), 0, 0)
     document = TDocStd_Document(TCollection_ExtendedString("XmlOcaf"))
@@ -213,6 +217,46 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
             stated.setdefault(one.part, []).append(one)
         LEFT_OUT[os.path.abspath(path)] = left
 
+    loose: List[str] = []
+
+    def tidied(node: Product, label: TDF_Label) -> None:
+        """A product as its maker had it: what has no faces, a stray edge
+        or an empty group, is left out, and one body the reader had to make
+        up a name for is the product itself."""
+        solid = [c for c in node.children
+                 if c[0].children or _has_faces(c[0].shape)]
+        if len(solid) < len(node.children) and node.name not in loose:
+            loose.append(node.name)
+        if not solid:
+            node.children = []
+            return
+        node.children = solid
+        nameless = [c for c in solid if c[0].name in MADE_UP
+                    and not c[0].is_assembly]
+        if len(solid) == 1 and nameless:
+            child, where, _label = solid[0]
+            still = where.Form() == gp_TrsfForm.gp_Identity
+            if not still and not _is_rigid(where):
+                return
+            node.shape = child.shape if still else child.shape.Moved(
+                TopLoc_Location(where))
+            node.children = []
+            node.colour = child.colour or colour_of(label, node.shape)
+            node.material, node.density = child.material, child.density
+            if not node.material:
+                node.material, node.density = stepgdt.material_of(label)
+            node.stated = (child.stated + stated.get(node.key, [])
+                           if still else [])
+        elif len(solid) > 1:
+            for i, (child, where, called) in enumerate(solid, 1):
+                if child.name in MADE_UP and not child.is_assembly:
+                    name = "%s Body %0*d" % (node.name,
+                                             len(str(len(solid))), i)
+                    node.children[i - 1] = (
+                        child, where, name if called in MADE_UP
+                        or not called else called)
+                    child.name = name
+
     def product(label: TDF_Label) -> Product:
         key = label.Tag()
         if key in made:
@@ -230,6 +274,7 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
                 where = XCAFDoc_ShapeTool.GetLocation_s(component)
                 node.children.append((child, where.Transformation(),
                                       name_of(component, child.name)))
+            tidied(node, label)
             return node
         shape = XCAFDoc_ShapeTool.GetShape_s(label)
         node = Product(key=key, name=name_of(label, "Part %d" % key),
@@ -242,7 +287,12 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
     free = TDF_LabelSequence()
     shapes.GetFreeShapes(free)
     roots = [product(free.Value(i)) for i in range(1, free.Length() + 1)]
-    roots = [r for r in roots if r.is_assembly or _has_faces(r.shape)]
+    roots = [r for r in roots if r.children or _has_faces(r.shape)]
+    if loose:
+        LEFT_OUT.setdefault(os.path.abspath(path), []).append(
+            "loose edges and empty groups in %s" % ", ".join(
+                loose[:8] + (["%d more" % (len(loose) - 8)]
+                             if len(loose) > 8 else [])))
     if not roots:
         raise ImportError_("%s has no geometry in it"
                            % os.path.basename(path))
