@@ -417,7 +417,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 item = QtWidgets.QTreeWidgetItem(
                     folder, ["%s  %s" % (note.label(), shown)])
                 item.setIcon(0, icons.icon(
-                    "an_hole" if note.kind == "hole" else "dimension", 16))
+                    {"hole": "an_hole", "frame": "an_fcf",
+                     "datum": "an_datum"}.get(note.kind, "dimension"), 16))
                 item.setData(0, ROLE_KIND, "annotation")
                 item.setData(0, ROLE_ID, note.id)
                 if note.lost:
@@ -1042,12 +1043,16 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
 
         if kind == "annotation":
             aid = int(item.data(0, ROLE_ID))
-            menu.addAction("Edit Text...").triggered.connect(
-                lambda: self.annotation_requested.emit("text", aid))
-            menu.addAction("Tolerance...").triggered.connect(
-                lambda: self.annotation_requested.emit("tolerance", aid))
             note = next((a for a in getattr(self._doc, "annotations", [])
                          if a.id == aid), None)
+            boxed = note is not None and note.kind in ("frame", "datum")
+            menu.addAction("Edit..." if boxed else "Edit Text..."
+                           ).triggered.connect(
+                lambda: self.annotation_requested.emit("text", aid))
+            if not boxed:
+                menu.addAction("Tolerance...").triggered.connect(
+                    lambda: self.annotation_requested.emit(
+                        "tolerance", aid))
             menu.addAction("Show" if note is not None and note.hidden
                            else "Hide").triggered.connect(
                 lambda: self.annotation_requested.emit("toggle", aid))

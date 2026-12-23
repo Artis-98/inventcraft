@@ -566,10 +566,13 @@ async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False,
                  attach: bool = False, frame: str = "",
                  about: str = "",
-                 publish: Optional[Dict[str, Any]] = None) -> Any:
+                 publish: Optional[Dict[str, Any]] = None,
+                 schema: str = "") -> Any:
     """Export the solid to STEP, STL, 3MF, GLB (web pages, in colour), IGES or BREP, chosen by the
     extension of the absolute path (STEP and 3MF keep each solid's name
-    and colour); an assembly also to .urdf (a robot for
+    and colour, and a part's model_annotation sizes, datums and tolerance
+    frames, which makes it AP242; schema AP214 or AP242 says which
+    instead); an assembly also to .urdf (a robot for
     ROS and Gazebo: a link per component with its mesh, mass and inertia,
     meshes in a folder beside it). attach=true also sends the file back in
     the answer (up to 8 MB), for a client on another machine that cannot
@@ -589,7 +592,7 @@ async def export(ctx: Context, path: str, doc: str = "",
         return bad
     result = await _blocking("export", path=path, doc=doc or None,
                              overwrite=overwrite, frame=frame, about=about,
-                             publish=publish)
+                             publish=publish, schema=schema)
     return _attached(result, path) if attach else result
 
 
@@ -2407,16 +2410,25 @@ def model_annotation(action: str = "list", doc: str = "",
                      name: Optional[str] = None,
                      offset: Optional[List[float]] = None,
                      visible: Optional[bool] = None,
-                     hole_note: bool = False) -> Any:
-    """Dimensions and hole notes on the 3D part itself (model based
+                     hole_note: bool = False, datum: str = "",
+                     characteristic: str = "",
+                     datums: Optional[List[str]] = None) -> Any:
+    """Dimensions, datums, tolerance frames and hole notes on the 3D part itself (model based
     definition, the part's Annotate tab), kept on references so they
     follow the part. action: list; add {refs: one round edge or face (a
     diameter), one straight edge (its length) or two (the distance
     between); hole_note=true on a bore gives its note, "4x Ø6.6 THRU";
-    text ("<>" stands for the measured value), tolerance, name}; edit
-    {annotation, text?, tolerance?, name?, offset [x,y,z]?, visible?};
+    text ("<>" stands for the measured value), tolerance "±0.1",
+    "+0.2/-0.1" or "H7", name}, or on one face or edge datum="A", or
+    characteristic (flatness, straightness, circularity, cylindricity,
+    profile_line, profile_surface, parallelism, perpendicularity,
+    angularity, position, concentricity, symmetry, runout, total_runout)
+    with tolerance "0.1" or "Ø0.2" ("(M)" after it: at maximum material)
+    and datums ["A","B"]; edit {annotation, text?, tolerance?, name?,
+    offset [x,y,z]?, visible?, datum?, characteristic?, datums?};
     remove {annotation}; show / hide (all of them). A drawing view shows
-    them with drawing_tool(action="retrieve").
+    them with drawing_tool(action="retrieve"), and STEP carries them both
+    ways. problems in the answer: a frame naming a datum nobody placed.
 
     Comments people pin to faces, in parts and assemblies: comments (read
     them, what the user wants changed is often here); comment {text, refs:
@@ -2426,7 +2438,8 @@ def model_annotation(action: str = "list", doc: str = "",
     return _call("model_annotation", action=action, doc=doc or None,
                  refs=refs, annotation=annotation, text=text,
                  tolerance=tolerance, name=name, offset=offset,
-                 visible=visible, hole_note=hole_note,
+                 visible=visible, hole_note=hole_note, datum=datum,
+                 characteristic=characteristic, datums=datums,
                  expected_revision=None if action in ("list", "comments")
                  else _changing(doc))
 

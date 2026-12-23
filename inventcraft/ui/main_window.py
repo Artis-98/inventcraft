@@ -1698,6 +1698,19 @@ class MainWindow(QtWidgets.QMainWindow):
                       "The note a drawing gives a hole, on the model: click "
                       "its bore").clicked.connect(
             lambda: self.model_annotate.start("hole"))
+        panel = annotate.add_panel("Geometric Annotations")
+        panel.add_big("an_fcf", "Feature\nControl Frame",
+                      "What a face, an edge or a bore has to hold: click "
+                      "it, then its tolerance and datums").clicked.connect(
+            lambda: self.model_annotate.start("frame"))
+        panel.add_small("an_datum", "Datum Identifier",
+                        "Click the face or the edge that is the datum, "
+                        "then its letter").clicked.connect(
+            lambda: self.model_annotate.start("datum"))
+        panel.add_small("gdt_check", "GD&T Check",
+                        "Every datum a frame names is there, and each "
+                        "letter given once").clicked.connect(
+            lambda: self.model_annotate.check())
         panel = annotate.add_panel("Visibility")
         panel.add_small("view_visible", "Show / Hide",
                         "Show or hide every annotation on this part"
@@ -4827,8 +4840,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     QtWidgets.QMessageBox.critical(self, "Save failed",
                                                    str(exc))
                     return False
-                self.status_message.setText(
-                    "Saved a copy as %s" % os.path.basename(chosen))
+                self.status_message.setText("Saved a copy as %s%s" % (
+                    os.path.basename(chosen),
+                    ", with " + options.said if options.said else ""))
                 return True
             path = chosen
         elif as_new and isinstance(document, AssemblyDocument):
@@ -5263,6 +5277,24 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Import", report.message)
             return
         self._check_import_size(feature)
+        if not up_from and not simplify:
+            said = self._adopt_annotations(path)
+            if said:
+                self.status_message.setText("Imported, with %s." % said)
+
+    def _adopt_annotations(self, path: str) -> str:
+        """The sizes, datums and tolerances of a STEP file just brought in,
+        put on the part; in words, "" for none."""
+        from ..core import stepgdt
+        try:
+            report = stepgdt.adopt(self.document, path)
+        except Exception:                               # noqa: BLE001
+            return ""
+        if report.carried:
+            self._draw_visible_sketches()
+            self.viewport.redraw()
+            self._refresh_trees()
+        return report.line()
 
     def import_mesh(self, path: str) -> Optional[ImportFeature]:
         """An STL, OBJ or 3MF into the part: how many triangles to keep, as
@@ -5360,8 +5392,10 @@ class MainWindow(QtWidgets.QMainWindow):
         report = self.rebuild(keep_camera=False)
         if not report.ok:
             QtWidgets.QMessageBox.warning(self, "Open", report.message)
+        said = self._adopt_annotations(path) if report.ok else ""
         self.status_message.setText(
-            "Opened %s as a part. Save it to keep it." % os.path.basename(path))
+            "Opened %s as a part%s. Save it to keep it."
+            % (os.path.basename(path), ", with " + said if said else ""))
         return True
 
     def open_plugin_format(self, path: str) -> bool:
@@ -5591,7 +5625,9 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:                        # noqa: BLE001
             QtWidgets.QMessageBox.critical(self, "Export failed", str(exc))
             return
-        self.status_message.setText("Exported %s" % os.path.basename(path))
+        self.status_message.setText("Exported %s%s" % (
+            os.path.basename(path),
+            ", with " + options.said if options.said else ""))
 
     def _ucs_frames(self) -> list:
         """The part's coordinate systems, for a file to be written in."""

@@ -376,6 +376,10 @@ Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [C
   direction picks which way a pattern along it runs
 - Move Body
 - STEP / IGES / BREP import as a base body
+- Datums and feature control frames on the 3D part (Annotate tab), with
+  its dimensions and tolerances
+- STEP AP242 both ways: dimensions with their limits and fits, datums,
+  geometric tolerances and the material travel with the model
 
 **Model**
 - **Parameters the way Inventor keeps them.** Model parameters are made by
@@ -679,6 +683,7 @@ inventcraft/
     project.py    the project file and its recent-file list
     dxf.py        R12 writer, for faces, sketches and toolpaths
     fileio.py     STEP / IGES / STL / BREP
+    stepgdt.py    sizes, datums and tolerances in STEP AP242
   ui/
     viewport.py   OCCT view hosted in a native Qt widget
     session.py    every open document, and what each knows of the others

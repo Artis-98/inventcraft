@@ -322,7 +322,8 @@ def save_document(ws: Workspace, doc: str = "", path: str = "",
 def export(ws: Workspace, path: str, doc: str = "",
            overwrite: bool = False, app_open: Any = None,
            frame: str = "", about: str = "",
-           publish: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+           publish: Optional[Dict[str, Any]] = None,
+           schema: str = "") -> Dict[str, Any]:
     if publish is not None:
         return _publish(ws.get(doc), path, about, overwrite, dict(publish))
     if str(path).lower().endswith(".html"):
@@ -384,7 +385,16 @@ def export(ws: Workspace, path: str, doc: str = "",
     elif ext in (".step", ".stp") and (coloured is not None
                                        or entry.doc_type == "assembly"):
         # a part's solids, or an assembly's parts, by name and colour
-        fileio.write_step_document(entry.document, path, system)
+        if schema not in ("", "AP214", "AP242"):
+            raise BridgeError("BAD_VALUE", "schema is AP214 or AP242")
+        report = fileio.write_step_document(entry.document, path, system,
+                                            schema)
+        done = {"path": path, "bytes": os.path.getsize(path)}
+        if report.carried or report.left_out:
+            done["annotations"] = {
+                "sizes": report.sizes, "datums": report.datums,
+                "frames": report.frames, "left_out": report.left_out}
+        return done
     else:
         fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}
@@ -2821,13 +2831,16 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
                      tolerance: Optional[str] = None,
                      name: Optional[str] = None,
                      offset: Any = None, visible: Optional[bool] = None,
-                     hole_note: bool = False,
+                     hole_note: bool = False, datum: str = "",
+                     characteristic: str = "", datums: Any = None,
                      expected_revision: Optional[int] = None
                      ) -> Dict[str, Any]:
     """Dimensions and hole notes on the model itself (the part's Annotate
     tab): list; add {refs: one round edge or face (a diameter), a
     straight edge (its length), or two (the distance between); hole_note
-    true on a hole's bore gives its note, as a drawing does}; edit {annotation, text?, tolerance?, name?, offset?};
+    true on a hole's bore gives its note, as a drawing does}, or on one face
+    or edge datum "A", or characteristic with tolerance and datums [..] for
+    a feature control frame; edit {annotation, text?, tolerance?, name?, offset?};
     remove {annotation}; show / hide them all (visible)."""
     if action in ("comments", "comment", "reply", "resolve", "reopen",
                   "delete_comment"):
@@ -2838,9 +2851,30 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
     d = _need_part(entry)
 
     def info(a) -> Dict[str, Any]:
-        return {"id": a.id, "name": a.label(), "kind": a.kind,
-                "text": a.display, "value": round(a.value, 4),
-                "lost": a.lost, "hidden": a.hidden}
+        out = {"id": a.id, "name": a.label(), "kind": a.kind,
+               "text": a.display, "value": round(a.value, 4),
+               "lost": a.lost, "hidden": a.hidden}
+        if a.kind == core.FRAME:
+            key, zone, on = core.frame_parts(a.text)
+            out.update(characteristic=key, tolerance=zone, datums=on)
+        return out
+
+    def answer() -> Dict[str, Any]:
+        core.evaluate_all(d)
+        out = {"doc": entry.handle, "revision": entry.revision,
+               "visible": d.annotations_visible,
+               "annotations": [info(a) for a in d.annotations]}
+        wrong = core.check_frames(d)
+        if wrong:
+            out["problems"] = wrong
+        return out
+
+    def frame(key, zone, on) -> str:
+        try:
+            return core.frame_text(key, zone, on if isinstance(
+                on, (list, tuple)) else [on] if on else [])
+        except ValueError as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
 
     def find(ref) -> Any:
         for a in d.annotations:
@@ -2849,9 +2883,7 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
         raise BridgeError("NOT_FOUND", "no annotation %r" % ref)
 
     if action == "list":
-        core.evaluate_all(d)
-        return {"doc": entry.handle, "visible": d.annotations_visible,
-                "annotations": [info(a) for a in d.annotations]}
+        return answer()
     _check_revision(entry, expected_revision)
     d.push_undo()
     if action in ("show", "hide"):
@@ -2873,7 +2905,18 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
                                   "things, not one" % (n, ref,
                                                        len(got.shapes)))
             picks.append(got.shapes[0])
-        kind = core.kind_for(picks)
+        said = ""
+        if datum or characteristic:
+            from OCP.TopAbs import TopAbs_VERTEX
+            if len(picks) != 1 or picks[0].ShapeType() == TopAbs_VERTEX:
+                raise BridgeError("BAD_REF", "a datum or a frame is on one "
+                                  "face or one edge")
+            kind = core.DATUM if datum else core.FRAME
+            said = str(datum).strip().upper() if datum else frame(
+                characteristic, tolerance, datums)
+            tolerance = text = None
+        else:
+            kind = core.kind_for(picks)
         if kind is None:
             raise BridgeError("BAD_REF", "these cannot be dimensioned: one "
                               "round or straight edge, a round face or a "
@@ -2883,13 +2926,16 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
                 raise BridgeError("BAD_REF", "a hole note is on one bore")
             kind = core.HOLE
         held, kinds = core.capture(d.shape, picks)
-        a = core.ModelAnnotation(kind=kind, refs=held, ref_kinds=kinds)
+        a = core.ModelAnnotation(kind=kind, refs=held, ref_kinds=kinds,
+                                 text=said)
         core.evaluate(a, d.shape, d)
         if a.lost:
             raise BridgeError("BAD_REF", "those cannot be measured against "
                               "each other")
         a.id = d.new_id()
         a.offset = core.default_offset(a, d.shape)
+        core.evaluate_all(d)
+        core.clear_of(a, d.annotations)
         if text is not None:
             a.text = str(text)
         if tolerance is not None:
@@ -2900,6 +2946,17 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
         d.annotations_visible = True
     elif action == "edit":
         a = find(annotation)
+        if a.kind == core.FRAME and (characteristic or datums is not None
+                                     or tolerance is not None):
+            key, zone, on = core.frame_parts(a.text)
+            a.text = frame(characteristic or key,
+                           zone if tolerance is None else tolerance,
+                           on if datums is None else datums)
+            tolerance = text = None
+        elif a.kind == core.DATUM and datum:
+            a.text = str(datum).strip().upper()
+        elif a.kind == core.FRAME:
+            text = None
         if text is not None:
             a.text = str(text)
         if tolerance is not None:
@@ -2913,9 +2970,6 @@ def model_annotation(ws: Workspace, action: str = "list", doc: str = "",
     else:
         raise BridgeError("BAD_VALUE", "action is list, add, edit, remove, "
                           "show or hide")
-    core.evaluate_all(d)
     d.modified = True
     entry.touch()
-    return {"doc": entry.handle, "revision": entry.revision,
-            "visible": d.annotations_visible,
-            "annotations": [info(a) for a in d.annotations]}
+    return answer()

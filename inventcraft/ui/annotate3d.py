@@ -9,18 +9,71 @@ annotation's text can be picked up and dragged.  Hole
 Note takes the bore of a hole and writes the note a drawing would.  Both
 are drawn on the model after every rebuild and listed under Annotations in
 the tree, where they are edited, hidden and deleted.
+
+Datum Identifier and Feature Control Frame take a face or an edge, ask
+what they say, and stand there as the boxes a drawing gives them.  A STEP
+file in AP242 carries all of them.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import List, Optional
 
-from PySide6 import QtWidgets
+from OCP.Aspect import Aspect_TypeOfMarker
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import annotations as core
 from .theme import C
 
 DIM = "dim"
 HOLE_TOOL = "hole"
+FRAME_TOOL = "frame"
+DATUM_TOOL = "datum"
+GEOMETRIC = {FRAME_TOOL: core.FRAME, DATUM_TOOL: core.DATUM}
+PROMPTS = {
+    HOLE_TOOL: "Hole Note: click the bore of a hole. Esc when done.",
+    FRAME_TOOL: "Feature Control Frame: click the face or the edge it is "
+                "about. Esc when done.",
+    DATUM_TOOL: "Datum Identifier: click the face or the edge that is the "
+                "datum. Esc when done.",
+    DIM: "Dimension: click a round edge or face for its diameter, a "
+         "straight edge and Enter for its length, or two faces, edges or "
+         "corners for the distance between them. Esc when done."}
+
+
+def card(cells, colour: str, ground: str, scale: float = 1.0):
+    """(PNG bytes, (width, height) in pixels) of a frame's boxes, drawn at
+    the screen's own scale: a pixel of it is a pixel there, so it is as
+    sharp as the text in the window."""
+    from .sheetpaint import drawing_font
+
+    tall = 24
+    font = QtGui.QFont(drawing_font())
+    font.setPixelSize(15)
+    metrics = QtGui.QFontMetricsF(font)
+    widths = [max(tall, int(metrics.horizontalAdvance(c) + 12))
+              for c in cells]
+    size = (sum(widths) + 2, tall + 2)
+    image = QtGui.QImage(round(size[0] * scale), round(size[1] * scale),
+                         QtGui.QImage.Format_RGB32)
+    image.fill(QtGui.QColor(ground))
+    p = QtGui.QPainter(image)
+    p.setRenderHints(QtGui.QPainter.Antialiasing
+                     | QtGui.QPainter.TextAntialiasing)
+    p.scale(scale, scale)
+    p.setFont(font)
+    p.setPen(QtGui.QPen(QtGui.QColor(colour), 1.0))
+    x = 0.5
+    for text, width in zip(cells, widths):
+        box = QtCore.QRectF(x, 0.5, width, tall)
+        p.drawRect(box)
+        p.drawText(box, QtCore.Qt.AlignCenter, text)
+        x += width
+    p.end()
+    held = QtCore.QBuffer()
+    held.open(QtCore.QIODevice.WriteOnly)
+    image.save(held, "PNG")
+    return bytes(held.data()), size
 
 
 class ModelAnnotateTool:
@@ -59,12 +112,7 @@ class ModelAnnotateTool:
         host.set_pick_mode("face" if mode == HOLE_TOOL else "annotate")
         host.viewport.clear_selection()
         host.status_message.setStyleSheet("")
-        host.status_message.setText(
-            "Hole Note: click the bore of a hole. Esc when done."
-            if mode == HOLE_TOOL else
-            "Dimension: click a round edge or face for its diameter, a "
-            "straight edge and Enter for its length, or two faces, edges or "
-            "corners for the distance between them. Esc when done.")
+        host.status_message.setText(PROMPTS[mode])
 
     def cancel(self) -> None:
         if self.mode is None:
@@ -99,6 +147,9 @@ class ModelAnnotateTool:
                 return True
             self._make(core.HOLE, [pick])
             return True
+        if self.mode in GEOMETRIC:
+            self._place(GEOMETRIC[self.mode], pick)
+            return True
         self.picks.append(pick)
         if len(self.picks) == 1:
             kind = core.kind_for(self.picks)
@@ -117,6 +168,71 @@ class ModelAnnotateTool:
         self.pending = None
         self._make(core.LINEAR, self.picks[:2])
         return True
+
+    # -- datums and tolerance frames -----------------------------------------
+
+    def _place(self, kind: str, pick) -> None:
+        from OCP.TopAbs import TopAbs_VERTEX
+
+        if pick.ShapeType() == TopAbs_VERTEX:
+            self.host.status_message.setText(
+                "Click a face or an edge, not a corner.")
+            return
+        document = self.host.document
+        if kind == core.DATUM:
+            first = core.next_letter(document)
+        else:
+            # what is usually said of such a face, to change
+            letters = core.datum_letters(document)
+            first = ("position|Ø0.1|" + "|".join(letters[:3])
+                     if core.kind_for([pick]) == core.DIAMETER else
+                     "parallelism|0.1|" + letters[0] if letters else
+                     "flatness|0.05")
+        text = self.ask(kind, first)
+        if not text:
+            return
+        self._make(kind, [pick], text=text)
+
+    def ask(self, kind: str, text: str) -> str:
+        """What a datum or a frame says, from the window a drawing asks
+        the same in; "" when it was cancelled or says nothing."""
+        from ..core import drawing as dwg
+        from .drawing_tools import SymbolDialog
+
+        dialog = SymbolDialog(
+            self.host, dwg.DATUM_ID if kind == core.DATUM else dwg.FCF,
+            note=SimpleNamespace(text=text))
+        # how it is turned and how big is a sheet's business
+        for widget in (dialog.turn, dialog.flip, dialog.grow):
+            if dialog._form.indexOf(widget) >= 0:
+                dialog._form.setRowVisible(widget, False)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return ""
+        said = dialog.values()["text"]
+        if kind == core.DATUM:
+            return said
+        try:
+            key, zone, datums = core.frame_parts(said)
+            return core.frame_text(key, zone, datums)
+        except ValueError as exc:
+            QtWidgets.QMessageBox.information(
+                self.host, "Feature Control Frame", str(exc))
+            return ""
+
+    def check(self) -> None:
+        """GD&T Check, on the part."""
+        document = self.host.document
+        notes = [a for a in getattr(document, "annotations", None) or []
+                 if a.kind in core.GEOMETRIC]
+        if not notes:
+            self.host.status_message.setText(
+                "This part has no datums or tolerance frames.")
+            return
+        core.evaluate_all(document)
+        lines = core.check_frames(document)
+        QtWidgets.QMessageBox.information(
+            self.host, "GD&T Check", "\n".join(lines) if lines else
+            "Every frame's datums are there and each letter is given once.")
 
     def _show_length(self, pick) -> bool:
         """A straight edge picked on its own: its length, drawn at once."""
@@ -161,7 +277,7 @@ class ModelAnnotateTool:
         self._make(core.LINEAR, self.picks)
         return True
 
-    def _make(self, kind: str, picks, at=None) -> None:
+    def _make(self, kind: str, picks, at=None, text: str = "") -> None:
         host = self.host
         document = host.document
         refs, kinds = core.capture(document.shape, picks)
@@ -171,7 +287,7 @@ class ModelAnnotateTool:
             host.status_message.setText("That cannot be dimensioned.")
             return
         annotation = core.ModelAnnotation(kind=kind, refs=refs,
-                                          ref_kinds=kinds)
+                                          ref_kinds=kinds, text=text)
         core.evaluate(annotation, document.shape, document)
         if annotation.lost:
             host.status_message.setText(
@@ -181,6 +297,7 @@ class ModelAnnotateTool:
         annotation.id = document.new_id()
         annotation.offset = core.default_offset(
             annotation, document.shape, self._view_direction())
+        core.clear_of(annotation, document.annotations)
         if at is not None:
             annotation.offset = [at[i] - annotation.anchor[i]
                                  for i in range(3)]
@@ -258,8 +375,30 @@ class ModelAnnotateTool:
             vp.draw_point(rim, colour, 4.0)
         else:
             at = tuple(note.anchor[i] + off[i] for i in range(3))
+        if note.kind in core.GEOMETRIC:
+            return self._draw_boxes(note, at, colour)
         text = note.display + ("  (lost)" if note.lost else "")
         vp.draw_text(text, at, colour, 15.0)
+        return at
+
+    def _draw_boxes(self, note, at, colour: str):
+        """A datum's letter or a frame's cells, boxed, on their leader."""
+        from ..core.drawing import fcf_cells
+
+        vp = self.host.viewport
+        cells = ([note.text or "A"] if note.kind == core.DATUM
+                 else fcf_cells(note.text)) or ["?"]
+        if note.lost:
+            cells = cells + ["(lost)"]
+        elif note.points:
+            foot = note.points[0]
+            vp.draw_edge(foot, at, colour, 1.4)
+            vp.draw_point(foot, colour,
+                          2.6 if note.kind == core.DATUM else 1.6,
+                          marker=Aspect_TypeOfMarker.Aspect_TOM_BALL)
+        data, size = card(cells, colour, C.panel, vp.pixel_ratio())
+        if vp.draw_card(data, size, at) is None:
+            vp.draw_text(" | ".join(cells), at, colour, 15.0)
         return at
 
     def _redraw(self) -> None:
@@ -282,7 +421,9 @@ class ModelAnnotateTool:
         best, best_gap = None, None
         for note, at in self._spots:
             sx, sy = vp.project(at)
-            if abs(sx - x) > self.GRAB_PIXELS[0] \
+            wide = (70 if note.kind == core.FRAME else 14
+                    if note.kind == core.DATUM else self.GRAB_PIXELS[0])
+            if abs(sx - x) > wide \
                     or abs(sy - y) > self.GRAB_PIXELS[1]:
                 continue
             gap = abs(sx - x) + abs(sy - y)
@@ -320,6 +461,12 @@ class ModelAnnotateTool:
         elif what == "toggle":
             document.push_undo()
             note.hidden = not note.hidden
+        elif what == "text" and note.kind in core.GEOMETRIC:
+            text = self.ask(note.kind, note.text)
+            if not text:
+                return
+            document.push_undo()
+            note.text = text
         elif what == "text":
             text, ok = QtWidgets.QInputDialog.getText(
                 host, "Edit Text",

@@ -4142,6 +4142,51 @@ class Viewport(QtWidgets.QWidget):
         ais.Attributes().SetPointAspect(Prs3d_PointAspect(aspect))
         return self._add(ais, preview, Graphic3d_ZLayerId_TopOSD)
 
+    def pixel_ratio(self) -> float:
+        """Real pixels to a logical one, as drawn text counts them."""
+        try:
+            return float(self._occt_ratio())
+        except Exception:
+            return 1.0
+
+    def draw_card(self, data: bytes, size: Sequence[float],
+                  position: Sequence[float],
+                  preview: bool = False) -> Optional[AIS_InteractiveObject]:
+        """A picture (PNG bytes) with its middle on a point of the model,
+        always facing the screen and always ``size`` logical pixels: a
+        tolerance frame, whose boxes and signs are no plain text."""
+        from OCP.AIS import AIS_TexturedShape
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        from OCP.Graphic3d import (Graphic3d_TransformPers,
+                                   Graphic3d_TransModeFlags)
+        from OCP.TCollection import TCollection_AsciiString
+
+        path = _image_file(data)
+        if path is None:
+            return None
+        ratio = self.pixel_ratio()
+        w, h = size[0] * ratio / 2.0, size[1] * ratio / 2.0
+        try:
+            face = BRepBuilderAPI_MakeFace(
+                gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)),
+                -w, w, -h, h).Face()
+            ais = AIS_TexturedShape(face)
+            ais.SetTextureFileName(TCollection_AsciiString(path))
+            ais.SetTextureMapOn()
+            ais.SetTextureRepeat(False, 1.0, 1.0)
+            ais.SetTextureScale(True, 1.0, 1.0)
+            ais.SetTextureOrigin(True, 0.0, 0.0)
+            ais.DisableTextureModulate()
+            ais.SetDisplayMode(3)
+            ais.SetTransformPersistence(Graphic3d_TransformPers(
+                Graphic3d_TransModeFlags.Graphic3d_TMF_ZoomRotatePers,
+                gp_Pnt(*[float(c) for c in position])))
+        except Exception:
+            return None
+        # not infinite, as OpenCASCADE then draws no texture on it
+        return self._add(ais, preview, Graphic3d_ZLayerId_TopOSD,
+                         fittable=True)
+
     def draw_text(self, text: str, position: Sequence[float], colour: str,
                   height: float = 14.0,
                   preview: bool = False) -> AIS_InteractiveObject:
