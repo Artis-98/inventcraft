@@ -808,6 +808,9 @@ class MainWindow(QtWidgets.QMainWindow):
                         "the tree").clicked.connect(
             lambda: self.new_feature(DeleteBodyFeature))
 
+        from .surface_ui import add_panel
+        add_panel(self, model)
+
         self._work_and_pattern(model)
         # on Sheet Metal as well, where Inventor has them
         self._work_and_pattern(sheet)
@@ -2746,7 +2749,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.rebuild()
         elif self.document is not None:
             self.viewport.set_shape(
-                self.document.visible_shape(), keep_camera=True,
+                self.document.shown_shape(), keep_camera=True,
                 appearance=self.document.material_appearance)
         self.properties.update_from(self._material_target())
         self.material_bar.set_document(self._material_target())
@@ -4319,7 +4322,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ribbon.set_tab_visible(TAB_FLAT, False)
             self.status_message.setStyleSheet("color: %s;" % C.error)
             self.status_message.setText("The flat pattern failed: %s" % exc)
-            self.viewport.set_shape(self.document.visible_shape(),
+            self.viewport.set_shape(self.document.shown_shape(),
                                     keep_camera=keep_camera,
                                     appearance=self.document
                                     .material_appearance)
@@ -5683,7 +5686,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._show_flat(keep_camera)
         elif not self._feature_preview(keep_camera):
             self.viewport.set_shape(
-                self.document.visible_shape(), keep_camera=keep_camera,
+                self.document.shown_shape(), keep_camera=keep_camera,
                 appearance=self.document.material_appearance)
         self._draw_visible_planes()
         self._draw_visible_sketches()
@@ -5781,7 +5784,7 @@ class MainWindow(QtWidgets.QMainWindow):
         be clicked again to drop it.
         """
         base = getattr(self, "_preview_base", None)
-        return base if base is not None else self.document.shape
+        return base if base is not None else self.document.everything
 
     def _refresh_trees(self) -> None:
         """The part's tree, and while it is edited in place the assembly's
@@ -5901,6 +5904,11 @@ class MainWindow(QtWidgets.QMainWindow):
         hidden = getattr(self.document, "hidden_bodies", set())
         before = [(n, s) for n, s in parts["before"] if n not in hidden]
         after = [(n, s) for n, s in parts["after"] if n not in hidden]
+        quilts = [s for n, s in parts.get("quilts_before") or []
+                  if n not in hidden]
+        # a surface it makes or changes, over the ones there were
+        fresh = [s for _n, s in parts.get("quilts_after") or []
+                 if not any(s.IsSame(q) for q in quilts)]
         ghosts = []
         tool = parts.get("tool")
         if tool is not None and tool[0] is not None:
@@ -5913,10 +5921,12 @@ class MainWindow(QtWidgets.QMainWindow):
             ghosts = self._preview_differences(before, after)
             if ghosts is None:
                 return False
+            ghosts = list(ghosts) + [(s, self.PREVIEW_ADD) for s in fresh]
         if not ghosts:
             return False
-        base = (kernel.compound([s for _n, s in before]) if len(before) > 1
-                else before[0][1] if before else None)
+        there = [s for _n, s in before] + quilts
+        base = (kernel.compound(there) if len(there) > 1
+                else there[0] if there else None)
         self._preview_base = base
         vp.set_shape(base, keep_camera=keep_camera,
                      appearance=self.document.material_appearance)
@@ -5969,7 +5979,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _preview_picks(self, feature, base) -> None:
         """The edges or faces a feature works on, picked out on the base."""
-        refs = getattr(feature, "refs", None)
+        refs = next((r for r in (getattr(feature, k, None) for k in
+                                 ("refs", "edges", "faces"))
+                     if r is not None and hasattr(r, "resolve_all")), None)
         if base is None or refs is None or not len(refs):
             return
         try:
@@ -6289,12 +6301,14 @@ class MainWindow(QtWidgets.QMainWindow):
             return [(s, c) for _n, s, c in separate.part(document)]
         own = getattr(document, "body_colours", None) or {}
         looks = getattr(document, "body_appearances", None) or {}
+        quilts = [(q.shape, C.surface) for q in
+                  getattr(document, "quilts", None) or [] if q.valid]
         if not own and not looks:
-            return []
+            return quilts
         # a colour of its own, or its own appearance's (Save Copy As Part)
         return [(b.shape, document.colour_of(b.name))
                 for b in document.bodies
-                if b.valid and (b.name in own or b.name in looks)]
+                if b.valid and (b.name in own or b.name in looks)] + quilts
 
     def _body_textures(self):
         """Solids with an appearance of their own that has a picture, for
@@ -6313,6 +6327,14 @@ class MainWindow(QtWidgets.QMainWindow):
             look = document.appearance_of(b.name)
             if look is not None and look.pictured:
                 out.append((b.shape, look))
+        if getattr(document, "quilts", None) and not looks and not (
+                getattr(document, "body_colours", None)):
+            # only the surfaces are painted: the solids keep the look of
+            # the part's own material
+            look = document.material_appearance
+            solids = document.visible_shape()
+            if solids is not None and look is not None and look.pictured:
+                out.append((solids, look))
         return out
 
     def set_separate_colours(self, mode: str) -> None:
@@ -6328,7 +6350,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             self.assembly_ui.show_components(keep_camera=True)
         else:
-            self.viewport.set_shape(doc.visible_shape(), keep_camera=True,
+            self.viewport.set_shape(doc.shown_shape(), keep_camera=True,
                                     appearance=doc.material_appearance)
             self._draw_visible_sketches()
         self._sync_separate()
@@ -6351,7 +6373,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def redisplay_body_colours(self) -> None:
         document = self.active_document
-        self.viewport.set_shape(document.visible_shape(), keep_camera=True,
+        self.viewport.set_shape(document.shown_shape(), keep_camera=True,
                                 appearance=document.material_appearance)
         if self.in_part:
             self._draw_visible_sketches()
@@ -7759,7 +7781,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.rollback_index = self.document.index_of(feature.id)
         self.document.rebuild()
         self.viewport.set_shape(
-            self.document.visible_shape(), keep_camera=True,
+            self.document.shown_shape(), keep_camera=True,
             appearance=self.document.material_appearance)
         self._refresh_trees()
         self._pending_plane_pick = True
@@ -7857,7 +7879,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.rollback_index = self.document.index_of(feature_id) + 1
         self.document.rebuild()
         self.viewport.set_shape(
-            self.document.visible_shape(), keep_camera=True,
+            self.document.shown_shape(), keep_camera=True,
             appearance=self.document.material_appearance)
 
         # where the camera was, to go back to when the sketch is finished
@@ -10605,7 +10627,7 @@ class MainWindow(QtWidgets.QMainWindow):
             doc.push_undo()
             doc.set_print_area(name, {"as": kind, "infill": 40}
                                if kind == "infill" else {"as": kind})
-        self.viewport.set_shape(doc.visible_shape(), keep_camera=True,
+        self.viewport.set_shape(doc.shown_shape(), keep_camera=True,
                                 appearance=doc.material_appearance)
         if doc.print_areas or action.startswith("print:"):
             self._draw_visible_sketches()

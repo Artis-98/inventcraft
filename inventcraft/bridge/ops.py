@@ -50,6 +50,13 @@ def _assembly_shape(document) -> Any:
     return kernel.compound(shapes) if shapes else None
 
 
+def seen_shape(entry: Entry):
+    """What a picture of the document shows: a part's surfaces as well."""
+    if entry.doc_type == "part" and entry.document.quilts:
+        return entry.document.everything
+    return shape_of(entry)
+
+
 def shape_of(entry: Entry):
     if entry.doc_type == "part":
         return entry.document.shape
@@ -626,6 +633,8 @@ def model_tree(ws: Workspace, doc: str = "") -> Dict[str, Any]:
         out["parameters"] = _parameters(d)
         out["bodies"] = [getattr(b, "name", str(i))
                          for i, b in enumerate(d.bodies)]
+        if d.quilts:
+            out["surfaces"] = [q.name for q in d.quilts]
         if d.requirements:
             out["requirements"] = reqs.summary(
                 d.last_report.requirements or reqs.check(d))
@@ -1150,7 +1159,7 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
     if style == "lines" and (section or focus):
         raise BridgeError("BAD_VALUE", "section and focus are for shaded "
                           "views", ['Add style="shaded".'])
-    shape = shape_of(entry)
+    shape = seen_shape(entry)
     if shape is None:
         raise BridgeError("NO_BODY", "there is nothing to draw yet")
     width = max(64, min(int(width), 2000))
@@ -1221,9 +1230,9 @@ def _drawn_items(entry: Entry, moment=None) -> List[Dict[str, Any]]:
         if getattr(d, "body_appearances", None) or getattr(
                 d, "body_colours", None):
             # solids with a colour of their own are drawn in it
-            shape_of(entry)
+            seen_shape(entry)
             return glb.items(d)
-        return [{"name": entry.handle, "shape": shape_of(entry),
+        return [{"name": entry.handle, "shape": seen_shape(entry),
                  "look": d.material_appearance}]
     out = glb.drawn_items(d, moment)
     if not out:
@@ -1415,7 +1424,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
             # elsewhere report success on a cut that cut nothing)
             now = d.shape
             if (spec.get("op") in SHAPE_OPS
-                    and spec.get("operation") not in ("new", "intersect")
+                    and spec.get("operation") not in ("new", "intersect",
+                                                      "surface")
                     and not spec.get("suppressed")
                     and not spec.get("suppress_if")
                     and _same_shape(last, now)):
@@ -1451,6 +1461,13 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         "delta": _delta(before, after),
         "notes": job.notes, "units": _units(entry),
     }
+    if d.quilts and not roll_back:
+        from ..core import surfaces
+        result["surfaces"] = [
+            {"name": q.name, "area": round(surfaces.area(q.shape), 3),
+             "faces": len(kernel.faces(q.shape)),
+             "open_edges": len(surfaces.free_edges(q.shape))}
+            for q in d.quilts if q.valid]
     if path_check is not None:
         result["path_check"] = path_check
     if job.vias:
@@ -1617,6 +1634,10 @@ def _summary(r: Dict[str, Any], d: Document) -> str:
             str(x["name"] or x["op"]) for x in r["no_effect"]))
     if made:
         bits.append(made)
+    if r.get("surfaces"):
+        geo += " | surfaces: %s" % ", ".join(
+            "%s %s mm²" % (s["name"], _fmt(s["area"]))
+            for s in r["surfaces"])
     bits += [geo, "rev %d" % r["revision"]]
     if r.get("rolled_back"):
         bits.append("rolled back")

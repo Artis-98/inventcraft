@@ -20,7 +20,7 @@ from ..core import units as unitlib
 from ..core.document import Document
 from ..core.features import (
     CUT, INTERSECT, JOIN, NEW_BODY, OPERATION_HINTS, OPERATION_LABELS,
-    OPERATIONS, ChamferFeature, ExtrudeFeature, Feature, FilletFeature,
+    OPERATIONS, SURFACE, ChamferFeature, ExtrudeFeature, Feature, FilletFeature,
     HoleFeature, ImportFeature, LoftFeature, MirrorFeature, MoveFeature,
     PatternFeature, PrimitiveFeature, RevolveFeature, ShellFeature,
     ShaftFeature, TeardropFeature,
@@ -32,6 +32,7 @@ from ..core.features import (
     FrameMemberFeature, ThreadFeature,
 )
 from ..core.naming import RefSet
+from ..core.sketch import STANDARD_PLANES
 from ..core.printfeatures import (
     BedSplitFeature, BossFeature, CouponFeature, GrillFeature,
     HingeFeature,
@@ -52,6 +53,8 @@ OP_OPTIONS = [(op, OP_ICONS[op],
               for op in OPERATIONS]
 
 # feature types that put a solid into the part
+SWEEPS = (ExtrudeFeature, RevolveFeature, SweepFeature, LoftFeature,
+          CoilFeature)
 SOLID_MAKERS = (ExtrudeFeature, RevolveFeature, SweepFeature, LoftFeature,
                 CoilFeature,
                 PrimitiveFeature, ImportFeature, CodeFeature,
@@ -633,14 +636,50 @@ class FeatureDialog(QtWidgets.QDialog):
                 "What to call this solid. A part can hold several.")
             self.bind(self.body_name)
             self.form.add("Body Name", self.body_name)
+            self._surface_row()
             return
 
         self.body_name = None
         self.operation = SegmentedControl(OP_OPTIONS)
         self.bind(self.operation)
         self.form.add("Boolean", self.operation)
+        self._surface_row()
         self.solids_row()
         self.operation.changed.connect(lambda _k: self._sync_solids())
+
+    def _surface_row(self) -> None:
+        """A sweep can leave its ends open and make a surface."""
+        self.surface = None
+        if not isinstance(self.feature, SWEEPS):
+            return
+        self.surface = QtWidgets.QCheckBox("Surface")
+        self.surface.setToolTip("Make a surface of its sides, with no ends. "
+                                "An open line will do for a profile")
+        self.surface.setChecked(self.feature.operation == SURFACE)
+        self.surface.toggled.connect(lambda _on: self._surface_shown())
+        self.bind(self.surface)
+        self.form.add("", self.surface)
+
+    def _surface_shown(self) -> None:
+        if self.operation is not None:
+            self.operation.setEnabled(not self.surface.isChecked())
+        if self.body_name is not None:
+            self.body_name.setEnabled(not self.surface.isChecked())
+
+    def _open_sketch(self) -> int:
+        """The newest sketch before this step that holds an open line."""
+        found = 0
+        end = self.doc.index_of(self.feature.id)
+        for f in self.doc.sketch_features():
+            if f.suppressed or 0 <= end < self.doc.index_of(f.id):
+                continue
+            try:
+                if not kernel.sketch_regions(f.sketch) and \
+                        kernel.open_chain_wire(f.sketch) is not None:
+                    found = f.id
+            except kernel.KernelError:
+                continue
+        return found
 
     def solids_row(self) -> None:
         """Which solids it works on, when the part has more than one.
@@ -675,8 +714,13 @@ class FeatureDialog(QtWidgets.QDialog):
         return list(getattr(self, "_picked_solids", self.feature.solids))
 
     def load_boolean(self) -> None:
+        if getattr(self, "surface", None) is not None:
+            self.surface.setChecked(self.feature.operation == SURFACE)
+            self._surface_shown()
         if getattr(self, "operation", None) is not None:
-            self.operation.set_value(self.feature.operation)
+            self.operation.set_value(
+                JOIN if self.feature.operation == SURFACE
+                else self.feature.operation)
         elif getattr(self, "body_name", None) is not None:
             self.body_name.setText(self.feature.body_name or "Solid1")
         self._sync_solids()
@@ -686,8 +730,18 @@ class FeatureDialog(QtWidgets.QDialog):
             self.feature.operation = self.operation.value()
         elif getattr(self, "body_name", None) is not None:
             self.feature.body_name = self.body_name.text().strip()
-        self.feature.solids = (self.picked_solids()
-                               if self.feature.operation != NEW_BODY else [])
+        if getattr(self, "surface", None) is not None:
+            if self.surface.isChecked():
+                self.feature.operation = SURFACE
+                self.feature.body_name = ""
+                if isinstance(self.feature, (ExtrudeFeature,
+                                             RevolveFeature)) \
+                        and not self.feature.profiles:
+                    self.feature.sketch_id = self._open_sketch()
+            elif self.feature.operation == SURFACE:
+                self.feature.operation = JOIN
+        self.feature.solids = (self.picked_solids() if self.feature.operation
+                               not in (NEW_BODY, SURFACE) else [])
 
     def sketch_combo(self, current: int) -> QtWidgets.QComboBox:
         combo = QtWidgets.QComboBox()
@@ -6403,6 +6457,15 @@ def _bend_dialogs():
     return {BendPartFeature: BendPartDialog, TwistFeature: TwistDialog}
 
 
+def _surface_dialogs():
+    from ..core.surfacefeatures import SURFACE_FEATURES
+
+    def made(*args):
+        from .surface_ui import SurfaceDialog
+        return SurfaceDialog(*args)
+    return {cls: made for cls in SURFACE_FEATURES}
+
+
 def _space_dialogs():
     from ..core.sketch3d import Sketch3DFeature
 
@@ -6464,6 +6527,7 @@ DIALOGS = {
     ContourFlangeFeature: ContourFlangeDialog,
     CornerSeamFeature: CornerSeamDialog,
     **_bend_dialogs(),
+    **_surface_dialogs(),
     **_space_dialogs(),
 }
 

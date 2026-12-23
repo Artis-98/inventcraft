@@ -351,6 +351,10 @@ Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [C
   plane, and a tilted one cuts the end on its slope
 - Revolve about a sketch axis, an origin axis or a work axis
 - Sweep a profile along a path sketch; Loft between any number of sections
+- **Surfaces**: extrude, revolve, sweep, loft and coil can make a surface
+  instead of a solid. Patch an opening (flat, tangent or smooth), trim,
+  extend, thicken, take faces off or replace them, then Stitch it shut into
+  a solid, or Sculpt it into one that is there. Repair mends broken faces
 - Hole — simple, counterbored, countersunk; drilling direction picked from the
   geometry
 - Fillet, Chamfer, Shell

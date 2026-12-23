@@ -28,7 +28,8 @@ from ..core import edgequery, kernel
 from ..core import units as ucore
 from ..core.document import Document
 from ..core.features import (
-    CUT, FEATURE_TYPES, INTERSECT, JOIN, NEW_BODY, BuildContext, Feature,
+    CUT, FEATURE_TYPES, INTERSECT, JOIN, NEW_BODY, SURFACE, BuildContext,
+    Feature,
     SketchFeature, collect_regions, plane_from_face)
 from ..core.naming import RefSet, ShapeRef
 from ..core.params import evaluate, referenced_names
@@ -292,9 +293,11 @@ class Build:
         return [[sid, round(c[0], 9), round(c[1], 9)] for sid, c in items]
 
     def shape(self):
-        if self.doc.shape is None:
+        # the surfaces with the solids, so either can be picked on
+        whole = self.doc.everything if self.doc.quilts else self.doc.shape
+        if whole is None:
             raise BridgeError("NO_BODY", "there is no solid to pick on yet")
-        return self.doc.shape
+        return whole
 
     def faces(self, query: Any) -> List[Any]:
         return select_faces(self.shape(), query, self.doc.params.eval)
@@ -887,9 +890,9 @@ class Build:
         op = spec.get("operation")
         if op is not None:
             op = {"new_body": NEW_BODY, "new": NEW_BODY}.get(op, op)
-            if op not in (JOIN, CUT, INTERSECT, NEW_BODY):
+            if op not in (JOIN, CUT, INTERSECT, NEW_BODY, SURFACE):
                 raise BridgeError("BAD_OP", "unknown operation %r" % op,
-                                  ["join, cut, intersect, new"])
+                                  ["join, cut, intersect, new, surface"])
             feature.operation = op
         if not new:
             return

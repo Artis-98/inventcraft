@@ -75,6 +75,11 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "ucs": ("rx", "ry", "rz"),
     "bend_part": ("radius", "angle", "arc"),
     "twist": ("angle", "start", "length"),
+    "surface_stitch": ("tolerance",),
+    "surface_ruled": ("distance", "angle"),
+    "surface_extend": ("distance",),
+    "surface_thicken": ("distance",),
+    "repair_body": ("tolerance",),
 }
 
 
@@ -168,6 +173,13 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         if not feature.whole:
             out += [("start", "Start", LENGTH), ("length", "Length", LENGTH)]
         return out
+    if kind == "surface_ruled":
+        return [("distance", "Distance", LENGTH), ("angle", "Lean", ANGLE)]
+    if kind == "surface_extend":
+        return ([("distance", "Distance", LENGTH)]
+                if feature.extent == "distance" else [])
+    if kind == "surface_thicken":
+        return [("distance", "Thickness", LENGTH)]
     if kind == "move":
         return [("dx", "Move X", LENGTH), ("dy", "Move Y", LENGTH),
                 ("dz", "Move Z", LENGTH), ("rx", "Turn X", ANGLE),

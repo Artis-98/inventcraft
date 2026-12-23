@@ -134,6 +134,45 @@ check("and given a wall", not said(doc) and doc.quilts and (
     near(wall, math.pi * 11 * 20) or near(wall, math.pi * 9 * 20)),
       (said(doc), wall))
 
+print("the other sweeps")
+RING = {"op": "sketch", "id": "a", "plane": "XY",
+        "entities": [{"circle": {"center": [20, 0], "r": 3}}]}
+doc = part(RING)
+sid = one(doc, F.SketchFeature).id
+add(doc, F.CoilFeature(sketch_id=sid, axis="Y", operation=F.SURFACE))
+coil = one(doc, F.CoilFeature)
+rims = surfaces.free_edges(doc.quilts[0].shape) if doc.quilts else []
+check("a coil, open at both ends", not said(doc) and len(rims) == 2,
+      (said(doc), len(rims)))
+doc.features.remove(coil)
+add(doc, F.RevolveFeature(sketch_id=sid, axis="Y", angle="90",
+                          operation=F.SURFACE))
+check("part of a turn is open at both ends", not said(doc) and near(
+    surfaces.area(doc.quilts[0].shape), 2 * math.pi * 3 * math.pi * 10),
+      said(doc))
+one(doc, F.RevolveFeature).angle = "360"
+doc.rebuild()
+check("a whole turn has none", not said(doc) and near(
+    surfaces.area(doc.quilts[0].shape), 2 * math.pi * 3 * math.pi * 40),
+      said(doc))
+doc = part({"op": "sketch", "id": "a", "plane": "XY",
+            "entities": [{"circle": {"center": [0, 0], "r": 3}}]},
+           {"op": "sketch", "id": "b", "plane": "XZ",
+            "entities": [{"line": [[0, 0], [0, 40]]}]})
+a, b = [f.id for f in doc.features if isinstance(f, F.SketchFeature)]
+add(doc, F.SweepFeature(sketch_id=a, path_id=b, operation=F.SURFACE))
+check("a sweep's sides", not said(doc) and near(
+    surfaces.area(doc.quilts[0].shape), 2 * math.pi * 3 * 40), said(doc))
+doc = part({"op": "sketch", "id": "a", "plane": "XY",
+            "entities": [{"circle": {"center": [0, 0], "r": 10}}]},
+           {"op": "workplane", "id": "up", "offset": 30, "base": "XY"},
+           {"op": "sketch", "id": "b", "plane": "$up",
+            "entities": [{"circle": {"center": [0, 0], "r": 10}}]})
+a, b = [f.id for f in doc.features if isinstance(f, F.SketchFeature)]
+add(doc, F.LoftFeature(sections=[a, b], operation=F.SURFACE))
+check("a loft's sides", not said(doc) and near(
+    surfaces.area(doc.quilts[0].shape), 2 * math.pi * 10 * 30), said(doc))
+
 print("on a solid")
 doc = part(*BLOCK)
 add(doc, sf.OpenFaceFeature(faces=picks(doc, "face", level(20))))
@@ -193,6 +232,31 @@ check("solid and surface both arrive", len(answer.bodies) == 1
       and len(answer.quilts) == len(doc.quilts)
       and near(surfaces.area(answer.quilts[0].shape), 1400),
       (len(answer.bodies), len(answer.quilts)))
+
+print("over the bridge")
+h = host.call("new_document", {"type": "part"})["doc"]
+r = host.call("build", {"doc": h, "ops": DISC[:1] + [
+    {"op": "extrude", "id": "wall", "sketch": "$base", "distance": 30,
+     "operation": "surface", "body_name": "Wall"},
+    {"op": "surface_patch", "id": "dome", "condition": "tangent",
+     "body_name": "Dome",
+     "edges": {"edges": {"near": [10, 0, 30], "kind": "circle"}}},
+    {"op": "surface_patch", "id": "floor", "body_name": "Floor",
+     "edges": {"edges": {"near": [10, 0, 0], "kind": "circle"}}}]})
+check("built, with the surfaces told", r["ok"] and not r.get("no_effect")
+      and [s["name"] for s in r["surfaces"]] == ["Wall", "Dome", "Floor"]
+      and r["surfaces"][0]["open_edges"] == 2, r)
+check("in the summary too", "Wall 1884" in r["summary"].replace(",", ""),
+      r["summary"])
+r = host.call("model_tree", {"doc": h})
+check("listed", r.get("surfaces") == ["Wall", "Dome", "Floor"], r)
+picture = host.call("render_view", {"doc": h})
+check("and drawn with no solid there", bool(picture), "")
+r = host.call("build", {"doc": h, "ops": [
+    {"op": "surface_stitch", "id": "all", "tolerance": 0.05,
+     "surfaces": ["Wall", "Dome", "Floor"]}]})
+check("stitched to a solid", r["ok"] and r["after"]["solids"] == 1
+      and near(r["after"]["volume"], half, 0.02) and not r.get("surfaces"), r)
 
 print("what cannot be")
 doc = part(*BLOCK)

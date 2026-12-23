@@ -210,9 +210,11 @@ class Resolver:
         self.job = job or Build(entry)
 
     def shape(self):
-        if self.doc.shape is None or self.doc.shape.IsNull():
+        quilts = getattr(self.doc, "quilts", None)
+        whole = self.doc.everything if quilts else self.doc.shape
+        if whole is None or whole.IsNull():
             raise BridgeError("NO_BODY", "there is no solid yet")
-        return self.doc.shape
+        return whole
 
     def tolerance(self) -> float:
         box = kernel.bounding_box(self.shape())
@@ -252,7 +254,8 @@ class Resolver:
             return self.handle(text, KIND[m.group(1).upper()],
                                m.group(2).lower(), what)
         if text == "part":
-            return Resolved(text, "body", [self.shape()], "definition")
+            return Resolved(text, "body", [self.doc.shape or self.shape()],
+                            "definition")
         if text.startswith("body:"):
             name = text[5:]
             for body in self.doc.bodies:
@@ -378,9 +381,9 @@ class Resolver:
         the edges between two such faces. None when the part has no
         provenance for it (an older file, a body too big to tag, a face
         cut away), and the caller goes on to the definition."""
-        if not provenance.lookup(self.doc.shape):
-            return None
         shape = self.shape()
+        if not provenance.lookup(shape):
+            return None
         edge = self.EDGE_RE.match(rest)
         if edge:
             left = self.role_names(feature, edge.group("face"), text)

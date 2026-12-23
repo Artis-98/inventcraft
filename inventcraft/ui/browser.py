@@ -388,6 +388,21 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                                                  printareas.text(prints)))
             folder.setExpanded(True)
 
+        quilts = [q for q in getattr(doc, "quilts", None) or [] if q.valid]
+        if quilts:
+            folder = QtWidgets.QTreeWidgetItem(
+                root, [i18n.tr("Surfaces") + "(%d)" % len(quilts)])
+            folder.setIcon(0, icons.icon("surface_patch", 16))
+            folder.setData(0, ROLE_KIND, "bodies")
+            folder.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
+            for q in quilts:
+                item = QtWidgets.QTreeWidgetItem(folder, [q.name])
+                item.setIcon(0, icons.icon("surface_patch", 16))
+                item.setData(0, ROLE_KIND, "body")
+                item.setData(0, ROLE_ID, q.name)
+                self._mark_plane_visibility(item, doc.body_visible(q.name))
+            folder.setExpanded(True)
+
         self._add_model_states(root, doc)
 
         notes = getattr(doc, "annotations", None) or []
@@ -1075,13 +1090,17 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 lambda: self.body_visibility_requested.emit(
                     "hide" if shown else "show", name))
             others = menu.addAction("Hide Others")
-            others.setEnabled(len(self._doc.bodies) > 1)
+            others.setEnabled(len(self._doc.bodies) + len(
+                getattr(self._doc, "quilts", None) or []) > 1)
             others.triggered.connect(
                 lambda: self.body_visibility_requested.emit("others", name))
             every = menu.addAction("Show All")
             every.setEnabled(bool(self._doc.hidden_bodies))
             every.triggered.connect(
                 lambda: self.body_visibility_requested.emit("all", name))
+            if any(q.name == name for q in
+                   getattr(self._doc, "quilts", None) or []):
+                return menu             # a surface is not printed or cut
             menu.addSeparator()
             self._print_as_menu(menu, name)
             self.add_rename_action(

@@ -760,6 +760,7 @@ class Document:
             return None
         after = held[0][1]
         before: List[Tuple[str, Any]] = []
+        quilts: List[Tuple[str, Any]] = []
         for earlier in reversed(self.features[:index]):
             if earlier.suppressed:
                 continue
@@ -767,10 +768,13 @@ class Document:
             if not kept:
                 return None
             before = list(kept[0][1].bodies)
+            quilts = [q[:2] for q in kept[0][1].quilts]
             break
         return {"before": [(n, s) for n, s in before if kernel.is_valid(s)],
                 "after": [(n, s) for n, s in after.bodies
                           if kernel.is_valid(s)],
+                "quilts_before": quilts,
+                "quilts_after": [q[:2] for q in after.quilts],
                 "tool": after.tools.get(feature_id)}
 
     def _state_before(self, feature_id: Optional[int]):
@@ -820,6 +824,25 @@ class Document:
             if hits > score:
                 best, score = name, hits
         return best
+
+    def _quilts_before(self, before_id: Optional[int]):
+        state = self._state_before(before_id)
+        return ([q[:2] for q in state.quilts] if state is not None
+                else [(q.name, q.shape) for q in self.quilts])
+
+    def quilts_before(self, feature_id: Optional[int]) -> List[str]:
+        """The surfaces there are just before a feature, by name."""
+        return [n for n, s in self._quilts_before(feature_id)
+                if kernel.is_valid(s)]
+
+    def quilt_of(self, shape, before_id: Optional[int] = None
+                 ) -> Optional[str]:
+        """Which surface a picked face or edge belongs to, by name."""
+        for name, held in self._quilts_before(before_id):
+            for pool in (kernel.faces, kernel.edges):
+                if any(c.IsSame(shape) for c in pool(held)):
+                    return name
+        return None
 
     def solid_shapes(self, names, before_id: Optional[int] = None) -> list:
         """The solids by those names as they are just before a feature."""
@@ -2041,7 +2064,7 @@ class Document:
         self.modified = True
 
     def hide_other_bodies(self, name: str) -> None:
-        self.hidden_bodies = {b.name for b in self.bodies
+        self.hidden_bodies = {b.name for b in self.bodies + self.quilts
                               if b.name != name}
         self.modified = True
 
@@ -2102,6 +2125,16 @@ class Document:
         held = [b.shape for b in self.bodies + self.quilts if b.valid]
         return None if not held else held[0] if len(held) == 1 \
             else kernel.compound(held)
+
+    def shown_shape(self):
+        """What the view draws of the part: its visible solids, and its
+        visible surfaces beside them."""
+        solid = self.visible_shape()
+        quilts = [q.shape for q in self.visible_quilts()]
+        if not quilts:
+            return solid
+        held = ([] if solid is None else [solid]) + quilts
+        return held[0] if len(held) == 1 else kernel.compound(held)
 
     def visible_shape(self):
         """The part as it is drawn: every body not hidden from the tree.

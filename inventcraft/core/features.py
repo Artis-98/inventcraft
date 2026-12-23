@@ -54,6 +54,7 @@ SURFACE = "surface"
 
 OPERATIONS = (JOIN, CUT, INTERSECT, NEW_BODY)
 OPERATION_LABELS = {
+    SURFACE: "Surface",
     JOIN: "Join",
     CUT: "Cut",
     INTERSECT: "Intersect",
@@ -2918,8 +2919,18 @@ class CoilFeature(RevolveFeature):
                                spiral=self.method == "spiral")
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        tags = None
+        if self.operation == SURFACE:
+            # its ends are the profile again, at each end of the wire
+            size = sum(kernel.face_area(f) for f in kernel.faces(profile))
+            ends = [f for f in kernel.faces(tool)
+                    if plane_from_face(f) is not None
+                    and abs(kernel.face_area(f) - size) < 1e-3 * size]
+            tags = provenance.FaceTags(tool)
+            for f, end in zip(ends, ("start", "end")):
+                tags.add(f, "%d:%s" % (self.id, end))
         ctx.apply(tool, self.operation, self.id, name=self.body_name,
-                  targets=self.solids)
+                  targets=self.solids, tool_tags=tags)
 
     def summary(self) -> str:
         about = (self.axis[len(AXIS_PREFIX):]
@@ -5194,9 +5205,10 @@ class DeleteBodyFeature(Feature):
         wanted = set(self.solids)
         if not wanted:
             raise FeatureError("%s: pick the solids to delete" % self.name)
-        before = len(ctx.bodies)
+        before = len(ctx.bodies) + len(ctx.quilts)
         ctx.bodies = [b for b in ctx.bodies if b.name not in wanted]
-        if len(ctx.bodies) == before:
+        ctx.quilts = [q for q in ctx.quilts if q.name not in wanted]
+        if len(ctx.bodies) + len(ctx.quilts) == before:
             raise FeatureError("%s: the solids it deletes are gone"
                                % self.name)
 
