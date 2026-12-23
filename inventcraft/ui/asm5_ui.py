@@ -18,89 +18,9 @@ from PySide6 import QtCore, QtWidgets
 
 from ..core import asmtools, kernel, ports as portlib
 from ..core.constraints3d import Placement
-from . import icons
-
-DIRECTIONS = (("-Z", (0, 0, -1)), ("+Z", (0, 0, 1)), ("-X", (-1, 0, 0)),
-              ("+X", (1, 0, 0)), ("-Y", (0, -1, 0)), ("+Y", (0, 1, 0)))
-AXES = (("X", (1, 0, 0)), ("Y", (0, 1, 0)), ("Z", (0, 0, 1)))
-
-
-def _num(text: str, fallback: float = 0.0) -> float:
-    try:
-        return float(str(text).replace(",", "."))
-    except ValueError:
-        return fallback
-
-
-class _Form(QtWidgets.QDialog):
-    """A small form with OK and Cancel; OK runs apply()."""
-
-    def __init__(self, tools: "AssemblyTools", title: str, icon: str = ""):
-        super().__init__(tools.host)
-        self.tools = tools
-        self.setWindowTitle(title)
-        if icon:
-            self.setWindowIcon(icons.icon(icon, 24))
-        self.layout_ = QtWidgets.QVBoxLayout(self)
-        self.form = QtWidgets.QFormLayout()
-        self.layout_.addLayout(self.form)
-        self.note = QtWidgets.QLabel("")
-        self.note.setWordWrap(True)
-        self.note.setProperty("hint", True)
-        self.layout_.addWidget(self.note)
-        self.buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        self.buttons.accepted.connect(self._ok)
-        self.buttons.rejected.connect(self.reject)
-        self.layout_.addWidget(self.buttons)
-        self.result_value: Any = None
-
-    @property
-    def doc(self):
-        return self.tools.doc
-
-    def line(self, label: str, text: str = "", tip: str = ""
-             ) -> QtWidgets.QLineEdit:
-        w = QtWidgets.QLineEdit(text)
-        if tip:
-            w.setToolTip(tip)
-        self.form.addRow(label, w)
-        return w
-
-    def spin(self, label: str, value: int, lo: int = 1, hi: int = 500
-             ) -> QtWidgets.QSpinBox:
-        w = QtWidgets.QSpinBox()
-        w.setRange(lo, hi)
-        w.setValue(value)
-        self.form.addRow(label, w)
-        return w
-
-    def combo(self, label: str, items: Sequence) -> QtWidgets.QComboBox:
-        w = QtWidgets.QComboBox()
-        for text, data in items:
-            w.addItem(text, data)
-        self.form.addRow(label, w)
-        return w
-
-    def components(self, label: str, chosen: int = 0
-                   ) -> QtWidgets.QComboBox:
-        w = self.combo(label, [(o.label, o.id) for o in self.doc.occurrences
-                               if not o.suppressed])
-        if chosen:
-            w.setCurrentIndex(max(0, w.findData(chosen)))
-        return w
-
-    def _ok(self) -> None:
-        try:
-            self.result_value = self.apply()
-        except Exception as exc:                         # noqa: BLE001
-            QtWidgets.QMessageBox.warning(self, self.windowTitle(), str(exc))
-            return
-        self.accept()
-
-    def apply(self) -> Any:                              # pragma: no cover
-        raise NotImplementedError
-
+from .asm_forms import (                                       # noqa: F401
+    AXES, DIRECTIONS, DriveDialog, MirrorDialog, PatternDialog, _Form, _num,
+)
 
 # ------------------------------------------------------------------ ports
 
@@ -271,7 +191,7 @@ class StackDialog(_Form):
         self.count = self.spin("How many", 4, 2, 200)
         self.axis = self.combo("Along its", [(t, t) for t, _ in AXES])
         self.axis.setCurrentIndex(2)
-        self.gap = self.line("Gap", "0")
+        self.gap = self.line("Gap", "0", unit="mm")
         self.note.setText("Copies back to back along one of the part's own "
                           "axes, each mated to the one before: washers, "
                           "shims, plates in a pile.")
@@ -284,99 +204,17 @@ class StackDialog(_Form):
         return made
 
 
-class PatternDialog(_Form):
-    def __init__(self, tools, sources: Sequence[int]):
-        super().__init__(tools, "Pattern Component", "pattern")
-        self.sources = list(sources)
-        self.kind = self.combo("Pattern", [("In rows", "rect"),
-                                           ("Round an axis", "circ")])
-        self.count = self.line("Count", "3", "A number, or an expression of "
-                               "the assembly's parameters")
-        self.spacing = self.line("Spacing", "20")
-        self.direction = self.combo("Along", [(t, d) for t, d in AXES])
-        self.count2 = self.line("Rows", "1")
-        self.spacing2 = self.line("Row spacing", "20")
-        self.direction2 = self.combo("Rows along", [(t, d) for t, d in AXES])
-        self.direction2.setCurrentIndex(1)
-        self.axis = self.combo("Axis", [(t, d) for t, d in AXES])
-        self.axis.setCurrentIndex(2)
-        self.centre = self.line("Through", "0, 0, 0",
-                                "A point the axis goes through, x, y, z")
-        self.angle = self.line("Angle", "360", "What they share out; 360 "
-                               "goes all the way round")
-        self.kind.currentIndexChanged.connect(self._sync)
-        self.note.setText("The copies follow their originals: move or "
-                          "change an original and they come too.")
-        self._sync()
-
-    def _sync(self) -> None:
-        circ = self.kind.currentData() == "circ"
-        for w in (self.spacing, self.direction, self.count2, self.spacing2,
-                  self.direction2):
-            w.setEnabled(not circ)
-        for w in (self.axis, self.centre, self.angle):
-            w.setEnabled(circ)
-
-    def apply(self):
-        if not self.sources:
-            raise ValueError("Pick the components to pattern first.")
-        self.doc.push_undo()
-        values = dict(count=asmtools.count_text(self.count.text() or "1"))
-        if self.kind.currentData() == "circ":
-            values.update(axis=self.axis.currentData(),
-                          origin=tuple(_num(v) for v in
-                                       self.centre.text().split(",")[:3]),
-                          angle=self.angle.text() or "360")
-        else:
-            values.update(spacing=self.spacing.text() or "20",
-                          direction=self.direction.currentData(),
-                          count2=asmtools.count_text(
-                              self.count2.text() or "1"),
-                          spacing2=self.spacing2.text() or "20",
-                          direction2=self.direction2.currentData())
-        pattern = asmtools.pattern_components(
-            self.doc, self.sources, self.kind.currentData(), **values)
-        self.tools.rebuilt("%s: %d places." % (pattern.name,
-                                               pattern.places()))
-        return pattern
-
-
-class MirrorDialog(_Form):
-    def __init__(self, tools, ids: Sequence[int]):
-        super().__init__(tools, "Mirror Components", "mirror")
-        self.ids = list(ids)
-        self.plane = self.combo("About", [("YZ plane", (1, 0, 0)),
-                                          ("XZ plane", (0, 1, 0)),
-                                          ("XY plane", (0, 0, 1))])
-        self.at = self.line("At", "0", "How far along its normal the "
-                            "mirror plane is")
-        self.note.setText("A part that is its own mirror image is placed "
-                          "again; one that is not gets a mirrored part of "
-                          "its own beside the assembly.")
-
-    def apply(self):
-        if not self.ids:
-            raise ValueError("Pick the components to mirror first.")
-        self.doc.push_undo()
-        n = self.plane.currentData()
-        at = _num(self.at.text())
-        made = asmtools.mirror_components(
-            self.doc, self.ids, tuple(c * at for c in n), n,
-            self.doc.base_dir or "")
-        self.tools.rebuilt("Mirrored %d." % len(made))
-        return made
-
-
 # --------------------------------------------------------- limits and drive
 
 class LimitsDialog(_Form):
     def __init__(self, tools, constraint_id: int):
         super().__init__(tools, "Limits", "c3d_mate")
         self.constraint = self.doc.constraint(constraint_id)
-        self.low = self.line("Least", self.constraint.low,
-                             "Blank for no limit")
-        self.high = self.line("Most", self.constraint.high,
-                              "Blank for no limit")
+        unit = "deg" if self.constraint.kind == "angle" else "mm"
+        self.high = self.line("Maximum", self.constraint.high,
+                              "Blank for no limit", unit, "no limit")
+        self.low = self.line("Minimum", self.constraint.low,
+                             "Blank for no limit", unit, "no limit")
         self.note.setText("%s is held between these; Drive and dragging "
                           "stop there." % self.constraint.name)
 
@@ -415,70 +253,6 @@ def _driven_by(doc, data):
         return data
     oid, name = data.split("/", 1)
     return asmtools.Inside(doc, doc.occurrence(int(oid)), name)
-
-
-class DriveDialog(_Form):
-    """Drive Constraint: step a constraint's value and watch."""
-
-    def __init__(self, tools, constraint_id: int = 0):
-        super().__init__(tools, "Drive", "drive")
-        self.which = self.combo("Constraint", _drivable(self.doc))
-        if constraint_id:
-            self.which.setCurrentIndex(max(0, self.which.findData(
-                constraint_id)))
-        self.start = self.line("From", "0")
-        self.end = self.line("To", "90")
-        self.steps = self.spin("Steps", 30, 1, 2000)
-        self.collisions = QtWidgets.QCheckBox("Stop at a collision")
-        self.form.addRow("", self.collisions)
-        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Play")
-        self.steps_done: List[asmtools.DriveStep] = []
-
-    def _round(self, c) -> bool:
-        """An angle driven outside 0 to 180 has to be measured one way
-        round: about the axis its faces turn about, for this drive."""
-        ends = (_num(self.start.text()), _num(self.end.text(), 90.0))
-        if isinstance(c, asmtools.Inside) or c is None or c.kind != "angle" \
-                or c.about or 0.0 <= min(ends) and max(ends) <= 180.0:
-            return False
-        c.about = asmtools.turn_axis(self.doc, c)
-        if c.about is None:
-            raise ValueError("past 180 the angle needs what it turns about: "
-                             "edit %s and pick its axis" % c.name)
-        return True
-
-    def apply(self):
-        cid = _driven_by(self.doc, self.which.currentData())
-        c = cid if isinstance(cid, asmtools.Inside) else \
-            self.doc.constraint(cid)
-        lent = self._round(c)
-        try:
-            return self._drive(cid)
-        finally:
-            if lent:
-                c.about = None
-
-    def _drive(self, cid):
-        steps = asmtools.drive(self.doc, cid, _num(self.start.text()),
-                               _num(self.end.text(), 90.0),
-                               self.steps.value(),
-                               collisions=self.collisions.isChecked(),
-                               stop_at_clash=self.collisions.isChecked())
-        self.steps_done = steps
-        self.tools.play(steps)
-        clash = next((st for st in steps if st.clashes), None)
-        if clash is not None:
-            a, b, v = clash.clashes[0]
-            self.tools.say("%s runs into %s at %g (%.1f mm3)."
-                           % (a, b, clash.value, v))
-        elif any(st.unmet for st in steps):
-            st = next(st for st in steps if st.unmet)
-            self.tools.say("It cannot get to %g: %s does not hold there."
-                           % (st.value, st.unmet[0]))
-        else:
-            self.tools.say("Driven from %g to %g." % (steps[0].value,
-                                                      steps[-1].value))
-        return steps
 
 
 class MotionDialog(_Form):
@@ -646,8 +420,9 @@ class HoleDialog(_Form):
                                             for c in centre),
                             "Where it starts, x, y, z")
         self.direction = self.combo("Into", DIRECTIONS)
-        self.diameter = self.line("Diameter", "5")
-        self.depth = self.line("Depth", "0", "0 goes through everything")
+        self.diameter = self.line("Diameter", "5", unit="mm")
+        self.depth = self.line("Depth", "0", "0 goes through everything",
+                               "mm")
         self.only = QtWidgets.QCheckBox("Only the picked components")
         self.only.setChecked(bool(self.ids))
         self.only.setEnabled(bool(self.ids))
@@ -659,8 +434,8 @@ class HoleDialog(_Form):
         self.doc.push_undo()
         cut = asmtools.add_hole(
             self.doc, tuple(_num(v) for v in self.at.text().split(",")[:3]),
-            self.direction.currentData(), _num(self.diameter.text(), 5.0),
-            _num(self.depth.text()),
+            self.direction.currentData(), _num(self.diameter, 5.0),
+            _num(self.depth),
             self.ids if self.only.isChecked() else ())
         self.tools.rebuilt("%s cut." % cut.name)
         return cut
@@ -683,11 +458,13 @@ class CutoutDialog(_Form):
                                else QtCore.Qt.Unchecked)
             self.target_list.addItem(item)
         self.form.addRow("Into" if holes else "Cut out of", self.target_list)
-        self.clearance = self.line("Clearance", "0.2" if holes else "0.5")
+        self.clearance = self.line("Clearance", "0.2" if holes else "0.5",
+                                   unit="mm")
         if holes:
             self.diameter = self.line("Diameter", "", "Blank: each hole's "
-                                      "own size and the clearance")
-            self.depth = self.line("Depth", "0", "0 goes through")
+                                      "own size and the clearance", "mm",
+                                      "the hole's own")
+            self.depth = self.line("Depth", "0", "0 goes through", "mm")
             self.note.setText("Holes where the first part's holes are: a "
                               "board's mounting holes in the case under "
                               "it, a motor's in its plate.")
@@ -713,13 +490,12 @@ class CutoutDialog(_Form):
             for t in targets:
                 made += asmtools.holes_from(
                     self.doc, self.source.currentData(), t,
-                    _num(self.diameter.text()),
-                    _num(self.clearance.text(), 0.2),
-                    _num(self.depth.text()))
+                    _num(self.diameter), _num(self.clearance, 0.2),
+                    _num(self.depth))
             self.tools.rebuilt("%d holes." % len(made))
             return made
         cut = asmtools.cutout_for(self.doc, self.source.currentData(),
-                                  targets, _num(self.clearance.text(), 0.5))
+                                  targets, _num(self.clearance, 0.5))
         self.tools.rebuilt("%s cut." % cut.name)
         return cut
 
@@ -744,14 +520,14 @@ class JointDialog(_Form):
         self.b.setToolTip("Gets the tabs or tails, or the twist lock's "
                           "post")
         self.count = self.spin("How many", 5, 1, 60)
-        self.tab = self.line("Tab width", "10", "Tabs and dovetails")
-        self.angle = self.line("Dovetail angle", "10")
-        self.clearance = self.line("Clearance", "0.15",
-                                   "Each side this much short of the other")
-        self.turn = self.line("Twist turn", "30",
-                              "A twist lock: how far it turns to lock")
+        self.tab = self.line("Tab width", "10", "Tabs and dovetails", "mm")
+        self.angle = self.line("Dovetail angle", "10", unit="deg")
+        self.clearance = self.line("Clearance", "0.15", "Each side this "
+                                   "much short of the other", "mm")
+        self.turn = self.line("Twist turn", "30", "A twist lock: how far it "
+                              "turns to lock", "deg")
         self.diameter = self.line("Twist post", "0", "0 sizes it to where "
-                                  "they meet")
+                                  "they meet", "mm")
         self.kind.currentIndexChanged.connect(self._kind)
         self._kind()
         self.note.setText("Put the two parts where they touch or run into "
@@ -776,9 +552,9 @@ class JointDialog(_Form):
         try:
             cut = asmtools.add_joint(
                 self.doc, a, b, self.kind.currentData(), self.count.value(),
-                _num(self.tab.text(), 10.0), _num(self.angle.text(), 10.0),
-                _num(self.clearance.text(), 0.15),
-                _num(self.turn.text(), 30.0), _num(self.diameter.text()))
+                _num(self.tab, 10.0), _num(self.angle, 10.0),
+                _num(self.clearance, 0.15), _num(self.turn, 30.0),
+                _num(self.diameter))
         except ValueError:
             self.doc.drop_undo()
             raise
@@ -965,14 +741,24 @@ class ItemsDialog(QtWidgets.QDialog):
         self.list = QtWidgets.QListWidget()
         layout.addWidget(self.list)
         row = QtWidgets.QHBoxLayout()
-        for text, slot in (("Suppress", self.suppress),
+        for text, slot in (("Edit", self.edit), ("Suppress", self.suppress),
                            ("Keep Copies", self.dissolve),
                            ("Delete", self.delete)):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(lambda _c=False, f=slot: f())
             row.addWidget(b)
         layout.addLayout(row)
+        self.list.itemDoubleClicked.connect(lambda _item: self.edit())
         self.refresh()
+
+    def edit(self) -> None:
+        """A pattern's own window again."""
+        kind, item_id = self._picked()
+        if kind == "pattern":
+            pattern = next(p for p in self.tools.doc.patterns
+                           if p.id == item_id)
+            self.close()
+            self.tools.pattern(pattern)
 
     def refresh(self) -> None:
         doc = self.tools.doc
@@ -1095,6 +881,10 @@ class AssemblyTools:
         return ids
 
     def _open(self, dialog):
+        was = getattr(self.host, "_active_dialog", None)
+        if was is not None and was is not dialog and isinstance(was, _Form):
+            was.reject()
+        self.controller.close_dialogs()
         self.host._active_dialog = dialog
         dialog.show()
         return dialog
@@ -1146,13 +936,14 @@ class AssemblyTools:
             return None
         return self._open(StackDialog(self, oid))
 
-    def pattern(self):
-        ids = self._need(1, "Pattern Component")
-        return None if ids is None else self._open(PatternDialog(self, ids))
+    def pattern(self, pattern=None):
+        """What is selected goes in; the rest is picked with it open."""
+        return None if self.doc is None else self._open(
+            PatternDialog(self, [] if pattern else self.selected(), pattern))
 
     def mirror(self):
-        ids = self._need(1, "Mirror Components")
-        return None if ids is None else self._open(MirrorDialog(self, ids))
+        return None if self.doc is None else self._open(
+            MirrorDialog(self, self.selected()))
 
     def limits(self, constraint_id: int):
         return self._open(LimitsDialog(self, constraint_id))
@@ -1205,7 +996,12 @@ class AssemblyTools:
     def items(self):
         return None if self.doc is None else self._open(ItemsDialog(self))
 
-    def play(self, steps: Sequence[asmtools.DriveStep]) -> None:
+    def stop(self) -> None:
+        if self._playing is not None:
+            self._stop_playing()
+
+    def play(self, steps: Sequence[asmtools.DriveStep],
+             interval: int = 40) -> None:
         """Show a drive's steps one after another, then put it back.
 
         One at a time: another drive started puts the first one's back
@@ -1218,7 +1014,7 @@ class AssemblyTools:
         held = {o.id: o.placement.copy() for o in doc.occurrences}
         queue = list(steps)
         timer = QtCore.QTimer(self.host)
-        timer.setInterval(40)
+        timer.setInterval(interval)
 
         def where():
             return {o.id: (tuple(o.placement.position),

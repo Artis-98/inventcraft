@@ -1017,6 +1017,31 @@ def count_patterns(doc) -> None:
             doc.modified = was
 
 
+def moved(placement: Placement, R, t) -> Placement:
+    """A placement turned by R and then shifted by t, in the assembly."""
+    pos = R @ np.asarray(placement.position, float) + t
+    return Placement([float(c) for c in pos], list(
+        constraints3d.rotation_vector(R @ placement.matrix())))
+
+
+def present_value(doc, constraint) -> Optional[float]:
+    """The value a mate, a flush or an angle would have with everything
+    left where it is: Inventor's Predict Offset."""
+    a, b = doc.world_frame(constraint.a), doc.world_frame(constraint.b)
+    if a is None or b is None:
+        return None
+    na, nb = np.asarray(a.direction, float), np.asarray(b.direction, float)
+    if constraint.kind == constraints3d.ANGLE:
+        cos = float(na @ nb) / max(np.linalg.norm(na) * np.linalg.norm(nb),
+                                   1e-12)
+        return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+    if constraint.kind not in (constraints3d.MATE, constraints3d.FLUSH) \
+            or a.kind != constraints3d.PLANE:
+        return None
+    gap = np.asarray(b.origin, float) - np.asarray(a.origin, float)
+    return float(gap @ na) + 0.0
+
+
 def place_patterns(doc) -> None:
     """Every pattern's copies put where their originals now are."""
     for pattern in doc.patterns:
@@ -1031,12 +1056,7 @@ def place_patterns(doc) -> None:
                     copy.flexible, copy.flex = source.flexible, dict(
                         source.flex)
                     copy.shape, copy._built = source.shape, source._built
-                P = source.placement
-                rot = R @ P.matrix()
-                pos = R @ np.asarray(P.position, float) + t
-                copy.placement = Placement(
-                    [float(c) for c in pos],
-                    list(constraints3d.rotation_vector(rot)))
+                copy.placement = moved(source.placement, R, t)
 
 
 def dissolve_pattern(doc, pattern_id: int) -> None:
@@ -1092,11 +1112,15 @@ def _common_volume(a, b) -> float:
 
 
 def mirror_components(doc, ids: Sequence[int], origin, normal,
-                      folder: str = "") -> List[int]:
+                      folder: str = "", reuse: Sequence[int] = (),
+                      grounded: Optional[bool] = None) -> List[int]:
     """Mirror components about a plane.  A part that is its own mirror
     image about one of its origin planes is placed again turned over; one
     that is not gets a right-hand version beside it, a part of its own
-    named "<name> Mirrored", placed where the mirror puts it."""
+    named "<name> Mirrored", placed where the mirror puts it.  Those in
+    ``reuse`` are the same part placed again whatever their shape, and
+    ``grounded`` says whether the new ones are; None leaves them as their
+    originals are."""
     S = _reflection(normal)
     o = np.asarray(origin, float)
     out = []
@@ -1104,7 +1128,8 @@ def mirror_components(doc, ids: Sequence[int], origin, normal,
         occ = doc.occurrence(oid)
         if occ is None or occ.shape is None:
             continue
-        own, path = _mirror_way(doc, occ, S, o, folder)
+        own, path = (_reflection((1, 0, 0)), doc.component_path(occ)) \
+            if oid in reuse else _mirror_way(doc, occ, S, o, folder)
         P = occ.placement
         rot = S @ P.matrix() @ own
         pos = S @ (np.asarray(P.position, float) - o) + o
@@ -1115,7 +1140,7 @@ def mirror_components(doc, ids: Sequence[int], origin, normal,
         else:
             new = doc.place(path, _base_label(occ) + " Mirrored")
             new.placement = placement
-        new.grounded = occ.grounded
+        new.grounded = occ.grounded if grounded is None else grounded
         out.append(new.id)
     doc.modified = True
     return out

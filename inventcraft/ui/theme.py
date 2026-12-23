@@ -816,7 +816,8 @@ QCheckBox, QRadioButton {{
     spacing: 6px;
     padding: 2px 0;
 }}
-QCheckBox::indicator, QRadioButton::indicator {{
+QCheckBox::indicator, QRadioButton::indicator, QListView::indicator,
+QTreeView::indicator {{
     width: 13px;
     height: 13px;
     border: 1px solid {border_light};
@@ -826,12 +827,18 @@ QCheckBox::indicator, QRadioButton::indicator {{
 QRadioButton::indicator {{
     border-radius: 7px;
 }}
-QCheckBox::indicator:enabled, QRadioButton::indicator:enabled {{
+QCheckBox::indicator:enabled, QRadioButton::indicator:enabled,
+QListView::indicator:enabled, QTreeView::indicator:enabled {{
     border-color: {text_dim};
 }}
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
+QCheckBox::indicator:checked, QRadioButton::indicator:checked,
+QListView::indicator:checked, QTreeView::indicator:checked {{
     background: {accent};
     border-color: {accent};
+}}
+QCheckBox::indicator:checked, QListView::indicator:checked,
+QTreeView::indicator:checked {{
+    image: url("{icons}/tick.svg");
 }}
 
 QGroupBox {{

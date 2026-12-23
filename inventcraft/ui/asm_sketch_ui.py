@@ -20,7 +20,7 @@ from ..core import asmtools, kernel
 from ..core.features import hole_centres, plane_from_face, reversed_plane
 from ..core.params import ParameterTable
 from ..core.sketch import STANDARD_PLANES, Sketch, SketchPlane
-from .asm5_ui import _Form, _num
+from .asm_forms import Rows, _Form, _num
 from .theme import C
 
 
@@ -438,8 +438,8 @@ class AssemblyExtrudeDialog(QtWidgets.QDialog):
         self._drawn = []
 
         layout = QtWidgets.QVBoxLayout(self)
-        form = QtWidgets.QFormLayout()
-        layout.addLayout(form)
+        form = Rows()
+        layout.addWidget(form)
 
         # Input Geometry
         self.profile_button = QtWidgets.QPushButton("Select")
@@ -810,8 +810,9 @@ class SketchHoleDialog(_Form):
         super().__init__(tools, "Assembly Hole", "hole")
         self.sketch = self.combo("Sketch", [(s.name, s.id)
                                             for s in self.doc.sketches])
-        self.diameter = self.line("Diameter", "5")
-        self.depth = self.line("Depth", "0", "0 goes through everything")
+        self.diameter = self.line("Diameter", "5", unit="mm")
+        self.depth = self.line("Depth", "0", "0 goes through everything",
+                               "mm")
         self.flip = QtWidgets.QCheckBox("Flip")
         self.flip.setToolTip("The other way from the sketch")
         self.form.addRow("", self.flip)

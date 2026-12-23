@@ -321,6 +321,10 @@ class ExpressionEdit(QtWidgets.QWidget):
         self.edit.setText(self._for_display(str(text)))
         self._dress()
 
+    def setText(self, text: str) -> None:
+        """As a plain line takes it."""
+        self.set_text(str(text))
+
     def set_unit(self, unit: str) -> None:
         """The same number as a length, an angle or plain."""
         if unit == self.unit:
@@ -339,12 +343,12 @@ class ExpressionEdit(QtWidgets.QWidget):
         self.edit.selectAll()
 
 
-def _choice_icon(name: str) -> QtGui.QIcon:
+def _choice_icon(name: str, size: int = 20) -> QtGui.QIcon:
     """A choice's icon, or with "sign:" one of cadform's drawn signs."""
     if name.startswith("sign:"):
         from .cadform import dots_icon
         return dots_icon(name[5:])
-    return icons.icon(name, 20)
+    return icons.icon(name, size)
 
 
 class SegmentedControl(QtWidgets.QWidget):
@@ -352,7 +356,8 @@ class SegmentedControl(QtWidgets.QWidget):
 
     changed = QtCore.Signal(str)
 
-    def __init__(self, options, parent=None, vertical: bool = False) -> None:
+    def __init__(self, options, parent=None, vertical: bool = False,
+                 big: bool = False) -> None:
         """``options`` is a list of (key, icon name, tooltip); ``vertical``
         stacks them, for the strip down the side of a dialog."""
         super().__init__(parent)
@@ -368,11 +373,13 @@ class SegmentedControl(QtWidgets.QWidget):
         for key, icon_name, tip in options:
             btn = QtWidgets.QToolButton(self)
             btn.setObjectName("FormButton")
-            btn.setIcon(_choice_icon(icon_name))
-            btn.setIconSize(QtCore.QSize(20, 20))
+            btn.setIcon(_choice_icon(icon_name, 40 if big else 20))
+            btn.setIconSize(QtCore.QSize(40, 40) if big
+                            else QtCore.QSize(20, 20))
             btn.setCheckable(True)
             btn.setToolTip(tip)
-            btn.setFixedSize(30, 26)
+            btn.setAccessibleName(tip)
+            btn.setFixedSize(*((58, 44) if big else (30, 26)))
             btn.setCursor(QtCore.Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, k=key: self.changed.emit(k))
             self._group.addButton(btn)

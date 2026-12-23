@@ -32,6 +32,7 @@ from ..core.constraints3d import (
 )
 from . import icons
 from .assembly_browser import AssemblyBrowser
+from .cadform import dots_icon, group, row
 from .theme import C
 from .widgets import (
     DocumentView, ExpressionEdit, FormRows, SegmentedControl, SelectionField,
@@ -66,6 +67,70 @@ ARROW_COLOURS = PICK_COLOURS
 # how see-through a component marked Transparent is drawn
 TRANSPARENT = 0.65
 
+class NumberPick(SelectionField):
+    """Inventor's numbered selection: the arrow and 1 or 2, underlined in
+    the colour its pick is shown in; what it holds is its tip."""
+
+    def __init__(self, label: str, number: int, needed: bool = True) -> None:
+        self.number, self.tip = number, ""
+        super().__init__(label, needed=needed)
+        self.button.setMinimumWidth(50)
+        self.button.setMaximumWidth(50)
+        self.button.setAccessibleName(label)
+        self.clear_btn.hide()
+        self.words_changed()
+
+    def words_changed(self) -> None:
+        super().words_changed()
+        self.button.setText(str(self.number))
+        self.clear_btn.hide()
+        held = self.count.text() if self.filled else ""
+        self.button.setToolTip("\n".join(
+            w for w in (self.prompt + (": " + held if held else ""),
+                        getattr(self, "tip", "")) if w))
+
+
+def origin_attachment(doc, occurrence_id: int, what: str
+                      ) -> Optional[Attachment]:
+    """An origin plane (XY, XZ, YZ), axis (X, Y, Z) or point of a placed
+    part, or of the assembly itself where ``occurrence_id`` is 0, as
+    something picked: the same geometry ``Part:1/origin.XY`` names to the
+    assembly tools."""
+    if occurrence_id == 0:
+        # the assembly's own origin, which never moves (GitHub #46)
+        from ..core import asm_work
+        key = {"point": "Center"}.get(what, what)
+        frame = asm_work.ORIGIN_FRAMES.get(key)
+        if frame is None:
+            return None
+        return Attachment(
+            occurrence=asm_work.ASSEMBLY,
+            kind="edge" if frame.kind == constraints3d.AXIS else "face",
+            ref=None, frame=frame, text="origin.%s" % key)
+    if doc.occurrence(occurrence_id) is None:
+        return None
+    from ..core.sketch import STANDARD_PLANES
+    if what in ("XY", "XZ", "YZ"):
+        n = STANDARD_PLANES[what].normal
+        frame = constraints3d.Frame(
+            constraints3d.PLANE, (0.0, 0.0, 0.0),
+            tuple(float(c) for c in n), 0.0, "origin %s plane" % what)
+        kind = "face"
+    elif what in ("X", "Y", "Z"):
+        axis = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
+                "Z": (0.0, 0.0, 1.0)}[what]
+        frame = constraints3d.Frame(constraints3d.AXIS, (0.0, 0.0, 0.0),
+                                    axis, 0.0, "origin %s axis" % what)
+        kind = "edge"
+    else:
+        frame = constraints3d.Frame(
+            constraints3d.POINT, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0,
+            "origin point")
+        kind = "face"
+    return Attachment(occurrence=occurrence_id, kind=kind, ref=None,
+                      frame=frame, text="origin.%s" % what)
+
+
 class ConstraintDialog(QtWidgets.QDialog):
     """Inventor's Place Constraint: a kind, two picks, an offset."""
 
@@ -90,6 +155,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         # selection signal straight back at us
         self._in_selection = False
         self._live = False              # is the constraint in the document?
+        self._loading = False
 
         self.constraint = constraint or AssemblyConstraint(kind=kind)
         if constraint is not None:
@@ -100,8 +166,6 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
                             | QtCore.Qt.WindowCloseButtonHint)
         self.setModal(False)
-        self.setMinimumWidth(360)
-
         self._build()
         self._load()
         QtCore.QTimer.singleShot(0, lambda: self.arm(self.first))
@@ -109,111 +173,243 @@ class ConstraintDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------- building
 
     def _build(self) -> None:
+        """Laid out as Inventor's: Type beside Selections, the value beside
+        Solution, OK, Cancel and Apply, and the name and the limits folded
+        away under >>."""
         root = QtWidgets.QVBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(9)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
+        root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.tabs = QtWidgets.QTabWidget()
+        root.addWidget(self.tabs)
+        page = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(page)
+        grid.setContentsMargins(8, 8, 8, 8)
+        grid.setHorizontalSpacing(10)
+        self.tabs.addTab(page, "Assembly")
 
-        header = QtWidgets.QHBoxLayout()
-        badge = QtWidgets.QLabel()
-        badge.setPixmap(icons.pixmap("c3d_mate", 22,
-                                     self.devicePixelRatioF()))
-        header.addWidget(badge)
-        caption = QtWidgets.QLabel("Place Constraint")
-        caption.setStyleSheet("font-size: 13px; font-weight: 600;")
-        header.addWidget(caption)
-        header.addStretch(1)
-        root.addLayout(header)
-
-        self.form = FormRows()
-        root.addWidget(self.form)
-
+        box, inside = group("Type")
         self.kind = SegmentedControl(
             [(k, KIND_ICONS[k], "%s - %s" % (KIND_LABELS[k], KIND_HINTS[k]))
              for k in TYPES])
         self.kind.changed.connect(self._kind_changed)
-        self.form.add("Type", self.kind)
+        inside.addWidget(self.kind)
+        grid.addWidget(box, 0, 0)
+
+        box, inside = group("Selections")
+        self.first = NumberPick("First selection", 1)
+        self.first.set_mark(PICK_COLOURS[0])
+        self.first.pick_toggled.connect(
+            lambda on: self.arm(self.first if on else None))
+        self.second = NumberPick("Second selection", 2)
+        self.second.set_mark(PICK_COLOURS[1])
+        self.second.pick_toggled.connect(
+            lambda on: self.arm(self.second if on else None))
+        # an angle measured one way round has an axis to turn about: then
+        # 350 is not 10, and it can be driven round and round
+        self.axis = NumberPick("Reference vector", 3, needed=False)
+        self.axis.tip = ("An axis, a round face or a flat one square to "
+                         "the first pick: the angle is then measured one "
+                         "way round, past 180 and 360. Leave it empty and "
+                         "the angle is the one between the faces, 0 to 180")
+        self.axis.words_changed()
+        self.axis.pick_toggled.connect(
+            lambda on: self.arm(self.axis if on else None))
+        inside.addLayout(row(self.first, self.second, self.axis))
+        grid.addWidget(box, 0, 1)
+
+        held = QtWidgets.QVBoxLayout()
+        self.offset_label = QtWidgets.QLabel("Offset")
+        held.addWidget(self.offset_label)
+        self.offset = ExpressionEdit("0", DocumentView(self.doc), "mm",
+                                     compact=True)
+        self.offset.changed.connect(self._changed)
+        held.addWidget(self.offset)
+        self.suppress = QtWidgets.QCheckBox("Suppress")
+        self.suppress.toggled.connect(lambda _on: self._changed())
+        self.predict = QtWidgets.QCheckBox()
+        self.predict.setIcon(dots_icon("spacing"))
+        self.predict.setToolTip("Predict Offset and Orientation: the value "
+                                "starts at how far apart the two are now")
+        self.predict.setAccessibleName("Predict Offset and Orientation")
+        held.addLayout(row(self.suppress, None, self.predict))
+        self.show_it = QtWidgets.QCheckBox()
+        self.show_it.setIcon(icons.icon("pp_eye", 20))
+        self.show_it.setToolTip("Show Preview: move the components as soon "
+                                "as both are picked")
+        self.show_it.setAccessibleName("Show Preview")
+        self.show_it.setChecked(True)
+        self.show_it.toggled.connect(lambda _on: self._changed())
+        held.addWidget(self.show_it)
+        held.addStretch(1)
+        grid.addLayout(held, 1, 0)
 
         # Flush is not a type of its own, it is the other answer to a mate,
         # and putting it here rather than in the row above is what makes the
         # arrows in the viewport mean something
+        self.solution_box, inside = group("Solution")
         self.solution = SegmentedControl(
             [(s, KIND_ICONS[s], "%s - %s" % (KIND_LABELS[s],
                                              SOLUTION_HINTS[s]))
-             for s in SOLUTIONS])
+             for s in SOLUTIONS], big=True)
         self.solution.changed.connect(self._solution_changed)
-        self.solution_row = self.form.add("Solution", self.solution)
+        inside.addWidget(self.solution)
+        self.flip = QtWidgets.QCheckBox(self)
+        self.flip.hide()
+        self.flip.toggled.connect(self._flipped)
+        self.ways = {}
+        for kind, words in FLIP_LABELS.items():
+            way = self.ways[kind] = SegmentedControl(
+                [(str(k), "way_%s_%s" % (kind, w.lower()), w)
+                 for k, w in enumerate(words)], big=True)
+            way.changed.connect(lambda k: self.flip.setChecked(k == "1"))
+            inside.addWidget(way)
+        inside.addStretch(1)
+        grid.addWidget(self.solution_box, 1, 1)
+        grid.setColumnStretch(1, 1)
 
-        self.first = SelectionField("First")
-        self.first.set_mark(PICK_COLOURS[0])
-        self.first.pick_toggled.connect(
-            lambda on: self.arm(self.first if on else None))
-        self.first.cleared.connect(lambda: self._clear(0))
-        self.form.add("", self.first)
-
-        self.second = SelectionField("Second")
-        self.second.set_mark(PICK_COLOURS[1])
-        self.second.pick_toggled.connect(
-            lambda on: self.arm(self.second if on else None))
-        self.second.cleared.connect(lambda: self._clear(1))
-        self.form.add("", self.second)
-
-        self.offset = ExpressionEdit("0", DocumentView(self.doc), "mm")
-        self.offset.changed.connect(self._changed)
-        self.offset_row = self.form.add("Offset", self.offset)
-
-        # an angle measured one way round has an axis to turn about: then
-        # 350 is not 10, and it can be driven round and round
-        self.axis = SelectionField("Turns about")
-        self.axis.setToolTip("An axis, a round face or a flat one square to "
-                             "the first pick: the angle is then measured "
-                             "one way round, past 180 and 360. Leave it "
-                             "empty and the angle is the one between the "
-                             "faces, 0 to 180")
-        self.axis.pick_toggled.connect(
-            lambda on: self.arm(self.axis if on else None))
-        self.axis.cleared.connect(self._clear_axis)
-        self.form.add("", self.axis)
-
-        self.flip = QtWidgets.QCheckBox("Flip solution")
-        self.flip.toggled.connect(lambda _on: self._changed())
-        self.form.add("", self.flip)
+        # one constraint's value from another's, on Inventor's own tab
+        self.motion = None
+        self.motion_page = QtWidgets.QWidget()
+        self.motion_layout = QtWidgets.QVBoxLayout(self.motion_page)
+        self.tabs.addTab(self.motion_page, "Motion")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        if self.assemble or not self.is_new:
+            self.tabs.setTabVisible(1, False)
 
         self.status = QtWidgets.QLabel("")
         self.status.setProperty("hint", True)
         self.status.setWordWrap(True)
         self.status.setMinimumHeight(30)
+        self.status.setFixedWidth(330)
         root.addWidget(self.status)
-        root.addStretch(1)
 
-        buttons = QtWidgets.QHBoxLayout()
-        self.apply_button = QtWidgets.QPushButton("Apply")
-        self.apply_button.setToolTip(
-            "Keep this constraint and start another of the same kind")
-        buttons.addWidget(self.apply_button)
-        buttons.addStretch(1)
         self.ok_button = QtWidgets.QPushButton("OK")
         self.ok_button.setProperty("primary", True)
         self.ok_button.setDefault(True)
         self.cancel_button = QtWidgets.QPushButton("Cancel")
-        buttons.addWidget(self.ok_button)
-        buttons.addWidget(self.cancel_button)
+        self.apply_button = QtWidgets.QPushButton("Apply")
+        self.apply_button.setToolTip(
+            "Keep this constraint and start another of the same kind")
+        self.fold = QtWidgets.QPushButton(">>")
+        self.fold.setProperty("slim", True)
+        self.fold.setToolTip("More: its name and its limits")
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch(1)
+        for b in (self.ok_button, self.cancel_button, self.apply_button,
+                  self.fold):
+            b.setAutoDefault(b is self.ok_button)
+            buttons.addWidget(b)
         root.addLayout(buttons)
 
+        self.more = QtWidgets.QWidget()
+        inside = QtWidgets.QVBoxLayout(self.more)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addWidget(QtWidgets.QLabel("Name"))
+        self.name = QtWidgets.QLineEdit()
+        self.name.setMaximumWidth(210)
+        inside.addWidget(self.name)
+        box, limits = group("Limits")
+        self.limits = {}
+        for key, words in (("high", "Maximum"), ("low", "Minimum")):
+            on = QtWidgets.QCheckBox(words)
+            value = ExpressionEdit("0", DocumentView(self.doc), "mm",
+                                   compact=True)
+            value.setEnabled(False)
+            value.setMaximumWidth(200)
+            on.toggled.connect(value.setEnabled)
+            on.toggled.connect(lambda _on: self._changed())
+            value.changed.connect(self._changed)
+            limits.addWidget(on)
+            limits.addWidget(value)
+            self.limits[key] = (on, value)
+        inside.addWidget(box)
+        self.more.hide()
+        root.addWidget(self.more)
+
+        self.fold.clicked.connect(self._fold)
         self.apply_button.clicked.connect(self.apply_and_continue)
         self.ok_button.clicked.connect(self.commit)
         self.cancel_button.clicked.connect(self.cancel)
 
+    def _fold(self) -> None:
+        self.more.setVisible(self.more.isHidden())
+        self.fold.setText(">>" if self.more.isHidden() else "<<")
+
     def _load(self) -> None:
-        self.kind.set_value(type_of(self.constraint.kind))
-        self.solution.set_value(
-            self.constraint.kind if self.constraint.kind in SOLUTIONS else MATE)
-        self.offset.set_text(self.constraint.offset or "0")
-        self.flip.setChecked(self.constraint.flip)
+        c = self.constraint
+        self._loading = True
+        self.kind.set_value(type_of(c.kind))
+        self.solution.set_value(c.kind if c.kind in SOLUTIONS else MATE)
+        self.offset.set_unit("deg" if c.kind == ANGLE else "mm")
+        self.offset.set_text(c.offset or "0")
+        self.flip.setChecked(c.flip)
+        self.suppress.setChecked(c.suppressed)
+        self.name.setText(c.name)
+        for key, (on, value) in self.limits.items():
+            text = getattr(c, key)
+            value.set_unit(self.offset.unit)
+            value.set_text(text or "0")
+            on.setChecked(bool(text))
+        self._loading = False
         self._sync_kind()
         self._sync_fields()
         self._sync_axis()
 
+    def _tab_changed(self, index: int) -> None:
+        """Motion: what makes one constraint's value follow another's."""
+        from .asm5_ui import MotionDialog
+        on = index == 1
+        self.fold.setEnabled(not on)
+        self.more.setVisible(not on and self.fold.text() == "<<")
+        if on:
+            self.arm(None)
+            self.status.setText("")
+            if self._live and self.is_new:
+                self.controller.restore(self._snapshot)
+                self.constraint = AssemblyConstraint(
+                    kind=self.constraint.kind)
+                self._live = False
+                self._load()
+            if self.motion is None:
+                if len(self.doc.constraints) < 2:
+                    words = QtWidgets.QLabel(
+                        "Motion makes one constraint's value follow "
+                        "another's: gears, a belt, a screw, a rack or a cam. "
+                        "Place the two constraints first.")
+                    words.setWordWrap(True)
+                    self.motion_layout.addWidget(words)
+                    self.motion_layout.addStretch(1)
+                else:
+                    self.motion = MotionDialog(self.controller.tools)
+                    self.motion.setWindowFlags(QtCore.Qt.Widget)
+                    self.motion.buttons.hide()
+                    self.motion_layout.addWidget(self.motion)
+                    self.motion.show()
+            self.ok_button.setEnabled(self.motion is not None)
+            self.apply_button.setEnabled(self.motion is not None)
+        else:
+            self.arm(self.first)
+            self._changed()
+
+    def _apply_motion(self) -> bool:
+        try:
+            self.motion.apply()
+        except Exception as exc:                        # noqa: BLE001
+            self.status.setStyleSheet("color: %s;" % C.error)
+            self.status.setText(str(exc)[:1].upper() + str(exc)[1:])
+            return False
+        self._snapshot = self.doc.snapshot()
+        self.status.setStyleSheet("color: %s;" % C.ok)
+        self.status.setText("Placed.")
+        return True
+
     # ---------------------------------------------------------- kind & state
+
+    def _flipped(self, on: bool) -> None:
+        for way in self.ways.values():
+            way.set_value("1" if on else "0")
+        self._changed()
 
     def _kind_changed(self, chosen: str) -> None:
         # changing away from Mate and back keeps whichever solution was last
@@ -221,30 +417,37 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.constraint.kind = (self.solution.value() if chosen == MATE
                                 else chosen)
         self._sync_kind()
+        self._say_next()
         self._changed()
 
     def _solution_changed(self, solution: str) -> None:
         self.constraint.kind = solution
         self._sync_kind()
+        self._say_next()
         self._changed()
 
     def _sync_kind(self) -> None:
         kind = self.constraint.kind
         self.offset.set_unit("deg" if kind == ANGLE else "mm")
+        for _on, value in self.limits.values():
+            value.set_unit(self.offset.unit)
         self.offset._validate()
-        self.form.set_label(self.offset, OFFSET_LABELS.get(kind, "Offset"))
+        self.offset_label.setText(OFFSET_LABELS.get(kind, "Offset"))
 
-        self.form.set_visible(self.solution, kind in SOLUTIONS)
+        self.solution.setVisible(kind in SOLUTIONS)
         # parallel holds a direction and nothing else, so it has no value
-        self.form.set_visible(self.offset, kind != PARALLEL)
-        self.form.set_visible(self.axis, kind == ANGLE)
+        self.offset.setVisible(kind != PARALLEL)
+        self.offset_label.setVisible(kind != PARALLEL)
+        self.predict.setVisible(kind in (MATE, FLUSH, ANGLE))
+        self.axis.setVisible(kind == ANGLE)
         if kind != ANGLE:
             self.constraint.about = None
 
-        labels = FLIP_LABELS.get(kind)
-        self.flip.setVisible(labels is not None)
-        if labels:
-            self.flip.setText("%s  (unticked: %s)" % (labels[1], labels[0]))
+        for key, way in self.ways.items():
+            way.setVisible(key == kind)
+            way.set_value("1" if self.flip.isChecked() else "0")
+        # an angle has the one solution
+        self.solution_box.setVisible(kind != ANGLE)
         self._show_arrows()
 
     def _sync_fields(self) -> None:
@@ -266,7 +469,7 @@ class ConstraintDialog(QtWidgets.QDialog):
             self.axis.count.setText("one way round")
             self.axis.count.setStyleSheet("color: %s;" % C.ok)
         else:
-            self.axis.set_count(0, "pick, or leave")
+            self.axis.set_count(0)
 
     def _clear_axis(self) -> None:
         self.constraint.about = None
@@ -312,7 +515,11 @@ class ConstraintDialog(QtWidgets.QDialog):
             candidate.set_picking(candidate is field)
             candidate.button.blockSignals(False)
         self.controller.set_picking(field is not None)
-        if field is not None:
+        self._say_next()
+
+    def _say_next(self) -> None:
+        """What the pressed arrow is waiting for."""
+        if getattr(self, "_armed", None) is not None:
             self.status.setStyleSheet("color: %s;" % C.text_dim)
             self.status.setText("Click a face or an edge on a component. %s"
                                 % self._hint())
@@ -399,42 +606,9 @@ class ConstraintDialog(QtWidgets.QDialog):
         field = getattr(self, "_armed", None)
         if field is None or self._closed:
             return False
-        if occurrence_id == 0:
-            # the assembly's own origin, which never moves (GitHub #46)
-            from ..core import asm_work
-            key = {"point": "Center"}.get(what, what)
-            frame = asm_work.ORIGIN_FRAMES.get(key)
-            if frame is None:
-                return False
-            attachment = Attachment(
-                occurrence=asm_work.ASSEMBLY,
-                kind="edge" if frame.kind == constraints3d.AXIS else "face",
-                ref=None, frame=frame, text="origin.%s" % key)
-            return self._take(field, 0, attachment)
-        occurrence = self.doc.occurrence(occurrence_id)
-        if occurrence is None:
+        attachment = origin_attachment(self.doc, occurrence_id, what)
+        if attachment is None:
             return False
-        from ..core.sketch import STANDARD_PLANES
-        if what in ("XY", "XZ", "YZ"):
-            n = STANDARD_PLANES[what].normal
-            frame = constraints3d.Frame(
-                constraints3d.PLANE, (0.0, 0.0, 0.0),
-                tuple(float(c) for c in n), 0.0, "origin %s plane" % what)
-            kind = "face"
-        elif what in ("X", "Y", "Z"):
-            axis = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
-                    "Z": (0.0, 0.0, 1.0)}[what]
-            frame = constraints3d.Frame(constraints3d.AXIS, (0.0, 0.0, 0.0),
-                                        axis, 0.0, "origin %s axis" % what)
-            kind = "edge"
-        else:
-            frame = constraints3d.Frame(
-                constraints3d.POINT, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0,
-                "origin point")
-            kind = "face"
-        attachment = Attachment(occurrence=occurrence_id, kind=kind,
-                                ref=None, frame=frame,
-                                text="origin.%s" % what)
         return self._take(field, occurrence_id, attachment)
 
     def take_work(self, item_id: int) -> bool:
@@ -497,6 +671,11 @@ class ConstraintDialog(QtWidgets.QDialog):
             self.arm(None)
         if self.assemble and self.complete:
             self._infer_kind()
+        if self.predict.isChecked() and self.complete and not self._live:
+            from ..core import asmtools
+            now = asmtools.present_value(self.doc, self.constraint)
+            if now is not None:
+                self.offset.set_text("%.6g" % now)
         self._changed()
         if (self.assemble and self.complete and self._live
                 and not self.constraint.error):
@@ -548,8 +727,8 @@ class ConstraintDialog(QtWidgets.QDialog):
 
     # ------------------------------------------------------------- applying
 
-    def _changed(self) -> None:
-        if self._closed:
+    def _changed(self, final: bool = False) -> None:
+        if self._closed or self._loading:
             return
         # the Type row says Mate for both solutions, so the Solution row is
         # what decides which of the two kinds this actually is
@@ -558,6 +737,10 @@ class ConstraintDialog(QtWidgets.QDialog):
                                 else chosen)
         self.constraint.offset = self.offset.text() or "0"
         self.constraint.flip = self.flip.isChecked()
+        self.constraint.suppressed = self.suppress.isChecked()
+        for key, (on, value) in self.limits.items():
+            setattr(self.constraint, key,
+                    (value.text() or "0") if on.isChecked() else "")
 
         if not self.complete:
             self.ok_button.setEnabled(False)
@@ -576,8 +759,17 @@ class ConstraintDialog(QtWidgets.QDialog):
             return
 
         if not self._live:
+            if not self.show_it.isChecked() and not final:
+                # nothing moves until it is OK or Apply
+                self.ok_button.setEnabled(True)
+                self.apply_button.setEnabled(True)
+                self.status.setStyleSheet("color: %s;" % C.text_dim)
+                self.status.setText("Preview is off: OK or Apply places it.")
+                return
             self.doc.add_constraint(self.constraint)
             self._live = True
+            if not self.name.text().strip():
+                self.name.setPlaceholderText(self.constraint.name)
 
         report = self.controller.resolve()
         self.ok_button.setEnabled(True)
@@ -590,14 +782,18 @@ class ConstraintDialog(QtWidgets.QDialog):
             self.status.setText("%s.  %s" % (
                 constraints3d.describe(self.constraint.kind,
                                        self.constraint.a.frame,
-                                       self.constraint.b.frame),
+                                       self.constraint.b.frame).rstrip("."),
                 report.solver))
 
     def apply_and_continue(self) -> None:
         """Keep this one and open a fresh constraint of the same kind."""
+        if self.tabs.currentIndex() == 1:
+            self._apply_motion()
+            return
         if not self.complete:
             return
-        self._changed()
+        self._changed(final=True)
+        self._rename()
         committed = self.constraint
         # each constraint placed is a step of its own: Ctrl+Z after three
         # Applies takes them back one at a time, not all three at once
@@ -606,7 +802,15 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.constraint = AssemblyConstraint(kind=committed.kind)
         self._live = False
         self.is_new = True
+        self.solution.set_value(committed.kind if committed.kind in SOLUTIONS
+                                else MATE)
+        self._loading = True
         self.offset.set_text("0")
+        self.name.clear()
+        self.name.setPlaceholderText("")
+        for on, _value in self.limits.values():
+            on.setChecked(False)
+        self._loading = False
         self._sync_fields()
         self.arm(self.first)
         self.controller.browser.refresh()
@@ -614,9 +818,18 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.status.setText("%s placed. Pick the next pair."
                             % committed.name)
 
+    def _rename(self) -> None:
+        name = self.name.text().strip()
+        if name:
+            self.constraint.name = name
+
     def commit(self) -> None:
-        if self.complete:
-            self._changed()
+        if self.tabs.currentIndex() == 1:
+            if not self._apply_motion():
+                return
+        elif self.complete:
+            self._changed(final=True)
+            self._rename()
         self._closed = True
         self.committed.emit(self.constraint.id)
         self.close()
@@ -694,10 +907,14 @@ class PlacementDialog(QtWidgets.QDialog):
                                    ("Turn about Y", 0.0, "deg"),
                                    ("Turn about Z", 0.0, "deg")):
             edit = ExpressionEdit("%.4g" % value, DocumentView(self.doc),
-                                  unit)
+                                  unit, compact=True)
             edit.changed.connect(self._changed)
             form.add(label, edit)
             self.fields.append(edit)
+        form.arrange([
+            ("Position", [(None, w) for w in self.fields[:3]]),
+            ("Rotation", list(zip(("About X", "About Y", "About Z"),
+                                  self.fields[3:])))])
 
         self.note = QtWidgets.QLabel("")
         self.note.setProperty("hint", True)
@@ -837,39 +1054,49 @@ class CreateComponentDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, doc) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Create Component")
+        self.setWindowTitle("Create In-Place Component")
         self.setWindowIcon(icons.icon("create_part", 24))
-        self.setMinimumWidth(460)
-        form = QtWidgets.QFormLayout(self)
+        self.setMinimumWidth(480)
         folder = os.path.dirname(os.path.abspath(doc.path))
         n = 1
         while os.path.exists(os.path.join(folder, "Part%d.icpart" % n)):
             n += 1
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 10)
+        root.setSpacing(6)
+        root.addWidget(QtWidgets.QLabel("New Component Name"))
         self.name = QtWidgets.QLineEdit("Part%d" % n)
         self.name.selectAll()
-        form.addRow("New component name", self.name)
-        row = QtWidgets.QHBoxLayout()
+        self.name.setMaximumWidth(260)
+        root.addWidget(self.name)
+        root.addWidget(QtWidgets.QLabel("New File Location"))
         self.folder = QtWidgets.QLineEdit(folder)
-        browse = QtWidgets.QPushButton("...")
-        browse.setFixedWidth(32)
+        browse = QtWidgets.QToolButton()
+        browse.setObjectName("FormButton")
+        browse.setIcon(icons.icon("open", 20))
+        browse.setFixedSize(30, 28)
+        browse.setToolTip("Browse")
         browse.clicked.connect(self._browse)
-        row.addWidget(self.folder, 1)
-        row.addWidget(browse)
-        form.addRow("New file location", row)
-        note = QtWidgets.QLabel(
-            "Then click a flat face of a part, or an origin plane: the new "
-            "part's first sketch goes on it, and the part stays flush to it.")
-        note.setWordWrap(True)
+        root.addLayout(row(self.folder, browse, stretch=False))
+        self.constrain = QtWidgets.QCheckBox(
+            "Constrain sketch plane to selected face or plane")
+        self.constrain.setToolTip("The new part stays flush to the face or "
+                                  "plane its first sketch goes on")
+        self.constrain.setChecked(True)
+        root.addWidget(self.constrain)
+        note = QtWidgets.QLabel("Then click that face, or an origin plane.")
         note.setProperty("hint", True)
-        form.addRow(note)
+        root.addWidget(note)
         self.problem = QtWidgets.QLabel("")
         self.problem.setStyleSheet("color: %s;" % C.warn)
-        form.addRow(self.problem)
+        root.addWidget(self.problem)
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).setProperty(
+            "primary", True)
         buttons.accepted.connect(self._ok)
         buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+        root.addWidget(buttons)
 
     def _browse(self) -> None:
         chosen = QtWidgets.QFileDialog.getExistingDirectory(
@@ -937,6 +1164,7 @@ class AssemblyController(QtCore.QObject):
         # Create Component waiting for the face or plane its first sketch
         # goes on: the new part's path (GitHub #32)
         self._pending_create: Optional[str] = None
+        self._create_loose = False
         from .asm5_ui import AssemblyTools
         self.tools = AssemblyTools(self)
 
@@ -1497,9 +1725,11 @@ class AssemblyController(QtCore.QObject):
         """A placed part's origin plane, axis or point clicked in the tree:
         into the constraint being made, if one is, as a face picked on the
         model would go (GitHub #31)."""
-        dialog = getattr(self, "dialog", None)
-        if dialog is not None and hasattr(dialog, "take_origin"):
-            dialog.take_origin(occurrence_id, what)
+        for dialog in (getattr(self, "dialog", None),
+                       getattr(self.host, "_active_dialog", None)):
+            if dialog is not None and hasattr(dialog, "take_origin"):
+                dialog.take_origin(occurrence_id, what)
+                return
 
     # ------------------------------------------- the parts' sketches, placed
 
@@ -3030,6 +3260,11 @@ class AssemblyController(QtCore.QObject):
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None:
             return
+        # a component clicked in the tree, for a window that wants some
+        take = getattr(getattr(self.host, "_active_dialog", None),
+                       "take_component", None)
+        if take is not None and take(occurrence_id):
+            return
         self.host.status_message.setStyleSheet(
             "color: %s;" % C.error if occurrence.error else "")
         self.host.status_message.setText(occurrence.summary())
@@ -3702,6 +3937,7 @@ class AssemblyController(QtCore.QObject):
         self.take_over()
         self.close_dialogs()
         self._pending_create = dialog.path()
+        self._create_loose = not dialog.constrain.isChecked()
         self.viewport.clear_selection()
         self.viewport.set_selection_mode("assembly", force=True)
         from ..core.sketch import STANDARD_PLANES
@@ -3770,7 +4006,8 @@ class AssemblyController(QtCore.QObject):
         path, self._pending_create = self._pending_create, None
         vp.hide_plane_picker()
         vp.clear_selection()
-        self.create_component_at(path, origin, normal, xdir, target)
+        self.create_component_at(path, origin, normal, xdir,
+                                 None if self._create_loose else target)
         return True
 
     def create_component_at(self, path: str, origin, normal, xdir,
