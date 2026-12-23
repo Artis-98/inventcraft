@@ -594,6 +594,9 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
     if job.get("what") in ("vibration", "buckling"):
         from . import modes
         return modes.solve(folder, job, say)
+    if job.get("what") == "heat":
+        from . import heat
+        return heat.solve(folder, job, say)
     started = time.time()
     say("Meshing")
     m = make_mesh(folder, job)

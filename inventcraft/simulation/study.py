@@ -34,10 +34,15 @@ FIXED, PIN, FRICTIONLESS = "fixed", "pin", "frictionless"
 FORCE, PRESSURE, MOMENT, BEARING = "force", "pressure", "moment", "bearing"
 CONSTRAINTS = (FIXED, PIN, FRICTIONLESS)
 LOADS = (FORCE, PRESSURE, MOMENT, BEARING)
-LABELS = {FIXED: "Fixed", PIN: "Pin", FRICTIONLESS: "Frictionless",
+# where it is so warm, what warms it, what cools it
+TEMPERATURE, HEATING, COOLING = "temperature", "heat", "cooling"
+HEATS = (TEMPERATURE, HEATING, COOLING)
+LABELS = {TEMPERATURE: "Temperature", HEATING: "Heat Source",
+          COOLING: "Cooling", FIXED: "Fixed", PIN: "Pin", FRICTIONLESS: "Frictionless",
           FORCE: "Force", PRESSURE: "Pressure", MOMENT: "Moment",
           BEARING: "Bearing Load"}
-UNITS = {FORCE: "N", BEARING: "N", PRESSURE: "MPa", MOMENT: "N m"}
+UNITS = {TEMPERATURE: "\u00b0C", HEATING: "W", COOLING: "W/m\u00b2K",
+         FORCE: "N", BEARING: "N", PRESSURE: "MPa", MOMENT: "N m"}
 GRAVITY = 9810.0                                    # mm/s2
 # parts this close are touching
 TOUCH = 0.01
@@ -93,6 +98,18 @@ class Item:
     axial: bool = True
     tangential: bool = False
     suppressed: bool = False
+    # heat that comes from all through the part, not only the face picked
+    whole: bool = False
+    # how warm the air is that cools a face: "" is the study's
+    air: str = ""
+
+    @property
+    def is_heat(self) -> bool:
+        return self.kind in HEATS
+
+    @property
+    def sized(self) -> bool:
+        return self.kind not in CONSTRAINTS
 
     @property
     def is_load(self) -> bool:
@@ -108,6 +125,12 @@ class Item:
                 out["direction"] = list(self.direction)
             if self.flip:
                 out["flip"] = True
+        if self.is_heat:
+            out["value"] = self.value
+            if self.whole:
+                out["whole"] = True
+            if self.air:
+                out["air"] = self.air
         if self.kind == PIN:
             out.update(radial=self.radial, axial=self.axial,
                        tangential=self.tangential)
@@ -128,13 +151,17 @@ class Item:
                    radial=bool(d.get("radial", True)),
                    axial=bool(d.get("axial", True)),
                    tangential=bool(d.get("tangential", False)),
+                   whole=bool(d.get("whole")), air=str(d.get("air", "")),
                    suppressed=bool(d.get("suppressed")))
 
 
 # what a study asks: how it bends and is stressed, how it rings, or when
 # it gives way sideways
 STRESS, VIBRATION, BUCKLING = "stress", "vibration", "buckling"
-KINDS = {STRESS: "Stress", VIBRATION: "Vibration", BUCKLING: "Buckling"}
+# or how warm it gets
+HEAT = "heat"
+KINDS = {STRESS: "Stress", VIBRATION: "Vibration", BUCKLING: "Buckling",
+         HEAT: "Heat"}
 
 
 @dataclass
@@ -144,6 +171,10 @@ class Study:
     modes: int = 6                  # how many shapes, ringing or buckling
     # what shakes it, a motor's speed: turns a minute, an expression
     speed: str = ""
+    # the air around it, and what it takes from every face nothing was said
+    # about: W/m2K, 10 for still air and what the face radiates
+    air: str = "22"
+    still: float = 10.0
     items: List[Item] = field(default_factory=list)
     gravity: bool = False
     down: Tuple[float, float, float] = (0.0, 0.0, -1.0)
@@ -173,6 +204,8 @@ class Study:
         return {"name": self.name, "items": [i.to_dict() for i in self.items],
                 **({"kind": self.kind, "modes": self.modes,
                     "speed": self.speed} if self.kind != STRESS else {}),
+                **({"air": self.air, "still": self.still}
+                   if self.kind == HEAT else {}),
                 "gravity": self.gravity, "down": list(self.down),
                 "fineness": self.fineness, "refine": self.refine,
                 "left_out": list(self.left_out)}
@@ -183,8 +216,10 @@ class Study:
                    kind=d["kind"] if d.get("kind") in KINDS else STRESS,
                    modes=max(1, min(20, int(d.get("modes", 6)))),
                    speed=str(d.get("speed", "")),
+                   air=str(d.get("air", "22")),
+                   still=max(0.0, float(d.get("still", 10.0))),
                    items=[Item.from_dict(i) for i in d.get("items", [])
-                          if i.get("kind") in CONSTRAINTS + LOADS],
+                          if i.get("kind") in CONSTRAINTS + LOADS + HEATS],
                    gravity=bool(d.get("gravity")),
                    down=tuple(float(v) for v in d.get("down", (0, 0, -1))),
                    fineness=float(d.get("fineness", 1.0)),
@@ -380,7 +415,7 @@ def check(item: Item, shapes: Sequence[Any]) -> None:
     if item.kind in (PIN, BEARING) and (
             not only_faces or frame is None or not frame.radius):
         raise StudyError("%s goes on a round face: a hole or a shaft" % name)
-    if item.kind in (FRICTIONLESS, PRESSURE, MOMENT) and not only_faces:
+    if item.kind in (FRICTIONLESS, PRESSURE, MOMENT) + HEATS and not only_faces:
         raise StudyError("%s goes on faces only" % name)
     if item.is_load and not only_faces and any(
             s.ShapeType() == TopAbs_FACE for s in shapes):
@@ -397,6 +432,32 @@ def value_of(document, item: Item) -> float:
     except Exception as exc:                            # noqa: BLE001
         raise StudyError("%s: %r is not a size: %s" % (
             item.name, item.value, exc))
+
+
+def number_of(document, words: str, name: str) -> float:
+    try:
+        got = float(evaluate(words, _values(document)))
+        if not math.isfinite(got):
+            raise ValueError("not a number")
+        return got
+    except Exception as exc:                            # noqa: BLE001
+        raise StudyError("%s: %r is not a size: %s" % (name, words, exc)) \
+            from None
+
+
+def heat_of(document, study: Study, item: Item) -> Dict[str, Any]:
+    """What a heat item says in numbers, or a StudyError."""
+    size = value_of(document, item)
+    name = item.name or LABELS[item.kind]
+    if item.kind == COOLING:
+        if not size > 0:
+            raise StudyError("%s takes no heat: about 10 in still air, 25 "
+                             "to 100 in front of a fan" % name)
+        return {"value": size, "air": number_of(
+            document, item.air or study.air, name + ", the air")}
+    if item.kind == TEMPERATURE and size < -273.15:
+        raise StudyError("%s is colder than anything can be" % name)
+    return {"value": size}
 
 
 def speed_of(document, study: Study) -> float:
@@ -496,8 +557,20 @@ def _materials(document, occurrence) -> Callable[[Any], str]:
     return find
 
 
-def _job_body(body: Body, notes: List[str]) -> Dict[str, Any]:
+def _job_body(body: Body, notes: List[str], heat: bool = False
+              ) -> Dict[str, Any]:
     known = materials.library().materials.get(body.material)
+    if heat:
+        carries = known.conductivity if known is not None else 0.0
+        if carries <= 0:
+            carries = 50.0
+            said = ("how %s carries heat is not on record: steel's is used"
+                    % (body.material or "Generic"))
+            if said not in notes:
+                notes.append(said)
+        return {"name": body.name, "material": body.material,
+                "conductivity": carries,
+                "softens": known.softens if known is not None else 0.0}
     e = known.youngs_modulus * 1000.0 if known is not None else 0.0
     nu = known.poisson_ratio if known is not None else 0.0
     if e <= 0:
@@ -636,10 +709,20 @@ def prepare(document, study: Study, folder: str) -> Job:
     bodies = bodies_of(document, study)
     if not bodies:
         raise StudyError("there is no solid here to simulate")
-    active = [i for i in study.items if not i.suppressed]
-    if study.kind != VIBRATION and all(i.is_load for i in active):
+    active = [i for i in study.items if not i.suppressed
+              and i.is_heat == (study.kind == HEAT)]
+    if study.kind == HEAT:
+        if not active:
+            raise StudyError("nothing warms or cools it: add a heat source "
+                             "or a temperature")
+        if len({i.kind for i in active}) == 1 and active[0].kind == COOLING:
+            raise StudyError("nothing warms it: add a heat source or a "
+                             "temperature")
+    elif study.kind != VIBRATION and all(i.is_load for i in active):
         raise StudyError("nothing holds it: add a support first")
-    if study.kind == VIBRATION:
+    if study.kind == HEAT:
+        pass
+    elif study.kind == VIBRATION:
         if any(i.is_load for i in active) or study.gravity:
             notes.append("loads play no part in how it rings")
         active = [i for i in active if not i.is_load]
@@ -666,7 +749,7 @@ def prepare(document, study: Study, folder: str) -> Job:
                     return i
         return None
 
-    supports, loads = [], []
+    supports, loads, heats = [], [], []
     for item in active:
         shapes, faces, edges, points = [], [], [], []
         for target in item.targets:
@@ -698,7 +781,20 @@ def prepare(document, study: Study, folder: str) -> Job:
             row["points"] = points
         check(item, shapes)
         frame = _frame(shapes[0])
-        if item.is_load:
+        if item.is_heat:
+            row.update(heat_of(document, study, item))
+            if item.kind == HEATING and item.whole:
+                row["bodies"] = sorted({
+                    i for i, b in enumerate(owner)
+                    for t, shape in zip(item.targets, shapes)
+                    if bodies[b].occurrence == t.occurrence and any(
+                        f.IsSame(shape) for f in kernel.faces(
+                            bodies[b].shape))})
+                if not row["bodies"]:
+                    raise StudyError("%s: the part it is in was not found"
+                                     % item.name)
+            heats.append(row)
+        elif item.is_load:
             size = value_of(document, item)
             if item.kind == PRESSURE:
                 row["value"] = -size if item.flip else size
@@ -723,11 +819,15 @@ def prepare(document, study: Study, folder: str) -> Job:
     if study.gravity and not np.linalg.norm(down) > 0:
         raise StudyError("gravity needs a direction")
     data = {"size": mesh_size(whole, study.fineness),
-            "bodies": [_job_body(bodies[b], notes) for b in owner],
+            "bodies": [_job_body(bodies[b], notes, study.kind == HEAT)
+                       for b in owner],
             "constraints": supports, "loads": loads,
             "gravity": (down / np.linalg.norm(down) * GRAVITY).tolist()
             if study.gravity and study.kind != VIBRATION else None}
-    if study.kind != STRESS:
+    if study.kind == HEAT:
+        data.update(what=HEAT, heat=heats, still=study.still, gravity=None,
+                    air=number_of(document, study.air, "The air around it"))
+    elif study.kind != STRESS:
         data.update(what=study.kind, count=study.modes)
         if study.kind == VIBRATION and study.speed.strip():
             data["speed"] = speed_of(document, study)
@@ -971,6 +1071,54 @@ class ModesResult:
                        "or more" % (speed, speed / 60.0)]
 
 
+@dataclass
+class HeatResult:
+    """How warm it is everywhere, once nothing changes any more."""
+    study: str
+    summary: Dict[str, Any]
+    x: np.ndarray
+    t: np.ndarray                       # deg C
+    flow: np.ndarray                    # W/m2 / 1000, which way it goes
+    tris: np.ndarray
+    outer: np.ndarray
+    face: np.ndarray
+    body: np.ndarray
+
+    FIELDS = (("temperature", "Temperature", "\u00b0C"),
+              ("flow", "Heat flow", "kW/m\u00b2"))
+
+    @property
+    def u(self) -> np.ndarray:
+        return np.zeros_like(self.x)
+
+    def values(self, what: str = "temperature") -> np.ndarray:
+        return np.linalg.norm(self.flow, axis=1) if what == "flow" \
+            else self.t
+
+    def lines(self) -> List[str]:
+        s = self.summary
+        out = ["Hottest %.1f \u00b0C at (%.1f, %.1f, %.1f), coolest %.1f "
+               "\u00b0C" % ((s["high"],) + tuple(s["high_at"])
+                            + (s["low"],))]
+        for b in s["bodies"]:
+            words = "  %s (%s): %.1f to %.1f \u00b0C" % (
+                b["name"], b["material"] or "Generic", b["low"], b["high"])
+            if 0 < b["softens"] <= b["high"]:
+                words += ": TOO HOT, it softens at %.0f" % b["softens"]
+            elif 0 < b["softens"] <= b["high"] + 10:
+                words += ": close to %.0f, where it softens" % b["softens"]
+            if len(s["bodies"]) > 1 or b["softens"]:
+                out.append(words)
+        if s["watts"]:
+            out.append("%.4g W goes in" % s["watts"])
+        for one in s["out"]:
+            out.append("%s %s %.4g W" % (
+                one["name"], "takes" if one["watts"] >= 0 else "gives",
+                abs(one["watts"])))
+        out.append("%d elements, %d nodes" % (s["elements"], s["nodes"]))
+        return out + ["Note: " + n for n in s["notes"]]
+
+
 def read(folder: str, study: str, job: Job):
     path = os.path.join(folder, "result.json")
     if not os.path.isfile(path):
@@ -984,6 +1132,8 @@ def read(folder: str, study: str, job: Job):
     said["connected"] = job.connected
     with np.load(os.path.join(folder, "result.npz")) as data:
         got = {k: data[k] for k in data.files}
+    if "t" in got:
+        return HeatResult(study=study, summary=said, **got)
     if "shapes" in got:
         said["max_displacement"] = 1.0
         if "speed" in job.data:

@@ -28,11 +28,21 @@ from .theme import C
 from .widgets import SelectionField
 
 HELD, PUSHED = "#2e8b57", "#d2691e"
-ICONS = {core.FIXED: "sim_fixed", core.PIN: "sim_pin",
+WARMTH = {core.TEMPERATURE: "#8e44ad", core.HEATING: "#d1401a",
+          core.COOLING: "#2f7fd1"}
+ICONS = {core.TEMPERATURE: "sim_temperature", core.HEATING: "sim_heat",
+         core.COOLING: "sim_cooling",core.FIXED: "sim_fixed", core.PIN: "sim_pin",
          core.FRICTIONLESS: "sim_frictionless", core.FORCE: "sim_force",
          core.PRESSURE: "sim_pressure", core.MOMENT: "sim_moment",
          core.BEARING: "sim_bearing"}
-WHAT = {core.FIXED: "Holds a face, an edge or a corner still",
+WHAT = {core.TEMPERATURE: "Keeps a face at a temperature, whatever heat "
+                          "that takes",
+        core.HEATING: "So many watts go in through a face, or come from all "
+                      "through the part, as in a chip",
+        core.COOLING: "Air or water takes heat from a face: about 10 in "
+                      "still air, 25 to 100 in front of a fan, 500 and more "
+                      "in water",
+        core.FIXED: "Holds a face, an edge or a corner still",
         core.PIN: "Holds a round face like a pin in its hole: no way out "
                   "to the side, nor along it, but free to turn",
         core.FRICTIONLESS: "A face may slide along itself but not lift off "
@@ -101,7 +111,9 @@ class ItemDialog(QtWidgets.QDialog):
         self.editing = item is not None
         self.item = core.Item.from_dict(item.to_dict()) if item else \
             core.Item(kind=kind, value={
-                core.PRESSURE: "1", core.MOMENT: "10"}.get(kind, "100"))
+                core.PRESSURE: "1", core.MOMENT: "10",
+                core.TEMPERATURE: "60", core.HEATING: "5",
+                core.COOLING: "50"}.get(kind, "100"))
         self.setWindowTitle(core.LABELS[self.item.kind])
         self.setWindowIcon(icons.icon(ICONS[self.item.kind], 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
@@ -112,7 +124,7 @@ class ItemDialog(QtWidgets.QDialog):
         form = self.form = QtWidgets.QFormLayout()
         layout.addLayout(form)
         kind = self.item.kind
-        self.pick = SelectionField("Faces" if kind in (
+        self.pick = SelectionField("Faces" if kind in core.HEATS + (
             core.FRICTIONLESS, core.PRESSURE, core.MOMENT, core.PIN,
             core.BEARING) else "Location")
         self.pick.set_picking(True)
@@ -121,7 +133,7 @@ class ItemDialog(QtWidgets.QDialog):
                              "off.")
         form.addRow(self.pick)
         self.value = self.way = self.vector = None
-        if self.item.is_load:
+        if self.item.sized:
             self.value = QtWidgets.QLineEdit(self.item.value)
             self.value.setToolTip("A number or an expression, parameters "
                                   "too")
@@ -149,6 +161,23 @@ class ItemDialog(QtWidgets.QDialog):
             form.addRow("Vector", self.vector)
             self.way.currentIndexChanged.connect(self.changed)
             self.vector.textChanged.connect(self.changed)
+        self.air = self.whole = None
+        if kind == core.COOLING:
+            self.air = QtWidgets.QLineEdit(self.item.air)
+            self.air.setPlaceholderText("%s, as around it" % ui.study.air)
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(self.air, 1)
+            row.addWidget(QtWidgets.QLabel("\u00b0C"))
+            form.addRow("Air or water at", row)
+            self.air.textChanged.connect(self.changed)
+        if kind == core.HEATING:
+            self.whole = QtWidgets.QCheckBox("The whole part gives it off")
+            self.whole.setToolTip("Click any face of the part: the heat "
+                                  "comes from all through it, as in a chip "
+                                  "or a motor")
+            self.whole.setChecked(self.item.whole)
+            self.whole.toggled.connect(self.changed)
+            form.addRow("", self.whole)
         self.flip = None
         if self.item.is_load:
             self.flip = QtWidgets.QCheckBox("Flip direction")
@@ -203,6 +232,10 @@ class ItemDialog(QtWidgets.QDialog):
         item.name = self.name.text().strip()
         if self.value is not None:
             item.value = self.value.text().strip()
+        if self.air is not None:
+            item.air = self.air.text().strip()
+        if self.whole is not None:
+            item.whole = self.whole.isChecked()
         if self.flip is not None:
             item.flip = self.flip.isChecked()
         if self.way is not None:
@@ -232,6 +265,8 @@ class ItemDialog(QtWidgets.QDialog):
             if None in shapes:
                 return "Something it was on is not there any more."
             core.check(self.item, shapes)
+            if self.item.is_heat:
+                core.heat_of(doc, self.ui.study, self.item)
             if self.item.is_load:
                 core.value_of(doc, self.item)
                 if self.item.kind != core.PRESSURE:
@@ -311,8 +346,22 @@ class SettingsDialog(QtWidgets.QDialog):
                               "minute: you are told if it comes too close "
                               "to one of the shapes")
         form.addRow("Motor speed, rpm", self.speed)
+        self.air = QtWidgets.QLineEdit(s.air)
+        form.addRow("Air around it, \u00b0C", self.air)
+        self.still = QtWidgets.QDoubleSpinBox()
+        self.still.setRange(0.0, 10000.0)
+        self.still.setValue(s.still)
+        self.still.setSuffix(" W/m\u00b2K")
+        self.still.setToolTip(
+            "What the air takes from every outside face you said nothing "
+            "about: about 10 when it is still, with what the face radiates; "
+            "0 for none")
+        form.addRow("It takes", self.still)
+        for w in (self.air, self.still):
+            form.setRowVisible(w, s.kind == core.HEAT)
         form.setRowVisible(self.turns, s.kind == core.STRESS)
-        form.setRowVisible(self.shapes, s.kind != core.STRESS)
+        form.setRowVisible(self.shapes, s.kind in (core.VIBRATION,
+                                                   core.BUCKLING))
         form.setRowVisible(self.speed, s.kind == core.VIBRATION)
         self.size = QtWidgets.QLabel("")
         form.addRow("Element size", self.size)
@@ -348,7 +397,8 @@ class StudyPanel(QtWidgets.QWidget):
         self.kind.setToolTip(
             "Stress: how it bends and what it takes.\nVibration: the "
             "speeds it rings at, and the shapes it rings in.\nBuckling: "
-            "how much of the load it takes before it gives way sideways")
+            "how much of the load it takes before it gives way sideways.\n"
+            "Heat: how warm it gets, and where the heat goes")
         self.kind.activated.connect(
             lambda _i: ui.set_kind(self.kind.currentData()))
         layout.addWidget(self.kind)
@@ -405,8 +455,9 @@ class StudyPanel(QtWidgets.QWidget):
         self.name.setCurrentText(s.name)
         self.kind.setCurrentIndex(self.kind.findData(s.kind))
         self.tree.clear()
-        for title, kinds in (("Constraints", core.CONSTRAINTS),
-                             ("Loads", core.LOADS)):
+        for title, kinds in ((("Heat", core.HEATS),) if s.kind == core.HEAT
+                             else (("Constraints", core.CONSTRAINTS),
+                                   ("Loads", core.LOADS))):
             idle = title == "Loads" and s.kind == core.VIBRATION
             head = QtWidgets.QTreeWidgetItem(self.tree, [
                 title + ("  (no part in this)" if idle else "")])
@@ -414,7 +465,7 @@ class StudyPanel(QtWidgets.QWidget):
                 if item.kind not in kinds:
                     continue
                 text = item.name
-                if item.is_load:
+                if item.sized:
                     text += "  (%s %s)" % (item.value,
                                            core.UNITS[item.kind])
                 row = QtWidgets.QTreeWidgetItem(head, [text])
@@ -432,7 +483,13 @@ class StudyPanel(QtWidgets.QWidget):
                 s.fineness, "" if not s.refine or s.kind != core.STRESS
                 else ", up to %d finer" % s.refine)])
         mesh.setData(0, QtCore.Qt.UserRole, -2)
-        if s.kind != core.STRESS:
+        if s.kind == core.HEAT:
+            row = QtWidgets.QTreeWidgetItem(self.tree, [
+                "Air around it  (%s \u00b0C, %s)" % (
+                    s.air, "%g W/m\u00b2K" % s.still if s.still
+                    else "takes nothing")])
+            row.setData(0, QtCore.Qt.UserRole, -2)
+        if s.kind in (core.VIBRATION, core.BUCKLING):
             row = QtWidgets.QTreeWidgetItem(self.tree, [
                 "Shapes  (%d)" % s.modes])
             row.setData(0, QtCore.Qt.UserRole, -2)
@@ -465,7 +522,7 @@ class StudyPanel(QtWidgets.QWidget):
             self.what.addItem(text, key)
         self.what.setCurrentIndex(max(0, self.what.findData(was)))
         self.what.blockSignals(False)
-        self.scale.setVisible(not shapes)
+        self.scale.setVisible(isinstance(result, core.Result))
         self.play.setVisible(shapes)
 
     def _double(self, row, _column=0) -> None:
@@ -505,6 +562,8 @@ class Simulation(QtCore.QObject):
         self.host = host
         self.active = False
         self.study = core.Study()
+        # the ribbon's panels that go with some kinds of study only
+        self.groups: List[Any] = []
         self.result: Optional[core.Result] = None
         self.stale = False
         self.running = False
@@ -619,6 +678,9 @@ class Simulation(QtCore.QObject):
 
     def sync(self) -> None:
         self.panel.sync()
+        for group in self.groups:
+            group.setVisible((group.title == "Heat")
+                             == (self.study.kind == core.HEAT))
         self._draw_marks()
 
     # -- studies
@@ -771,6 +833,8 @@ class Simulation(QtCore.QObject):
             self.study.refine = dialog.turns.value()
             self.study.modes = dialog.shapes.value()
             self.study.speed = dialog.speed.text().strip()
+            self.study.air = dialog.air.text().strip() or "22"
+            self.study.still = dialog.still.value()
             self._keep()
 
     def whole_shape(self):
@@ -820,7 +884,8 @@ class Simulation(QtCore.QObject):
         self._clear_marks()
         if not self.active:
             return
-        items = [i for i in self.study.items if not i.suppressed]
+        items = [i for i in self.study.items if not i.suppressed
+                 and i.is_heat == (self.study.kind == core.HEAT)]
         if self._preview is not None:
             items = [i for i in items if i.id != self._preview.id]
             items.append(self._preview)
@@ -836,13 +901,14 @@ class Simulation(QtCore.QObject):
                 shapes = [s for s in (core.placed(self.doc, t)
                                       for t in item.targets)
                           if s is not None]
-                colour = PUSHED if item.is_load else HELD
+                colour = WARMTH.get(item.kind) or (
+                    PUSHED if item.is_load else HELD)
                 for shape in shapes:
                     if not coloured:
                         self.viewport.draw_tint(shape, colour, False)
                 if item.is_load and shapes:
                     tops += self._arrows(item, shapes, colour, size * 0.12)
-            if self.study.gravity:
+            if self.study.gravity and self.study.kind != core.HEAT:
                 middle = [(box[i] + box[i + 3]) / 2 for i in range(3)]
                 tops += self.viewport.draw_arrow(
                     middle, self.study.down, "#6a5acd", size * 0.15,
@@ -955,7 +1021,7 @@ class Simulation(QtCore.QObject):
         self.panel.offer(got)
         self.panel.sync_run()
         self.show_result()
-        if isinstance(got, core.ModesResult):
+        if not isinstance(got, core.Result):
             self.say(got.lines()[0])
             return
         self.say("Highest stress %.4g MPa, moves %.4g mm" % (
@@ -966,6 +1032,8 @@ class Simulation(QtCore.QObject):
     def scale(self) -> float:
         if isinstance(self.result, core.ModesResult):
             return self.result.scale
+        if isinstance(self.result, core.HeatResult):
+            return 0.0
         data = self.panel.scale.currentData()
         if data == -1.0:
             return 1.0
@@ -1106,7 +1174,7 @@ class Simulation(QtCore.QObject):
         out = ["%s: %s" % (self.doc.title, s.name), ""]
         for item in s.items:
             if not item.suppressed:
-                out.append("%s%s" % (item.name, "" if not item.is_load else
+                out.append("%s%s" % (item.name, "" if not item.sized else
                                      ", %s %s" % (item.value,
                                                   core.UNITS[item.kind])))
         if s.gravity:

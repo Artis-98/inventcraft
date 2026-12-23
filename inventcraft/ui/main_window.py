@@ -2447,10 +2447,12 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("delete", "Delete Study", "Delete the study shown"
                         ).clicked.connect(lambda: sim.delete_study())
         for title, kinds in (("Constraints", core.CONSTRAINTS),
-                             ("Loads", core.LOADS)):
+                             ("Loads", core.LOADS), ("Heat", core.HEATS)):
             panel = tab.add_panel(title)
+            sim.groups.append(panel)
             for i, kind in enumerate(kinds):
-                add = panel.add_big if not i else panel.add_small
+                add = panel.add_big if not i or title == "Heat" \
+                    else panel.add_small
                 add(ICONS[kind], core.LABELS[kind], WHAT[kind]
                     ).clicked.connect(lambda _c=False, k=kind: sim.add(k))
             if title == "Loads":

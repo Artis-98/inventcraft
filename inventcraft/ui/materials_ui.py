@@ -599,6 +599,8 @@ class MaterialEditor(QtWidgets.QDialog):
                               " MPa")
         self.expansion = number("Thermal expansion", item.thermal_expansion,
                                 " µm/m·K")
+        self.conductivity = number("Heat conductivity", item.conductivity,
+                                   " W/m·K", decimals=3)
 
         self.notes = QtWidgets.QLineEdit(item.notes)
         form.addRow("Notes", self.notes)
@@ -706,6 +708,7 @@ class MaterialEditor(QtWidgets.QDialog):
             yield_strength=self.yield_strength.value(),
             tensile_strength=self.tensile.value(),
             thermal_expansion=self.expansion.value(),
+            conductivity=self.conductivity.value(),
             notes=self.notes.text().strip())
 
 

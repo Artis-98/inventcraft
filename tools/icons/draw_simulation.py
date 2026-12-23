@@ -102,3 +102,16 @@ for a, b in ((0, 1), (1, 2), (2, 3), (4, 5), (5, 6), (6, 7), (8, 9), (9, 10),
              (7, 10)):
     mesh.append(line("M%g %gL%g %g" % (tri[a] + tri[b]), INK, 0.9))
 write("sim_mesh", *mesh)
+write("sim_temperature", area("M9.5 13.6V5a2.5 2.5 0 0 1 5 0V13.6a4.4 4.4 0 1 "
+                              "1 -5 0Z", "#ffffff", INK, 1.4),
+      circle(12, 17.2, 2.5, "#d1401a", "#d1401a"),
+      line("M12 16V8", "#d1401a", 2.0),
+      *[line("M17 %gH19.5" % y, INK, 1.2) for y in (5, 8, 11)])
+write("sim_heat", rect(3.5, 15, 17, 5.5),
+      *[line("M%g 12.5C%g 10.5 %g 9 %g 7.4C%g 5.8 %g 4.8 %g 3" % (
+          x, x - 2, x + 2, x, x - 2, x + 0.6, x, ), "#d1401a", 1.8)
+        for x in (7, 12, 17)])
+write("sim_cooling", rect(3.5, 15, 17, 5.5),
+      *[line("M3.5 %gH%gC%g %g %g %g %g %g" % (
+          y, x, x + 4, y, x + 4, y - 4, x, y - 3.6), "#2f7fd1", 1.8)
+        for y, x in ((7.5, 14), (11.5, 17))])
