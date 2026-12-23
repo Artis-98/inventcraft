@@ -2647,6 +2647,17 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 pass
 
+    def show_drawn(self, drawn, shown: bool) -> None:
+        """Put away what collecting() handed out, or bring it back, without
+        making it again: the frames of a thing that moves."""
+        if not self._ready:
+            return
+        for ais in drawn:
+            if shown:
+                self.context.Display(ais, False)
+            else:
+                self.context.Erase(ais, False)
+
     def remove_drawn(self, drawn) -> None:
         """Take away what collecting() handed out."""
         if not self._ready:

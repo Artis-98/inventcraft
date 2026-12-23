@@ -496,6 +496,18 @@ def _stiffness(m, job):
     return total
 
 
+def _grids(a, rigid):
+    """Coarser and coarser copies of the mesh, which make the balance of a
+    big one quick to find.  Weighed row by row: PyAMG's own way guesses at
+    a number from a random start, and stalls when the guess is poor.  Its
+    usual last step takes ten seconds for what splu does in none."""
+    import pyamg
+    return pyamg.smoothed_aggregation_solver(
+        a, B=rigid, max_coarse=500, coarse_solver="splu",
+        smooth=("jacobi", {"weighting": "local"}),
+        strength=("symmetric", {"theta": 0.0}))
+
+
 def _solve(a, f, rigid) -> Tuple[np.ndarray, float]:
     """The displacements, and how far from exact the balance is left."""
     import scipy.sparse.linalg as sl
@@ -506,11 +518,7 @@ def _solve(a, f, rigid) -> Tuple[np.ndarray, float]:
     if len(f) < 9000:
         u = sl.spsolve(a.tocsc(), f)
     else:
-        import pyamg
-        ml = pyamg.smoothed_aggregation_solver(
-            a, B=rigid, max_coarse=500, strength=("symmetric",
-                                                  {"theta": 0.0}))
-        u = ml.solve(f, tol=1e-9, accel="cg", maxiter=1500)
+        u = _grids(a, rigid).solve(f, tol=1e-9, accel="cg", maxiter=1500)
     left = float(np.linalg.norm(a @ u - f)) / size
     if not np.isfinite(u).all() or left > 1e-4:
         raise CannotSolve("no balance was found: something is barely held, "
@@ -583,6 +591,9 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
     if job.get("what") == "air":
         from . import airflow_solver
         return airflow_solver.run(folder, job, say)
+    if job.get("what") in ("vibration", "buckling"):
+        from . import modes
+        return modes.solve(folder, job, say)
     started = time.time()
     say("Meshing")
     m = make_mesh(folder, job)

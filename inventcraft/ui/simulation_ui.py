@@ -11,6 +11,7 @@ Everything is kept with the document, so an agent sees the same study.
 """
 from __future__ import annotations
 
+import math
 import shutil
 import tempfile
 import threading
@@ -50,6 +51,10 @@ SCALES = (("Undeformed", 0.0), ("Actual", -1.0), ("Adjusted x0.5", 0.5),
 
 def _hex(c) -> str:
     return "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in c)
+
+
+# pictures from one end of a swing to the other
+FRAMES = 13
 
 
 class Legend(QtWidgets.QWidget):
@@ -294,6 +299,21 @@ class SettingsDialog(QtWidgets.QDialog):
                               "times at most, until the highest stress "
                               "changes by less than 5%")
         form.addRow("Refine until it settles, at most", self.turns)
+        self.shapes = QtWidgets.QSpinBox()
+        self.shapes.setRange(1, 20)
+        self.shapes.setValue(s.modes)
+        self.shapes.setToolTip("How many shapes to look for, the lowest "
+                               "first")
+        form.addRow("Shapes", self.shapes)
+        self.speed = QtWidgets.QLineEdit(s.speed)
+        self.speed.setPlaceholderText("none")
+        self.speed.setToolTip("The speed of a motor or a fan on it, turns a "
+                              "minute: you are told if it comes too close "
+                              "to one of the shapes")
+        form.addRow("Motor speed, rpm", self.speed)
+        form.setRowVisible(self.turns, s.kind == core.STRESS)
+        form.setRowVisible(self.shapes, s.kind != core.STRESS)
+        form.setRowVisible(self.speed, s.kind == core.VIBRATION)
         self.size = QtWidgets.QLabel("")
         form.addRow("Element size", self.size)
         buttons = QtWidgets.QDialogButtonBox(
@@ -322,6 +342,16 @@ class StudyPanel(QtWidgets.QWidget):
         self.name.activated.connect(
             lambda _i: ui.open(self.name.currentText()))
         layout.addWidget(self.name)
+        self.kind = QtWidgets.QComboBox()
+        for key, text in core.KINDS.items():
+            self.kind.addItem(text, key)
+        self.kind.setToolTip(
+            "Stress: how it bends and what it takes.\nVibration: the "
+            "speeds it rings at, and the shapes it rings in.\nBuckling: "
+            "how much of the load it takes before it gives way sideways")
+        self.kind.activated.connect(
+            lambda _i: ui.set_kind(self.kind.currentData()))
+        layout.addWidget(self.kind)
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setMinimumHeight(170)
@@ -337,9 +367,14 @@ class StudyPanel(QtWidgets.QWidget):
         for text, value in SCALES:
             self.scale.addItem(text, value)
         self.scale.setCurrentIndex(3)
+        self.play = QtWidgets.QPushButton("Play")
+        self.play.setCheckable(True)
+        self.play.setToolTip("See it move, far more than it really does")
+        self.play.toggled.connect(ui.play)
         for w in (self.what, self.scale):
             w.currentIndexChanged.connect(lambda _i: ui.show_result())
             row.addWidget(w, 1)
+        row.addWidget(self.play)
         self.results = QtWidgets.QWidget()
         inner = QtWidgets.QVBoxLayout(self.results)
         inner.setContentsMargins(0, 0, 0, 0)
@@ -368,10 +403,13 @@ class StudyPanel(QtWidgets.QWidget):
             names.append(s.name)
         self.name.addItems(names)
         self.name.setCurrentText(s.name)
+        self.kind.setCurrentIndex(self.kind.findData(s.kind))
         self.tree.clear()
         for title, kinds in (("Constraints", core.CONSTRAINTS),
                              ("Loads", core.LOADS)):
-            head = QtWidgets.QTreeWidgetItem(self.tree, [title])
+            idle = title == "Loads" and s.kind == core.VIBRATION
+            head = QtWidgets.QTreeWidgetItem(self.tree, [
+                title + ("  (no part in this)" if idle else "")])
             for item in s.items:
                 if item.kind not in kinds:
                     continue
@@ -382,7 +420,7 @@ class StudyPanel(QtWidgets.QWidget):
                 row = QtWidgets.QTreeWidgetItem(head, [text])
                 row.setIcon(0, icons.icon(ICONS[item.kind], 16))
                 row.setData(0, QtCore.Qt.UserRole, item.id)
-                if item.suppressed:
+                if item.suppressed or idle:
                     row.setForeground(0, QtGui.QColor(C.text_dim))
             if title == "Loads" and s.gravity:
                 row = QtWidgets.QTreeWidgetItem(head, ["Gravity"])
@@ -390,9 +428,19 @@ class StudyPanel(QtWidgets.QWidget):
                 row.setData(0, QtCore.Qt.UserRole, -1)
             head.setExpanded(True)
         mesh = QtWidgets.QTreeWidgetItem(self.tree, [
-            "Mesh  (fineness %g%s)" % (s.fineness, "" if not s.refine else
-                                       ", up to %d finer" % s.refine)])
+            "Mesh  (fineness %g%s)" % (
+                s.fineness, "" if not s.refine or s.kind != core.STRESS
+                else ", up to %d finer" % s.refine)])
         mesh.setData(0, QtCore.Qt.UserRole, -2)
+        if s.kind != core.STRESS:
+            row = QtWidgets.QTreeWidgetItem(self.tree, [
+                "Shapes  (%d)" % s.modes])
+            row.setData(0, QtCore.Qt.UserRole, -2)
+        if s.kind == core.VIBRATION:
+            row = QtWidgets.QTreeWidgetItem(self.tree, [
+                "Motor speed  (%s)" % (s.speed.strip() + " rpm"
+                                       if s.speed.strip() else "none")])
+            row.setData(0, QtCore.Qt.UserRole, -2)
         self.sync_run()
 
     def sync_run(self) -> None:
@@ -403,6 +451,22 @@ class StudyPanel(QtWidgets.QWidget):
             self.step.setText("The model or the study has changed since: "
                               "Simulate again." if ui.stale else "")
             self.step.setStyleSheet("color: %s;" % C.warn)
+
+    def offer(self, result) -> None:
+        """What there is to look at in it: stresses, or one shape of
+        several."""
+        shapes = isinstance(result, core.ModesResult)
+        some = [(result.title(i), i) for i in range(len(result.shapes))] \
+            if shapes else [(text, key) for key, text, _u in result.FIELDS]
+        was = self.what.currentData()
+        self.what.blockSignals(True)
+        self.what.clear()
+        for text, key in some:
+            self.what.addItem(text, key)
+        self.what.setCurrentIndex(max(0, self.what.findData(was)))
+        self.what.blockSignals(False)
+        self.scale.setVisible(not shapes)
+        self.play.setVisible(shapes)
 
     def _double(self, row, _column=0) -> None:
         self.ui.edit(row.data(0, QtCore.Qt.UserRole))
@@ -455,6 +519,12 @@ class Simulation(QtCore.QObject):
         self._map: List[Any] = []
         self._preview: Optional[core.Item] = None
         self._taking = False
+        # the same picture further and further along, one shown at a time
+        self._frames: List[List[Any]] = []
+        self._at = 0
+        self._clock = QtCore.QTimer(self)
+        self._clock.setInterval(45)
+        self._clock.timeout.connect(self._tick)
         self.stepped.connect(self._on_step)
         self.finished.connect(self._on_finished)
 
@@ -580,6 +650,15 @@ class Simulation(QtCore.QObject):
                 self.drop_result()
                 self.sync()
 
+    def set_kind(self, kind: str) -> None:
+        """Another question about the same supports and loads."""
+        if kind == self.study.kind:
+            return
+        self.doc.push_undo()
+        self.study.kind = kind
+        self.drop_result()
+        self._keep()
+
     def rename(self, name: str = "") -> None:
         if not name:
             name, ok = QtWidgets.QInputDialog.getText(
@@ -690,6 +769,8 @@ class Simulation(QtCore.QObject):
             self.doc.push_undo()
             self.study.fineness = dialog.fine.value()
             self.study.refine = dialog.turns.value()
+            self.study.modes = dialog.shapes.value()
+            self.study.speed = dialog.speed.text().strip()
             self._keep()
 
     def whole_shape(self):
@@ -871,14 +952,20 @@ class Simulation(QtCore.QObject):
 
     def _done(self, got) -> None:
         self.panel.out.setPlainText("\n".join(got.lines()))
+        self.panel.offer(got)
         self.panel.sync_run()
         self.show_result()
+        if isinstance(got, core.ModesResult):
+            self.say(got.lines()[0])
+            return
         self.say("Highest stress %.4g MPa, moves %.4g mm" % (
             got.summary["max_stress"], got.summary["max_displacement"]))
 
     # -- results
 
     def scale(self) -> float:
+        if isinstance(self.result, core.ModesResult):
+            return self.result.scale
         data = self.panel.scale.currentData()
         if data == -1.0:
             return 1.0
@@ -889,7 +976,9 @@ class Simulation(QtCore.QObject):
             return
         self.clear_map(False)
         what = self.panel.what.currentData()
-        _key, title, unit = next(f for f in core.Result.FIELDS
+        if isinstance(self.result, core.ModesResult):
+            self.result.pick, what = int(what), "displacement"
+        _key, title, unit = next(f for f in self.result.FIELDS
                                  if f[0] == what)
         scale = self.scale()
         shown = core.bands(self.result, what, scale)
@@ -906,9 +995,11 @@ class Simulation(QtCore.QObject):
                 shown.points, shown.triangles, shown.colours))
             self.viewport.draw_point([float(v) for v in where], C.text, 3.0)
             # in a box of its own, or it is lost against the colours
-            data, size = card(["%s %.4g %s" % (
-                "Min" if what in ("safety", "third") else "Max",
-                values[at], unit)], C.text, C.panel,
+            words = self.result.title(self.result.pick).split(": ")[1] \
+                if isinstance(self.result, core.ModesResult) \
+                else "%s %.4g %s" % ("Min" if what in ("safety", "third")
+                                     else "Max", values[at], unit)
+            data, size = card([words], C.text, C.panel,
                 self.viewport.pixel_ratio())
             up = self.viewport.view_span() * 0.03
             self.viewport.draw_card(data, size, [
@@ -916,8 +1007,61 @@ class Simulation(QtCore.QObject):
         self._map = drawn
         self.viewport.on_top(drawn[solid:])
         self._draw_marks()
+        if self.panel.play.isChecked() and isinstance(
+                self.result, core.ModesResult):
+            self.play(True)
+
+    def play(self, on: bool) -> None:
+        """Move it to and fro in the shape shown, or let it rest."""
+        self._rest()
+        if not on:
+            if self._map:
+                self.viewport.show_drawn(self._map, True)
+                self.viewport.redraw()
+            return
+        if not isinstance(self.result, core.ModesResult):
+            return
+        if not self._map:
+            return self.show_result()
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            for i in range(FRAMES):
+                shown = core.bands(
+                    self.result, "displacement", self.result.scale
+                    * math.sin(math.pi * (i / (FRAMES - 1) - 0.5)))
+                with self.viewport.collecting() as drawn:
+                    self.viewport.draw_colour_mesh(
+                        shown.points, shown.triangles, shown.colours)
+                self.viewport.show_drawn(drawn, False)
+                self._frames.append(drawn)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.viewport.show_drawn(self._map, False)
+        self._at = 0
+        self._tick()
+        self._clock.start()
+
+    def _tick(self) -> None:
+        if not self._frames:
+            return self._clock.stop()
+        there = 2 * (FRAMES - 1)
+
+        def frame(n):
+            return self._frames[min(n % there, there - n % there)]
+        was, now = frame(self._at), frame(self._at + 1)
+        self._at += 1
+        self.viewport.show_drawn(now, True)
+        self.viewport.show_drawn(was, False)
+        self.viewport.redraw()
+
+    def _rest(self) -> None:
+        self._clock.stop()
+        for drawn in self._frames:
+            self.viewport.remove_drawn(drawn)
+        self._frames = []
 
     def clear_map(self, redraw: bool = True) -> None:
+        self._rest()
         if self._map:
             self.viewport.remove_drawn(self._map)
             self._map = []

@@ -2435,7 +2435,8 @@ class MainWindow(QtWidgets.QMainWindow):
         sim = self.simulation = Simulation(self)
         begin.add_big("simulation", "Static\nSimulation", "What the model "
                       "does under load: held and pushed where you say, its "
-                      "stresses and how far it bends"
+                      "stresses and how far it bends, the speeds it rings "
+                      "at, and when it buckles"
                       ).clicked.connect(lambda: sim.enter())
         tab = r.add_tab(TAB_SIMULATION)
         panel = tab.add_panel("Manage")

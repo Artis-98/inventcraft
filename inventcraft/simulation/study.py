@@ -131,9 +131,19 @@ class Item:
                    suppressed=bool(d.get("suppressed")))
 
 
+# what a study asks: how it bends and is stressed, how it rings, or when
+# it gives way sideways
+STRESS, VIBRATION, BUCKLING = "stress", "vibration", "buckling"
+KINDS = {STRESS: "Stress", VIBRATION: "Vibration", BUCKLING: "Buckling"}
+
+
 @dataclass
 class Study:
     name: str = "Study 1"
+    kind: str = STRESS
+    modes: int = 6                  # how many shapes, ringing or buckling
+    # what shakes it, a motor's speed: turns a minute, an expression
+    speed: str = ""
     items: List[Item] = field(default_factory=list)
     gravity: bool = False
     down: Tuple[float, float, float] = (0.0, 0.0, -1.0)
@@ -161,6 +171,8 @@ class Study:
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "items": [i.to_dict() for i in self.items],
+                **({"kind": self.kind, "modes": self.modes,
+                    "speed": self.speed} if self.kind != STRESS else {}),
                 "gravity": self.gravity, "down": list(self.down),
                 "fineness": self.fineness, "refine": self.refine,
                 "left_out": list(self.left_out)}
@@ -168,6 +180,9 @@ class Study:
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Study":
         return cls(name=str(d.get("name", "Study 1")),
+                   kind=d["kind"] if d.get("kind") in KINDS else STRESS,
+                   modes=max(1, min(20, int(d.get("modes", 6)))),
+                   speed=str(d.get("speed", "")),
                    items=[Item.from_dict(i) for i in d.get("items", [])
                           if i.get("kind") in CONSTRAINTS + LOADS],
                    gravity=bool(d.get("gravity")),
@@ -382,6 +397,17 @@ def value_of(document, item: Item) -> float:
     except Exception as exc:                            # noqa: BLE001
         raise StudyError("%s: %r is not a size: %s" % (
             item.name, item.value, exc))
+
+
+def speed_of(document, study: Study) -> float:
+    """What shakes it, in turns a minute."""
+    try:
+        got = float(evaluate(study.speed, _values(document)))
+    except Exception as exc:
+        raise StudyError("the speed: %s" % exc) from None
+    if not (got > 0 and math.isfinite(got)):
+        raise StudyError("the speed has to be more than nothing")
+    return got
 
 
 def _values(document) -> Dict[str, float]:
@@ -611,9 +637,15 @@ def prepare(document, study: Study, folder: str) -> Job:
     if not bodies:
         raise StudyError("there is no solid here to simulate")
     active = [i for i in study.items if not i.suppressed]
-    if not any(not i.is_load for i in active):
+    if study.kind != VIBRATION and all(i.is_load for i in active):
         raise StudyError("nothing holds it: add a support first")
-    if not any(i.is_load for i in active) and not study.gravity:
+    if study.kind == VIBRATION:
+        if any(i.is_load for i in active) or study.gravity:
+            notes.append("loads play no part in how it rings")
+        active = [i for i in active if not i.is_load]
+        if study.speed.strip():
+            speed_of(document, study)
+    elif not any(i.is_load for i in active) and not study.gravity:
         raise StudyError("nothing pushes on it: add a load, or gravity")
     whole, owner, images = _joined(bodies, notes)
     in_place = {b.occurrence: b.whole for b in bodies}
@@ -694,7 +726,11 @@ def prepare(document, study: Study, folder: str) -> Job:
             "bodies": [_job_body(bodies[b], notes) for b in owner],
             "constraints": supports, "loads": loads,
             "gravity": (down / np.linalg.norm(down) * GRAVITY).tolist()
-            if study.gravity else None}
+            if study.gravity and study.kind != VIBRATION else None}
+    if study.kind != STRESS:
+        data.update(what=study.kind, count=study.modes)
+        if study.kind == VIBRATION and study.speed.strip():
+            data["speed"] = speed_of(document, study)
     connected = None
     if len(bodies) > 1:
         pairs = _touching(whole, owner)
@@ -853,7 +889,89 @@ class Result:
         return out + ["Note: " + n for n in s["notes"]]
 
 
-def read(folder: str, study: str, job: Job) -> Result:
+@dataclass
+class ModesResult:
+    """The shapes it rings in, or gives way in, one of them picked."""
+    study: str
+    summary: Dict[str, Any]
+    x: np.ndarray
+    shapes: np.ndarray                  # as big as one at their most
+    tris: np.ndarray
+    outer: np.ndarray
+    face: np.ndarray
+    body: np.ndarray
+    pick: int = 0
+
+    FIELDS = (("displacement", "Movement, of its most", ""),)
+
+    @property
+    def u(self) -> np.ndarray:
+        return self.shapes[self.pick]
+
+    def values(self, what: str = "displacement") -> np.ndarray:
+        if what in ("x", "y", "z"):
+            return self.u[:, "xyz".index(what)]
+        return np.linalg.norm(self.u, axis=1)
+
+    @property
+    def scale(self) -> float:
+        """How far to move it, so it is seen: a tenth of its length."""
+        return 0.1 * float((self.x.max(0) - self.x.min(0)).max())
+
+    @property
+    def rings(self) -> bool:
+        return self.summary["what"] == VIBRATION
+
+    def title(self, i: int) -> str:
+        got = self.summary["values"][i]
+        return "%d: %.4g Hz" % (i + 1, got) if self.rings \
+            else "%d: %.4g times the load" % (i + 1, got)
+
+    def lines(self) -> List[str]:
+        s, out = self.summary, []
+        if self.rings:
+            for i, hz in enumerate(s["values"]):
+                share = np.array(s["share"][i])
+                k = int(share.argmax())
+                out.append("%s%s" % (self.title(i), (
+                    ", shaken along %s (%.0f%% of its weight)" % (
+                        "XYZ"[k], 100 * share[k]))
+                    if share[k] > 0.05 else ""))
+            if s["loose"]:
+                out.append("It is free to move in %d way%s: not held, or "
+                           "not in every direction" % (
+                               s["loose"], "" if s["loose"] == 1 else "s"))
+            out += self.near()
+        else:
+            least = s["values"][0]
+            out.append("It buckles at %.4g times these loads%s" % (
+                least, ": it gives way" if least < 1 else
+                ", too little to spare: 3 is usual" if least < 3 else ""))
+            out += [self.title(i) for i in range(1, len(s["values"]))]
+            out.append("A real one gives way sooner than a perfect one, and "
+                       "stress may end it first: check that too")
+        out.append("%d elements, %d nodes" % (s["elements"], s["nodes"]))
+        return out + ["Note: " + n for n in s["notes"]]
+
+    def near(self) -> List[str]:
+        """What the motor's speed comes too close to: its turning, and
+        twice that, as anything out of line shakes twice a turn."""
+        speed = self.summary.get("speed")
+        if not speed:
+            return []
+        out = []
+        for times, words in ((1, "%.7g rpm is %.4g Hz"),
+                             (2, "%.7g rpm shakes twice a turn at %.4g Hz")):
+            hz = speed / 60.0 * times
+            for i, v in enumerate(self.summary["values"]):
+                if abs(v / hz - 1) < 0.2:
+                    out.append((words + ", too near shape %d at %.4g Hz: "
+                                "it will shake") % (speed, hz, i + 1, v))
+        return out or ["%.7g rpm (%.4g Hz) is clear of all of these by 20%% "
+                       "or more" % (speed, speed / 60.0)]
+
+
+def read(folder: str, study: str, job: Job):
     path = os.path.join(folder, "result.json")
     if not os.path.isfile(path):
         raise StudyError("the solver stopped without an answer; there may "
@@ -866,6 +984,11 @@ def read(folder: str, study: str, job: Job) -> Result:
     said["connected"] = job.connected
     with np.load(os.path.join(folder, "result.npz")) as data:
         got = {k: data[k] for k in data.files}
+    if "shapes" in got:
+        said["max_displacement"] = 1.0
+        if "speed" in job.data:
+            said["speed"] = job.data["speed"]
+        return ModesResult(study=study, summary=said, **got)
     limits = np.array([b["yield"] for b in job.data["bodies"]])[got["body"]]
     return Result(study=study, summary=said, limits=limits, **got)
 
@@ -933,6 +1056,8 @@ def solve(job: Job, study: Study, say=lambda t: None,
                 "a finer mesh was too much for it; this is the last that "
                 "worked")
             break
+        if study.kind != STRESS:
+            return got
         s = got.summary
         peak = s.get("max_stress_away") if s["peak_at_support"] \
             else s["max_stress"]
