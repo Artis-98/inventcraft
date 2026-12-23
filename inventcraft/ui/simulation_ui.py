@@ -414,12 +414,27 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow("It takes", self.still)
         for w in (self.air, self.still):
             form.setRowVisible(w, s.kind == core.HEAT)
+        self.keep = QtWidgets.QDoubleSpinBox()
+        self.keep.setRange(5.0, 95.0)
+        self.keep.setDecimals(0)
+        self.keep.setValue(s.keep)
+        self.keep.setSuffix(" %")
+        self.keep.setToolTip("How much of the material is to be left")
+        form.addRow("Keep", self.keep)
+        self.thin = QtWidgets.QLineEdit(s.thin)
+        self.thin.setPlaceholderText("as the mesh allows")
+        self.thin.setToolTip("Ribs and struts no thinner than this, mm: "
+                             "what your printer or cutter can make")
+        form.addRow("No thinner than, mm", self.thin)
+        for w in (self.keep, self.thin):
+            form.setRowVisible(w, s.kind == core.SHAPE)
         form.setRowVisible(self.turns, s.kind == core.STRESS)
         form.setRowVisible(self.shapes, s.kind in (core.VIBRATION,
                                                    core.BUCKLING))
         form.setRowVisible(self.speed, s.kind == core.VIBRATION)
         self.size = QtWidgets.QLabel("")
         form.addRow("Element size", self.size)
+        form.setRowVisible(self.size, s.kind != core.SHAPE)
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -453,7 +468,8 @@ class StudyPanel(QtWidgets.QWidget):
             "Stress: how it bends and what it takes.\nVibration: the "
             "speeds it rings at, and the shapes it rings in.\nBuckling: "
             "how much of the load it takes before it gives way sideways.\n"
-            "Heat: how warm it gets, and where the heat goes")
+            "Heat: how warm it gets, and where the heat goes.\n"
+            "Lighter Shape: takes away the material that does little")
         self.kind.activated.connect(
             lambda _i: ui.set_kind(self.kind.currentData()))
         layout.addWidget(self.kind)
@@ -480,6 +496,12 @@ class StudyPanel(QtWidgets.QWidget):
             w.currentIndexChanged.connect(lambda _i: ui.show_result())
             row.addWidget(w, 1)
         row.addWidget(self.play)
+        self.save = QtWidgets.QPushButton("Save as STL...")
+        self.save.setToolTip("The shape that is left, to print it or to "
+                             "draw a part after it")
+        self.save.clicked.connect(lambda: ui.save_shape())
+        self.save.hide()
+        row.addWidget(self.save)
         self.results = QtWidgets.QWidget()
         inner = QtWidgets.QVBoxLayout(self.results)
         inner.setContentsMargins(0, 0, 0, 0)
@@ -544,6 +566,11 @@ class StudyPanel(QtWidgets.QWidget):
                     s.air, "%g W/m\u00b2K" % s.still if s.still
                     else "takes nothing")])
             row.setData(0, QtCore.Qt.UserRole, -2)
+        if s.kind == core.SHAPE:
+            row = QtWidgets.QTreeWidgetItem(self.tree, [
+                "Keep  (%.0f%%%s)" % (s.keep, ", no thinner than %s mm"
+                                      % s.thin if s.thin.strip() else "")])
+            row.setData(0, QtCore.Qt.UserRole, -2)
         if s.kind in (core.VIBRATION, core.BUCKLING):
             row = QtWidgets.QTreeWidgetItem(self.tree, [
                 "Shapes  (%d)" % s.modes])
@@ -579,6 +606,9 @@ class StudyPanel(QtWidgets.QWidget):
         self.what.blockSignals(False)
         self.scale.setVisible(isinstance(result, core.Result))
         self.play.setVisible(shapes)
+        left = isinstance(result, core.ShapeResult)
+        self.what.setVisible(not left)
+        self.save.setVisible(left)
 
     def _double(self, row, _column=0) -> None:
         self.ui.edit(row.data(0, QtCore.Qt.UserRole))
@@ -890,6 +920,8 @@ class Simulation(QtCore.QObject):
             self.study.speed = dialog.speed.text().strip()
             self.study.air = dialog.air.text().strip() or "22"
             self.study.still = dialog.still.value()
+            self.study.keep = dialog.keep.value()
+            self.study.thin = dialog.thin.text().strip()
             self._keep()
 
     def whole_shape(self):
@@ -1120,6 +1152,8 @@ class Simulation(QtCore.QObject):
         if self.result is None or not self.active:
             return
         self.clear_map(False)
+        if isinstance(self.result, core.ShapeResult):
+            return self._show_shape()
         what = self.panel.what.currentData()
         if isinstance(self.result, core.ModesResult):
             self.result.pick, what = int(what), "displacement"
@@ -1155,6 +1189,35 @@ class Simulation(QtCore.QObject):
         if self.panel.play.isChecked() and isinstance(
                 self.result, core.ModesResult):
             self.play(True)
+
+    def _show_shape(self) -> None:
+        """What is left, inside the block it came from."""
+        got = self.result
+        self.panel.legend.show_bands(None, "")
+        self.viewport.set_bodies_shown(False)
+        with self.viewport.collecting() as drawn:
+            self.viewport.draw_colour_mesh(got.x, got.tris, np.tile(
+                (0.80, 0.55, 0.16), (len(got.x), 1)))
+            self.viewport.draw_ghost(self.whole_shape(), "#4a6072", 0.93)
+        self._map = drawn
+        self._draw_marks()
+
+    def save_shape(self, path: str = "") -> str:
+        if not isinstance(self.result, core.ShapeResult):
+            return ""
+        if not path:
+            path, _kind = QtWidgets.QFileDialog.getSaveFileName(
+                self.host, "Save as STL", "%s lighter.stl" % self.doc.title,
+                "STL (*.stl)")
+        if not path:
+            return ""
+        try:
+            self.result.save(path)
+        except OSError as exc:
+            self.say("It could not be saved: %s" % exc)
+            return ""
+        self.say("Saved %s" % path)
+        return path
 
     def play(self, on: bool) -> None:
         """Move it to and fro in the shape shown, or let it rest."""

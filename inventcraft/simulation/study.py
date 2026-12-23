@@ -175,10 +175,10 @@ class Item:
 # what a study asks: how it bends and is stressed, how it rings, or when
 # it gives way sideways
 STRESS, VIBRATION, BUCKLING = "stress", "vibration", "buckling"
-# or how warm it gets
-HEAT = "heat"
+# or how warm it gets, or where the material does any good
+HEAT, SHAPE = "heat", "shape"
 KINDS = {STRESS: "Stress", VIBRATION: "Vibration", BUCKLING: "Buckling",
-         HEAT: "Heat"}
+         HEAT: "Heat", SHAPE: "Lighter Shape"}
 
 
 @dataclass
@@ -192,6 +192,9 @@ class Study:
     # about: W/m2K, 10 for still air and what the face radiates
     air: str = "22"
     still: float = 10.0
+    # of the material, %, and the thinnest it may get, mm, an expression
+    keep: float = 40.0
+    thin: str = ""
     items: List[Item] = field(default_factory=list)
     gravity: bool = False
     down: Tuple[float, float, float] = (0.0, 0.0, -1.0)
@@ -223,6 +226,8 @@ class Study:
                     "speed": self.speed} if self.kind != STRESS else {}),
                 **({"air": self.air, "still": self.still}
                    if self.kind == HEAT else {}),
+                **({"keep": self.keep, "thin": self.thin}
+                   if self.kind == SHAPE else {}),
                 "gravity": self.gravity, "down": list(self.down),
                 "fineness": self.fineness, "refine": self.refine,
                 "left_out": list(self.left_out)}
@@ -235,6 +240,8 @@ class Study:
                    speed=str(d.get("speed", "")),
                    air=str(d.get("air", "22")),
                    still=max(0.0, float(d.get("still", 10.0))),
+                   keep=max(5.0, min(95.0, float(d.get("keep", 40.0)))),
+                   thin=str(d.get("thin", "")),
                    items=[Item.from_dict(i) for i in d.get("items", [])
                           if i.get("kind") in CONSTRAINTS + LOADS + HEATS],
                    gravity=bool(d.get("gravity")),
@@ -873,6 +880,19 @@ def prepare(document, study: Study, folder: str) -> Job:
     if study.kind == HEAT:
         data.update(what=HEAT, heat=heats, still=study.still, gravity=None,
                     air=number_of(document, study.air, "The air around it"))
+    elif study.kind == SHAPE:
+        from .lighten import ELEMENTS
+        thin = number_of(document, study.thin, "The thinnest it may get") \
+            if study.thin.strip() else 0.0
+        if thin < 0:
+            raise StudyError("the thinnest it may get is less than nothing")
+        # even all over: a fine corner is no better a place
+        size = (8.5 * kernel.volume(whole) / (
+            ELEMENTS * study.fineness)) ** (1 / 3)
+        data.update(what=SHAPE, keep=study.keep / 100.0, thin=thin,
+                    size=size, curvature=1.0)
+        if study.gravity:
+            notes.append("its weight is taken as that of the whole block")
     elif study.kind != STRESS:
         data.update(what=study.kind, count=study.modes)
         if study.kind == VIBRATION and study.speed.strip():
@@ -1165,6 +1185,39 @@ class HeatResult:
         return out + ["Note: " + n for n in s["notes"]]
 
 
+@dataclass
+class ShapeResult:
+    """What is left when what does little is taken away."""
+    study: str
+    summary: Dict[str, Any]
+    x: np.ndarray
+    tris: np.ndarray
+
+    FIELDS = (("shape", "What is left", ""),)
+
+    def lines(self) -> List[str]:
+        s = self.summary
+        out = ["%.0f%% of it is left: %.4g kg of %.4g kg" % (
+                   100 * s["kept"], 1000 * s["weight"] * s["kept"],
+                   1000 * s["weight"]),
+               "It is %.0f%% as stiff as the whole block" % (
+                   100 * s["stiff"])]
+        if s["pieces"] > 1:
+            out.append("It is in %d pieces: keep more, or allow it thinner"
+                       % s["pieces"])
+        out.append("Nothing is meant to be thinner than %.3g mm" % s["thin"])
+        out.append("Draw a part after it, or save it as an STL, and do a "
+                   "stress study of that: this does not look at strength")
+        out.append("%d elements, %d rounds" % (s["elements"], s["rounds"]))
+        return out + ["Note: " + n for n in s["notes"]]
+
+    def save(self, path: str) -> None:
+        """As a binary STL."""
+        from ..core import meshimport
+        meshimport.write_stl(meshimport.Mesh(
+            self.x.astype(float), self.tris.astype(np.int64)), path)
+
+
 def read(folder: str, study: str, job: Job):
     path = os.path.join(folder, "result.json")
     if not os.path.isfile(path):
@@ -1178,6 +1231,8 @@ def read(folder: str, study: str, job: Job):
     said["connected"] = job.connected
     with np.load(os.path.join(folder, "result.npz")) as data:
         got = {k: data[k] for k in data.files}
+    if said.get("what") == SHAPE:
+        return ShapeResult(study=study, summary=said, **got)
     if "t" in got:
         return HeatResult(study=study, summary=said, **got)
     if "shapes" in got:
