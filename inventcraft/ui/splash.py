@@ -2,9 +2,10 @@
 
 A panel with the name, the version and what is loading, and a machine
 made in InventCraft standing in front of it, breaking out over its edge.
-The picture is a Blender render of the walking excavator in
-examples/walking-excavator, made by examples/walking_excavator/
-blender_render.py.  Nothing here needs the modeller: it shows before the
+The picture is one of MACHINES, whichever comes up: a Blender render of
+the walking excavator in examples/walking-excavator, made by
+examples/walking_excavator/blender_render.py, or of the forestry mulcher,
+built over MCP.  Nothing here needs the modeller: it shows before the
 heavy modules load, so it has something to say while they do.
 
 The rule along the top, the beaver and the version are in the colour
@@ -15,11 +16,16 @@ words, so a community model of any shape never covers them, and the panel
 fades out under it, so no hard corner shows beside an odd shape.
 """
 import os
+import random
 import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
+# what may stand on it when nothing was sent in, and what is said of it
+MACHINES = (
+    ("splash-excavator.png", "Walking excavator designed in InventCraft"),
+    ("splash-mulcher.png", "Forestry mulcher designed in InventCraft"))
 # the panel when the picture has no colour to set it against
 NAVY = QtGui.QColor("#1e2d4a")
 YELLOW = QtGui.QColor("#f5b301")
@@ -122,8 +128,7 @@ class Splash(QtWidgets.QWidget):
     MODEL = QtCore.QRectF(322, 0, 538, 372)
 
     def __init__(self, version: str = "", machine: str = "",
-                 credit: str = "Walking excavator designed in InventCraft"
-                 ) -> None:
+                 credit: str = "") -> None:
         super().__init__(None, QtCore.Qt.SplashScreen
                          | QtCore.Qt.FramelessWindowHint
                          | QtCore.Qt.WindowStaysOnTopHint)
@@ -132,9 +137,11 @@ class Splash(QtWidgets.QWidget):
         self.setFixedSize(self.W, self.H)
         self.version = version
         self.status = "Starting"
+        if not machine:
+            name, words = random.choice(MACHINES)
+            machine, credit = os.path.join(BRAND, name), credit or words
         self.credit = credit
-        picture = QtGui.QImage(
-            machine or os.path.join(BRAND, "splash-excavator.png"))
+        picture = QtGui.QImage(machine)
         self.machine, self.solid = trimmed(picture)
         self.logo = QtGui.QPixmap(beaver_file())
         self.maker = QtGui.QPixmap(os.path.join(BRAND, "iiteg-logo-white.png"))
