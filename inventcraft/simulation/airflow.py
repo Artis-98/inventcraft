@@ -36,6 +36,8 @@ from .study import StudyError, Target
 BLOWER, OPENING = "fan", "vent"
 LABELS = {BLOWER: "Fan", OPENING: "Vent"}
 AIR = 15.1                          # mm2/s: how much air drags, at 20 C
+LITRES = "l/s"
+UNITS = {LITRES: 1.0, "m\u00b3/h": 1 / 3.6, "CFM": 0.4719474}
 STALE = 2.0                         # changes of air
 TOP_SPEED = 0.1                     # of a cube a step; much more is wrong
 CELLS = 1.1e6                       # cubes in the box, at fineness 1
@@ -50,14 +52,15 @@ class Opening:
     id: int = 0
     name: str = ""
     targets: List[Target] = field(default_factory=list)
-    flow: str = "2"                 # litres a second, an expression
+    flow: str = "2"                 # an expression, in ``unit``
+    unit: str = LITRES
     out: bool = False               # a fan that draws air out
     suppressed: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {"kind": self.kind, "id": self.id, "name": self.name,
                 "targets": [t.to_dict() for t in self.targets],
-                "flow": self.flow, "out": self.out,
+                "flow": self.flow, "unit": self.unit, "out": self.out,
                 "suppressed": self.suppressed}
 
     @classmethod
@@ -65,7 +68,9 @@ class Opening:
         return cls(str(d.get("kind", OPENING)), int(d.get("id", 0)),
                    str(d.get("name", "")),
                    [Target.from_dict(t) for t in d.get("targets", [])],
-                   str(d.get("flow", "2")), bool(d.get("out")),
+                   str(d.get("flow", "2")),
+                   d["unit"] if d.get("unit") in UNITS else LITRES,
+                   bool(d.get("out")),
                    bool(d.get("suppressed")))
 
 
@@ -75,6 +80,9 @@ class AirStudy:
     openings: List[Opening] = field(default_factory=list)
     fineness: float = 1.0
     left_out: List[int] = field(default_factory=list)
+
+    def item(self, key: int) -> Optional[Opening]:
+        return next((o for o in self.openings if o.id == key), None)
 
     def add(self, opening: Opening) -> Opening:
         opening.id = max([o.id for o in self.openings] + [0]) + 1
@@ -87,7 +95,7 @@ class AirStudy:
         return opening
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"name": self.name, "fineness": self.fineness,
+        return {"what": "air", "name": self.name, "fineness": self.fineness,
                 "openings": [o.to_dict() for o in self.openings],
                 "left_out": list(self.left_out)}
 
@@ -97,6 +105,19 @@ class AirStudy:
                    [Opening.from_dict(o) for o in d.get("openings", [])],
                    float(d.get("fineness", 1.0)),
                    [int(v) for v in d.get("left_out", [])])
+
+
+def studies_of(document) -> List[AirStudy]:
+    return [AirStudy.from_dict(d) for d in
+            getattr(document, "studies", None) or []
+            if d.get("what") == "air"]
+
+
+def fresh_name(document) -> str:
+    names, n = {d.get("name") for d in document.studies}, 1
+    while "Airflow %d" % n in names:
+        n += 1
+    return "Airflow %d" % n
 
 
 # ------------------------------------------------------------ the shapes
@@ -126,8 +147,64 @@ def triangles(shape, deflection: float) -> np.ndarray:
     return np.concatenate(out) if out else np.zeros((0, 3, 3))
 
 
+def rim_of(document, shape, occurrence: int = 0) -> List[Any]:
+    """An edge clicked stands for the whole rim of its opening: the loop
+    round a hole it is a part of, or itself."""
+    if shape.ShapeType() != kernel.TopAbs_EDGE:
+        return [shape]
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAbs import GeomAbs_Plane
+    from OCP.TopAbs import TopAbs_WIRE
+    from OCP.TopoDS import TopoDS
+    whole = base._whole(document, occurrence)
+    for face in kernel.faces(whole) if whole is not None else []:
+        if BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane:
+            continue
+        outer = BRepTools.OuterWire_s(TopoDS.Face_s(face))
+        for wire in kernel.explore(face, TopAbs_WIRE):
+            if wire.IsSame(outer):
+                continue
+            edges = list(kernel.edges(wire))
+            if any(e.IsSame(shape) for e in edges):
+                return edges
+    return [shape]
+
+
+def _loops(edges: Sequence[Any]) -> List[List[Any]]:
+    """The edges of a grille, slot by slot: those that touch together."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopoDS import TopoDS
+    ends = [[(p.X(), p.Y(), p.Z()) for p in (
+        BRep_Tool.Pnt_s(TopoDS.Vertex_s(v))
+        for v in kernel.vertices(e))] for e in edges]
+    left, out = set(range(len(edges))), []
+    while left:
+        group = [left.pop()]
+        for i in group:
+            near = [j for j in left if any(
+                math.dist(p, q) < 1e-4 for p in ends[i] for q in ends[j])]
+            left -= set(near)
+            group += near
+        out.append([edges[i] for i in group])
+    return out
+
+
+def sheets(document, targets: Sequence[Target]):
+    """What closes an opening: a sheet over each of its loops, all turned
+    one way; and which way is out, when it is a face."""
+    shapes = [base.placed(document, t) for t in targets]
+    if not shapes or None in shapes:
+        raise StudyError("what it was put on is gone, pick it again")
+    edges = [s for s in shapes if not kernel.faces(s)]
+    made = [patch([s]) for s in shapes if kernel.faces(s)]
+    made += [patch(loop) for loop in _loops(edges)]
+    ways = [out for _sheet, out in made if out is not None]
+    return [sheet for sheet, _out in made], ways[0] if ways else None
+
+
 def patch(shapes: Sequence[Any]) -> Tuple[Any, Optional[np.ndarray]]:
-    """The sheet over an opening: from the edges round it, from the wall of
+    """The sheet over one loop: from the edges round it, from the wall of
     a hole, or a flat face itself, which then says which way is out."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
@@ -276,6 +353,7 @@ class Space:
     flow: float                     # mm3/s through it
     top: float                      # mm/s that TOP_SPEED stands for
     owner: np.ndarray               # which opening a cube is of, or -1
+    narrow: List[str] = field(default_factory=list)
 
     @property
     def volume(self) -> float:
@@ -326,23 +404,26 @@ def model_of(document, study: AirStudy) -> Model:
     values = base._values(document)
     openings = []
     for o in live:
-        shapes = [s for s in (base.placed(document, t) for t in o.targets)
-                  if s is not None]
-        if not shapes or len(shapes) < len(o.targets):
-            raise StudyError("%s: what it was put on is gone, pick it again"
-                             % o.name)
         try:
-            sheet, out = patch(shapes)
+            some, out = sheets(document, o.targets)
         except StudyError as exc:
             raise StudyError("%s: %s" % (o.name, exc)) from None
-        tris = triangles(sheet, max(float(np.linalg.norm(high - low))
-                                    * 2e-4, 1e-3))
+        parts, first = [], None
+        for sheet in some:
+            tris = triangles(sheet, max(float(np.linalg.norm(high - low))
+                                        * 2e-4, 1e-3))
+            if not len(tris):
+                continue
+            way = _way(tris)
+            first = way if first is None else first
+            parts.append(tris if way @ first >= 0 else tris[:, ::-1])
+        tris = np.concatenate(parts) if parts else np.zeros((0, 3, 3))
         if not len(tris):
             raise StudyError("%s: its opening cannot be closed" % o.name)
         flow = 0.0
         if o.kind == BLOWER:
             try:
-                flow = float(evaluate(o.flow, values)) * 1e6
+                flow = float(evaluate(o.flow, values)) * 1e6 * UNITS[o.unit]
             except Exception as exc:
                 raise StudyError("%s: %s" % (o.name, exc)) from None
             if not flow > 0:
@@ -350,6 +431,11 @@ def model_of(document, study: AirStudy) -> Model:
                                  % o.name)
         openings.append((o, tris, out, flow))
     return Model(solids, openings, low, high)
+
+
+def _way(tris) -> np.ndarray:
+    way = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]).sum(0)
+    return way / max(float(np.linalg.norm(way)), 1e-12)
 
 
 def _area(tris) -> float:
@@ -382,6 +468,7 @@ def space_of(model: Model, h: float) -> Space:
             tris, low + a * h, h, b - a)
     kind = np.where(solid, WALL, FLUID).astype("u1")
     owner = np.full(n, -1, "i2")
+    narrow = []
     for k, (o, tris, out, _flow) in enumerate(model.openings):
         # a face is the skin of something solid: the air is in front of it
         shift = out * 0.51 * h if out is not None else 0.0
@@ -391,6 +478,9 @@ def space_of(model: Model, h: float) -> Space:
         if len(cells[0]) < 6:
             raise StudyError("%s is only %d cubes of the grid: raise the "
                              "fineness" % (o.name, len(cells[0])))
+        across = np.abs(_way(tris)).sum()       # a slanted sheet has more
+        if len(cells[0]) * h * h < 0.7 * _area(tris) * max(across, 1.0):
+            narrow.append(o.name)
         kind[cells] = FAN if o.kind == BLOWER else VENT
         owner[cells] = k
     air = kind == FLUID
@@ -418,9 +508,7 @@ def space_of(model: Model, h: float) -> Space:
     for k, (o, tris, _out, flow) in enumerate(model.openings):
         if o.kind != BLOWER:
             continue
-        way = np.cross(tris[:, 1] - tris[:, 0],
-                       tris[:, 2] - tris[:, 0]).sum(0)
-        way /= np.linalg.norm(way)
+        way = _way(tris)
         mine = owner == k
         through = np.zeros(3)
         for c in SIDES:
@@ -436,7 +524,7 @@ def space_of(model: Model, h: float) -> Space:
         top = max(top, speed)
     for mine, v in speeds:
         vin[mine] = v / top * TOP_SPEED
-    return Space(kind, vin, low, h, blown, top, owner)
+    return Space(kind, vin, low, h, blown, top, owner, narrow)
 
 
 def _leaks(model: Model, air, owner, low, h) -> str:
@@ -563,10 +651,9 @@ def measures(space: Space, u: np.ndarray, age: np.ndarray,
             "openings": openings, "notes": []}
 
 
-def prepare(document, study: AirStudy, folder: str, slow: bool = False):
-    """Both grids written; the only part that touches the model."""
-    model = model_of(document, study)
-    h = cube(model, study.fineness * (0.12 if slow else 1.0))
+def prepare(model: Model, study: AirStudy, folder: str, slow: bool = False):
+    """Both grids written; the model itself is not touched any more."""
+    h = cube(model, study.fineness * (0.05 if slow else 1.0))
     spaces = []
     for k, size in enumerate((h * 1.5, h)):
         try:
@@ -582,6 +669,10 @@ def prepare(document, study: AirStudy, folder: str, slow: bool = False):
         json.dump({"what": "air", "slow": slow,
                    "grids": [s.grid(name) for name, s in spaces]}, fh)
     return [s for _name, s in spaces], [o[0].name for o in model.openings]
+
+
+class NoCard(StudyError):
+    """The grid is too fine to be solved without a graphics card."""
 
 
 def solve(folder: str, study: AirStudy, spaces: List[Space],
@@ -600,6 +691,8 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
     except OSError:
         raise StudyError("the solver stopped without an answer") from None
     if not told.get("ok"):
+        if "NoCard" in told.get("why", ""):
+            raise NoCard("no graphics card that can compute")
         raise StudyError(told.get("why", "it could not be solved"))
     got = []
     for k, space in enumerate(spaces):
@@ -623,16 +716,38 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
             "before relying on this" % (
                 "%.1f%% stale" % summary["rough"]["stale"]
                 if "rough" in summary else "it could not hold the openings"))
+    if space.narrow:
+        summary["notes"].append(
+            "%s: finer than the grid, so less open than it is: raise the "
+            "fineness" % ", ".join(space.narrow))
+    if told["runs"][-1].get("calmed"):
+        summary["notes"].append("the flow was wild and had to be calmed: "
+                                "speeds are a little too even")
     return AirResult(study.name, space.kind, u, age, space.low, space.h,
                      summary)
 
 
 def run(document, study: AirStudy, say: Callable[[str], None] = lambda t: None,
         started=lambda s: None, slow: bool = False) -> AirResult:
+    say("Finding the space inside")
+    return work(model_of(document, study), study, say, started, slow)
+
+
+def work(model: Model, study: AirStudy, say=lambda t: None,
+         started=lambda s: None, slow: bool = False) -> AirResult:
+    """All but reading the model, so it can go on beside the window."""
     folder = tempfile.mkdtemp(prefix="ic_air_")
     try:
-        say("Finding the space inside")
-        spaces, names = prepare(document, study, folder, slow)
-        return solve(folder, study, spaces, names, say, started)
+        try:
+            spaces, names = prepare(model, study, folder, slow)
+            return solve(folder, study, spaces, names, say, started)
+        except NoCard:
+            say("No graphics card can do this here: on the processor, "
+                "rougher")
+            spaces, names = prepare(model, study, folder, True)
+            got = solve(folder, study, spaces, names, say, started)
+            got.summary["notes"].append(
+                "solved on the processor, on a much rougher grid")
+            return got
     finally:
         shutil.rmtree(folder, ignore_errors=True)

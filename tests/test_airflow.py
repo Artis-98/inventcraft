@@ -4,6 +4,7 @@ same air found where it sits."""
 import math
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -18,6 +19,7 @@ from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.features import CUT, PrimitiveFeature  # noqa: E402
 from inventcraft.simulation import airflow as air  # noqa: E402
 from inventcraft.simulation import airflow_solver as lbm  # noqa: E402
+from inventcraft.simulation import airflow_view as view  # noqa: E402
 from inventcraft.simulation import study as st  # noqa: E402
 
 FAILS = []
@@ -162,6 +164,40 @@ check("nothing to move it", "add a fan" in refused(d, s), refused(d, s))
 s = study(d, flow="0")
 check("a fan that gives nothing", "more than nothing" in refused(d, s))
 
+print("openings")
+g = Document()
+solid(g, "box", 104, 64, 44, (0, 0, 0))
+solid(g, "box", 100, 60, 40, (2, 2, 2), cut=True)
+solid(g, "cylinder", 12, 10, 0, (20, 32, 38), cut=True)
+for k in range(3):
+    solid(g, "box", 6, 40, 10, (70 + 10 * k, 12, 38), cut=True)
+g.rebuild()
+picked = []
+for e in kernel.edges(g.shape):
+    b = kernel.bounding_box(e)
+    if min(abs(b[2] - 44), 9) < .05 and abs(b[5] - 44) < .05 \
+            and b[4] - b[1] > 39 and b[4] - b[1] < 41 and any(
+                abs(b[0] - (70 + 10 * k)) < .05 for k in range(3)):
+        some = air.rim_of(g, e)
+        check("one edge clicked is the whole rim", len(some) == 4, len(some))
+        picked += [st.capture(g, x) for x in some]
+grille = air.AirStudy(fineness=0.1)
+grille.add(air.Opening(air.BLOWER, targets=[rim(g, 20, 32)], flow="3.6",
+                       unit="m\u00b3/h"))
+grille.add(air.Opening(air.OPENING, targets=picked))
+m = air.model_of(g, grille)
+check("a grille is one vent of three slots", abs(air._area(
+    m.openings[1][1]) - 720) < 1, air._area(m.openings[1][1]))
+check("3.6 m3/h is a litre a second", abs(m.openings[0][3] - 1e6) < 1)
+sp = air.space_of(m, 1.5)
+check("and it lets the air through", (sp.owner == 1).sum() > 200
+      and not sp.narrow, (int((sp.owner == 1).sum()), sp.narrow))
+g.studies = [grille.to_dict(), st.Study("Study 1").to_dict()]
+check("kept beside the static ones, and told apart",
+      [x.name for x in air.studies_of(g)] == ["Airflow 1"]
+      and [x.name for x in st.studies_of(g)] == ["Study 1"]
+      and air.fresh_name(g) == "Airflow 2")
+
 print("the air")
 said = []
 far = air.run(d, study(d), said.append)
@@ -195,6 +231,32 @@ o = drawn.summary["openings"]
 check("a fan that draws takes it out and the vent lets it in",
       abs(o[0]["flow"] + 1) < 0.02 and abs(o[1]["flow"] - 1) < 0.05
       and abs(across(drawn) + 1) < 0.03, (o, across(drawn)))
+
+print("what is shown")
+t0 = time.time()
+band, where = view.slice_at(far, 1, 0.5, view.SPEED)
+area = np.linalg.norm(np.cross(
+    band.points[band.triangles[:, 1]] - band.points[band.triangles[:, 0]],
+    band.points[band.triangles[:, 2]] - band.points[band.triangles[:, 0]]),
+    axis=1).sum() / 2
+check("a slice through the middle, as big as the space",
+      abs(where - 32) < 2 and abs(area - 4000) < 250, (where, area))
+lines = view.trails(far)
+ends = np.array([q[-1] for q in lines])
+check("most paths from the fan end at the vent",
+      np.mean(np.hypot(ends[:60, 0] - 84, ends[:60, 1] - 32) < 15) > 0.4,
+      float(np.mean(np.hypot(ends[:60, 0] - 84, ends[:60, 1] - 32) < 15)))
+tubes = view.paths(far)
+check("drawn as tubes", len(tubes.triangles) > 3000
+      and tubes.triangles.max() < len(tubes.points))
+p, tri = view.pockets(near)
+v = np.einsum("ij,ij->i", p[tri[:, 0]], np.cross(p[tri[:, 1]], p[tri[:, 2]])
+              ).sum() / 6 / 1000
+print("  pocket %.1f ml, %d triangles, %.1f s for all pictures" % (
+    v, len(tri), time.time() - t0))
+want = near.summary["stale"] / 100 * near.summary["volume"] * 1000
+check("the old air is wrapped, facing out", 0.55 * want < v < 1.15 * want,
+      (v, want))
 
 print("%d FAILED: %s" % (len(FAILS), FAILS) if FAILS else "all passed")
 sys.stdout.flush()

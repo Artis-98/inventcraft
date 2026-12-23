@@ -178,8 +178,9 @@ class Study:
 
 
 def studies_of(document) -> List[Study]:
+    # those of another kind, airflow, are kept in the same list
     return [Study.from_dict(d) for d in
-            getattr(document, "studies", None) or []]
+            getattr(document, "studies", None) or [] if not d.get("what")]
 
 
 def keep(document, study: Study, was: str = "") -> None:
