@@ -507,8 +507,13 @@ def pack_and_go(ws: Workspace, path: str, doc: str = "", file: str = "",
 
 
 @op
-def close_document(ws: Workspace, doc: str = "") -> Dict[str, Any]:
+def close_document(ws: Workspace, doc: str = "",
+                   discard: bool = True) -> Dict[str, Any]:
     entry = ws.get(doc)
+    if not discard and getattr(entry.document, "modified", False):
+        raise BridgeError("BAD_VALUE", "%s has changes that are not saved"
+                          % entry.handle,
+                          ["save_document first, or leave discard out."])
     ws.close(entry.handle)
     return {"closed": entry.handle,
             "unsaved_changes_dropped": bool(
@@ -845,8 +850,7 @@ def inspect(ws: Workspace, doc: str = "",
     out.update(m)
     valid = shape is not None and not shape.IsNull()
     if valid:
-        from OCP.BRepCheck import BRepCheck_Analyzer
-        valid = bool(BRepCheck_Analyzer(shape).IsValid())
+        valid = kernel.sound(shape)
     out["valid"] = valid
     if entry.doc_type == "assembly" and shape is not None:
         # each part by its own material

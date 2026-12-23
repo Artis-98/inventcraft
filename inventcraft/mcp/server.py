@@ -654,9 +654,10 @@ async def pack_and_go(ctx: Context, path: str, doc: str = "",
 
 
 @server.tool(annotations=DROPS)
-def close_document(doc: str = "") -> Any:
-    """Close a document in the host. Unsaved changes are dropped."""
-    result = _call("close_document", doc=doc or None)
+def close_document(doc: str = "", discard: bool = True) -> Any:
+    """Close a document in the host. Unsaved changes are dropped;
+    discard=false refuses to drop them."""
+    result = _call("close_document", doc=doc or None, discard=discard)
     if isinstance(result, dict):
         _seen.pop(result.get("closed", ""), None)
     return result

@@ -268,7 +268,6 @@ def _evaluate(data: Dict[str, Any], path: str = "", trusted: bool = False,
     count, validity, every requirement the document stores (value, pass,
     and how far short it falls) and the ``extra`` ones the caller names.
     """
-    from OCP.BRepCheck import BRepCheck_Analyzer
     from . import kernel
     from . import requirements as reqs
     from .document import Document
@@ -296,7 +295,7 @@ def _evaluate(data: Dict[str, Any], path: str = "", trusted: bool = False,
         out["bbox"] = [float(v) for v in props.get("bbox", ())]
         out["faces"] = len(kernel.faces(shape))
         out["solids"] = len(kernel.solids(shape))
-        out["valid"] = bool(BRepCheck_Analyzer(shape).IsValid())
+        out["valid"] = kernel.sound(shape)
     else:
         out.update({"volume_mm3": 0.0, "mass_g": 0.0, "bbox": [],
                     "faces": 0, "solids": 0, "valid": False})

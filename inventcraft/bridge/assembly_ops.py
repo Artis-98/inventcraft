@@ -1337,11 +1337,8 @@ def _opened(d, a: int, b: int, min_volume: float, cache: Dict[str, Any]
                    for k in range(3)):
                 continue
             try:
-                common = kernel.boolean(sp, sq, "intersect")
-                vol = kernel.volume(common)
-            except Exception as exc:                    # noqa: BLE001
-                if "removed all material" in str(exc):
-                    continue
+                common, vol = kernel.overlap(sp, sq)
+            except Exception:                           # noqa: BLE001
                 return None
             if vol > min_volume:
                 out.append((p, q, common, vol))
@@ -1458,13 +1455,8 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         if progress:
             progress(at, len(near), "%s / %s" % (names[a], names[b]))
         try:
-            common = kernel.boolean(placed[a], placed[b], "intersect")
-            vol = (kernel.volume(common)
-                   if common is not None and not common.IsNull()
-                   else 0.0)
-        except Exception as exc:                     # noqa: BLE001
-            if "removed all material" in str(exc):
-                continue                       # nothing in common
+            common, vol = kernel.overlap(placed[a], placed[b])
+        except Exception:                            # noqa: BLE001
             failed.append("%s / %s" % (names[a], names[b]))
             continue
         if vol <= min_volume:

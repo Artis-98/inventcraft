@@ -2631,15 +2631,24 @@ class MainWindow(QtWidgets.QMainWindow):
                    if d.material != name]
         if not name or not targets:
             return
+        resized = []
         for _oid, document in targets:
             document.push_undo()
+            was = getattr(document, "_screw_key", str)()
             document.material = name
+            if getattr(document, "_screw_key", str)() != was:
+                resized.append(document)
             # the density moves with it, so anything holding an override
             # from an older file has to let go or the mass will not follow
             document._density_override = None
             document.modified = True
+        for document in resized:
+            # a hole for a screw is printed bigger and machined to size
+            document.rebuild()
         self._after_material_set(targets)
         self._material_changed()
+        if self.document in resized:
+            self.refresh_all()
         document = targets[0][1]
         if len(targets) > 1:
             self.status_message.setStyleSheet("")

@@ -19,6 +19,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
@@ -463,8 +465,8 @@ def project(shape: Optional[TopoDS_Shape],
         except Exception as exc:
             return Projection(error="could not project this shape: %s" % exc)
 
-    wanted = [(result.VCompound(), VISIBLE),
-              (result.OutLineVCompound(), OUTLINE)]
+    outlines_ = [result.OutLineVCompound()]     # made anew by every call
+    wanted = [(result.VCompound(), VISIBLE), (outlines_[0], OUTLINE)]
     hatched: List[Polyline] = []
     if hatch:
         frame_for_hatch = frame
@@ -477,16 +479,23 @@ def project(shape: Optional[TopoDS_Shape],
         wanted.append((result.Rg1LineVCompound(), SMOOTH))
     if hidden:
         wanted.append((result.HCompound(), HIDDEN))
-        wanted.append((result.OutLineHCompound(), HIDDEN))
+        outlines_.append(result.OutLineHCompound())
+        wanted.append((outlines_[1], HIDDEN))
 
     # HLR hands back its result already flattened onto the projection plane,
     # in the frame's own coordinates: X across the page, Y up it, Z zero.
     lines: List[Polyline] = []
     flatten = _flatten_poly if fast else _flatten
+    if not fast:
+        wanted, traced = _outlines_checked(shape, frame, wanted,
+                                           outlines_)
+        lines += [line for line in traced if hidden or line.kind != HIDDEN]
     for compound, kind in wanted:
         if compound is None or compound.IsNull():
             continue
         for edge in kernel.explore(compound, TopAbs_EDGE):
+            if not fast and _goes_past_round(edge):
+                continue
             arc = None if fast else _arc_of(edge)
             for points in flatten(edge):
                 if len(points) >= 2:
@@ -509,6 +518,97 @@ def project(shape: Optional[TopoDS_Shape],
     half_h = (max(ys) - min(ys)) / 2.0
     return Projection(lines=lines, centre=(cx, cy),
                       box=(-half_w, -half_h, half_w, half_h))
+
+
+def _outlines_checked(shape, frame: gp_Ax2, wanted, outlines_):
+    """The compounds to draw, and the outlines to draw instead of some.
+
+    The outline of a bent round bar (a torus seen at a slant) comes back
+    as one curve of a high degree through a few points, and that can swing
+    far away between them.  Such curves are held against the outline of a
+    fine mesh of the shape; when one is not on it, every outline is taken
+    from the mesh."""
+    from OCP.GeomAbs import GeomAbs_CurveType
+    box = kernel.bounding_box(shape)
+    size = max(box[3] - box[0], box[4] - box[1], box[5] - box[2], 1.0)
+    doubtful = []
+    for compound in outlines_:
+        if compound is None or compound.IsNull():
+            continue
+        for edge in kernel.explore(compound, TopAbs_EDGE):
+            try:
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+                if curve.GetType() != GeomAbs_CurveType.GeomAbs_BSplineCurve \
+                        or curve.Degree() < 6:
+                    continue
+                a, b = curve.FirstParameter(), curve.LastParameter()
+                points = [curve.Value(a + (b - a) * k / 40.0)
+                          for k in range(41)]
+            except Exception:
+                continue
+            points = np.array([(p.X(), p.Y()) for p in points])
+            if np.ptp(points, axis=0).max() > 0.005 * size:
+                doubtful.append(points)
+    if not doubtful:
+        return wanted, []
+    try:
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+        from OCP.BRepMesh import BRepMesh_IncrementalMesh
+        from OCP.HLRBRep import HLRBRep_PolyAlgo, HLRBRep_PolyHLRToShape
+        # on faces of its own, so the model's own triangles stay
+        own = BRepBuilderAPI_Copy(shape, False, False).Shape()
+        BRepMesh_IncrementalMesh(own, max(0.01, size * 1e-4), False, 0.1,
+                                 True)
+        algo = HLRBRep_PolyAlgo(own)
+        algo.Projector(HLRAlgo_Projector(frame))
+        algo.Update()
+        poly = HLRBRep_PolyHLRToShape()
+        poly.Update(algo)
+        traced = []
+        for compound, kind in ((poly.OutLineVCompound(), OUTLINE),
+                               (poly.OutLineHCompound(), HIDDEN)):
+            if compound is None or compound.IsNull():
+                continue
+            for edge in kernel.explore(compound, TopAbs_EDGE):
+                traced += [Polyline(points, kind)
+                           for points in _flatten_poly(edge)]
+        if not traced:
+            return wanted, []
+        ends = np.array([(line.points[0], line.points[-1])
+                         for line in traced], dtype=float)
+        near = max(0.05, 1e-3 * size)
+        if all(_on_segments(points, ends, near) for points in doubtful):
+            return wanted, []
+    except Exception:                                   # noqa: BLE001
+        return wanted, []
+    return [(compound, kind) for compound, kind in wanted
+            if not any(compound is o for o in outlines_)], _chain(traced)
+
+
+def _on_segments(points, ends, near: float) -> bool:
+    """Whether every point is within ``near`` of one of the segments."""
+    start, along = ends[:, 0], ends[:, 1] - ends[:, 0]
+    square = np.maximum((along ** 2).sum(axis=1), 1e-18)
+    for p in points:
+        t = np.clip(((p - start) * along).sum(axis=1) / square, 0.0, 1.0)
+        off = p - (start + along * t[:, None])
+        if float((off ** 2).sum(axis=1).min()) > near * near:
+            return False
+    return True
+
+
+def _goes_past_round(edge) -> bool:
+    """A sliver of a circle at the very start of an arc comes back as the
+    whole circle and a hair more, which no edge of a shape is."""
+    from OCP.GeomAbs import GeomAbs_CurveType
+    try:
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        return curve.GetType() in (GeomAbs_CurveType.GeomAbs_Circle,
+                                   GeomAbs_CurveType.GeomAbs_Ellipse) \
+            and abs(curve.LastParameter() - curve.FirstParameter()) \
+            > 2.0 * math.pi + 1e-10
+    except Exception:
+        return False
 
 
 def _arc_of(edge):

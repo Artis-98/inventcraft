@@ -3805,7 +3805,9 @@ class Viewport(QtWidgets.QWidget):
                 # the face's first direction runs up: stand the picture
                 # on its side, so its own up is up
                 image = _turned_texture(path)
-            ais = AIS_TexturedShape(face)
+            ais = AIS_TexturedShape(texturing.lifted(
+                face, max(lu, lv) * 1e-4))
+            ais.Attributes().SetAutoTriangulation(False)
             ais.SetTextureFileName(TCollection_AsciiString(image))
             ais.SetTextureMapOn()
             ais.SetTextureRepeat(True, max(ru, 0.01), max(rv, 0.01))

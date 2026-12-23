@@ -235,7 +235,7 @@ def gap_along(moving, still, direction: Sequence[float],
 
 def _shared(a, b) -> float:
     try:
-        return kernel.volume(kernel.boolean(a, b, "intersect"))
+        return kernel.overlap(a, b)[1]
     except Exception:                                   # noqa: BLE001
         return 0.0
 
@@ -1439,8 +1439,7 @@ def drag_sweep(doc, occurrence_id: int, move: Sequence[float],
                    for k in range(3)):
                 continue
             try:
-                common = kernel.boolean(moved, o.placed(), "intersect")
-                vol = kernel.volume(common)
+                common, vol = kernel.overlap(moved, o.placed())
             except Exception:                           # noqa: BLE001
                 continue
             if vol > min_volume and o.label not in hit:

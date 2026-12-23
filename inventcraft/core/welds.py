@@ -391,11 +391,18 @@ def _corners_turned(found: Sequence[Seam], size: float) -> list:
                 if away is None or float(np.dot(mid, away)) > 0:
                     continue
                 z = leg(size)
+                if float(np.dot(up, d1)) < 0.0:
+                    # a corner wider than square leans back past the axis
+                    # it is turned about, which cannot be turned
+                    up = n
                 _w, face = _polygon([p, p + z * d1, p + z * up])
                 way = n if turn > 0 else -n
-                out.append(BRepPrimAPI_MakeRevol(face, gp_Ax1(
+                sector = BRepPrimAPI_MakeRevol(face, gp_Ax1(
                     gp_Pnt(*map(float, p)), gp_Dir(*map(float, way))),
-                    abs(turn)).Shape())
+                    abs(turn))
+                # the two beads stand without the bit round their corner
+                if sector.IsDone():
+                    out.append(sector.Shape())
     return out
 
 
