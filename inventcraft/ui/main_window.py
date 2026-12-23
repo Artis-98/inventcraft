@@ -2499,6 +2499,9 @@ class MainWindow(QtWidgets.QMainWindow):
             panel.add_big(ICONS[kind], core.LABELS[kind], WHAT[kind]
                           ).clicked.connect(
                 lambda _c=False, k=kind: flow.add(k))
+        panel = tab.add_panel("Heat")
+        panel.add_big(ICONS[core.WARM], "Heat\nSource", WHAT[core.WARM]
+                      ).clicked.connect(lambda: flow.add(core.WARM))
         panel = tab.add_panel("Grid")
         panel.add_big("sim_mesh", "Fineness", "How fine the space is "
                       "divided: finer is truer and takes longer"

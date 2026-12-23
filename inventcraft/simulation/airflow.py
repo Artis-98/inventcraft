@@ -12,8 +12,11 @@ change of air takes: 1 is what perfect mixing gives, and where it is over
 STALE the same air sits.  It is solved on a rough grid and then on a finer
 one, and how far the two agree is part of the answer.
 
-Air at room temperature, no heat, and a fan that gives the flow it is said
-to whatever it has to push against.
+Parts that give off heat can be marked too: then how warm they, the air
+and everything else get is worked out from the flow (air_heat.py).
+
+A fan gives the flow it is said to whatever it has to push against, and
+warm air does not rise by itself.
 """
 from __future__ import annotations
 
@@ -33,8 +36,8 @@ from . import study as base
 from .airflow_solver import FAN, FLUID, SIDES, VENT, WALL
 from .study import StudyError, Target
 
-BLOWER, OPENING = "fan", "vent"
-LABELS = {BLOWER: "Fan", OPENING: "Vent"}
+BLOWER, OPENING, WARM = "fan", "vent", "heat"
+LABELS = {BLOWER: "Fan", OPENING: "Vent", WARM: "Heat Source"}
 AIR = 15.1                          # mm2/s: how much air drags, at 20 C
 LITRES = "l/s"
 UNITS = {LITRES: 1.0, "m\u00b3/h": 1 / 3.6, "CFM": 0.4719474}
@@ -46,7 +49,8 @@ MOST = 6.0e6
 
 @dataclass
 class Opening:
-    """A fan or a vent: the rim of the hole, or a face air comes from."""
+    """A fan or a vent: the rim of the hole, or a face air comes from.  Or
+    a part that gives off heat, by a face of it, ``flow`` in watts."""
 
     kind: str = OPENING
     id: int = 0
@@ -80,6 +84,8 @@ class AirStudy:
     openings: List[Opening] = field(default_factory=list)
     fineness: float = 1.0
     left_out: List[int] = field(default_factory=list)
+    # how warm the air comes in, and is outside
+    air: str = "22"
 
     # the name a static study has for what is in it
     @property
@@ -106,14 +112,15 @@ class AirStudy:
     def to_dict(self) -> Dict[str, Any]:
         return {"what": "air", "name": self.name, "fineness": self.fineness,
                 "openings": [o.to_dict() for o in self.openings],
-                "left_out": list(self.left_out)}
+                "left_out": list(self.left_out), "air": self.air}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "AirStudy":
         return cls(str(d.get("name", "Airflow 1")),
                    [Opening.from_dict(o) for o in d.get("openings", [])],
                    float(d.get("fineness", 1.0)),
-                   [int(v) for v in d.get("left_out", [])])
+                   [int(v) for v in d.get("left_out", [])],
+                   str(d.get("air", "22")))
 
 
 def studies_of(document) -> List[AirStudy]:
@@ -387,6 +394,7 @@ class Space:
     top: float                      # mm/s that TOP_SPEED stands for
     owner: np.ndarray               # which opening a cube is of, or -1
     narrow: List[str] = field(default_factory=list)
+    body: Optional[np.ndarray] = None   # whose solid a cube is, or -1
 
     @property
     def volume(self) -> float:
@@ -413,6 +421,49 @@ class Model:
     openings: List[Tuple[Opening, np.ndarray, np.ndarray, float]]
     low: np.ndarray
     high: np.ndarray
+    # with heat: what each solid is and gives off, and how warm the air is
+    parts: List[Dict[str, Any]] = field(default_factory=list)
+    air: float = 22.0
+
+
+def _warmth(document, study: AirStudy, bodies, warm) -> List[Dict[str, Any]]:
+    """The solids as the heat needs them; watts by the bodies they are in."""
+    from OCP.TopAbs import TopAbs_FACE
+    notes: List[str] = []
+    parts = [dict(base._job_body(b, notes, True), power=0.0,
+                  volume=abs(kernel.volume(b.shape))) for b in bodies]
+    for o in warm:
+        try:
+            watts = watts_of(document, o)
+            mine = []
+            for target in o.targets:
+                # out of the very shape the bodies were taken from, or it is
+                # another face to OpenCASCADE
+                shape = base.placed(document, target, next(
+                    (b.whole for b in bodies if target.occurrence
+                     and b.occurrence == target.occurrence), None))
+                if shape is None or shape.ShapeType() != TopAbs_FACE:
+                    raise StudyError("click a face of the part that is warm")
+                mine += [i for i, b in enumerate(bodies)
+                         if b.occurrence == target.occurrence and any(
+                             f.IsSame(shape) for f in kernel.faces(b.shape))]
+            if not mine:
+                raise StudyError("the part it is in was not found")
+        except StudyError as exc:
+            raise StudyError("%s: %s" % (o.name, exc)) from None
+        mine = sorted(set(mine))
+        whole = sum(parts[i]["volume"] for i in mine)
+        for i in mine:
+            parts[i]["power"] += watts * parts[i]["volume"] / whole
+    parts[0]["notes"] = notes
+    return parts
+
+
+def watts_of(document, o: Opening) -> float:
+    watts = base.number_of(document, o.flow, "Its heat")
+    if not watts > 0:
+        raise StudyError("its heat has to be more than nothing")
+    return watts
 
 
 def model_of(document, study: AirStudy) -> Model:
@@ -420,6 +471,8 @@ def model_of(document, study: AirStudy) -> Model:
     if not bodies:
         raise StudyError("there is no solid here for air to go through")
     live = [o for o in study.openings if not o.suppressed]
+    warm = [o for o in live if o.kind == WARM]
+    live = [o for o in live if o.kind != WARM]
     if not any(o.kind == BLOWER for o in live):
         raise StudyError("nothing moves the air: add a fan")
     if not any(o.kind == OPENING for o in live):
@@ -430,8 +483,8 @@ def model_of(document, study: AirStudy) -> Model:
         x0, y0, z0, x1, y1, z1 = kernel.bounding_box(body.shape)
         size = math.dist((x0, y0, z0), (x1, y1, z1))
         tris = triangles(body.shape, max(size * 5e-4, 1e-3))
+        solids.append(tris)
         if len(tris):
-            solids.append(tris)
             low = np.minimum(low, tris.min((0, 1)))
             high = np.maximum(high, tris.max((0, 1)))
     openings = []
@@ -459,7 +512,11 @@ def model_of(document, study: AirStudy) -> Model:
             except StudyError as exc:
                 raise StudyError("%s: %s" % (o.name, exc)) from None
         openings.append((o, tris, out, flow))
-    return Model(solids, openings, low, high)
+    out = Model(solids, openings, low, high)
+    if warm:
+        out.parts = _warmth(document, study, bodies, warm)
+        out.air = base.number_of(document, study.air, "The air outside")
+    return out
 
 
 def litres_of(document, o: Opening) -> float:
@@ -499,17 +556,28 @@ def space_of(model: Model, h: float) -> Space:
         (model.high - low) / h + margin).astype(int))
     solid = np.zeros(n, bool)
     ends = np.zeros((6,) + n, bool)
-    for tris in model.solids:
+    body = np.full(n, -1, "i2") if model.parts else None
+    for number, tris in enumerate(model.solids):
+        if not len(tris):
+            continue
         # each on its own piece of the grid
         a = np.maximum(np.floor((tris.min((0, 1)) - low) / h).astype(int) - 1,
                        0)
         b = np.minimum(np.ceil((tris.max((0, 1)) - low) / h).astype(int) + 1,
                        n)
         piece = (slice(a[0], b[0]), slice(a[1], b[1]), slice(a[2], b[2]))
-        solid[piece] |= solid_cells(tris, low + a * h, h, b - a,
-                                    ends[(slice(None),) + piece])
+        filled = solid_cells(tris, low + a * h, h, b - a,
+                             ends[(slice(None),) + piece])
+        if body is not None:
+            body[piece][filled & (body[piece] < 0)] = number
+        solid[piece] |= filled
     for axis in range(3):
         solid |= ends[2 * axis] & ends[2 * axis + 1]
+    if body is not None and (solid & (body < 0)).any():
+        # a gap that was closed belongs to what is next to it
+        near = ndimage.distance_transform_edt(
+            body < 0, return_distances=False, return_indices=True)
+        body = np.where(solid, body[tuple(near)], -1).astype("i2")
     kind = np.where(solid, WALL, FLUID).astype("u1")
     owner = np.full(n, -1, "i2")
     narrow = []
@@ -541,6 +609,10 @@ def space_of(model: Model, h: float) -> Space:
     inner = np.isin(label, sorted(inside))
     if (inner & ndimage.binary_dilation(kind == VENT)).sum() == 0:
         raise StudyError("the air from the fan does not reach a vent")
+    if body is not None:
+        body[kind != WALL] = -1
+        # air shut in where the flow never comes: it only conducts
+        body[air & ~inner & (label != outside)] = len(model.parts)
     kind[air & ~inner] = WALL
     vin = np.zeros(n + (3,), "f4")
     blown = max(sum(f for o, _t, _n, f in model.openings if not o.out),
@@ -568,7 +640,7 @@ def space_of(model: Model, h: float) -> Space:
         top = max(top, speed)
     for mine, v in speeds:
         vin[mine] = v / top * TOP_SPEED
-    return Space(kind, vin, low, h, blown, top, owner, narrow)
+    return Space(kind, vin, low, h, blown, top, owner, narrow, body)
 
 
 def _leaks(model: Model, air, owner, low, h) -> str:
@@ -620,6 +692,8 @@ class AirResult:
     low: np.ndarray
     h: float
     summary: Dict[str, Any]
+    t: Optional[np.ndarray] = None  # deg C, where there is air or a part
+    body: Optional[np.ndarray] = None
 
     def at(self, cell) -> List[float]:
         return (self.low + (np.asarray(cell) + 0.5) * self.h).tolist()
@@ -638,7 +712,38 @@ class AirResult:
             out.append("%s: %.3g l/s %s, %.2g m/s" % (
                 o["name"], abs(o["flow"]), "in" if o["flow"] > 0 else "out",
                 o["speed"]))
+        if self.t is not None:
+            w = s["warm"]
+            out.append("%.3g W goes in: the air leaves at %.1f \u00b0C with "
+                       "%.3g W, the outside sheds %.3g W" % (
+                           w["watts"], w["leaves"], w["vented"], w["shed"]))
+            for b in sorted(w["bodies"], key=lambda b: -b["high"])[:8]:
+                words = "%s: %.0f \u00b0C" % (b["name"], b["high"])
+                if 0 < b["softens"] <= b["high"]:
+                    words += ", TOO HOT, it softens at %.0f" % b["softens"]
+                elif 0 < b["softens"] <= b["high"] + 10:
+                    words += ", close to %.0f, where it softens" \
+                        % b["softens"]
+                out.append(words)
         return out + s["notes"]
+
+
+def warmth(space: Space, t: np.ndarray, told: Dict[str, Any],
+           model: Model) -> Dict[str, Any]:
+    """How warm each part gets, and where the heat goes."""
+    bodies = []
+    for k, part in enumerate(model.parts):
+        mine = space.body == k
+        if mine.any():
+            bodies.append({"name": part["name"], "softens": part["softens"],
+                           "material": part["material"],
+                           "watts": part["power"],
+                           "high": float(t[mine].max()),
+                           "low": float(t[mine].min())})
+    return {"bodies": bodies, "watts": sum(p["power"] for p in model.parts),
+            "vented": told["vented"], "shed": told["shed"],
+            "air": model.air, "leaves": model.air + told["leaves"],
+            "high": max(b["high"] for b in bodies)}
 
 
 def measures(space: Space, u: np.ndarray, age: np.ndarray,
@@ -706,10 +811,12 @@ def prepare(model: Model, study: AirStudy, folder: str, slow: bool = False):
                 continue            # too rough to hold it: only the finer
             raise
         name = "grid_%d.npz" % len(spaces)
-        np.savez(os.path.join(folder, name), kind=space.kind, vin=space.vin)
+        np.savez(os.path.join(folder, name), kind=space.kind, vin=space.vin,
+                 **({} if space.body is None else {"body": space.body}))
         spaces.append((name, space))
     with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as fh:
-        json.dump({"what": "air", "slow": slow,
+        json.dump({"what": "air", "slow": slow, "parts": model.parts,
+                   "air": model.air,
                    "grids": [s.grid(name) for name, s in spaces]}, fh)
     return [s for _name, s in spaces], [o[0].name for o in model.openings]
 
@@ -720,7 +827,8 @@ class NoCard(StudyError):
 
 def solve(folder: str, study: AirStudy, spaces: List[Space],
           names: Sequence[str], say=lambda t: None,
-          started=lambda s: None) -> AirResult:
+          started=lambda s: None, model: Optional[Model] = None
+          ) -> AirResult:
     """Solved in a process of its own.  Touches no model."""
     solving = base.Solving(folder)
     started(solving)
@@ -741,7 +849,11 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
     for k, space in enumerate(spaces):
         with np.load(os.path.join(folder, "flow_%d.npz" % k)) as held:
             u, age = held["u"], held["age"]
+            t = held["t"] if "t" in held.files else None
         got.append((space, u, age, measures(space, u, age, names)))
+        if t is not None:
+            got[-1][3]["warm"] = warmth(space, t, told["runs"][k]["heat"],
+                                        model)
     space, u, age, summary = got[-1]
     summary.update(seconds=told["seconds"], on=told["runs"][-1]["on"])
     if len(got) > 1:
@@ -759,6 +871,20 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
             "before relying on this" % (
                 "%.1f%% stale" % summary["rough"]["stale"]
                 if "rough" in summary else "it could not hold the openings"))
+    if t is not None:
+        summary["notes"].append(
+            "fast, swirling air cools better than this counts on, so parts "
+            "in it are likely cooler than told; warm air rising by itself "
+            "and heat radiated inside are left out")
+        if len(got) > 1:
+            rise = summary["warm"]["high"] - summary["warm"]["air"]
+            was = got[0][3]["warm"]["high"] - summary["warm"]["air"]
+            if abs(was - rise) > 0.15 * rise:
+                summary["notes"].append(
+                    "the hottest part was %.0f \u00b0C on the rougher grid: "
+                    "raise the fineness for a surer answer" % (
+                        was + summary["warm"]["air"]))
+        summary["notes"] += model.parts[0].get("notes", [])
     if space.narrow:
         summary["notes"].append(
             "%s: finer than the grid, so less open than it is: raise the "
@@ -767,7 +893,7 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
         summary["notes"].append("the flow was wild and had to be calmed: "
                                 "speeds are a little too even")
     return AirResult(study.name, space.kind, u, age, space.low, space.h,
-                     summary)
+                     summary, t, space.body)
 
 
 def run(document, study: AirStudy, say: Callable[[str], None] = lambda t: None,
@@ -783,12 +909,12 @@ def work(model: Model, study: AirStudy, say=lambda t: None,
     try:
         try:
             spaces, names = prepare(model, study, folder, slow)
-            return solve(folder, study, spaces, names, say, started)
+            return solve(folder, study, spaces, names, say, started, model)
         except NoCard:
             say("No graphics card can do this here: on the processor, "
                 "rougher")
             spaces, names = prepare(model, study, folder, True)
-            got = solve(folder, study, spaces, names, say, started)
+            got = solve(folder, study, spaces, names, say, started, model)
             got.summary["notes"].append(
                 "solved on the processor, on a much rougher grid")
             return got

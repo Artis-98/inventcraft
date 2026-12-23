@@ -11,8 +11,9 @@ from .airflow import STALE, AirResult
 from .airflow_solver import FAN, FLUID, SIDES, VENT
 from .study import Bands, _cut, ramp
 
-SPEED, AGE = "speed", "age"
-TITLES = {SPEED: "Speed, m/s", AGE: "Age of the air, changes"}
+SPEED, AGE, HEAT = "speed", "age", "heat"
+TITLES = {SPEED: "Speed, m/s", AGE: "Age of the air, changes",
+          HEAT: "Temperature, \u00b0C"}
 
 
 def top_of(result: AirResult, what: str) -> float:
@@ -20,7 +21,9 @@ def top_of(result: AirResult, what: str) -> float:
     if what == AGE:
         return 2 * STALE
     fluid = result.kind == FLUID
-    top = float(np.percentile(np.linalg.norm(result.u[fluid], axis=1), 99))
+    top = result.summary["warm"]["high"] - result.summary["warm"]["air"] \
+        if what == HEAT else float(np.percentile(np.linalg.norm(
+            result.u[fluid], axis=1), 99))
     # a round number to read beside the colours
     step = 10.0 ** np.floor(np.log10(max(top, 1e-9)))
     return float(np.ceil(top / step * 2) / 2 * step)
@@ -166,13 +169,15 @@ def slice_at(result: AirResult, axis: int, part: float, what: str = SPEED
              ) -> Tuple[Bands, float]:
     """A coloured cut across the space, ``part`` of the way along; and
     where that is."""
-    fluid = result.kind == FLUID
+    fluid = np.isfinite(result.t) if what == HEAT else result.kind == FLUID
     along = np.flatnonzero(fluid.any(tuple(k for k in range(3)
                                            if k != axis)))
     k = int(round(along[0] + part * (along[-1] - along[0])))
     here = np.take(fluid, k, axis)
-    field = np.take(result.age if what == AGE else np.linalg.norm(
-        result.u, axis=-1), k, axis).astype(float)
+    field = np.take(
+        np.nan_to_num(result.t - result.summary["warm"]["air"])
+        if what == HEAT else result.age if what == AGE
+        else np.linalg.norm(result.u, axis=-1), k, axis).astype(float)
     # corners take the mean of the air round them, so it reaches the walls
     total = np.zeros((here.shape[0] + 1, here.shape[1] + 1))
     many = np.zeros_like(total)
@@ -198,7 +203,54 @@ def slice_at(result: AirResult, axis: int, part: float, what: str = SPEED
     v = np.concatenate([np.stack([q[m][1] for m in some], 1)
                         for some in ((0, 1, 2), (0, 2, 3))])
     top = top_of(result, what)
-    return _paint(p, np.minimum(v, top * 0.9999), top), where
+    out = _paint(p, np.minimum(v, top * 0.9999), top)
+    if what == HEAT:
+        _warmer(out, result)
+    return out, where
+
+
+def _warmer(bands: Bands, result: AirResult) -> None:
+    """The colours stand for so much over the air: said in degrees."""
+    air = result.summary["warm"]["air"]
+    bands.legend = [(a + air, b + air, c) for a, b, c in bands.legend]
+    bands.low, bands.high = bands.low + air, bands.high + air
+
+
+def parts_inside(result: AirResult) -> Bands:
+    """The skin of every part that is wholly inside, by how warm it is."""
+    body, t = result.body, result.t
+    outside = np.isnan(t)
+    reached = np.zeros(int(body.max()) + 2, bool)
+    for c in SIDES:
+        on = np.roll(outside, tuple(c), (0, 1, 2)) & (body >= 0)
+        reached[np.unique(body[on])] = True
+    count = len(result.summary["warm"]["bodies"])
+    inner = (body >= 0) & (body < count) & ~reached[body]
+    rise = np.nan_to_num(t - result.summary["warm"]["air"])
+    p, v = [np.zeros((0, 3, 3))], [np.zeros((0, 3))]
+    h = result.h
+    for c in SIDES:
+        axis = int(np.abs(c).argmax())
+        cells = np.argwhere(inner & (np.roll(body, tuple(-c), (0, 1, 2))
+                                     != body))
+        if not len(cells):
+            continue
+        a, b = [k for k in range(3) if k != axis]
+        quad = np.repeat(cells[:, None].astype(float), 4, 1)
+        quad[:, :, axis] += c[axis] > 0
+        for m, (i, j) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+            quad[:, m, a] += i
+            quad[:, m, b] += j
+        quad = result.low + quad * h
+        warm = np.repeat(rise[tuple(cells.T)][:, None], 3, 1)
+        for some in ((0, 1, 2), (0, 2, 3)):
+            p.append(quad[:, some])
+            v.append(warm)
+    top = top_of(result, HEAT)
+    out = _paint(np.concatenate(p), np.minimum(np.concatenate(v),
+                                               top * 0.9999), top)
+    _warmer(out, result)
+    return out
 
 
 def pockets(result: AirResult, over: float = STALE

@@ -27,12 +27,16 @@ from .theme import C
 from .widgets import FormRows, SelectionField
 
 BLOWS, LETS, STAYS = "#1f7ac2", "#2e8b57", "#e0701a"
-ICONS = {air.BLOWER: "air_fan", air.OPENING: "air_vent"}
+GLOWS = "#d1401a"
+ICONS = {air.BLOWER: "air_fan", air.OPENING: "air_vent",
+         air.WARM: "sim_heat"}
 WHAT = {air.BLOWER: "Air driven through an opening: a fan, a blower or a "
                     "hose, blowing in or drawing out",
         air.OPENING: "An opening the air goes through by itself, a whole "
-                     "grille of them if you like"}
-PATHS, SPEED, AGE = "paths", view.SPEED, view.AGE
+                     "grille of them if you like",
+        air.WARM: "A part that gives off heat, a chip or a motor: how warm "
+                  "it gets in this air is worked out too"}
+PATHS, SPEED, AGE, HEAT = "paths", view.SPEED, view.AGE, view.HEAT
 FINENESS = (("draft", "Draft", 0.3), ("normal", "Normal", 1.0),
             ("fine", "Fine", 3.5))
 
@@ -45,7 +49,7 @@ class OpeningDialog(QtWidgets.QDialog):
         super().__init__(ui.host)
         self.ui, self.editing = ui, item is not None
         self.item = air.Opening.from_dict(item.to_dict()) if item \
-            else air.Opening(kind)
+            else air.Opening(kind, flow="5" if kind == air.WARM else "2")
         kind = self.item.kind
         self.setWindowTitle(air.LABELS[kind])
         self.setWindowIcon(icons.icon(ICONS[kind], 24))
@@ -57,16 +61,19 @@ class OpeningDialog(QtWidgets.QDialog):
         root.setContentsMargins(12, 12, 12, 10)
         root.setSpacing(9)
         root.addLayout(heading(
-            air.LABELS[kind], ICONS[kind], WHAT[kind] + ".\n\nClick an edge "
-            "of the opening: its whole rim is taken. More openings can "
+            air.LABELS[kind], ICONS[kind], WHAT[kind] + (
+                ".\n\nClick any face of the part." if kind == air.WARM else
+                ".\n\nClick an edge "            "of the opening: its whole rim is taken. More openings can "
             "share one %s. A flat face will do too." % air.LABELS[
-                kind].lower()))
+                kind].lower())))
         form = self.form = FormRows()
         root.addWidget(form)
-        self.pick = SelectionField("Click the rim of the opening")
+        self.pick = SelectionField(
+            "Click the part that is warm" if kind == air.WARM
+            else "Click the rim of the opening")
         self.pick.set_picking(True)
         self.pick.cleared.connect(self.clear)
-        form.add("Opening", self.pick)
+        form.add("Part" if kind == air.WARM else "Opening", self.pick)
         self.flow = self.unit = self.way = None
         if kind == air.BLOWER:
             self.flow = QtWidgets.QLineEdit(self.item.flow)
@@ -86,6 +93,12 @@ class OpeningDialog(QtWidgets.QDialog):
             self.flow.textChanged.connect(self.changed)
             self.unit.currentIndexChanged.connect(self.changed)
             self.way.changed.connect(self.changed)
+        if kind == air.WARM:
+            self.flow = QtWidgets.QLineEdit(self.item.flow)
+            self.flow.setToolTip("Watts: a number or an expression, "
+                                 "parameters too")
+            form.add("Heat, W", self.flow)
+            self.flow.textChanged.connect(self.changed)
         self.name = QtWidgets.QLineEdit(self.item.name)
         self.name.setPlaceholderText(air.LABELS[kind])
         form.add("Name", self.name)
@@ -128,6 +141,7 @@ class OpeningDialog(QtWidgets.QDialog):
         self.item.name = self.name.text().strip()
         if self.flow is not None:
             self.item.flow = self.flow.text().strip()
+        if self.unit is not None:
             self.item.unit = self.unit.currentText()
             self.item.out = self.way.value() == "out"
 
@@ -136,8 +150,14 @@ class OpeningDialog(QtWidgets.QDialog):
         self.store()
         self.summary.say()
         if not self.item.targets:
-            return "Click an edge of the opening in the model."
+            return "Click a face of the part in the model." \
+                if self.item.kind == air.WARM \
+                else "Click an edge of the opening in the model."
         try:
+            if self.item.kind == air.WARM:
+                self.summary.say("%.4g W" % air.watts_of(
+                    self.ui.doc, self.item), "from all through the part")
+                return ""
             some, _out = air.sheets(self.ui.doc, self.item.targets)
             area = sum(air._area(air.triangles(s, 0.05)) for s in some)
             words = ["%d openings" % len(some) if len(some) > 1 else "",
@@ -206,6 +226,10 @@ class GridDialog(QtWidgets.QDialog):
         form.add("Grid", self.fine)
         self.summary = Summary()
         root.addWidget(self.summary)
+        self.air = QtWidgets.QLineEdit(ui.study.air)
+        self.air.setToolTip("How warm the air is that comes in, and that is "
+                            "outside: for the heat sources")
+        form.add("Air outside, \u00b0C", self.air)
         bottom_row(self, root)
         shape = ui.whole_shape()
 
@@ -251,7 +275,8 @@ class AirPanel(QtWidgets.QWidget):
             (PATHS, "Paths", "The ways the air goes, coloured by its speed"),
             (SPEED, "Speed", "A slice through the space, by speed"),
             (AGE, "Age", "A slice, by how long the air has been inside: 1 "
-                         "is one change of air")))
+                         "is one change of air"),
+            (HEAT, "Heat", "How warm the parts and the air are")))
         inner.addWidget(self.what)
         self.cut = QtWidgets.QWidget()
         line = QtWidgets.QHBoxLayout(self.cut)
@@ -306,7 +331,8 @@ class AirPanel(QtWidgets.QWidget):
         self.name.addItems(names)
         self.name.setCurrentText(s.name)
         self.tree.clear()
-        for title, kind in (("Fans", air.BLOWER), ("Vents", air.OPENING)):
+        for title, kind in (("Fans", air.BLOWER), ("Vents", air.OPENING),
+                            ("Heat", air.WARM)):
             head = QtWidgets.QTreeWidgetItem(self.tree, [title])
             for o in s.openings:
                 if o.kind != kind:
@@ -315,6 +341,8 @@ class AirPanel(QtWidgets.QWidget):
                 if kind == air.BLOWER:
                     text += "  (%s %s %s)" % (o.flow, o.unit,
                                               "out" if o.out else "in")
+                if kind == air.WARM:
+                    text += "  (%s W)" % o.flow
                 row = QtWidgets.QTreeWidgetItem(head, [text])
                 row.setIcon(0, icons.icon(ICONS[kind], 16))
                 row.setData(0, QtCore.Qt.UserRole, o.id)
@@ -325,12 +353,20 @@ class AirPanel(QtWidgets.QWidget):
         row = QtWidgets.QTreeWidgetItem(self.tree, [
             "Grid  (%s)" % fine.lower()])
         row.setData(0, QtCore.Qt.UserRole, -2)
+        if any(o.kind == air.WARM for o in s.openings):
+            row = QtWidgets.QTreeWidgetItem(self.tree, [
+                "Air outside  (%s \u00b0C)" % s.air])
+            row.setData(0, QtCore.Qt.UserRole, -2)
         self.sync_run()
 
     def sync_run(self) -> None:
         ui = self.ui
         self.stop.setVisible(ui.running)
         self.results.setVisible(ui.result is not None)
+        warm = ui.result is not None and ui.result.t is not None
+        self.what.buttons[HEAT].setVisible(warm)
+        if not warm and self.what.value() == HEAT:
+            self.what.set_value(PATHS)
         if ui.result is not None and not ui.running:
             self.step.setText("The model or the study has changed since: "
                               "Simulate again." if ui.stale else "")
@@ -451,6 +487,7 @@ class Airflow(Simulation):
         if dialog.exec() == QtWidgets.QDialog.Accepted:
             self.doc.push_undo()
             self.study.fineness = dialog.value()
+            self.study.air = dialog.air.text().strip() or "22"
             self._keep()
 
     def on_selection(self) -> None:
@@ -479,6 +516,10 @@ class Airflow(Simulation):
         for shape, oid in some:
             if shape.ShapeType() == kernel.TopAbs_VERTEX:
                 continue
+            if self.dialog is not None and self.dialog.item.kind == air.WARM:
+                if shape.ShapeType() == kernel.TopAbs_FACE:
+                    out.append([core.capture(self.doc, shape, oid)])
+                continue
             rim = [core.capture(self.doc, s, oid)
                    for s in air.rim_of(self.doc, shape, oid)]
             if rim and None not in rim:
@@ -505,6 +546,12 @@ class Airflow(Simulation):
         with self.viewport.collecting() as drawn:
             for o in items:
                 if not o.targets:
+                    continue
+                if o.kind == air.WARM:
+                    for target in o.targets if not self._map else ():
+                        shape = core.placed(self.doc, target)
+                        if shape is not None:
+                            self.viewport.draw_tint(shape, GLOWS, False)
                     continue
                 try:
                     some, out = air.sheets(self.doc, o.targets)
@@ -577,7 +624,10 @@ class Airflow(Simulation):
         self.panel.sync_run()
         self.show_result()
         self.say("%.1f%% of the air is stale, changed every %.2g s" % (
-            got.summary["stale"], got.summary["change"]))
+            got.summary["stale"], got.summary["change"])
+            if got.t is None else "%s gets to %.0f \u00b0C" % (
+                lambda b: (b["name"], b["high"]))(max(
+                    got.summary["warm"]["bodies"], key=lambda b: b["high"])))
 
     def _tell(self) -> None:
         """The numbers, and beside them those of the other studies."""
@@ -587,8 +637,10 @@ class Airflow(Simulation):
         if others:
             lines += ["", "Compared"]
             for name, r in [(self.study.name, self.result)] + others:
-                lines.append("%s: %.1f%% stale, %.2f changes old%s" % (
+                lines.append("%s: %.1f%% stale, %.2f changes old%s%s" % (
                     name, r.summary["stale"], r.summary["age"],
+                    "" if r.t is None else ", up to %.0f \u00b0C"
+                    % r.summary["warm"]["high"],
                     ", out of date" if name in self.old else ""))
         self.panel.out.setPlainText("\n".join(
             s[:1].upper() + s[1:] for s in lines))
@@ -618,7 +670,13 @@ class Airflow(Simulation):
                 p.where.setText("%.4g mm" % where)
             vp.draw_colour_mesh(shown.points, shown.triangles,
                                 shown.colours)
-            if p.stale.isChecked():
+            if what == HEAT:
+                skins = view.parts_inside(got)
+                if len(skins.triangles):
+                    vp.draw_colour_mesh(skins.points, skins.triangles,
+                                        skins.colours)
+            p.stale.setVisible(what != HEAT)
+            if what != HEAT and p.stale.isChecked():
                 points, tris = view.pockets(got)
                 if len(tris):
                     colour = QtGui.QColor(STAYS)
@@ -627,8 +685,8 @@ class Airflow(Simulation):
                             (len(points), 1))):
                         vp.context.SetTransparency(ais, 0.45, False)
         self._map = drawn
-        p.legend.show_bands(shown, view.TITLES[AGE if what == AGE
-                                               else SPEED])
+        p.legend.show_bands(shown, view.TITLES[
+            what if what in (AGE, HEAT) else SPEED])
         self._draw_marks()
 
     def clear_map(self, redraw: bool = True) -> None:

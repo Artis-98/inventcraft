@@ -426,6 +426,33 @@ def _settle(going, grid, shape, before, say):
     return u, age, each * parts
 
 
+def _heat(job, grid, kind, vin, body, u):
+    """How warm it gets with this flow."""
+    from . import air_heat
+    parts = job["parts"]
+    h = grid["h"]
+    count = np.bincount(body[body >= 0], minlength=len(parts) + 1)
+    # a fin thinner than a cube is drawn a cube thick: it may carry no more
+    # than there is of it
+    carries = [p["conductivity"] * min(1.0, p["volume"] / max(
+        count[k] * h ** 3, 1e-9)) for k, p in enumerate(parts)]
+    fans, vents = kind == FAN, kind == VENT
+    moving = u + np.where(fans[..., None], vin * grid["speed"], 0)
+    got = air_heat.temperatures(
+        kind == FLUID, body, fans, vents, moving, h,
+        carries + [air_heat.AIR],
+        [p["power"] for p in parts] + [0.0], job["air"])
+    if not (got["left"] < 1e-3 and np.isfinite(got["vented"])):
+        raise FloatingPointError("the heat did not settle: try another "
+                                 "fineness")
+    for k, part in enumerate(parts):
+        if part["power"] > 0 and not count[k]:
+            raise FloatingPointError("%s is too small for the grid: raise "
+                                     "the fineness" % part["name"])
+    return got["t"].astype("f4"), {
+        k: got[k] for k in ("vented", "shed", "leaves")}
+
+
 def run(folder: str, job: Dict[str, Any], say=lambda text: None
         ) -> Dict[str, Any]:
     """Each grid in turn, the coarse one first: fans on until the air has
@@ -435,6 +462,7 @@ def run(folder: str, job: Dict[str, Any], say=lambda text: None
     for number, grid in enumerate(job["grids"]):
         with np.load(os.path.join(folder, grid["file"])) as held:
             kind, vin = held["kind"], held["vin"]
+            body = held["body"] if "body" in held.files else None
         words = "A rough look first" if number + 1 < len(job["grids"]) \
             else "The air"
         for eddies in (EDDIES, 2 * EDDIES):
@@ -448,11 +476,15 @@ def run(folder: str, job: Dict[str, Any], say=lambda text: None
             raise FloatingPointError("the flow did not settle: try a finer "
                                      "grid or less air")
         u = (u * grid["speed"]).astype("f4")
+        more, warm = {}, None
+        if body is not None:
+            say("The heat")
+            more["t"], warm = _heat(job, grid, kind, vin, body, u)
         np.savez(os.path.join(folder, "flow_%d.npz" % number), u=u,
-                 age=age.astype("f4"))
+                 age=age.astype("f4"), **more)
         before = (grid, u, age, kind)
         out.append({"on": going.name, "steps": steps,
-                    "calmed": eddies != EDDIES})
+                    "calmed": eddies != EDDIES, "heat": warm})
     return {"runs": out, "seconds": round(time.time() - began, 1)}
 
 

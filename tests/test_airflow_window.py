@@ -13,10 +13,12 @@ os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
+from inventcraft.core import kernel                                    # noqa: E402
 from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.features import CUT, PrimitiveFeature  # noqa: E402
 from inventcraft.simulation import airflow as air  # noqa: E402
+from inventcraft.simulation import study as st  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 from inventcraft.ui import icons, theme  # noqa: E402
@@ -102,11 +104,13 @@ def click(point):
 
 def solve():
     ok = flow.simulate()
-    end = time.time() + 100
+    began = time.time()
+    end = began + 300
     while flow.running and time.time() < end:
         pump(5)
     pump()
-    return ok
+    print("  %.0f s" % (time.time() - began), flush=True)
+    return ok and not flow.running
 
 
 win = mw.MainWindow()
@@ -274,6 +278,38 @@ check("solved, the hair of a gap no matter", solve()
       and flow.result is not None, flow.failed)
 check("drawn", bool(flow._map) and bool(flow._glass))
 shot("7_assembly")
+
+print("and a warm chip on the board")
+check("no heat to look at yet",
+      not flow.panel.what.buttons["heat"].isVisible())
+d = flow.add(air.WARM)
+check("a part is asked for", "face of the part" in d.said.text(),
+      d.said.text())
+chip = max(kernel.faces(board.shape),
+           key=lambda f: kernel.shape_centre(f)[2])
+d.take([st.capture(asm, chip, board.id)])
+d.flow.setText("nothing(")
+check("a size that is none is said", not d.ok.isEnabled())
+d.flow.setText("2 * 3")
+check("six watts", d.ok.isEnabled() and "6 W" in d.summary.text(),
+      (d.said.text(), d.summary.text()))
+d.accept()
+pump()
+check("solved with its heat", solve() and flow.result.t is not None,
+      flow.failed)
+warm = flow.result.summary["warm"]
+print("  " + ascii(flow.panel.out.toPlainText()).replace("\\n", "\n  "))
+check("six watts in and out", abs(warm["vented"] + warm["shed"] - 6) < 0.06,
+      warm)
+check("the board is the warmest", max(warm["bodies"], key=lambda b: b[
+    "high"])["name"].startswith("Board"), warm)
+flow.panel.what.set_value("heat")
+flow.panel.axis.set_value("2")
+flow.show_result()
+check("drawn by its heat", bool(flow._map)
+      and flow.panel.what.buttons["heat"].isVisible()
+      and not flow.panel.stale.isVisible())
+shot("8_heat")
 flow.leave()
 print("%d FAILED: %s" % (len(FAILS), FAILS) if FAILS else "ALL PASSED")
 sys.stdout.flush()
