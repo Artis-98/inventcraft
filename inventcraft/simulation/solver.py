@@ -580,6 +580,9 @@ def _stresses(m, job, u):
 def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
     with open(os.path.join(folder, "job.json"), encoding="utf-8") as fh:
         job = json.load(fh)
+    if job.get("what") == "air":
+        from . import airflow_solver
+        return airflow_solver.run(folder, job, say)
     started = time.time()
     say("Meshing")
     m = make_mesh(folder, job)
