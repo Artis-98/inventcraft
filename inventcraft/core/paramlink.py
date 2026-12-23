@@ -64,7 +64,8 @@ def links_in(path: str) -> List[str]:
         base = os.path.dirname(os.path.abspath(path))
         out = [fileformat.find_moved(r["path"], base)
                for r in fileformat.peek(path).references
-               if isinstance(r, dict) and r.get("kind") == "parameters"]
+               if isinstance(r, dict)
+               and r.get("kind") in ("parameters", "mirror")]
     except Exception:                                   # noqa: BLE001
         return []
     _LINKS[key] = (at, out)
@@ -293,6 +294,44 @@ def problems(doc) -> List[str]:
             for p in linked(doc) if p.link_error]
 
 
+_TROUBLE: Dict[str, Tuple[Any, List[str]]] = {}
+
+
+def trouble_in(path: str) -> List[str]:
+    """What is wrong with the links of a file on disk, without opening it
+    as a document: for a check on what holds it."""
+    if not links_in(path):
+        return []
+    try:
+        key, at = _key(path), stamp(path)
+        hit = _TROUBLE.get(key)
+        if hit is not None and hit[0] == at:
+            return hit[1]
+        base = os.path.dirname(os.path.abspath(path))
+        out = []
+        for raw in fileformat.read(path).geometry.get("parameters") or []:
+            held = raw.get("linked") or {}
+            file, name = str(held.get("file", "")), held.get("name", "")
+            if not file:
+                continue
+            short = os.path.basename(file)
+            try:
+                there = name in values(fileformat.find_moved(file, base))
+                said = "" if there else "%s has no parameter %s any more" % (
+                    short, name)
+            except OSError:
+                said = "%s is not there" % short
+            except Exception as exc:                    # noqa: BLE001
+                said = "%s cannot be read: %s" % (short, exc)
+            if said:
+                out.append("parameter %s: %s" % (raw.get("name", name),
+                                                 said))
+    except Exception:                                   # noqa: BLE001
+        return []
+    _TROUBLE[key] = (at, out)
+    return out
+
+
 def rebase(doc, new_path: str) -> None:
     """Keep the links pointing at the same files when the document is
     saved, the first time or somewhere else."""
@@ -300,13 +339,26 @@ def rebase(doc, new_path: str) -> None:
     old = _base(doc)
     if old and os.path.normcase(old) == os.path.normcase(new_base):
         return
+
+    def seen_from_there(file: str) -> str:
+        full = file if os.path.isabs(file) or not old else \
+            os.path.normpath(os.path.join(old, file))
+        return fileformat.relative_path(full, new_base)
     for p in linked(doc):
-        full = p.link_file if os.path.isabs(p.link_file) or not old else \
-            os.path.normpath(os.path.join(old, p.link_file))
-        p.link_file = fileformat.relative_path(full, new_base)
+        p.link_file = seen_from_there(p.link_file)
+    for f in mirrored(doc):
+        f.mirror_of = seen_from_there(f.mirror_of)
+
+
+def mirrored(doc) -> List[Any]:
+    """Its bodies that are the mirror image of another part's."""
+    return [f for f in getattr(doc, "features", ())
+            if getattr(f, "mirror_of", "")]
 
 
 def references(doc) -> List[Dict[str, str]]:
     """For the file's manifest: what it takes parameters from."""
     return [{"path": f, "name": os.path.basename(f), "kind": "parameters"}
-            for f in files(doc)]
+            for f in files(doc)] + [
+        {"path": f.mirror_of, "name": os.path.basename(f.mirror_of),
+         "kind": "mirror"} for f in mirrored(doc)]

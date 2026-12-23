@@ -104,11 +104,14 @@ def axis_vector(axis: Any) -> np.ndarray:
     return _unit(axis)
 
 
-def bodies(doc, ids: Optional[Sequence[int]] = None) -> List[Tuple[Any, Any]]:
-    """(occurrence, placed shape) of what is there and shown."""
+def bodies(doc, ids: Optional[Sequence[int]] = None, welds: bool = False
+           ) -> List[Tuple[Any, Any]]:
+    """(occurrence, placed shape) of what is there and shown; ``welds``
+    takes the beads in, which weigh and are never in the way."""
     out = []
     for o in doc.active():
-        if o.shape is None or not o.visible or o.reference or o.weld:
+        if o.shape is None or not o.visible or o.reference \
+                or (o.weld and not welds):
             continue
         if ids is not None and o.id not in ids:
             continue
@@ -232,7 +235,7 @@ def gap_along(moving, still, direction: Sequence[float],
 
 def _shared(a, b) -> float:
     try:
-        return kernel.volume(kernel.boolean(a, b, "intersect"))
+        return kernel.overlap(a, b)[1]
     except Exception:                                   # noqa: BLE001
         return 0.0
 
@@ -395,6 +398,12 @@ def sweep(doc, constraint_id: int, start: float, end: float,
                if s is not done[0].shapes.get(oid)}
     names = {o.id: o.label for o in doc.active()}
     at_rest = {(a, b) for a, b, _v in done[0].clashes}
+    # what overlaps where it starts is not something it runs into, and is
+    # not to be passed over either
+    for a, b, v in done[0].clashes:
+        report.add("fault", "%s and %s overlap already at %s, where it "
+                   "starts (%.3g mm3)" % (a, b, _g(done[0].value), v),
+                   [a, b], value=v)
     seen: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for st in done:
         for a, b, v in st.clashes:
@@ -462,8 +471,9 @@ def sweep(doc, constraint_id: int, start: float, end: float,
                        % (least[0], least[1], least[2], _g(least[3])),
                        [least[1], least[2]], value=least[0])
     if not seen:
-        report.add("ok", "Nothing runs into anything from %s to %s."
-                   % (_g(start), _g(end)))
+        report.add("ok" if not at_rest else "note",
+                   "Nothing%s runs into anything from %s to %s."
+                   % (" else" if at_rest else "", _g(start), _g(end)))
     return report
 
 
@@ -1212,7 +1222,7 @@ def centre_of_gravity(doc) -> Tuple[float, np.ndarray]:
     from .leaves import flat
     doc = flat(doc)             # each part by its own material
     total, moment = 0.0, np.zeros(3)
-    for o, shape in bodies(doc):
+    for o, shape in bodies(doc, welds=True):
         try:
             g, c = _mass_and_centre(doc, o, shape)
         except Exception:                               # noqa: BLE001
@@ -1429,8 +1439,7 @@ def drag_sweep(doc, occurrence_id: int, move: Sequence[float],
                    for k in range(3)):
                 continue
             try:
-                common = kernel.boolean(moved, o.placed(), "intersect")
-                vol = kernel.volume(common)
+                common, vol = kernel.overlap(moved, o.placed())
             except Exception:                           # noqa: BLE001
                 continue
             if vol > min_volume and o.label not in hit:

@@ -229,6 +229,9 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
     if report is not None and getattr(report, "errors", None):
         out["rebuild_errors"] = [{"feature": fid, "error": msg}
                                  for fid, msg in report.errors]
+    broken = _link_trouble(entry)
+    if broken:
+        out["warnings"] = broken
     return out
 
 
@@ -371,13 +374,10 @@ def export(ws: Workspace, path: str, doc: str = "",
         from ..core import threemf
         threemf.write(path, threemf.at_origin(
             threemf.pieces_of(entry.document)))
-    elif ext in (".step", ".stp") and coloured is not None:
-        # a part's solids by name, each in its colour
-        bodies = coloured()
-        if system is not None:
-            bodies = [(n, kernel.into_frame(b, system), c)
-                      for n, b, c in bodies]
-        fileio.write_step_parts(bodies, path)
+    elif ext in (".step", ".stp") and (coloured is not None
+                                       or entry.doc_type == "assembly"):
+        # a part's solids, or an assembly's parts, by name and colour
+        fileio.write_step_document(entry.document, path, system)
     else:
         fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}
@@ -507,8 +507,13 @@ def pack_and_go(ws: Workspace, path: str, doc: str = "", file: str = "",
 
 
 @op
-def close_document(ws: Workspace, doc: str = "") -> Dict[str, Any]:
+def close_document(ws: Workspace, doc: str = "",
+                   discard: bool = True) -> Dict[str, Any]:
     entry = ws.get(doc)
+    if not discard and getattr(entry.document, "modified", False):
+        raise BridgeError("BAD_VALUE", "%s has changes that are not saved"
+                          % entry.handle,
+                          ["save_document first, or leave discard out."])
     ws.close(entry.handle)
     return {"closed": entry.handle,
             "unsaved_changes_dropped": bool(
@@ -845,8 +850,7 @@ def inspect(ws: Workspace, doc: str = "",
     out.update(m)
     valid = shape is not None and not shape.IsNull()
     if valid:
-        from OCP.BRepCheck import BRepCheck_Analyzer
-        valid = bool(BRepCheck_Analyzer(shape).IsValid())
+        valid = kernel.sound(shape)
     out["valid"] = valid
     if entry.doc_type == "assembly" and shape is not None:
         # each part by its own material
@@ -1081,6 +1085,13 @@ def _verdict(found: Dict[str, Any], expected: Dict[str, Any]
             "tolerance": tol}
 
 
+def _last_words(said: Any) -> List[str]:
+    """The end of what a program wrote before it failed."""
+    lines = [s.strip() for s in (said or b"").decode("utf-8", "replace").splitlines()
+             if s.strip()]
+    return ["Blender said: " + " | ".join(lines[-6:])[-600:]] if lines else []
+
+
 @op
 def studio_render(ws: Workspace, doc: str, view="iso", up=None, **options):
     """Render a copy of the active geometry with local Blender Cycles."""
@@ -1095,13 +1106,20 @@ def studio_render(ws: Workspace, doc: str, view="iso", up=None, **options):
     with tempfile.TemporaryDirectory() as folder:
         cmd = studio.prepare(entry, folder, direction, vertical, **options)
         try:
-            run = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except (OSError, subprocess.TimeoutExpired) as exc:
+            # its own empty input: Blender handed the server's, which is a
+            # pipe the agent holds, waited on it until the time ran out
+            run = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired as exc:
+            raise BridgeError("RENDER_FAILED", "Blender was not done in 5 minutes",
+                              ["Fewer samples or a smaller picture is quicker."]
+                              + _last_words(exc.stdout)) from exc
+        except OSError as exc:
             raise BridgeError("RENDER_FAILED", str(exc)) from exc
         image = Path(folder) / "render.png"
         if run.returncode or not image.is_file():
-            raise BridgeError("RENDER_FAILED", "Blender Cycles failed to render this model")
+            raise BridgeError("RENDER_FAILED", "Blender Cycles failed to render this model",
+                              _last_words(run.stdout))
         return dict(doc=entry.handle, revision=entry.revision, direction=direction, up=vertical,
                     png_base64=base64.b64encode(image.read_bytes()).decode("ascii"),
                     engine="Blender Cycles", settings=options)
@@ -1198,10 +1216,15 @@ def _drawn_items(entry: Entry, moment=None) -> List[Dict[str, Any]]:
     give it, down to the parts inside a sub-assembly. ``moment`` is one of
     an animation (core.studio): where things are then, and how solid."""
     d = entry.document
+    from ..core import glb
     if entry.doc_type != "assembly":
+        if getattr(d, "body_appearances", None) or getattr(
+                d, "body_colours", None):
+            # solids with a colour of their own are drawn in it
+            shape_of(entry)
+            return glb.items(d)
         return [{"name": entry.handle, "shape": shape_of(entry),
                  "look": d.material_appearance}]
-    from ..core import glb
     out = glb.drawn_items(d, moment)
     if not out:
         raise BridgeError("NO_BODY", "there is nothing to draw yet")
@@ -2444,11 +2467,62 @@ def call(ws: Workspace, method: str, params: Dict[str, Any]
     return result
 
 
+# what only looks at a document, and so has to see it as it is now
+READS = {"inspect", "measure", "render_view", "studio_render", "bom",
+         "self_check", "export", "find_geometry", "properties",
+         "model_tree", "ports"}
+
+
+def _catch_up(ws: Workspace, params: Dict[str, Any]) -> List[str]:
+    """A document whose linked parameters, or whose parts, were changed in
+    their own files is rebuilt before it is looked at. What changed."""
+    if params.get("expected_revision") is not None:
+        return []
+    from ..core import paramlink
+    try:
+        entry = ws.get(params.get("doc") or "")
+    except BridgeError:
+        return []
+    d = entry.document
+    if entry.doc_type not in ("part", "assembly"):
+        return []
+    was = {p.name: p.expression for p in d.params}
+    files = d.behind() if entry.doc_type == "assembly" else []
+    if not files and not paramlink.stale(d):
+        return []
+    paramlink.refresh(d)
+    d.rebuild()
+    entry.touch()
+    return ["%s is %s, was %s (from %s)" % (
+        p.name, p.expression, was.get(p.name),
+        os.path.basename(p.link_file)) for p in d.params
+        if p.link_file and p.expression != was.get(p.name)] + [
+            "%s changed on disk" % os.path.basename(f) for f in files]
+
+
+def _link_trouble(entry: Entry) -> List[str]:
+    """Linked parameters that no longer find what they link to, in the
+    document and in every file placed in it."""
+    from ..core import paramlink
+    d = entry.document
+    if entry.doc_type not in ("part", "assembly"):
+        return []
+    out = [s for s in paramlink.problems(d)]
+    if entry.doc_type == "assembly":
+        for path in d.files_under():
+            out += ["%s: %s, so it keeps its last value" % (
+                os.path.basename(path), s) for s in paramlink.trouble_in(path)]
+    return out
+
+
 def _call(ws: Workspace, method: str, fn, params: Dict[str, Any]
           ) -> Dict[str, Any]:
     from . import codepolicy
     del codepolicy.pending[:]
+    caught_up = _catch_up(ws, params) if method in READS else []
     result = fn(ws, **params)
+    if caught_up and isinstance(result, dict):
+        result["brought_up_to_date"] = caught_up
     # agent code this call left waiting for the user, for the server to
     # ask about (codepolicy, "asking first"); a dry run kept nothing
     if codepolicy.pending and isinstance(result, dict) and             not result.get("dry_run"):
@@ -2538,6 +2612,7 @@ def _assembly_review(check, findings, passed):
             c["name"] for c in check["failed"]))
     elif rebuild["ok"]:
         passed.append("every constraint holds")
+    findings.extend(check.get("broken_links") or ())
     if inter.get("count"):
         findings.append("%d clash(es) between components: assembly_check "
                         "lists them" % inter["count"])
@@ -2625,6 +2700,10 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
         detail = review(entry, findings, passed)
     else:
         passed.append("nothing to check for a %s yet" % entry.doc_type)
+    if entry.doc_type == "part":
+        from ..core import paramlink
+        paramlink.refresh(entry.document)
+        findings.extend(_link_trouble(entry))
     return {"doc": entry.handle, "revision": entry.revision,
             "ok": not findings, "findings": findings, "passed": passed,
             "details": detail,

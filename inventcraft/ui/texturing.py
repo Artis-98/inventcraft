@@ -217,6 +217,37 @@ def _nodes(face, look, size: float, extent):
     return corners, corner
 
 
+def lifted(face, far: float):
+    """The same face a hair off the part's own, its triangles moved out
+    along their normals.  Two faces in one place are told apart by an
+    offset when they are drawn, but a ray meets whichever rounding says."""
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCP.BRepLib import BRepLib_ToolTriangulatedShape
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.TopAbs import TopAbs_REVERSED
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Pnt
+    place = TopLoc_Location()
+    if BRep_Tool.Triangulation_s(face, place) is None:
+        BRepMesh_IncrementalMesh(face, 0.1, False, 0.3, False)
+    own = TopoDS.Face_s(BRepBuilderAPI_Copy(face, False, True).Shape())
+    tri = BRep_Tool.Triangulation_s(own, place)
+    if tri is None:
+        return face
+    tri = tri.Copy()
+    if not tri.HasNormals():
+        BRepLib_ToolTriangulatedShape.ComputeNormals_s(own, tri)
+    out = -far if own.Orientation() == TopAbs_REVERSED else far
+    for i in range(1, tri.NbNodes() + 1):
+        p, n = tri.Node(i), tri.Normal(i)
+        tri.SetNode(i, gp_Pnt(p.X() + n.X() * out, p.Y() + n.Y() * out,
+                              p.Z() + n.Z() * out))
+    BRep_Builder().UpdateFace(own, tri)
+    return own
+
+
 def mesh(faces, look, size: float, extents):
     """Faces as one lot of triangles; None when there are none."""
     from OCP.Graphic3d import Graphic3d_ArrayOfTriangles

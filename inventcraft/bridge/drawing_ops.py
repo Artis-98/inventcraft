@@ -829,7 +829,10 @@ def review(entry: Entry, findings: List[str], passed: List[str]) -> dict:
     sheets = []
     for link in d.broken_links():
         findings.append("Missing drawing model: " + link.describe())
-    overlaps = manual.overlaps(d)
+    # views on views, tables and the frame are said by _overflow, with
+    # what to do about it
+    overlaps = [row for row in manual.overlaps(d)
+                if not row[1].startswith("view ")]
     if not d.sheets:
         findings.append("Drawing has no sheets")
     for sh in d.live_sheets():

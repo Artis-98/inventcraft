@@ -91,8 +91,9 @@ if len(sys.argv) > 1:
 dialog.reject()
 check("the view is given back", win.view_picker is None)
 brep = os.path.join(WORK, "Welds")
-check("its file is beside the assembly", len(os.listdir(brep)) == 2,
-      os.listdir(brep))
+check("nothing in the assembly's folder before it is saved",
+      not os.path.isdir(brep) and os.path.isfile(
+          win.assembly.component_path(win.assembly.occurrences[-1])))
 win.undo()
 doc = win.assembly
 check("undone, files and all", len(doc.occurrences) == 2

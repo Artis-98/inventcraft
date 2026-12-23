@@ -467,6 +467,9 @@ class AssemblyDocument:
     def __init__(self) -> None:
         self.occurrences: List[Occurrence] = []
         self.constraints: List[AssemblyConstraint] = []
+        # the weld beads laid since the last save, occurrence -> the file
+        # its body is in until then (welds.py)
+        self.beads: Dict[int, str] = {}
         # the assembly's own work planes, axes and points (asm_work)
         self.work: List[Any] = []
         # Part parameters the assembly drives, by their qualified name,
@@ -842,7 +845,8 @@ class AssemblyDocument:
         base = base_dir if base_dir is not None else self.base_dir
         if not base:
             return []
-        return fileformat.check_links(self.components, base)
+        return fileformat.check_links(
+            [o.ref for o in self.occurrences if not o.weld], base)
 
     def resolved_components(self, base_dir: Optional[str] = None
                             ) -> List[tuple]:
@@ -854,6 +858,9 @@ class AssemblyDocument:
     def component_path(self, occurrence: Occurrence,
                        base_dir: Optional[str] = None) -> Optional[str]:
         base = base_dir if base_dir is not None else self.base_dir
+        if occurrence.weld:
+            from .welds import path_of
+            return path_of(self, occurrence)
         if not base:
             # an unsaved assembly has nothing to be relative to, so the stored
             # path is already absolute
@@ -875,6 +882,9 @@ class AssemblyDocument:
         from . import paramlink
         paramlink.refresh(self)
         report.warnings.extend(paramlink.problems(self))
+        if self.patterns:
+            from .asmtools import count_patterns
+            count_patterns(self)
 
         if depth == 0:
             # every part not built yet, built on every core before the
@@ -911,6 +921,7 @@ class AssemblyDocument:
             # library keeps them by date, so a member written just now is
             # read again
         self._drive_inside()
+        self._read_at = {}
         for occurrence in self.occurrences:
             occurrence.error = ""
             occurrence._built = occurrence.state_key
@@ -919,11 +930,19 @@ class AssemblyDocument:
             if occurrence.suppressed:
                 continue
             path = self.component_path(occurrence, base)
+            if path is None and occurrence.weld:
+                continue            # laid when the parts are in place
             if path is None:
                 occurrence.error = ("file not found: %s"
                                     % (occurrence.ref.path or "(no path)"))
                 report.missing.append(occurrence.label)
                 continue
+            if not occurrence.weld and path not in self._read_at:
+                from .parts import stamp_of
+                try:
+                    self._read_at[path] = stamp_of(path)
+                except OSError:
+                    pass
             try:
                 occurrence.shape = self.library.shape(
                     path, depth, state=occurrence.state_key)
@@ -941,6 +960,31 @@ class AssemblyDocument:
         if self.adaptive and depth == 0 and not self._adapting:
             report = self._follow_adaptive(report, base_dir)
         return report
+
+    def files_under(self) -> List[str]:
+        """Every file placed here, however deep."""
+        from .parts import files_under
+        out: List[str] = []
+        for o in self.active():
+            path = None if o.weld else self.component_path(o)
+            if path and path not in out:
+                out.append(path)
+        for path in list(out):
+            out += [p for p in files_under(path) if p not in out]
+        return out
+
+    def behind(self) -> List[str]:
+        """The files placed here that have been written, or whose linked
+        parameters have, since their bodies were read."""
+        from .parts import stamp_of
+        out = []
+        for path, at in getattr(self, "_read_at", {}).items():
+            try:
+                if stamp_of(path) != at:
+                    out.append(path)
+            except OSError:
+                out.append(path)
+        return out
 
     def _open_for_adaptive(self, path: str):
         """A part to move projected lines in, when no window holds it."""
@@ -995,6 +1039,9 @@ class AssemblyDocument:
         """
         started = time.perf_counter()
         base = base_dir if base_dir is not None else self.base_dir
+        if self.patterns:
+            from .asmtools import count_patterns
+            count_patterns(self)
         if any(o.shape is None and not o.error for o in self.active()):
             return self.rebuild(base_dir)
         report = AssemblyReport()
@@ -1176,7 +1223,7 @@ class AssemblyDocument:
             if constraint.id in solved.unsatisfied and not constraint.error:
                 constraint.error = "cannot be satisfied with the others"
 
-        bodies, members = [], []
+        bodies, members, names = [], [], []
         for occurrence in self.active():
             if not occurrence.visible:
                 continue
@@ -1185,11 +1232,13 @@ class AssemblyDocument:
                 continue
             bodies.append(placed)
             members.append(self.component_path(occurrence, base))
+            names.append(occurrence.name)
         self.shape = kernel.compound(bodies) if bodies else None
         # which file each body in that compound came from, in its order, so
         # an assembly placed in another can still show every part in its
         # own colour rather than all of them in one
         self.members = members
+        self.member_names = names
 
         report.placed = sum(1 for o in self.active() if o.shape is not None)
         report.dof = solved.dof
@@ -1819,6 +1868,9 @@ class AssemblyDocument:
             self._make_relative(new_base)
         elif os.path.normcase(previous) != os.path.normcase(new_base):
             self._rebase(previous, new_base)
+        if any(o.weld for o in self.occurrences):
+            from .welds import store
+            store(self, self.path or "", os.path.abspath(written_path))
 
         from . import paramlink
         paramlink.rebase(self, written_path)

@@ -955,9 +955,35 @@ def overlaps(doc, sheets=None):
                 if a[0] < nb[2] and nb[0] < a[2] and a[1] < nb[3] \
                         and nb[1] < a[3]:
                     out.append((sheet.name, "a framed note", na))
+        out += _views_and_tables(doc, sheet, boxes)
         out += _off_the_page(sheet)
         out += _labels_on_dimensions(sheet)
         out += _words_in_the_way(doc, sheet, boxes)
+    return out
+
+
+def _views_and_tables(doc, sheet, views):
+    """Views over the parts list or the title block, and views and tables
+    that run out of the sheet's frame."""
+    from .balloons import _frame
+    out = []
+    frame = _frame(doc, sheet)
+    fixed = [("the parts list" if t.kind == "parts" else "a table", t.box())
+             for t in sheet.parts_lists]
+    held = list(fixed)
+    block = doc.title_blocks.get(sheet.title_block)
+    if block is not None:
+        fixed.append(("the title block", (
+            frame[2] - block.width, frame[1], frame[2],
+            frame[1] + block.height)))
+    for name, _view, box in views:
+        out += [(sheet.name, name, what) for what, there in fixed
+                if min(box[2], there[2]) - max(box[0], there[0]) > 0.5
+                and min(box[3], there[3]) - max(box[1], there[1]) > 0.5]
+    for name, box in [(n, b) for n, _v, b in views] + held:
+        if box[0] < frame[0] - 0.5 or box[1] < frame[1] - 0.5 \
+                or box[2] > frame[2] + 0.5 or box[3] > frame[3] + 0.5:
+            out.append((sheet.name, name, "the edge of the sheet"))
     return out
 
 

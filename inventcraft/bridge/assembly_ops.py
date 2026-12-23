@@ -282,6 +282,15 @@ class AssemblyResolver:
     def resolve(self, ref: Any, what: str = "ref",
                 allow: Tuple[str, ...] = ("face", "edge", "vertex")
                 ) -> "refs.Resolved":
+        if isinstance(ref, (list, tuple)) and len(ref) == 3 and all(
+                isinstance(c, (int, float)) and not isinstance(c, bool)
+                for c in ref):
+            # a point in the assembly, as a part takes one of its own
+            if "point" not in allow:
+                raise BridgeError("BAD_REF", "%s: a point is not a face or "
+                                  "edge" % what)
+            return refs.Resolved(json.dumps(list(ref)), "point",
+                                 [refs._vertex(ref)], "given")
         got = self.locate(ref, what, allow=allow, inside=True)
         if got.frame is not None:
             raise BridgeError(
@@ -1328,11 +1337,8 @@ def _opened(d, a: int, b: int, min_volume: float, cache: Dict[str, Any]
                    for k in range(3)):
                 continue
             try:
-                common = kernel.boolean(sp, sq, "intersect")
-                vol = kernel.volume(common)
-            except Exception as exc:                    # noqa: BLE001
-                if "removed all material" in str(exc):
-                    continue
+                common, vol = kernel.overlap(sp, sq)
+            except Exception:                           # noqa: BLE001
                 return None
             if vol > min_volume:
                 out.append((p, q, common, vol))
@@ -1449,13 +1455,8 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         if progress:
             progress(at, len(near), "%s / %s" % (names[a], names[b]))
         try:
-            common = kernel.boolean(placed[a], placed[b], "intersect")
-            vol = (kernel.volume(common)
-                   if common is not None and not common.IsNull()
-                   else 0.0)
-        except Exception as exc:                     # noqa: BLE001
-            if "removed all material" in str(exc):
-                continue                       # nothing in common
+            common, vol = kernel.overlap(placed[a], placed[b])
+        except Exception:                            # noqa: BLE001
             failed.append("%s / %s" % (names[a], names[b]))
             continue
         if vol <= min_volume:
@@ -1592,6 +1593,9 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
         "occurrences": occurrences, "failed": failed,
         "redundant": redundant, "solver": report.solver,
         "rebuild": report_info(report)}
+    broken = ops._link_trouble(entry)
+    if broken:
+        out["broken_links"] = broken
     if loose:
         out["free"] = {o["name"]: o["dof"] for o in occurrences
                        if o["name"] in loose}
@@ -1617,12 +1621,15 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
             inter["count"], "" if inter["count"] == 1 else "s"))
         if inter.get("threads"):
             bits.append("%d screwed in" % inter["threads"]["count"])
+    if broken:
+        bits.append("%d broken parameter link%s: %s" % (
+            len(broken), "" if len(broken) == 1 else "s", broken[0]))
     if inter is not None and inter.get("not_tested"):
         bits.append("INCOMPLETE: %d pairs not tested, next start=%d"
                     % (inter["not_tested"], inter["next_start"]))
     if inter is not None and inter.get("failed"):
         bits.append("%d pairs could not be tested" % len(inter["failed"]))
-    out["ok"] = (report.ok and not failed
+    out["ok"] = (report.ok and not failed and not broken
                  and (inter is None
                       or (inter["count"] == 0 and inter["complete"]
                           and not inter.get("failed"))))
@@ -1856,6 +1863,10 @@ def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
         d.modified = True
         entry.touch()
     report = d.last_report
+    if len(answers) > 12:
+        # a long batch says what was done, and how it all stands, once
+        for row in answers:
+            row["summary"] = row["summary"].split(" | ")[0]
     return {"doc": entry.handle, "revision": entry.revision,
             "dry_run": bool(dry_run), "steps": answers,
             "summary": "%s %d step%s | %s | %s" % (

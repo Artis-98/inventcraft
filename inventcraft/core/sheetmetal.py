@@ -308,11 +308,15 @@ def unfold(shape: TopoDS_Shape, k_factor: float = 0.44,
                             order.append((child, child_where))
                             queue.append((child, child_where))
 
+    from .sheet import through_face
     flat_faces = []
+    pockets = 0
     for face, where in order:
         if _kind(face) != GeomAbs_Plane:
             continue
-        moved = BRepBuilderAPI_Transform(face, where, True).Shape()
+        whole, closed = through_face(solid, TopoDS.Face_s(face))
+        pockets += closed
+        moved = BRepBuilderAPI_Transform(whole, where, True).Shape()
         flat_faces.append(moved)
     flat_faces.extend(strips)
     on_xy = _merge_flat([BRepBuilderAPI_Transform(f, to_xy, True).Shape()
@@ -330,6 +334,11 @@ def unfold(shape: TopoDS_Shape, k_factor: float = 0.44,
             "the body cannot be laid flat: it has a corner that is not a "
             "bend (sharp, or not round), or it is not all one thickness")
     result.bend_info = infos
+    if pockets:
+        result.left_out.append(
+            "%d pocket%s not go through, and %s not in the flat pattern" % (
+                pockets, " does" if pockets == 1 else "s do",
+                "is" if pockets == 1 else "are"))
     # Under that much it is laid flat, but what is missing is said.  A bend
     # is a little more or less in the flat than in the part, at the
     # K-factor: taken back out, so a small lip shows for what it is

@@ -2631,15 +2631,25 @@ class MainWindow(QtWidgets.QMainWindow):
                    if d.material != name]
         if not name or not targets:
             return
+        resized = []
         for _oid, document in targets:
             document.push_undo()
+            was = getattr(document, "_screw_key", str)()
             document.material = name
+            if getattr(document, "_screw_key", str)() != was:
+                resized.append(document)
             # the density moves with it, so anything holding an override
             # from an older file has to let go or the mass will not follow
             document._density_override = None
             document.modified = True
+        for document in resized:
+            # a hole for a screw is printed bigger and machined to size
+            if document is not self.document:
+                document.rebuild()
         self._after_material_set(targets)
         self._material_changed()
+        if resized:
+            self.rebuild(keep_camera=True)
         document = targets[0][1]
         if len(targets) > 1:
             self.status_message.setStyleSheet("")
@@ -6604,6 +6614,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.push_undo()
 
         feature = cls()
+        if cls is HoleFeature:
+            feature.process = "auto"        # by the part's material
         sketches = self.document.sketch_features()
         if cls in needs_sketch:
             # profile-driven features start blank on purpose - the user picks

@@ -236,7 +236,8 @@ CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
     "hole": {"hole_type": ("simple", "counterbore", "countersink", "bearing",
                            "clearance", "tapped", "forming", "insert", "nut"),
-             "screw_fit": ("close", "normal", "loose")},
+             "screw_fit": ("close", "normal", "loose"),
+             "process": ("auto", "print", "machine")},
     "flange": {"position": ("inside", "adjacent"),
                "relief": ("trim", "round", "square", "tear")},
     "corner_seam": {"relief": ("trim", "round", "square", "tear")},
@@ -448,7 +449,8 @@ TREE_OPS = {
               "feature; refused if others use it, unless dependents is "
               "\"remove\"",
     "move": "{op, feature, before?|after?: feature, to?: index|\"end\"}: "
-            "reorder the tree",
+            "reorder the tree. Without feature it is the Move feature: "
+            "{op, dx?, dy?, dz?, rx?, ry?, rz?} moves the solid",
 }
 
 

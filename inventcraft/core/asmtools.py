@@ -26,6 +26,15 @@ from .constraints3d import (ANGLE, AXIS, FLUSH, INSERT, MATE, PLANE, Frame,
 # --------------------------------------------------------------------------
 
 
+def count_text(value: Any) -> Any:
+    """A count as it is kept: a whole number, or the expression typed."""
+    text = str(value).strip()
+    try:
+        return int(round(float(text)))
+    except ValueError:
+        return text
+
+
 @dataclass
 class ComponentPattern:
     """Copies of components in a row, a grid or round an axis, that
@@ -36,10 +45,11 @@ class ComponentPattern:
     name: str = "Component Pattern"
     kind: str = "rect"                      # rect or circ
     sources: List[int] = field(default_factory=list)
-    count: int = 2
+    # how many, a number or an expression of the assembly's parameters
+    count: Any = 2
     spacing: str = "20"
     direction: Tuple[float, float, float] = (1.0, 0.0, 0.0)
-    count2: int = 1
+    count2: Any = 1
     spacing2: str = "20"
     direction2: Tuple[float, float, float] = (0.0, 1.0, 0.0)
     # round an axis: through origin along axis, the angle all of them
@@ -52,15 +62,14 @@ class ComponentPattern:
     members: List[List[int]] = field(default_factory=list)
 
     def places(self) -> int:
-        if self.kind == "circ":
-            return max(int(self.count), 1)
-        return max(int(self.count), 1) * max(int(self.count2), 1)
+        """How many there are now, the originals included."""
+        return len(self.members) + 1
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "name": self.name, "kind": self.kind,
-                "sources": list(self.sources), "count": int(self.count),
+                "sources": list(self.sources), "count": self.count,
                 "spacing": self.spacing, "direction": list(self.direction),
-                "count2": int(self.count2), "spacing2": self.spacing2,
+                "count2": self.count2, "spacing2": self.spacing2,
                 "direction2": list(self.direction2),
                 "origin": list(self.origin), "axis": list(self.axis),
                 "angle": self.angle,
@@ -71,9 +80,9 @@ class ComponentPattern:
         return cls(int(d.get("id", 0)), str(d.get("name", "")),
                    str(d.get("kind", "rect")),
                    [int(i) for i in d.get("sources") or []],
-                   int(d.get("count", 2)), str(d.get("spacing", "20")),
+                   count_text(d.get("count", 2)), str(d.get("spacing", "20")),
                    tuple(float(c) for c in d.get("direction", (1, 0, 0))),
-                   int(d.get("count2", 1)), str(d.get("spacing2", "20")),
+                   count_text(d.get("count2", 1)), str(d.get("spacing2", "20")),
                    tuple(float(c) for c in d.get("direction2", (0, 1, 0))),
                    tuple(float(c) for c in d.get("origin", (0, 0, 0))),
                    tuple(float(c) for c in d.get("axis", (0, 0, 1))),
@@ -527,6 +536,20 @@ def bolted_size(a, b) -> str:
                     <= CLEARANCE[size][2] + 0.05) else ""
 
 
+def screw_in_clearance(a, b) -> bool:
+    """A screw's shank and a hole no bigger than the loosest clearance
+    hole for that size (ISO 273, and what a printed one has more)."""
+    from .generators import CLEARANCE, NOMINAL
+    from .holes import PRINT_ALLOWANCE
+    if {a.kind, b.kind} != {portlib.SHAFT, portlib.BORE}:
+        return False
+    shaft, bore = (a, b) if a.kind == portlib.SHAFT else (b, a)
+    size = next((n for n, d in NOMINAL.items()
+                 if abs(d - shaft.diameter) < 0.02), "")
+    return bool(size) and shaft.diameter < bore.diameter <= \
+        CLEARANCE[size][2] + PRINT_ALLOWANCE + 0.05
+
+
 def world(occurrence, port: portlib.Port) -> portlib.Port:
     """A port where the component sits."""
     p = occurrence.placement
@@ -678,7 +701,10 @@ def fit_candidates(doc, moving_id: int, target_id: int = 0, slack: float = 1.0,
                 locating = align_bores and pa.kind == pb.kind == portlib.BORE
                 if not locating and not portlib.fits(pa, pb):
                     continue
+                # a screw's standard hole may be wider than the usual slack,
+                # never than a tighter one that was asked for
                 if (abs(pa.diameter - pb.diameter) > slack
+                        and (slack < 1.0 or not screw_in_clearance(pa, pb))
                         and not (locating and bolted_size(pa, pb))):
                     continue
                 distance = math.dist(wa.origin, wb.origin)
@@ -876,6 +902,10 @@ def stack(doc, source_id: int, count: int, axis: str = "Z",
 
 # ------------------------------------------------------------- patterns
 
+def _count(value: Any, scope) -> int:
+    return max(int(round(_eval(value, scope, 1.0))), 1)
+
+
 def _transforms(doc, pattern: ComponentPattern
                 ) -> List[Tuple[np.ndarray, np.ndarray]]:
     """Each place after the first as (rotation, translation) in the
@@ -884,7 +914,7 @@ def _transforms(doc, pattern: ComponentPattern
     out = []
     if pattern.kind == "circ":
         total = _eval(pattern.angle, scope, 360.0)
-        n = max(int(pattern.count), 1)
+        n = _count(pattern.count, scope)
         share = total / n if abs(abs(total) - 360.0) < 1e-6 else \
             total / max(n - 1, 1)
         axis = np.asarray(portlib._unit(pattern.axis))
@@ -898,8 +928,9 @@ def _transforms(doc, pattern: ComponentPattern
     s2 = _eval(pattern.spacing2, scope, 20.0)
     d1 = np.asarray(portlib._unit(pattern.direction))
     d2 = np.asarray(portlib._unit(pattern.direction2))
-    for j in range(max(int(pattern.count2), 1)):
-        for i in range(max(int(pattern.count), 1)):
+    along = _count(pattern.count, scope)
+    for j in range(_count(pattern.count2, scope)):
+        for i in range(along):
             if i == 0 and j == 0:
                 continue
             out.append((np.eye(3), d1 * s1 * i + d2 * s2 * j))
@@ -937,7 +968,7 @@ def pattern_components(doc, sources: Sequence[int], kind: str = "rect",
     for key, value in values.items():
         if not hasattr(pattern, key):
             raise ValueError("a component pattern has no %s" % key)
-        if key in ("spacing", "spacing2", "angle"):
+        if key in ("spacing", "spacing2", "angle", "count", "count2"):
             must_work_out(doc, value, key)
         setattr(pattern, key, value)
     pattern.name = "Component Pattern %d" % (len(doc.patterns) + 1)
@@ -965,6 +996,25 @@ def update_pattern(doc, pattern: ComponentPattern) -> None:
         pattern.members.append(row)
     place_patterns(doc)
     doc.modified = True
+
+
+def count_patterns(doc) -> None:
+    """Copies made or dropped where a count is an expression and what it
+    comes to has changed."""
+    from .params import ExpressionError, evaluate
+    scope = doc.params.scope()
+    for pattern in list(doc.patterns):
+        typed = [v for v in (pattern.count, pattern.count2)
+                 if isinstance(v, str)]
+        try:
+            for text in typed:
+                evaluate(text, scope)
+        except ExpressionError:
+            continue            # a name that has gone: left as it is
+        if typed and len(_transforms(doc, pattern)) != len(pattern.members):
+            was = doc.modified
+            update_pattern(doc, pattern)
+            doc.modified = was
 
 
 def place_patterns(doc) -> None:
@@ -1157,6 +1207,12 @@ def _mirrored_part(doc, occ, path: str, folder: str) -> str:
     feature = ImportFeature()
     feature.path = os.path.abspath(body)
     feature.name = stem + " Mirrored"
+    if path and not occ.state_key and getattr(occ, "_uncut", None) is None \
+            and os.path.normcase(path) != os.path.normcase(target):
+        # it follows its original, unless what was mirrored is not what
+        # that file builds: a state of it, or cut in the assembly
+        feature.mirror_of = fileformat.relative_path(
+            os.path.abspath(path), os.path.abspath(folder))
     part.add_feature(feature)
     try:
         source = Document.load(path) if path else None
@@ -1167,6 +1223,7 @@ def _mirrored_part(doc, occ, path: str, folder: str) -> str:
         part.properties.update(source.properties)
     part.properties["Description"] = (part.properties.get("Description")
                                       or stem) + ", mirrored"
+    part.path = target
     part.rebuild()
     part.save(target)
     return target
@@ -1223,6 +1280,9 @@ def _rebind(doc, attachment, occ) -> bool:
         attachment.frame = port.frame()
         return True
     if attachment.named:
+        return True
+    if attachment.text.startswith("origin."):
+        # the part's own origin: every part has one, in the same place
         return True
     old = attachment.frame
     pool = kernel.edges(occ.shape) if attachment.kind == "edge" \

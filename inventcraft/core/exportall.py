@@ -69,7 +69,7 @@ def export_all(document, folder: str, kinds: Sequence[str] = KINDS,
         if kind == "step":
             path = base + ".step"
             if is_assembly:
-                fileio.write_step(shape, path)
+                fileio.write_step_document(document, path)
             else:
                 fileio.write_step_parts(parts, path)
             written.append(path)

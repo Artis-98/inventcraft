@@ -209,7 +209,10 @@ class _Temp:
                     "rules and no Thickness parameter",
                     ["sheet_rules(thickness=1.5, bend_radius=1.5, "
                      "k_factor=0.44) converts it; build sheet_face and "
-                     "flange features first."])
+                     "flange features first.",
+                     "A plain flat plate needs none of that: cam_sheet("
+                     "action=\"create\"), add_part and dxf give its cutting "
+                     "outline."])
             d.sheet_metal = sheetmetal.SheetMetalDefaults(
                 "Thickness", "BendRadius" if "BendRadius" in d.params.names()
                 else "Thickness", sheetmetal.DEFAULT_K)

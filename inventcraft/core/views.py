@@ -1355,8 +1355,9 @@ class Generator:
         # can be seen: the first of eight bolts may be behind a plate
         held: Dict[str, List] = {}
         for occurrence in occurrences:
-            if occurrence.suppressed or not occurrence.visible:
-                continue
+            if occurrence.suppressed or not occurrence.visible \
+                    or occurrence.weld:
+                continue        # a weld bead is on no list, so has no number
             placed = occurrence.placed()
             if placed is None:
                 continue

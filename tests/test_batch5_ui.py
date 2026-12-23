@@ -192,7 +192,7 @@ check("Stack makes three", sum(1 for o in doc.occurrences
 print("Pattern and Mirror")
 pick(w.id)
 dlg = tools.pattern()
-dlg.count.setValue(2)
+dlg.count.setText("2")
 dlg.spacing.setText("30")
 dlg._ok()
 pump()

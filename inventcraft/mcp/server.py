@@ -430,7 +430,8 @@ def _impact(rows):
             key = os.path.normcase(os.path.normpath(row["path"]))
             by_path.setdefault(key, []).append(row["doc"])
     for row in rows:
-        for ref in row.get("references", []):
+        for ref in row.get("references", []) + row.get(
+                "parameter_links", []):
             ref["open_docs"] = by_path.get(os.path.normcase(ref["path"]), [])
             for handle in ref["open_docs"]:
                 consumers.setdefault(handle, set()).add(row["doc"])
@@ -653,9 +654,10 @@ async def pack_and_go(ctx: Context, path: str, doc: str = "",
 
 
 @server.tool(annotations=DROPS)
-def close_document(doc: str = "") -> Any:
-    """Close a document in the host. Unsaved changes are dropped."""
-    result = _call("close_document", doc=doc or None)
+def close_document(doc: str = "", discard: bool = True) -> Any:
+    """Close a document in the host. Unsaved changes are dropped;
+    discard=false refuses to drop them."""
+    result = _call("close_document", doc=doc or None, discard=discard)
     if isinstance(result, dict):
         _seen.pop(result.get("closed", ""), None)
     return result
@@ -1009,6 +1011,7 @@ Tree ops:
 {"op":"edit","feature":"Extrude1","set":{"distance":"t*2"}}
 {"op":"remove","feature":"Fillet1"}   (refused if used; "dependents":"remove")
 {"op":"move","feature":"Fillet1","after":"Hole1"}  (or "before", "to":"end")
+{"op":"move","dx":5}   (no feature: moves the solid, as Move does)
 {"op":"properties","appearance":"#c8102e"}  (or material, props)
 
 Sketches:

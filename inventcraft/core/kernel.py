@@ -730,10 +730,17 @@ PARALLEL_FROM = 64
 def sound(shape: TopoDS_Shape) -> bool:
     """Whether a shape passes OpenCASCADE's validity check, worked out on
     every core: its faces and edges are checked side by side."""
-    try:
-        return BRepCheck_Analyzer(shape, True, True).IsValid()
-    except TypeError:
-        return BRepCheck_Analyzer(shape).IsValid()
+    def check(what) -> bool:
+        try:
+            return BRepCheck_Analyzer(what, True, True).IsValid()
+        except TypeError:
+            return BRepCheck_Analyzer(what).IsValid()
+    if check(shape):
+        return True
+    # The triangles it was drawn with are checked along with it, and those
+    # say nothing of the solid: without them, once more
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    return check(BRepBuilderAPI_Copy(shape, True, False).Shape())
 
 
 def check(shape: TopoDS_Shape, what: str) -> TopoDS_Shape:
@@ -4635,6 +4642,104 @@ def _face_plane(face: TopoDS_Shape):
     return (loc.X(), loc.Y(), loc.Z()), n
 
 
+def common_volume(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+    """How much two solids share; touching is nothing."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    return volume(BRepAlgoAPI_Common(a, b).Shape())
+
+
+def overlap(a: TopoDS_Shape, b: TopoDS_Shape
+            ) -> Tuple[Optional[TopoDS_Shape], float]:
+    """What two solids share and how much, (None, 0.0) when they do not.
+
+    Two surfaces that lie on each other, a taper in its own taper or a
+    hose in a sleeve of its size, can come back from the boolean as a
+    whole part, or as a skin with no thickness to it.  So what it says is
+    looked at: a piece no thicker than a skin is touching, and one with
+    not a point of it in both parts is not there."""
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+    try:
+        common = boolean(a, b, "intersect")
+    except KernelError as exc:
+        if "removed all material" in str(exc):
+            return None, 0.0
+        raise
+    if common is None or common.IsNull():
+        return None, 0.0
+    size = volume(common)
+    if size <= 0.0:
+        return None, 0.0
+    sides = [[BRepClass3d_SolidClassifier(s) for s in solids(shape)]
+             for shape in (a, b)]
+
+    def inside(checks, point) -> bool:
+        for check in checks:
+            check.Perform(point, 1e-6)
+            if check.State() == TopAbs_IN:
+                return True
+        return False
+
+    real, left_out = [], False
+    for piece in solids(common) or [common]:
+        held = abs(volume(piece))
+        if held <= 0.0:
+            continue
+        skin = 2.0 * held / max(surface_area(piece), 1e-12)
+        there = skin > TOUCHING
+        if there:
+            own = [BRepClass3d_SolidClassifier(piece)]
+            box = bounding_box(piece)
+            seen = 0
+            there = False
+            # spread evenly, and the same ones every time (R3 sequence)
+            for i in range(1, 200):
+                p = gp_Pnt(*[box[k] + (box[k + 3] - box[k]) * (
+                    (0.5 + i * step) % 1.0) for k, step in enumerate(
+                        (0.8191725134, 0.6710436067, 0.5497004779))])
+                if not inside(own, p):
+                    continue
+                seen += 1
+                if inside(sides[0], p) and inside(sides[1], p):
+                    there = True
+                    break
+                if seen >= 12:
+                    break
+            if not seen:
+                # nothing of it was hit: thin, or a skin closed on itself.
+                # Surfaces that near each other taken for one tell which
+                there = _loose_common(a, b) > 1e-6
+        if there:
+            real.append(piece)
+        else:
+            left_out = True
+    if not real:
+        return None, 0.0
+    if not left_out:
+        return common, size
+    kept = real[0] if len(real) == 1 else compound(real)
+    return kept, volume(kept)
+
+
+def _loose_common(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+    """The volume two solids share when surfaces within a micron of each
+    other are the same surface."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.TopTools import TopTools_ListOfShape
+    one, two = TopTools_ListOfShape(), TopTools_ListOfShape()
+    one.Append(a)
+    two.Append(b)
+    algo = BRepAlgoAPI_Common()
+    algo.SetArguments(one)
+    algo.SetTools(two)
+    algo.SetFuzzyValue(1e-3)
+    algo.Build()
+    return volume(algo.Shape()) if algo.IsDone() else math.inf
+
+
+TOUCHING = 2e-3         # mm: an overlap no thicker than this is touching
+
+
 def translate(shape: TopoDS_Shape, delta: Sequence[float]) -> TopoDS_Shape:
     t = gp_Trsf()
     t.SetTranslation(vec(delta))
@@ -4835,13 +4940,29 @@ def wrap_to_cylinder(profile: TopoDS_Shape, plane: SketchPlane,
 
     centre = shape_centre(profile)
     # where the profile's middle meets the cylinder, square to the axis
-    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(centre))
+    meets = centre
+    off = [centre[i] - loc.Coord(i + 1) for i in range(3)]
+    along = sum(o * a for o, a in zip(off, axis_dir))
+    off = [o - along * a for o, a in zip(off, axis_dir)]
+    facing = sum(n * a for n, a in zip(plane.normal, axis_dir))
+    facing = [n - facing * a for n, a in zip(plane.normal, axis_dir)]
+    size = math.sqrt(sum(c * c for c in facing))
+    sideways = 0.0
+    if size > 1e-9 and abs(sum(o * f for o, f in zip(off, facing))) / size \
+            < radius * (1.0 - 1e-6):
+        # a sketch plane that cuts the cylinder, through its axis say: from
+        # there every side is as near, and it goes on the one it looks at
+        facing = [c / size for c in facing]
+        meets = tuple(loc.Coord(i + 1) + along * axis_dir[i]
+                      + radius * facing[i] for i in range(3))
+        sideways = 1.0
+    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(meets))
     # the seam turned to the far side, so lettering that runs across where
     # the cylinder's own seam was is not cut in two and partly lost
     from OCP.gp import gp_Cylinder
     cylinder = gp_Cylinder(cylinder.Position().Rotated(axis, u0 - math.pi),
                            radius)
-    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(centre))
+    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(meets))
     # across the axis on the sketch plane is round it; along it is along
     across = [axis_dir[1] * plane.normal[2] - axis_dir[2] * plane.normal[1],
               axis_dir[2] * plane.normal[0] - axis_dir[0] * plane.normal[2],
@@ -4864,6 +4985,8 @@ def wrap_to_cylinder(profile: TopoDS_Shape, plane: SketchPlane,
     du = (ahead.X() - here.X(), ahead.Y() - here.Y(), ahead.Z() - here.Z())
     way = (1.0 if du[0] * across[0] + du[1] * across[1]
            + du[2] * across[2] >= 0 else -1.0)
+    # a sketch off to one side starts as far round as it is off
+    u0 += way * sideways * sum(o * a for o, a in zip(off, across)) / radius
 
     def uv_of(p):
         r = [p[i] - centre[i] for i in range(3)]
@@ -5027,6 +5150,11 @@ def emboss_tool(profile: TopoDS_Shape, plane: SketchPlane,
                 kept.append(piece)
         if not kept:
             raise KernelError("the profile does not meet the face")
+        sides = [plane.distance_to(shape_centre(p)) for p in kept]
+        if min(sides) < 0.0 < max(sides):
+            # a sketch plane inside the part has a near side both ways: it
+            # goes on the one the sketch looks at
+            kept = [p for p, side in zip(kept, sides) if side > 0.0]
         tool = kept[0] if len(kept) == 1 else compound(kept)
     return tool
 
