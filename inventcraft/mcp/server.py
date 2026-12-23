@@ -61,7 +61,7 @@ Guides are resources: ic://guide/workflow first, ic://guide the list
 skeleton, assemblies, drawings, model-states, branches, explore, import,
 safety, errors). Prompts (design-part, ...) walk whole jobs. Assemblies: place_component(),
 constrain(), assembly_check(), bom(). Variants: model_states(), branch(),
-evaluate(), optimise(). STEP to a tree: recognize(), parametrize().
+evaluate(), optimise(). Does it hold: simulate(). STEP to a tree: recognize(), parametrize().
 Exploded views and assembly PDFs: read ic://guide/making. If explode()
 and manual() are missing, start the server with --tools +making. For
 individual instruction views, start with --tools +making,+drawing.
@@ -2442,6 +2442,52 @@ def model_annotation(action: str = "list", doc: str = "",
                  characteristic=characteristic, datums=datums,
                  expected_revision=None if action in ("list", "comments")
                  else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
+def simulate(action: str = "run", doc: str = "", study: str = "",
+             supports: Optional[List[Dict[str, Any]]] = None,
+             loads: Optional[List[Dict[str, Any]]] = None,
+             gravity: Any = None, fineness: Optional[float] = None,
+             refine: Optional[int] = None,
+             leave_out: Optional[List[str]] = None, show: str = "mises",
+             view: Any = "iso", scale: Optional[float] = None,
+             width: int = 800, height: int = 600,
+             picture: bool = True) -> Any:
+    """Static stress analysis (FEA) of a part or a whole assembly: does it
+    hold, where is it worst, how far does it bend. Say what holds it and
+    what pushes on it; get the highest stress, safety factor against
+    yield, displacement, reactions, which parts are connected, and a
+    stress picture. The study is kept with the document, where the user
+    opens it under Environments, Static Simulation.
+
+    action: run (sets what is given, then solves), set, list, remove.
+    supports [{kind: fixed | pin (a round face; holds: any of radial,
+    axial, tangential) | frictionless (slides along its face), refs:
+    [faces or edges; in an assembly "Bracket:1/<ref>"], name?}].
+    loads [{kind: force N | pressure MPa | moment N m | bearing N (a shaft
+    pressing in its hole), refs, value (number or expression), direction
+    [x,y,z] or "-Z" (left out: into the face), flip?, name?}].
+    gravity true, or which way is down. fineness 1 suits the model, 2 is
+    elements half the size. refine 1 to 4: finer until the stress settles.
+    leave_out: components not to include.
+    show: mises, first, third, displacement, x, y, z or safety; scale:
+    how much the bending is exaggerated (0 none, left out: to be seen).
+
+    Set materials first. Touching parts count as fully welded. Read
+    ic://guide/simulation before trusting a number."""
+    result = _call("simulate", action=action, doc=doc or None, study=study,
+                   supports=supports, loads=loads, gravity=gravity,
+                   fineness=fineness, refine=refine, leave_out=leave_out,
+                   show=show, view=view, scale=scale,
+                   width=min(int(width), safety.MAX_IMAGE_SIDE),
+                   height=min(int(height), safety.MAX_IMAGE_SIDE),
+                   picture_too=picture,
+                   expected_revision=None if action == "list"
+                   else _changing(doc))
+    if isinstance(result, dict) and "png_base64" in result:
+        return _picture(result)
+    return result
 
 
 @server.tool(annotations=CHANGE)

@@ -2622,6 +2622,7 @@ from . import plugin_ops  # noqa: E402,F401
 from . import impact_ops  # noqa: E402,F401
 from . import thread_ops  # noqa: E402,F401
 from . import studio_ops  # noqa: E402,F401
+from . import simulation_ops  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- self check

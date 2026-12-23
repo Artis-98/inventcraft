@@ -47,6 +47,7 @@ passed `keep_partial`.
 | `BAD_VIEW` | render_view() was given a view it does not know. | iso, front, back, left, right, top, bottom, or [x,y,z]. |
 | `BUILD_FAILED` | A part of a build_project failed, so it was not written; the others were. | Fix that part and send only it, with overwrite. |
 | `CANCELLED` | The user pressed Stop in the app, so the request was dropped before it ran or rolled back while it ran. | Nothing was kept. Ask the user what they want before trying again. |
+| `CANNOT_SOLVE` | A static study has no answer as it is set up. | The message says why: what is held too little and how it gets away, or a mesh too fine. Correct the study with the same call. |
 | `CODE_NOT_ALLOWED` | This client cannot ask the user to allow agent code, so a script does not run. | Build with ordinary ops; a code op lands and waits for the user to allow it in the app. |
 | `CODE_OFF` | The server was started with --code off (or --no-code), so agent code does not run. | Build with ordinary ops, or ask the user to restart the server with code on. |
 | `CONFIRM_REQUIRED` | Writing over an existing file that keeps no old version of itself: the user must agree first. | Ask the user; then repeat the call with overwrite=true and confirm=true. |

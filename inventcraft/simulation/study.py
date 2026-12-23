@@ -19,6 +19,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -495,6 +497,8 @@ class Job:
     data: Dict[str, Any]
     bodies: List[Body]
     notes: List[str]
+    # which bodies touch, by name, when there are several
+    connected: Optional[List[List[str]]] = None
 
 
 def _joined(bodies: List[Body], notes: List[str]):
@@ -538,15 +542,24 @@ def _joined(bodies: List[Body], notes: List[str]):
     return whole, owner, images
 
 
-def _touching(whole, owner: List[int]) -> int:
-    """How many faces two bodies share: the joints that were found."""
+def _touching(whole, owner: List[int]) -> Dict[Tuple[int, int], int]:
+    """Which bodies share faces, and how many: the joints found."""
     from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID
     from OCP.TopExp import TopExp
     from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
     held = TopTools_IndexedDataMapOfShapeListOfShape()
     TopExp.MapShapesAndAncestors_s(whole, TopAbs_FACE, TopAbs_SOLID, held)
-    return sum(1 for i in range(1, held.Extent() + 1)
-               if held.FindFromIndex(i).Extent() > 1)
+    solids = kernel.solids(whole)
+    out: Dict[Tuple[int, int], int] = {}
+    for i in range(1, held.Extent() + 1):
+        both = list(held.FindFromIndex(i))
+        if len(both) < 2:
+            continue
+        ends = sorted({owner[n] for n, s in enumerate(solids)
+                       if any(s.IsSame(b) for b in both)})
+        if len(ends) == 2:
+            out[tuple(ends)] = out.get(tuple(ends), 0) + 1
+    return out
 
 
 def _points_along(edge) -> List[List[float]]:
@@ -681,8 +694,12 @@ def prepare(document, study: Study, folder: str) -> Job:
             "constraints": supports, "loads": loads,
             "gravity": (down / np.linalg.norm(down) * GRAVITY).tolist()
             if study.gravity else None}
+    connected = None
     if len(bodies) > 1:
-        joints = _touching(whole, owner)
+        pairs = _touching(whole, owner)
+        joints = sum(pairs.values())
+        connected = [[bodies[a].name, bodies[b].name]
+                     for a, b in sorted(pairs)]
         notes.append("%d bodies, taken as one piece where they touch "
                      "(%d %s shared)" % (len(bodies), joints,
                                           "face" if joints == 1
@@ -691,7 +708,7 @@ def prepare(document, study: Study, folder: str) -> Job:
     with open(os.path.join(folder, "job.json"), "w",
               encoding="utf-8") as fh:
         json.dump(data, fh)
-    return Job(folder, data, bodies, notes)
+    return Job(folder, data, bodies, notes, connected)
 
 
 # --------------------------------------------------------------- running
@@ -845,6 +862,7 @@ def read(folder: str, study: str, job: Job) -> Result:
     if not said.pop("ok"):
         raise StudyError(said.get("why", "no answer"))
     said["notes"] = job.notes + said["notes"]
+    said["connected"] = job.connected
     with np.load(os.path.join(folder, "result.npz")) as data:
         got = {k: data[k] for k in data.files}
     limits = np.array([b["yield"] for b in job.data["bodies"]])[got["body"]]
@@ -852,19 +870,21 @@ def read(folder: str, study: str, job: Job) -> Result:
 
 
 def run(document, study: Study, say: Callable[[str], None] = lambda t: None,
-        started: Callable[[Solving], None] = lambda s: None) -> Result:
-    """The whole of it: joined, meshed, solved, read back."""
+        started: Callable[[Solving], None] = lambda s: None,
+        longest: float = 0.0) -> Result:
+    """The whole of it: joined, meshed, solved, read back; given up after
+    ``longest`` seconds when that is not 0."""
     folder = tempfile.mkdtemp(prefix="ic_study_")
     try:
         say("Joining the bodies")
         job = prepare(document, study, folder)
-        return solve(job, study, say, started)
+        return solve(job, study, say, started, longest)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
 
 def solve(job: Job, study: Study, say=lambda t: None,
-          started=lambda s: None) -> Result:
+          started=lambda s: None, longest: float = 0.0) -> Result:
     """The job run, and again on finer meshes if the study asks for it.
     Touches no model, so it can be on a thread of its own."""
     missing = available()
@@ -872,6 +892,7 @@ def solve(job: Job, study: Study, say=lambda t: None,
         raise StudyError(missing)
     best: Optional[Result] = None
     tried: List[Dict[str, float]] = []
+    began = time.monotonic()
     for turn in range(max(0, min(4, study.refine)) + 1):
         for name in ("result.json", "result.npz"):
             path = os.path.join(job.folder, name)
@@ -882,10 +903,26 @@ def solve(job: Job, study: Study, say=lambda t: None,
             json.dump(job.data, fh)
         solving = Solving(job.folder)
         started(solving)
+        late = None
+        if longest:
+            late = threading.Timer(max(1.0, longest - (
+                time.monotonic() - began)), solving.stop)
+            late.daemon = True
+            late.start()
         solving.wait(say if not turn else
                      lambda t, n=turn: say("Finer mesh %d: %s" % (n, t)))
+        if late is not None:
+            late.cancel()
         if solving.stopped:
-            raise StudyError("stopped")
+            if not longest:
+                raise StudyError("stopped")
+            if best is None:
+                raise StudyError("not done in %.0f s: use a lower fineness, "
+                                 "or leave out small parts" % longest)
+            best.summary["notes"].append(
+                "there was no time for a finer mesh; this is the last that "
+                "was done")
+            break
         try:
             got = read(job.folder, study.name, job)
         except StudyError:

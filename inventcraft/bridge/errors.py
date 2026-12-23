@@ -114,6 +114,10 @@ KINDS: Dict[str, Tuple[str, str]] = {
                       "feature does not have).",
                       "Use find_geometry() with created_by, or a face "
                       "query; the message says what does work."),
+    "CANNOT_SOLVE": ("A static study has no answer as it is set up.",
+                     "The message says why: what is held too little and "
+                     "how it gets away, or a mesh too fine. Correct the "
+                     "study with the same call."),
     "NO_MATCH": ("A face or edge query matched nothing.",
                  "Loosen it, or look with find_geometry() and "
                  "render_view(highlight=[...])."),
