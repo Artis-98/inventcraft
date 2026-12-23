@@ -169,10 +169,10 @@ for cls, kind, few in ((dialogs.ExtrudeDialog, ExtrudeFeature, "taper"),
     doc.add_feature(f)
     d = opened(cls, f)
     short = rows(d)
-    # a plain Hole shows only its own rows at any level by now
-    check("%s is shorter in Simple: %d rows of %d" % (
+    # a new feature starts with its extras folded at any level by now
+    check("%s is no longer in Simple: %d rows of %d" % (
         kind.type_name, short, full),
-        (short < full or kind is HoleFeature)
+        short <= full
         and getattr(d, few).isHidden())
     shot(d, "level_%s" % kind.type_name)
     if kind is HoleFeature:

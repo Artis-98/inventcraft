@@ -137,7 +137,7 @@ class SurfaceDialog(FeatureDialog):
             field.set_count(0, noun)
             self.preview()
 
-        field = self.picker("Select %ss" % noun, noun, noun, from_view)
+        field = self.pick_field("Select %ss" % noun, noun, noun, from_view)
         field.cleared.connect(clear)
         return field
 
@@ -164,10 +164,10 @@ class SurfaceDialog(FeatureDialog):
                 if name:
                     toggle(name)
 
-        field = self.picker("Select surface" + ("" if single else "s"),
-                            "surface", "face", from_view,
-                            lambda kind, name: kind == "body"
-                            and toggle(str(name)))
+        field = self.pick_field("Select surface" + ("" if single else "s"),
+                                "surface", "face", from_view,
+                                lambda kind, name: kind == "body"
+                                and toggle(str(name)))
         field.cleared.connect(lambda: (chosen.clear(), field.set_count(
             0, "surface"), self.preview()))
         field.chosen, field.toggle = chosen, toggle
