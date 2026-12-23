@@ -108,6 +108,11 @@ engine.hear(("let",))
 for _k in range(1200):
     engine.step()
 check("let go it comes to rest", np.abs(w.v).max() < 400, np.abs(w.v).max())
+# clear of the post first: on that side a 60 mm link cannot come up past it
+engine.hear(("grab", 3, [28, 0, 0], [170, 0, 20]))
+for _k in range(250):
+    engine.step()
+engine.hear(("let",))
 engine.hear(("gravity", [0, 0, 9810]))
 for _k in range(900):
     engine.step()
@@ -135,6 +140,8 @@ steps = np.array(steps[15:])
 check("it moves", steps.max() > 0.5, steps.max())
 jerk = np.abs(np.diff(steps, 2)).max()
 check("without a jerk", jerk < 0.35 * steps.max(), (jerk, steps.max()))
+pin = max(np.abs(np.linalg.norm(got[0][1] - [0, 0, 0]) - 30), 0)
+check("and what is shown stays on its pin", pin < 0.05, pin)
 check("at full speed", go.pace > 0.9, go.pace)
 go.close()
 check("and ends when told", go.solving.process.wait(5) is not None)

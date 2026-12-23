@@ -1018,6 +1018,11 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("c_fix", "Ground",
                         "Pin the selected component so the solver leaves it"
                         ).clicked.connect(self.ground_selected_component)
+        self.free_button = panel.add_big(
+            "free_mode", "Free\nMode", "Let everything go: parts fall and "
+            "swing on their constraints, and you can grab and pull them. "
+            "Stop puts them all back", checkable=True)
+        self.free_button.clicked.connect(lambda: self.free.toggle())
 
         # ------------------------------------------- the assembly's 3D Model
         # sketches of the assembly itself and features made from them,
@@ -2476,7 +2481,15 @@ class MainWindow(QtWidgets.QMainWindow):
                       ).clicked.connect(lambda: sim.leave())
         self._build_airflow(r, begin)
         self._build_motion(r, begin)
-        self.simulations = [self.simulation, self.airflow, self.motion]
+        from .free_ui import Free
+        self.free = Free(self)
+        button = begin.add_big("free_mode", "Free\nMode", "Let an assembly "
+                               "go and pull its parts about with the mouse",
+                               checkable=True)
+        button.clicked.connect(lambda: self.free.toggle())
+        self.free.buttons = [self.free_button, button]
+        self.simulations = [self.simulation, self.airflow, self.motion,
+                            self.free]
 
     def _build_airflow(self, r, begin) -> None:
         """Airflow through an enclosure, beside Static Simulation."""
@@ -9619,6 +9632,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.comments.stop():
             return
         study = next((s for s in self.simulations if s.active), None)
+        if study is self.free and study is not None:
+            study.leave()
+            return
         if study is not None:
             if study.dialog is not None:
                 study.dialog.close()
@@ -11482,6 +11498,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._closing_for_update or self._confirm_discard():
             if getattr(self, "chat_panel", None) is not None:
                 self.chat_panel.close_talk()
+            self.free.leave()
             self.agent_bridge.shutdown()
             if getattr(self, "agent_network", None) is not None:
                 self.agent_network.stop()

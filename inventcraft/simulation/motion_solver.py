@@ -55,14 +55,14 @@ class Skin:
     def __init__(self, points: np.ndarray, tris: np.ndarray,
                  rough: bool = False) -> None:
         """``rough``: fewer points and triangles, to keep up with a hand."""
-        from scipy.spatial import cKDTree
         self.low, self.high = points.min(0), points.max(0)
         size = float((self.high - self.low).max())
         p = points[tris]
         area = 0.5 * np.linalg.norm(np.cross(p[:, 1] - p[:, 0],
                                              p[:, 2] - p[:, 0]), axis=1)
         p = p[area > 1e-9 * size * size]
-        # small enough that the nearest is among the few nearest middles
+        # what it is made of stays whole; cut small it gives the points
+        # that can touch
         whole, limit = p, max(size / 10, math.sqrt(area.sum() / 1200))
         for _turn in range(24):
             edge = np.linalg.norm(p[:, [1, 2, 0]] - p, axis=2)
@@ -75,21 +75,17 @@ class Skin:
             m = (q[:, 0] + q[:, 1]) / 2
             p = np.concatenate([p[~long], np.stack([q[:, 0], m, q[:, 2]], 1),
                                 np.stack([m, q[:, 1], q[:, 2]], 1)])
-        cut = p
-        if len(whole) <= 60:
-            # a plain block is quicker as it is, all of it looked at; what
-            # of it can touch still comes from the small ones, for a corner
-            # flush with another's cannot tell up from sideways
-            p = whole
-        self.p, self.look = p, 6 if rough else 8
-        n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        cut, self.p = p, whole
+        n = np.cross(whole[:, 1] - whole[:, 0], whole[:, 2] - whole[:, 0])
         self.n = n / np.linalg.norm(n, axis=1)[:, None]
-        self.tree = cKDTree(p.mean(1))
+        self.lows = whole.min(1) - 1e-6 * size
+        self.highs = whole.max(1) + 1e-6 * size
+        self.cell = size / 40
+        self.known: Dict[Tuple, Tuple[np.ndarray, float]] = {}
         # what of it can touch something: its corners, and its skin evenly
         corners = np.unique(np.round(points[np.unique(tris)], 6), axis=0)
         rest = np.unique(np.round(cut.reshape(-1, 3), 6), axis=0)
-        cell = size / (3 if len(p) <= 60 else 5 if rough else 7)
-        self.cell, self.known = size / 24, {}
+        cell = size / (3 if len(whole) <= 60 else 5 if rough else 7)
         keys = np.floor((rest - self.low) / max(cell, 1e-9)).astype(int)
         _u, first = np.unique(keys, axis=0, return_index=True)
         if len(corners) > (150 if rough else 1200):
@@ -100,87 +96,115 @@ class Skin:
         self.points = np.unique(np.concatenate([corners, rest[first]]),
                                 axis=0)
         self.thin = float((self.high - self.low).min())
-        self.lows = p.min(1).astype("f4") - 1e-3
-        self.highs = p.max(1).astype("f4") + 1e-3
-        self.round = float(np.linalg.norm(
-            p - p.mean(1, keepdims=True), axis=2).max())
 
-    def outside(self, x: np.ndarray, care: float = math.inf
-                ) -> Tuple[np.ndarray, np.ndarray]:
+    def outside(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """How far each point is outside, less than nothing inside, and
-        the way out.  Those nearer than ``care`` are made sure of."""
-        many = len(self.p)
-        if many <= 60:
-            i = np.repeat(np.arange(len(x)), many)
-            return self._nearest(x, i, np.tile(np.arange(many), len(x)))
-        k = min(self.look, many)
-        far_off, near = self.tree.query(x, k=k)
-        near = near.reshape(len(x), k)
-        gap, way = self._nearest(x, np.repeat(np.arange(len(x)), k),
-                                 near.ravel())
-        # how near any other triangle could still be
-        least = far_off.reshape(len(x), k)[:, -1] - self.round
-        far = np.abs(gap)
-        again = np.flatnonzero(least < np.minimum(far, care))
-        if len(again) and k < len(self.p):
-            if math.isfinite(care):
-                i, t = self._about(x[again], care)
-            else:
-                q = x[again].astype("f4")[:, None]
-                off = np.maximum(np.maximum(self.lows - q, q - self.highs), 0)
-                i, t = np.nonzero((off * off).sum(2)
-                                  <= (far[again] ** 2 + 1e-4)[:, None])
-            some, back = np.unique(i, return_inverse=True)
-            if len(some):
-                put = again[some]
-                g, w = self._nearest(x[put], back, t)
-                better = np.abs(g) <= far[put] + 1e-9
-                gap[put[better]], way[put[better]] = g[better], w[better]
-        return gap, way
+        the way out."""
+        if len(self.p) <= 24:
+            many = len(self.p)
+            return self._nearest(x, np.repeat(np.arange(len(x)), many),
+                                 np.tile(np.arange(many), len(x)))
+        lists = [c[0] for c in self._cells(x)]
+        return self._nearest(x, np.repeat(np.arange(len(x)), [
+            len(c) for c in lists]), np.concatenate(lists))
 
-    def _about(self, x: np.ndarray, care: float):
-        """The triangles within ``care`` of the little cube each point is
-        in, remembered: things that touch do so in the same places."""
-        reach = 2.0 ** math.ceil(math.log2(care))
-        cubes = np.floor(x / self.cell).astype(int)
-        lists = []
-        for key in map(tuple, cubes.tolist()):
-            got = self.known.get((reach, key))
+    def worth(self, x: np.ndarray, room: float, deep: float):
+        """Which of these points can be nearer than ``room``, or inside and
+        not more than ``deep``; the triangles to look at for each of those,
+        and how near and on which side all are at the least."""
+        if len(self.p) <= 24:
+            every = np.arange(len(self.p))
+            return (np.arange(len(x)), [every] * len(x),
+                    np.zeros(len(x)), np.ones(len(x)))
+        cells = self._cells(x)
+        middle = (np.floor(x / self.cell) + 0.5) * self.cell
+        far = np.array([c[1] for c in cells])
+        least = np.abs(far) - np.sqrt(((x - middle) ** 2).sum(1))
+        side = np.sign(far)
+        look = np.flatnonzero(least < np.where(side > 0, room, deep))
+        return look, [cells[k][0] for k in look], least, side
+
+    def _cells(self, x: np.ndarray) -> List[Tuple[np.ndarray, float]]:
+        """For the little cube each point is in: the triangles that can be
+        the nearest to anything in it, and how far its middle is outside.
+        Remembered: things that touch do so in the same places."""
+        out = []
+        for key in map(tuple, np.floor(x / self.cell).astype(int).tolist()):
+            got = self.known.get(key)
             if got is None:
-                low = np.array(key) * self.cell
-                off = np.maximum(np.maximum(
-                    self.lows - low - self.cell, low - self.highs), 0)
-                got = np.flatnonzero((off * off).sum(1) <= reach * reach)
-                if len(self.known) > 20000:
+                if len(self.known) > 60000:
                     self.known.clear()
-                self.known[(reach, key)] = got
-            lists.append(got)
-        return (np.repeat(np.arange(len(x)), [len(g) for g in lists]),
-                np.concatenate(lists))
+                # found among those of the big cube it is in
+                big = tuple(k // 6 for k in key) + (6,)
+                some = self.known.get(big)
+                if some is None:
+                    some = self.known[big] = self._cell(
+                        (np.array(big[:3]) + 0.5) * 6 * self.cell,
+                        6 * self.cell, np.arange(len(self.p)))
+                got = self.known[key] = self._cell(
+                    (np.array(key) + 0.5) * self.cell, self.cell, some[0])
+            out.append(got)
+        return out
+
+    def _cell(self, c: np.ndarray, wide: float, some: np.ndarray
+              ) -> Tuple[np.ndarray, float]:
+        off = np.maximum(np.maximum(self.lows[some] - c,
+                                    c - self.highs[some]), 0)
+        least = np.sqrt((off * off).sum(1))
+        if len(some) > 60:
+            # the nearest is no further than the far corner of any one's box
+            most = np.maximum(np.abs(self.lows[some] - c),
+                              np.abs(c - self.highs[some]))
+            best = math.sqrt((most * most).sum(1).min())
+            some = some[least <= best + wide * 1.7321]
+        tri = self.p[some]
+        off = c - _closest(np.broadcast_to(c, (len(some), 3)), tri[:, 0],
+                           tri[:, 1], tri[:, 2])
+        far = np.sqrt((off * off).sum(1))
+        best = float(far.min())
+        tied = np.flatnonzero(far <= best + 1e-5 * (1 + best))
+        n = self.n[some[tied]].sum(0)
+        inside = float(off[tied[0]] @ n) < -0.1 * best * math.sqrt(n @ n)
+        gap = -best if inside else best
+        # nearest to a point r from the middle: at most 2 r further from
+        # the middle than the middle's own nearest
+        return (some[far <= abs(gap) + wide * 1.7321 + 1e-4 * self.cell],
+                float(gap))
 
     def _nearest(self, x: np.ndarray, i: np.ndarray, t: np.ndarray):
-        """The nearest of the triangles t each point i of x is offered; i
-        goes up from 0 and leaves none out."""
-        q = x[i]
-        tri = self.p[t]
-        off = q - _closest(q, tri[:, 0], tri[:, 1], tri[:, 2])
-        far = np.sqrt((off * off).sum(1))
-        first = np.searchsorted(i, np.arange(len(x)))
-        best = np.minimum.reduceat(far, first)
-        # an edge or a corner: the triangles that meet there, together
-        tied = far <= best[i] + 1e-5 * (1 + best[i])
-        n = np.add.reduceat(self.n[t] * tied[:, None], first, axis=0)
-        n /= np.maximum(np.sqrt((n * n).sum(1)), 1e-12)[:, None]
-        hit = np.flatnonzero(tied)
-        pick = hit[np.searchsorted(i[hit], np.arange(len(x)))]
-        way = off[pick]
-        # level with a face and past its edge is outside, whichever way it
-        # was rounded
-        side = np.where((way * n).sum(1) >= -0.1 * best, 1.0, -1.0)
-        clear = best > 1e-6
-        out = np.where(clear[:, None], side[:, None] * way
-                       / np.maximum(best, 1e-12)[:, None], n)
-        return side * best, out
+        return _nearest(self.p, self.n, x, i, t)
+
+
+def _nearest(tris: np.ndarray, normals: np.ndarray, x: np.ndarray,
+             i: np.ndarray, t: np.ndarray):
+    """The nearest of the triangles t each point i of x is offered; i
+    goes up from 0 and leaves none out."""
+    q = x[i]
+    tri = tris[t]
+    off = q - _closest(q, tri[:, 0], tri[:, 1], tri[:, 2])
+    far = np.sqrt((off * off).sum(1))
+    first = np.searchsorted(i, np.arange(len(x)))
+    best = np.minimum.reduceat(far, first)
+    # an edge or a corner: the triangles that meet there, together
+    tied = far <= best[i] + 1e-5 * (1 + best[i])
+    n = np.add.reduceat(normals[t] * tied[:, None], first, axis=0)
+    n /= np.maximum(np.sqrt((n * n).sum(1)), 1e-12)[:, None]
+    hit = np.flatnonzero(tied)
+    pick = hit[np.searchsorted(i[hit], np.arange(len(x)))]
+    way = off[pick]
+    # level with a face and past its edge is outside, whichever way it
+    # was rounded
+    side = np.where((way * n).sum(1) >= -0.1 * best, 1.0, -1.0)
+    clear = best > 1e-6
+    out = np.where(clear[:, None], side[:, None] * way
+                   / np.maximum(best, 1e-12)[:, None], n)
+    return side * best, out
+
+
+def _around(w: np.ndarray, r: np.ndarray) -> np.ndarray:
+    """w x r, for many r."""
+    return r @ np.array([[0.0, w[2], -w[1]], [-w[2], 0.0, w[0]],
+                         [w[1], -w[0], 0.0]])
 
 
 def _closest(p, a, b, c):
@@ -393,6 +417,7 @@ class World:
         self.measure()
         self.push: Dict[int, float] = {}        # each constraint's force now
         self.near, self.quick = math.inf, 0.0
+        self._seen: Dict[Tuple[int, int], Tuple] = {}
         self.haste = 0.0
         self.fine = 1e-9                        # how exactly joints hold
         # a hand on a part: (part, where on it, where to, how hard at most)
@@ -402,6 +427,17 @@ class World:
         self._K = None
 
     def measure(self) -> None:
+        self._seen = {}
+        some = [s for s in self.skins if s is not None]
+        count = np.cumsum([0] + [0 if s is None else len(s.p)
+                                 for s in self.skins])
+        self._first = count[:-1]
+        self._tris = np.concatenate([s.p for s in some]) if some else None
+        self._normals = np.concatenate([s.n for s in some]) \
+            if some else None
+        self._sizes()
+
+    def _sizes(self) -> None:
         """How far each part reaches, and its box: after its skin."""
         self.reach = np.array([0.0 if s is None else float(np.linalg.norm(
             s.points, axis=1).max()) for s in self.skins])
@@ -883,7 +919,7 @@ class World:
                     continue
                 p = skin.points @ self.R[i].T
                 gap = high + p @ n
-                self._close(float(gap.min()), fast[i])
+                self._close(gap, np.full(len(gap), fast[i]))
                 on = gap < room
                 if on.any():
                     self._contact(add, V, h, -1, i, p[on] + self.x[i],
@@ -898,37 +934,81 @@ class World:
             i, j = np.array(self.pairs).T
             apart = (np.abs(middle[i] - middle[j]) - half[i] - half[j]
                      ).max(1)
-        for (a, b), apart in zip(self.pairs, apart if self.pairs else ()):
+        # first what to look at, of all of them, then all of it at once
+        asked, lists, points = [], [], []
+        for pair, apart in zip(self.pairs, apart if self.pairs else ()):
+            a, b = pair
             quick = fast[a] + fast[b] + self.haste
             if self.fixed[a] and self.fixed[b]:
                 continue
             room = self.haste * h * 2 + 0.05 + 0.02 * quick * h
             if apart > room + quick * 0.01:
                 continue
-            spots, ways, gaps = [], [], []
-            for i, j, sign in ((a, b, -1.0), (b, a, 1.0)):
+            for i, j in ((a, b), (b, a)):
                 # the points of j, seen from i
                 one, two = self.skins[i], self.skins[j]
                 p = two.points @ T[j].T + X[j]
                 q = (p - X[i]) @ T[i]
                 close = room + quick * 0.01
                 on = ((q > one.low - close) & (q < one.high + close)).all(1)
+                for k, at, d in self.joined.get(pair, ()):
+                    # on or in the axle itself: the joint sees to that
+                    off = p - X[k] - T[k] @ at
+                    d = T[k] @ d
+                    on &= (off * off).sum(1) - (off @ d) ** 2 > (
+                        0.02 * self.size) ** 2
                 if not on.any():
                     continue
-                gap, way = one.outside(q[on], 2 * room + 1.0)
-                if (a, b) not in self.joined:
-                    self._close(float(np.abs(gap).min()), quick)
                 # never in deeper than half of it: that is through it
-                ok = (gap < room) & (gap > -0.5 * min(one.thin, two.thin)
-                                     - 1.0)
-                if ok.any():
-                    spots.append(p[on][ok])
-                    # from a to b
-                    ways.append(-sign * (way[ok] @ T[i].T))
-                    gaps.append(gap[ok])
-            if not spots:
-                continue
-            p, n, gap = (np.concatenate(s) for s in (spots, ways, gaps))
+                deep = 0.5 * min(one.thin, two.thin) + 1.0
+                # a point cannot have come nearer than it has moved, so
+                # most need no looking at
+                seen, side, least = self._seen.setdefault((i, j), (
+                    np.zeros_like(q), np.ones(len(q)), np.full(
+                        len(q), -math.inf)))
+                left = least - np.sqrt(((q - seen) ** 2).sum(1))
+                look = np.flatnonzero(on & (left < np.where(
+                    side > 0, room, deep)))
+                if pair not in self.joined:
+                    # how fast each goes by the other, where it is
+                    go = V[j, :3] - V[i, :3] + _around(
+                        V[j, 3:], p - X[j]) - _around(V[i, 3:], p - X[i])
+                    go = np.sqrt((go * go).sum(1)) + self.haste
+                    self._close(left[on & (left > 0)], go[on & (left > 0)])
+                else:
+                    go = None
+                if not len(look):
+                    continue
+                some, those, bound, sign = one.worth(q[look], room, deep)
+                seen[look], side[look], least[look] = q[look], sign, bound
+                look = look[some]
+                if not len(look):
+                    continue
+                asked.append((pair, i, j, p, look, room, deep, go))
+                points.append(q[look])
+                lists += [t + self._first[i] for t in those]
+        found: Dict[Tuple[int, int], List] = {}
+        if asked:
+            gaps, ways = _nearest(
+                self._tris, self._normals, np.concatenate(points),
+                np.repeat(np.arange(len(lists)), [len(t) for t in lists]),
+                np.concatenate(lists))
+        done = 0
+        for pair, i, j, p, look, room, deep, go in asked:
+            gap, way = (v[done:done + len(look)] for v in (gaps, ways))
+            done += len(look)
+            _q, side, least = self._seen[(i, j)]
+            side[look], least[look] = np.sign(gap), np.abs(gap)
+            if go is not None:
+                self._close(np.abs(gap), go[look])
+            ok = (gap < room) & (gap > -deep)
+            if ok.any():
+                # from a to b
+                found.setdefault(pair, []).append((
+                    p[look][ok], (way[ok] @ T[i].T) * (
+                        1.0 if i == pair[0] else -1.0), gap[ok]))
+        for (a, b), some in found.items():
+            p, n, gap = (np.concatenate(v) for v in zip(*some))
             # faces that slide flush must not catch on each other's edges
             gap = gap + self.size * (0.003 if (a, b) in self.joined
                                      else 0.0002)
@@ -940,11 +1020,17 @@ class World:
             if len(p):
                 self._contact(add, V, h, a, b, p, n, gap, True)
 
-    def _close(self, gap: float, fast: float) -> None:
+    def _close(self, gap: np.ndarray, fast: np.ndarray) -> None:
         """How soon two parts may meet, and how fast that is."""
-        soon = max(gap, 0.0) / max(fast, 1e-9)
-        if soon < self.near:
-            self.near, self.quick = soon, fast
+        if not len(gap):
+            return
+        soon = np.maximum(gap, 0.0) / np.maximum(fast, 1e-9)
+        k = int(soon.argmin())
+        if soon[k] < self.near:
+            self.near = float(soon[k])
+        self.quick = max(self.quick, float(fast[soon < 0.03].max(
+            initial=0.0)))
+
 
     def _contact(self, add, V, h, a, b, p, n, gap, then=False) -> None:
         """The few points that say how two parts touch, each of them kept

@@ -938,16 +938,22 @@ def _command(folder: str) -> List[str]:
 class Solving:
     """The solver at work: ``step`` says what it is doing, ``stop`` ends it."""
 
-    def __init__(self, folder: str) -> None:
+    def __init__(self, folder: str, live: bool = False) -> None:
+        """``live``: somebody watches it move, so it is not put behind
+        everything else the computer does."""
         env = dict(os.environ)
+        if live:
+            # small sums: more threads only get in each other's way
+            for name in ("OPENBLAS", "OMP", "MKL"):
+                env[name + "_NUM_THREADS"] = "1"
         if not getattr(sys, "frozen", False):
             root = os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))))
             env["PYTHONPATH"] = root + os.pathsep + env.get("PYTHONPATH", "")
         flags = 0
         if sys.platform == "win32":
-            flags = (subprocess.CREATE_NO_WINDOW
-                     | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+            flags = subprocess.CREATE_NO_WINDOW | (
+                0 if live else subprocess.BELOW_NORMAL_PRIORITY_CLASS)
         self.folder = folder
         self.process = subprocess.Popen(
             _command(folder), stdin=subprocess.DEVNULL,

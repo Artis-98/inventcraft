@@ -22,7 +22,7 @@ import numpy as np
 
 from . import motion_solver as ms
 
-STEP = 1 / 250.0                        # s
+STEP = 1 / 125.0                        # s
 EVERY = 1 / 60.0                        # s between two pictures sent
 SETTLES = 0.35                          # of its speed is lost in a second
 BEHIND = 0.05                           # s it may be late before it slows
@@ -63,7 +63,7 @@ class Engine:
 
     def touch(self, on: bool) -> None:
         w = self.world
-        w.pairs = []
+        w.pairs, w._seen = [], {}
         if on:
             self._skins()
             w.pairs = [p for p in self.all_pairs
@@ -72,9 +72,31 @@ class Engine:
             ms._overlaps(w)
 
     def set_floor(self, on: bool) -> None:
-        if on:
-            self._skins()
-        self.world.floor = self.floor if on else None
+        """On the side things fall to, wherever that is: beyond all there
+        was at the start, and all there is now."""
+        w = self.world
+        pull = float(np.linalg.norm(w.g))
+        if not on:
+            w.floor = None
+            return
+        self._skins()
+        if pull < 1e-9:
+            return
+        down = w.g / pull
+        if self.floor is not None and np.dot(
+                self.floor["way"], down) < -0.999:
+            w.floor = self.floor
+            return
+        deep = -math.inf
+        for i, skin in enumerate(w.skins):
+            if skin is not None:
+                deep = max(deep, float(
+                    ((skin.points + w.start[i]) @ down).max()), float(
+                    ((skin.points @ w.R[i].T + w.x[i]) @ down).max()))
+        if math.isfinite(deep):
+            # with room for what hangs on a joint to swing over
+            deep += 0.75 * w.size
+            w.floor = {"at": (deep * down).tolist(), "way": (-down).tolist()}
 
     def hear(self, said: Tuple) -> bool:
         """What the window says; False to end."""
@@ -91,6 +113,8 @@ class Engine:
             w.hand = None
         elif what == "gravity":
             w.g = np.array(said[1], float)
+            if w.floor is not None:
+                self.set_floor(True)
         elif what == "touch":
             self.touch(said[1])
         elif what == "floor":
@@ -107,7 +131,7 @@ class Engine:
         h = min(STEP, 0.12 / max(spin, 1e-9))
         if (w.pairs or w.floor is not None) and w.near < 3 * h:
             # not through a thin one between two steps
-            h = min(h, max(STEP / 4, 0.55 * self.thin / max(w.quick, 1e-9)))
+            h = min(h, max(STEP / 6, 0.55 * self.thin / max(w.quick, 1e-9)))
         h = w.go(h)
         # air and joints: it comes to rest in the end
         keep = math.exp(-SETTLES * h * (6.0 if w.hand is not None else 1.0))
@@ -115,7 +139,8 @@ class Engine:
 
     def state(self, pace: float) -> bytes:
         w = self.world
-        return np.concatenate([[w.t, pace], w.x.ravel(), w.R.ravel()]
+        return np.concatenate([[w.t, pace], w.x.ravel(), w.v.ravel(),
+                               w.R.ravel()]
                               ).astype("f4").tobytes()
 
 
@@ -127,6 +152,7 @@ def serve(folder: str, job: Dict[str, Any]) -> Dict[str, Any]:
         line.send(("ready",))
         began, sent, pace = time.perf_counter(), 0.0, 1.0
         done = 0.0                      # of the motion, in real time
+        mark = began, engine.world.t
         while True:
             while line.poll(0.1 if engine.paused else 0):
                 if not engine.hear(line.recv()):
@@ -134,6 +160,7 @@ def serve(folder: str, job: Dict[str, Any]) -> Dict[str, Any]:
                 began = time.perf_counter() - done
             if engine.paused:
                 began = time.perf_counter() - done
+                mark = time.perf_counter(), engine.world.t
                 continue
             late = time.perf_counter() - began - done
             if late <= 0:
@@ -142,9 +169,6 @@ def serve(folder: str, job: Dict[str, Any]) -> Dict[str, Any]:
                 if late > BEHIND:
                     # it cannot keep up: slower, and never a jump
                     began += late - BEHIND
-                    pace = 0.95 * pace + 0.05 * 0.3
-                else:
-                    pace = min(1.0, pace + 0.004)
                 was = engine.world.t
                 try:
                     engine.step()
@@ -153,6 +177,10 @@ def serve(folder: str, job: Dict[str, Any]) -> Dict[str, Any]:
                     engine.world._K = None
                 done += engine.world.t - was
             now = time.perf_counter()
+            if now - mark[0] > 0.5:
+                # how much of a second goes by in a second
+                pace = min(1.0, (engine.world.t - mark[1]) / (now - mark[0]))
+                mark = now, engine.world.t
             if now - sent >= EVERY:
                 sent = now
                 line.send_bytes(engine.state(pace))
@@ -176,11 +204,11 @@ class Live:
         with open(os.path.join(self.folder, "job.json"), "w",
                   encoding="utf-8") as fh:
             json.dump(data, fh)
-        self.solving = Solving(self.folder)
+        self.solving = Solving(self.folder, live=True)
         self.line = None
         self.ready = False
-        self.states: Deque[Tuple[float, np.ndarray, np.ndarray]] = deque(
-            maxlen=60)
+        # when, where, how fast, which way turned
+        self.states: Deque[Tuple] = deque(maxlen=60)
         self.pace, self.at, self._was = 1.0, 0.0, 0.0
         self.bodies = len(job.data["bodies"])
 
@@ -209,8 +237,9 @@ class Live:
                 got = np.frombuffer(self.line.recv_bytes(), "f4").astype(
                     float)
                 self.pace = got[1]
-                self.states.append((got[0], got[2:2 + 3 * n].reshape(n, 3),
-                                    got[2 + 3 * n:].reshape(n, 3, 3)))
+                x, v = got[2:2 + 6 * n].reshape(2, n, 3)
+                self.states.append((got[0], x, v, got[2 + 6 * n:].reshape(
+                    n, 3, 3)))
         except (EOFError, OSError):
             self.line = None
             return False
@@ -227,7 +256,7 @@ class Live:
         newest = some[-1][0]
         if len(some) < 2:
             self.at = newest
-            return some[-1][1:]
+            return some[-1][1], some[-1][3]
         # pulled gently to two pictures behind the newest
         want = newest - 2 * EVERY
         self.at += gone * (1.0 + max(-0.9, min(0.9, 8.0 * (want - self.at)))) \
@@ -235,13 +264,25 @@ class Live:
         self.at = min(self.at, newest)
         while len(some) > 2 and some[1][0] <= self.at:
             some.popleft()
-        (t0, x0, R0), (t1, x1, R1) = some[0], some[1]
-        f = min(1.0, max(0.0, (self.at - t0) / max(t1 - t0, 1e-9)))
-        x = x0 + f * (x1 - x0)
+        (t0, x0, v0, R0), (t1, x1, v1, R1) = some[0], some[1]
+        long = max(t1 - t0, 1e-9)
+        f = min(1.0, max(0.0, (self.at - t0) / long))
+        # the curve that starts and ends at their speeds, or a part that
+        # swings fast is seen off its pin
+        x = x0 + f * (x1 - x0) + f * (1 - f) * (
+            (1 - f) * (long * v0 - (x1 - x0))
+            - f * (long * v1 - (x1 - x0)))
         # straight between two turns this close, made square again
         R = R0 + f * (R1 - R0)
         u, _s, v = np.linalg.svd(R)
         return x, u @ v
+
+    def exact(self) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """The worked out place nearest to what is shown."""
+        if not self.states:
+            return None
+        one = min(self.states, key=lambda s: abs(s[0] - self.at))
+        return one[1], one[3]
 
     def places(self, x: np.ndarray, R: np.ndarray) -> Dict[int, Any]:
         """Every moving component's place."""
