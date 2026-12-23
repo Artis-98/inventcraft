@@ -60,6 +60,7 @@ class StartPage(QtWidgets.QWidget):
     project_changed = QtCore.Signal()
     workspace_picked = QtCore.Signal(str)
     level_picked = QtCore.Signal(str)
+    describe_requested = QtCore.Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -244,6 +245,31 @@ class StartPage(QtWidgets.QWidget):
         tiles.addStretch(1)
         layout.addLayout(tiles)
 
+        # or say it in words, and the AI Chat builds it
+        said = QtWidgets.QHBoxLayout()
+        said.setSpacing(8)
+        self.describe = QtWidgets.QLineEdit()
+        self.describe.setMinimumHeight(34)
+        self.describe.setMaximumWidth(620)
+        self.describe.setClearButtonEnabled(True)
+        self.describe.setPlaceholderText(
+            "Or describe it: a wall bracket for a 40 mm pipe with four "
+            "screw holes")
+        self.describe.setToolTip(
+            "The AI Chat makes it in front of you, as features you can "
+            "edit. It runs on Claude with an Anthropic key of your own.")
+        self.describe.returnPressed.connect(self._describe)
+        said.addWidget(self.describe, 1)
+        self.build_button = QtWidgets.QPushButton("Build It")
+        self.build_button.setMinimumHeight(34)
+        self.build_button.setEnabled(False)
+        self.build_button.clicked.connect(self._describe)
+        self.describe.textChanged.connect(
+            lambda t: self.build_button.setEnabled(bool(t.strip())))
+        said.addWidget(self.build_button)
+        said.addStretch(1)
+        layout.addLayout(said)
+
         # asked once: which trade's tools to show
         from ..core import workspaces
         self.trade = QtWidgets.QWidget()
@@ -330,6 +356,12 @@ class StartPage(QtWidgets.QWidget):
         return body
 
     # ----------------------------------------------------------- behaviour
+
+    def _describe(self) -> None:
+        text = self.describe.text().strip()
+        if text:
+            self.describe.clear()
+            self.describe_requested.emit(text)
 
     def refresh(self) -> None:
         from ..core import prefs

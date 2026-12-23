@@ -87,7 +87,10 @@ try:
                           "mcp", filter=lambda n: not n.startswith("mcp.cli"))
                       + collect_submodules("uvicorn")
                       + collect_submodules("sse_starlette")
-                      + collect_submodules("pydantic_settings"))
+                      + collect_submodules("pydantic_settings")
+                      # the AI Chat, and the password stores its key is in
+                      + collect_submodules("anthropic")
+                      + collect_submodules("keyring"))
 except ImportError:
     _agent_imports = []
 

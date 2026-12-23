@@ -158,6 +158,7 @@ all ready to open and change.
 | 📂 **File import** | Inventor `.ipt`/`.iam` and Fusion `.f3d`/`.f3z` through the bundled import plugin; STEP, IGES, BREP, STL, OBJ and 3MF import |
 | ⚙️ **CAM** | Sheet nesting, plasma/laser cutting and G-code; 3-axis milling with roughing, waterline and raster finishing, simulation and G-code |
 | 🎨 **Display** | Realistic ray-traced view, textured materials, decals, sections and exploded assembly instructions |
+| 💬 **AI Chat** | Say what to build or change and watch it happen in the window, as features you can edit and undo. It runs on Claude with an Anthropic API key of your own, kept in the system's password store |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
 | 🌍 **Your language** | English, Deutsch, Español, Français, Polski, Русский, 简体中文 and 日本語: pick one in Application Options |
 
@@ -992,7 +993,8 @@ it SmartScreen warns on first run and on every update.
 
 Python 3.14, `cadquery-ocp` (OpenCASCADE 7.9), `PySide6`, `numpy`.
 `hidapi` and `comtypes` are optional and only needed for the SpaceMouse.
-The `mcp` SDK is optional and only needed for the MCP server.
+The `mcp` SDK is optional and only needed for the MCP server; the AI Chat
+needs `mcp`, `anthropic` and `keyring`.
 
 ## SpaceMouse
 

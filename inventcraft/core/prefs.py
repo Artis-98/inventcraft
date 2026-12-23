@@ -157,6 +157,9 @@ class Preferences:
     # (ui/agent_bridge.py). Off until the person turns it on, and it is a
     # fact about this person, so it is never written into a document.
     allow_agents: bool = False
+    # the Claude model the AI Chat asks (chat/session.py); "" is its own
+    # choice. The key itself is never here: see chat/keys.py
+    chat_model: str = ""
     # Sketch (Application Options): which constraints drawing adds on its
     # own, each its own switch (FreeCAD #21761), and whether editing a
     # sketch swings the view square onto it (FreeCAD #12895)
@@ -207,6 +210,7 @@ class Preferences:
                 "library_folders": list(self.library_folders),
                 "hidden_standards": list(self.hidden_standards),
                 "allow_agents": self.allow_agents,
+                "chat_model": self.chat_model,
                 "sketch_auto": dict(self.sketch_auto),
                 "sketch_look_at": self.sketch_look_at,
                 "sketch_autoproject": self.sketch_autoproject,
@@ -266,6 +270,7 @@ class Preferences:
                               data.get("hidden_standards") or [] if f]
             if isinstance(data.get("hidden_standards"), list) else [],
             allow_agents=data.get("allow_agents") is True,
+            chat_model=str(data.get("chat_model") or ""),
             sketch_auto={str(k): bool(v) for k, v in
                          (data.get("sketch_auto") or {}).items()
                          if k in ("hv", "coincident", "midpoint",

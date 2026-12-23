@@ -16,6 +16,8 @@ README says how).
 | **cryptography** | Verifying that an update really came from IITEG | Apache-2.0 / BSD 3-clause |
 | **pyfqmr** | Simplifying STL, OBJ and 3MF meshes on import | MIT |
 | **mcp** (Model Context Protocol SDK) | Optional: the MCP server that lets AI agents drive InventCraft | MIT |
+| **anthropic** | The AI Chat's connection to Claude, on the person's own key | MIT |
+| **keyring** | Keeping that key in the system's password store | MIT |
 | **Python** | The runtime InventCraft is written in | PSF |
 
 ## On the LGPL libraries

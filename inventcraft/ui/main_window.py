@@ -449,6 +449,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # width above the docks, the way Inventor lays its ribbon out.
         self.ribbon = Ribbon(self)
         self.ribbon.suggest_button.clicked.connect(self.send_feedback)
+        self.ribbon.chat_button.clicked.connect(self.toggle_chat)
         # every command by name, typed: up in the title row's right, by
         # the window buttons, as Inventor has its search
         from .command_search import CommandSearch
@@ -511,6 +512,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.start_page.new_requested.connect(self._start_new)
         self.start_page.open_requested.connect(self.open_document)
         self.start_page.open_path_requested.connect(self.open_path)
+        self.start_page.describe_requested.connect(self.describe_model)
 
         self._build_ribbon()
         self._build_docks()
@@ -2438,6 +2440,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item("properties", "icProperties...", "", self.show_properties)
         item("projects", "Design Assistant...", "",
              self.show_design_assistant)
+        item("ai_chat", "AI Chat...", "", self.show_chat)
         item("export_pdf", "Datasheet...", "", self.write_datasheet)
         item("projects", "Projects...", "", self.choose_project)
         item("preferences", "Application Options...", "",
@@ -9708,6 +9711,22 @@ class MainWindow(QtWidgets.QMainWindow):
         if visible:
             self.rules_panel.set_document(self.active_document)
 
+    def show_chat(self):
+        """Open the AI Chat panel."""
+        from . import chat_ui
+        return chat_ui.show(self)
+
+    def toggle_chat(self) -> None:
+        chat = getattr(self, "chat_dock", None)
+        if chat is not None and chat.isVisible():
+            chat.hide()
+        else:
+            self.show_chat()
+
+    def describe_model(self, text: str) -> None:
+        """A description written on the start page, to be built."""
+        self.show_chat().start(text)
+
     def show_rules(self) -> None:
         """Open the icLogic panel on whatever document is in front."""
         self.rules_panel.set_document(self.active_document)
@@ -11181,6 +11200,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # Restarting for an update has already asked about unsaved work,
         # and asking twice would be its own small insult.
         if self._closing_for_update or self._confirm_discard():
+            if getattr(self, "chat_panel", None) is not None:
+                self.chat_panel.close_talk()
             self.agent_bridge.shutdown()
             if getattr(self, "agent_network", None) is not None:
                 self.agent_network.stop()
