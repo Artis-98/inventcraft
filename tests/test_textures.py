@@ -126,5 +126,77 @@ check("a part moved on screen takes its texture along",
                         - 500.0) < 1e-6 for a in moved),
       len(moved))
 
+print("inside a sub-assembly")
+top = AssemblyDocument()
+top.path = os.path.join(WORK, "House.icasm")
+inner = top.place(asm.path, "Wall")
+inner.placement = Placement([0.0, 0.0, 100.0], [0.0, 0.0, 0.0])
+inner.grounded = True
+alone = top.place(part, "Block")
+alone.placement = Placement([0.0, 2000.0, 0.0], [0.0, 0.0, 0.0])
+alone.grounded = True
+top.save(top.path)
+win.open_path(top.path)
+pump(80)
+comp = vp._textures.get("components", [])
+check("both blocks of the wall are in brick, and the one beside it",
+      len(comp) == 3, len(comp))
+oid = win.assembly_ui.document.occurrences[0].id
+if OUT:
+    vp.set_view("iso")
+    vp.fit_all()
+    pump(20)
+    vp.grab_image(os.path.join(OUT, "brick_house.png"))
+
+
+def at():
+    """Where each of the wall's two pictures has been moved to."""
+    out = []
+    for a in vp._texture_by_id.get(oid, []):
+        p = a.LocalTransformation().TranslationPart()
+        out.append((round(p.X(), 3), round(p.Y(), 3), round(p.Z(), 3)))
+    return sorted(out)
+
+
+vp.move_component(oid, t)
+check("they go along with the sub-assembly",
+      at() == [(0.0, 0.0, 500.0)] * 2, at())
+# the same wall with its second block 300 further along
+from OCP.BRep import BRep_Builder  # noqa: E402
+from OCP.TopLoc import TopLoc_Location  # noqa: E402
+from OCP.TopoDS import TopoDS_Compound, TopoDS_Iterator  # noqa: E402
+held = [e[0] for e in vp._texture_wanted["components"] if e[2] == oid]
+s = gp_Trsf()
+s.SetTranslation(gp_Vec(300.0, 0.0, 0.0))
+other, builder = TopoDS_Compound(), BRep_Builder()
+builder.MakeCompound(other)
+builder.Add(other, held[0])
+builder.Add(other, held[1].Moved(TopLoc_Location(s)))
+check("a sub-assembly that moved inside is swapped in",
+      vp.swap_component(oid, other))
+check("and the picture goes with the block that moved",
+      at() == [(0.0, 0.0, 500.0), (300.0, 0.0, 500.0)], at())
+was = list(vp._textures["components"])
+vp._set_textures("components", list(vp._texture_wanted["components"]))
+is_now = vp._textures["components"]
+check("only the picture of the block that moved is laid again",
+      len(is_now) == 3 and sum(a is b for a in is_now for b in was) == 2,
+      sum(a is b for a in is_now for b in was))
+check("and none is left behind on screen", sum(
+    vp.context.IsDisplayed(a) for a in was) == 2)
+was = list(is_now)
+win.assembly_ui.rebuild()
+pump(20)
+check("a rebuild lays only the block that has gone back, not "
+      "the two that stand where they did", sum(
+          a is b for a in vp._textures["components"] for b in was) == 2)
+vp.move_component(oid, t)
+vp.set_display_mode("wireframe")
+pump(10)
+vp.set_display_mode("shaded_edges")
+pump(10)
+check("laid again they are still where the wall was moved to",
+      at() == [(0.0, 0.0, 500.0)] * 2, at())
+
 print("FAILED: %s" % FAILS if FAILS else "ALL PASS")
 os._exit(1 if FAILS else 0)

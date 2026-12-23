@@ -1049,8 +1049,25 @@ core_prefs.prefs().allow_agents = True
 bridge.apply_preferences()
 check("turned on again it has a new secret",
       bridge.listening and bridge.secret != secret)
+# a second window of the same user: Windows lets both listen on one pipe
+win2 = MainWindow()
+other = win2.agent_bridge
+other.apply_preferences()
+check("a second window does not serve agents as well",
+      not other.listening and "another InventCraft" in other.error,
+      other.error)
+check("and leaves the first one's pairing alone",
+      pairing.read_pairing()["secret"] == bridge.secret)
+bridge.shutdown()
+other.apply_preferences()
+check("it takes over when the first one closes", other.listening,
+      other.error)
+check("with a pairing of its own",
+      pairing.read_pairing()["secret"] == other.secret)
 core_prefs.prefs().allow_agents = False
+other.apply_preferences()
 bridge.apply_preferences()
+other.shutdown()
 bridge.shutdown()
 
 print()

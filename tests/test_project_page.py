@@ -161,7 +161,19 @@ done = win.publisher.publish()
 check("Publish gets it ready", done is not None and len(done.models) == 2)
 check("with pictures", len(done.pictures) == (
     4 if win.viewport._ready else 0), done.pictures)
-check("the view is as it was", win.viewport.camera_state() == camera)
+
+
+def same_view(a, b):
+    """To rounding: ARM works the eye out one last digit differently."""
+    if a is None or b is None:
+        return a is b
+    flat = [[v for part in s[:3] for v in part] + [s[3]] for s in (a, b)]
+    return a[4] == b[4] and all(
+        abs(p - q) <= 1e-6 * max(1.0, abs(p)) for p, q in zip(*flat))
+
+
+now = win.viewport.camera_state()
+check("the view is as it was", same_view(now, camera), (now, camera))
 check("and opens the site", sites == [publish.SITES["printables"][1]], sites)
 check("saying what is next", told and "2 files" in told[-1], told)
 if shots:

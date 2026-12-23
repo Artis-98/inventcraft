@@ -1170,13 +1170,19 @@ class Viewport(QtWidgets.QWidget):
             if looks:
                 self._component_looks[int(item["id"])] = looks
 
-        # textured parts: a part of its own, not a sub-assembly's members
-        # (each of those has its own appearance) nor a see-through one
-        self._set_textures("components", [
-            (item["shape"], item.get("appearance"), int(item["id"]))
-            for item in items
-            if item.get("appearance") is not None and not item.get("looks")
-            and not item.get("wire") and not item.get("transparency")])
+        # textured parts: each part of a sub-assembly in its own, and none
+        # on a see-through one
+        wanted = []
+        for item in items:
+            if item.get("wire") or item.get("transparency"):
+                continue
+            oid = int(item["id"])
+            if item.get("looks"):
+                wanted += [(piece, look, oid) for piece, look
+                           in self._look_pieces(item["shape"], item["looks"])]
+            elif item.get("appearance") is not None:
+                wanted.append((item["shape"], item["appearance"], oid))
+        self._set_textures("components", wanted)
         self._apply_selection_mode()
         if getattr(self, "_section_def", None) is not None:
             # shown again while a section is on: cut again, part by part
@@ -1203,12 +1209,18 @@ class Viewport(QtWidgets.QWidget):
 
     @staticmethod
     def _paint_parts(ais, shape, looks) -> None:
-        """Colour each part of a sub-assembly as the part itself is coloured.
+        """Colour each part of a sub-assembly as the part itself is coloured."""
+        for piece, look in Viewport._look_pieces(shape, looks):
+            Viewport._paint_piece(ais, piece, look.colour)
+
+    @staticmethod
+    def _look_pieces(shape, looks):
+        """Each part of a sub-assembly that has a look, with its look.
 
         The sub-assembly arrives as one compound, a body per part in the
         order its looks are listed, sub-assemblies of its own nested the
         same way. Walking the two together finds each part's piece of the
-        compound, and that piece gets the part's colour.
+        compound.
         """
         from OCP.TopoDS import TopoDS_Iterator
 
@@ -1218,9 +1230,9 @@ class Viewport(QtWidgets.QWidget):
                 break
             child = children.Value()
             if isinstance(look, list):
-                Viewport._paint_parts(ais, child, look)
+                yield from Viewport._look_pieces(child, look)
             elif look is not None:
-                Viewport._paint_piece(ais, child, look.colour)
+                yield child, look
             children.Next()
 
     def clear_components(self) -> None:
@@ -2653,9 +2665,7 @@ class Viewport(QtWidgets.QWidget):
             return False
         from OCP.TopLoc import TopLoc_Location
         self.context.SetLocation(ais, TopLoc_Location(trsf))
-        for face in getattr(self, "_texture_by_id", {}).get(
-                int(occurrence_id), ()):
-            self.context.SetLocation(face, TopLoc_Location(trsf))
+        self._place_textures(int(occurrence_id))
         thread = getattr(self, "_threads_by_id", {}).get(int(occurrence_id))
         if thread is not None:
             self.context.SetLocation(thread, TopLoc_Location(trsf))
@@ -2715,9 +2725,41 @@ class Viewport(QtWidgets.QWidget):
         ais.Set(shape)
         if looks:
             self._paint_parts(ais, shape, looks)
+            pieces = [p for p, _l in self._look_pieces(shape, looks)]
+        else:
+            pieces = [shape]
         self.context.Redisplay(ais, False)
+        # the pictures laid over its parts go where the parts have gone
+        oid = int(occurrence_id)
+        remembered = getattr(self, "_texture_wanted", {}).get("components")
+        if remembered:
+            fresh = iter(pieces)
+            for i, entry in enumerate(remembered):
+                if len(entry) > 2 and entry[2] == oid:
+                    piece = next(fresh, None)
+                    if piece is not None:
+                        remembered[i] = (piece,) + tuple(entry[1:])
+        for part in getattr(self, "_texture_parts", {}).get(oid, ()):
+            if part[0] < len(pieces):
+                part[2] = pieces[part[0]].Location()
+        self._place_textures(oid)
         self.request_frame()
         return True
+
+    def _place_textures(self, oid: int) -> None:
+        """The pictures over a component put where its parts are: moved as
+        the component is, and within it as each part has been."""
+        ais = self._component_ais.get(oid)
+        if ais is None:
+            return
+        whole = ais.LocalTransformation()
+        from OCP.TopLoc import TopLoc_Location
+        for _index, laid, now, drawn in getattr(
+                self, "_texture_parts", {}).get(oid, ()):
+            at = TopLoc_Location(whole).Multiplied(
+                now.Multiplied(laid.Inverted()))
+            for face in drawn:
+                self.context.SetLocation(face, at)
 
     def request_frame(self) -> None:
         """Redraw soon, once, however many times this is asked for."""
@@ -3581,21 +3623,42 @@ class Viewport(QtWidgets.QWidget):
         if remembered is None:
             remembered = self._texture_wanted = {}
         remembered[owner] = list(wanted)
-        for ais in held.pop(owner, []):
-            self.context.Remove(ais, False)
+        old = held.pop(owner, [])
+        # what is laid already on a part that has not changed stays: every
+        # edit of an assembly comes through here, and laying them all again
+        # took most of its redraw
+        kept = getattr(self, "_texture_laid", None)
+        if kept is None:
+            kept = self._texture_laid = {}
+        laid = kept.pop(owner, [])
         if self.display_mode not in self.TEXTURE_MODES:
+            for ais in old:
+                self.context.Remove(ais, False)
             self.redraw()
             return
         out = []
+        now_laid = []
         by_id = getattr(self, "_texture_by_id", None)
         if by_id is None:
             by_id = self._texture_by_id = {}
+        parts = getattr(self, "_texture_parts", None)
+        if parts is None:
+            # by component: [which of its parts, where that was when its
+            # picture was laid, where it is now, what was drawn]
+            parts = self._texture_parts = {}
         if owner == "components":
             by_id.clear()
+            parts.clear()
+        order, seen = {}, {}
+        for i, entry in enumerate(wanted):
+            if len(entry) > 2:
+                order[i] = seen.get(entry[2], 0)
+                seen[entry[2]] = order[i] + 1
         base = getattr(self, "texture_base", "") or ""
         budget = self.TEXTURE_BUDGET
         # pictures first: a plain finish is the first to go without
-        for entry in sorted(wanted, key=lambda e: not e[1].texture):
+        for i, entry in sorted(enumerate(wanted),
+                               key=lambda e: not e[1][1].texture):
             shape, appearance = entry[0], entry[1]
             oid = entry[2] if len(entry) > 2 else None
             if not appearance.pictured or appearance.opacity < 0.999:
@@ -3619,16 +3682,37 @@ class Viewport(QtWidgets.QWidget):
             budget -= len(faces)
             scale = max(0.1, float(getattr(appearance, "texture_scale",
                                            50.0) or 50.0))
-            if pair:
+            what = (dataclasses.astuple(appearance), path, scale,
+                    tuple(pair) if pair else None)
+            again = next((n for n, (s, w, _d) in enumerate(laid)
+                          if w == what and _same_body(s, shape)), None)
+            if again is not None:
+                drawn = laid.pop(again)[2]
+                for ais in drawn:
+                    if not self.context.IsDisplayed(ais):
+                        self.context.Display(ais, False)
+                        self.context.Deactivate(ais)
+            elif pair:
                 drawn = [self._relief(shape, faces, appearance, pair)]
             else:
                 drawn = [self._textured_face(f, path, scale) for f in faces]
-            for ais in drawn:
-                if ais is not None:
-                    out.append(ais)
-                    if oid is not None:
-                        by_id.setdefault(oid, []).append(ais)
+            drawn = [ais for ais in drawn if ais is not None]
+            out += drawn
+            now_laid.append((shape, what, drawn))
+            if oid is not None and drawn:
+                by_id.setdefault(oid, []).extend(drawn)
+                where = shape.Location()
+                parts.setdefault(oid, []).append(
+                    [order[i], where, where, drawn])
+        staying = {id(ais) for ais in out}
+        for ais in old:
+            if id(ais) not in staying:
+                self.context.Remove(ais, False)
         held[owner] = out
+        kept[owner] = now_laid
+        if owner == "components":
+            for oid in parts:
+                self._place_textures(oid)
         self.redraw()
 
     def preview_appearance(self, name: str, look) -> None:
@@ -3646,7 +3730,14 @@ class Viewport(QtWidgets.QWidget):
                     continue
                 hit = True
                 fresh.append((entry[0], look) + tuple(entry[2:]))
-                if len(entry) > 2:
+                if len(entry) > 2 and entry[2] in self._component_looks:
+                    # one part of a sub-assembly, not all of it
+                    whole = self._component_ais.get(entry[2])
+                    if whole is not None:
+                        self._paint_piece(whole, entry[0], look.colour)
+                        self.context.Redisplay(whole, False)
+                    bodies = []
+                elif len(entry) > 2:
                     bodies = [self._component_ais.get(entry[2])]
                 elif getattr(self, "_paint", None):
                     bodies = []         # solids with colours of their own
@@ -3678,7 +3769,7 @@ class Viewport(QtWidgets.QWidget):
             key = (pair[2], bool(look.texture), look.texture_rotation,
                    look.texture_x, look.texture_y, look.bump_rotation)
             held = next((m for s, k, m in meshes
-                         if k == key and s.IsEqual(shape)), None)
+                         if k == key and _same_body(s, shape)), None)
             if held is None:
                 held = texturing.mesh(faces, look, pair[2],
                                       [_face_extent(f) for f in faces])
@@ -6061,6 +6152,21 @@ def _picture_material(look=None):
         white.SetShininess(0.1 + 0.6 * (1.0 - look.roughness))
     white.SetSpecularColor(_col((gloss, gloss, gloss)))
     return white
+
+
+def _same_body(a, b) -> bool:
+    """Whether two shapes are one body in one place.
+
+    IsEqual asks for the very same location object, and an assembly makes
+    a new one for every part each time it is rebuilt, moved or not.
+    """
+    if not a.IsPartner(b) or a.Orientation() != b.Orientation():
+        return False
+    if a.IsEqual(b):
+        return True
+    p, q = a.Location().Transformation(), b.Location().Transformation()
+    return all(abs(p.Value(i, j) - q.Value(i, j)) < 1e-9
+               for i in (1, 2, 3) for j in (1, 2, 3, 4))
 
 
 def _face_extent(face):

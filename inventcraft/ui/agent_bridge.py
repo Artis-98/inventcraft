@@ -635,6 +635,12 @@ class AgentBridge(QtCore.QObject):
         QtWidgets.QApplication.instance().installEventFilter(self.blocker)
         self._cancel = False
         self._running = False
+        # held while this window serves agents: two windows can listen on
+        # one pipe name on Windows, and an agent then reached either
+        self._lock: Optional[QtCore.QLockFile] = None
+        self._waiting = QtCore.QTimer(self)
+        self._waiting.setInterval(3000)
+        self._waiting.timeout.connect(self.apply_preferences)
         self._denied: set = set()
         self._failures: List[float] = []
         self.last_autosave = ""
@@ -656,13 +662,53 @@ class AgentBridge(QtCore.QObject):
         want = prefs.prefs().allow_agents
         if want and not self.listening:
             self.start()
-        elif not want and self.listening:
-            self.stop_serving()
+        elif not want:
+            self._waiting.stop()
+            if self.listening:
+                self.stop_serving()
 
     def start(self) -> bool:
         """Make a secret, write the pairing file, listen. Off on any
         failure, with the reason in ``error``."""
         self.error = ""
+        if not self._claim():
+            self.error = ("another InventCraft window is already serving "
+                          "agents; this one takes over when it closes")
+            if not self._waiting.isActive():
+                self._tell("Agents: " + self.error)
+                self._waiting.start()
+            return False
+        self._waiting.stop()
+        if self._listen():
+            return True
+        self._release()
+        return False
+
+    def _claim(self) -> bool:
+        """Be the one window that serves agents, or False."""
+        if self._lock is not None:
+            return True
+        path = pairing.pairing_path() + ".lock"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        except OSError:
+            return True              # writing the pairing file says why
+        lock = QtCore.QLockFile(path)
+        # stale only when the window that made it is gone, however long
+        # that window has been open
+        lock.setStaleLockTime(0)
+        if lock.tryLock(0):
+            self._lock = lock
+            return True
+        # a folder that cannot be written fails later, with its own reason
+        return lock.error() != QtCore.QLockFile.LockError.LockFailedError
+
+    def _release(self) -> None:
+        lock, self._lock = self._lock, None
+        if lock is not None:
+            lock.unlock()
+
+    def _listen(self) -> bool:
         name = pairing.pipe_name()
         server = QtNetwork.QLocalServer(self)
         server.setSocketOptions(QtNetwork.QLocalServer.UserAccessOption)
@@ -715,9 +761,11 @@ class AgentBridge(QtCore.QObject):
             server.deleteLater()
         self.secret = ""
         pairing.remove_pairing(os.getpid())
+        self._release()
         self.update_badge()
 
     def shutdown(self) -> None:
+        self._waiting.stop()
         if self.listening or self.secret:
             self.stop_serving()
 
