@@ -568,13 +568,13 @@ def prepare(document, study: MotionStudy, folder: str) -> MotionJob:
                        (corners @ down).max())
         data["floor"] = {"at": ((deep + max(far, 0.0)) * down).tolist(),
                          "way": (-down).tolist()}
-    pairs = [(a, b) for a in range(len(ids)) for b in range(a + 1, len(ids))
-             if (a, b) not in joined] if study.touching else []
+    pairs = [(a, b) for a in range(len(ids))
+             for b in range(a + 1, len(ids))] if study.touching else []
     if pairs or study.floor:
         from .airflow import triangles
         skins = {}
         for i, some in enumerate(members):
-            tris = [triangles(solids[o], max(size * 0.0004, 0.05))
+            tris = [triangles(solids[o], max(size * 0.0015, 0.05))
                     for o in some]
             tris = [t for t in tris if len(t)]
             if not tris:
@@ -584,6 +584,7 @@ def prepare(document, study: MotionStudy, folder: str) -> MotionJob:
             skins["p%d" % i], skins["t%d" % i] = p, back.reshape(-1, 3)
         np.savez(os.path.join(folder, "skins.npz"), **skins)
         data["pairs"] = pairs
+        data["joined"] = sorted(joined)
     if not study.gravity and not items:
         notes.append("nothing pushes on it: turn gravity on, or add a "
                      "motor or a force")
