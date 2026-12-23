@@ -132,6 +132,7 @@ class PartLibrary:
         self._looks: Dict[str, Tuple[float, Any]] = {}
         # for an assembly: the files its bodies came from, in order
         self._members: Dict[str, List[Optional[str]]] = {}
+        self._names: Dict[str, List[str]] = {}
         # decals, keyed the same way: (face, picture) in the file's own
         # coordinates, so an assembly can show its parts' stickers
         self._decals: Dict[str, Tuple[float, list]] = {}
@@ -323,6 +324,18 @@ class PartLibrary:
                 out.append(self.appearance(member))
         return out
 
+    def called(self, path: str, depth: int = 0):
+        """What an assembly calls its parts, in the order of its bodies:
+        (name, None) for a part, (name, that list again) for a
+        sub-assembly.  None for a part."""
+        members = self._members.get(self._key(path))
+        names = self._names.get(self._key(path)) or []
+        if members is None or depth > MAX_NESTING \
+                or len(names) != len(members):
+            return None
+        return [(name, self.called(member, depth + 1) if member else None)
+                for name, member in zip(names, members)]
+
     def shape(self, path: str, depth: int = 0,
               state: str = "") -> Optional[TopoDS_Shape]:
         """The body a referenced file builds to, or None when it has none.
@@ -464,6 +477,7 @@ class PartLibrary:
             return hit[1]
         sub = self._build_sub(path, depth, state)
         self._members[key] = list(getattr(sub, "members", []))
+        self._names[key] = list(getattr(sub, "member_names", []))
         self._cache[key] = (stamp, sub.shape)
         # a sweep makes a state a step: the last few are enough
         kept = self.__dict__.setdefault("_states", [])
@@ -473,6 +487,7 @@ class PartLibrary:
             if old not in kept:
                 self._cache.pop(old, None)
                 self._members.pop(old, None)
+                self._names.pop(old, None)
         return sub.shape
 
     def sub_assembly(self, path: str, state: str = ""):
@@ -577,6 +592,8 @@ class PartLibrary:
             sub.rebuild(depth=depth + 1)
             self._members[self._key(path)] = list(
                 getattr(sub, "members", []))
+            self._names[self._key(path)] = list(
+                getattr(sub, "member_names", []))
             return sub.shape
         if manifest.type == PART:
             from . import bodycache, mesh

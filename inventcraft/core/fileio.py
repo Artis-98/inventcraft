@@ -274,7 +274,7 @@ def write_step_assembly(items, path: str, name: str = "Assembly",
     made = []
     for text, shape, colour in items:
         own = shape.Located(TopLoc_Location())
-        called_so = str(text).rsplit(":", 1)[0]
+        called_so = str(text).rsplit("/", 1)[-1].rsplit(":", 1)[0]
         part = next((label for was, look, word, label in made
                      if look == colour and word == called_so
                      and was.IsSame(own)), None)
@@ -312,7 +312,7 @@ def write_step_document(document, path: str, frame=None) -> None:
                       for n, b, c in bodies]
         write_step_parts(bodies, path)
         return
-    items = [(i["name"], i["shape"] if frame is None
+    items = [(i.get("part") or i["name"], i["shape"] if frame is None
               else kernel.into_frame(i["shape"], frame),
               i["look"].colour) for i in glb.drawn_items(document)]
     if not items:

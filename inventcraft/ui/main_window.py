@@ -2644,11 +2644,12 @@ class MainWindow(QtWidgets.QMainWindow):
             document.modified = True
         for document in resized:
             # a hole for a screw is printed bigger and machined to size
-            document.rebuild()
+            if document is not self.document:
+                document.rebuild()
         self._after_material_set(targets)
         self._material_changed()
-        if self.document in resized:
-            self.refresh_all()
+        if resized:
+            self.rebuild(keep_camera=True)
         document = targets[0][1]
         if len(targets) > 1:
             self.status_message.setStyleSheet("")

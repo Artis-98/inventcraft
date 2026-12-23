@@ -1552,6 +1552,10 @@ class Viewport(QtWidgets.QWidget):
         self._traced_once = True
         if not kept:
             self.view.Redraw()
+            # laid anew, not kept: what was laid is the bare face now, in
+            # the very place of the body's own, and which of the two a ray
+            # met changed from one frame to the next
+            self._texture_laid = {}
             self._lay_textures()
 
     def _lay_textures(self) -> None:
@@ -2856,6 +2860,7 @@ class Viewport(QtWidgets.QWidget):
                     params.IsTransparentShadowEnabled = self.object_shadows
                     params.IsReflectionEnabled = False
                     params.IsAntialiasingEnabled = True
+                    self._first_trace()
                 self.view.Redraw()
         except Exception:                               # noqa: BLE001
             pass

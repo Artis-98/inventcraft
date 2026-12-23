@@ -729,7 +729,7 @@ def _laid(doc, weld, state: str) -> str:
         if body is None:
             raise ValueError(why_not(doc, weld))
         note = {"state": state, **_describe(found, flared)}
-        _write(path, "Weld Bead", body, note)
+        _write(path, "Weld Bead", body, note, mirror=False)
         _prune(os.path.dirname(path), path)
     weld.update({k: v for k, v in note.items() if k != "state"})
     weld["made"] = state
@@ -789,7 +789,8 @@ def store(doc, was: str, path: str) -> None:
         doc.beads.pop(o.id, None)
 
 
-def _write(path: str, name: str, body, note: Dict[str, Any]) -> None:
+def _write(path: str, name: str, body, note: Dict[str, Any],
+           mirror: bool = True) -> None:
     from . import fileio
     from .document import Document
     from .features import NEW_BODY, ImportFeature
@@ -805,7 +806,7 @@ def _write(path: str, name: str, body, note: Dict[str, Any]) -> None:
     part.properties[NOTE] = json.dumps(note, separators=(",", ":"))
     part.path = path
     part.rebuild()
-    part.save(path)
+    part.save(path, mirror=mirror)
 
 
 def _describe(found, flared: float) -> Dict[str, Any]:

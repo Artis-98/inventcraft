@@ -15,6 +15,7 @@ painter underneath is using.
 from __future__ import annotations
 
 import base64
+import functools
 import math
 import os
 from dataclasses import dataclass
@@ -567,6 +568,19 @@ def _text(painter: QtGui.QPainter, layout: Layout, text: str,
         painter.setPen(QtGui.QPen(QtGui.QColor(colour)))
 
     metrics = QtGui.QFontMetricsF(font)
+    # Small lettering is laid out in whole pixels, and bold gains one a
+    # letter: a third too wide on a preview, so a title that fits its box
+    # on paper ran out of it there.  The letters are set closer instead.
+    wide = metrics.horizontalAdvance(text)
+    true = _true_width(font.family(), bold, font.italic(), text) \
+        * font.pixelSize()
+    if len(text) > 1 and wide > true * 1.03:
+        font.setLetterSpacing(QtGui.QFont.SpacingType.AbsoluteSpacing,
+                              (true - wide) / len(text))
+        painter.setFont(font)
+        metrics = QtGui.QFontMetricsF(font)
+        font = QtGui.QFont(font)
+        font.setLetterSpacing(QtGui.QFont.SpacingType.PercentageSpacing, 100)
     dx = 0.0
     if align == "centre":
         dx = -metrics.horizontalAdvance(text) / 2.0
@@ -578,8 +592,20 @@ def _text(painter: QtGui.QPainter, layout: Layout, text: str,
         painter.rotate(-turn)
         painter.drawText(QtCore.QPointF(dx, 0.0), text)
         painter.restore()
-        return
-    painter.drawText(QtCore.QPointF(device[0] + dx, device[1]), text)
+    else:
+        painter.drawText(QtCore.QPointF(device[0] + dx, device[1]), text)
+    painter.setFont(font)       # the next text starts from plain spacing
+
+
+@functools.lru_cache(maxsize=4096)
+def _true_width(family: str, bold: bool, italic: bool, text: str) -> float:
+    """How wide text is for a font one pixel tall, measured large, where
+    whole pixels do not count."""
+    font = QtGui.QFont(family)
+    font.setPixelSize(400)
+    font.setBold(bold)
+    font.setItalic(italic)
+    return QtGui.QFontMetricsF(font).horizontalAdvance(text) / 400.0
 
 
 # ------------------------------------------------------------------- views

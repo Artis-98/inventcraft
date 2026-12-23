@@ -26,13 +26,15 @@ QUALITY = {"coarse": (0.4, 0.6), "fine": (0.12, 0.3), "very fine": (0.03, 0.15)}
 
 def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
     """An assembly's pieces, {"name", "shape", "look"}, each with the look
-    the app gives it, down to the parts inside a sub-assembly.  ``moment``
+    the app gives it, down to the parts inside a sub-assembly, which also
+    say their own place in it: "part" is "Door:1/Hinge pin:2" where "name"
+    is the assembly's own component, "Door:1".  ``moment``
     is one of an animation (core.studio)."""
     import dataclasses
     from . import fileformat, materials
     out: List[Dict[str, Any]] = []
 
-    def add(name, shape, look, looks=None):
+    def add(name, shape, look, looks=None, names=None, part=""):
         if isinstance(looks, list):
             children = []
             it = TopoDS_Iterator(shape)
@@ -40,13 +42,18 @@ def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
                 children.append(it.Value())
                 it.Next()
             if len(children) == len(looks):
-                for child, own in zip(children, looks):
+                if not names or len(names) != len(looks):
+                    names = [("", None)] * len(looks)
+                for child, own, (called, inner) in zip(children, looks,
+                                                       names):
+                    at = "%s/%s" % (part or name, called) if called else part
                     if isinstance(own, list):
-                        add(name, child, look, own)
+                        add(name, child, look, own, inner, at)
                     else:
-                        add(name, child, own or look)
+                        add(name, child, own or look, part=at)
                 return
-        out.append({"name": name, "shape": shape, "look": look})
+        out.append({"name": name, "shape": shape, "look": look,
+                    "part": part or name})
 
     for o in document.active():
         if o.shape is None or not o.visible:
@@ -62,12 +69,14 @@ def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
             continue
         path = o.ref.resolve(document.base_dir) if document.base_dir else None
         look, looks = materials.library().appearance("Default"), None
+        names = None
         if path and os.path.exists(path):
             look = document.library.appearance(path)
             if fileformat.is_assembly(path):
                 looks = document.library.looks(path)
+                names = document.library.called(path)
         first = len(out)
-        add(o.name, placed, look, looks)
+        add(o.name, placed, look, looks, names)
         if solid < 1.0:
             for item in out[first:]:
                 item["look"] = dataclasses.replace(
@@ -212,13 +221,14 @@ def write(path: str, pieces: Sequence[Dict[str, Any]],
                 m["alphaMode"] = "BLEND"
                 m["doubleSided"] = True
             materials.append(m)
+        called = piece.get("part") or piece["name"]
         mesh = made.get((got[2], key))
         if mesh is None:
             mesh = made[(got[2], key)] = len(meshes)
-            meshes.append({"name": piece["name"], "primitives": [{
+            meshes.append({"name": called, "primitives": [{
                 "attributes": {"POSITION": got[0], "NORMAL": got[1]},
                 "indices": got[2], "material": look_at[key]}]})
-        node = {"name": piece["name"], "mesh": mesh}
+        node = {"name": called, "mesh": mesh}
         if not shape.Location().IsIdentity():
             node["matrix"] = [float(x) for x in
                               _matrix(shape.Location()).T.ravel()]

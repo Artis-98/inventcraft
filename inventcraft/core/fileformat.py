@@ -238,7 +238,7 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
           references: Optional[List[Dict[str, Any]]] = None,
           extra: Optional[Dict[str, Any]] = None,
           blobs: Optional[Dict[str, bytes]] = None,
-          facts=None) -> str:
+          facts=None, mirror: bool = True) -> str:
     """Write a InventCraft archive, replacing any file already at ``path``.
     ``facts`` gives its size and mass, asked only when its project keeps a
     page of text for git (gittree)."""
@@ -252,7 +252,7 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
     )
 
     from . import gittree
-    mirror = gittree.before_save(path)
+    mirror = mirror and gittree.before_save(path)
     # write beside the target then swap, so a failure never eats the old file
     temporary = path + ".saving"
     try:

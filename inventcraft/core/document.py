@@ -2443,8 +2443,10 @@ class Document:
         self.params.evaluate_all()
 
     def save(self, path: Optional[str] = None,
-             thumbnail: Optional[bytes] = None) -> str:
-        """Write the part as an InventCraft archive, preview included."""
+             thumbnail: Optional[bytes] = None, mirror: bool = True) -> str:
+        """Write the part as an InventCraft archive, preview included.
+        ``mirror`` False for a file of InventCraft's own, a cached weld
+        bead: no project's text folders are looked for."""
         from .. import APP_NAME, __version__
 
         path = path or self.path
@@ -2458,7 +2460,7 @@ class Document:
             references=paramlink.references(self),
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
-            blobs=self.file_blobs(), facts=self.page_facts,
+            blobs=self.file_blobs(), facts=self.page_facts, mirror=mirror,
         )
         self.path = written
         self.modified = False

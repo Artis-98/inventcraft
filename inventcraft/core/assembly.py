@@ -1223,7 +1223,7 @@ class AssemblyDocument:
             if constraint.id in solved.unsatisfied and not constraint.error:
                 constraint.error = "cannot be satisfied with the others"
 
-        bodies, members = [], []
+        bodies, members, names = [], [], []
         for occurrence in self.active():
             if not occurrence.visible:
                 continue
@@ -1232,11 +1232,13 @@ class AssemblyDocument:
                 continue
             bodies.append(placed)
             members.append(self.component_path(occurrence, base))
+            names.append(occurrence.name)
         self.shape = kernel.compound(bodies) if bodies else None
         # which file each body in that compound came from, in its order, so
         # an assembly placed in another can still show every part in its
         # own colour rather than all of them in one
         self.members = members
+        self.member_names = names
 
         report.placed = sum(1 for o in self.active() if o.shape is not None)
         report.dof = solved.dof
