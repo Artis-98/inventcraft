@@ -1884,7 +1884,8 @@ def select_faces(shape, where: Any, value=None) -> List[Any]:
             hits.append(f)
         if "near" in q:
             p = [float(v) for v in q["near"]]
-            hits.sort(key=lambda f: math.dist(kernel.shape_centre(f), p))
+            hits.sort(key=lambda f: kernel.nearness(
+                f, kernel.shape_centre(f), p))
             hits = hits[:int(q.get("count", 1))]
         elif q.get("largest"):
             hits.sort(key=lambda f: -kernel.face_area(f))

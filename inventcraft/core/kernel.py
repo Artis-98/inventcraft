@@ -214,6 +214,31 @@ def point_inside(shape: TopoDS_Shape, p: Sequence[float]) -> bool:
         return False
 
 
+def touches(shape: TopoDS_Shape, p: Sequence[float],
+            within: float = 1e-3) -> bool:
+    """Whether a point lies on a face, an edge or a vertex."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    box = bounding_box(shape)
+    if any(not box[i] - within <= p[i] <= box[i + 3] + within
+           for i in range(3)):
+        return False
+    try:
+        gap = BRepExtrema_DistShapeShape(
+            BRepBuilderAPI_MakeVertex(pnt(p)).Vertex(), shape)
+        return gap.IsDone() and gap.Value() <= within
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def nearness(shape: TopoDS_Shape, centre: Sequence[float],
+             p: Sequence[float]) -> Tuple[int, float]:
+    """What "near a point" sorts by: a piece the point lies on comes first,
+    then how far its middle is. By the middle alone, a point on a long edge
+    was given a shorter one beside it."""
+    return (0 if touches(shape, p) else 1, math.dist(centre, p))
+
+
 def inside_test(shape: TopoDS_Shape):
     """``point_inside`` for many points of one solid: the solid is taken
     in once, which is most of what asking costs."""
@@ -4498,7 +4523,43 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         failed.largest = largest_that_fits(
             lambda r: fillet_h(shape, edge_list, r, search=False), radius,
             _edges_key("fillet", shape, edge_list, round(radius, 9)), shape)
+        if failed.largest is None:
+            failed = KernelError("fillet failed - not for its radius, %s"
+                                 % _which_will_not(
+                                     edge_list, radius * 0.01, "round",
+                                     lambda e, r: fillet_h(
+                                         shape, [e], r, search=False)))
     raise failed
+
+
+def _which_will_not(edge_list, size: float, what: str, attempt,
+                    seconds: float = 2.0) -> str:
+    """Which edges take no round or chamfer however small, in words."""
+    import time
+    until = time.monotonic() + seconds
+    bad, asked = [], 0
+    for e in edge_list:
+        if time.monotonic() > until:
+            break
+        asked += 1
+        try:
+            attempt(e, size)
+        except Exception:                               # noqa: BLE001
+            bad.append(e)
+    text = "%.3g fails too. " % size
+    if not bad:
+        if asked < len(edge_list):
+            return text + "Try the edges a few at a time"
+        return text + "Each edge takes a %s by itself, but not all " \
+            "together: use two features" % what
+
+    def said(e) -> str:
+        return " to ".join("(%s)" % ", ".join(
+            "%g" % round(c, 2) for c in p) for p in edge_ends(e))
+    return text + "%s no %s at any size: %s%s" % (
+        "This edge takes" if len(bad) == 1 else "These edges take", what,
+        "; ".join(said(e) for e in bad[:4]),
+        "" if len(bad) <= 4 else " and %d more" % (len(bad) - 4))
 
 
 def chamfer(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
@@ -4589,6 +4650,13 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
                                     False), distance,
                 _edges_key("chamfer", shape, edge_list, round(distance, 9),
                            angle, flip), shape)
+            if failed.largest is None:
+                failed = KernelError(
+                    "chamfer failed - not for its distance, %s"
+                    % _which_will_not(
+                        edge_list, distance * 0.01, "chamfer",
+                        lambda e, d: chamfer_h(shape, [e], d, None, angle,
+                                               flip, False)))
         return failed
     if not done:
         raise too_large()

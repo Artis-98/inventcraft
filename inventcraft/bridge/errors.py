@@ -42,6 +42,13 @@ _RULES: List[Tuple[str, str, List[str]]] = [
      "NO_BODY",
      ["This feature works on a solid, and there is none yet before it.",
       "Extrude a sketch first, or check the feature order."]),
+    (r"(fillet|chamfer) failed - not for its",
+     "EDGE_OP_FAILED",
+     ["A smaller size will not help. Check that these are the edges you "
+      "meant: near takes the edge the point is on, then the one whose "
+      "middle is nearest.",
+      "Or make this feature earlier, before the cuts and rounds that "
+      "meet these edges."]),
     (r"fillet|chamfer",
      "EDGE_OP_FAILED",
      ["The radius or distance may be too big for the edges it meets.",

@@ -939,7 +939,16 @@ def matching(entry, kind: str, where: Dict[str, Any], job=None,
             return False
         return True
 
-    return [(s, f) for s, f in rows if keep(f)]
+    rows = [(s, f) for s, f in rows if keep(f)]
+    if "near" in where and kind != "vertex":
+        try:
+            p = [float(c) for c in where["near"]]
+        except (TypeError, ValueError):
+            raise BridgeError("BAD_QUERY", "near is [x, y, z]")
+        for s, f in rows:       # one the point lies on comes first
+            f["_off"] = 0 if kernel.touches(
+                s if at is None else s.Moved(at), p) else 1
+    return rows
 
 
 def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
@@ -953,8 +962,8 @@ def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
     count = where.get("count")
     if "near" in where:
         p = [float(c) for c in where["near"]]
-        rows.sort(key=lambda r: math.dist(
-            r[0].get("centre") or r[0].get("point"), p))
+        rows.sort(key=lambda r: (r[0].get("_off", 1), math.dist(
+            r[0].get("centre") or r[0].get("point"), p)))
         count = int(count or 1)
     elif where.get("largest"):
         rows.sort(key=lambda r: -size(r[0]))
@@ -969,7 +978,7 @@ def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
     items = []
     for f, handle in shown:
         item = {"ref": handle()}
-        item.update(f)
+        item.update({k: v for k, v in f.items() if k != "_off"})
         item["what"] = describe(f)
         items.append(item)
     out = {"doc": entry.handle, "revision": entry.revision, "kind": kind,

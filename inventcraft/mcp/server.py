@@ -3167,7 +3167,9 @@ def drawing_projected_view(parent: str, doc: str = "", place: str = "",
     undoable change. place is where it stands on the sheet: right, left,
     above, below (an orthographic view, level or in line with the parent)
     or iso (an isometric in the corner the others leave; corner says which:
-    below-right, above-right...). Which view results follows the drawing's
+    below-right, above-right...). shows="iso" is seen from above whichever
+    corner it stands in; place="iso" is seen from the corner itself, so
+    from underneath in a lower one; `seen_from` answers which. Which view results follows the drawing's
     standard (first angle puts the right-hand view on the left), so ask for
     what you want with shows="top" | "bottom" | "left" | "right" | "front"
     | "back" | "iso" instead, and the answer's `looks` says what you got.

@@ -352,6 +352,8 @@ def view_info(d: DrawingDocument, sheet: Sheet, v: View) -> Dict[str, Any]:
         out["looks"] = named or (
             "iso" if all(abs(c) > 0.3 for c in direction)
             else [_num(c, 4) for c in direction])
+        if out["looks"] == "iso":
+            out["seen_from"] = "above" if direction[2] < 0 else "below"
     except Exception:                                   # noqa: BLE001
         pass
     if v.kind == SECTION:
@@ -986,6 +988,12 @@ def drawing_projected_view(ws: Workspace, doc: str = "", parent: Any = "",
                     label_visible=label_visible, name=name or "")
         if place == "iso":
             view.display = "visible"
+            # kept with the view: the corner says where it stands, and the
+            # side it is seen from; asked for as "iso" it is seen from
+            # above, asked for as a place, from that corner
+            look, tip = _projected_orientation(
+                d, sh, par, sx, 1 if shows == "iso" else sy)
+            view.direction, view.up = list(look), list(tip)
         if display:
             view.display = (WITH_HIDDEN if display == "hidden"
                             else dwg.VISIBLE_ONLY)

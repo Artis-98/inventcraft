@@ -2709,14 +2709,47 @@ def resolve_profile(ctx: BuildContext, profiles: ProfileSelection,
     return kernel.unify(merged), plane
 
 
+def _beside(plane: SketchPlane, points, radius: float, away: float):
+    """Spots next to each hole point, ``away`` along the plane's normal:
+    on its middle, and round it, where a hole that is there already has
+    left the material."""
+    n = plane.normal
+    for c in points:
+        yield [tuple(p + away * q for p, q in zip(plane.to_3d(
+            c.x + radius * dx, c.y + radius * dy), n))
+            for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))]
+
+
+def _material_side(shape: TopoDS_Shape, plane: SketchPlane, points,
+                   radius: float) -> int:
+    """Which side of the plane the material at the hole points is on: 1 along
+    its normal, -1 against it, 0 when it is on both, on neither, or the
+    points do not agree."""
+    inside = kernel.inside_test(shape)
+    votes = 0
+    for ahead, behind in zip(_beside(plane, points, radius * 1.02, 0.01),
+                             _beside(plane, points, radius * 1.02, -0.01)):
+        for a, b in zip(ahead, behind):
+            here = inside(a), inside(b)
+            if here[0] != here[1]:
+                votes += 1 if here[0] else -1
+                break
+    return (votes > 0) - (votes < 0)
+
+
 def _drill_direction(shape: Optional[TopoDS_Shape], plane: SketchPlane,
-                     flip: bool) -> Tuple[float, float, float]:
+                     flip: bool, points=(), radius: float = 0.0
+                     ) -> Tuple[float, float, float]:
     """Which way a hole should be drilled: into the material by default.
 
     Sketch planes can sit on either side of a body - the bottom face of a box
     has its normal pointing away from the solid - so picking the direction
     from the geometry beats picking it from the plane's normal.  ``flip``
     reverses whatever that comes out to be.
+
+    With ``points``, the hole's centres, it is the material there that
+    decides. How the body's box lies decides only when that says nothing:
+    an arm standing out of the face makes most of the box lie outside it.
     """
     n = plane.normal
     direction = tuple(-c for c in n)
@@ -2728,7 +2761,8 @@ def _drill_direction(shape: Optional[TopoDS_Shape], plane: SketchPlane,
         offsets = [plane.distance_to(c) for c in corners]
         above = sum(o for o in offsets if o > 0)
         below = -sum(o for o in offsets if o < 0)
-        if above > below:
+        side = _material_side(shape, plane, points, radius) if points else 0
+        if side > 0 or (not side and above > below):
             direction = n
 
     return tuple(-c for c in direction) if flip else direction
@@ -3190,6 +3224,10 @@ class HoleFeature(Feature):
     cb_depth: str = "4"
     cs_angle: str = "90"
     flip: bool = False
+    # what decides which way it is drilled: the "material" at its points, or
+    # the "box" of the body, as holes saved before 0.6.6 have it (turned
+    # round by hand where that was wrong, so they keep it)
+    aims: str = "material"
     # the sketch points drilled, by id; none picked: every one it offers
     # unasked, its circles' centres and the points placed on their own
     points: List[int] = field(default_factory=list)
@@ -3232,7 +3270,9 @@ class HoleFeature(Feature):
             raise FeatureError("%s: diameter must be positive" % self.name)
 
         plane = sketch.plane
-        drill = _drill_direction(body, plane, self.flip)
+        drill = _drill_direction(
+            body, plane, self.flip,
+            centres if self.aims == "material" else (), dia / 2.0)
         reach = _through_all_reach(body, plane)
 
         if self.through:
@@ -3245,6 +3285,7 @@ class HoleFeature(Feature):
             back = 0.0
 
         tools = []
+        in_air = 0
         for c in centres:
             base = plane.to_3d(c.x, c.y)
             # a through hole starts well clear of the body on the near side
@@ -3293,6 +3334,9 @@ class HoleFeature(Feature):
                     away = tuple(-c * near for c in drill)
                     head = kernel.translate(head, away)
                     base = tuple(b + a for b, a in zip(base, away))
+            if head is not None and self._in_air(body, head, base, drill,
+                                                 dia / 2.0, ctx):
+                in_air += 1
             if head is not None:
                 tool = kernel.boolean(tool, head, "join")
                 layer = ctx.evaluate(self.bridge_layer,
@@ -3313,6 +3357,15 @@ class HoleFeature(Feature):
                         plane, drill, base))
                 except Exception:
                     pass
+
+        if in_air:
+            what = {"counterbore": "counterbore", "countersink":
+                    "countersink"}.get(self.hole_type, "recess")
+            ctx.log.append(
+                "%s: the %s%s cut%s nothing, there is no material where it "
+                "goes; flip drills from the other side" % (
+                    self.name, what, "" if in_air == 1 else
+                    "s of %d holes" % in_air, "s" if in_air == 1 else ""))
 
         # holes that run into each other are fine too: the cut takes each
         # as a tool of its own
@@ -3350,6 +3403,28 @@ class HoleFeature(Feature):
                         dia / 2.0, pitch, thread)
                     if m is not None:
                         self.marks.append(m.to_list())
+
+    def _in_air(self, body, head, base, drill, radius: float,
+                ctx: BuildContext) -> bool:
+        """Whether a head recess would remove nothing at all."""
+        from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+        axes = gp_Ax2(gp_Pnt(*base), gp_Dir(*drill))
+        u, v = axes.XDirection(), axes.YDirection()
+        out = radius + 0.3 * max(self._head_radius(ctx) - radius, 0.0)
+        inside = kernel.inside_test(body)
+        # nearly always one of these is in the material, and that is quick
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if inside((base[0] + out * (dx * u.X() + dy * v.X())
+                       + 0.01 * drill[0],
+                       base[1] + out * (dx * u.Y() + dy * v.Y())
+                       + 0.01 * drill[1],
+                       base[2] + out * (dx * u.Z() + dy * v.Z())
+                       + 0.01 * drill[2])):
+                return False
+        try:
+            return kernel.common_volume(body, head) < 1e-6
+        except KernelError:
+            return False
 
     def _nominal(self) -> float:
         from . import holes
@@ -3443,6 +3518,8 @@ class HoleFeature(Feature):
             "process": self.process, "bridge_layer": self.bridge_layer,
             **({"thread_depth": self.thread_depth}
                if self.thread_depth.strip() else {}),
+            # not written for an older hole: it saves as it was
+            **({"aims": self.aims} if self.aims != "box" else {}),
             **({"marks": [list(m) for m in self.marks]}
                if self.marks else {}),
         }
@@ -3467,6 +3544,7 @@ class HoleFeature(Feature):
         self.process = str(data.get("process", "print"))
         self.bridge_layer = str(data.get("bridge_layer", "0"))
         self.thread_depth = str(data.get("thread_depth") or "")
+        self.aims = str(data.get("aims") or "box")
         self.marks = [[float(c) for c in m] for m in data.get("marks") or []]
 
 
