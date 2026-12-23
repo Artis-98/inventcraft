@@ -16,6 +16,27 @@ from pathlib import Path
 NOT = ("nggui", "togl")
 
 
+def _occ(name):
+    return name.startswith(("TK", "libTK")) and not name.endswith(".lib")
+
+
+def trim(analysis):
+    """Out of what PyInstaller found by itself: that wheel's metadata,
+    which without its file list stops Netgen from starting, and second
+    copies of the libraries collect() put in the netgen folder."""
+    analysis.datas = [d for d in analysis.datas
+                      if not d[0].startswith("netgen_occt")]
+    if sys.platform == "darwin":
+        return
+    ours = {Path(d[0]).name for d in analysis.binaries
+            if Path(d[0]).parent.name == "netgen"}
+    for name in ("binaries", "datas"):
+        setattr(analysis, name, [
+            d for d in getattr(analysis, name)
+            if not (_occ(Path(d[0]).name) and Path(d[0]).name in ours
+                    and Path(d[0]).parent.name != "netgen")])
+
+
 def collect():
     """(binaries, hidden imports) for the mesher and the solver."""
     if sys.platform == "linux" and platform.machine() != "x86_64":
@@ -30,8 +51,9 @@ def collect():
     except (metadata.PackageNotFoundError, AttributeError) as exc:
         raise SystemExit("the simulation is not in this environment (%s): "
                          "pip install netgen-mesher scipy pyamg" % exc)
-    binaries = [(str(p.locate().resolve()), "netgen") for p in files
-                if p.name.endswith(".dll") or p.name.startswith("libTK")]
+    # on a Mac PyInstaller follows the links itself, and rewrites them
+    binaries = [] if sys.platform == "darwin" else [
+        (str(p.locate().resolve()), "netgen") for p in files if _occ(p.name)]
     for p in netgen.iterdir():
         if (p.suffix in (".dll", ".dylib") or ".so" in p.name) \
                 and not any(n in p.name for n in NOT) \

@@ -103,7 +103,7 @@ excluded_qt = [
 excludes = excluded_qt + [
     "vtkmodules", "vtk",              # the DLLs stay, the Python does not
     "matplotlib", "PIL", "pandas", "IPython", "jupyter",
-    "tkinter", "unittest", "pydoc", "doctest", "pytest",
+    "tkinter", "pytest",
     "PyInstaller", "setuptools", "pip",
 ]
 
@@ -141,6 +141,8 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+
+simulation_bundle.trim(a)
 
 pyz = PYZ(a.pure)
 

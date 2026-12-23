@@ -74,7 +74,7 @@ excluded_qt = [
 excludes = excluded_qt + [
     "vtkmodules", "vtk",              # the libraries stay, the Python goes
     "matplotlib", "PIL", "pandas", "IPython", "jupyter",
-    "tkinter", "unittest", "pydoc", "doctest", "pytest",
+    "tkinter", "pytest",
     "PyInstaller", "setuptools", "pip",
 ]
 
@@ -151,6 +151,8 @@ dropped = sorted(os.path.basename(e[0]) for e in a.binaries
 print("left to the system: %s" % ", ".join(dropped) if dropped
       else "left to the system: nothing was bundled")
 a.binaries = [e for e in a.binaries if not _from_the_system(e)]
+
+simulation_bundle.trim(a)
 
 pyz = PYZ(a.pure)
 
