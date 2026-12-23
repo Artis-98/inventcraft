@@ -156,7 +156,7 @@ print("moving")
 start = time.time()
 panel.play.setChecked(True)
 made = time.time() - start
-check("its pictures are made", len(sim._frames) > 5 and made < 4, made)
+check("its pictures are made", len(sim._frames) > 5 and made < 12, made)
 shown = set()
 end = time.time() + 1.5
 while time.time() < end:

@@ -2,6 +2,8 @@
 import math
 import os
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -17,6 +19,7 @@ from inventcraft.core.features import PrimitiveFeature  # noqa: E402
 from inventcraft.simulation import study as st  # noqa: E402
 
 FAILS = []
+POOL = ThreadPoolExecutor(3)
 STEEL = next(n for n, m in materials.library().materials.items()
              if abs(m.youngs_modulus - 210.0) < 1e-6 and m.yield_strength > 0)
 E = 210000.0
@@ -66,6 +69,13 @@ def off(got, want):
     return abs(got / want - 1)
 
 
+def begin(d, s):
+    """Prepared here, solved on a thread: the cases run side by side."""
+    folder = tempfile.mkdtemp(prefix="ic_modes_")
+    job = st.prepare(d, s, folder)
+    return POOL.submit(st.solve, job, s)
+
+
 def lines_of(r):
     return "\n".join(r.lines())
 
@@ -77,8 +87,22 @@ if st.available():
 L, B, H = 200.0, 20.0, 5.0
 flat, tall = B * H ** 3 / 12, H * B ** 3 / 12
 d = bar(L, B, H)
+os.environ["INVENTCRAFT_DIRECT"] = "1000"
+again = begin(d, study(d, st.VIBRATION, modes=2))
+loose = begin(d, study(d, st.VIBRATION, held=False, modes=2))
+again, loose = again.result(), loose.result()
+del os.environ["INVENTCRAFT_DIRECT"]
+held = begin(d, study(d, st.VIBRATION, speed="6200"))
+free = begin(d, study(d, st.VIBRATION, held=False))
+fine = begin(d, study(d, st.VIBRATION, held=False, fineness=2.0))
+columns = [(name, begin(d, study(d, st.BUCKLING, push=100, modes=3, **more)))
+           for name, more in (("small", {}), ("big", {"fineness": 2.0}))]
+pull = study(d, st.BUCKLING, push=100, modes=2)
+pull.items[1].flip = True
+pulled = begin(d, pull)
+
 print("a beam held at one end")
-r = st.run(d, study(d, st.VIBRATION, speed="6200"))
+r = held.result()
 hz = r.summary["values"]
 print("  " + lines_of(r).replace("\n", "\n  "))
 for at, name, want in ((0, "the first", euler(3.5160, flat, B * H, L)),
@@ -97,22 +121,18 @@ check("coloured by any of them", st.bands(r, "displacement", 5.0).high
       > 0.99)
 
 print("the same one free in the air")
-r = st.run(d, study(d, st.VIBRATION, held=False))
+r = free.result()
 want = euler(22.373, flat, B * H, L)
 check("its first, within 2%, and six ways it is free",
       off(r.summary["values"][0], want) < 0.02 and r.summary["loose"] == 6,
       (r.summary["values"], want))
-fine = st.run(d, study(d, st.VIBRATION, held=False, fineness=2.0))
+fine = fine.result()
 check("the same from the solver for big meshes",
       fine.summary["nodes"] > 3200 and off(
           fine.summary["values"][0], want) < 0.02
       and off(fine.summary["values"][3], r.summary["values"][3]) < 0.02,
       (fine.summary["nodes"], fine.summary["values"], r.summary["values"]))
 
-os.environ["INVENTCRAFT_DIRECT"] = "1000"
-again = st.run(d, study(d, st.VIBRATION, modes=2))
-loose = st.run(d, study(d, st.VIBRATION, held=False, modes=2))
-del os.environ["INVENTCRAFT_DIRECT"]
 check("free ones too", off(loose.summary["values"][0],
                            r.summary["values"][0]) < 1e-3,
       (loose.summary["values"], r.summary["values"]))
@@ -121,8 +141,8 @@ check("and by the way the biggest are solved", off(
 
 print("a column")
 want = math.pi ** 2 * E * flat / (4 * L * L)
-for name, more in (("small", {}), ("big", {"fineness": 2.0})):
-    r = st.run(d, study(d, st.BUCKLING, push=100, modes=3, **more))
+for name, r in columns:
+    r = r.result()
     got = r.summary["values"][0] * 100
     check("Euler's load, within 1%%, on a %s mesh" % name,
           off(got, want) < 0.01, (got, want, r.summary["nodes"]))
@@ -134,15 +154,13 @@ print("  " + lines_of(r).replace("\n", "\n  "))
 
 def refused(s):
     try:
-        st.run(d, s)
+        s.result() if hasattr(s, "result") else st.run(d, s)
     except st.StudyError as exc:
         return str(exc)
     return ""
 
 
-pull = study(d, st.BUCKLING, push=100, modes=2)
-pull.items[1].flip = True
-got = refused(pull)
+got = refused(pulled)
 check("a pull does not buckle, or only far off", "pull" in got, got)
 check("a column with nothing on it", "nothing pushes" in refused(
     study(d, st.BUCKLING)))
