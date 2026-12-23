@@ -4822,6 +4822,7 @@ class Viewport(QtWidgets.QWidget):
         the part's shading would win."""
         if not self._ready:
             return
+        self._show_textures(shown)
         for ais in self._model_pieces():
             try:
                 if shown:
@@ -4830,6 +4831,44 @@ class Viewport(QtWidgets.QWidget):
                     self.context.Erase(ais, False)
             except Exception:
                 pass
+        self.redraw()
+
+    def _show_textures(self, shown: bool) -> None:
+        """The finishes laid over the faces, away with what they are on."""
+        for some in (getattr(self, "_textures", None) or {}).values():
+            for ais in some:
+                try:
+                    if shown:
+                        self.context.Display(ais, False)
+                    else:
+                        self.context.Erase(ais, False)
+                except Exception:
+                    pass
+
+    def set_bodies_shown(self, shown: bool) -> None:
+        """The same for whatever is open, a part or an assembly: only the
+        components that were on screen come back."""
+        if not self._ready:
+            return
+        if not self._component_ais:
+            self.set_model_shown(shown)
+            return
+        away = getattr(self, "_put_away", None) or []
+        self._show_textures(shown)
+        try:
+            if shown:
+                for ais in away:
+                    if any(ais is a for a in self._component_ais.values()):
+                        self.context.Display(ais, False)
+                self._put_away = []
+                self._apply_selection_mode()
+            elif not away:
+                self._put_away = [a for a in self._component_ais.values()
+                                  if self.context.IsDisplayed(a)]
+                for ais in self._put_away:
+                    self.context.Erase(ais, False)
+        except Exception:
+            pass
         self.redraw()
 
     def project(self, p: Sequence[float]) -> Tuple[int, int]:

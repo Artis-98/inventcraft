@@ -129,6 +129,7 @@ TAB_VIEW = "View"
 # what Inventor keeps under Environments, and Studio's own tab while in it
 TAB_ENVIRONMENTS = "Environments"
 TAB_STUDIO = "Studio"
+TAB_SIMULATION = "Simulation"
 # Inventor's: what goes to and fro with other people
 TAB_COLLABORATE = "Collaborate"
 # what plugins add: a panel per plugin with its builders
@@ -137,7 +138,8 @@ TAB_PLUGINS = "Plugins"
 # which ribbon tabs belong to which kind of document
 # in Inventor's order, ours among them where they belong
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
-             TAB_TOOLS, TAB_MANAGE, TAB_VIEW, TAB_PLUGINS, TAB_COLLABORATE)
+             TAB_TOOLS, TAB_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_PLUGINS,
+             TAB_COLLABORATE)
 ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_DESIGN, TAB_ASM_MODEL, TAB_FRAME,
                  TAB_EXPLODE, TAB_INSPECT, TAB_TOOLS, TAB_ASM_MANAGE,
                  TAB_VIEW, TAB_ENVIRONMENTS, TAB_PLUGINS, TAB_COLLABORATE)
@@ -2175,6 +2177,7 @@ class MainWindow(QtWidgets.QMainWindow):
             TAB_CAM, TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS,
             TAB_DRAWING_MANAGE, TAB_INSPECT, TAB_TOOLS, TAB_MANAGE,
             TAB_ASM_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_STUDIO,
+            TAB_SIMULATION,
             TAB_PLUGINS, TAB_COLLABORATE))
 
     def update_mass(self) -> None:
@@ -2357,10 +2360,11 @@ class MainWindow(QtWidgets.QMainWindow):
         from .studio_ui import Studio
         self.studio = Studio(self)
         begin = r.add_tab(TAB_ENVIRONMENTS).add_panel("Begin")
-        begin.add_big("studio", "Studio", "Animate the assembly on a "
-                      "timeline: constraints within their limits, "
-                      "components, fades and the camera; and render it"
-                      ).clicked.connect(lambda: self.studio.enter())
+        self._studio_button = begin.add_big(
+            "studio", "Studio", "Animate the assembly on a "
+            "timeline: constraints within their limits, "
+            "components, fades and the camera; and render it")
+        self._studio_button.clicked.connect(lambda: self.studio.enter())
         tab = r.add_tab(TAB_STUDIO)
         panel = tab.add_panel("Render")
         panel.add_big("render", "Render\nImage", "A picture of the assembly "
@@ -2405,6 +2409,50 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("finish", "Finish\nStudio", "Back to the assembly, "
                       "everything where it was").clicked.connect(
             lambda: self.studio.leave())
+        self._build_simulation(r, begin)
+
+    def _build_simulation(self, r, begin) -> None:
+        """Static simulation, an environment like Studio."""
+        from .simulation_ui import ICONS, WHAT, Simulation
+        from ..simulation import study as core
+        sim = self.simulation = Simulation(self)
+        begin.add_big("simulation", "Static\nSimulation", "What the model "
+                      "does under load: held and pushed where you say, its "
+                      "stresses and how far it bends"
+                      ).clicked.connect(lambda: sim.enter())
+        tab = r.add_tab(TAB_SIMULATION)
+        panel = tab.add_panel("Manage")
+        panel.add_big("new", "Create\nStudy", "Another study of this model"
+                      ).clicked.connect(lambda: sim.new())
+        panel.add_small("rename", "Rename", "Rename the study"
+                        ).clicked.connect(lambda: sim.rename())
+        panel.add_small("delete", "Delete Study", "Delete the study shown"
+                        ).clicked.connect(lambda: sim.delete_study())
+        for title, kinds in (("Constraints", core.CONSTRAINTS),
+                             ("Loads", core.LOADS)):
+            panel = tab.add_panel(title)
+            for i, kind in enumerate(kinds):
+                add = panel.add_big if not i else panel.add_small
+                add(ICONS[kind], core.LABELS[kind], WHAT[kind]
+                    ).clicked.connect(lambda _c=False, k=kind: sim.add(k))
+            if title == "Loads":
+                panel.add_small("sim_gravity", "Gravity", "The model's own "
+                                "weight, and which way is down"
+                                ).clicked.connect(lambda: sim.gravity())
+        panel = tab.add_panel("Mesh")
+        panel.add_big("sim_mesh", "Mesh\nSettings", "How fine the model is "
+                      "divided, and whether to go finer until the answer "
+                      "settles").clicked.connect(lambda: sim.settings())
+        panel = tab.add_panel("Solve")
+        panel.add_big("sim_run", "Simulate", "Work it out"
+                      ).clicked.connect(lambda: sim.simulate())
+        panel = tab.add_panel("Result")
+        panel.add_big("sim_result", "Show\nResult", "The colours, or the "
+                      "model as it is").clicked.connect(
+            lambda: sim.toggle_result())
+        panel = tab.add_panel_right("Exit")
+        panel.add_big("finish", "Finish\nSimulation", "Back to the model"
+                      ).clicked.connect(lambda: sim.leave())
 
     def render_picture(self) -> None:
         """Ray trace what is on screen into a picture, to look at and save."""
@@ -3561,7 +3609,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _set_workspace(self, doc_type: str) -> None:
         """Point the ribbon, the browser and the viewport at one document kind."""
         self.studio.leave()
+        self.simulation.leave()
         self.ribbon.set_tab_visible(TAB_STUDIO, False)
+        self.ribbon.set_tab_visible(TAB_SIMULATION, False)
         wanted = {fileformat.ASSEMBLY: ASSEMBLY_TABS,
                   fileformat.CAM: CAM_TABS,
                   fileformat.DRAWING: DRAWING_TABS}.get(doc_type, PART_TABS)
@@ -3576,6 +3626,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ribbon.set_tab_visible(TAB_SHEET, sheet)
         self.ribbon.show_tab(TAB_SHEET if sheet else wanted[0])
         part = doc_type == fileformat.PART
+        self._studio_button.setVisible(not part)
         for panel in getattr(self, "_part_only_panels", []):
             panel.setVisible(part)
         for button in getattr(self, "_part_only_buttons", []):
@@ -5753,6 +5804,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_update_button()
         self.run_rules()
         self.draw_cog()
+        self.simulation.model_changed()
 
     # -- View, Centre of Gravity ------------------------------------------------
 
@@ -9327,6 +9379,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.assembly.undo():
                 self.assembly_ui.rebuild()
+                self.simulation.model_changed()
                 self.status_message.setText("Undo")
             return
         # inside a sketch, undo steps back through sketch edits; it should
@@ -9357,6 +9410,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.assembly.redo():
                 self.assembly_ui.rebuild()
+                self.simulation.model_changed()
                 self.status_message.setText("Redo")
             return
         if self.editor.active:
@@ -9378,6 +9432,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         # cancel the innermost operation first; Esc never leaves a sketch
         if self.comments.stop():
+            return
+        if self.simulation.active:
+            if self.simulation.dialog is not None:
+                self.simulation.dialog.close()
             return
         if self.in_drawing:
             # placing views stops, or the selection on the sheet goes

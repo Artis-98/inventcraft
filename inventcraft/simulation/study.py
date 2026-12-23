@@ -335,6 +335,44 @@ def vector_of(document, item: Item, shapes: Sequence[Any]) -> np.ndarray:
     return -way if item.flip else way
 
 
+def a_point_on(shape) -> Tuple[float, float, float]:
+    """A point of a face, edge or corner to draw its arrow at: its middle,
+    or for a face with a hole there, the nearest of it."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_VERTEX
+    if shape.ShapeType() == TopAbs_VERTEX:
+        return kernel.vertex_point(shape)
+    middle = kernel.shape_centre(shape)
+    near = BRepExtrema_DistShapeShape(
+        BRepBuilderAPI_MakeVertex(gp_Pnt(*middle)).Vertex(), shape)
+    if near.IsDone() and near.NbSolution():
+        p = near.PointOnShape2(1)
+        return (p.X(), p.Y(), p.Z())
+    return middle
+
+
+def check(item: Item, shapes: Sequence[Any]) -> None:
+    """Whether an item can go on these, or a StudyError in words."""
+    from OCP.TopAbs import TopAbs_FACE
+    only_faces = all(s.ShapeType() == TopAbs_FACE for s in shapes)
+    frame = _frame(shapes[0]) if shapes else None
+    name = item.name or LABELS[item.kind]
+    if item.kind in (PIN, BEARING) and (
+            not only_faces or frame is None or not frame.radius):
+        raise StudyError("%s goes on a round face: a hole or a shaft" % name)
+    if item.kind in (FRICTIONLESS, PRESSURE, MOMENT) and not only_faces:
+        raise StudyError("%s goes on faces only" % name)
+    if item.is_load and not only_faces and any(
+            s.ShapeType() == TopAbs_FACE for s in shapes):
+        raise StudyError("%s is on faces and on edges: give each a load of "
+                         "its own" % name)
+    if item.kind == PIN and not (item.radial or item.axial
+                                 or item.tangential):
+        raise StudyError("%s holds nothing: tick what it holds" % name)
+
+
 def value_of(document, item: Item) -> float:
     try:
         return float(evaluate(item.value, _values(document)))
@@ -612,15 +650,8 @@ def prepare(document, study: Study, folder: str) -> Job:
             row["edges"] = edges
         if points:
             row["points"] = points
-        only_faces = not edges and not points
+        check(item, shapes)
         frame = _frame(shapes[0])
-        if item.kind in (PIN, BEARING) and (
-                not only_faces or frame is None
-                or not frame.radius):
-            raise StudyError("%s goes on a round face: a hole or a shaft"
-                             % item.name)
-        if item.kind in (FRICTIONLESS, PRESSURE, MOMENT) and not only_faces:
-            raise StudyError("%s goes on faces only" % item.name)
         if item.is_load:
             size = value_of(document, item)
             if item.kind == PRESSURE:
@@ -633,10 +664,6 @@ def prepare(document, study: Study, folder: str) -> Job:
                         else kernel.shape_centre(shapes[0])
                     row["centre"] = [float(v) for v in centre]
                 row["vector"] = [float(v) for v in way * size]
-            if not edges and not points or faces:
-                if edges or points:
-                    raise StudyError("%s is on faces and on edges: give "
-                                     "each a load of its own" % item.name)
             if size:
                 loads.append(row)
         else:
@@ -645,9 +672,6 @@ def prepare(document, study: Study, folder: str) -> Job:
                            centre=[float(v) for v in frame.origin],
                            radial=item.radial, axial=item.axial,
                            tangential=item.tangential)
-                if not (item.radial or item.axial or item.tangential):
-                    raise StudyError("%s holds nothing: tick what it holds"
-                                     % item.name)
             supports.append(row)
     down = np.array(study.down, float)
     if study.gravity and not np.linalg.norm(down) > 0:
@@ -660,7 +684,9 @@ def prepare(document, study: Study, folder: str) -> Job:
     if len(bodies) > 1:
         joints = _touching(whole, owner)
         notes.append("%d bodies, taken as one piece where they touch "
-                     "(%d faces shared)" % (len(bodies), joints))
+                     "(%d %s shared)" % (len(bodies), joints,
+                                          "face" if joints == 1
+                                          else "faces"))
     BRepTools.Write_s(whole, os.path.join(folder, "shape.brep"))
     with open(os.path.join(folder, "job.json"), "w",
               encoding="utf-8") as fh:
