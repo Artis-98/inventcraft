@@ -26,6 +26,7 @@ moved around the assembly all day without them going stale.
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -719,9 +720,70 @@ def solve(placements: Dict[int, Placement],
     return report
 
 
+# What each group came to, by everything that goes into it.  A change to a big
+# assembly touches one group of it; the others stand exactly as they stood, and
+# working each out again every time made the time grow with the square of the
+# number of parts.
+_KEPT: "OrderedDict[Any, Any]" = OrderedDict()
+_KEPT_MOST = 8192
+
+
+def _keep(key, value) -> None:
+    _KEPT[key] = value
+    _KEPT.move_to_end(key)
+    while len(_KEPT) > _KEPT_MOST:
+        _KEPT.popitem(last=False)
+
+
+def _group_key(what: str, placements: Dict[int, Placement],
+               constraints: Sequence[ResolvedConstraint],
+               members: Sequence[int], *more) -> Tuple:
+    def frame(f: Frame) -> Tuple:
+        return (f.kind, tuple(f.origin), tuple(f.direction), f.radius)
+    used = {i for c in constraints for i in (c.occ_a, c.occ_b)
+            if i in placements}
+    used.difference_update(members)
+    return (what, more, tuple(members), tuple(
+        (i, tuple(placements[i].position), tuple(placements[i].rotation))
+        for i in list(members) + sorted(used)), tuple(
+        (c.id, c.kind, c.occ_a, c.occ_b, frame(c.frame_a), frame(c.frame_b),
+         c.offset, c.flip, None if c.about is None else tuple(c.about))
+        for c in constraints))
+
+
 def _solve_group(placements: Dict[int, Placement],
                  constraints: Sequence[ResolvedConstraint],
                  free: Sequence[int], max_iter: int = 60) -> SolveReport:
+    """Solve one group, or take the answer it had the last time it stood
+    exactly like this."""
+    members = [oid for oid in free if oid in placements]
+    key = _group_key("solve", placements, constraints, members, max_iter)
+    held = _KEPT.get(key)
+    if held is None:
+        report = _solve_group_now(placements, constraints, members, max_iter)
+        held = (report.ok, report.dof, report.free,
+                tuple(report.unsatisfied), report.message,
+                tuple((tuple(placements[i].position),
+                       tuple(placements[i].rotation)) for i in members))
+        _keep(key, held)
+        if report.ok:
+            # and it stays where that put it
+            _keep(_group_key("solve", placements, constraints, members,
+                             max_iter), held)
+        return report
+    _KEPT.move_to_end(key)
+    ok, dof, count, bad, message, stands = held
+    for oid, (position, rotation) in zip(members, stands):
+        placements[oid].position = list(position)
+        placements[oid].rotation = list(rotation)
+    return SolveReport(ok=ok, dof=dof, free=count, unsatisfied=list(bad),
+                       message=message)
+
+
+def _solve_group_now(placements: Dict[int, Placement],
+                     constraints: Sequence[ResolvedConstraint],
+                     free: Sequence[int], max_iter: int = 60
+                     ) -> SolveReport:
     """Solve one group of free components that constraints tie together."""
     report = SolveReport()
     order = [oid for oid in free if oid in placements]
@@ -934,7 +996,17 @@ def freedom(placements: Dict[int, Placement],
             for oid in members:
                 out.dof[oid] = 6
             continue
-        _group_freedom(placements, mine, members, out)
+        look = _group_key("freedom", placements, mine, members)
+        held = _KEPT.get(look)
+        if held is None:
+            own = Freedom()
+            _group_freedom(placements, mine, members, own)
+            held = (tuple(own.dof.items()), tuple(own.redundant))
+            _keep(look, held)
+        else:
+            _KEPT.move_to_end(look)
+        out.dof.update(held[0])
+        out.redundant.extend(held[1])
     return out
 
 

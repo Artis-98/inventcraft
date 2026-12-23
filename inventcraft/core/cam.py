@@ -481,6 +481,12 @@ class CamDocument:
 
         if cut.warning:
             report.warnings.append(cut.warning)
+        if placed.profile.pockets:
+            report.warnings.append(
+                "%s: %d pocket%s not go through, and %s not cut" % (
+                    placed.label, placed.profile.pockets,
+                    " does" if placed.profile.pockets == 1 else "s do",
+                    "is" if placed.profile.pockets == 1 else "are"))
         self._prune_sides(placed)
 
     @staticmethod

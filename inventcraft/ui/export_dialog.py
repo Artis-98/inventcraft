@@ -392,6 +392,17 @@ def write_shape(shape, path: str, kind: str, options: ExportOptions,
         from ..core import glb
         glb.export(document, path, options.stl_quality)
         return path
+    if os.path.splitext(path)[1].lower() in (".step", ".stp") and (
+            hasattr(document, "occurrences")
+            or hasattr(document, "coloured_bodies")):
+        frame = None
+        if options.frame:
+            frame = document.coordinate_systems().get(options.frame)
+            if frame is None:
+                raise ValueError("%s is not in the part any more"
+                                 % options.frame)
+        fileio.write_step_document(document, path, frame)
+        return path
     if options.frame:
         from ..core import kernel
         frame = document.coordinate_systems().get(options.frame)

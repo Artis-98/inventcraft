@@ -1871,6 +1871,10 @@ def assemble(ws: Workspace, steps: List[Dict[str, Any]], doc: str = "",
         d.modified = True
         entry.touch()
     report = d.last_report
+    if len(answers) > 12:
+        # a long batch says what was done, and how it all stands, once
+        for row in answers:
+            row["summary"] = row["summary"].split(" | ")[0]
     return {"doc": entry.handle, "revision": entry.revision,
             "dry_run": bool(dry_run), "steps": answers,
             "summary": "%s %d step%s | %s | %s" % (

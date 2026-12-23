@@ -374,13 +374,10 @@ def export(ws: Workspace, path: str, doc: str = "",
         from ..core import threemf
         threemf.write(path, threemf.at_origin(
             threemf.pieces_of(entry.document)))
-    elif ext in (".step", ".stp") and coloured is not None:
-        # a part's solids by name, each in its colour
-        bodies = coloured()
-        if system is not None:
-            bodies = [(n, kernel.into_frame(b, system), c)
-                      for n, b, c in bodies]
-        fileio.write_step_parts(bodies, path)
+    elif ext in (".step", ".stp") and (coloured is not None
+                                       or entry.doc_type == "assembly"):
+        # a part's solids, or an assembly's parts, by name and colour
+        fileio.write_step_document(entry.document, path, system)
     else:
         fileio.write_shape(shape, path)
     return {"path": path, "bytes": os.path.getsize(path)}

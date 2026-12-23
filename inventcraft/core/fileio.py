@@ -250,6 +250,76 @@ def write_step_parts(parts, path: str, schema: str = "AP214IS") -> None:
         raise KernelError("could not write STEP file")
 
 
+def write_step_assembly(items, path: str, name: str = "Assembly",
+                        schema: str = "AP214IS") -> None:
+    """A STEP of an assembly's (name, placed shape, colour), one product
+    with every part a named component of it in its colour.  A part placed
+    many times is written once and placed that often."""
+    from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
+    from OCP.STEPCAFControl import STEPCAFControl_Writer
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TDocStd import TDocStd_Document
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
+
+    doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+    colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+
+    def called(label, text) -> None:
+        TDataStd_Name.Set_s(label, TCollection_ExtendedString(str(text)))
+    top = shapes.NewShape()
+    called(top, name)
+    made = []
+    for text, shape, colour in items:
+        own = shape.Located(TopLoc_Location())
+        called_so = str(text).rsplit(":", 1)[0]
+        part = next((label for was, look, word, label in made
+                     if look == colour and word == called_so
+                     and was.IsSame(own)), None)
+        if part is None:
+            part = shapes.AddShape(own, False)
+            called(part, called_so)
+            c = str(colour or "").lstrip("#")[:6]
+            c = "".join(ch * 2 for ch in c) if len(c) == 3 else c
+            if len(c) == 6:
+                colours.SetColor(part, Quantity_Color(
+                    *[int(c[i:i + 2], 16) / 255.0 for i in (0, 2, 4)],
+                    Quantity_TypeOfColor.Quantity_TOC_sRGB),
+                    XCAFDoc_ColorType.XCAFDoc_ColorSurf)
+            made.append((own, colour, called_so, part))
+        called(shapes.AddComponent(top, part, shape.Location()), text)
+    shapes.UpdateAssemblies()
+    Interface_Static.SetCVal_s("write.step.schema", schema)
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
+    writer = STEPCAFControl_Writer()
+    writer.SetColorMode(True)
+    writer.SetNameMode(True)
+    if not writer.Transfer(doc, STEPControl_AsIs):
+        raise KernelError("STEP transfer failed")
+    if writer.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise KernelError("could not write STEP file")
+
+
+def write_step_document(document, path: str, frame=None) -> None:
+    """A part's or an assembly's STEP, with its names and its colours."""
+    from . import glb, kernel
+    if not hasattr(document, "occurrences"):
+        bodies = document.coloured_bodies()
+        if frame is not None:
+            bodies = [(n, kernel.into_frame(b, frame), c)
+                      for n, b, c in bodies]
+        write_step_parts(bodies, path)
+        return
+    items = [(i["name"], i["shape"] if frame is None
+              else kernel.into_frame(i["shape"], frame),
+              i["look"].colour) for i in glb.drawn_items(document)]
+    if not items:
+        raise KernelError("there is nothing to export")
+    write_step_assembly(items, path, document.title or "Assembly")
+
+
 def step_colours(path: str):
     """The (name, colour) of each top shape in a STEP, read back through
     XCAF: for checking that the colours went out."""
