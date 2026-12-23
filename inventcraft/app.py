@@ -182,13 +182,18 @@ def selftest(report_path: str = "") -> int:
         bend.add(study.Item(kind=study.FORCE, value="100",
                             direction=(0.0, 0.0, -1.0), targets=[
                                 study.capture(beam, faces[-1])]))
-        bent = 0.19 if absent else study.run(
-            beam, bend).summary["max_displacement"]
-        if not 0.17 < bent < 0.21:
-            note("FAIL  the simulation bent a beam %.4f mm, not 0.19" % bent)
-            return 1
-        note("note  %s" % absent if absent else
-             "ok  a static simulation bent a beam %.4f mm" % bent)
+        # coarse, and fine enough for the other solver, for large models
+        for bend.fineness in () if absent else (1.0, 3.0):
+            told = study.run(beam, bend).summary
+            bent = told["max_displacement"]
+            if not 0.17 < bent < 0.21:
+                note("FAIL  the simulation bent a beam %.4f mm, not 0.19"
+                     % bent)
+                return 1
+            note("ok  a static simulation of %d nodes bent a beam %.4f mm"
+                 % (told["nodes"], bent))
+        if absent:
+            note("note  %s" % absent)
 
         projection = hlr.project(document.shape, *hlr.ORIENTATIONS["front"])
         if not projection.ok or not projection.lines:

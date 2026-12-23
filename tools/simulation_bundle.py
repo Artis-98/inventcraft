@@ -38,12 +38,12 @@ def trim(analysis):
 
 
 def collect():
-    """(binaries, hidden imports) for the mesher and the solver."""
+    """(binaries, hidden imports, data files) for the mesher and the solver."""
     if sys.platform == "linux" and platform.machine() != "x86_64":
         # Netgen has no wheels for ARM; the app then says it is not there
-        return [], []
+        return [], [], []
     try:
-        from PyInstaller.utils.hooks import collect_submodules
+        from PyInstaller.utils.hooks import collect_submodules, copy_metadata
         files = metadata.files("netgen-occt")
         netgen = Path(importlib.util.find_spec("netgen").origin).parent
         importlib.util.find_spec("pyamg").origin
@@ -64,4 +64,5 @@ def collect():
         binaries += [(str(p), repaired.name) for p in repaired.iterdir()]
     hidden = ["netgen.occ", "netgen.meshing", "netgen.libngpy", "pyngcore"]
     hidden += collect_submodules("pyamg", filter=lambda n: "test" not in n)
-    return binaries, hidden
+    # PyAMG asks its own metadata for its version when it is imported
+    return binaries, hidden, copy_metadata("pyamg")

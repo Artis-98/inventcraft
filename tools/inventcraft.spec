@@ -47,7 +47,7 @@ binaries += collect_dynamic_libs("OCP")
 import sys as _sys
 _sys.path.insert(0, str(ROOT / "tools"))
 import simulation_bundle
-_sim_binaries, _sim_imports = simulation_bundle.collect()
+_sim_binaries, _sim_imports, _sim_datas = simulation_bundle.collect()
 binaries += _sim_binaries
 
 # the Inventor & Fusion reader (autodesk2sc, MIT or Apache-2.0) ships inside:
@@ -128,7 +128,7 @@ a = Analysis(
     [str(ROOT / "inventcraft.py")],
     pathex=[str(ROOT)],
     binaries=binaries,
-    datas=datas,
+    datas=datas + _sim_datas,
     hiddenimports=_agent_imports + _sim_imports + [
         # imported where the Machine panel opens a link
         "PySide6.QtSerialPort", "PySide6.QtWebSockets",
