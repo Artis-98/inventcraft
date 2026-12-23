@@ -126,13 +126,19 @@ def make_mesh(folder: str, job: Dict[str, Any]) -> Dict[str, np.ndarray]:
 def _outward(m) -> None:
     """Turn the skin's triangles to look out of the solid they are on."""
     x, tris, tets = m["x"], m["tris"], m["tets"]
-    keys = {}
-    for k, skip in enumerate(range(4)):
+    keys: Dict[Tuple[int, ...], int] = {}
+    twice = set()
+    for skip in range(4):
         three = np.sort(tets[:, [i for i in range(4) if i != skip]], axis=1)
-        for e, key in enumerate(map(tuple, three)):
+        for e, key in enumerate(map(tuple, three.tolist())):
+            if key in keys:
+                twice.add(key)
             keys[key] = tets[e, skip]
     ordered = np.sort(tris[:, :3], axis=1)
-    inside = np.array([keys.get(tuple(t), -1) for t in ordered])
+    rows = list(map(tuple, ordered.tolist()))
+    inside = np.array([keys.get(t, -1) for t in rows])
+    # a face with material on both sides is one two bodies share
+    m["outer"] = np.array([t not in twice for t in rows])
     p = x[tris[:, :3]]
     normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
     wrong = np.einsum("ti,ti->t", normal, x[inside] - p[:, 0]) > 0
@@ -627,7 +633,7 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
         os.path.join(folder, "result.npz"), x=x.astype(np.float32),
         u=u.reshape(-1, 3).astype(np.float32),
         stress=stress.astype(np.float32), mises=mises.astype(np.float32),
-        tris=m["tris"].astype(np.int32), face=m["face"].astype(np.int32),
+        tris=m["tris"].astype(np.int32), outer=m["outer"], face=m["face"].astype(np.int32),
         body=node_body.astype(np.int32))
     return summary
 

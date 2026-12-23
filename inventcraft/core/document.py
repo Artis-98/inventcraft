@@ -633,6 +633,8 @@ class Document:
         self.print_areas: Dict[str, Dict[str, Any]] = {}
         # tolerance stack-ups worked out on this part (core/stackup.py)
         self.stackups: List[Dict[str, Any]] = []
+        # static studies, see simulation/study.py
+        self.studies: List[Dict[str, Any]] = []
         # what people say about it, pinned to its faces (core/comments.py)
         self.comments: List[Any] = []
         # an appearance of its own per solid, by body name, textures and
@@ -2374,6 +2376,8 @@ class Document:
             "body_colours": dict(self.body_colours),
             **({"stackups": [dict(s) for s in self.stackups]}
                if self.stackups else {}),
+            **({"studies": [dict(s) for s in self.studies]}
+               if self.studies else {}),
             **comments.written(self),
             **({"print_areas": {k: dict(v) for k, v in
                                 self.print_areas.items()}}
@@ -2434,6 +2438,7 @@ class Document:
         self.material = data.get("material", "Generic")
         self.appearance = str(data.get("appearance", ""))
         self.stackups = [dict(s) for s in data.get("stackups") or []]
+        self.studies = [dict(s) for s in data.get("studies") or []]
         self.comments = comments.read(data.get("comments"))
         self.print_areas = {str(k): dict(v) for k, v in
                             (data.get("print_areas") or {}).items()}

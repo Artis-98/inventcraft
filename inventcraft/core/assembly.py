@@ -547,6 +547,8 @@ class AssemblyDocument:
 
         # tolerance stack-ups worked out on it (core/stackup.py)
         self.stackups: List[Dict[str, Any]] = []
+        # static studies, see simulation/study.py
+        self.studies: List[Dict[str, Any]] = []
         # what people say about it, pinned to its faces (core/comments.py)
         self.comments: List[Any] = []
         self._next_id = 1
@@ -1754,6 +1756,8 @@ class AssemblyDocument:
                if self.keepouts else {}),
             **({"stackups": [dict(s) for s in self.stackups]}
                if self.stackups else {}),
+            **({"studies": [dict(s) for s in self.studies]}
+               if self.studies else {}),
             **comments.written(self),
             **({"animations": [a.to_dict() for a in self.animations]}
                if self.animations else {}),
@@ -1824,6 +1828,7 @@ class AssemblyDocument:
         self.cuts_end = int(end) if end is not None else None
         self.keepouts = [dict(k) for k in data.get("keepouts") or []]
         self.stackups = [dict(s) for s in data.get("stackups") or []]
+        self.studies = [dict(s) for s in data.get("studies") or []]
         self.comments = comments.read(data.get("comments"))
         self.representations = {str(k): dict(v) for k, v in
                                 (data.get("representations") or {}).items()}

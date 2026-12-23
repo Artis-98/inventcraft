@@ -310,6 +310,11 @@ def main(argv=None) -> int:
         # just requests on stdin (see core/worker.py)
         from .core import worker
         return worker.serve()
+    if "--simulate" in argv:
+        # a static study worked out in a process of its own: the mesher
+        # brings its own OpenCASCADE (see simulation/solver.py)
+        from .simulation import solver
+        return solver.main(argv[argv.index("--simulate") + 1:])
     if "--selftest" in argv:
         where = argv.index("--selftest")
         report = argv[where + 1] if len(argv) > where + 1 else ""
