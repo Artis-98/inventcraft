@@ -394,6 +394,15 @@ class SketchImage:
                    transparency=float(d.get("transparency", 0.3)))
 
 
+class _Skips:
+    """What a solve leaves to the patterns, without what they add."""
+
+    def __init__(self, follow) -> None:
+        self.skip_points = follow.skip_points
+        self.skip_entities = follow.skip_entities
+        self.solved: List[Any] = []
+
+
 class Sketch:
     """A constrained 2D profile living on a :class:`SketchPlane`."""
 
@@ -408,6 +417,9 @@ class Sketch:
         self.texts: Dict[int, SketchText] = {}
         # pictures to trace over; see SketchImage
         self.images: Dict[int, SketchImage] = {}
+        # copies that follow what they copy; see sketchedit.SketchPattern
+        self.patterns: Dict[int, Any] = {}
+        self._follow: Any = None
         self._next_id = 1
         self.dof = 0
         self.solve_message = ""
@@ -1034,6 +1046,10 @@ class Sketch:
                 self.constraints.pop(cid, None)
 
         self._prune_points(set(ent.points))
+        if self.patterns:
+            from . import sketchedit
+            sketchedit.entity_gone(self, eid)
+            sketchedit.prune(self)
 
     def remove_constraint(self, cid: int) -> None:
         self.constraints.pop(cid, None)
@@ -1048,6 +1064,7 @@ class Sketch:
         for c in self.constraints.values():
             used.update(c.points)
         used.update(t.point for t in self.texts.values())
+        used.update(p.axis for p in self.patterns.values())
         # the grounded origin survives even when nothing references it
         used.update(p.id for p in self.points.values() if p.origin)
         for pid in [p for p in self.points if p not in used
@@ -1246,7 +1263,12 @@ class Sketch:
         """Build the variable vector: point x/y plus one radius per circle/arc."""
         layout: List[Tuple[str, int, int]] = []
         values: List[float] = []
+        follow = self._follow
+        skip_p = follow.skip_points if follow else ()
+        skip_e = follow.skip_entities if follow else ()
         for pid in sorted(self.points):
+            if pid in skip_p:
+                continue
             p = self.points[pid]
             layout.append(("px", pid, 0))
             values.append(p.x)
@@ -1254,7 +1276,8 @@ class Sketch:
             values.append(p.y)
         for eid in sorted(self.entities):
             ent = self.entities[eid]
-            if ent.kind in ("circle", "arc", "ellipse"):
+            if ent.kind in ("circle", "arc", "ellipse") \
+                    and eid not in skip_e:
                 layout.append(("r", eid, 0))
                 values.append(ent.radius)
         return layout, np.array(values, dtype=float)
@@ -1293,7 +1316,9 @@ class Sketch:
             specs.append((c.kind, c, value_of(c)))
 
         # implicit constraints: arc endpoints must sit on their own radius
-        arcs = [e for e in self.entities.values() if e.kind == "arc"]
+        follow = self._follow
+        arcs = [e for e in self.entities.values() if e.kind == "arc"
+                and not (follow and e.id in follow.skip_entities)]
 
         fixed_points = [(p.id, p.x, p.y) for p in self.points.values() if p.fixed]
         # A projection pins its points, which holds a projected line, and an
@@ -1336,6 +1361,10 @@ class Sketch:
                 for pid in eid_ent.points[1:]:
                     px, py = P(x, pid)
                     out.append(math.hypot(px - cx, py - cy) - r)
+
+            if follow and follow.solved:
+                out.extend(follow.residuals(lambda pid: P(x, pid),
+                                            lambda eid: R(x, eid)))
 
             for pid, fx, fy in fixed_points:
                 px, py = P(x, pid)
@@ -1565,7 +1594,18 @@ class Sketch:
         # dimensions can be written in terms of each other, so the scope the
         # residuals are evaluated against has to carry them too
         scope = self.dimension_scope(scope)
+        self._follow = None
+        if self.patterns:
+            from .sketchedit import Follow
+            self._follow = Follow(self, scope, anchors or ())
+        try:
+            return self._solve_system(scope, anchors, max_iter)
+        finally:
+            follow, self._follow = self._follow, None
+            if follow is not None:
+                follow.carry()
 
+    def _solve_system(self, scope, anchors, max_iter: int) -> bool:
         layout, x0 = self._variable_map()
         idx = self._index(layout)
         residuals = self._residual_builder(idx, scope)
@@ -1754,6 +1794,10 @@ class Sketch:
             single = Sketch.__new__(Sketch)
             single.__dict__ = dict(self.__dict__)
             single.constraints = {c.id: c}
+            if self._follow is not None:
+                # the constraint alone: a copy out of place is no fault of
+                # one that is met
+                single._follow = _Skips(self._follow)
             fn = single._residual_builder(idx, scope)
             try:
                 res = fn(x)
@@ -1841,6 +1885,8 @@ class Sketch:
             "texts": [t.to_dict() for t in self.texts.values()],
             **({"images": [i.to_dict() for i in self.images.values()]}
                if self.images else {}),
+            **({"patterns": [p.to_dict() for p in self.patterns.values()]}
+               if self.patterns else {}),
         }
 
     @classmethod
@@ -1869,9 +1915,14 @@ class Sketch:
             except (KeyError, TypeError, ValueError):
                 continue
             s.images[picture.id] = picture
+        if data.get("patterns"):
+            from .sketchedit import SketchPattern
+            for record in data["patterns"]:
+                pattern = SketchPattern.from_dict(record)
+                s.patterns[pattern.id] = pattern
         s._next_id = int(data.get("next_id", max(
             [1] + list(s.points) + list(s.entities) + list(s.constraints)
-            + list(s.texts) + list(s.images)) + 1))
+            + list(s.texts) + list(s.images) + list(s.patterns)) + 1))
         return s
 
     def add_projection(self, source: Dict[str, Any], entities: List[int],

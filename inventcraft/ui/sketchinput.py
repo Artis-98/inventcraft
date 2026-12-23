@@ -268,6 +268,18 @@ class LiveDimensionBar(QtWidgets.QWidget):
 
         return False
 
+    def insert(self, name: str) -> None:
+        """A dimension was clicked: its name is this field's value, or
+        goes on the end of an expression being typed."""
+        if not self.fields:
+            return
+        field = self.fields[self.active]
+        held = field.text() if self.locked[self.active] else ""
+        ready = not held or held.rstrip()[-1:] in "+-*/("
+        self.locked[self.active] = True
+        field.setText((held if ready else "") + name)
+        self._refresh_styles()
+
     def values(self) -> List[str]:
         return [f.text().strip() for f in self.fields]
 

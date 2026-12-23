@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import weakref
 from typing import Callable, List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -89,6 +90,33 @@ class NameCompleter(QtCore.QObject):
         self.edit.textEdited.emit(self.edit.text())
 
 
+def value_menu(edit: QtWidgets.QLineEdit, params, unit: str, insert,
+               measure=None) -> QtWidgets.QMenu:
+    """What the arrow on a value box opens, as Inventor's does: Measure,
+    List Parameters, and the values typed lately."""
+    menu = QtWidgets.QMenu(edit)
+    if measure is not None:
+        menu.addAction("Measure", measure)
+    names = {}
+    if params is not None:
+        try:
+            names = dict(params.scope())
+        except Exception:                               # noqa: BLE001
+            names = {}
+    listed = menu.addMenu("List Parameters")
+    listed.setStyleSheet("QMenu { menu-scrollable: 1; }")
+    listed.setEnabled(bool(names))
+    for name in list(names)[:200]:
+        listed.addAction("%s  =  %.6g" % (name, names[name]),
+                         lambda n=name: insert(n))
+    recent = ExpressionEdit.recent.get(unit) or []
+    if recent:
+        menu.addSeparator()
+    for text in recent:
+        menu.addAction(text, lambda t=text: edit.setText(t))
+    return menu
+
+
 class ExpressionEdit(QtWidgets.QWidget):
     """A text field holding a parametric expression, with a live readout.
 
@@ -100,11 +128,20 @@ class ExpressionEdit(QtWidgets.QWidget):
 
     changed = QtCore.Signal()
 
+    # the box last typed in: a dimension clicked in the view goes into it
+    _last: Optional["weakref.ref"] = None
+    # the values typed lately, by kind, newest first
+    recent: dict = {}
+
     def __init__(self, value: str = "0", params: Optional[ParameterTable] = None,
-                 unit: str = "mm", parent=None, optional: Optional[str] = None
-                 ) -> None:
+                 unit: str = "mm", parent=None, optional: Optional[str] = None,
+                 compact: bool = False) -> None:
         super().__init__(parent)
         self.params = params
+        # a compact one shows its value as a tip rather than beside it
+        self.compact = compact
+        # what Measure in its menu starts, when whoever holds it can
+        self.measure: Optional[Callable[[], None]] = None
         self.unit = unit
         # A field a feature leaves empty when it is not used (a fillet's
         # End radius, a chamfer's second distance): empty is an answer
@@ -112,7 +149,7 @@ class ExpressionEdit(QtWidgets.QWidget):
         # empty is one of those unless told otherwise; ``optional`` is
         # what empty means, shown in the box.
         if optional is None and str(value).strip() == "":
-            optional = "not used"
+            optional = " " if compact else "not used"
         self.optional = optional or ""
         value = self._for_display(value)
 
@@ -130,14 +167,81 @@ class ExpressionEdit(QtWidgets.QWidget):
             self.edit, lambda: list(self.params.scope())
             if self.params is not None else [])
 
+        self.more = QtWidgets.QToolButton()
+        self.more.setText("\u25b8")
+        self.more.setAutoRaise(True)
+        self.more.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.more.setFixedSize(16, 22)
+        self.more.setStyleSheet("QToolButton { border: none; padding: 0; }")
+        self.more.setToolTip("Measure, parameters and recent values")
+        self.more.clicked.connect(self._open_menu)
+        layout.addWidget(self.more)
+        self.edit.installEventFilter(self)
+
         self.readout = QtWidgets.QLabel("")
         self.readout.setProperty("hint", True)
-        self.readout.setMinimumWidth(74)
+        self.readout.setVisible(not compact)
+        self.readout.setMinimumWidth(0 if compact else 74)
         self.readout.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         layout.addWidget(self.readout)
 
         self.edit.textChanged.connect(self._validate)
         self._validate()
+        self._dress()
+
+    def eventFilter(self, obj, event) -> bool:
+        kind = event.type()
+        if kind == QtCore.QEvent.FocusIn:
+            ExpressionEdit._last = weakref.ref(self)
+        elif kind == QtCore.QEvent.FocusOut:
+            self._dress()
+            self._remember()
+        return False
+
+    def _dress(self) -> None:
+        """A plain number in a compact box reads with its unit, 10 mm."""
+        if not self.compact or self.unit not in ("mm", "deg"):
+            return
+        text = self.edit.text().strip()
+        try:
+            float(text)
+        except ValueError:
+            return
+        self.edit.setText("%s %s" % (text, "deg" if self.unit == "deg"
+                                     else self.doc_unit))
+
+    def _remember(self) -> None:
+        text = self.edit.text().strip()
+        if not text or not self.valid:
+            return
+        held = ExpressionEdit.recent.setdefault(self.unit, [])
+        if text in held:
+            held.remove(text)
+        held.insert(0, text)
+        del held[6:]
+
+    @classmethod
+    def last_used(cls) -> Optional["ExpressionEdit"]:
+        """The box last typed in, while it can still be seen."""
+        box = cls._last() if cls._last is not None else None
+        try:
+            if box is not None and box.isVisible() and box.edit.isEnabled():
+                return box
+        except RuntimeError:            # its window has been closed
+            pass
+        return None
+
+    def insert(self, name: str) -> None:
+        """Type a name in where the caret is, over what is selected."""
+        self.edit.insert(name)
+        self.window().activateWindow()
+        self.edit.setFocus()
+
+    def _open_menu(self) -> None:
+        menu = value_menu(self.edit, self.params, self.unit, self.insert,
+                          self.measure)
+        menu.exec(self.more.mapToGlobal(QtCore.QPoint(
+            self.more.width(), 0)))
 
     def _scope(self):
         return self.params.scope() if self.params is not None else {}
@@ -175,11 +279,13 @@ class ExpressionEdit(QtWidgets.QWidget):
                 self.readout.setText("= %.4g %s" % (value, self.unit))
             self.readout.setStyleSheet("color: %s;" % C.text_dim)
             self.edit.setProperty("invalid", False)
+            self.edit.setToolTip(self.readout.text() if self.compact else "")
             self._valid = True
         except ExpressionError as exc:
             self.readout.setText(str(exc)[:22])
             self.readout.setStyleSheet("color: %s;" % C.error)
             self.edit.setProperty("invalid", True)
+            self.edit.setToolTip(str(exc))
             self._valid = False
         self.edit.style().unpolish(self.edit)
         self.edit.style().polish(self.edit)
@@ -192,6 +298,13 @@ class ExpressionEdit(QtWidgets.QWidget):
     def text(self) -> str:
         """What to store: in a length field, with the units written in."""
         typed = self.edit.text().strip()
+        if self.compact and self.unit == "deg" and typed.endswith("deg"):
+            bare = typed[:-3].strip()
+            try:
+                float(bare)
+                typed = bare
+            except ValueError:
+                pass
         if not self._length:
             return typed
         return unitlib.for_storage(typed, self.doc_unit)
@@ -204,12 +317,14 @@ class ExpressionEdit(QtWidgets.QWidget):
 
     def set_text(self, text: str) -> None:
         self.edit.setText(self._for_display(str(text)))
+        self._dress()
 
     def set_params(self, params: ParameterTable) -> None:
         self.params = params
         self._validate()
 
     def focus(self) -> None:
+        ExpressionEdit._last = weakref.ref(self)
         self.edit.setFocus()
         self.edit.selectAll()
 

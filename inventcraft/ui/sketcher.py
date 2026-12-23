@@ -121,8 +121,8 @@ CIRCLE_TOOLS = ("circle", "circle_3pt", "circle_2pt", "circle_tangent",
 ARC_TOOLS = ("arc", "arc_3pt", "arc_tangent")
 
 TOOLS = (("select", "line", "ellipse", "spline", "point",
-          "fillet2d",
-          "trim", "offset", "dimension", "polygon", "project", "text")
+          "trim", "extend", "split", "offset", "dimension", "polygon",
+          "project", "text")
          + CIRCLE_TOOLS + ARC_TOOLS + RECT_TOOLS + SLOT_TOOLS)
 
 TOOL_HINTS = {
@@ -167,6 +167,8 @@ TOOL_HINTS = {
     "point": "Point: click to place a sketch point.",
     "fillet2d": "Fillet: click two lines that meet.",
     "trim": "Trim: click the piece of geometry to remove.",
+    "extend": "Extend: click near the end to run on to the next curve.",
+    "split": "Split: click a curve near where another crosses it.",
     "offset": "Offset: click a line, arc or circle and its whole loop "
               "follows the cursor. Click to place it, or type the distance "
               "and press Enter. Right click: Both Sides.",
@@ -267,6 +269,13 @@ class SketchEditor(QtCore.QObject):
 
         self.tool = "select"
         self.polygon_sides = 6
+        # Circumscribed: the click is the middle of a side, not a corner
+        self.polygon_flats = False
+        # the dialog working on this sketch, which its clicks go to first;
+        # see cadform.SketchForm
+        self.form = None
+        # the points inside the last box dragged, for Stretch
+        self.last_box_points: Optional[set] = None
         self.snap_grid = True
         self.show_grid = False
         self.construction = False
@@ -412,6 +421,8 @@ class SketchEditor(QtCore.QObject):
                 for v in (vmin, vmax)]
 
     def end(self) -> None:
+        if self.form is not None:
+            self.form.end()
         if self.sketch is not None:
             self.sketch.name_pool = None
         try:
@@ -478,6 +489,9 @@ class SketchEditor(QtCore.QObject):
     def set_tool(self, tool: str) -> None:
         if tool not in TOOLS:
             return
+        if self.form is not None and not self._forming:
+            # another tool: what the open dialog was doing is dropped
+            self.form.end()
         self.tool = tool
         # only the select tool drags anything - points, dimension labels, a
         # selection box.  With a drawing tool up, a press that travels is
@@ -515,6 +529,26 @@ class SketchEditor(QtCore.QObject):
         if self._offset_chain is not None:
             self._render_preview()
 
+    _forming = False
+
+    def take_form(self, form, tool: str = "select") -> None:
+        """Give this sketch's clicks to a dialog, closing the one before
+        it."""
+        if self.form is not None and self.form is not form:
+            self.form.end()
+        self.form = form
+        self._forming = True
+        picked = (list(self.selected_entities), list(self.selected_points))
+        try:
+            if self.tool != tool:
+                self.set_tool(tool)
+                if tool == "select":
+                    self.tool_finished.emit()
+        finally:
+            self._forming = False
+        self.selected_entities, self.selected_points = picked
+        self.last_box_points = None
+
     @property
     def busy(self) -> bool:
         """True when a tool is running, so there is something to finish."""
@@ -533,6 +567,8 @@ class SketchEditor(QtCore.QObject):
         if self.tool == "spline" and len(self._pending) >= 2:
             self.finish_spline()
 
+        if self.form is not None and self.tool == "select":
+            self.form.end()
         self._pending = []
         self._chain_from = None
         self._start_target = None
@@ -552,6 +588,9 @@ class SketchEditor(QtCore.QObject):
     def escape(self) -> None:
         """Back out of the innermost thing, never out of the sketch itself."""
         if not self.active:
+            return
+        if self.form is not None and not self._pending:
+            self.form.end()
             return
         if self._pending_constraint is not None:
             self._pending_constraint = None
@@ -1462,7 +1501,8 @@ class SketchEditor(QtCore.QObject):
 
     # tools where the next click picks something, so it is worth showing
     # what that something would be
-    PICKING_TOOLS = ("select", "dimension", "trim", "fillet2d", "offset")
+    PICKING_TOOLS = ("select", "dimension", "trim", "extend", "split",
+                     "offset")
 
     def _picking(self) -> bool:
         return (self.tool in self.PICKING_TOOLS
@@ -1495,6 +1535,11 @@ class SketchEditor(QtCore.QObject):
                 piece = trim.piece(self.sketch, entity, (u, v))
             except Exception:
                 piece = None
+        elif self.tool == "extend" and entity is not None:
+            # and Extend what it would add
+            from ..core import sketchedit
+            found = sketchedit.extension(self.sketch, entity, (u, v))
+            piece = found["path"] if found else None
         moved = piece != getattr(self, "_trim_piece", None)
         self._trim_piece = piece
         if (pid != self._hover_point or entity != self._hover_entity
@@ -1549,9 +1594,17 @@ class SketchEditor(QtCore.QObject):
             # take a size from an old one
             if self._insert_reference_name(u, v):
                 return
+        # the same while something is being drawn to a typed size, or a
+        # dialog has a value box: the dimension clicked is the size
+        elif self._dimension_into_box(u, v):
+            return
 
         point = self._snap(u, v, modifiers)
         self._cursor = point
+        if self.form is not None:
+            eid, pid = self.pick(u, v)
+            if self.form.clicked(point, eid, pid):
+                return
 
         # a typed heads-up value wins over wherever the cursor happens to be
         if (self.live.isVisible() and self.live.any_locked()
@@ -1576,6 +1629,35 @@ class SketchEditor(QtCore.QObject):
                                             point, [])
                     self._touch()
             self._update_live()
+            if self.form is not None and self.tool == "select":
+                self.last_box_points = None
+                self.form.selection_changed()
+
+    def _dimension_into_box(self, u: float, v: float) -> bool:
+        """Put a clicked dimension's name in the box waiting for a value."""
+        drawing = self.live.isVisible() and bool(self._pending)
+        if not drawing and self.form is None:
+            return False
+        cid = self.pick_dimension(u, v)
+        c = self.sketch.constraints.get(cid) if cid is not None else None
+        if c is not None:
+            name, text = c.name, self._dimension_text(c)
+            angle = c.kind == "angle"
+        else:
+            angle = False
+            found = self._reference_at(u, v)
+            if found is None:
+                return False
+            name, text = found
+        if not name:
+            return False
+        if drawing:
+            self.live.insert(name)
+            self._render_preview()
+        elif not self.form.clicked_dimension(name, angle):
+            return False
+        self.hint_changed.emit("%s is %s." % (name, text))
+        return True
 
     def _change_signature(self):
         """Cheap fingerprint used to tell whether an action changed the sketch."""
@@ -1827,10 +1909,21 @@ class SketchEditor(QtCore.QObject):
             if where is not None and self._inside(where, rect):
                 dims.append(c.id)
 
+        if self.form is not None:
+            # a dialog's arrow gathers: a second box adds to the first
+            inside = {pid for pid, p in self.sketch.points.items()
+                      if self._inside((p.x, p.y), rect)}
+            before = self.last_box_points
+            entities = list(dict.fromkeys(self.selected_entities + entities))
+            points = list(dict.fromkeys(self.selected_points + points))
+            dims = []
+            self.last_box_points = inside | (before or set())
         self.selected_entities = entities
         self.selected_points = points
         self.selected_dimensions = dims
         self.render()
+        if self.form is not None:
+            self.form.selection_changed()
         self._check_pending_constraint()
         # after the render, which posts the degrees-of-freedom line and would
         # otherwise wipe this the instant it appeared
@@ -2017,7 +2110,7 @@ class SketchEditor(QtCore.QObject):
         """Where the shape actually ends, once typed values take over."""
         if not self._pending or not self.live.any_locked():
             return cursor
-        scope = self.params.scope() if self.params else {}
+        scope = self.scope()
 
         def number(text, fallback, kind=unitlib.LENGTH):
             try:
@@ -2748,7 +2841,8 @@ class SketchEditor(QtCore.QObject):
         eid, pid = self._pick_cycling(u, v)
         # while a constraint is waiting for its geometry, each click adds -
         # holding Ctrl to build up a selection would be busywork
-        additive = ctrl or self._pending_constraint is not None
+        additive = (ctrl or self._pending_constraint is not None
+                    or self.form is not None)
         if not additive:
             self.selected_entities = []
             self.selected_points = []
@@ -3095,9 +3189,18 @@ class SketchEditor(QtCore.QObject):
         sides = self._polygon_sides()
         # the next polygon starts from the count this one was given
         self.polygon_sides = sides
+        radius, rotation = self._polygon_corner(radius, rotation, sides)
         self.sketch.add_polygon(centre, radius, sides, rotation)
         self._pending = []
         self._touch()
+
+    def _polygon_corner(self, reach: float, turn: float, sides: int):
+        """(corner radius, turn) of a polygon whose click was a corner, or
+        the middle of a side when it is Circumscribed."""
+        if not self.polygon_flats:
+            return reach, turn
+        half = math.pi / sides
+        return reach / math.cos(half), turn + half
 
     def _polygon_sides(self) -> int:
         """The sides typed into the heads-up box, or the last count used."""
@@ -3106,8 +3209,9 @@ class SketchEditor(QtCore.QObject):
                   if self.tool == "polygon" and self.live.isVisible() else [])
         if locked and locked[0]:
             try:
-                return max(lo, min(hi, int(round(float(locked[0])))))
-            except ValueError:
+                return max(lo, min(hi, int(round(evaluate(
+                    locked[0], self.scope())))))
+            except (ExpressionError, TypeError, ValueError):
                 pass
         return max(lo, min(hi, int(self.polygon_sides)))
 
@@ -3324,6 +3428,36 @@ class SketchEditor(QtCore.QObject):
         self._trim_entity(eid, point)
         self._touch()
 
+    def _tool_extend(self, point, modifiers) -> None:
+        from ..core import sketchedit
+        eid, _pid = self._curve_at(point)
+        if eid is None:
+            return
+        if not sketchedit.extend(self.sketch, eid, point):
+            self._complain("There is nothing for that end to reach.")
+            return
+        self._trim_piece = None
+        self._touch()
+
+    def _tool_split(self, point, modifiers) -> None:
+        from ..core import sketchedit
+        eid, _pid = self._curve_at(point)
+        if eid is None:
+            return
+        if not sketchedit.split(self.sketch, eid, point):
+            self._complain("Nothing crosses that, so there is nowhere to "
+                           "split it.")
+            return
+        self._touch()
+
+    def _curve_at(self, point):
+        """The curve under a click; one of its ends counts as it."""
+        eid, pid = self.pick(*point)
+        if eid is None and pid is not None:
+            eid = next((e.id for e in self.sketch.entities.values()
+                        if pid in e.points), None)
+        return eid, pid
+
     def _tool_offset(self, point, modifiers) -> None:
         """Pick a curve, then place its loop's copy where the cursor is.
 
@@ -3379,7 +3513,7 @@ class SketchEditor(QtCore.QObject):
             try:
                 typed = evaluate(unitlib.for_storage(locked[0], self.units,
                                                      unitlib.LENGTH),
-                                 self.params.scope() if self.params else {})
+                                 self.scope())
             except (ExpressionError, TypeError):
                 return d
             return math.copysign(abs(typed), d or 1.0)
@@ -3425,23 +3559,6 @@ class SketchEditor(QtCore.QObject):
                 centre = s.points[entity.points[0]].as_tuple()
                 start, end = (a, b) if forward else (b, a)
                 self._preview_arc(centre, radii[k], start, end, colour)
-
-    def _tool_fillet2d(self, point, modifiers) -> None:
-        eid, _pid = self.pick(*point)
-        if eid is None or self.sketch.entities[eid].kind != "line":
-            return
-        self._pending.append(eid)      # entity ids, not coordinates
-        if len(self._pending) < 2:
-            return
-        first, second = self._pending[0], self._pending[1]
-        self._pending = []
-        if first == second:
-            return
-        radius, ok = QtWidgets.QInputDialog.getDouble(
-            self.viewport, "Sketch Fillet", "Radius:", 3.0, 0.001, 1e6, 3)
-        if ok:
-            self._fillet_lines(first, second, radius)
-        self._touch()
 
     def _tool_dimension(self, point, modifiers) -> None:
         """Pick what to measure, then place the label, then type the value."""
@@ -4070,67 +4187,12 @@ class SketchEditor(QtCore.QObject):
 
     # ------------------------------------------------- geometry operations
 
-    def _fillet_lines(self, e1: int, e2: int, radius: float) -> None:
-        """Round the corner where two lines meet, trimming both back."""
-        s = self.sketch
-        a, b = s.entities[e1], s.entities[e2]
-        shared = set(a.points) & set(b.points)
-        if not shared:
-            return
-        corner_id = shared.pop()
-        corner = s.points[corner_id]
-        far_a = s.points[[p for p in a.points if p != corner_id][0]]
-        far_b = s.points[[p for p in b.points if p != corner_id][0]]
-
-        def unit(p):
-            dx, dy = p.x - corner.x, p.y - corner.y
-            n = math.hypot(dx, dy)
-            return (dx / n, dy / n) if n > 1e-12 else (0.0, 0.0)
-
-        ua, ub = unit(far_a), unit(far_b)
-        cosang = max(-1.0, min(1.0, ua[0] * ub[0] + ua[1] * ub[1]))
-        angle = math.acos(cosang)
-        if angle < 1e-4 or abs(angle - math.pi) < 1e-4:
-            return
-        setback = radius / math.tan(angle / 2.0)
-        if setback >= math.dist((corner.x, corner.y), (far_a.x, far_a.y)) or \
-           setback >= math.dist((corner.x, corner.y), (far_b.x, far_b.y)):
-            return
-
-        ta = (corner.x + ua[0] * setback, corner.y + ua[1] * setback)
-        tb = (corner.x + ub[0] * setback, corner.y + ub[1] * setback)
-        bisector = ((ua[0] + ub[0]) / 2.0, (ua[1] + ub[1]) / 2.0)
-        bl = math.hypot(*bisector)
-        if bl < 1e-12:
-            return
-        centre_dist = radius / math.sin(angle / 2.0)
-        centre = (corner.x + bisector[0] / bl * centre_dist,
-                  corner.y + bisector[1] / bl * centre_dist)
-
-        # move each line's corner endpoint back to its tangent point
-        pa = s.add_point(*ta)
-        pb = s.add_point(*tb)
-        a.points = [p if p != corner_id else pa for p in a.points]
-        b.points = [p if p != corner_id else pb for p in b.points]
-
-        a0 = math.atan2(ta[1] - centre[1], ta[0] - centre[0])
-        a1 = math.atan2(tb[1] - centre[1], tb[0] - centre[0])
-        sweep = (a1 - a0) % (2 * math.pi)
-        arc = s.add_arc(centre, radius, a0, a1)
-        if sweep > math.pi:
-            s.entities[arc].ccw = False
-
-        arc_ent = s.entities[arc]
-        s.add_constraint("coincident", points=[arc_ent.points[1], pa])
-        s.add_constraint("coincident", points=[arc_ent.points[2], pb])
-        s.add_constraint("tangent", entities=[e1, arc])
-        s.add_constraint("tangent", entities=[e2, arc])
-        s._prune_points({corner_id})
-
     def _trim_entity(self, eid: int, point) -> None:
         """The piece under the click goes, up to the nearest geometry either
         side: crossing it, touching it or ending on it (core/trim.py)."""
         from ..core import trim
+        from ..core import sketchedit
+        sketchedit.release(self.sketch, eid)
         trim.trim(self.sketch, eid, point)
         self._trim_piece = None
 
@@ -5091,9 +5153,10 @@ class SketchEditor(QtCore.QObject):
                               on_top=eid in projected)
 
         piece = getattr(self, "_trim_piece", None)
-        if piece and self.tool == "trim":
+        if piece and self.tool in ("trim", "extend"):
+            shade = C.error if self.tool == "trim" else C.sketch_hover
             for a, b in zip(piece, piece[1:]):
-                vp.draw_edge(self._to3d(a), self._to3d(b), C.error, 3.0)
+                vp.draw_edge(self._to3d(a), self._to3d(b), shade, 3.0)
 
         # Points are drawn only when they matter: under the cursor, picked,
         # being dragged, or grounded.  Inventor shows a bare sketch as lines
@@ -5490,6 +5553,16 @@ class SketchEditor(QtCore.QObject):
             if sketch is not self.sketch:
                 self._reference_labels += self.draw_reference(sketch)
 
+    def _reference_at(self, u: float, v: float):
+        """(name, value) of another sketch's dimension under a click."""
+        vp = self.viewport
+        x, y = vp.project(self._to3d((u, v)))
+        for name, where, text in self._reference_labels:
+            lx, ly = vp.project(where)
+            if math.hypot(lx - x, ly - y) <= REFERENCE_PICK_PIXELS:
+                return name, text
+        return None
+
     def _insert_reference_name(self, u: float, v: float) -> bool:
         """Put the name of another sketch's dimension, clicked, in the box."""
         if not self._reference_labels:
@@ -5512,6 +5585,9 @@ class SketchEditor(QtCore.QObject):
         if self.sketch is None:
             vp.redraw()
             return
+
+        if self.form is not None:
+            self.form.draw(vp)
 
         if self._dim_target is not None:
             self._preview_dimension()
@@ -5562,6 +5638,7 @@ class SketchEditor(QtCore.QObject):
             r = math.dist(centre, cur)
             rot = math.atan2(cur[1] - centre[1], cur[0] - centre[0])
             sides = self._polygon_sides()
+            r, rot = self._polygon_corner(r, rot, sides)
             pts = [(centre[0] + r * math.cos(rot + 2 * math.pi * i / sides),
                     centre[1] + r * math.sin(rot + 2 * math.pi * i / sides))
                    for i in range(sides)]

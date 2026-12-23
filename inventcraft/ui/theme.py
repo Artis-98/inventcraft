@@ -724,6 +724,34 @@ QPushButton[primary="true"] {{
 QPushButton[primary="true"]:hover {{
     background: {accent};
 }}
+/* what cannot be pressed yet does not look as if it could */
+QPushButton[primary="true"]:disabled {{
+    color: {text_disabled};
+    background: {button_disabled};
+    border-color: {border};
+}}
+QPushButton[slim="true"] {{
+    min-width: 0;
+    padding: 5px 7px;
+}}
+
+/* the arrows and choices of a dialog, framed as buttons are */
+#FormButton {{
+    background: {panel_alt};
+    border: 1px solid {border_light};
+    border-radius: 3px;
+}}
+#FormButton:hover {{
+    border-color: {accent};
+}}
+#FormButton:checked {{
+    background: {accent_soft};
+    border-color: {accent};
+}}
+#FormButton:disabled {{
+    background: transparent;
+    border-color: {border};
+}}
 
 QCheckBox, QRadioButton {{
     spacing: 6px;
@@ -738,6 +766,9 @@ QCheckBox::indicator, QRadioButton::indicator {{
 }}
 QRadioButton::indicator {{
     border-radius: 7px;
+}}
+QCheckBox::indicator:enabled, QRadioButton::indicator:enabled {{
+    border-color: {text_dim};
 }}
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
     background: {accent};

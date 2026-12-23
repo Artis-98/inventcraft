@@ -196,6 +196,11 @@ CIRCLE_OPTIONS = [
     ("circle_2pt", "circle", "Circle", "Two Point"),
     ("circle_tangent", "circle", "Circle", "Tangent"),
     ("circle_ttr", "circle", "Circle", "Tangent Tangent Radius"),
+    ("ellipse", "ellipse", "Ellipse", ""),
+]
+LINE_OPTIONS = [
+    ("line", "line", "Line", ""),
+    ("spline", "spline", "Spline", "Through Points"),
 ]
 ARC_OPTIONS = [
     ("arc", "arc", "Arc", "Center Point"),
@@ -832,18 +837,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         panel = sketch.add_panel("Create")
         self.tool_buttons: Dict[str, QtWidgets.QToolButton] = {}
-        for key, icon_name, label, tip in (
-                ("line", "line", "Line", "Chained lines (L)"),
-        ):
-            btn = panel.add_big(icon_name, label, tip, checkable=True)
-            btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
-            self.tool_buttons[key] = btn
+        self.line_button = panel.add_split(LINE_OPTIONS, "Chained lines (L)")
 
         # circle and arc each one button with their variants behind it, as
         # Inventor has them; the button keeps the one last used
         self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)")
         self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)")
-        for split in (self.circle_button, self.arc_button):
+        for split in (self.line_button, self.circle_button, self.arc_button):
             split.chosen.connect(self.set_sketch_tool)
             for key in split.keys:
                 self.tool_buttons[key] = split
@@ -858,10 +858,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tool_buttons[key] = self.rect_button
 
         for key, icon_name, label in (("fillet2d", "fillet2d", "Fillet"),
+                                      ("chamfer2d", "chamfer2d", "Chamfer"),
                                       ("text", "text", "Text"),
-                                      ("point", "point", "Point"),
-                                      ("ellipse", "ellipse", "Ellipse"),
-                                      ("spline", "spline", "Spline")):
+                                      ("point", "point", "Point")):
             btn = panel.add_small(icon_name, label, checkable=True)
             btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
@@ -871,9 +870,22 @@ class MainWindow(QtWidgets.QMainWindow):
                       ).clicked.connect(self.project_geometry)
 
         panel = sketch.add_panel("Modify")
-        for key, icon_name, label in (("trim", "trim", "Trim"),
-                                      ("offset", "offset", "Offset")):
-            btn = panel.add_small(icon_name, label, checkable=True)
+        # Inventor's nine, read down its columns
+        for key, icon_name, label, tip in (
+                ("move", "sk_move", "Move", "Move what is picked"),
+                ("copy", "sk_copy", "Copy", "Copy what is picked"),
+                ("rotate", "sk_rotate", "Rotate", "Turn what is picked"),
+                ("trim", "trim", "Trim", "Take a piece off a curve"),
+                ("extend", "sk_extend", "Extend",
+                 "Run a curve on to the next one in its way"),
+                ("split", "sk_split", "Split",
+                 "Make a curve two where another crosses it"),
+                ("scale", "sk_scale", "Scale",
+                 "Make what is picked bigger or smaller"),
+                ("stretch", "sk_stretch", "Stretch",
+                 "Move the ends in a box, and stretch what they are on"),
+                ("offset", "offset", "Offset", "A copy at a distance (O)")):
+            btn = panel.add_small(icon_name, label, tip, checkable=True)
             btn.clicked.connect(lambda _=False, k=key: self._tool_button(k))
             self.tool_buttons[key] = btn
 
@@ -948,6 +960,10 @@ class MainWindow(QtWidgets.QMainWindow):
                             self._sync_construction_btn()))
         self.editor.construction_mode_changed.connect(
             self._sync_construction_btn)
+        panel.add_small(
+            "driven_dimension", "Driven Dimension",
+            "Turn picked dimensions into ones that read the sketch, shown "
+            "in brackets, and back").clicked.connect(self._swap_driven)
         # Show Grid and Snap to Grid live on the status bar while sketching,
         # with the rest of Inventor's sketch toggles
         panel.add_small("delete", "Delete").clicked.connect(
@@ -8059,6 +8075,29 @@ class MainWindow(QtWidgets.QMainWindow):
             if added_spline_action:
                 menu.addSeparator()
 
+        # a copy, or what is copied: the pattern it is in (Inventor's own
+        # words for it)
+        pattern = self._pattern_under_menu()
+        if pattern is not None:
+            from ..core import sketchedit
+            from .sketch_pattern import open_pattern
+
+            def change(what, p=pattern.id):
+                self.editor.begin_change()
+                what(self.editor.sketch, p)
+                self.editor._touch()
+            menu.addAction(
+                icons.icon("pattern" if pattern.kind == "rect"
+                           else "pattern_circ", 16), "Edit Pattern"
+            ).triggered.connect(
+                lambda _=False, p=pattern: open_pattern(self, p.kind, p))
+            menu.addAction(icons.icon("delete", 16), "Delete Pattern"
+                           ).triggered.connect(
+                lambda _=False: change(sketchedit.remove_pattern))
+            menu.addAction("Break Pattern Link").triggered.connect(
+                lambda _=False: change(sketchedit.dissolve))
+            menu.addSeparator()
+
         # OK comes first, because the common thing to want after drawing a
         # run of lines is to stop.  It is only offered when a tool is
         # actually running - with nothing going on there is nothing to OK.
@@ -8099,6 +8138,20 @@ class MainWindow(QtWidgets.QMainWindow):
             return (eid, None, uv)
         return None
 
+    def _pattern_under_menu(self):
+        editor = self.editor
+        where = getattr(self.viewport, "_menu_pos", None)
+        if not editor.active or editor.sketch is None or where is None \
+                or not editor.sketch.patterns:
+            return None
+        uv = self.viewport.plane_point(where.x(), where.y())
+        if uv is None:
+            return None
+        from ..core import sketchedit
+        eid, _pid = editor._curve_at(uv)
+        return sketchedit.pattern_of(editor.sketch, eid) \
+            if eid is not None else None
+
     def _badge_under_menu(self) -> Optional[int]:
         """The constraint symbol the right click was on, if any."""
         editor = self.editor
@@ -8135,12 +8188,36 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.editor.active:
             return
         self._clear_hovered_edge()
-        self.editor.set_tool(tool)
+        from . import sketch_tools
+        if tool in sketch_tools.FORMS:
+            sketch_tools.open_tool(self, tool)
+        else:
+            self.editor.set_tool(tool)
         self._sync_tool_buttons()
+
+    def _swap_driven(self) -> None:
+        ed = self.editor
+        s = ed.sketch
+        picked = [c for c in ed.selected_dimensions
+                  if s is not None and c in s.constraints]
+        if not picked:
+            self.status_message.setText("Pick the dimensions first.")
+            return
+        on = any(s.constraints[c].driving for c in picked)
+        for c in picked:
+            ed.set_driven(c, on)
 
     def _tool_button(self, tool: str) -> None:
         """A sketch tool's button: the tool, or, clicked while that tool is
         already up, back to Select, as Inventor's buttons do (GitHub #61)."""
+        from . import sketch_tools
+        if self.editor.active and tool in sketch_tools.FORMS:
+            if sketch_tools.running(self) == tool:
+                self.editor.form.end()
+            else:
+                sketch_tools.open_tool(self, tool)
+            self._sync_tool_buttons()
+            return
         if self.editor.active and self.editor.tool == tool:
             self.editor.set_tool("select")
             self.editor.tool_finished.emit()
@@ -8152,13 +8229,17 @@ class MainWindow(QtWidgets.QMainWindow):
         # one button can stand for several tools, so work out each button's
         # state from every key that points at it rather than the last one
         lit: Dict[int, bool] = {}
+        from . import sketch_tools
+        form = sketch_tools.running(self) if self.editor.active else ""
         for key, btn in self.tool_buttons.items():
-            on = self.editor.active and self.editor.tool == key
+            on = self.editor.active and (self.editor.tool == key
+                                         or form == key)
             lit[id(btn)] = lit.get(id(btn), False) or on
         for key, btn in self.tool_buttons.items():
             btn.setChecked(lit.get(id(btn), False))
         current = self.editor.tool if self.editor.active else ""
-        for split in (self.rect_button, getattr(self, "circle_button", None),
+        for split in (self.rect_button, getattr(self, "line_button", None),
+                      getattr(self, "circle_button", None),
                       getattr(self, "arc_button", None)):
             if split is not None and current in split.keys:
                 split.set_current(current)
