@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import asmtools, constraints3d
+from ..core.params import evaluate
 from . import icons
 from .cadform import PickButton, group, option_button, row, sign
 from .theme import C
@@ -802,12 +803,23 @@ class DriveDialog(_Form):
     def __init__(self, tools, constraint_id: int = 0):
         from .asm5_ui import _drivable
         super().__init__(tools, "Drive", "drive")
-        self.which = self.combo("Constraint", _drivable(self.doc))
+        self.which = QtWidgets.QComboBox()
+        for text, data in _drivable(self.doc):
+            self.which.addItem(text, data)
+        self.which.setMinimumWidth(150)
+        self.which.setToolTip("The constraint to drive")
         if constraint_id:
             self.which.setCurrentIndex(max(0, self.which.findData(
                 constraint_id)))
+        self.position = QtWidgets.QLabel()
+        self.layout_.insertLayout(0, row(self.which, self.position))
+        # where everything stood, for Cancel; and where a drive left it
+        self._stood = self._where()
+        self._left: Dict[int, Any] = {}
+        self.at: Optional[float] = None
+        self._ways: Dict[Tuple, List[asmtools.DriveStep]] = {}
         self.start = self.value("0", "mm")
-        self.end = self.value("90", "mm")
+        self.end = self.value("10", "mm")
         self.delay = self.value("0", "", "Seconds each step is held")
         heads = QtWidgets.QGridLayout()
         heads.setHorizontalSpacing(10)
@@ -829,12 +841,25 @@ class DriveDialog(_Form):
             b.setAccessibleName(tip)
             b.clicked.connect(lambda _=False: slot())
             return b
+        self.play_button = transport("t_play", "Forward", self.play)
         self.play_back = transport("t_back", "Reverse",
                                    lambda: self.play(True))
-        self.stop_button = transport("t_pause", "Stop", tools.stop)
-        self.play_button = transport("t_play", "Forward", self.play)
-        self.layout_.insertLayout(2, row(
-            self.play_back, self.stop_button, self.play_button))
+        self.stop_button = transport("t_stop", "Stop", tools.stop)
+        self.to_start = transport("t_first", "Minimum",
+                                  lambda: self.step(-1, True))
+        self.step_back = transport("t_stepback", "Reverse Step",
+                                   lambda: self.step(-1))
+        self.step_on = transport("t_step", "Forward Step",
+                                 lambda: self.step(1))
+        self.to_end = transport("t_last", "Maximum",
+                                lambda: self.step(1, True))
+        keys = row(self.play_button, self.play_back, self.stop_button)
+        keys.takeAt(keys.count() - 1)
+        keys.addSpacing(16)
+        for b in (self.to_start, self.step_back, self.step_on, self.to_end):
+            keys.addWidget(b)
+        keys.addStretch(1)
+        self.layout_.insertLayout(2, keys)
 
         self.more = QtWidgets.QWidget()
         inside = QtWidgets.QVBoxLayout(self.more)
@@ -846,32 +871,49 @@ class DriveDialog(_Form):
         self.steps = QtWidgets.QSpinBox()
         self.steps.setRange(1, 2000)
         self.steps.setValue(30)
-        inner.addLayout(row("Total # of steps", self.steps))
-        inside.addWidget(box)
+        self.amount = self.value("1", "mm")
+        self.by_amount = QtWidgets.QRadioButton("amount of value")
+        self.by_total = QtWidgets.QRadioButton("total # of steps")
+        self.by_total.setChecked(True)
+        inner.addWidget(self.by_amount)
+        inner.addWidget(self.by_total)
+        inner.addWidget(self.steps)
+        inner.addWidget(self.amount)
+        self.amount.hide()
+
+        def counted(on: bool) -> None:
+            self.amount.setVisible(on)
+            self.steps.setVisible(not on)
+        self.by_amount.toggled.connect(counted)
+        boxes = QtWidgets.QHBoxLayout()
+        boxes.addWidget(box, 1)
         box, inner = group("Repetitions")
         self.there = QtWidgets.QRadioButton("Start/End")
         self.back = QtWidgets.QRadioButton("Start/End/Start")
         self.there.setChecked(True)
         self.times = QtWidgets.QSpinBox()
         self.times.setRange(1, 100)
-        inner.addLayout(row(self.there, self.back, self.times))
-        inside.addWidget(box)
-        self.layout_.insertWidget(5, self.more)
+        inner.addWidget(self.there)
+        inner.addWidget(self.back)
+        inner.addWidget(self.times)
+        boxes.addWidget(box, 1)
+        inside.addLayout(boxes)
         self.more.hide()
         ok = self.buttons.button(QtWidgets.QDialogButtonBox.Ok)
-        ok.setText("Play")
-        self.buttons.button(QtWidgets.QDialogButtonBox.Cancel).setText(
-            "Close")
+        ok.setEnabled(False)
+        ok.setToolTip("Leave it where the drive stopped")
+        self._ok_button = ok
         self.fold = QtWidgets.QPushButton(">>")
         self.fold.setProperty("slim", True)
         self.fold.setAutoDefault(False)
         self.fold.setToolTip("More")
         self.fold.clicked.connect(self._fold)
         self.footer.addWidget(self.fold)
+        self.layout_.addWidget(self.more)
         self.layout_.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.steps_done: List[asmtools.DriveStep] = []
         self.which.currentIndexChanged.connect(lambda _i: self._kind())
         self._kind()
-        self.steps_done: List[asmtools.DriveStep] = []
 
     def _fold(self) -> None:
         self.more.setVisible(self.more.isHidden())
@@ -887,18 +929,92 @@ class DriveDialog(_Form):
             self.doc.constraint(cid)
 
     def _kind(self) -> None:
+        """Another constraint: from what it is now, and ten further."""
+        self._put_back()
         try:
             c = self._held()[1]
         except ValueError:
             c = None
         unit = "deg" if c is not None and c.kind == "angle" else "mm"
-        self.start.set_unit(unit)
-        self.end.set_unit(unit)
+        for box in (self.start, self.end, self.amount):
+            box.set_unit(unit)
+        try:
+            now = evaluate(c.offset or "0", {
+                p.name: p.value for p in self.doc.params}) \
+                if c is not None else 0.0
+        except Exception:                                # noqa: BLE001
+            now = 0.0
+        self.start.setText("%.6g" % now)
+        self.end.setText("%.6g" % (now + 10.0))
+        self._say_position(now)
 
-    def _round(self, c) -> bool:
+    def _say_position(self, value: float) -> None:
+        self.position.setText("Position = (%.3f %s)" % (value,
+                                                        self.start.unit))
+
+    # ------------------------------------------------ where things stand
+    def _where(self) -> Dict[int, Any]:
+        return {o.id: o.placement.copy() for o in self.doc.occurrences}
+
+    @staticmethod
+    def _same(a, b) -> bool:
+        def told(d):
+            return {k: (tuple(p.position), tuple(p.rotation))
+                    for k, p in d.items()}
+        return told(a) == told(b)
+
+    def _put_back(self) -> bool:
+        """Everything where it stood before the drive, unless something
+        was placed or moved since: that is where things are now."""
+        self.tools.stop()
+        if self.at is None:
+            self._stood = self._where()
+            return False
+        mine = self._same(self._where(), self._left)
+        if mine:
+            for o in self.doc.occurrences:
+                if o.id in self._stood:
+                    o.placement = self._stood[o.id].copy()
+            self.tools.controller.show_components()
+        else:
+            self._stood = self._where()
+        self.at = None
+        self._ok_button.setEnabled(False)
+        return mine
+
+    def _shown(self, step) -> None:
+        self.at = step.value
+        self._left = self._where()
+        self._say_position(step.value)
+        self._ok_button.setEnabled(True)
+
+    def step(self, way: int, to_end: bool = False) -> None:
+        """One increment on or back, or all the way to an end."""
+        try:
+            at = self.at
+            steps = self._steps(False)
+            if at is None:
+                k = 0
+            else:
+                k = min(range(len(steps)),
+                        key=lambda i: abs(steps[i].value - at))
+            k = (len(steps) - 1 if way > 0 else 0) if to_end else \
+                max(0, min(len(steps) - 1, k + way))
+            self.steps_done = [steps[k]]
+            step = steps[k]
+            for o in self.doc.occurrences:
+                if o.id in step.placements:
+                    o.placement = step.placements[o.id].copy()
+            self.tools.controller.show_components()
+            self._shown(step)
+            self._report([step])
+        except Exception as exc:                         # noqa: BLE001
+            self.note.setText(str(exc)[:1].upper() + str(exc)[1:])
+
+    def _round(self, c, *ends) -> bool:
         """An angle driven outside 0 to 180 has to be measured one way
         round: about the axis its faces turn about, for this drive."""
-        ends = (_num(self.start), _num(self.end, 90.0))
+        ends = ends or (_num(self.start), _num(self.end, 90.0))
         if isinstance(c, asmtools.Inside) or c is None or c.kind != "angle" \
                 or c.about or 0.0 <= min(ends) and max(ends) <= 180.0:
             return False
@@ -909,8 +1025,26 @@ class DriveDialog(_Form):
         return True
 
     def _ok(self) -> None:
-        """Play, and stay open for the next."""
-        self.play()
+        """Keep it where the drive stopped: the constraint's new value."""
+        value = self.at
+        if value is None or not self._put_back():
+            self.accept()
+            return
+        try:
+            self.doc.push_undo()
+            c = self._held()[1]
+            self._round(c, value)
+            c.offset = "%.6g" % value
+            self.doc.modified = True
+            self.tools.solved("%s set to %g." % (c.name, value))
+        except Exception as exc:                         # noqa: BLE001
+            self.note.setText(str(exc)[:1].upper() + str(exc)[1:])
+            return
+        self.accept()
+
+    def done(self, result) -> None:
+        self._put_back()
+        super().done(result)
 
     def play(self, reverse: bool = False) -> None:
         try:
@@ -918,31 +1052,53 @@ class DriveDialog(_Form):
         except Exception as exc:                         # noqa: BLE001
             self.note.setText(str(exc)[:1].upper() + str(exc)[1:])
 
-    def apply(self, reverse: bool = False):
+    def count(self) -> int:
+        """How many steps the increment makes of the way."""
+        if not self.by_amount.isChecked():
+            return self.steps.value()
+        amount = abs(_num(self.amount, 1.0))
+        if amount < 1e-9:
+            raise ValueError("The increment has to be more than nothing.")
+        way = abs(_num(self.end, 90.0) - _num(self.start))
+        return max(1, min(2000, int(math.ceil(way / amount - 1e-9))))
+
+    def _steps(self, reverse: bool) -> List[asmtools.DriveStep]:
+        """The drive one way, worked out once from where things stood."""
         self.note.setText("")
+        self._put_back()
         cid, c = self._held()
         if c is None:
             raise ValueError("Pick the constraint to drive.")
-        lent = self._round(c)
-        try:
-            return self._drive(cid, reverse)
-        finally:
-            if lent:
-                c.about = None
-
-    def _drive(self, cid, reverse: bool):
         a, b = _num(self.start), _num(self.end, 90.0)
         if reverse:
             a, b = b, a
-        steps = asmtools.drive(self.doc, cid, a, b, self.steps.value(),
-                               collisions=self.collisions.isChecked(),
-                               stop_at_clash=self.collisions.isChecked())
-        self.steps_done = steps
+        clash = self.collisions.isChecked()
+        key = (self.which.currentData(), a, b, self.count(), clash,
+               c.offset, tuple((k, tuple(p.position), tuple(p.rotation))
+                               for k, p in self._stood.items()))
+        if key not in self._ways:
+            lent = self._round(c)
+            try:
+                self._ways = {key: asmtools.drive(
+                    self.doc, cid, a, b, key[3], collisions=clash,
+                    stop_at_clash=clash)}
+            finally:
+                if lent:
+                    c.about = None
+        return self._ways[key]
+
+    def apply(self, reverse: bool = False):
+        steps = self.steps_done = self._steps(reverse)
         shown = list(steps)
         if self.back.isChecked():
             shown += list(reversed(steps))[1:]
         self.tools.play(shown * self.times.value(),
-                        40 + int(1000 * max(_num(self.delay), 0.0)))
+                        40 + int(1000 * max(_num(self.delay), 0.0)),
+                        stay=True, shown=self._shown)
+        self._report(steps)
+        return steps
+
+    def _report(self, steps) -> None:
         clash = next((st for st in steps if st.clashes), None)
         if clash is not None:
             one, two, v = clash.clashes[0]
@@ -956,5 +1112,5 @@ class DriveDialog(_Form):
             said = "Driven from %g to %g." % (steps[0].value,
                                               steps[-1].value)
         self.tools.say(said)
-        self.note.setText(said)
-        return steps
+        # Position says where it is; the line is for what went wrong
+        self.note.setText("" if said.startswith("Driven") else said)

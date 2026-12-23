@@ -250,6 +250,18 @@ check("where the mirror puts it, and free",
 print("Drive")
 d = ui.tools.drive(lift.id)
 pump()
+stood = [list(o.placement.position) for o in doc.occurrences]
+
+
+def placed():
+    return [list(o.placement.position) for o in doc.occurrences]
+
+
+check("OK waits for a drive", not d._ok_button.isEnabled())
+check("it opens at what it is now", abs(d.start.value() - lift.value())
+      < 1e-6 and abs(d.end.value() - lift.value() - 10) < 1e-6,
+      (d.start.text(), lift.offset))
+d.start.setText("0")
 d.end.setText("30")
 d.steps.setValue(6)
 d.play_button.click()
@@ -259,8 +271,36 @@ d.play_back.click()
 check("and runs the other way", d.steps_done[0].value == 20.0
       and d.steps_done[-1].value == 0.0)
 d.stop_button.click()
-check("Stop puts it back", ui.tools._playing is None)
+check("Stop stops it", ui.tools._playing is None)
+d.to_end.click()
+check("Maximum goes to the end", d.at == 20.0 and "20.000" in
+      d.position.text() and placed() != stood, d.position.text())
+d.step_back.click()
+check("and a step back from it", d.at in (15.0, 20.0), d.at)
+d.to_start.click()
+d.step_on.click()
+check("a step on from the start", d.at == 5.0, d.at)
+d.by_amount.setChecked(True)
+d.amount.setText("2")
+check("an amount instead of a count", d.count() == 15
+      and d.amount.isVisibleTo(d.more), d.count())
+d.by_total.setChecked(True)
+was = lift.offset
 d.reject()
+check("Cancel puts it back", placed() == stood and lift.offset == was)
+d = ui.tools.drive(lift.id)
+d.start.setText("0")
+d.end.setText("30")
+d.steps.setValue(6)
+d.step_on.click()
+d._ok()
+pump()
+check("OK keeps it there", doc.constraint(lift.id).offset == "5"
+      and placed() != stood, doc.constraint(lift.id).offset)
+win.undo()
+pump()
+lift = doc.constraint(lift.id)
+check("and undo brings it back", lift.offset == was, lift.offset)
 
 print("Create In-Place Component")
 d = CreateComponentDialog(win, doc)

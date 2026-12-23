@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import heapq
 import os
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from PySide6 import QtCore, QtWidgets
 
@@ -1001,8 +1001,11 @@ class AssemblyTools:
             self._stop_playing()
 
     def play(self, steps: Sequence[asmtools.DriveStep],
-             interval: int = 40) -> None:
-        """Show a drive's steps one after another, then put it back.
+             interval: int = 40, stay: bool = False,
+             shown: Optional[Callable] = None) -> None:
+        """Show a drive's steps one after another, then put it back, or
+        with ``stay`` leave it where it stopped.  ``shown`` is told each
+        step as it is shown.
 
         One at a time: another drive started puts the first one's back
         before it begins.  And something placed or moved meanwhile ends
@@ -1025,7 +1028,7 @@ class AssemblyTools:
         def stop():
             timer.stop()
             self._playing = None
-            if where() != left[0]:
+            if stay or where() != left[0]:
                 return
             for o in doc.occurrences:
                 if o.id in held:
@@ -1045,6 +1048,8 @@ class AssemblyTools:
                                               list(placement.rotation))
             left[0] = where()
             self.controller.show_components()
+            if shown is not None:
+                shown(step)
 
         timer.timeout.connect(tick)
         self._playing = timer
