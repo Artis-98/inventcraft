@@ -87,8 +87,13 @@ def items(document) -> List[Dict[str, Any]]:
     if not bodies:
         return [{"name": document.title, "shape": document.shape,
                  "look": whole}]
+    import dataclasses
+    colours = getattr(document, "body_colours", None) or {}
     return [{"name": b.name, "shape": b.shape,
-             "look": document.appearance_of(b.name) or whole}
+             "look": document.appearance_of(b.name) or (
+                 dataclasses.replace(whole, colour=colours[b.name],
+                                     texture="")
+                 if b.name in colours else whole)}
             for b in bodies]
 
 

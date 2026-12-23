@@ -143,6 +143,8 @@ class BuildContext:
         # what a printed hole is opened up by: the material's own fit
         # offset, or the holes module's default
         self.print_allowance: Optional[float] = None
+        # the part is of metal, so its holes are drilled and not printed
+        self.metal = False
         # Whether a code feature may run its script during this rebuild.
         # Set by the document from its trust, never by the file, so a part
         # somebody sent you cannot run anything by being opened.
@@ -513,6 +515,31 @@ def _copy_name(ctx: BuildContext, name: str, n: int) -> str:
         n += 1
         candidate = "%s (%d)" % (name, n)
     return candidate
+
+
+def _entry_behind(body: TopoDS_Shape, base, drill, reach: float,
+                  radius: float) -> float:
+    """How far behind ``base`` a drill going along ``drill`` first meets
+    the material next to it: a plate's thickness, from its far face."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+    across = gp_Ax2(gp_Pnt(*base), gp_Dir(*drill)).XDirection()
+    side = (across.X(), across.Y(), across.Z())
+    # down the middle, or beside a hole that is there already
+    for off in (0.0, radius * 1.02):
+        end = [b + s * off for b, s in zip(base, side)]
+        start = [e - d * reach for e, d in zip(end, drill)]
+        line = BRepBuilderAPI_MakeEdge(gp_Pnt(*start), gp_Pnt(*end)).Edge()
+        spans = []
+        for edge in kernel.edges(BRepAlgoAPI_Common(line, body).Shape()):
+            box = kernel.exact_bounding_box(edge)
+            far = [sum((c - b) * d for c, b, d in zip(p, base, drill))
+                   for p in (box[:3], box[3:])]
+            spans.append((-max(far), -min(far)))
+        if spans:
+            return min(spans)[1]
+    return 0.0
 
 
 def _overlaps(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
@@ -3029,7 +3056,8 @@ class HoleFeature(Feature):
     # clearance / tapped / forming / insert / nut (see holes.SCREW_TYPES)
     hole_type: str = "simple"
     # a screw hole: its size, the clearance fit (close, normal, loose), and
-    # whether it is printed (holes a little larger) or machined
+    # whether it is printed (holes a little larger) or machined; "auto"
+    # goes by the material, and a metal is machined
     size: str = "M3"
     screw_fit: str = "normal"
     process: str = "print"
@@ -3146,6 +3174,16 @@ class HoleFeature(Feature):
                     h = (cbd - dia) / 2.0 / math.tan(math.radians(ang / 2.0))
                     head = kernel.cone(cbd / 2.0, dia / 2.0, max(h, 1e-3),
                                        base, drill)
+            if head is not None and self.flip and self.through and \
+                    kernel.common_volume(body, head) < 1e-6:
+                # drilled the other way from the face the sketch is on, the
+                # head is where the drill goes in: the far side.  It was
+                # left in the air behind, and the hole came out plain
+                near = _entry_behind(body, base, drill, back, dia / 2.0)
+                if near > 0:
+                    away = tuple(-c * near for c in drill)
+                    head = kernel.translate(head, away)
+                    base = tuple(b + a for b, a in zip(base, away))
             if head is not None:
                 tool = kernel.boolean(tool, head, "join")
                 layer = ctx.evaluate(self.bridge_layer,
@@ -3224,13 +3262,19 @@ class HoleFeature(Feature):
                ) -> Dict[str, float]:
         from . import holes
         try:
+            process = self.process
+            if process == "auto":
+                process = "machine" if getattr(ctx, "metal", False) \
+                    else "print"
             return holes.sized(self.hole_type, self.size, self.screw_fit,
-                               self.process,
+                               process,
                                getattr(ctx, "print_allowance", None))
         except KeyError:
-            raise FeatureError("%s: no screw size %r; try %s"
-                               % (self.name, self.size,
-                                  ", ".join(holes.sizes()[:5])))
+            kind = "" if holes.find(self.size) is None else \
+                holes.SCREW_TYPES[self.hole_type].lower() + " "
+            raise FeatureError("%s: no %ssize for %r; there is %s"
+                               % (self.name, kind or "screw ", self.size,
+                                  ", ".join(holes.sizes(self.hole_type))))
 
     def _head_depth(self, ctx: BuildContext, screw) -> float:
         """How deep the head recess goes, 0 for none."""
@@ -3774,6 +3818,10 @@ class ImportFeature(Feature):
     # every solid in the file a body of its own, as Inventor shows a
     # multi-body part, rather than one body holding them all
     split_bodies: bool = False
+    # a part this one is the mirror image of, about its YZ plane: its body
+    # is taken from there and follows it, and the file above is the one it
+    # had when it was mirrored, for when the part is not there
+    mirror_of: str = ""
     _cache: Optional[TopoDS_Shape] = None
     _scaled: Optional[Tuple[float, TopoDS_Shape]] = None
 
@@ -3786,7 +3834,10 @@ class ImportFeature(Feature):
             source = self.resolved(ctx.base_dir)
             try:
                 from . import meshimport
-                if meshimport.is_mesh(source):
+                followed = self._followed(ctx.base_dir)
+                if followed is not None:
+                    self._cache = followed
+                elif meshimport.is_mesh(source):
                     self._cache = meshimport.load(
                         source, int(self.mesh_target or 0),
                         solid=not self.mesh_only)
@@ -3827,6 +3878,26 @@ class ImportFeature(Feature):
         ctx.apply(shape, self.operation, self.id,
                   name=self.body_name, targets=self.solids)
 
+    def _followed(self, base_dir: str) -> Optional[TopoDS_Shape]:
+        """The mirror image of the part it follows, as that is now."""
+        import os
+
+        from .fileformat import find_moved
+        if not self.mirror_of:
+            return None
+        part = find_moved(self.mirror_of, base_dir)
+        if not os.path.isfile(part):
+            return None
+        from .parts import PartLibrary
+        body = PartLibrary().shape(part)
+        if body is None:
+            return None
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+        from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
+        turn = gp_Trsf()
+        turn.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)))
+        return BRepBuilderAPI_Transform(body, turn, True).Shape()
+
     def resolved(self, base_dir: str = "") -> str:
         """The file, found beside the part when its path is relative.
 
@@ -3864,6 +3935,8 @@ class ImportFeature(Feature):
             d["mesh_only"] = True
         if self.split_bodies:
             d["split_bodies"] = True
+        if self.mirror_of:
+            d["mirror_of"] = self.mirror_of
         return d
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3876,6 +3949,7 @@ class ImportFeature(Feature):
         self.split_bodies = bool(data.get("split_bodies", False))
         self.mesh_target = int(data.get("mesh_target", 0) or 0)
         self.mesh_only = bool(data.get("mesh_only", False))
+        self.mirror_of = str(data.get("mirror_of", "") or "")
 
 
 # ==========================================================================

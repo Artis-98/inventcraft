@@ -4635,6 +4635,12 @@ def _face_plane(face: TopoDS_Shape):
     return (loc.X(), loc.Y(), loc.Z()), n
 
 
+def common_volume(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+    """How much two solids share; touching is nothing."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    return volume(BRepAlgoAPI_Common(a, b).Shape())
+
+
 def translate(shape: TopoDS_Shape, delta: Sequence[float]) -> TopoDS_Shape:
     t = gp_Trsf()
     t.SetTranslation(vec(delta))
@@ -4835,13 +4841,29 @@ def wrap_to_cylinder(profile: TopoDS_Shape, plane: SketchPlane,
 
     centre = shape_centre(profile)
     # where the profile's middle meets the cylinder, square to the axis
-    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(centre))
+    meets = centre
+    off = [centre[i] - loc.Coord(i + 1) for i in range(3)]
+    along = sum(o * a for o, a in zip(off, axis_dir))
+    off = [o - along * a for o, a in zip(off, axis_dir)]
+    facing = sum(n * a for n, a in zip(plane.normal, axis_dir))
+    facing = [n - facing * a for n, a in zip(plane.normal, axis_dir)]
+    size = math.sqrt(sum(c * c for c in facing))
+    sideways = 0.0
+    if size > 1e-9 and abs(sum(o * f for o, f in zip(off, facing))) / size \
+            < radius * (1.0 - 1e-6):
+        # a sketch plane that cuts the cylinder, through its axis say: from
+        # there every side is as near, and it goes on the one it looks at
+        facing = [c / size for c in facing]
+        meets = tuple(loc.Coord(i + 1) + along * axis_dir[i]
+                      + radius * facing[i] for i in range(3))
+        sideways = 1.0
+    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(meets))
     # the seam turned to the far side, so lettering that runs across where
     # the cylinder's own seam was is not cut in two and partly lost
     from OCP.gp import gp_Cylinder
     cylinder = gp_Cylinder(cylinder.Position().Rotated(axis, u0 - math.pi),
                            radius)
-    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(centre))
+    u0, v0 = ElSLib.Parameters_s(cylinder, pnt(meets))
     # across the axis on the sketch plane is round it; along it is along
     across = [axis_dir[1] * plane.normal[2] - axis_dir[2] * plane.normal[1],
               axis_dir[2] * plane.normal[0] - axis_dir[0] * plane.normal[2],
@@ -4864,6 +4886,8 @@ def wrap_to_cylinder(profile: TopoDS_Shape, plane: SketchPlane,
     du = (ahead.X() - here.X(), ahead.Y() - here.Y(), ahead.Z() - here.Z())
     way = (1.0 if du[0] * across[0] + du[1] * across[1]
            + du[2] * across[2] >= 0 else -1.0)
+    # a sketch off to one side starts as far round as it is off
+    u0 += way * sideways * sum(o * a for o, a in zip(off, across)) / radius
 
     def uv_of(p):
         r = [p[i] - centre[i] for i in range(3)]
@@ -5027,6 +5051,11 @@ def emboss_tool(profile: TopoDS_Shape, plane: SketchPlane,
                 kept.append(piece)
         if not kept:
             raise KernelError("the profile does not meet the face")
+        sides = [plane.distance_to(shape_centre(p)) for p in kept]
+        if min(sides) < 0.0 < max(sides):
+            # a sketch plane inside the part has a near side both ways: it
+            # goes on the one the sketch looks at
+            kept = [p for p, side in zip(kept, sides) if side > 0.0]
         tool = kept[0] if len(kept) == 1 else compound(kept)
     return tool
 

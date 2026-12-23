@@ -290,10 +290,11 @@ class PatternDialog(_Form):
         self.sources = list(sources)
         self.kind = self.combo("Pattern", [("In rows", "rect"),
                                            ("Round an axis", "circ")])
-        self.count = self.spin("Count", 3, 1, 500)
+        self.count = self.line("Count", "3", "A number, or an expression of "
+                               "the assembly's parameters")
         self.spacing = self.line("Spacing", "20")
         self.direction = self.combo("Along", [(t, d) for t, d in AXES])
-        self.count2 = self.spin("Rows", 1, 1, 500)
+        self.count2 = self.line("Rows", "1")
         self.spacing2 = self.line("Row spacing", "20")
         self.direction2 = self.combo("Rows along", [(t, d) for t, d in AXES])
         self.direction2.setCurrentIndex(1)
@@ -320,7 +321,7 @@ class PatternDialog(_Form):
         if not self.sources:
             raise ValueError("Pick the components to pattern first.")
         self.doc.push_undo()
-        values = dict(count=self.count.value())
+        values = dict(count=asmtools.count_text(self.count.text() or "1"))
         if self.kind.currentData() == "circ":
             values.update(axis=self.axis.currentData(),
                           origin=tuple(_num(v) for v in
@@ -329,7 +330,8 @@ class PatternDialog(_Form):
         else:
             values.update(spacing=self.spacing.text() or "20",
                           direction=self.direction.currentData(),
-                          count2=self.count2.value(),
+                          count2=asmtools.count_text(
+                              self.count2.text() or "1"),
                           spacing2=self.spacing2.text() or "20",
                           direction2=self.direction2.currentData())
         pattern = asmtools.pattern_components(

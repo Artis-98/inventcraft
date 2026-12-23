@@ -822,6 +822,8 @@ class Build:
         if type_name == "pattern" and spec.get("angle") is not None \
                 and "full_circle" not in spec:
             data["full_circle"] = False         # an angle asked for is used
+        if type_name == "hole" and "process" not in spec:
+            data["process"] = "auto"            # printed, or a metal drilled
         feature = Feature.from_dict(data)
         feature.id = 0
         sugar = getattr(self, "sugar_%s" % type_name, None)
@@ -1583,6 +1585,22 @@ class Build:
                                  "type": gone.type_name})
 
     def op_move(self, spec) -> None:
+        shift = {"dx", "dy", "dz", "rx", "ry", "rz", "origin", "target",
+                 "targets", "solids"} & set(spec)
+        if spec.get("feature") is None and not (
+                {"before", "after", "to"} & set(spec)):
+            # no place in the tree named: the Move feature, which has the
+            # same name and moves the solid
+            self.add(spec)
+            return
+        if shift:
+            raise BridgeError(
+                "BAD_OP", "move: %s move%s a solid, and feature, before, "
+                "after and to reorder the tree: one or the other"
+                % (", ".join(sorted(shift)), "s" if len(shift) == 1 else ""),
+                ['{"op":"move","dx":5} moves the solid.',
+                 '{"op":"move","feature":"Hole1","after":"Fillet1"} '
+                 "reorders."])
         f = self.feature(spec.get("feature"), "move")
         feats = self.doc.features
         feats.remove(f)

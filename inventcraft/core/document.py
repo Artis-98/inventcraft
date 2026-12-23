@@ -1053,6 +1053,17 @@ class Document:
         return [f for f in self.sketch_features()
                 if not f.suppressed and self.sketch_visible(f.id)]
 
+    def _screw_key(self) -> str:
+        """What the material does to a screw's hole: a filament's own
+        allowance, and none in a metal. "" with no such hole."""
+        from .holes import SCREW_TYPES
+        if not any(getattr(f, "hole_type", "") in SCREW_TYPES
+                   for f in self.features):
+            return ""
+        made_of = materials.library().material(self.material)
+        return "%g|%s" % (getattr(made_of, "hole_offset", 0.0),
+                          made_of.category == "Metal")
+
     def _sheet_key(self) -> str:
         """What of Sheet Metal Defaults a feature's result depends on that
         is not in the feature: the K-factor."""
@@ -1413,7 +1424,7 @@ class Document:
         # the K-factor goes into every sheet metal bend, and lives
         # outside the features, so it starts the chain
         chain = _fingerprint("start", document_trusted(self),
-                             self._sheet_key())
+                             self._sheet_key(), self._screw_key())
         limit = (len(self.features) if self.rollback_index is None
                  else self.rollback_index)
         missed = False
@@ -1514,8 +1525,9 @@ class Document:
         ctx.path = self.path or ""
         try:
             from .materials import library as _materials
-            offset = getattr(_materials().material(self.material),
-                             "hole_offset", 0.0)
+            made_of = _materials().material(self.material)
+            offset = getattr(made_of, "hole_offset", 0.0)
+            ctx.metal = getattr(made_of, "category", "") == "Metal"
             if offset:
                 ctx.print_allowance = float(offset)
         except Exception:                               # noqa: BLE001
@@ -1559,7 +1571,8 @@ class Document:
         # than after every command. The first feature that did change, and
         # everything after it, builds as it always has.
         scope = ctx.scope
-        chain = _fingerprint("start", ctx.code_allowed, self._sheet_key())
+        chain = _fingerprint("start", ctx.code_allowed, self._sheet_key(),
+                             self._screw_key())
         reuse = REUSE_RESULTS
         live_sketches = {f.id: f.sketch for f in self.features
                          if isinstance(f, SketchFeature)}

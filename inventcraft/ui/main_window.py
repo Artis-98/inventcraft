@@ -6604,6 +6604,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.push_undo()
 
         feature = cls()
+        if cls is HoleFeature:
+            feature.process = "auto"        # by the part's material
         sketches = self.document.sketch_features()
         if cls in needs_sketch:
             # profile-driven features start blank on purpose - the user picks

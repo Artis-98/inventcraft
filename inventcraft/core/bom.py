@@ -416,9 +416,10 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
         return None
     try:
         stamp = os.stat(path)
-        # an assembly weighs what is under it, however deep
+        # an assembly weighs what is under it, however deep, and a part
+        # goes by the files it takes its parameters from too
         from .parts import stamp_of
-        under = stamp_of(path) if fileformat.is_assembly(path) else None
+        under = stamp_of(path)
     except OSError:
         return None
     key = (key_for(path), stamp.st_mtime_ns, stamp.st_size, under)
@@ -435,6 +436,17 @@ def mass_grams(path: str, library, density_of=None) -> Optional[float]:
                 total = None
                 break
             total += each * row.quantity
+        if total is not None and library is not None and any(
+                o.weld or str(o.ref.path or "").lower().endswith(".icasm")
+                for o in document.occurrences):
+            # its weld beads are on no list, and weigh all the same
+            from .welds import report
+            try:
+                sub = library.sub_assembly(path)
+                total += sum(r["mass_g"] for r in report(sub, True)) \
+                    if sub is not None else 0.0
+            except Exception:                           # noqa: BLE001
+                pass
         found = total
     elif document is not None and library is not None:
         try:

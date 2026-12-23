@@ -12,12 +12,21 @@ and in an export without any of them knowing about welds.  The occurrence
 holds what the weld is (``Occurrence.weld``), and ``sync`` lays it again
 whenever the parts it joins change or move against each other.  It is
 left out of the parts list, as Inventor leaves its beads out.
+
+A bead laid again goes in a file of the program's own (``_laid``) and into
+the Welds folder only when the assembly is saved (``store``): opening an
+assembly to look at it changes nothing on disk.  Each bead's file says what
+it was laid for, so one that is of another width is found out and laid
+again.  Only the Welds folder beside the assembly itself is read and
+written, never one found further up, which is some other assembly's.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -192,6 +201,7 @@ def seams(shape_a, shape_b, picked_a=(), picked_b=()) -> List[Seam]:
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
     from OCP.GCPnts import GCPnts_AbscissaPoint
+    from OCP.GeomAbs import GeomAbs_Circle
     from OCP.gp import gp_Pnt, gp_Vec
     section = BRepAlgoAPI_Section(shape_a, shape_b, False)
     section.Approximation(True)
@@ -216,6 +226,16 @@ def seams(shape_a, shape_b, picked_a=(), picked_b=()) -> List[Seam]:
             continue
         middles.append((at, length))
         corner = _corner(a, b, at, t)
+        if corner is None and curve.GetType() == GeomAbs_Circle:
+            # the middle can be on the line where a round face starts and
+            # ends, and there it has no side to look from: a little along
+            turn = (last - first) / 23.0
+            curve.D1((first + last) / 2.0 + turn, p, v)
+            near = np.array([p.X(), p.Y(), p.Z()])
+            way = _unit([v.X(), v.Y(), v.Z()])
+            corner = _corner(a, b, near, way)
+            if corner is not None:
+                at, t = near, way
         if corner is None:
             continue
         seam = Seam(edge, length, at, *corner)
@@ -268,6 +288,7 @@ def _lay(seam: Seam, a: _Body, b: _Body, size: float):
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
     from OCP.BRepPrimAPI import (BRepPrimAPI_MakePrism,
                                  BRepPrimAPI_MakeRevol)
+    from OCP.ElCLib import ElCLib
     from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
     from OCP.gp import gp_Pnt, gp_Vec
     curve = BRepAdaptor_Curve(seam.edge)
@@ -287,15 +308,20 @@ def _lay(seam: Seam, a: _Body, b: _Body, size: float):
         return BRepPrimAPI_MakePrism(
             face, gp_Vec(*map(float, p1 - p0))).Shape()
     if curve.GetType() == GeomAbs_Circle:
-        middle, _t = at((first + last) / 2.0)
+        # where the corner was read, which is the middle or near it
+        middle = seam.point
+        round_at = ElCLib.Parameter_s(curve.Circle(), gp_Pnt(
+            *map(float, middle)))
+        while round_at < first - 1e-9:
+            round_at += 2.0 * math.pi
         _w, face = _polygon(_profile(middle, seam.da, seam.db, seam.na,
                                      seam.nb, seam.angle, size))
         axis = curve.Circle().Axis()
         sweep = last - first
         if sweep > 2.0 * math.pi - 1e-6:
             return BRepPrimAPI_MakeRevol(face, axis).Shape()
-        # from the middle, where the corner was read, back to the start
-        turn = _turned(face, axis, -sweep / 2.0)
+        # from there back to the start
+        turn = _turned(face, axis, first - round_at)
         return BRepPrimAPI_MakeRevol(turn, axis, sweep).Shape()
     # any other seam (a tube coped onto a tube): the section read again
     # along it, and a skin through them
@@ -379,10 +405,11 @@ def _flare(end: _Body, other, seams_, side: str, size: float):
     rounded corners fall away from its other two sides.  The gap under the
     end's own outline is filled down to the other part, as a flare weld
     is, when it is small enough all round for a bead to fill."""
-    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
     from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
     from OCP.BRepTools import BRepTools
     from OCP.GCPnts import GCPnts_AbscissaPoint
+    from OCP.GeomAbs import GeomAbs_Plane
     from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
     from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
     from OCP.TopoDS import TopoDS
@@ -390,8 +417,11 @@ def _flare(end: _Body, other, seams_, side: str, size: float):
         if seam.kind != FILLET:
             continue
         n = seam.na if side == "b" else seam.nb     # the other part's face
+        # an end is flat: a ring's bore lies on its bar all round and
+        # leaves no gap to fill
         foot = next((f for f, m in end.at(seam.point)
-                     if float(np.dot(m, n)) < -0.999), None)
+                     if float(np.dot(m, n)) < -0.999 and BRepAdaptor_Surface(
+                         TopoDS.Face_s(f)).GetType() == GeomAbs_Plane), None)
         if foot is None:
             continue
         rays = IntCurvesFace_ShapeIntersector()
@@ -414,9 +444,12 @@ def _flare(end: _Body, other, seams_, side: str, size: float):
         covered = sum(s.length for s in seams_)
         if not 0.2 < most <= max(4.0 * size, 10.0) or around <= covered:
             return None, 0.0
-        fill = kernel.boolean(BRepPrimAPI_MakePrism(
-            foot, gp_Vec(*map(float, -n * (most + 0.01)))).Shape(), other,
-            "cut")
+        try:
+            fill = kernel.boolean(BRepPrimAPI_MakePrism(
+                foot, gp_Vec(*map(float, -n * (most + 0.01)))).Shape(),
+                other, "cut")
+        except kernel.KernelError:
+            return None, 0.0        # nothing under it to fill
         if fill is None or fill.IsNull() or kernel.volume(fill) < 1e-2:
             return None, 0.0
         return fill, around - covered
@@ -558,14 +591,20 @@ def _pair(doc, weld):
         int(weld.get("b", 0)))
 
 
-def _state(doc, weld) -> str:
+def _state(doc, weld, measured=None) -> str:
     """What the bead depends on, as text that changes when it has to be
-    laid again."""
+    laid again.  ``measured`` holds what each part measures, for a tube
+    with fifty beads on it."""
     a, b = _pair(doc, weld)
     said = [round(float(weld.get("size", 3.0)), 4)]
     for o in (a, b):
-        said.append([round(v, 3) for v in kernel.bounding_box(o.shape)])
-        said.append(round(kernel.volume(o.shape), 2))
+        held = None if measured is None else measured.get(o.id)
+        if held is None:
+            held = ([round(v, 3) for v in kernel.bounding_box(o.shape)],
+                    round(kernel.volume(o.shape), 2))
+            if measured is not None:
+                measured[o.id] = held
+        said += held
     rel = a.placement.trsf().Inverted().Multiplied(b.placement.trsf())
     said.append([round(rel.Value(r, c), 5) + 0.0
                  for r in (1, 2, 3) for c in (1, 2, 3, 4)])
@@ -605,12 +644,148 @@ def _moved(frame, trsf):
     return out
 
 
-def _write(doc, occurrence, body) -> None:
+def own_path(doc, occurrence) -> str:
+    """Where a bead's file belongs: beside its own assembly, there or not.
+    Never looked for elsewhere, as a part that moved is."""
+    return os.path.normpath(os.path.join(doc.base_dir or "",
+                                         occurrence.ref.path or ""))
+
+
+def path_of(doc, occurrence) -> Optional[str]:
+    """The file a bead's body is in now: the one laid since the last save,
+    or its own; None when it has to be laid."""
+    for path in (doc.beads.get(occurrence.id),
+                 own_path(doc, occurrence) if occurrence.ref.path else None):
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+NOTE = "Bead"               # the property a bead's file keeps its note in
+_NOTES: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
+
+
+def _note(path: str) -> Dict[str, Any]:
+    """What a bead's file says it was laid for, {} for an older one."""
+    from . import fileformat
+    try:
+        at = os.stat(path)
+        key = (path, at.st_mtime_ns, at.st_size)
+        if key not in _NOTES:
+            said = (fileformat.read(path).geometry.get("properties") or {}
+                    ).get(NOTE)
+            _NOTES[key] = dict(json.loads(said)) if said else {}
+        return _NOTES[key]
+    except Exception:                                   # noqa: BLE001
+        return {}
+
+
+def _is_for(path: str, weld, state: str, shape) -> bool:
+    """Whether a bead's file is the bead for this state of its joint."""
+    note = _note(path)
+    if note:
+        return note.get("state") == state
+    # from before they said: by the assembly's word, and by whether the
+    # bead is where the assembly says it is
+    if weld.get("made") != state or shape is None:
+        return False
+    box = kernel.bounding_box(shape)
+    near = 2.0 * float(weld.get("size", 3.0)) + 1.0
+    at = weld.get("at")
+    return not at or all(box[k] - near <= at[k] <= box[k + 3] + near
+                         for k in range(3))
+
+
+def _laid(doc, weld, state: str) -> str:
+    """The file of the bead for this state, laid now or kept from when the
+    joint was last like this; what it is goes into ``weld``."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    from . import prefs
+    a, b = _pair(doc, weld)
+    said = [state]
+    for o in (a, b):
+        # more of the shape than ``_state`` goes by: these are kept for
+        # every assembly there is
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(o.shape, props)
+        turn, at = props.MatrixOfInertia(), props.CentreOfMass()
+        said.append(["%.6g" % (turn.Value(r, c) + 0.0)
+                     for r in (1, 2, 3) for c in (1, 2, 3)])
+        said.append(["%.3f" % (v + 0.0) for v in (at.X(), at.Y(), at.Z())])
+        said.append("%.5g" % kernel.total_area(o.shape))
+    key = hashlib.sha1(repr(said).encode()).hexdigest()
+    path = os.path.join(prefs.config_path("beads"), key + ".icpart")
+    note = _note(path) if os.path.isfile(path) else {}
+    if note.get("state") != state:
+        body, found, flared = _make(doc, weld)
+        if body is None:
+            raise ValueError(why_not(doc, weld))
+        note = {"state": state, **_describe(found, flared)}
+        _write(path, "Weld Bead", body, note)
+        _prune(os.path.dirname(path), path)
+    weld.update({k: v for k, v in note.items() if k != "state"})
+    weld["made"] = state
+    return path
+
+
+def _prune(folder: str, keep: str, most: int = 1500) -> None:
+    """The beads not looked at for longest let go."""
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".icpart")]
+        if len(names) <= most:
+            return
+        old = sorted((os.path.join(folder, n) for n in names),
+                     key=os.path.getmtime)
+        for path in old[:len(old) - most * 4 // 5]:
+            if path != keep:
+                for one in (path, os.path.splitext(path)[0] + ".brep"):
+                    if os.path.exists(one):
+                        os.remove(one)
+    except OSError:
+        pass
+
+
+def store(doc, was: str, path: str) -> None:
+    """The beads written beside the assembly, which is being saved at
+    ``path`` and was at ``was``: those laid since they last were, and all
+    of them for a copy, which has its own from then on."""
+    base = os.path.dirname(os.path.abspath(path))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    copied = bool(was) and os.path.exists(was) and os.path.normcase(
+        os.path.abspath(was)) != os.path.normcase(os.path.abspath(path))
+    for o in welds_of(doc):
+        now = doc.beads.get(o.id)
+        if not now or not os.path.isfile(now):
+            now = os.path.normpath(os.path.join(
+                os.path.dirname(os.path.abspath(was)) if was else base,
+                o.ref.path or ""))
+        home = os.path.normpath(os.path.join(base, o.ref.path or ""))
+        if copied or not os.path.normcase(home).startswith(
+                os.path.normcase(os.path.join(base, ""))):
+            home = os.path.join(base, FOLDER, "%s %s.icpart" % (
+                stem, re.sub(r'[<>:"/\\|?*]', "_", o.name)))
+        if os.path.normcase(now) != os.path.normcase(home) \
+                or not os.path.isfile(home):
+            shape = doc.library.shape(now) if os.path.isfile(now) \
+                else o.shape
+            if shape is None:
+                continue            # not laid: the next opening does it
+            note = _note(now) or {
+                "state": o.weld.get("made", ""),
+                **{k: o.weld[k] for k in ("kind", "length", "at",
+                                          "all_round") if k in o.weld}}
+            _write(home, o.name, shape, note)
+            doc.library.forget(home)
+        o.ref.path = os.path.relpath(home, base).replace(os.sep, "/")
+        o.ref.name = os.path.basename(home)
+        doc.beads.pop(o.id, None)
+
+
+def _write(path: str, name: str, body, note: Dict[str, Any]) -> None:
     from . import fileio
     from .document import Document
     from .features import NEW_BODY, ImportFeature
-    path = doc.component_path(occurrence) or os.path.join(
-        doc.base_dir, occurrence.ref.path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     brep = os.path.splitext(path)[0] + ".brep"
     fileio.write_brep(body, brep)
@@ -619,21 +794,21 @@ def _write(doc, occurrence, body) -> None:
     feature.name = "Weld Bead"
     part.add_feature(feature)
     part.material = MATERIAL
-    part.properties["Description"] = occurrence.name
+    part.properties["Description"] = name
+    part.properties[NOTE] = json.dumps(note, separators=(",", ":"))
     part.path = path
     part.rebuild()
     part.save(path)
-    doc.library.forget(path)
 
 
-def _describe(weld, found, flared: float) -> None:
+def _describe(found, flared: float) -> Dict[str, Any]:
     """What the drawing and the bead report read, kept with the weld."""
     fillets = [s for s in found if s.kind == FILLET]
     main = max(fillets or found, key=lambda s: s.length)
-    weld["kind"] = main.kind
-    weld["length"] = round(sum(s.length for s in found) + flared, 2)
-    weld["at"] = [round(float(v), 4) for v in main.point]
-    weld["all_round"] = flared > 0 or _closed(found)
+    return {"kind": main.kind,
+            "length": round(sum(s.length for s in found) + flared, 2),
+            "at": [round(float(v), 4) for v in main.point],
+            "all_round": bool(flared > 0 or _closed(found))}
 
 
 def _closed(found) -> bool:
@@ -666,11 +841,7 @@ def add(doc, a_id: int, b_id: int, size: float = 0.0, faces_a=(),
         weld["faces_a"] = [f.to_dict() for f in faces_a]
     if faces_b:
         weld["faces_b"] = [f.to_dict() for f in faces_b]
-    body, found, flared = _make(doc, weld)
-    if body is None:
-        raise ValueError(why_not(doc, weld))
-    _describe(weld, found, flared)
-    weld["made"] = _state(doc, weld)
+    laid = _laid(doc, weld, _state(doc, weld))
     numbers = [int(o.name.rsplit(" ", 1)[-1]) for o in welds_of(doc)
                if o.name.rsplit(" ", 1)[-1].isdigit()]
     name = "Weld %d" % (max(numbers, default=0) + 1)
@@ -682,9 +853,9 @@ def add(doc, a_id: int, b_id: int, size: float = 0.0, faces_a=(),
     o.grounded = False
     o.follows = a_id
     o.weld = weld
-    _write(doc, o, body)
+    doc.beads[o.id] = laid
     o.placement = a.placement.copy()
-    o.shape = doc.library.shape(path)
+    o.shape = doc.library.shape(laid)
     o._built = o.state_key
     doc.modified = True
     return o
@@ -693,6 +864,7 @@ def add(doc, a_id: int, b_id: int, size: float = 0.0, faces_a=(),
 def sync(doc) -> List[str]:
     """Lay again every bead whose joint changed; what went wrong."""
     problems = []
+    measured: Dict[int, Any] = {}
     for o in welds_of(doc):
         if o.suppressed:
             continue
@@ -707,24 +879,31 @@ def sync(doc) -> List[str]:
             o.shape = None
             continue
         o.placement = a.placement.copy()
-        state = _state(doc, weld)
-        if weld.get("made") == state and o.shape is not None:
+        state = _state(doc, weld, measured)
+        here = path_of(doc, o)
+        if here and o.shape is not None and _is_for(here, weld, state,
+                                                    o.shape):
+            weld.update({k: v for k, v in _note(here).items()
+                         if k != "state"})
+            weld["made"] = state
             continue
+        doc.beads.pop(o.id, None)
+        home = own_path(doc, o)
         try:
-            body, found, flared = _make(doc, weld)
-            if body is None:
-                raise ValueError("%s and %s no longer meet" % (a.label,
-                                                               b.label))
+            if os.path.isfile(home) and _note(home).get("state") == state:
+                # laid for this before, and a change since undone
+                weld.update({k: v for k, v in _note(home).items()
+                             if k != "state"})
+                weld["made"] = state
+            else:
+                doc.beads[o.id] = _laid(doc, weld, state)
+            o.shape = doc.library.shape(path_of(doc, o))
         except Exception as exc:                        # noqa: BLE001
             o.error = str(exc)
             o.shape = None
             problems.append("%s: %s" % (o.label, exc))
             continue
-        _describe(weld, found, flared)
-        weld["made"] = state
-        _write(doc, o, body)
         o.error = ""
-        o.shape = doc.library.shape(doc.component_path(o))
         o._built = o.state_key
     return problems
 
@@ -770,8 +949,9 @@ def weld_frame(frame_doc) -> list:
 
 # ----------------------------------------------------------- the report
 
-def report(doc) -> List[Dict[str, Any]]:
-    """Inventor's weld bead report: each bead's size, length and weight."""
+def report(doc, inside: bool = False) -> List[Dict[str, Any]]:
+    """Inventor's weld bead report: each bead's size, length and weight.
+    ``inside`` takes in those of the sub-assemblies too, as Rack:1/Weld 3."""
     from . import materials
     held = materials.library().material(MATERIAL)
     density = held.density if held else 7.85
@@ -790,6 +970,22 @@ def report(doc) -> List[Dict[str, Any]]:
             "mass_g": round(volume / 1000.0 * density, 1),
             "at": [round(v, 3) for v in o.placement.apply_point(
                 o.weld.get("at", (0, 0, 0)))]})
+    if inside:
+        for o in doc.active():
+            path = None if o.weld else doc.component_path(o)
+            if not path or not path.lower().endswith(".icasm"):
+                continue
+            try:
+                sub = doc.library.sub_assembly(path, o.state_key)
+            except Exception:                           # noqa: BLE001
+                continue
+            for row in report(sub, True) if sub is not None else ():
+                row["name"] = "%s/%s" % (o.name, row["name"])
+                row["between"] = ["%s/%s" % (o.name, n)
+                                  for n in row["between"]]
+                row["at"] = [round(v, 3) for v in
+                             o.placement.apply_point(row["at"])]
+                out.append(row)
     return out
 
 

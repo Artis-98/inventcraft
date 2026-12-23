@@ -1843,9 +1843,11 @@ class HoleDialog(FeatureDialog):
         self.bind(self.screw_fit)
         self.form.add("Fit", self.screw_fit)
         self.process = QtWidgets.QComboBox()
+        self.process.addItem("By the material", "auto")
         self.process.addItem("Printed", "print")
         self.process.addItem("Machined", "machine")
         self.process.setToolTip(
+            "By the material: drilled in a metal, printed otherwise. "
             "A printed hole comes out smaller than drawn, so printed "
             "clearance holes and nut pockets are drawn %.1f mm larger"
             % holes.PRINT_ALLOWANCE)

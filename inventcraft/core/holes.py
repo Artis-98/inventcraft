@@ -45,6 +45,15 @@ TABLE: Dict[str, Screw] = {s.size: s for s in (
           (16.0, 8.4)),
     Screw("M12", 12.0, (13.0, 13.5, 14.5), 10.2, 10.8, (14.0, 16.0),
           (18.0, 10.8)),
+    # bigger ones have no heat insert, and cut no thread in plastic
+    Screw("M14", 14.0, (15.0, 15.5, 16.5), 12.0, 0.0, (), (21.0, 12.8)),
+    Screw("M16", 16.0, (17.0, 17.5, 18.5), 14.0, 0.0, (), (24.0, 14.8)),
+    Screw("M18", 18.0, (19.0, 20.0, 21.0), 15.5, 0.0, (), (27.0, 15.8)),
+    Screw("M20", 20.0, (21.0, 22.0, 24.0), 17.5, 0.0, (), (30.0, 18.0)),
+    Screw("M22", 22.0, (23.0, 24.0, 26.0), 19.5, 0.0, (), (34.0, 19.4)),
+    Screw("M24", 24.0, (25.0, 26.0, 28.0), 21.0, 0.0, (), (36.0, 21.5)),
+    Screw("M27", 27.0, (28.0, 30.0, 32.0), 24.0, 0.0, (), (41.0, 23.8)),
+    Screw("M30", 30.0, (31.0, 33.0, 35.0), 26.5, 0.0, (), (46.0, 25.6)),
 )}
 
 FITS = ("close", "normal", "loose")
@@ -54,8 +63,11 @@ SCREW_TYPES = {"clearance": "Clearance", "tapped": "Tapped",
                "nut": "Captive nut"}
 
 
-def sizes() -> List[str]:
-    return list(TABLE)
+def sizes(hole_type: str = "") -> List[str]:
+    """The screws there are, or those a hole of this type is known for."""
+    return [n for n, s in TABLE.items()
+            if not (hole_type == "forming" and not s.forming
+                    or hole_type == "insert" and not s.insert)]
 
 
 def find(size: str) -> Optional[Screw]:
@@ -82,7 +94,7 @@ def sized(hole_type: str, size: str, fit: str = "normal",
     an insert or a nut the ``head`` pocket: ``head_diameter`` (across flats
     for a nut), ``head_depth``, and ``hex`` 1 for a nut's pocket."""
     screw = find(size)
-    if screw is None:
+    if screw is None or screw.size not in sizes(hole_type):
         raise KeyError(size)
     extra = (PRINT_ALLOWANCE if allowance is None else allowance) \
         if process == "print" else 0.0

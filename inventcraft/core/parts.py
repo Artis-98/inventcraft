@@ -101,6 +101,22 @@ def stamp_of(path: str, depth: int = 0):
     return (own, tuple(under))
 
 
+def files_under(path: str, depth: int = 0) -> List[str]:
+    """Every file an assembly on disk places, however deep."""
+    if not path.lower().endswith(".icasm") or depth > MAX_NESTING:
+        return []
+    try:
+        stamp_of(path)
+    except OSError:
+        return []
+    out: List[str] = []
+    for other in _PLACED[os.path.normcase(os.path.abspath(path))][1]:
+        for one in [other] + files_under(other, depth + 1):
+            if one not in out:
+                out.append(one)
+    return out
+
+
 class PartLibrary:
     """Referenced bodies, keyed by path and modification time.
 

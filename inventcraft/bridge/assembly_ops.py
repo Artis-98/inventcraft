@@ -282,6 +282,15 @@ class AssemblyResolver:
     def resolve(self, ref: Any, what: str = "ref",
                 allow: Tuple[str, ...] = ("face", "edge", "vertex")
                 ) -> "refs.Resolved":
+        if isinstance(ref, (list, tuple)) and len(ref) == 3 and all(
+                isinstance(c, (int, float)) and not isinstance(c, bool)
+                for c in ref):
+            # a point in the assembly, as a part takes one of its own
+            if "point" not in allow:
+                raise BridgeError("BAD_REF", "%s: a point is not a face or "
+                                  "edge" % what)
+            return refs.Resolved(json.dumps(list(ref)), "point",
+                                 [refs._vertex(ref)], "given")
         got = self.locate(ref, what, allow=allow, inside=True)
         if got.frame is not None:
             raise BridgeError(
@@ -1592,6 +1601,9 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
         "occurrences": occurrences, "failed": failed,
         "redundant": redundant, "solver": report.solver,
         "rebuild": report_info(report)}
+    broken = ops._link_trouble(entry)
+    if broken:
+        out["broken_links"] = broken
     if loose:
         out["free"] = {o["name"]: o["dof"] for o in occurrences
                        if o["name"] in loose}
@@ -1617,12 +1629,15 @@ def assembly_check(ws: Workspace, doc: str = "", interference: bool = True,
             inter["count"], "" if inter["count"] == 1 else "s"))
         if inter.get("threads"):
             bits.append("%d screwed in" % inter["threads"]["count"])
+    if broken:
+        bits.append("%d broken parameter link%s: %s" % (
+            len(broken), "" if len(broken) == 1 else "s", broken[0]))
     if inter is not None and inter.get("not_tested"):
         bits.append("INCOMPLETE: %d pairs not tested, next start=%d"
                     % (inter["not_tested"], inter["next_start"]))
     if inter is not None and inter.get("failed"):
         bits.append("%d pairs could not be tested" % len(inter["failed"]))
-    out["ok"] = (report.ok and not failed
+    out["ok"] = (report.ok and not failed and not broken
                  and (inter is None
                       or (inter["count"] == 0 and inter["complete"]
                           and not inter.get("failed"))))

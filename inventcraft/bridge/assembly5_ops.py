@@ -549,7 +549,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             for k, who, v in asmtools.keepout_clashes(d)]}
     if action == "weld_report":
         from ..core import welds
-        rows = welds.report(d)
+        rows = welds.report(d, inside=True)
         return {"doc": entry.handle, "welds": rows,
                 "length": round(sum(r["length"] for r in rows), 1),
                 "mass_g": round(sum(r["mass_g"] for r in rows), 1)}
@@ -642,7 +642,7 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             values = {}
             for key in ("count", "count2"):
                 if key in args:
-                    values[key] = int(args[key])
+                    values[key] = asmtools.count_text(args[key])
             for key in ("spacing", "spacing2", "angle"):
                 if key in args:
                     values[key] = str(args[key])

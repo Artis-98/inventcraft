@@ -33,6 +33,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .constraints3d import PLANE
+
 MOVE = "move"
 TURN = "turn"
 
@@ -515,8 +517,19 @@ def auto_explode(document, name: str = "", spacing: float = 1.0
                 n = np.array(frame.direction, float)
                 if np.linalg.norm(n) > 1e-9:
                     direction = -n
-            if direction is not None and parent.get(i) in middle and \
-                    i in middle:
+            # a face or a port says which way is off it; an axis or an edge
+            # does not, and the parts' middles are asked
+            sure = False
+            if direction is not None and (
+                    own.kind == "port" or frame.kind == PLANE):
+                try:
+                    other = document.world_frame(_theirs)
+                except Exception:
+                    other = None
+                sure = other is not None and float(np.dot(
+                    other.direction, frame.direction)) < -0.5
+            if not sure and direction is not None and parent.get(i) in \
+                    middle and i in middle:
                 away = np.array(middle[i]) - np.array(middle[parent[i]])
                 if np.dot(away, direction) < -1e-6 and np.linalg.norm(
                         away) > 1e-6:

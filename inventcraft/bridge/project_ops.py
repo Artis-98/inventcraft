@@ -177,6 +177,18 @@ def project_rows(ws, rows):
             link = links.setdefault(os.path.normcase(path), dict(path=path, quantity=0))
             link["quantity"] += 1
         row["references"] = list(links.values())
+        if entry.doc_type in ("part", "assembly"):
+            from ..core import paramlink
+            held = {}
+            for p in paramlink.linked(doc):
+                where = os.path.normpath(paramlink.resolved(doc, p.link_file))
+                held.setdefault(where, []).append(p.name)
+            if held:
+                row["parameter_links"] = [{"path": k, "parameters": v}
+                                          for k, v in held.items()]
+            if paramlink.stale(doc) or (entry.doc_type == "assembly"
+                                        and doc.behind()):
+                row["behind"] = True
 
 
 def staged_project(ws, parts, assembly, timeout, dry_run, plan_id, app_open, check_clashes):
