@@ -1,0 +1,641 @@
+"""The Airflow environment: where the air goes inside an enclosure.
+
+Works as Static Simulation does, beside which it stands: in from the
+Environments tab, fans and vents put on by clicking the rims of their
+openings, Simulate, and out with Finish.  The answer is drawn inside the
+model, which turns to glass: paths the air follows, a slice of its speed
+or its age, and the pockets where the same air stays.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from ..core import kernel
+from ..simulation import airflow as air
+from ..simulation import airflow_view as view
+from ..simulation import study as core
+from . import icons
+from .cadform import Choice, Summary, heading
+from .drawing_forms import bottom_row
+from .reportview import ReportView
+from .simulation_ui import Legend, Simulation
+from .theme import C
+from .widgets import FormRows, SelectionField
+
+BLOWS, LETS, STAYS = "#1f7ac2", "#2e8b57", "#e0701a"
+ICONS = {air.BLOWER: "air_fan", air.OPENING: "air_vent"}
+WHAT = {air.BLOWER: "Air driven through an opening: a fan, a blower or a "
+                    "hose, blowing in or drawing out",
+        air.OPENING: "An opening the air goes through by itself, a whole "
+                     "grille of them if you like"}
+PATHS, SPEED, AGE = "paths", view.SPEED, view.AGE
+FINENESS = (("draft", "Draft", 0.3), ("normal", "Normal", 1.0),
+            ("fine", "Fine", 3.5))
+
+
+class OpeningDialog(QtWidgets.QDialog):
+    """A fan or a vent: which opening, how much, which way."""
+
+    def __init__(self, ui: "Airflow", kind: str,
+                 item: Optional[air.Opening] = None) -> None:
+        super().__init__(ui.host)
+        self.ui, self.editing = ui, item is not None
+        self.item = air.Opening.from_dict(item.to_dict()) if item \
+            else air.Opening(kind)
+        kind = self.item.kind
+        self.setWindowTitle(air.LABELS[kind])
+        self.setWindowIcon(icons.icon(ICONS[kind], 24))
+        self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
+                            | QtCore.Qt.WindowCloseButtonHint)
+        self.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        self.setMinimumWidth(340)
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 10)
+        root.setSpacing(9)
+        root.addLayout(heading(
+            air.LABELS[kind], ICONS[kind], WHAT[kind] + ".\n\nClick an edge "
+            "of the opening: its whole rim is taken. More openings can "
+            "share one %s. A flat face will do too." % air.LABELS[
+                kind].lower()))
+        form = self.form = FormRows()
+        root.addWidget(form)
+        self.pick = SelectionField("Click the rim of the opening")
+        self.pick.set_picking(True)
+        self.pick.cleared.connect(self.clear)
+        form.add("Opening", self.pick)
+        self.flow = self.unit = self.way = None
+        if kind == air.BLOWER:
+            self.flow = QtWidgets.QLineEdit(self.item.flow)
+            self.flow.setToolTip("A number or an expression, parameters too")
+            self.unit = QtWidgets.QComboBox()
+            self.unit.addItems(list(air.UNITS))
+            self.unit.setCurrentText(self.item.unit)
+            held = QtWidgets.QWidget()
+            line = QtWidgets.QHBoxLayout(held)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(self.flow, 1)
+            line.addWidget(self.unit)
+            form.add("Flow", held)
+            self.way = Choice((("in", "Blows in"), ("out", "Draws out")))
+            self.way.set_value("out" if self.item.out else "in")
+            form.add("Direction", self.way)
+            self.flow.textChanged.connect(self.changed)
+            self.unit.currentIndexChanged.connect(self.changed)
+            self.way.changed.connect(self.changed)
+        self.name = QtWidgets.QLineEdit(self.item.name)
+        self.name.setPlaceholderText(air.LABELS[kind])
+        form.add("Name", self.name)
+        self.summary = Summary()
+        root.addWidget(self.summary)
+        self.said = QtWidgets.QLabel("")
+        self.said.setWordWrap(True)
+        root.addWidget(self.said)
+        self.again = QtWidgets.QPushButton("Add, then next")
+        self.again.setAutoDefault(False)
+        self.again.clicked.connect(self.apply)
+        self.again.setVisible(not self.editing)
+        buttons = bottom_row(self, root, "", self.again)
+        self.ok = buttons.button(QtWidgets.QDialogButtonBox.Ok)
+        self.ok.setText("Save" if self.editing else
+                        "Add %s" % air.LABELS[kind].lower())
+        self.changed()
+
+    def clear(self) -> None:
+        self.item.targets = []
+        self.changed()
+
+    def take(self, targets: List[core.Target]) -> None:
+        """The rim or the face clicked: on, or off again."""
+        held = self.item.targets
+        same = [t for t in held if any(t.same_as(n) for n in targets)]
+        if same:
+            self.item.targets = [t for t in held if t not in same]
+        else:
+            # a face and rims do not mix
+            kind = targets[0].ref.kind
+            self.item.targets = [t for t in held if t.ref.kind == kind] \
+                + list(targets)
+        self.changed()
+
+    def store(self) -> None:
+        self.item.name = self.name.text().strip()
+        if self.flow is not None:
+            self.item.flow = self.flow.text().strip()
+            self.item.unit = self.unit.currentText()
+            self.item.out = self.way.value() == "out"
+
+    def problem(self) -> str:
+        """Why it cannot be kept yet, or nothing; and what it comes to."""
+        self.store()
+        self.summary.say()
+        if not self.item.targets:
+            return "Click an edge of the opening in the model."
+        try:
+            some, _out = air.sheets(self.ui.doc, self.item.targets)
+            area = sum(air._area(air.triangles(s, 0.05)) for s in some)
+            words = ["%d openings" % len(some) if len(some) > 1 else "",
+                     "%.4g mm\u00b2" % area]
+            if self.flow is not None:
+                litres = air.litres_of(self.ui.doc, self.item)
+                words += ["%.3g l/s" % litres,
+                          "%.2g m/s" % (litres * 1000.0 / area)]
+            self.summary.say(*words)
+        except core.StudyError as exc:
+            return str(exc)[:1].upper() + str(exc)[1:] + "."
+        return ""
+
+    def changed(self, *_a) -> None:
+        n = len(self.item.targets)
+        self.pick.set_count(n, self.item.targets[0].ref.kind if n else "edge")
+        why = self.problem()
+        self.ok.setEnabled(not why)
+        self.again.setEnabled(not why)
+        self.said.setText(why)
+        self.said.setVisible(bool(why))
+        self.said.setStyleSheet("color: %s;" % (C.text_dim if not n
+                                                else C.warn))
+        self.ui.preview(self.item)
+
+    def apply(self) -> bool:
+        if self.problem():
+            return False
+        self.ui.keep_item(self.item)
+        was = self.item
+        self.item = air.Opening(was.kind, flow=was.flow, unit=was.unit,
+                                out=was.out)
+        self.name.setText("")
+        self.changed()
+        return True
+
+    def accept(self) -> None:
+        if self.problem():
+            return
+        self.ui.keep_item(self.item)
+        super().accept()
+
+    def done(self, result: int) -> None:
+        self.ui.dialog_closed(self)
+        super().done(result)
+
+
+class GridDialog(QtWidgets.QDialog):
+    """How fine the air is divided."""
+
+    def __init__(self, ui: "Airflow") -> None:
+        super().__init__(ui.host)
+        self.setWindowTitle("Fineness")
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 10)
+        root.setSpacing(9)
+        root.addLayout(heading("Fineness", "sim_mesh", "The space is "
+                               "divided into cubes. Solved on a rougher "
+                               "grid first, and it says when the two do "
+                               "not agree."))
+        form = FormRows()
+        root.addWidget(form)
+        self.fine = Choice([(key, words) for key, words, _v in FINENESS])
+        self.fine.set_value(min(FINENESS, key=lambda f: abs(
+            f[2] - ui.study.fineness))[0])
+        form.add("Grid", self.fine)
+        self.summary = Summary()
+        root.addWidget(self.summary)
+        bottom_row(self, root)
+        shape = ui.whole_shape()
+
+        def show_size(*_a):
+            if shape is None:
+                return
+            box = np.array(kernel.bounding_box(shape))
+            size = air.cube(air.Model([], [], box[:3], box[3:]), self.value())
+            self.summary.say("Cubes of %.2g mm" % size,
+                             "walls and slots thinner than that are rough")
+        self.fine.changed.connect(show_size)
+        show_size()
+
+    def value(self) -> float:
+        return next(v for key, _w, v in FINENESS if key == self.fine.value())
+
+
+class AirPanel(QtWidgets.QWidget):
+    """What the study has, what is shown of the answer, and its numbers."""
+
+    def __init__(self, ui: "Airflow") -> None:
+        super().__init__()
+        self.ui = ui
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        self.name = QtWidgets.QComboBox()
+        self.name.setToolTip("Every layout you want to compare is a study")
+        self.name.activated.connect(
+            lambda _i: ui.open(self.name.currentText()))
+        layout.addWidget(self.name)
+        self.tree = QtWidgets.QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setMinimumHeight(120)
+        self.tree.itemDoubleClicked.connect(
+            lambda row, _c: ui.edit(row.data(0, QtCore.Qt.UserRole)))
+        self.tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._menu)
+        layout.addWidget(self.tree, 1)
+        self.results = QtWidgets.QWidget()
+        inner = QtWidgets.QVBoxLayout(self.results)
+        inner.setContentsMargins(0, 0, 0, 0)
+        self.what = Choice((
+            (PATHS, "Paths", "The ways the air goes, coloured by its speed"),
+            (SPEED, "Speed", "A slice through the space, by speed"),
+            (AGE, "Age", "A slice, by how long the air has been inside: 1 "
+                         "is one change of air")))
+        inner.addWidget(self.what)
+        self.cut = QtWidgets.QWidget()
+        line = QtWidgets.QHBoxLayout(self.cut)
+        line.setContentsMargins(0, 0, 0, 0)
+        self.axis = Choice((("0", "X"), ("1", "Y"), ("2", "Z")))
+        self.axis.set_value("1")
+        self.axis.setMaximumWidth(110)
+        self.slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.slider.setRange(0, 100)
+        self.slider.setValue(50)
+        self.slider.setToolTip("Moves the slice through the model")
+        self.where = QtWidgets.QLabel("")
+        self.where.setMinimumWidth(56)
+        line.addWidget(self.axis)
+        line.addWidget(self.slider, 1)
+        line.addWidget(self.where)
+        inner.addWidget(self.cut)
+        self.stale = QtWidgets.QCheckBox("Show stale air")
+        self.stale.setChecked(True)
+        self.stale.setToolTip("Orange: air more than %g changes old. Fresh "
+                              "air hardly gets there" % air.STALE)
+        inner.addWidget(self.stale)
+        self.legend = Legend()
+        inner.addWidget(self.legend)
+        layout.addWidget(self.results)
+        # a slider dragged asks once it rests a moment
+        self.later = QtCore.QTimer(self)
+        self.later.setSingleShot(True)
+        self.later.setInterval(40)
+        self.later.timeout.connect(ui.show_result)
+        for signal in (self.what.changed, self.axis.changed,
+                       self.slider.valueChanged, self.stale.toggled):
+            signal.connect(lambda *_a: self.later.start())
+        self.step = QtWidgets.QLabel("")
+        self.step.setWordWrap(True)
+        self.stop = QtWidgets.QPushButton("Stop")
+        self.stop.clicked.connect(ui.stop)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.step, 1)
+        row.addWidget(self.stop)
+        layout.addLayout(row)
+        self.out = ReportView("", self)
+        self.out.setMinimumHeight(140)
+        layout.addWidget(self.out, 2)
+
+    def sync(self) -> None:
+        ui, s = self.ui, self.ui.study
+        self.name.clear()
+        names = [k.name for k in ui._studies()] or [s.name]
+        if s.name not in names:
+            names.append(s.name)
+        self.name.addItems(names)
+        self.name.setCurrentText(s.name)
+        self.tree.clear()
+        for title, kind in (("Fans", air.BLOWER), ("Vents", air.OPENING)):
+            head = QtWidgets.QTreeWidgetItem(self.tree, [title])
+            for o in s.openings:
+                if o.kind != kind:
+                    continue
+                text = o.name
+                if kind == air.BLOWER:
+                    text += "  (%s %s %s)" % (o.flow, o.unit,
+                                              "out" if o.out else "in")
+                row = QtWidgets.QTreeWidgetItem(head, [text])
+                row.setIcon(0, icons.icon(ICONS[kind], 16))
+                row.setData(0, QtCore.Qt.UserRole, o.id)
+                if o.suppressed:
+                    row.setForeground(0, QtGui.QColor(C.text_dim))
+            head.setExpanded(True)
+        fine = min(FINENESS, key=lambda f: abs(f[2] - s.fineness))[1]
+        row = QtWidgets.QTreeWidgetItem(self.tree, [
+            "Grid  (%s)" % fine.lower()])
+        row.setData(0, QtCore.Qt.UserRole, -2)
+        self.sync_run()
+
+    def sync_run(self) -> None:
+        ui = self.ui
+        self.stop.setVisible(ui.running)
+        self.results.setVisible(ui.result is not None)
+        if ui.result is not None and not ui.running:
+            self.step.setText("The model or the study has changed since: "
+                              "Simulate again." if ui.stale else "")
+            self.step.setStyleSheet("color: %s;" % C.warn)
+
+    def _menu(self, pos) -> None:
+        row = self.tree.itemAt(pos)
+        key = row.data(0, QtCore.Qt.UserRole) if row is not None else None
+        if key is not None:
+            self.menu(key).exec(self.tree.viewport().mapToGlobal(pos))
+
+    def menu(self, key: int) -> QtWidgets.QMenu:
+        menu = QtWidgets.QMenu(self)
+        menu.addAction("Edit...", lambda: self.ui.edit(key))
+        if key > 0:
+            o = self.ui.study.item(key)
+            menu.addAction("Unsuppress" if o.suppressed else "Suppress",
+                           lambda: self.ui.suppress(key))
+            menu.addAction("Delete", lambda: self.ui.delete_item(key))
+        return menu
+
+
+class Airflow(Simulation):
+    """The environment, for the main window."""
+
+    TITLE = "Airflow"
+    HELLO = ("Click the rim of an opening for each fan and each vent, then "
+             "Simulate.")
+
+    def __init__(self, host) -> None:
+        super().__init__(host)
+        self.study = air.AirStudy()
+        # what came out of each study, and which of those are out of date
+        self.kept: Dict[str, air.AirResult] = {}
+        self.old: set = set()
+        self._glass: List[Any] = []
+
+    def _tab(self) -> str:
+        from . import main_window as mw
+        return mw.TAB_AIRFLOW
+
+    def _studies(self) -> List[air.AirStudy]:
+        return air.studies_of(self.doc)
+
+    def _blank(self, fresh: bool = False) -> air.AirStudy:
+        """A new study starts as a copy of this one: the point of a second
+        is to move one vent and compare."""
+        if not fresh:
+            return air.AirStudy()
+        out = air.AirStudy.from_dict(self.study.to_dict())
+        out.name = air.fresh_name(self.doc)
+        return out
+
+    def _make_panel(self) -> AirPanel:
+        return AirPanel(self)
+
+    # -- studies
+
+    def enter(self) -> bool:
+        if not self.active:
+            self.kept, self.old = {}, set()
+        return super().enter()
+
+    def open(self, name: str) -> None:
+        if name == self.study.name:
+            return
+        super().open(name)
+        self._bring_back()
+
+    def new(self) -> None:
+        super().new()
+        self._bring_back()
+
+    def rename(self, name: str = "") -> None:
+        was = self.study.name
+        super().rename(name)
+        if self.study.name != was and was in self.kept:
+            self.kept[self.study.name] = self.kept.pop(was)
+
+    def delete_study(self) -> None:
+        self.kept.pop(self.study.name, None)
+        super().delete_study()
+        self._bring_back()
+
+    def _bring_back(self) -> None:
+        self.result = self.kept.get(self.study.name)
+        self.stale = self.study.name in self.old
+        self.panel.sync_run()
+        if self.result is not None:
+            self._tell()
+            self.show_result()
+
+    def _outdated(self) -> None:
+        if self.study.name in self.kept:
+            self.old.add(self.study.name)
+        super()._outdated()
+
+    def model_changed(self) -> None:
+        if self.active and self.doc is self.host.active_document:
+            self.old |= set(self.kept)
+        super().model_changed()
+
+    # -- openings
+
+    def add(self, kind: str) -> OpeningDialog:
+        return self._open_dialog(OpeningDialog(self, kind))
+
+    def edit(self, key: Optional[int]):
+        if key == -2:
+            return self.settings()
+        item = self.study.item(key) if key else None
+        if item is not None:
+            return self._open_dialog(OpeningDialog(self, item.kind, item))
+        return None
+
+    def settings(self) -> None:
+        dialog = GridDialog(self)
+        if dialog.exec() == QtWidgets.QDialog.Accepted:
+            self.doc.push_undo()
+            self.study.fineness = dialog.value()
+            self._keep()
+
+    def on_selection(self) -> None:
+        if self._taking or self.dialog is None:
+            return
+        rims = self.rims()
+        self._taking = True
+        try:
+            self.viewport.clear_selection()
+        finally:
+            self._taking = False
+        for rim in rims:
+            self.dialog.take(rim)
+
+    def rims(self) -> List[List[core.Target]]:
+        """What is picked, an edge standing for the whole of its rim."""
+        some = []
+        if self.in_assembly:
+            for oid, shape in self.viewport.selected_component_shapes():
+                occurrence = self.doc.occurrence(oid)
+                if occurrence is not None:
+                    some.append((occurrence.unplaced(shape), oid))
+        else:
+            some = [(s, 0) for s in self.viewport.selected_shapes()]
+        out = []
+        for shape, oid in some:
+            if shape.ShapeType() == kernel.TopAbs_VERTEX:
+                continue
+            rim = [core.capture(self.doc, s, oid)
+                   for s in air.rim_of(self.doc, shape, oid)]
+            if rim and None not in rim:
+                out.append(rim)
+        return out
+
+    def _draw_marks(self) -> None:
+        """Every opening closed with a coloured sheet, and which way a fan
+        blows."""
+        self._clear_marks()
+        if not self.active:
+            return
+        items = [o for o in self.study.openings if not o.suppressed]
+        if self._preview is not None:
+            items = [o for o in items if o.id != self._preview.id] \
+                + [self._preview]
+        try:
+            box = np.array(kernel.bounding_box(self.whole_shape()))
+        except Exception:                               # noqa: BLE001
+            return
+        size, middle = float((box[3:] - box[:3]).max()), \
+            (box[:3] + box[3:]) / 2
+        tops = []
+        with self.viewport.collecting() as drawn:
+            for o in items:
+                if not o.targets:
+                    continue
+                try:
+                    some, out = air.sheets(self.doc, o.targets)
+                except core.StudyError:
+                    continue
+                colour = BLOWS if o.kind == air.BLOWER else LETS
+                for sheet in some:
+                    self.viewport.draw_tint(sheet, colour, False)
+                if o.kind != air.BLOWER:
+                    continue
+                tris = air.triangles(some[0], 0.05)
+                at = tris.mean((0, 1))
+                way = out if out is not None else air._way(tris)
+                if out is None and way @ (middle - at) < 0:
+                    way = -way
+                length = size * 0.14
+                start = at if o.out else at - way * length
+                tops += self.viewport.draw_arrow(
+                    tuple(start), tuple(-way if o.out else way), colour,
+                    length, preview=False) or []
+        self._marks = drawn
+        self.viewport.on_top([d for d in tops if d is not None])
+        self.viewport.redraw()
+
+    # -- solving
+
+    def simulate(self, wait: bool = False) -> bool:
+        if self.running or not self.active:
+            return False
+        if self.dialog is not None:
+            self.dialog.close()
+        self.failed = ""
+        study = air.AirStudy.from_dict(self.study.to_dict())
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            model = air.model_of(self.doc, study)
+        except Exception as exc:                        # noqa: BLE001
+            self._on_finished(exc)
+            return False
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.running, self.stale = True, False
+        self._runs = study.name
+        self.old.discard(study.name)
+        self.panel.step.setStyleSheet("")
+        self._on_step("Finding the space inside")
+        self.panel.sync_run()
+
+        def work() -> None:
+            try:
+                got = air.work(model, study, self.stepped.emit,
+                               self._started)
+            except Exception as exc:                    # noqa: BLE001
+                got = exc
+            self.finished.emit(got)
+        if wait:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _done(self, got: air.AirResult) -> None:
+        self.kept[self._runs] = got
+        if self._runs != self.study.name:
+            self.result = self.kept.get(self.study.name)
+            self.panel.sync_run()
+            self.panel.step.setText("%s is done." % self._runs)
+            return
+        self._tell()
+        self.panel.sync_run()
+        self.show_result()
+        self.say("%.1f%% of the air is stale, changed every %.2g s" % (
+            got.summary["stale"], got.summary["change"]))
+
+    def _tell(self) -> None:
+        """The numbers, and beside them those of the other studies."""
+        lines = self.result.lines()
+        others = [(n, r) for n, r in self.kept.items()
+                  if n != self.study.name]
+        if others:
+            lines += ["", "Compared"]
+            for name, r in [(self.study.name, self.result)] + others:
+                lines.append("%s: %.1f%% stale, %.2f changes old%s" % (
+                    name, r.summary["stale"], r.summary["age"],
+                    ", out of date" if name in self.old else ""))
+        self.panel.out.setPlainText("\n".join(
+            s[:1].upper() + s[1:] for s in lines))
+
+    # -- results
+
+    def show_result(self) -> None:
+        if self.result is None or not self.active:
+            return
+        if self._map:
+            self.viewport.remove_drawn(self._map)
+            self._map = []
+        got, p, vp = self.result, self.panel, self.viewport
+        what = p.what.value()
+        p.cut.setVisible(what != PATHS)
+        if not self._glass:
+            vp.set_bodies_shown(False)
+            with vp.collecting() as drawn:
+                vp.draw_ghost(self.whole_shape(), "#4a6072", 0.955)
+            self._glass = drawn
+        with vp.collecting() as drawn:
+            if what == PATHS:
+                shown = view.paths(got)
+            else:
+                shown, where = view.slice_at(
+                    got, int(p.axis.value()), p.slider.value() / 100.0, what)
+                p.where.setText("%.4g mm" % where)
+            vp.draw_colour_mesh(shown.points, shown.triangles,
+                                shown.colours)
+            if p.stale.isChecked():
+                points, tris = view.pockets(got)
+                if len(tris):
+                    colour = QtGui.QColor(STAYS)
+                    for ais in vp.draw_colour_mesh(points, tris, np.tile(
+                            [colour.redF(), colour.greenF(), colour.blueF()],
+                            (len(points), 1))):
+                        vp.context.SetTransparency(ais, 0.45, False)
+        self._map = drawn
+        p.legend.show_bands(shown, view.TITLES[AGE if what == AGE
+                                               else SPEED])
+        self._draw_marks()
+
+    def clear_map(self, redraw: bool = True) -> None:
+        if self._glass:
+            self.viewport.remove_drawn(self._glass)
+            self._glass = []
+            if not self._map:
+                self.viewport.set_bodies_shown(True)
+        super().clear_map(redraw)
+
+    def report(self) -> str:
+        out = ["%s: %s" % (self.doc.title, self.study.name), ""]
+        return "\n".join(out + (self.result.lines() if self.result else []))

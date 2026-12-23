@@ -101,6 +101,7 @@ SHOWS: Dict[str, Dict[str, Buttons]] = {
 }
 # the tabs that come with the kind of file or with a plugin: whole, always
 OWN_KIND = ("Sheet Metal", "Flat Pattern", "CAM", "Studio", "Simulation",
+            "Airflow",
             "Plugins",
             "3D Sketch")
 

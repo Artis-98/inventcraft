@@ -130,6 +130,7 @@ TAB_VIEW = "View"
 TAB_ENVIRONMENTS = "Environments"
 TAB_STUDIO = "Studio"
 TAB_SIMULATION = "Simulation"
+TAB_AIRFLOW = "Airflow"
 # Inventor's: what goes to and fro with other people
 TAB_COLLABORATE = "Collaborate"
 # what plugins add: a panel per plugin with its builders
@@ -2193,7 +2194,7 @@ class MainWindow(QtWidgets.QMainWindow):
             TAB_CAM, TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS,
             TAB_DRAWING_MANAGE, TAB_INSPECT, TAB_TOOLS, TAB_MANAGE,
             TAB_ASM_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_STUDIO,
-            TAB_SIMULATION,
+            TAB_SIMULATION, TAB_AIRFLOW,
             TAB_PLUGINS, TAB_COLLABORATE))
 
     def update_mass(self) -> None:
@@ -2469,6 +2470,50 @@ class MainWindow(QtWidgets.QMainWindow):
         panel = tab.add_panel_right("Exit")
         panel.add_big("finish", "Finish\nSimulation", "Back to the model"
                       ).clicked.connect(lambda: sim.leave())
+        self._build_airflow(r, begin)
+        self.simulations = [self.simulation, self.airflow]
+
+    def _build_airflow(self, r, begin) -> None:
+        """Airflow through an enclosure, beside Static Simulation."""
+        from .airflow_ui import ICONS, WHAT, Airflow
+        from ..simulation import airflow as core
+        flow = self.airflow = Airflow(self)
+        begin.add_big("airflow", "Airflow", "Where the air goes inside an "
+                      "enclosure: say where the fans and vents are, and see "
+                      "which corners it never reaches"
+                      ).clicked.connect(lambda: flow.enter())
+        tab = r.add_tab(TAB_AIRFLOW)
+        panel = tab.add_panel("Manage")
+        panel.add_big("new", "Create\nStudy", "A copy of this study to "
+                      "change and compare").clicked.connect(
+            lambda: flow.new())
+        panel.add_small("rename", "Rename", "Rename the study"
+                        ).clicked.connect(lambda: flow.rename())
+        panel.add_small("delete", "Delete Study", "Delete the study shown"
+                        ).clicked.connect(lambda: flow.delete_study())
+        panel = tab.add_panel("Openings")
+        for kind in (core.BLOWER, core.OPENING):
+            panel.add_big(ICONS[kind], core.LABELS[kind], WHAT[kind]
+                          ).clicked.connect(
+                lambda _c=False, k=kind: flow.add(k))
+        panel = tab.add_panel("Grid")
+        panel.add_big("sim_mesh", "Fineness", "How fine the space is "
+                      "divided: finer is truer and takes longer"
+                      ).clicked.connect(lambda: flow.settings())
+        panel = tab.add_panel("Solve")
+        panel.add_big("air_run", "Simulate", "Work it out"
+                      ).clicked.connect(lambda: flow.simulate())
+        panel = tab.add_panel("Result")
+        panel.add_big("sim_result", "Show\nResult", "The air, or the model "
+                      "as it is").clicked.connect(
+            lambda: flow.toggle_result())
+        panel = tab.add_panel_right("Exit")
+        panel.add_big("finish", "Finish\nAirflow", "Back to the model"
+                      ).clicked.connect(lambda: flow.leave())
+
+    def _simulations_changed(self) -> None:
+        for study in self.simulations:
+            study.model_changed()
 
     def render_picture(self) -> None:
         """Ray trace what is on screen into a picture, to look at and save."""
@@ -3625,9 +3670,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _set_workspace(self, doc_type: str) -> None:
         """Point the ribbon, the browser and the viewport at one document kind."""
         self.studio.leave()
-        self.simulation.leave()
+        for study in self.simulations:
+            study.leave()
         self.ribbon.set_tab_visible(TAB_STUDIO, False)
         self.ribbon.set_tab_visible(TAB_SIMULATION, False)
+        self.ribbon.set_tab_visible(TAB_AIRFLOW, False)
         wanted = {fileformat.ASSEMBLY: ASSEMBLY_TABS,
                   fileformat.CAM: CAM_TABS,
                   fileformat.DRAWING: DRAWING_TABS}.get(doc_type, PART_TABS)
@@ -5820,7 +5867,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_update_button()
         self.run_rules()
         self.draw_cog()
-        self.simulation.model_changed()
+        self._simulations_changed()
 
     # -- View, Centre of Gravity ------------------------------------------------
 
@@ -9468,7 +9515,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.assembly.undo():
                 self.assembly_ui.rebuild()
-                self.simulation.model_changed()
+                self._simulations_changed()
                 self.status_message.setText("Undo")
             return
         # inside a sketch, undo steps back through sketch edits; it should
@@ -9499,7 +9546,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.assembly.redo():
                 self.assembly_ui.rebuild()
-                self.simulation.model_changed()
+                self._simulations_changed()
                 self.status_message.setText("Redo")
             return
         if self.editor.active:
@@ -9522,9 +9569,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # cancel the innermost operation first; Esc never leaves a sketch
         if self.comments.stop():
             return
-        if self.simulation.active:
-            if self.simulation.dialog is not None:
-                self.simulation.dialog.close()
+        study = next((s for s in self.simulations if s.active), None)
+        if study is not None:
+            if study.dialog is not None:
+                study.dialog.close()
             return
         if self.in_drawing:
             # placing views stops, or the selection on the sheet goes

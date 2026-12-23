@@ -363,7 +363,7 @@ class StudyPanel(QtWidgets.QWidget):
     def sync(self) -> None:
         ui, s = self.ui, self.ui.study
         self.name.clear()
-        names = [k.name for k in core.studies_of(ui.doc)] or [s.name]
+        names = [k.name for k in ui._studies()] or [s.name]
         if s.name not in names:
             names.append(s.name)
         self.name.addItems(names)
@@ -433,6 +433,8 @@ class Simulation(QtCore.QObject):
 
     stepped = QtCore.Signal(str)
     finished = QtCore.Signal(object)
+    TITLE = "Simulation"
+    HELLO = ("Say what holds it and what pushes on it, then Simulate.")
 
     def __init__(self, host) -> None:
         super().__init__(host)
@@ -455,6 +457,22 @@ class Simulation(QtCore.QObject):
         self._taking = False
         self.stepped.connect(self._on_step)
         self.finished.connect(self._on_finished)
+
+    # what another kind of study has of its own
+
+    def _tab(self) -> str:
+        from . import main_window as mw
+        return mw.TAB_SIMULATION
+
+    def _studies(self) -> List[Any]:
+        return core.studies_of(self.doc)
+
+    def _blank(self, fresh: bool = False):
+        return core.Study(core.fresh_name(self.doc)) if fresh \
+            else core.Study()
+
+    def _make_panel(self) -> QtWidgets.QWidget:
+        return StudyPanel(self)
 
     @property
     def viewport(self):
@@ -482,27 +500,27 @@ class Simulation(QtCore.QObject):
         if doc is None or not (hasattr(doc, "occurrences")
                                or hasattr(doc, "features")):
             return False
-        from . import main_window as mw
+        for other in self.host.simulations:
+            other.leave()
         self.active, self._entered = True, doc
         self.result, self.stale, self.failed = None, False, ""
-        some = core.studies_of(doc)
-        self.study = some[0] if some else core.Study()
+        some = self._studies()
+        self.study = some[0] if some else self._blank()
         if self.dock is None:
-            self.panel = StudyPanel(self)
-            self.dock = QtWidgets.QDockWidget("Simulation", self.host)
-            self.dock.setObjectName("SimulationDock")
+            self.panel = self._make_panel()
+            self.dock = QtWidgets.QDockWidget(self.TITLE, self.host)
+            self.dock.setObjectName(self.TITLE + "Dock")
             self.dock.setWidget(self.panel)
             self.host.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.dock)
             self.host.resizeDocks([self.dock], [330], QtCore.Qt.Horizontal)
         self.dock.show()
-        self.host.ribbon.set_tab_visible(mw.TAB_SIMULATION, True)
-        self.host.ribbon.show_tab(mw.TAB_SIMULATION)
+        self.host.ribbon.set_tab_visible(self._tab(), True)
+        self.host.ribbon.show_tab(self._tab())
         self.host.view_picker = self.on_selection
         self._mode = self.viewport.selection_mode
         self.viewport.set_selection_mode("annotate")
         self.panel.out.setPlainText("")
-        self.panel.step.setText("Say what holds it and what pushes on it, "
-                                "then Simulate.")
+        self.panel.step.setText(self.HELLO)
         self.sync()
         return True
 
@@ -519,7 +537,7 @@ class Simulation(QtCore.QObject):
         if getattr(self.host, "view_picker", None) == self.on_selection:
             self.host.view_picker = None
         self.dock.hide()
-        self.host.ribbon.set_tab_visible(mw.TAB_SIMULATION, False)
+        self.host.ribbon.set_tab_visible(self._tab(), False)
         same = self.host.active_document is self._entered
         self._entered = None
         self.result = None
@@ -551,12 +569,12 @@ class Simulation(QtCore.QObject):
 
     def new(self) -> None:
         self.doc.push_undo()
-        self.study = core.Study(core.fresh_name(self.doc))
+        self.study = self._blank(True)
         self.drop_result()
         self._keep()
 
     def open(self, name: str) -> None:
-        for s in core.studies_of(self.doc):
+        for s in self._studies():
             if s.name == name and name != self.study.name:
                 self.study = s
                 self.drop_result()
@@ -571,7 +589,7 @@ class Simulation(QtCore.QObject):
         name = name.strip()
         if not name or name == self.study.name:
             return
-        if name in [s.name for s in core.studies_of(self.doc)]:
+        if name in [s.name for s in self._studies()]:
             self.say("There is a study called %s already." % name)
             return
         self.doc.push_undo()
@@ -583,8 +601,8 @@ class Simulation(QtCore.QObject):
     def delete_study(self) -> None:
         self.doc.push_undo()
         core.drop(self.doc, self.study.name)
-        some = core.studies_of(self.doc)
-        self.study = some[0] if some else core.Study()
+        some = self._studies()
+        self.study = some[0] if some else self._blank()
         self.drop_result()
         self.host._update_title()
         self.sync()
@@ -615,7 +633,7 @@ class Simulation(QtCore.QObject):
         dialog.move(corner)
         dialog.show()
         self.preview(dialog.item)
-        self.say("%s: click what it goes on." % core.LABELS[dialog.item.kind])
+        self.say("%s: click what it goes on." % dialog.windowTitle())
         return dialog
 
     def dialog_closed(self, dialog) -> None:
@@ -849,6 +867,9 @@ class Simulation(QtCore.QObject):
                 self.failed[:1].upper() + self.failed[1:] + ".")
             return
         self.result = got
+        self._done(got)
+
+    def _done(self, got) -> None:
         self.panel.out.setPlainText("\n".join(got.lines()))
         self.panel.sync_run()
         self.show_result()
@@ -927,9 +948,9 @@ class Simulation(QtCore.QObject):
         """After a rebuild or an undo: what is drawn is of the old model."""
         if not self.active or self.doc is not self.host.active_document:
             return
-        some = {s.name: s for s in core.studies_of(self.doc)}
+        some = {s.name: s for s in self._studies()}
         self.study = some.get(self.study.name) or next(
-            iter(some.values()), core.Study(self.study.name))
+            iter(some.values()), self._blank())
         self._outdated()
         self.clear_map()
         self.viewport.set_selection_mode("annotate")

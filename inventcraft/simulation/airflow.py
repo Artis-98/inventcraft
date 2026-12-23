@@ -81,6 +81,15 @@ class AirStudy:
     fineness: float = 1.0
     left_out: List[int] = field(default_factory=list)
 
+    # the name a static study has for what is in it
+    @property
+    def items(self) -> List[Opening]:
+        return self.openings
+
+    @items.setter
+    def items(self, some: List[Opening]) -> None:
+        self.openings = some
+
     def item(self, key: int) -> Optional[Opening]:
         return next((o for o in self.openings if o.id == key), None)
 
@@ -401,7 +410,6 @@ def model_of(document, study: AirStudy) -> Model:
             solids.append(tris)
             low = np.minimum(low, tris.min((0, 1)))
             high = np.maximum(high, tris.max((0, 1)))
-    values = base._values(document)
     openings = []
     for o in live:
         try:
@@ -423,14 +431,22 @@ def model_of(document, study: AirStudy) -> Model:
         flow = 0.0
         if o.kind == BLOWER:
             try:
-                flow = float(evaluate(o.flow, values)) * 1e6 * UNITS[o.unit]
-            except Exception as exc:
+                flow = litres_of(document, o) * 1e6
+            except StudyError as exc:
                 raise StudyError("%s: %s" % (o.name, exc)) from None
-            if not flow > 0:
-                raise StudyError("%s: its flow has to be more than nothing"
-                                 % o.name)
         openings.append((o, tris, out, flow))
     return Model(solids, openings, low, high)
+
+
+def litres_of(document, o: Opening) -> float:
+    """What a fan moves, in litres a second."""
+    try:
+        flow = float(evaluate(o.flow, base._values(document)))
+    except Exception as exc:                            # noqa: BLE001
+        raise StudyError(str(exc)) from None
+    if not (flow > 0 and math.isfinite(flow)):
+        raise StudyError("its flow has to be more than nothing")
+    return flow * UNITS[o.unit]
 
 
 def _way(tris) -> np.ndarray:
