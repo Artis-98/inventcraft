@@ -31,7 +31,7 @@ Buttons = Optional[Tuple[str, ...]]
 
 # tab -> panel -> its buttons that show.  A tab not named here is not
 # Simple's business: it comes with the kind of file (sheet metal, a cutting
-# sheet, the Studio) or with a plugin somebody put in themselves.
+# sheet, the Studio, Simulation) or with a plugin somebody put in themselves.
 SHOWS: Dict[str, Dict[str, Buttons]] = {
     "3D Model": {
         "Sketch": ALL,
@@ -100,7 +100,8 @@ SHOWS: Dict[str, Dict[str, Buttons]] = {
     "Collaborate": {},
 }
 # the tabs that come with the kind of file or with a plugin: whole, always
-OWN_KIND = ("Sheet Metal", "Flat Pattern", "CAM", "Studio", "Plugins",
+OWN_KIND = ("Sheet Metal", "Flat Pattern", "CAM", "Studio", "Simulation",
+            "Plugins",
             "3D Sketch")
 
 # "tab/panel" -> the buttons Advanced leaves out

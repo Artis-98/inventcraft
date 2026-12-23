@@ -43,7 +43,7 @@ from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Shape
 from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TopAbs import (
     TopAbs_EDGE, TopAbs_FACE, TopAbs_ShapeEnum, TopAbs_SHELL, TopAbs_SOLID,
-    TopAbs_VERTEX,
+    TopAbs_VERTEX, TopAbs_FORWARD,
     TopAbs_WIRE, TopAbs_COMPOUND, TopAbs_IN, TopAbs_OUT,
 )
 from OCP.TopExp import TopExp, TopExp_Explorer
@@ -212,6 +212,31 @@ def point_inside(shape: TopoDS_Shape, p: Sequence[float]) -> bool:
         return probe.State() == TopAbs_IN
     except Exception:
         return False
+
+
+def touches(shape: TopoDS_Shape, p: Sequence[float],
+            within: float = 1e-3) -> bool:
+    """Whether a point lies on a face, an edge or a vertex."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    box = bounding_box(shape)
+    if any(not box[i] - within <= p[i] <= box[i + 3] + within
+           for i in range(3)):
+        return False
+    try:
+        gap = BRepExtrema_DistShapeShape(
+            BRepBuilderAPI_MakeVertex(pnt(p)).Vertex(), shape)
+        return gap.IsDone() and gap.Value() <= within
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def nearness(shape: TopoDS_Shape, centre: Sequence[float],
+             p: Sequence[float]) -> Tuple[int, float]:
+    """What "near a point" sorts by: a piece the point lies on comes first,
+    then how far its middle is. By the middle alone, a point on a long edge
+    was given a shorter one beside it."""
+    return (0 if touches(shape, p) else 1, math.dist(centre, p))
 
 
 def inside_test(shape: TopoDS_Shape):
@@ -501,6 +526,10 @@ def _integrate(shape: TopoDS_Shape, what: str) -> Tuple[Any, ...]:
     return (net[0], net[2]) if of_volume else (net[1],)
 
 
+_SIZES: "OrderedDict[Tuple[int, bool], Tuple[TopoDS_Shape, float]]" = \
+    OrderedDict()
+
+
 def _quick_size(shape: TopoDS_Shape, solid: bool = True) -> float:
     """Plain integration: for telling whether a tidy left a shape as it
     was, and which way round a face is; not a size to report.
@@ -510,10 +539,22 @@ def _quick_size(shape: TopoDS_Shape, solid: bool = True) -> float:
     and every reference past them could land on another face. An area has
     a sign only here, too: a mesh's never has one.
     """
+    # a cut weighs what the feature before it left, which was weighed then
+    key = (hash(shape), solid)
+    held = _SIZES.get(key)
+    if held is not None and held[0].IsEqual(shape):
+        return held[1]
     props = GProp_GProps()
     (BRepGProp.VolumeProperties_s if solid
      else BRepGProp.SurfaceProperties_s)(shape, props)
-    return props.Mass()
+    size = props.Mass()
+    _SIZES[key] = (shape, size)
+    while len(_SIZES) > 64:
+        try:
+            _SIZES.popitem(last=False)
+        except KeyError:                # another thread got there first
+            break
+    return size
 
 
 def volume(shape: TopoDS_Shape) -> float:
@@ -727,14 +768,142 @@ def heal(shape: TopoDS_Shape) -> TopoDS_Shape:
 PARALLEL_FROM = 64
 
 
+def _analysed(shape: TopoDS_Shape) -> bool:
+    try:
+        return BRepCheck_Analyzer(shape, True, True).IsValid()
+    except TypeError:
+        return BRepCheck_Analyzer(shape).IsValid()
+
+
+# A flat face with more wires than this is checked a few of them at a time.
+# OpenCASCADE tries every wire of a face against every other, so a plate of
+# 1200 holes took eight seconds to be found good after every feature on it.
+WIRES_TOGETHER = 16
+
+
+def _sound_in_groups(shape: TopoDS_Shape) -> Optional[bool]:
+    """The validity check with the holes of big flat faces taken in groups,
+    or None when nothing in the shape calls for it.
+
+    Two holes whose boxes are apart can neither cross nor hold one another,
+    so each is tried against the face's outline and only the holes near it.
+    Everything else OpenCASCADE checks, it still does: every face with its
+    edges and corners, each shell shut and facing one way, each solid."""
+    from OCP.BRepCheck import (BRepCheck_Shell, BRepCheck_Solid,
+                               BRepCheck_Status)
+    if shape.ShapeType() not in (TopAbs_COMPOUND, TopAbs_SOLID, TopAbs_SHELL,
+                                 TopAbs_FACE):
+        return None
+    all_faces = explore(shape, TopAbs_FACE)
+    split, plain = [], []
+    for face in all_faces:
+        groups = _hole_groups(TopoDS.Face_s(face))
+        if groups is None:
+            plain.append(face)
+        else:
+            split += groups
+    if not split:
+        return None
+    for kind in (TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX):
+        if TopExp_Explorer(shape, kind, TopAbs_FACE).More():
+            return None                 # loose ones are for the whole check
+    good = BRepCheck_Status.BRepCheck_NoError
+    for one in explore(shape, TopAbs_SHELL):
+        shell = BRepCheck_Shell(TopoDS.Shell_s(one))
+        if any(s != good for s in shell.Status()):
+            return False
+    for one in explore(shape, TopAbs_SOLID):
+        for skin in explore(one, TopAbs_SHELL):
+            shell = BRepCheck_Shell(TopoDS.Shell_s(skin))
+            if shell.Closed(False) != good \
+                    or shell.Orientation(False) != good:
+                return False
+        solid = BRepCheck_Solid(TopoDS.Solid_s(one))
+        solid.Minimum()
+        if any(s != good for s in solid.Status()):
+            return False
+    return _analysed(compound(plain + split))
+
+
+def _hole_groups(face: TopoDS_Face) -> Optional[List[TopoDS_Shape]]:
+    """A flat face with many holes as several of the same outline with a
+    few holes each, those that come near each other kept together."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAbs import GeomAbs_Plane
+    forward = TopoDS.Face_s(face.Oriented(TopAbs_FORWARD))
+    wires, walk = [], TopoDS_Iterator(forward)
+    while walk.More():
+        wires.append(walk.Value())
+        walk.Next()
+    if len(wires) <= WIRES_TOGETHER + 1 \
+            or any(w.ShapeType() != TopAbs_WIRE for w in wires) \
+            or BRepAdaptor_Surface(forward).GetType() != GeomAbs_Plane:
+        return None
+    outline = BRepTools.OuterWire_s(forward)
+    holes = [w for w in wires if not w.IsSame(outline)]
+    if len(holes) != len(wires) - 1:
+        return None
+    boxes = [bounding_box(h) for h in holes]
+    lead = list(range(len(holes)))
+
+    def first(i):
+        while lead[i] != i:
+            lead[i] = lead[lead[i]]
+            i = lead[i]
+        return i
+    # along the axis they are spread over most, so few are open at a time
+    spread = [max(b[a + 3] for b in boxes) - min(b[a] for b in boxes)
+              for a in range(3)]
+    along = spread.index(max(spread))
+    open_: List[int] = []
+    for i in sorted(lead[:], key=lambda n: boxes[n][along]):
+        start = boxes[i][along]
+        open_ = [j for j in open_ if boxes[j][along + 3] >= start]
+        for j in open_:
+            if _boxes_meet(boxes[i], boxes[j], 1e-3):
+                lead[first(i)] = first(j)
+        open_.append(i)
+    near: Dict[int, List[int]] = {}
+    for i in range(len(holes)):
+        near.setdefault(first(i), []).append(i)
+    builder, out, batch = BRep_Builder(), [], []
+
+    def close():
+        # an outline of its own: OpenCASCADE checks faces side by side, and
+        # two of them with one wire between them now and then came out bad
+        ahead = outline.Oriented(TopAbs_FORWARD)
+        rim = ahead.EmptyCopied()
+        edge = TopoDS_Iterator(ahead)
+        while edge.More():
+            builder.Add(rim, edge.Value())
+            edge.Next()
+        rim.Closed(outline.Closed())
+        part = forward.EmptyCopied()
+        builder.Add(part, rim.Oriented(outline.Orientation()))
+        for i in batch:
+            builder.Add(part, holes[i])
+        out.append(part.Oriented(face.Orientation()))
+        batch.clear()
+    for group in near.values():
+        if batch and len(batch) + len(group) > WIRES_TOGETHER:
+            close()
+        batch.extend(group)
+    close()
+    return out
+
+
 def sound(shape: TopoDS_Shape) -> bool:
     """Whether a shape passes OpenCASCADE's validity check, worked out on
     every core: its faces and edges are checked side by side."""
     def check(what) -> bool:
         try:
-            return BRepCheck_Analyzer(what, True, True).IsValid()
-        except TypeError:
-            return BRepCheck_Analyzer(what).IsValid()
+            quick = _sound_in_groups(what)
+        except Exception:                               # noqa: BLE001
+            quick = None
+        if quick is not None:
+            return quick
+        return _analysed(what)
     if check(shape):
         return True
     # The triangles it was drawn with are checked along with it, and those
@@ -912,18 +1081,81 @@ def _face_key(face: TopoDS_Shape):
             round(props.Mass(), 2))
 
 
-# past this many faces a boolean's result that is sound already is taken
-# as it is: healing a 72 tooth gear's 1300 faces to find nothing wrong was
-# most of the time a boss on it took
-HEAL_FACES = 400
 
 
 def mend_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
-    """``heal_h`` for a boolean's result, left out where it is long and
-    there is nothing to do."""
-    if len(explore(shape, TopAbs_FACE)) > HEAL_FACES and sound(shape):
-        return shape, History.identity()
+    """``heal_h`` for a boolean's result, only where something is wrong
+    with it. Of 2267 sound results in 522 real parts the repair changed
+    none, not a face, an order or a tolerance, and it was nearly half of
+    the time a cut took."""
+    if sound(shape):
+        return in_walking_order(shape)
     return heal_h(shape)
+
+
+_WALKED = TopTools_IndexedMapOfShape()
+
+
+def in_walking_order(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
+    """The edges of each outline listed as one would walk round it.
+
+    A boolean lists those of a face it changed as it found them. The next
+    step takes its faces and edges in the order it meets them, and a saved
+    reference leans on that order between two places that are equally near,
+    so parts made before the repair was left out need it kept. Only the
+    outlines out of order are touched, which are the ones just made."""
+    from OCP.BRepTools import BRepTools_ReShape
+    from OCP.ShapeFix import ShapeFix_Wire
+    swap = None
+    # a face nothing touched is the very one it was a feature ago
+    if _WALKED.Extent() > 20000:
+        _WALKED.Clear()
+    try:
+        for face in explore(shape, TopAbs_FACE):
+            seen = _WALKED.Extent()
+            if _WALKED.Add(face) <= seen:
+                continue
+            forward = TopoDS.Face_s(face.Oriented(TopAbs_FORWARD))
+            walk = TopoDS_Iterator(forward)
+            while walk.More():
+                wire = walk.Value().Oriented(TopAbs_FORWARD)
+                walk.Next()
+                if wire.ShapeType() != TopAbs_WIRE or _walkable(wire):
+                    continue
+                fixer = ShapeFix_Wire(TopoDS.Wire_s(wire), forward, 1e-7)
+                fixer.ModifyTopologyMode = True
+                fixer.FixReorder()
+                if swap is None:
+                    swap = BRepTools_ReShape()
+                swap.Replace(wire, fixer.Wire())
+        if swap is None:
+            return shape, History.identity()
+        done = swap.Apply(shape)
+    except Exception:                                   # noqa: BLE001
+        return shape, History.identity()
+    if not is_valid(done):
+        return shape, History.identity()
+
+    def image(face):
+        now = swap.Value(face)
+        return [now] if not now.IsNull() else [face]
+    return done, History(image=image)
+
+
+def _walkable(wire: TopoDS_Shape) -> bool:
+    """Whether the edges of a wire follow one another, in the order they are
+    listed or in just the opposite one, which the repair left alone too."""
+    ends, edge = [], TopoDS_Iterator(wire)
+    while edge.More():
+        here = TopoDS.Edge_s(edge.Value())
+        edge.Next()
+        ends.append((TopExp.FirstVertex_s(here, True),
+                     TopExp.LastVertex_s(here, True)))
+    if len(ends) < 2:
+        return True
+    return (all(ends[n - 1][1].IsSame(ends[n][0]) for n in range(len(ends)))
+            or all(ends[n][1].IsSame(ends[n - 1][0])
+                   for n in range(len(ends))))
 
 
 def heal_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
@@ -3348,8 +3580,10 @@ def boolean_many(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
 
 
 def boolean_many_h(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
-                   op: str) -> Tuple[TopoDS_Shape, History]:
-    """``boolean_many`` and the history of the faces of base and tools."""
+                   op: str, part: bool = True
+                   ) -> Tuple[TopoDS_Shape, History]:
+    """``boolean_many`` and the history of the faces of base and tools.
+    ``part``: on as much of the base as the tools reach, where it can."""
     tools = [t for t in tools if is_valid(t)]
     if not tools:
         return base, History.identity()
@@ -3362,6 +3596,12 @@ def boolean_many_h(base: TopoDS_Shape, tools: Sequence[TopoDS_Shape],
     builders = {"join": BRepAlgoAPI_Fuse, "cut": BRepAlgoAPI_Cut}
     if op not in builders:
         raise KernelError("unknown boolean operation %r" % op)
+    if part:
+        from . import islands
+        got = islands.boolean(base, tools, lambda piece: boolean_many_h(
+            piece, tools, op, part=False))
+        if got is not None:
+            return got
     algo = builders[op]()
     arguments = TopTools_ListOfShape()
     arguments.Append(base)
@@ -4044,6 +4284,18 @@ def combine(base: TopoDS_Shape, tool: TopoDS_Shape, op: str) -> TopoDS_Shape:
 
 
 def _boolean_unified(base, tool, op) -> Tuple[TopoDS_Shape, History]:
+    """A boolean and a tidy-up, on as much of the base as the tool reaches
+    where the base is a plate full of holes or studs (`islands`)."""
+    if op in ("cut", "join") and is_valid(base) and is_valid(tool):
+        from . import islands
+        got = islands.boolean(base, [tool],
+                              lambda part: _whole_unified(part, tool, op))
+        if got is not None:
+            return got
+    return _whole_unified(base, tool, op)
+
+
+def _whole_unified(base, tool, op) -> Tuple[TopoDS_Shape, History]:
     done, hist = boolean_h(base, tool, op)
     tidy, merged = unify_h(done)
     return tidy, hist.then(merged)
@@ -4227,7 +4479,8 @@ def edge_middle(edge: TopoDS_Shape) -> Tuple[float, float, float]:
 
 def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
              radius: float, radius2: Optional[float] = None,
-             search: bool = True) -> Tuple[TopoDS_Shape, History]:
+             search: bool = True, part: bool = True
+             ) -> Tuple[TopoDS_Shape, History]:
     """``fillet``; ``generated(edge)`` is the round that edge became. With
     ``radius2`` the round runs from ``radius`` at each edge's start to
     ``radius2`` at its end (a variable fillet)."""
@@ -4235,6 +4488,13 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         raise KernelError("fillet radius must be positive")
     if not edge_list:
         raise KernelError("no edges selected for fillet")
+    if part:
+        from . import islands
+        got = islands.rounded(shape, edge_list, lambda piece, some, _at, _f:
+                              fillet_h(piece, some, radius, radius2, False,
+                                       False))
+        if got is not None:
+            return got
     # A radius that is exactly half a wall, rounding both of its edges, is
     # a full round: the two fillets meet in a line with nothing flat left
     # between them.  OCCT will not build two surfaces that touch along an
@@ -4263,7 +4523,43 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         failed.largest = largest_that_fits(
             lambda r: fillet_h(shape, edge_list, r, search=False), radius,
             _edges_key("fillet", shape, edge_list, round(radius, 9)), shape)
+        if failed.largest is None:
+            failed = KernelError("fillet failed - not for its radius, %s"
+                                 % _which_will_not(
+                                     edge_list, radius * 0.01, "round",
+                                     lambda e, r: fillet_h(
+                                         shape, [e], r, search=False)))
     raise failed
+
+
+def _which_will_not(edge_list, size: float, what: str, attempt,
+                    seconds: float = 2.0) -> str:
+    """Which edges take no round or chamfer however small, in words."""
+    import time
+    until = time.monotonic() + seconds
+    bad, asked = [], 0
+    for e in edge_list:
+        if time.monotonic() > until:
+            break
+        asked += 1
+        try:
+            attempt(e, size)
+        except Exception:                               # noqa: BLE001
+            bad.append(e)
+    text = "%.3g fails too. " % size
+    if not bad:
+        if asked < len(edge_list):
+            return text + "Try the edges a few at a time"
+        return text + "Each edge takes a %s by itself, but not all " \
+            "together: use two features" % what
+
+    def said(e) -> str:
+        return " to ".join("(%s)" % ", ".join(
+            "%g" % round(c, 2) for c in p) for p in edge_ends(e))
+    return text + "%s no %s at any size: %s%s" % (
+        "This edge takes" if len(bad) == 1 else "These edges take", what,
+        "; ".join(said(e) for e in bad[:4]),
+        "" if len(bad) <= 4 else " and %d more" % (len(bad) - 4))
 
 
 def chamfer(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
@@ -4303,8 +4599,8 @@ def faces_beside(shape: TopoDS_Shape, edge: TopoDS_Shape) -> List[TopoDS_Face]:
 def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
               distance: float, distance2: Optional[float] = None,
               angle: Optional[float] = None, flip: bool = False,
-              search: bool = True, beside: Optional[Sequence[Any]] = None
-              ) -> Tuple[TopoDS_Shape, History]:
+              search: bool = True, beside: Optional[Sequence[Any]] = None,
+              part: bool = True) -> Tuple[TopoDS_Shape, History]:
     """Equal chamfer by ``distance``; or two distances (``distance2``), or a
     distance and an ``angle`` in degrees, measured from one of the faces
     beside each edge (``flip`` takes the other)."""
@@ -4312,6 +4608,16 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         raise KernelError("chamfer distance must be positive")
     if not edge_list:
         raise KernelError("no edges selected for chamfer")
+    # which face a size is measured on is asked of the whole body
+    if part and (beside or (distance2 is None and angle is None)):
+        from . import islands
+        got = islands.rounded(shape, edge_list, lambda piece, some, at, flat:
+                              chamfer_h(piece, some, distance, distance2,
+                                        angle, flip, False,
+                                        [flat(beside[n]) for n in at]
+                                        if beside else None, False))
+        if got is not None:
+            return got
     mk = BRepFilletAPI_MakeChamfer(shape)
     for number, e in enumerate(edge_list):
         if distance2 is None and angle is None:
@@ -4344,6 +4650,13 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
                                     False), distance,
                 _edges_key("chamfer", shape, edge_list, round(distance, 9),
                            angle, flip), shape)
+            if failed.largest is None:
+                failed = KernelError(
+                    "chamfer failed - not for its distance, %s"
+                    % _which_will_not(
+                        edge_list, distance * 0.01, "chamfer",
+                        lambda e, d: chamfer_h(shape, [e], d, None, angle,
+                                               flip, False)))
         return failed
     if not done:
         raise too_large()

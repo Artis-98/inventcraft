@@ -341,8 +341,10 @@ class _InputBlocker(QtCore.QObject):
             # a window's own copy of an input event (QWidgetWindow) goes
             # through; it is the widget it is handed to that decides
             return False
+        chat = getattr(self.window, "chat_dock", None)
         while obj is not None:
-            if obj is self.badge:
+            # the chat may be stopped, and the next message written
+            if obj is self.badge or (chat is not None and obj is chat):
                 return False
             obj = obj.parent()
         return True
@@ -642,6 +644,9 @@ class AgentBridge(QtCore.QObject):
         self._waiting.setInterval(3000)
         self._waiting.timeout.connect(self.apply_preferences)
         self._denied: set = set()
+        # the AI Chat in this window needs the way in while it has a
+        # conversation, whether or not other agents are allowed
+        self.wanted = False
         self._failures: List[float] = []
         self.last_autosave = ""
         # names the copies of documents never saved, this session only
@@ -659,7 +664,7 @@ class AgentBridge(QtCore.QObject):
 
     def apply_preferences(self) -> None:
         """Start or stop the bridge as Preferences say."""
-        want = prefs.prefs().allow_agents
+        want = prefs.prefs().allow_agents or self.wanted
         if want and not self.listening:
             self.start()
         elif not want:

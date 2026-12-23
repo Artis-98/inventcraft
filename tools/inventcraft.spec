@@ -43,6 +43,13 @@ def dll_folder(name):
 binaries = dll_folder("vtk.libs") + dll_folder("cadquery_ocp.libs")
 binaries += collect_dynamic_libs("OCP")
 
+# the mesher and solver behind Static Simulation
+import sys as _sys
+_sys.path.insert(0, str(ROOT / "tools"))
+import simulation_bundle
+_sim_binaries, _sim_imports, _sim_datas = simulation_bundle.collect()
+binaries += _sim_binaries
+
 # the Inventor & Fusion reader (autodesk2sc, MIT or Apache-2.0) ships inside:
 # this platform's pinned release fetched, its SHA-256 checked, into the
 # plugin's bin folder, which the plugins entry below carries along
@@ -95,8 +102,8 @@ excluded_qt = [
 
 excludes = excluded_qt + [
     "vtkmodules", "vtk",              # the DLLs stay, the Python does not
-    "matplotlib", "PIL", "pandas", "scipy", "IPython", "jupyter",
-    "tkinter", "unittest", "pydoc", "doctest", "pytest",
+    "matplotlib", "PIL", "pandas", "IPython", "jupyter",
+    "tkinter", "pytest",
     "PyInstaller", "setuptools", "pip",
 ]
 
@@ -110,7 +117,10 @@ try:
                           "mcp", filter=lambda n: not n.startswith("mcp.cli"))
                       + collect_submodules("uvicorn")
                       + collect_submodules("sse_starlette")
-                      + collect_submodules("pydantic_settings"))
+                      + collect_submodules("pydantic_settings")
+                      # the AI Chat, and the password stores its key is in
+                      + collect_submodules("anthropic")
+                      + collect_submodules("keyring"))
 except ImportError:
     _agent_imports = []
 
@@ -118,8 +128,8 @@ a = Analysis(
     [str(ROOT / "inventcraft.py")],
     pathex=[str(ROOT)],
     binaries=binaries,
-    datas=datas,
-    hiddenimports=_agent_imports + [
+    datas=datas + _sim_datas,
+    hiddenimports=_agent_imports + _sim_imports + [
         # imported where the Machine panel opens a link
         "PySide6.QtSerialPort", "PySide6.QtWebSockets",
         # cryptography is used only through a late import when a release
@@ -131,6 +141,8 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+
+simulation_bundle.trim(a)
 
 pyz = PYZ(a.pure)
 

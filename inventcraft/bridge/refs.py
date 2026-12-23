@@ -210,9 +210,11 @@ class Resolver:
         self.job = job or Build(entry)
 
     def shape(self):
-        if self.doc.shape is None or self.doc.shape.IsNull():
+        quilts = getattr(self.doc, "quilts", None)
+        whole = self.doc.everything if quilts else self.doc.shape
+        if whole is None or whole.IsNull():
             raise BridgeError("NO_BODY", "there is no solid yet")
-        return self.doc.shape
+        return whole
 
     def tolerance(self) -> float:
         box = kernel.bounding_box(self.shape())
@@ -252,7 +254,8 @@ class Resolver:
             return self.handle(text, KIND[m.group(1).upper()],
                                m.group(2).lower(), what)
         if text == "part":
-            return Resolved(text, "body", [self.shape()], "definition")
+            return Resolved(text, "body", [self.doc.shape or self.shape()],
+                            "definition")
         if text.startswith("body:"):
             name = text[5:]
             for body in self.doc.bodies:
@@ -378,9 +381,9 @@ class Resolver:
         the edges between two such faces. None when the part has no
         provenance for it (an older file, a body too big to tag, a face
         cut away), and the caller goes on to the definition."""
-        if not provenance.lookup(self.doc.shape):
-            return None
         shape = self.shape()
+        if not provenance.lookup(shape):
+            return None
         edge = self.EDGE_RE.match(rest)
         if edge:
             left = self.role_names(feature, edge.group("face"), text)
@@ -936,7 +939,16 @@ def matching(entry, kind: str, where: Dict[str, Any], job=None,
             return False
         return True
 
-    return [(s, f) for s, f in rows if keep(f)]
+    rows = [(s, f) for s, f in rows if keep(f)]
+    if "near" in where and kind != "vertex":
+        try:
+            p = [float(c) for c in where["near"]]
+        except (TypeError, ValueError):
+            raise BridgeError("BAD_QUERY", "near is [x, y, z]")
+        for s, f in rows:       # one the point lies on comes first
+            f["_off"] = 0 if kernel.touches(
+                s if at is None else s.Moved(at), p) else 1
+    return rows
 
 
 def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
@@ -950,8 +962,8 @@ def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
     count = where.get("count")
     if "near" in where:
         p = [float(c) for c in where["near"]]
-        rows.sort(key=lambda r: math.dist(
-            r[0].get("centre") or r[0].get("point"), p))
+        rows.sort(key=lambda r: (r[0].get("_off", 1), math.dist(
+            r[0].get("centre") or r[0].get("point"), p)))
         count = int(count or 1)
     elif where.get("largest"):
         rows.sort(key=lambda r: -size(r[0]))
@@ -966,7 +978,7 @@ def answer(entry, kind: str, where: Dict[str, Any], rows) -> Dict[str, Any]:
     items = []
     for f, handle in shown:
         item = {"ref": handle()}
-        item.update(f)
+        item.update({k: v for k, v in f.items() if k != "_off"})
         item["what"] = describe(f)
         items.append(item)
     out = {"doc": entry.handle, "revision": entry.revision, "kind": kind,

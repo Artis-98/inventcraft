@@ -56,6 +56,13 @@ Edit only when nothing drives it, as on a STEP body.
 sweep. Flat first: extrude straight, then `bend_part`, or `twist`. Holes or
 dimples over a curved wall: `face_pattern`.
 
+## Shapes a sketch cannot sweep
+
+Skin first, then close it: `extrude` (revolve, sweep, loft) with
+`operation: "surface"`, `surface_patch` over each opening, `surface_stitch`
+for the solid; the build's `surfaces` lists names and open edges. Or
+`surface_sculpt` into a solid, `surface_thicken` to a sheet.
+
 ## Bearing housing
 
 Bore = bearing outside diameter plus the press allowance for the process
@@ -79,4 +86,4 @@ A skeleton part with the layout lines (ic://guide/skeleton), members on
 them from the profile library (ic://guide/frames), mitres at the
 corners, then the cut list. Base plates as sheet parts welded on.
 
-Other guides: ic://guide/workflow, ic://guide/sketches, ic://guide/references, ic://guide/units, ic://guide/requirements, ic://guide/scripts, ic://guide/sheet-metal, ic://guide/frames, ic://guide/skeleton, ic://guide/assemblies, ic://guide/drawings, ic://guide/plugins, ic://guide/making, ic://guide/studio, ic://guide/model-states, ic://guide/branches, ic://guide/explore, ic://guide/import, ic://guide/safety, ic://guide/errors.
+Other guides: ic://guide/workflow, ic://guide/sketches, ic://guide/references, ic://guide/units, ic://guide/requirements, ic://guide/scripts, ic://guide/sheet-metal, ic://guide/frames, ic://guide/skeleton, ic://guide/assemblies, ic://guide/drawings, ic://guide/plugins, ic://guide/making, ic://guide/simulation, ic://guide/studio, ic://guide/model-states, ic://guide/branches, ic://guide/explore, ic://guide/import, ic://guide/safety, ic://guide/errors.

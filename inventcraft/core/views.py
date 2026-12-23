@@ -1999,6 +1999,9 @@ class Generator:
         if view.kind == BASE:
             return orientation_of(view)
         if view.kind == PROJECTED:
+            if view.direction:
+                # an isometric told how to look, wherever it stands
+                return orientation_of(view)
             parent = sheet.view(view.parent)
             if parent is None:
                 raise ValueError("its parent view is gone")
@@ -2285,7 +2288,8 @@ class Generator:
                               ) -> Tuple[Tuple[float, float, float],
                                          Tuple[float, float, float]]:
         """Which way a view ends up looking, following projections back."""
-        if view.kind == BASE or not view.parent:
+        if view.kind == BASE or not view.parent \
+                or (view.kind == PROJECTED and view.direction):
             return orientation_of(view)
         parent = sheet.view(view.parent)
         if parent is None:

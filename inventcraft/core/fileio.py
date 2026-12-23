@@ -214,12 +214,54 @@ def write_step(shape: TopoDS_Shape, path: str,
         raise KernelError("could not write STEP file")
 
 
-def write_step_parts(parts, path: str, schema: str = "AP214IS") -> None:
+def _write_step_xcaf(doc, path: str, schema: str,
+                     tolerances: bool = False) -> None:
+    from OCP.STEPCAFControl import STEPCAFControl_Writer
+
+    # made first: the settings are only there once a writer is, and the
+    # tolerances of a file in the wrong schema bring the program down
+    writer = STEPCAFControl_Writer()
+    Interface_Static.SetCVal_s("write.step.schema", schema)
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
+    try:
+        writer.SetColorMode(True)
+        writer.SetNameMode(True)
+        writer.SetMaterialMode(True)
+        writer.SetDimTolMode(bool(tolerances))
+        if not writer.Transfer(doc, STEPControl_AsIs):
+            raise KernelError("STEP transfer failed")
+        if writer.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
+            raise KernelError("could not write STEP file")
+        _mend_density(path)
+    finally:
+        Interface_Static.SetCVal_s("write.step.schema", "AP214IS")
+
+
+def _mend_density(path: str) -> None:
+    """Grams a cubic centimetre: the writer puts the powers down as gram
+    cubed centimetre squared, which another program may take at its word."""
+    import re
+    with open(path, "rb") as fh:
+        text = fh.read()
+    if b"'density measure'" not in text:
+        return
+    mended = re.sub(rb"(DERIVED_UNIT_ELEMENT\(#\d+,)3\.(\))", rb"\g<1>1.\2",
+                    text)
+    mended = re.sub(rb"(DERIVED_UNIT_ELEMENT\(#\d+,)2\.(\))",
+                    rb"\g<1>-3.\2", mended)
+    if mended != text:
+        with open(path, "wb") as fh:
+            fh.write(mended)
+
+
+def write_step_parts(parts, path: str, schema: str = "AP214IS",
+                     after=None) -> None:
     """A STEP of (name, shape, colour) parts that keeps each one's name and
     colour, as a coloured multi-body part or an assembly's parts open in
-    another CAD program or slicer looking as they did here."""
+    another CAD program or slicer looking as they did here.  ``after`` is
+    handed the document and the parts' labels before it is written, to put
+    more on them; true from it means there are tolerances to write."""
     from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
-    from OCP.STEPCAFControl import STEPCAFControl_Writer
     from OCP.TCollection import TCollection_ExtendedString
     from OCP.TDataStd import TDataStd_Name
     from OCP.TDocStd import TDocStd_Document
@@ -228,8 +270,10 @@ def write_step_parts(parts, path: str, schema: str = "AP214IS") -> None:
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
     shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+    labels = []
     for name, shape, colour in parts:
         label = shapes.AddShape(shape, False)
+        labels.append(label)
         TDataStd_Name.Set_s(label, TCollection_ExtendedString(str(name)))
         if colour:
             c = str(colour).lstrip("#")
@@ -239,24 +283,17 @@ def write_step_parts(parts, path: str, schema: str = "AP214IS") -> None:
             colours.SetColor(label, Quantity_Color(
                 r, g, b, Quantity_TypeOfColor.Quantity_TOC_sRGB),
                 XCAFDoc_ColorType.XCAFDoc_ColorSurf)
-    Interface_Static.SetCVal_s("write.step.schema", schema)
-    Interface_Static.SetCVal_s("write.step.unit", "MM")
-    writer = STEPCAFControl_Writer()
-    writer.SetColorMode(True)
-    writer.SetNameMode(True)
-    if not writer.Transfer(doc, STEPControl_AsIs):
-        raise KernelError("STEP transfer failed")
-    if writer.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
-        raise KernelError("could not write STEP file")
+    more = bool(after(doc, labels)) if after is not None else False
+    _write_step_xcaf(doc, path, schema, more)
 
 
 def write_step_assembly(items, path: str, name: str = "Assembly",
-                        schema: str = "AP214IS") -> None:
+                        schema: str = "AP214IS", after=None) -> None:
     """A STEP of an assembly's (name, placed shape, colour), one product
     with every part a named component of it in its colour.  A part placed
-    many times is written once and placed that often."""
+    many times is written once and placed that often.  ``after`` as for
+    write_step_parts, handed a (label, the part's own shape) for each."""
     from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
-    from OCP.STEPCAFControl import STEPCAFControl_Writer
     from OCP.TCollection import TCollection_ExtendedString
     from OCP.TDataStd import TDataStd_Name
     from OCP.TDocStd import TDocStd_Document
@@ -291,33 +328,58 @@ def write_step_assembly(items, path: str, name: str = "Assembly",
             made.append((own, colour, called_so, part))
         called(shapes.AddComponent(top, part, shape.Location()), text)
     shapes.UpdateAssemblies()
-    Interface_Static.SetCVal_s("write.step.schema", schema)
-    Interface_Static.SetCVal_s("write.step.unit", "MM")
-    writer = STEPCAFControl_Writer()
-    writer.SetColorMode(True)
-    writer.SetNameMode(True)
-    if not writer.Transfer(doc, STEPControl_AsIs):
-        raise KernelError("STEP transfer failed")
-    if writer.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
-        raise KernelError("could not write STEP file")
+    more = bool(after(doc, [(label, own) for own, _c, _w, label in made])) \
+        if after is not None else False
+    _write_step_xcaf(doc, path, schema, more)
 
 
-def write_step_document(document, path: str, frame=None) -> None:
-    """A part's or an assembly's STEP, with its names and its colours."""
-    from . import glb, kernel
+def write_step_document(document, path: str, frame=None, schema: str = ""):
+    """A part's or an assembly's STEP, with its names and its colours, what
+    a part is made of, and its model annotations where it has any, which
+    takes AP242.  ``schema`` is AP214 or AP242; "" is whichever it needs.
+    Returns a stepgdt.Report of the annotations written and left out."""
+    from . import glb, kernel, stepgdt
+    if schema not in stepgdt.SCHEMAS:
+        raise KernelError("no STEP schema %r: AP214 or AP242" % schema)
+    asked = stepgdt.SCHEMAS[schema]
+    report = stepgdt.Report()
     if not hasattr(document, "occurrences"):
-        bodies = document.coloured_bodies()
+        own = document.coloured_bodies()
+        bodies = own
         if frame is not None:
             bodies = [(n, kernel.into_frame(b, frame), c)
-                      for n, b, c in bodies]
-        write_step_parts(bodies, path)
-        return
+                      for n, b, c in own]
+        notes = [] if asked == stepgdt.AP214 else list(document.annotations)
+
+        def after(doc, labels) -> bool:
+            stepgdt.material(doc, labels, document.material,
+                             document.density)
+            report.add(stepgdt.put(
+                doc, [(label, was[1], now[1]) for label, was, now
+                      in zip(labels, own, bodies)],
+                notes, document.shape, document))
+            return bool(report.carried)
+        write_step_parts(bodies, path, asked or (
+            stepgdt.AP242 if notes else stepgdt.AP214), after)
+        return report
     items = [(i.get("part") or i["name"], i["shape"] if frame is None
               else kernel.into_frame(i["shape"], frame),
               i["look"].colour) for i in glb.drawn_items(document)]
     if not items:
         raise KernelError("there is nothing to export")
-    write_step_assembly(items, path, document.title or "Assembly")
+    # moved into another frame every part is a copy, no longer the one its
+    # own annotations know
+    carried = [] if frame is not None else stepgdt.of_parts(document)
+    if asked == stepgdt.AP214:
+        carried = [(body, [], *made_of) for body, _n, *made_of in carried]
+
+    def after_all(doc, made) -> bool:
+        report.add(stepgdt.put_parts(doc, made, carried))
+        return bool(report.carried)
+    write_step_assembly(items, path, document.title or "Assembly", asked or (
+        stepgdt.AP242 if any(c[1] for c in carried)
+        else stepgdt.AP214), after_all)
+    return report
 
 
 def step_colours(path: str):

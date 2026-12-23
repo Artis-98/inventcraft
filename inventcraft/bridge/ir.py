@@ -97,6 +97,32 @@ DESCRIPTIONS = {
                  "front; reverse bends away from the front. What lies on "
                  "the sketch's plane keeps its length, and radius is at "
                  "that plane.",
+    "surface_patch": "A surface over a closed loop of edges (edges: "
+                     "handles, or {\"edges\": query}); condition contact, "
+                     "tangent or smooth to the faces round it. Tangent "
+                     "cannot follow walls that meet at a sharp corner.",
+    "surface_stitch": "Surfaces (by name) made one, and a solid once no "
+                      "edge is open; tolerance is the widest gap closed, "
+                      "0.05 after a tangent patch.",
+    "surface_ruled": "A strip straight out from edges by distance: kind "
+                     "normal or tangent to the face beside them, or along "
+                     "axis (kind vector); angle leans it, flip turns it.",
+    "surface_trim": "A surface (surface: its name) cut at tool_name, a "
+                    "plane or another surface; flip keeps the other side.",
+    "surface_extend": "A surface run on past its open edges by distance, or "
+                      "extent to with tool_name, a plane or surface.",
+    "surface_thicken": "surfaces by name, or faces, given a thickness "
+                       "(distance; side out, in or both) as a solid, or "
+                       "output surface: copied at that distance.",
+    "surface_sculpt": "The space surfaces shut in, with the solid if there "
+                      "is one: operation join, new, or cut (flip for the "
+                      "other side). Uses the surfaces up.",
+    "replace_face": "faces of a solid given up for tool_name, a plane or a "
+                    "surface that reaches right across.",
+    "surface_open": "faces taken off, the gap left: a solid becomes a "
+                    "surface.",
+    "repair_body": "Broken faces and gaps up to tolerance mended, on every "
+                   "body or the solids named.",
     "twist": "A solid turned about an axis (X, Y, Z, a work axis, or "
              "axis_ref) by angle over its whole length, more than 360 "
              "too; whole false: only length from start, the rest carried "
@@ -159,7 +185,9 @@ DESCRIPTIONS = {
 }
 
 NOTES = {
-    "operation": "join | cut | intersect | new",
+    "operation": "join | cut | intersect | new; extrude, revolve, sweep, "
+                 "loft and coil also take surface (the sides, no ends; "
+                 "extrude and revolve then take an open line too)",
     "extent": "distance | symmetric | through_all | asymmetric | to_plane "
               "| to_next | from_to",
     "hole_type": "simple | counterbore | countersink | bearing (a seat "
@@ -259,6 +287,13 @@ CHOICES: Dict[str, Dict[str, Any]] = {
     "twist_lock": {"kind": ("spigot", "socket")},
     "coupon": {"kind": ("hole", "peg")},
     "thread": {"profile": ("iso", "printable")},
+    "surface_patch": {"condition": ("contact", "tangent", "smooth")},
+    "surface_ruled": {"kind": ("normal", "tangent", "vector")},
+    "surface_extend": {"extent": ("distance", "to")},
+    "surface_thicken": {"side": ("out", "in", "both"),
+                        "output": ("solid", "surface"),
+                        "operation": ("join", "cut", "new")},
+    "surface_sculpt": {"operation": ("join", "cut", "new")},
     "coil": {"method": ("pitch_turns", "turns_height", "pitch_height",
                         "spiral")},
 }

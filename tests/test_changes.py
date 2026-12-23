@@ -93,7 +93,7 @@ panels = [p.title for p in model_tab.panels]
 # modelling command, it is the way back out of an in-place edit, and it
 # is hidden unless one is going on.
 check("3D Model holds the feature panels, then Return",
-      panels == ["Sketch", "Create", "Primitives", "Modify",
+      panels == ["Sketch", "Create", "Primitives", "Modify", "Surface",
                  "Work Features", "Pattern", "Convert", "Return"], panels)
 check("no File panel on 3D Model", "File" not in panels)
 check("no Edit panel on 3D Model", "Edit" not in panels)

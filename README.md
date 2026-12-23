@@ -157,7 +157,9 @@ all ready to open and change.
 | 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
 | 📂 **File import** | Inventor `.ipt`/`.iam` and Fusion `.f3d`/`.f3z` through the bundled import plugin; STEP, IGES, BREP, STL, OBJ and 3MF import |
 | ⚙️ **CAM** | Sheet nesting, plasma/laser cutting and G-code; 3-axis milling with roughing, waterline and raster finishing, simulation and G-code |
+| 🏋️ **Static Simulation** | Fix faces, put loads on, press Simulate: stress colours, how it bends and the safety factor, for a part or a whole assembly |
 | 🎨 **Display** | Realistic ray-traced view, textured materials, decals, sections and exploded assembly instructions |
+| 💬 **AI Chat** | Say what to build or change and watch it happen in the window, as features you can edit and undo. It runs on Claude with an Anthropic API key of your own, kept in the system's password store |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
 | 🌍 **Your language** | English, Deutsch, Español, Français, Polski, Русский, 简体中文 and 日本語: pick one in Application Options |
 
@@ -351,6 +353,10 @@ Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [C
   plane, and a tilted one cuts the end on its slope
 - Revolve about a sketch axis, an origin axis or a work axis
 - Sweep a profile along a path sketch; Loft between any number of sections
+- **Surfaces**: extrude, revolve, sweep, loft and coil can make a surface
+  instead of a solid. Patch an opening (flat, tangent or smooth), trim,
+  extend, thicken, take faces off or replace them, then Stitch it shut into
+  a solid, or Sculpt it into one that is there. Repair mends broken faces
 - Hole — simple, counterbored, countersunk; drilling direction picked from the
   geometry
 - Fillet, Chamfer, Shell
@@ -371,6 +377,10 @@ Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [C
   direction picks which way a pattern along it runs
 - Move Body
 - STEP / IGES / BREP import as a base body
+- Datums and feature control frames on the 3D part (Annotate tab), with
+  its dimensions and tolerances
+- STEP AP242 both ways: dimensions with their limits and fits, datums,
+  geometric tolerances and the material travel with the model
 
 **Model**
 - **Parameters the way Inventor keeps them.** Model parameters are made by
@@ -538,6 +548,28 @@ body is reloaded from that file whenever it changes on disk.
   number, so the part still opens on its own. Parts changed this way, or
   edited in place, are saved when the assembly is
 
+## Static Simulation
+
+**Environments, Static Simulation** asks whether a part or an assembly holds.
+The model stays in the same view, and everything goes on its own faces.
+
+- **Supports**: fixed, pinned in a round hole, or frictionless
+- **Loads**: force, pressure, moment, a shaft bearing on its hole, and the
+  model's own weight. Sizes take parameters and expressions
+- **Simulate** meshes and solves in a process of its own, so the window keeps
+  working, and colours the model by stress, displacement or safety factor,
+  with the worst place marked. The bend can be exaggerated, true to size or off
+- Materials come from the parts. Parts that touch count as welded together,
+  and one that touches nothing is named rather than quietly ignored
+- **Refine** solves again on finer meshes until the stress settles, which is
+  how to tell a real peak from a sharp corner
+- Studies are saved with the file and follow it when sizes change. Agents set
+  them up, run and read them with `simulate`
+
+It is linear and static: small movements, and no yielding, buckling,
+vibration, fatigue, slipping or lifting off. A guide for a design, not a
+certificate.
+
 ## CAM
 
 Flat parts laid out on stock, offset for the cutter, exported as DXF or
@@ -674,6 +706,7 @@ inventcraft/
     project.py    the project file and its recent-file list
     dxf.py        R12 writer, for faces, sketches and toolpaths
     fileio.py     STEP / IGES / STL / BREP
+    stepgdt.py    sizes, datums and tolerances in STEP AP242
   ui/
     viewport.py   OCCT view hosted in a native Qt widget
     session.py    every open document, and what each knows of the others
@@ -891,7 +924,8 @@ its referenced component files. The import report records what was retained.
 
 The sketch and assembly solvers are numeric. Check under-constrained or
 ambiguous mechanisms before relying on their motion. Engineering checks
-and visual simulations do not constitute a full finite-element analysis.
+and motion simulations are no strength check; Static Simulation is one, within
+the limits it lists.
 
 3-axis milling uses height fields: geometry under an overhang cannot be
 reached from that setup. Machine control and post-processing depend on the
@@ -988,7 +1022,9 @@ it SmartScreen warns on first run and on every update.
 
 Python 3.14, `cadquery-ocp` (OpenCASCADE 7.9), `PySide6`, `numpy`.
 `hidapi` and `comtypes` are optional and only needed for the SpaceMouse.
-The `mcp` SDK is optional and only needed for the MCP server.
+The `mcp` SDK is optional and only needed for the MCP server; the AI Chat
+needs `mcp`, `anthropic` and `keyring`. Static Simulation needs
+`netgen-mesher`, `scipy` and `pyamg`.
 
 ## SpaceMouse
 

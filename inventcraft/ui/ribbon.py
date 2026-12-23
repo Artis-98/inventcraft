@@ -719,6 +719,17 @@ class Ribbon(QtWidgets.QWidget):
             " font-size: 11px; font-weight: 600; background: %s; }"
             "QToolButton:hover { color: %s; background: %s; }"
             % (C.text, C.accent, C.accent_soft, C.on_accent, C.accent))
+        # the assistant, in reach whatever is open (ui/chat_ui.py)
+        self.chat_button = QtWidgets.QToolButton(self.strip)
+        self.chat_button.setText("AI Chat")
+        self.chat_button.setToolTip(
+            "Say what to build or change, and watch it being done")
+        self.chat_button.setCursor(QtCore.Qt.PointingHandCursor)
+        self.chat_button.setToolButtonStyle(
+            QtCore.Qt.ToolButtonTextBesideIcon)
+        self.chat_button.setIcon(icons.icon("ai_chat", 14))
+        self.chat_button.setIconSize(QtCore.QSize(14, 14))
+        self.chat_button.setStyleSheet(self.suggest_button.styleSheet())
         # news from IITEG put off for later waits here, beside it, and is
         # opened again from here (news_ui); hidden while there is none
         self.news_button = QtWidgets.QToolButton(self.strip)
@@ -735,6 +746,8 @@ class Ribbon(QtWidgets.QWidget):
         self.news_button.setVisible(False)
         strip_layout.addSpacing(10)
         strip_layout.addWidget(self.news_button)
+        strip_layout.addSpacing(6)
+        strip_layout.addWidget(self.chat_button)
         strip_layout.addSpacing(6)
         strip_layout.addWidget(self.suggest_button)
 

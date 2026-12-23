@@ -4142,6 +4142,51 @@ class Viewport(QtWidgets.QWidget):
         ais.Attributes().SetPointAspect(Prs3d_PointAspect(aspect))
         return self._add(ais, preview, Graphic3d_ZLayerId_TopOSD)
 
+    def pixel_ratio(self) -> float:
+        """Real pixels to a logical one, as drawn text counts them."""
+        try:
+            return float(self._occt_ratio())
+        except Exception:
+            return 1.0
+
+    def draw_card(self, data: bytes, size: Sequence[float],
+                  position: Sequence[float],
+                  preview: bool = False) -> Optional[AIS_InteractiveObject]:
+        """A picture (PNG bytes) with its middle on a point of the model,
+        always facing the screen and always ``size`` logical pixels: a
+        tolerance frame, whose boxes and signs are no plain text."""
+        from OCP.AIS import AIS_TexturedShape
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        from OCP.Graphic3d import (Graphic3d_TransformPers,
+                                   Graphic3d_TransModeFlags)
+        from OCP.TCollection import TCollection_AsciiString
+
+        path = _image_file(data)
+        if path is None:
+            return None
+        ratio = self.pixel_ratio()
+        w, h = size[0] * ratio / 2.0, size[1] * ratio / 2.0
+        try:
+            face = BRepBuilderAPI_MakeFace(
+                gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)),
+                -w, w, -h, h).Face()
+            ais = AIS_TexturedShape(face)
+            ais.SetTextureFileName(TCollection_AsciiString(path))
+            ais.SetTextureMapOn()
+            ais.SetTextureRepeat(False, 1.0, 1.0)
+            ais.SetTextureScale(True, 1.0, 1.0)
+            ais.SetTextureOrigin(True, 0.0, 0.0)
+            ais.DisableTextureModulate()
+            ais.SetDisplayMode(3)
+            ais.SetTransformPersistence(Graphic3d_TransformPers(
+                Graphic3d_TransModeFlags.Graphic3d_TMF_ZoomRotatePers,
+                gp_Pnt(*[float(c) for c in position])))
+        except Exception:
+            return None
+        # not infinite, as OpenCASCADE then draws no texture on it
+        return self._add(ais, preview, Graphic3d_ZLayerId_TopOSD,
+                         fittable=True)
+
     def draw_text(self, text: str, position: Sequence[float], colour: str,
                   height: float = 14.0,
                   preview: bool = False) -> AIS_InteractiveObject:
@@ -4777,6 +4822,7 @@ class Viewport(QtWidgets.QWidget):
         the part's shading would win."""
         if not self._ready:
             return
+        self._show_textures(shown)
         for ais in self._model_pieces():
             try:
                 if shown:
@@ -4785,6 +4831,44 @@ class Viewport(QtWidgets.QWidget):
                     self.context.Erase(ais, False)
             except Exception:
                 pass
+        self.redraw()
+
+    def _show_textures(self, shown: bool) -> None:
+        """The finishes laid over the faces, away with what they are on."""
+        for some in (getattr(self, "_textures", None) or {}).values():
+            for ais in some:
+                try:
+                    if shown:
+                        self.context.Display(ais, False)
+                    else:
+                        self.context.Erase(ais, False)
+                except Exception:
+                    pass
+
+    def set_bodies_shown(self, shown: bool) -> None:
+        """The same for whatever is open, a part or an assembly: only the
+        components that were on screen come back."""
+        if not self._ready:
+            return
+        if not self._component_ais:
+            self.set_model_shown(shown)
+            return
+        away = getattr(self, "_put_away", None) or []
+        self._show_textures(shown)
+        try:
+            if shown:
+                for ais in away:
+                    if any(ais is a for a in self._component_ais.values()):
+                        self.context.Display(ais, False)
+                self._put_away = []
+                self._apply_selection_mode()
+            elif not away:
+                self._put_away = [a for a in self._component_ais.values()
+                                  if self.context.IsDisplayed(a)]
+                for ais in self._put_away:
+                    self.context.Erase(ais, False)
+        except Exception:
+            pass
         self.redraw()
 
     def project(self, p: Sequence[float]) -> Tuple[int, int]:

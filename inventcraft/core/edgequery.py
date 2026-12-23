@@ -18,7 +18,8 @@ takes the edges any of them finds; ``"all"`` takes every edge.
     {"along": "z"}                  straight edges parallel to an axis
     {"at": "+z"}                    edges lying on the top of the body's box
     {"kind": "circle"}              line or circle
-    {"near": [x, y, z], "count": 2} the nearest few
+    {"near": [x, y, z], "count": 2} the nearest few: an edge
+                                    the point is on, then by their middles
     {"min_length": 5, "max_length": 50}
 
 Seam edges, the line a cylinder's surface is cut along to unroll it, are
@@ -188,7 +189,7 @@ def edges(shape, where: Any, value=None) -> List[Any]:
         hits = [(e, f) for e, f in hits if _matches(f, query, box, tol)]
         if "near" in query:
             p = [float(v) for v in query["near"]]
-            hits.sort(key=lambda h: math.dist(h[1]["centre"], p))
+            hits.sort(key=lambda h: kernel.nearness(h[0], h[1]["centre"], p))
             hits = hits[:int(query.get("count", 1))]
         for e, _f in hits:
             if not any(e.IsSame(x) for x in found):

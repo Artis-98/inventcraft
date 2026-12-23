@@ -54,6 +54,9 @@ from OCP.TopoDS import TopoDS_Shape
 
 from . import fileformat, kernel
 
+# what each file read stated that a part here cannot hold, in words
+LEFT_OUT: Dict[str, List[str]] = {}
+
 Progress = Callable[[str, int, int], None]
 
 # the extensions a foreign file can arrive with
@@ -75,6 +78,11 @@ class Product:
     name: str
     shape: Optional[TopoDS_Shape] = None        # a part's own geometry
     colour: str = ""                            # "#rrggbb", or ""
+    # what the file says it is made of, and its sizes, datums and
+    # tolerances (stepgdt.Found), on this shape's own faces
+    material: str = ""
+    density: float = 0.0
+    stated: List[object] = field(default_factory=list)
     # an assembly's contents: (product, placement, instance name)
     children: List[Tuple["Product", gp_Trsf, str]] = field(
         default_factory=list)
@@ -147,6 +155,10 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
     reader = STEPCAFControl_Reader()
     reader.SetNameMode(True)
     reader.SetColorMode(True)
+    reader.SetMatMode(True)
+    from . import stepgdt
+    says = stepgdt.in_file(path)
+    reader.SetGDTMode(says)
     if reader.ReadFile(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
         raise ImportError_("could not read %s as STEP"
                            % os.path.basename(path))
@@ -194,6 +206,13 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
                 looked += 1
         return tally.most_common(1)[0][0] if tally else ""
 
+    stated: Dict[int, List[object]] = {}
+    if says:
+        found, left = stepgdt.take(document, stepgdt.said_in(path))
+        for one in found:
+            stated.setdefault(one.part, []).append(one)
+        LEFT_OUT[os.path.abspath(path)] = left
+
     def product(label: TDF_Label) -> Product:
         key = label.Tag()
         if key in made:
@@ -215,6 +234,8 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
         shape = XCAFDoc_ShapeTool.GetShape_s(label)
         node = Product(key=key, name=name_of(label, "Part %d" % key),
                        shape=shape, colour=colour_of(label, shape))
+        node.material, node.density = stepgdt.material_of(label)
+        node.stated = stated.get(key, [])
         made[key] = node
         return node
 
@@ -227,7 +248,7 @@ def _read_step(path: str, progress: Optional[Progress]) -> List[Product]:
                            % os.path.basename(path))
     # a file that is one part with many solids in it is an assembly of
     # those solids, which is how anybody would want to work with it
-    return [_split_solids(r.name, r.shape, r.key, r.colour)
+    return [_split_solids(r.name, r.shape, r.key, r.colour, r)
             if not r.is_assembly else r for r in roots]
 
 
@@ -237,18 +258,34 @@ def _has_faces(shape: Optional[TopoDS_Shape]) -> bool:
 
 
 def _split_solids(name: str, shape: TopoDS_Shape, key: int,
-                  colour: str = "") -> Product:
+                  colour: str = "",
+                  like: Optional[Product] = None) -> Product:
     solids = kernel.explore(shape, TopAbs_SOLID)
     if len(solids) <= 1:
-        return Product(key=key, name=name, shape=shape, colour=colour)
+        return like if like is not None else Product(
+            key=key, name=name, shape=shape, colour=colour)
     top = Product(key=key, name=name)
     width = len(str(len(solids)))
     for i, solid in enumerate(solids, 1):
         part = Product(key=-(key * 100000 + i),
                        name="%s Body %0*d" % (name, width, i),
                        shape=solid, colour=colour)
+        if like is not None:
+            part.material, part.density = like.material, like.density
+            part.stated = [s for s in like.stated if _holds(solid, s.faces)]
         top.children.append((part, gp_Trsf(), part.name))
     return top
+
+
+def _holds(solid: TopoDS_Shape, subs) -> bool:
+    from OCP.TopExp import TopExp
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+    for sub in subs:
+        found = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(solid, sub.ShapeType(), found)
+        if not found.Contains(sub):
+            return False
+    return True
 
 
 def _stem(path: str) -> str:
@@ -342,7 +379,7 @@ def write(top: Product, folder: str,
 
     Returns the path of the assembly at the top.
     """
-    from . import bodycache, fileio, mesh
+    from . import bodycache, fileio, mesh, stepgdt
     from .assembly import AssemblyDocument
     from .document import Document
     from .features import ImportFeature, NEW_BODY
@@ -351,6 +388,7 @@ def write(top: Product, folder: str,
     os.makedirs(parts_dir, exist_ok=True)
 
     taken: Dict[str, int] = {}
+    stated = stepgdt.Report()
 
     def unique(name: str) -> str:
         base = file_name(name)
@@ -392,6 +430,10 @@ def write(top: Product, folder: str,
         part.properties["PartNumber"] = name
         if node.colour:
             part.appearance = node.colour
+        if node.material:
+            stepgdt.made_of(part, node.material, node.density)
+        if node.stated and mirrored is None:
+            stepgdt.annotate(part, shape, node.stated, stated)
         feature = ImportFeature()
         feature.name = name
         feature.path = stem + ".brep"          # beside the part, relative

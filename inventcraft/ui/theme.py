@@ -93,6 +93,8 @@ LIGHT = {
     "material": (0.700, 0.704, 0.708),
     # a dark slate, not black: crisper and less heavy on a light backdrop
     "material_edge": _linear("#26303b"),
+    # a surface, told from a solid at a glance
+    "surface": "#7fa8c9",
     "highlight": _linear("#e8a020"),
     "preselect": (0.050, 0.350, 1.000),
     "paper_selected": "#5b6b7d",
@@ -150,6 +152,7 @@ DARK = {
     "bg_bottom": (0.0130, 0.0152, 0.0194),
     "material": (0.835, 0.839, 0.843),
     "material_edge": (0.0, 0.0, 0.0),
+    "surface": "#6f9cc0",
     "highlight": (1.000, 0.812, 0.302),
     "preselect": (0.050, 0.350, 1.000),
     "paper_selected": "#5b6b7d",

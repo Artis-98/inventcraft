@@ -159,6 +159,42 @@ def selftest(report_path: str = "") -> int:
             finally:
                 helpers.shutdown()
 
+        # the mesher and solver are libraries nothing else touches, one
+        # with an OpenCASCADE of its own: a beam, bent
+        from .simulation import study
+        import platform
+        absent = study.available()
+        if absent and not (sys.platform == "linux"
+                           and platform.machine() != "x86_64"):
+            note("FAIL  %s" % absent)
+            return 1
+        beam = Document()
+        bar = PrimitiveFeature()
+        bar.kind, bar.a, bar.b, bar.c, bar.operation = (
+            "box", "100", "10", "10", "new")
+        beam.add_feature(bar)
+        beam.rebuild()
+        faces = sorted(kernel.faces(beam.shape),
+                       key=lambda f: sum(kernel.bounding_box(f)[::3]))
+        bend = study.Study("selftest")
+        bend.add(study.Item(kind=study.FIXED, targets=[
+            study.capture(beam, faces[0])]))
+        bend.add(study.Item(kind=study.FORCE, value="100",
+                            direction=(0.0, 0.0, -1.0), targets=[
+                                study.capture(beam, faces[-1])]))
+        # coarse, and fine enough for the other solver, for large models
+        for bend.fineness in () if absent else (1.0, 3.0):
+            told = study.run(beam, bend).summary
+            bent = told["max_displacement"]
+            if not 0.17 < bent < 0.21:
+                note("FAIL  the simulation bent a beam %.4f mm, not 0.19"
+                     % bent)
+                return 1
+            note("ok  a static simulation of %d nodes bent a beam %.4f mm"
+                 % (told["nodes"], bent))
+        if absent:
+            note("note  %s" % absent)
+
         projection = hlr.project(document.shape, *hlr.ORIENTATIONS["front"])
         if not projection.ok or not projection.lines:
             note("FAIL  nothing projected: %s" % projection.error)
@@ -310,6 +346,11 @@ def main(argv=None) -> int:
         # just requests on stdin (see core/worker.py)
         from .core import worker
         return worker.serve()
+    if "--simulate" in argv:
+        # a static study worked out in a process of its own: the mesher
+        # brings its own OpenCASCADE (see simulation/solver.py)
+        from .simulation import solver
+        return solver.main(argv[argv.index("--simulate") + 1:])
     if "--selftest" in argv:
         where = argv.index("--selftest")
         report = argv[where + 1] if len(argv) > where + 1 else ""

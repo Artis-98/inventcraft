@@ -16,11 +16,17 @@ README says how).
 | **cryptography** | Verifying that an update really came from IITEG | Apache-2.0 / BSD 3-clause |
 | **pyfqmr** | Simplifying STL, OBJ and 3MF meshes on import | MIT |
 | **mcp** (Model Context Protocol SDK) | Optional: the MCP server that lets AI agents drive InventCraft | MIT |
+| **anthropic** | The AI Chat's connection to Claude, on the person's own key | MIT |
+| **keyring** | Keeping that key in the system's password store | MIT |
+| **Netgen** (netgen-mesher) | Meshing for Static Simulation, in a process of its own | LGPL-2.1 |
+| OpenCASCADE 7.8, via **netgen-occt** | The copy Netgen reads shapes with | LGPL-2.1 with the OCCT exception |
+| **SciPy** | Solving Static Simulation's equations | BSD 3-clause |
+| **PyAMG** | The same, for large models | MIT |
 | **Python** | The runtime InventCraft is written in | PSF |
 
 ## On the LGPL libraries
 
-Qt and OpenCASCADE are LGPL, which asks that anybody who receives a binary
+Qt, OpenCASCADE and Netgen are LGPL, which asks that anybody who receives a binary
 can replace those libraries with their own build.
 
 A InventCraft installation is one folder, and every one of these arrives as its

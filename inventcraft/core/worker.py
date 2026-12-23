@@ -202,7 +202,7 @@ def _rebuild(key: str, path: str, data: Dict[str, Any], trusted: bool,
         return {"key": name, "pack": packed_at[name]}
 
     bodies = []
-    for body in document.bodies:
+    for body in document.bodies + document.quilts:
         if body.shape is None or body.shape.IsNull():
             continue
         parts = kernel.pieces(body.shape)
@@ -226,6 +226,8 @@ def _rebuild(key: str, path: str, data: Dict[str, Any], trusted: bool,
                 mesh.mesh(body.shape)
             entry["name"] = body.name
             bodies.append(entry)
+        if any(body is q for q in document.quilts):
+            bodies[-1]["quilt"] = True
         # which feature made which face, as an index map: the shape
         # travels as a file, and an index into its faces is still right
         # on the other side

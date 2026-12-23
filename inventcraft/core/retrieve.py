@@ -18,7 +18,8 @@ from typing import List, Optional, Sequence, Tuple
 
 from . import annotations as model
 from . import hlr
-from .drawing import ALIGNED, DIAMETER, LEADER, LINEAR, Annotation
+from .drawing import (ALIGNED, DATUM_ID, DIAMETER, FCF, LEADER, LINEAR,
+                      Annotation)
 
 TRUE_LENGTH = 1e-3      # how close seen and real must be, as a fraction
 SQUARE_ON = 0.999       # how nearly an axis must point at the viewer
@@ -53,7 +54,8 @@ def candidates(part, shape, direction, up, middle, scale
         if note.hidden:
             continue
         model.evaluate(note, shape)
-        if note.lost or len(note.points) < 2:
+        if note.lost or (len(note.points) < 2
+                         and note.kind not in model.GEOMETRIC):
             continue
         if note.kind == model.LINEAR:
             p, q = note.points
@@ -90,6 +92,15 @@ def candidates(part, shape, direction, up, middle, scale
                                          offset=offset, axis=axis,
                                          text=_typed(note))))
             continue
+        if note.kind in model.GEOMETRIC:
+            shown = _boxed(note, shape, d)
+            if shown is not None:
+                at = _paper(shown, frame, middle, scale)
+                out.append((note, Annotation(
+                    kind=DATUM_ID if note.kind == model.DATUM else FCF,
+                    points=[list(at)], offset=[8.0, 8.0],
+                    text=note.text)))
+            continue
         axis = _axis_of(note, shape)
         if axis is None or abs(sum(axis[i] * d[i] for i in range(3))) \
                 < SQUARE_ON:
@@ -107,6 +118,27 @@ def candidates(part, shape, direction, up, middle, scale
                                          offset=[6.0, 6.0],
                                          text=_typed(note))))
     return out
+
+
+def _boxed(note, shape, look):
+    """The point a view shows a datum or a frame at: a flat face where it
+    is seen edge on, a bore where it is seen round, an edge anywhere."""
+    from OCP.TopAbs import TopAbs_FACE
+
+    from .constraints3d import AXIS, CIRCLE, frame_from_shape
+
+    found = model._resolve(note, shape)
+    if not found:
+        return None
+    if found[0].ShapeType() != TopAbs_FACE:
+        return note.points[0]
+    frame = frame_from_shape(found[0])
+    if frame is None:
+        return None
+    along = abs(sum(frame.direction[i] * look[i] for i in range(3)))
+    if frame.kind in (AXIS, CIRCLE):
+        return note.points[0] if along >= SQUARE_ON else None
+    return note.points[0] if along <= 1e-3 else None
 
 
 def _typed(note) -> str:

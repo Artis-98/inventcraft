@@ -49,9 +49,12 @@ JOIN = "join"
 CUT = "cut"
 INTERSECT = "intersect"
 NEW_BODY = "new"
+# a surface instead of a solid: the sides of the shape, its ends left open
+SURFACE = "surface"
 
 OPERATIONS = (JOIN, CUT, INTERSECT, NEW_BODY)
 OPERATION_LABELS = {
+    SURFACE: "Surface",
     JOIN: "Join",
     CUT: "Cut",
     INTERSECT: "Intersect",
@@ -116,6 +119,9 @@ class BuildContext:
     def __init__(self, scope: Dict[str, float]) -> None:
         self.scope = scope
         self.bodies: List[Body] = []
+        # the part's surfaces: shells that shut nothing in, kept apart from
+        # the solids so a feature that works on solids never meets one
+        self.quilts: List[Body] = []
         self.sketches: Dict[int, Sketch] = {}
         self.planes: Dict[int, SketchPlane] = dict(STANDARD_PLANES)
         self.axes: Dict[str, WorkAxis] = dict(STANDARD_AXES)
@@ -202,6 +208,31 @@ class BuildContext:
         while "Solid%d" % i in taken:
             i += 1
         return "Solid%d" % i
+
+    def quilt(self, name: str) -> Optional[Body]:
+        return next((q for q in self.quilts if q.name == name), None)
+
+    def add_quilt(self, shape: TopoDS_Shape, name: str = "",
+                  tags: Optional["provenance.FaceTags"] = None) -> Body:
+        if not name or self.quilt(name) is not None:
+            taken = {b.name for b in self.quilts}
+            i = 1
+            while "Surface%d" % i in taken:
+                i += 1
+            name = "Surface%d" % i
+        self.quilts.append(Body(name, shape,
+                                tags if provenance.ENABLED else None))
+        return self.quilts[-1]
+
+    @property
+    def everything(self) -> Optional[TopoDS_Shape]:
+        """The solids and the surfaces as one shape, which is what a
+        surface feature's picks are looked up in."""
+        held = [b for b in self.bodies + self.quilts if b.valid]
+        if not held:
+            return None
+        return held[0].shape if len(held) == 1 else kernel.compound(
+            [b.shape for b in held])
 
     def body(self, name: str) -> Optional[Body]:
         return next((b for b in self.bodies if b.name == name), None)
@@ -344,6 +375,13 @@ class BuildContext:
                 except Exception:
                     body.tags = None
             provenance.register(body.shape, body.tags)
+        for q in self.quilts:
+            if q.tags is not None and not q.tags.is_for(q.shape):
+                try:
+                    q.tags = q.tags.followed(q.shape)
+                except Exception:
+                    q.tags = None
+            provenance.register(q.shape, q.tags)
 
     def _merge(self, shape: TopoDS_Shape,
                tags: Optional["provenance.FaceTags"], tool: TopoDS_Shape,
@@ -379,6 +417,17 @@ class BuildContext:
         Solids selection does.  Without them, the solid the new material
         actually meets is the one that changes.
         """
+        if op == SURFACE:
+            from . import surfaces
+            sides = surfaces.sides_of(tool, tool_tags, feature_id)
+            tags = None
+            if tool_tags is not None and provenance.ENABLED:
+                try:
+                    tags = provenance.tag_quilt(sides, tool_tags, feature_id)
+                except Exception:       # as for a solid: no story, no harm
+                    tags = None
+            self.add_quilt(sides, name, tags)
+            return
         self.tools[feature_id] = (tool, op)
         if tool_tags is not None:
             self.tool_tags[feature_id] = tool_tags
@@ -1820,6 +1869,13 @@ class ExtrudeFeature(Feature):
 
     def build(self, ctx: BuildContext) -> None:
         square = None
+        if self.operation == SURFACE and not self.thin \
+                and not self.match_shape and not self.profiles:
+            from . import surfaces
+            line = surfaces.open_line(ctx, self)
+            if line is not None:
+                self._pushed(ctx, *line)
+                return
         if self.thin:
             profile, plane = self._thin_profile(ctx)
         elif self.match_shape:
@@ -1842,6 +1898,33 @@ class ExtrudeFeature(Feature):
         ctx.apply(tool, self.operation, self.id, name=self.body_name,
                   targets=self.solids,
                   tool_tags=self._roles(ctx, tool, plane, sign))
+
+    def _pushed(self, ctx: BuildContext, wire, plane) -> None:
+        """An open line pushed along the sketch's normal: a surface."""
+        from . import surfaces
+        way = -1.0 if self.reversed else 1.0
+        n = [way * c for c in plane.normal]
+        if self.extent not in ("distance", "symmetric", "asymmetric"):
+            raise FeatureError("%s: an open line is pushed a distance; pick "
+                               "a closed profile to run up to something"
+                               % self.name)
+        if abs(ctx.evaluate(self.taper, "%s taper" % self.name)) > 1e-9:
+            raise FeatureError("%s: an open line has no taper" % self.name)
+        size = ctx.evaluate(self.distance, "%s distance" % self.name)
+        back = {"symmetric": size / 2.0}.get(self.extent, 0.0)
+        if self.extent == "asymmetric":
+            back = ctx.evaluate(self.distance2, "%s distance" % self.name)
+            size += back
+        if abs(size) < 1e-9:
+            raise FeatureError("%s: the distance is nothing" % self.name)
+        made = surfaces.swept_line(wire, [c * size for c in n],
+                                   [-c * back for c in n])
+        try:
+            tags = provenance.tag_pushed(
+                made, self.id, ctx.sketches.get(self.sketch_id), plane, way)
+        except Exception:
+            tags = None
+        ctx.add_quilt(made, self.body_name, tags)
 
     def _fitted(self, ctx: BuildContext, profile):
         """The profile grown by the fit for a pocket, shrunk for a pad."""
@@ -2626,14 +2709,47 @@ def resolve_profile(ctx: BuildContext, profiles: ProfileSelection,
     return kernel.unify(merged), plane
 
 
+def _beside(plane: SketchPlane, points, radius: float, away: float):
+    """Spots next to each hole point, ``away`` along the plane's normal:
+    on its middle, and round it, where a hole that is there already has
+    left the material."""
+    n = plane.normal
+    for c in points:
+        yield [tuple(p + away * q for p, q in zip(plane.to_3d(
+            c.x + radius * dx, c.y + radius * dy), n))
+            for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))]
+
+
+def _material_side(shape: TopoDS_Shape, plane: SketchPlane, points,
+                   radius: float) -> int:
+    """Which side of the plane the material at the hole points is on: 1 along
+    its normal, -1 against it, 0 when it is on both, on neither, or the
+    points do not agree."""
+    inside = kernel.inside_test(shape)
+    votes = 0
+    for ahead, behind in zip(_beside(plane, points, radius * 1.02, 0.01),
+                             _beside(plane, points, radius * 1.02, -0.01)):
+        for a, b in zip(ahead, behind):
+            here = inside(a), inside(b)
+            if here[0] != here[1]:
+                votes += 1 if here[0] else -1
+                break
+    return (votes > 0) - (votes < 0)
+
+
 def _drill_direction(shape: Optional[TopoDS_Shape], plane: SketchPlane,
-                     flip: bool) -> Tuple[float, float, float]:
+                     flip: bool, points=(), radius: float = 0.0
+                     ) -> Tuple[float, float, float]:
     """Which way a hole should be drilled: into the material by default.
 
     Sketch planes can sit on either side of a body - the bottom face of a box
     has its normal pointing away from the solid - so picking the direction
     from the geometry beats picking it from the plane's normal.  ``flip``
     reverses whatever that comes out to be.
+
+    With ``points``, the hole's centres, it is the material there that
+    decides. How the body's box lies decides only when that says nothing:
+    an arm standing out of the face makes most of the box lie outside it.
     """
     n = plane.normal
     direction = tuple(-c for c in n)
@@ -2645,7 +2761,8 @@ def _drill_direction(shape: Optional[TopoDS_Shape], plane: SketchPlane,
         offsets = [plane.distance_to(c) for c in corners]
         above = sum(o for o in offsets if o > 0)
         below = -sum(o for o in offsets if o < 0)
-        if above > below:
+        side = _material_side(shape, plane, points, radius) if points else 0
+        if side > 0 or (not side and above > below):
             direction = n
 
     return tuple(-c for c in direction) if flip else direction
@@ -2673,8 +2790,15 @@ class RevolveFeature(Feature):
         return ids or ([self.sketch_id] if self.sketch_id else [])
 
     def build(self, ctx: BuildContext) -> None:
-        profile, plane = resolve_profile(ctx, self.profiles, self.name,
-                                        self.sketch_id)
+        line = None
+        if self.operation == SURFACE and not self.profiles:
+            from . import surfaces
+            line = surfaces.open_line(ctx, self)
+        if line is not None:
+            profile, plane = line
+        else:
+            profile, plane = resolve_profile(ctx, self.profiles, self.name,
+                                             self.sketch_id)
         angle = ctx.evaluate(self.angle, "%s angle" % self.name)
         if self.reversed:
             angle = -angle
@@ -2693,6 +2817,13 @@ class RevolveFeature(Feature):
         else:
             origin, axis_dir = (self._axis(sketch) if sketch is not None
                                 else (plane.origin, plane.xdir))
+        if line is not None:
+            try:
+                made = surfaces.turned_line(profile, origin, axis_dir, angle)
+            except KernelError as exc:
+                raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            ctx.add_quilt(made, self.body_name)
+            return
         try:
             tool, hist = kernel.revolve_h(profile, origin, axis_dir, angle)
         except KernelError as exc:
@@ -2822,8 +2953,18 @@ class CoilFeature(RevolveFeature):
                                spiral=self.method == "spiral")
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        tags = None
+        if self.operation == SURFACE:
+            # its ends are the profile again, at each end of the wire
+            size = sum(kernel.face_area(f) for f in kernel.faces(profile))
+            ends = [f for f in kernel.faces(tool)
+                    if plane_from_face(f) is not None
+                    and abs(kernel.face_area(f) - size) < 1e-3 * size]
+            tags = provenance.FaceTags(tool)
+            for f, end in zip(ends, ("start", "end")):
+                tags.add(f, "%d:%s" % (self.id, end))
         ctx.apply(tool, self.operation, self.id, name=self.body_name,
-                  targets=self.solids)
+                  targets=self.solids, tool_tags=tags)
 
     def summary(self) -> str:
         about = (self.axis[len(AXIS_PREFIX):]
@@ -3001,7 +3142,9 @@ class LoftFeature(Feature):
         if len(profiles) < 2:
             raise FeatureError("%s: pick at least two sections" % self.name)
 
-        if not self.closed and self.operation != NEW_BODY:
+        if self.operation == SURFACE:
+            pass                        # its ends are left open anyway
+        elif not self.closed and self.operation != NEW_BODY:
             raise FeatureError(
                 "%s: closed=false makes an open surface, which cannot %s a "
                 "solid; set closed=true (the default) to cap the ends"
@@ -3081,6 +3224,10 @@ class HoleFeature(Feature):
     cb_depth: str = "4"
     cs_angle: str = "90"
     flip: bool = False
+    # what decides which way it is drilled: the "material" at its points, or
+    # the "box" of the body, as holes saved before 0.6.6 have it (turned
+    # round by hand where that was wrong, so they keep it)
+    aims: str = "material"
     # the sketch points drilled, by id; none picked: every one it offers
     # unasked, its circles' centres and the points placed on their own
     points: List[int] = field(default_factory=list)
@@ -3123,7 +3270,9 @@ class HoleFeature(Feature):
             raise FeatureError("%s: diameter must be positive" % self.name)
 
         plane = sketch.plane
-        drill = _drill_direction(body, plane, self.flip)
+        drill = _drill_direction(
+            body, plane, self.flip,
+            centres if self.aims == "material" else (), dia / 2.0)
         reach = _through_all_reach(body, plane)
 
         if self.through:
@@ -3136,6 +3285,7 @@ class HoleFeature(Feature):
             back = 0.0
 
         tools = []
+        in_air = 0
         for c in centres:
             base = plane.to_3d(c.x, c.y)
             # a through hole starts well clear of the body on the near side
@@ -3184,6 +3334,9 @@ class HoleFeature(Feature):
                     away = tuple(-c * near for c in drill)
                     head = kernel.translate(head, away)
                     base = tuple(b + a for b, a in zip(base, away))
+            if head is not None and self._in_air(body, head, base, drill,
+                                                 dia / 2.0, ctx):
+                in_air += 1
             if head is not None:
                 tool = kernel.boolean(tool, head, "join")
                 layer = ctx.evaluate(self.bridge_layer,
@@ -3204,6 +3357,15 @@ class HoleFeature(Feature):
                         plane, drill, base))
                 except Exception:
                     pass
+
+        if in_air:
+            what = {"counterbore": "counterbore", "countersink":
+                    "countersink"}.get(self.hole_type, "recess")
+            ctx.log.append(
+                "%s: the %s%s cut%s nothing, there is no material where it "
+                "goes; flip drills from the other side" % (
+                    self.name, what, "" if in_air == 1 else
+                    "s of %d holes" % in_air, "s" if in_air == 1 else ""))
 
         # holes that run into each other are fine too: the cut takes each
         # as a tool of its own
@@ -3241,6 +3403,28 @@ class HoleFeature(Feature):
                         dia / 2.0, pitch, thread)
                     if m is not None:
                         self.marks.append(m.to_list())
+
+    def _in_air(self, body, head, base, drill, radius: float,
+                ctx: BuildContext) -> bool:
+        """Whether a head recess would remove nothing at all."""
+        from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+        axes = gp_Ax2(gp_Pnt(*base), gp_Dir(*drill))
+        u, v = axes.XDirection(), axes.YDirection()
+        out = radius + 0.3 * max(self._head_radius(ctx) - radius, 0.0)
+        inside = kernel.inside_test(body)
+        # nearly always one of these is in the material, and that is quick
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if inside((base[0] + out * (dx * u.X() + dy * v.X())
+                       + 0.01 * drill[0],
+                       base[1] + out * (dx * u.Y() + dy * v.Y())
+                       + 0.01 * drill[1],
+                       base[2] + out * (dx * u.Z() + dy * v.Z())
+                       + 0.01 * drill[2])):
+                return False
+        try:
+            return kernel.common_volume(body, head) < 1e-6
+        except KernelError:
+            return False
 
     def _nominal(self) -> float:
         from . import holes
@@ -3334,6 +3518,8 @@ class HoleFeature(Feature):
             "process": self.process, "bridge_layer": self.bridge_layer,
             **({"thread_depth": self.thread_depth}
                if self.thread_depth.strip() else {}),
+            # not written for an older hole: it saves as it was
+            **({"aims": self.aims} if self.aims != "box" else {}),
             **({"marks": [list(m) for m in self.marks]}
                if self.marks else {}),
         }
@@ -3358,6 +3544,7 @@ class HoleFeature(Feature):
         self.process = str(data.get("process", "print"))
         self.bridge_layer = str(data.get("bridge_layer", "0"))
         self.thread_depth = str(data.get("thread_depth") or "")
+        self.aims = str(data.get("aims") or "box")
         self.marks = [[float(c) for c in m] for m in data.get("marks") or []]
 
 
@@ -5096,9 +5283,10 @@ class DeleteBodyFeature(Feature):
         wanted = set(self.solids)
         if not wanted:
             raise FeatureError("%s: pick the solids to delete" % self.name)
-        before = len(ctx.bodies)
+        before = len(ctx.bodies) + len(ctx.quilts)
         ctx.bodies = [b for b in ctx.bodies if b.name not in wanted]
-        if len(ctx.bodies) == before:
+        ctx.quilts = [q for q in ctx.quilts if q.name not in wanted]
+        if len(ctx.bodies) + len(ctx.quilts) == before:
             raise FeatureError("%s: the solids it deletes are gone"
                                % self.name)
 
@@ -6457,6 +6645,11 @@ _bends = _sys.modules.get(__package__ + ".bendpart")
 if _bends is None or hasattr(_bends, "BEND_FEATURES"):
     from .bendpart import BEND_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in BEND_FEATURES})
+
+_quilts = _sys.modules.get(__package__ + ".surfacefeatures")
+if _quilts is None or hasattr(_quilts, "SURFACE_FEATURES"):
+    from .surfacefeatures import SURFACE_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in SURFACE_FEATURES})
 
 _space = _sys.modules.get(__package__ + ".sketch3d")
 if _space is None or hasattr(_space, "CURVE_FEATURES"):

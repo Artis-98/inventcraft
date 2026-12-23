@@ -3,12 +3,17 @@
 Inventor's Annotate tab puts the sizes on the model itself rather than on
 a drawing, which is what model based definition means: a shop that works
 from the 3D model reads them there.  Two kinds cover most of what is
-asked for, and are what is here:
+asked for, with geometric tolerances beside them:
 
 * a dimension: between two picks (faces, edges or corners), the length of
   a straight edge, or the diameter of a round edge or face;
 * a hole note: picked on the bore of a hole, the same note a drawing
-  gives it, Ø8 THRU or Ø6.6 DEPTH 12 CBORE Ø11 DEPTH 6.8.
+  gives it, Ø8 THRU or Ø6.6 DEPTH 12 CBORE Ø11 DEPTH 6.8;
+* a datum identifier: a letter on the face, edge or bore that is the
+  datum;
+* a feature control frame: what a face, edge or bore has to hold,
+  flatness 0.05 or position Ø0.2 to A and B, kept as text the way a
+  drawing's frame is ("position|Ø0.2|A|B").
 
 Each keeps what it was measured on as references, so it follows the part
 when the part changes, and says so when what it measured is gone rather
@@ -26,9 +31,13 @@ LINEAR = "linear"
 DIAMETER = "diameter"
 HOLE = "hole"
 NOTE = "note"
+FRAME = "frame"
+DATUM = "datum"
+GEOMETRIC = (FRAME, DATUM)
 
 KIND_LABELS = {LINEAR: "Dimension", DIAMETER: "Diameter",
-               HOLE: "Hole Note", NOTE: "Note"}
+               HOLE: "Hole Note", NOTE: "Note",
+               FRAME: "Feature Control Frame", DATUM: "Datum Identifier"}
 
 
 def _mm(value: float) -> str:
@@ -100,6 +109,132 @@ class ModelAnnotation:
         if self.tolerance:
             text += " " + self.tolerance
         return text
+
+
+# ---------------------------------------------------- geometric tolerances
+
+# letters nobody uses for a datum, as they read as 1 and 0 (ISO 5459)
+SKIPPED_LETTERS = "IOQ"
+
+
+def characteristics() -> List[str]:
+    from .drawing import GDT
+    return [key for key, _name, _glyph in GDT]
+
+
+def frame_text(characteristic: str, tolerance: Any,
+               datums: Sequence[str] = ()) -> str:
+    """A frame as it is stored.  Raises ValueError, saying what is wrong,
+    for one that says nothing a shop could check."""
+    key = str(characteristic or "").strip().lower().replace(" ", "_")
+    known = characteristics()
+    if key not in known:
+        raise ValueError("no characteristic %r: %s" % (
+            characteristic, ", ".join(known)))
+    zone = str(tolerance if tolerance is not None else "").strip()
+    zone = zone.replace("(M)", "Ⓜ").replace("(L)", "Ⓛ")
+    number = zone_value(zone)
+    if number is None or number <= 0:
+        raise ValueError("a frame needs a tolerance over 0, 0.1 or Ø0.1")
+    cells = [key, zone]
+    for datum in list(datums or ())[:3]:
+        text = str(datum).strip().upper()
+        text = text.replace("(M)", "Ⓜ").replace("(L)", "Ⓛ")
+        if text:
+            cells.append(text)
+    return "|".join(cells)
+
+
+def zone_value(zone: str) -> Optional[float]:
+    import re
+    found = re.search(r"\d*[.,]?\d+", zone or "")
+    return float(found.group(0).replace(",", ".")) if found else None
+
+
+def frame_parts(text: str) -> Tuple[str, str, List[str]]:
+    """(characteristic, tolerance, datums) of a stored frame."""
+    cells = [c.strip() for c in (text or "").split("|")]
+    return (cells[0] if cells else "", cells[1] if len(cells) > 1 else "",
+            [c for c in cells[2:] if c])
+
+
+def datum_letters(document) -> List[str]:
+    return [a.text for a in getattr(document, "annotations", None) or []
+            if a.kind == DATUM and a.text]
+
+
+def next_letter(document) -> str:
+    """The first datum letter the part does not use yet."""
+    used = set(datum_letters(document))
+    letters = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+               if c not in SKIPPED_LETTERS]
+    for text in letters + [a + b for a in letters for b in letters]:
+        if text not in used:
+            return text
+    return "A"
+
+
+def check_frames(document) -> List[str]:
+    """What is wrong with a part's frames and datums, a line for each:
+    one named that is not there, a letter given twice, a frame that needs
+    a datum and has none."""
+    import re
+    from .drawing import GDT
+    from .gdt import NEEDS_DATUM
+
+    names = {key: name for key, name, _glyph in GDT}
+    out: List[str] = []
+    letters = datum_letters(document)
+    for letter in sorted(set(letters)):
+        if letters.count(letter) > 1:
+            out.append("Datum %s is identified %d times"
+                       % (letter, letters.count(letter)))
+    for a in getattr(document, "annotations", None) or []:
+        if a.lost and a.kind in GEOMETRIC:
+            out.append("%s: what it stood on is gone" % a.label())
+        if a.kind != FRAME:
+            continue
+        key, _zone, datums = frame_parts(a.text)
+        for datum in datums:
+            for one in re.findall(r"[A-Z]+", datum):
+                if one not in letters:
+                    out.append("%s refers to datum %s, which this part "
+                               "does not identify" % (a.label(), one))
+        if key in NEEDS_DATUM and not datums and key != "position":
+            out.append("%s: %s needs a datum to be measured from"
+                       % (a.label(), names.get(key, key).lower()))
+    return out
+
+
+def _spot(pick) -> Tuple[float, float, float]:
+    """A point really on a face, edge or corner, for a leader to end on:
+    the middle of a face with a hole there is not."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+
+    if pick.ShapeType() == TopAbs_FACE:
+        from . import kernel
+        middle = kernel.shape_centre(pick)
+        hit = _nearest_on(pick, middle)
+        return hit if hit is not None else tuple(middle)
+    if pick.ShapeType() == TopAbs_EDGE:
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(pick))
+        p = curve.Value((curve.FirstParameter()
+                         + curve.LastParameter()) / 2.0)
+    else:
+        p = BRep_Tool.Pnt_s(TopoDS.Vertex_s(pick))
+    return (p.X(), p.Y(), p.Z())
+
+
+def _nearest_on(shape, point) -> Optional[Tuple[float, float, float]]:
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.gp import gp_Pnt
+
+    found = _closest(shape, BRepBuilderAPI_MakeVertex(
+        gp_Pnt(*[float(c) for c in point])).Vertex())
+    return found[1] if found else None
 
 
 def capture(shape, picks: Sequence[Any]) -> Tuple[List[Dict[str, Any]],
@@ -227,7 +362,18 @@ def evaluate(annotation: ModelAnnotation, shape,
         return annotation
 
     try:
-        if annotation.kind == LINEAR and len(found) == 2:
+        if annotation.kind in GEOMETRIC:
+            at = _spot(found[0])
+            annotation.points = [at]
+            annotation.anchor = at
+            if annotation.kind == DATUM:
+                annotation.display = annotation.text or "A"
+            else:
+                from .drawing import fcf_cells
+                annotation.display = " ".join(fcf_cells(annotation.text))
+                annotation.value = zone_value(
+                    frame_parts(annotation.text)[1]) or 0.0
+        elif annotation.kind == LINEAR and len(found) == 2:
             measured = _closest(found[0], found[1])
             if measured is None:
                 raise ValueError("no distance")
@@ -310,6 +456,25 @@ def evaluate_all(document) -> int:
         evaluate(annotation, document.shape, document)
         lost += annotation.lost
     return lost
+
+
+def clear_of(annotation: ModelAnnotation,
+             others: Sequence[ModelAnnotation]) -> None:
+    """Move a new annotation's text further out while another's is where
+    it would go: two frames on one face stand one beyond the other."""
+    reach = math.sqrt(sum(c * c for c in annotation.offset))
+    if reach < 1e-9:
+        return
+    step = [c * 0.7 for c in annotation.offset]
+
+    def spot(note):
+        return [note.anchor[i] + note.offset[i] for i in range(3)]
+    taken = [spot(o) for o in others if o is not annotation and not o.lost]
+    for _ in range(12):
+        if all(math.dist(spot(annotation), t) > reach * 0.5 for t in taken):
+            return
+        annotation.offset = [annotation.offset[i] + step[i]
+                             for i in range(3)]
 
 
 def default_offset(annotation: ModelAnnotation, shape,

@@ -61,7 +61,7 @@ Guides are resources: ic://guide/workflow first, ic://guide the list
 skeleton, assemblies, drawings, model-states, branches, explore, import,
 safety, errors). Prompts (design-part, ...) walk whole jobs. Assemblies: place_component(),
 constrain(), assembly_check(), bom(). Variants: model_states(), branch(),
-evaluate(), optimise(). STEP to a tree: recognize(), parametrize().
+evaluate(), optimise(). Does it hold: simulate(). STEP to a tree: recognize(), parametrize().
 Exploded views and assembly PDFs: read ic://guide/making. If explode()
 and manual() are missing, start the server with --tools +making. For
 individual instruction views, start with --tools +making,+drawing.
@@ -566,10 +566,13 @@ async def export(ctx: Context, path: str, doc: str = "",
                  overwrite: bool = False, confirm: bool = False,
                  attach: bool = False, frame: str = "",
                  about: str = "",
-                 publish: Optional[Dict[str, Any]] = None) -> Any:
+                 publish: Optional[Dict[str, Any]] = None,
+                 schema: str = "") -> Any:
     """Export the solid to STEP, STL, 3MF, GLB (web pages, in colour), IGES or BREP, chosen by the
     extension of the absolute path (STEP and 3MF keep each solid's name
-    and colour); an assembly also to .urdf (a robot for
+    and colour, and a part's model_annotation sizes, datums and tolerance
+    frames, which makes it AP242; schema AP214 or AP242 says which
+    instead); an assembly also to .urdf (a robot for
     ROS and Gazebo: a link per component with its mesh, mass and inertia,
     meshes in a folder beside it). attach=true also sends the file back in
     the answer (up to 8 MB), for a client on another machine that cannot
@@ -589,7 +592,7 @@ async def export(ctx: Context, path: str, doc: str = "",
         return bad
     result = await _blocking("export", path=path, doc=doc or None,
                              overwrite=overwrite, frame=frame, about=about,
-                             publish=publish)
+                             publish=publish, schema=schema)
     return _attached(result, path) if attach else result
 
 
@@ -2407,16 +2410,25 @@ def model_annotation(action: str = "list", doc: str = "",
                      name: Optional[str] = None,
                      offset: Optional[List[float]] = None,
                      visible: Optional[bool] = None,
-                     hole_note: bool = False) -> Any:
-    """Dimensions and hole notes on the 3D part itself (model based
+                     hole_note: bool = False, datum: str = "",
+                     characteristic: str = "",
+                     datums: Optional[List[str]] = None) -> Any:
+    """Dimensions, datums, tolerance frames and hole notes on the 3D part itself (model based
     definition, the part's Annotate tab), kept on references so they
     follow the part. action: list; add {refs: one round edge or face (a
     diameter), one straight edge (its length) or two (the distance
     between); hole_note=true on a bore gives its note, "4x Ø6.6 THRU";
-    text ("<>" stands for the measured value), tolerance, name}; edit
-    {annotation, text?, tolerance?, name?, offset [x,y,z]?, visible?};
+    text ("<>" stands for the measured value), tolerance "±0.1",
+    "+0.2/-0.1" or "H7", name}, or on one face or edge datum="A", or
+    characteristic (flatness, straightness, circularity, cylindricity,
+    profile_line, profile_surface, parallelism, perpendicularity,
+    angularity, position, concentricity, symmetry, runout, total_runout)
+    with tolerance "0.1" or "Ø0.2" ("(M)" after it: at maximum material)
+    and datums ["A","B"]; edit {annotation, text?, tolerance?, name?,
+    offset [x,y,z]?, visible?, datum?, characteristic?, datums?};
     remove {annotation}; show / hide (all of them). A drawing view shows
-    them with drawing_tool(action="retrieve").
+    them with drawing_tool(action="retrieve"), and STEP carries them both
+    ways. problems in the answer: a frame naming a datum nobody placed.
 
     Comments people pin to faces, in parts and assemblies: comments (read
     them, what the user wants changed is often here); comment {text, refs:
@@ -2426,9 +2438,56 @@ def model_annotation(action: str = "list", doc: str = "",
     return _call("model_annotation", action=action, doc=doc or None,
                  refs=refs, annotation=annotation, text=text,
                  tolerance=tolerance, name=name, offset=offset,
-                 visible=visible, hole_note=hole_note,
+                 visible=visible, hole_note=hole_note, datum=datum,
+                 characteristic=characteristic, datums=datums,
                  expected_revision=None if action in ("list", "comments")
                  else _changing(doc))
+
+
+@server.tool(annotations=CHANGE)
+def simulate(action: str = "run", doc: str = "", study: str = "",
+             supports: Optional[List[Dict[str, Any]]] = None,
+             loads: Optional[List[Dict[str, Any]]] = None,
+             gravity: Any = None, fineness: Optional[float] = None,
+             refine: Optional[int] = None,
+             leave_out: Optional[List[str]] = None, show: str = "mises",
+             view: Any = "iso", scale: Optional[float] = None,
+             width: int = 800, height: int = 600,
+             picture: bool = True) -> Any:
+    """Static stress analysis (FEA) of a part or a whole assembly: does it
+    hold, where is it worst, how far does it bend. Say what holds it and
+    what pushes on it; get the highest stress, safety factor against
+    yield, displacement, reactions, which parts are connected, and a
+    stress picture. The study is kept with the document, where the user
+    opens it under Environments, Static Simulation.
+
+    action: run (sets what is given, then solves), set, list, remove.
+    supports [{kind: fixed | pin (a round face; holds: any of radial,
+    axial, tangential) | frictionless (slides along its face), refs:
+    [faces or edges; in an assembly "Bracket:1/<ref>"], name?}].
+    loads [{kind: force N | pressure MPa | moment N m | bearing N (a shaft
+    pressing in its hole), refs, value (number or expression), direction
+    [x,y,z] or "-Z" (left out: into the face), flip?, name?}].
+    gravity true, or which way is down. fineness 1 suits the model, 2 is
+    elements half the size. refine 1 to 4: finer until the stress settles.
+    leave_out: components not to include.
+    show: mises, first, third, displacement, x, y, z or safety; scale:
+    how much the bending is exaggerated (0 none, left out: to be seen).
+
+    Set materials first. Touching parts count as fully welded. Read
+    ic://guide/simulation before trusting a number."""
+    result = _call("simulate", action=action, doc=doc or None, study=study,
+                   supports=supports, loads=loads, gravity=gravity,
+                   fineness=fineness, refine=refine, leave_out=leave_out,
+                   show=show, view=view, scale=scale,
+                   width=min(int(width), safety.MAX_IMAGE_SIDE),
+                   height=min(int(height), safety.MAX_IMAGE_SIDE),
+                   picture_too=picture,
+                   expected_revision=None if action == "list"
+                   else _changing(doc))
+    if isinstance(result, dict) and "png_base64" in result:
+        return _picture(result)
+    return result
 
 
 @server.tool(annotations=CHANGE)
@@ -3108,7 +3167,9 @@ def drawing_projected_view(parent: str, doc: str = "", place: str = "",
     undoable change. place is where it stands on the sheet: right, left,
     above, below (an orthographic view, level or in line with the parent)
     or iso (an isometric in the corner the others leave; corner says which:
-    below-right, above-right...). Which view results follows the drawing's
+    below-right, above-right...). shows="iso" is seen from above whichever
+    corner it stands in; place="iso" is seen from the corner itself, so
+    from underneath in a lower one; `seen_from` answers which. Which view results follows the drawing's
     standard (first angle puts the right-hand view on the left), so ask for
     what you want with shows="top" | "bottom" | "left" | "right" | "front"
     | "back" | "iso" instead, and the answer's `looks` says what you got.

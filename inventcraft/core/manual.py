@@ -1127,11 +1127,9 @@ def _words_in_the_way(doc, sheet, views):
         out += [(sheet.name, name, what) for what, there in solid
                 if over(box, there)]
         for title, v, there in views:
-            # a dimension's own number is read across its own view's lines
-            # often enough; a note's words, and anything on another view
-            # than its own, are not meant to be there
-            if (v.id == on and kind not in (dwg.NOTE, dwg.LEADER)) \
-                    or not over(box, there):
+            # the label under a view is off it; anything else written over
+            # a drawn line, a dimension's number too, is hard to read
+            if (v.id == on and not kind) or not over(box, there):
                 continue
             inner = (box[0] + 0.3 - v.x, box[1] + 0.3 - v.y,
                      box[2] - 0.3 - v.x, box[3] - 0.3 - v.y)
@@ -1139,7 +1137,43 @@ def _words_in_the_way(doc, sheet, views):
                    and _crosses(line.points, inner)
                    for line in getattr(v.projection, "lines", ())):
                 out.append((sheet.name, name, "the lines of " + title))
+    said = {(b, c) for _a, b, c in out}
+    out += [(sheet.name, b, c) for b, c in _dimension_lines(
+        doc, sheet, views) if (b, c) not in said]
     return out
+
+
+def _dimension_lines(doc, sheet, views):
+    """Dimensions whose own line runs over the part in place of beside it:
+    along one of its lines, or across them. Where it ends, on what it
+    measures, is where it belongs."""
+    out = []
+    for note in sheet.annotations:
+        if note.kind not in (dwg.LINEAR, dwg.ALIGNED) \
+                or len(note.points) < 2:
+            continue
+        for title, v, _box in views:
+            if v.id != note.view:
+                continue
+            a, b, _at = dwg.dimension_line(note)
+            long = math.hypot(b[0] - a[0], b[1] - a[1])
+            if long < 4.0:
+                continue
+            ux, uy = (b[0] - a[0]) / long, (b[1] - a[1]) / long
+            # a strip as thin as the line, short of its arrows
+            if any(line.kind in (hlr.VISIBLE, hlr.CUT)
+                   and _meets_strip(line.points, a, (ux, uy), long)
+                   for line in getattr(v.projection, "lines", ())):
+                out.append(("the dimension %s" % note.caption(
+                    doc.view_scale(sheet, v)), "the lines of " + title))
+    return out
+
+
+def _meets_strip(points, a, u, long, half=0.3, ends=1.5) -> bool:
+    """Whether a drawn line meets the strip along a dimension's line."""
+    turned = [((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1],
+               (p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]) for p in points]
+    return _crosses(turned, (ends, -half, long - ends, half))
 
 
 def keep_on_sheet(sheet, note) -> bool:

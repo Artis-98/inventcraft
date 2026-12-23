@@ -45,6 +45,8 @@ class ExportOptions:
     dpi: int = 300               # a picture's sharpness
     stl_quality: str = "fine"    # coarse, fine or very fine
     frame: str = ""              # the UCS its zero and axes are, "" the part's
+    said: str = ""               # what a STEP took along, once written
+    schema: str = ""             # a STEP's AP214 or AP242, "" as it needs
 
     def describe(self, kind: str) -> str:
         text = self._describe(kind)
@@ -53,6 +55,8 @@ class ExportOptions:
         return text
 
     def _describe(self, kind: str) -> str:
+        if kind == "step" and self.schema:
+            return "The whole model, exactly, as %s." % self.schema
         if kind in ("step", "iges", "brep"):
             return "The whole model, exactly."
         if kind == "icpart":
@@ -176,6 +180,26 @@ class OptionsDialog(QtWidgets.QDialog):
                 options.stl_quality)))
             v.addRow("Quality", self.quality)
             form.addWidget(box)
+        elif kind == "step":
+            box = QtWidgets.QGroupBox("Application Protocol")
+            v = QtWidgets.QVBoxLayout(box)
+            self.schema = QtWidgets.QComboBox()
+            for key, label in (
+                    ("", "Automatic"),
+                    ("AP214", "AP214, shapes, names and colours"),
+                    ("AP242", "AP242, with tolerances and datums")):
+                self.schema.addItem(label, key)
+            self.schema.setCurrentIndex(max(0, self.schema.findData(
+                options.schema)))
+            v.addWidget(self.schema)
+            note = QtWidgets.QLabel(
+                "Automatic writes AP242 when the model has dimensions, "
+                "datums or tolerance frames on it, and AP214, which every "
+                "program reads, when it has none.")
+            note.setWordWrap(True)
+            note.setProperty("hint", True)
+            v.addWidget(note)
+            form.addWidget(box)
         elif not (frames and kind in FRAMED):
             form.addWidget(QtWidgets.QLabel(
                 "%s keeps the model exactly: nothing to choose."
@@ -209,6 +233,8 @@ class OptionsDialog(QtWidgets.QDialog):
                 o.dpi = int(self.dpi.currentData())
         elif self.kind in ("stl", "glb"):
             o.stl_quality = self.quality.currentData()
+        elif self.kind == "step":
+            o.schema = self.schema.currentData() or ""
         if self.frame is not None:
             o.frame = self.frame.currentData() or ""
         self.accept()
@@ -401,7 +427,9 @@ def write_shape(shape, path: str, kind: str, options: ExportOptions,
             if frame is None:
                 raise ValueError("%s is not in the part any more"
                                  % options.frame)
-        fileio.write_step_document(document, path, frame)
+        report = fileio.write_step_document(document, path, frame,
+                                            options.schema)
+        options.said = report.line()
         return path
     if options.frame:
         from ..core import kernel

@@ -129,6 +129,7 @@ TAB_VIEW = "View"
 # what Inventor keeps under Environments, and Studio's own tab while in it
 TAB_ENVIRONMENTS = "Environments"
 TAB_STUDIO = "Studio"
+TAB_SIMULATION = "Simulation"
 # Inventor's: what goes to and fro with other people
 TAB_COLLABORATE = "Collaborate"
 # what plugins add: a panel per plugin with its builders
@@ -137,7 +138,8 @@ TAB_PLUGINS = "Plugins"
 # which ribbon tabs belong to which kind of document
 # in Inventor's order, ours among them where they belong
 PART_TABS = (TAB_MODEL, TAB_PRINT, TAB_MODEL_ANNOTATE, TAB_INSPECT,
-             TAB_TOOLS, TAB_MANAGE, TAB_VIEW, TAB_PLUGINS, TAB_COLLABORATE)
+             TAB_TOOLS, TAB_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_PLUGINS,
+             TAB_COLLABORATE)
 ASSEMBLY_TABS = (TAB_ASSEMBLE, TAB_DESIGN, TAB_ASM_MODEL, TAB_FRAME,
                  TAB_EXPLODE, TAB_INSPECT, TAB_TOOLS, TAB_ASM_MANAGE,
                  TAB_VIEW, TAB_ENVIRONMENTS, TAB_PLUGINS, TAB_COLLABORATE)
@@ -454,6 +456,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # width above the docks, the way Inventor lays its ribbon out.
         self.ribbon = Ribbon(self)
         self.ribbon.suggest_button.clicked.connect(self.send_feedback)
+        self.ribbon.chat_button.clicked.connect(self.toggle_chat)
         # every command by name, typed: up in the title row's right, by
         # the window buttons, as Inventor has its search
         from .command_search import CommandSearch
@@ -516,6 +519,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.start_page.new_requested.connect(self._start_new)
         self.start_page.open_requested.connect(self.open_document)
         self.start_page.open_path_requested.connect(self.open_path)
+        self.start_page.describe_requested.connect(self.describe_model)
 
         self._build_ribbon()
         self._build_docks()
@@ -812,6 +816,9 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Take solids out of a multibody part, as a step in "
                         "the tree").clicked.connect(
             lambda: self.new_feature(DeleteBodyFeature))
+
+        from .surface_ui import add_panel
+        add_panel(self, model)
 
         self._work_and_pattern(model)
         # on Sheet Metal as well, where Inventor has them
@@ -1709,6 +1716,19 @@ class MainWindow(QtWidgets.QMainWindow):
                       "The note a drawing gives a hole, on the model: click "
                       "its bore").clicked.connect(
             lambda: self.model_annotate.start("hole"))
+        panel = annotate.add_panel("Geometric Annotations")
+        panel.add_big("an_fcf", "Feature\nControl Frame",
+                      "What a face, an edge or a bore has to hold: click "
+                      "it, then its tolerance and datums").clicked.connect(
+            lambda: self.model_annotate.start("frame"))
+        panel.add_small("an_datum", "Datum Identifier",
+                        "Click the face or the edge that is the datum, "
+                        "then its letter").clicked.connect(
+            lambda: self.model_annotate.start("datum"))
+        panel.add_small("gdt_check", "GD&T Check",
+                        "Every datum a frame names is there, and each "
+                        "letter given once").clicked.connect(
+            lambda: self.model_annotate.check())
         panel = annotate.add_panel("Visibility")
         panel.add_small("view_visible", "Show / Hide",
                         "Show or hide every annotation on this part"
@@ -2173,6 +2193,7 @@ class MainWindow(QtWidgets.QMainWindow):
             TAB_CAM, TAB_DRAWING, TAB_ANNOTATE, TAB_DRAWING_TOOLS,
             TAB_DRAWING_MANAGE, TAB_INSPECT, TAB_TOOLS, TAB_MANAGE,
             TAB_ASM_MANAGE, TAB_VIEW, TAB_ENVIRONMENTS, TAB_STUDIO,
+            TAB_SIMULATION,
             TAB_PLUGINS, TAB_COLLABORATE))
 
     def update_mass(self) -> None:
@@ -2355,10 +2376,11 @@ class MainWindow(QtWidgets.QMainWindow):
         from .studio_ui import Studio
         self.studio = Studio(self)
         begin = r.add_tab(TAB_ENVIRONMENTS).add_panel("Begin")
-        begin.add_big("studio", "Studio", "Animate the assembly on a "
-                      "timeline: constraints within their limits, "
-                      "components, fades and the camera; and render it"
-                      ).clicked.connect(lambda: self.studio.enter())
+        self._studio_button = begin.add_big(
+            "studio", "Studio", "Animate the assembly on a "
+            "timeline: constraints within their limits, "
+            "components, fades and the camera; and render it")
+        self._studio_button.clicked.connect(lambda: self.studio.enter())
         tab = r.add_tab(TAB_STUDIO)
         panel = tab.add_panel("Render")
         panel.add_big("render", "Render\nImage", "A picture of the assembly "
@@ -2403,6 +2425,50 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("finish", "Finish\nStudio", "Back to the assembly, "
                       "everything where it was").clicked.connect(
             lambda: self.studio.leave())
+        self._build_simulation(r, begin)
+
+    def _build_simulation(self, r, begin) -> None:
+        """Static simulation, an environment like Studio."""
+        from .simulation_ui import ICONS, WHAT, Simulation
+        from ..simulation import study as core
+        sim = self.simulation = Simulation(self)
+        begin.add_big("simulation", "Static\nSimulation", "What the model "
+                      "does under load: held and pushed where you say, its "
+                      "stresses and how far it bends"
+                      ).clicked.connect(lambda: sim.enter())
+        tab = r.add_tab(TAB_SIMULATION)
+        panel = tab.add_panel("Manage")
+        panel.add_big("new", "Create\nStudy", "Another study of this model"
+                      ).clicked.connect(lambda: sim.new())
+        panel.add_small("rename", "Rename", "Rename the study"
+                        ).clicked.connect(lambda: sim.rename())
+        panel.add_small("delete", "Delete Study", "Delete the study shown"
+                        ).clicked.connect(lambda: sim.delete_study())
+        for title, kinds in (("Constraints", core.CONSTRAINTS),
+                             ("Loads", core.LOADS)):
+            panel = tab.add_panel(title)
+            for i, kind in enumerate(kinds):
+                add = panel.add_big if not i else panel.add_small
+                add(ICONS[kind], core.LABELS[kind], WHAT[kind]
+                    ).clicked.connect(lambda _c=False, k=kind: sim.add(k))
+            if title == "Loads":
+                panel.add_small("sim_gravity", "Gravity", "The model's own "
+                                "weight, and which way is down"
+                                ).clicked.connect(lambda: sim.gravity())
+        panel = tab.add_panel("Mesh")
+        panel.add_big("sim_mesh", "Mesh\nSettings", "How fine the model is "
+                      "divided, and whether to go finer until the answer "
+                      "settles").clicked.connect(lambda: sim.settings())
+        panel = tab.add_panel("Solve")
+        panel.add_big("sim_run", "Simulate", "Work it out"
+                      ).clicked.connect(lambda: sim.simulate())
+        panel = tab.add_panel("Result")
+        panel.add_big("sim_result", "Show\nResult", "The colours, or the "
+                      "model as it is").clicked.connect(
+            lambda: sim.toggle_result())
+        panel = tab.add_panel_right("Exit")
+        panel.add_big("finish", "Finish\nSimulation", "Back to the model"
+                      ).clicked.connect(lambda: sim.leave())
 
     def render_picture(self) -> None:
         """Ray trace what is on screen into a picture, to look at and save."""
@@ -2451,6 +2517,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item("properties", "icProperties...", "", self.show_properties)
         item("projects", "Design Assistant...", "",
              self.show_design_assistant)
+        item("ai_chat", "AI Chat...", "", self.show_chat)
         item("export_pdf", "Datasheet...", "", self.write_datasheet)
         item("projects", "Projects...", "", self.choose_project)
         item("preferences", "Application Options...", "",
@@ -2762,7 +2829,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.rebuild()
         elif self.document is not None:
             self.viewport.set_shape(
-                self.document.visible_shape(), keep_camera=True,
+                self.document.shown_shape(), keep_camera=True,
                 appearance=self.document.material_appearance)
         self.properties.update_from(self._material_target())
         self.material_bar.set_document(self._material_target())
@@ -3558,7 +3625,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _set_workspace(self, doc_type: str) -> None:
         """Point the ribbon, the browser and the viewport at one document kind."""
         self.studio.leave()
+        self.simulation.leave()
         self.ribbon.set_tab_visible(TAB_STUDIO, False)
+        self.ribbon.set_tab_visible(TAB_SIMULATION, False)
         wanted = {fileformat.ASSEMBLY: ASSEMBLY_TABS,
                   fileformat.CAM: CAM_TABS,
                   fileformat.DRAWING: DRAWING_TABS}.get(doc_type, PART_TABS)
@@ -3573,6 +3642,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ribbon.set_tab_visible(TAB_SHEET, sheet)
         self.ribbon.show_tab(TAB_SHEET if sheet else wanted[0])
         part = doc_type == fileformat.PART
+        self._studio_button.setVisible(not part)
         for panel in getattr(self, "_part_only_panels", []):
             panel.setVisible(part)
         for button in getattr(self, "_part_only_buttons", []):
@@ -4335,7 +4405,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ribbon.set_tab_visible(TAB_FLAT, False)
             self.status_message.setStyleSheet("color: %s;" % C.error)
             self.status_message.setText("The flat pattern failed: %s" % exc)
-            self.viewport.set_shape(self.document.visible_shape(),
+            self.viewport.set_shape(self.document.shown_shape(),
                                     keep_camera=keep_camera,
                                     appearance=self.document
                                     .material_appearance)
@@ -4837,8 +4907,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     QtWidgets.QMessageBox.critical(self, "Save failed",
                                                    str(exc))
                     return False
-                self.status_message.setText(
-                    "Saved a copy as %s" % os.path.basename(chosen))
+                self.status_message.setText("Saved a copy as %s%s" % (
+                    os.path.basename(chosen),
+                    ", with " + options.said if options.said else ""))
                 return True
             path = chosen
         elif as_new and isinstance(document, AssemblyDocument):
@@ -5273,6 +5344,24 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Import", report.message)
             return
         self._check_import_size(feature)
+        if not up_from and not simplify:
+            said = self._adopt_annotations(path)
+            if said:
+                self.status_message.setText("Imported, with %s." % said)
+
+    def _adopt_annotations(self, path: str) -> str:
+        """The sizes, datums and tolerances of a STEP file just brought in,
+        put on the part; in words, "" for none."""
+        from ..core import stepgdt
+        try:
+            report = stepgdt.adopt(self.document, path)
+        except Exception:                               # noqa: BLE001
+            return ""
+        if report.carried:
+            self._draw_visible_sketches()
+            self.viewport.redraw()
+            self._refresh_trees()
+        return report.line()
 
     def import_mesh(self, path: str) -> Optional[ImportFeature]:
         """An STL, OBJ or 3MF into the part: how many triangles to keep, as
@@ -5370,8 +5459,10 @@ class MainWindow(QtWidgets.QMainWindow):
         report = self.rebuild(keep_camera=False)
         if not report.ok:
             QtWidgets.QMessageBox.warning(self, "Open", report.message)
+        said = self._adopt_annotations(path) if report.ok else ""
         self.status_message.setText(
-            "Opened %s as a part. Save it to keep it." % os.path.basename(path))
+            "Opened %s as a part%s. Save it to keep it."
+            % (os.path.basename(path), ", with " + said if said else ""))
         return True
 
     def open_plugin_format(self, path: str) -> bool:
@@ -5601,7 +5692,9 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:                        # noqa: BLE001
             QtWidgets.QMessageBox.critical(self, "Export failed", str(exc))
             return
-        self.status_message.setText("Exported %s" % os.path.basename(path))
+        self.status_message.setText("Exported %s%s" % (
+            os.path.basename(path),
+            ", with " + options.said if options.said else ""))
 
     def _ucs_frames(self) -> list:
         """The part's coordinate systems, for a file to be written in."""
@@ -5699,7 +5792,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._show_flat(keep_camera)
         elif not self._feature_preview(keep_camera):
             self.viewport.set_shape(
-                self.document.visible_shape(), keep_camera=keep_camera,
+                self.document.shown_shape(), keep_camera=keep_camera,
                 appearance=self.document.material_appearance)
         self._draw_visible_planes()
         self._draw_visible_sketches()
@@ -5727,6 +5820,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_update_button()
         self.run_rules()
         self.draw_cog()
+        self.simulation.model_changed()
 
     # -- View, Centre of Gravity ------------------------------------------------
 
@@ -5797,7 +5891,7 @@ class MainWindow(QtWidgets.QMainWindow):
         be clicked again to drop it.
         """
         base = getattr(self, "_preview_base", None)
-        return base if base is not None else self.document.shape
+        return base if base is not None else self.document.everything
 
     def _refresh_trees(self) -> None:
         """The part's tree, and while it is edited in place the assembly's
@@ -5917,6 +6011,11 @@ class MainWindow(QtWidgets.QMainWindow):
         hidden = getattr(self.document, "hidden_bodies", set())
         before = [(n, s) for n, s in parts["before"] if n not in hidden]
         after = [(n, s) for n, s in parts["after"] if n not in hidden]
+        quilts = [s for n, s in parts.get("quilts_before") or []
+                  if n not in hidden]
+        # a surface it makes or changes, over the ones there were
+        fresh = [s for _n, s in parts.get("quilts_after") or []
+                 if not any(s.IsSame(q) for q in quilts)]
         ghosts = []
         tool = parts.get("tool")
         if tool is not None and tool[0] is not None:
@@ -5929,10 +6028,12 @@ class MainWindow(QtWidgets.QMainWindow):
             ghosts = self._preview_differences(before, after)
             if ghosts is None:
                 return False
+            ghosts = list(ghosts) + [(s, self.PREVIEW_ADD) for s in fresh]
         if not ghosts:
             return False
-        base = (kernel.compound([s for _n, s in before]) if len(before) > 1
-                else before[0][1] if before else None)
+        there = [s for _n, s in before] + quilts
+        base = (kernel.compound(there) if len(there) > 1
+                else there[0] if there else None)
         self._preview_base = base
         vp.set_shape(base, keep_camera=keep_camera,
                      appearance=self.document.material_appearance)
@@ -5985,7 +6086,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _preview_picks(self, feature, base) -> None:
         """The edges or faces a feature works on, picked out on the base."""
-        refs = getattr(feature, "refs", None)
+        refs = next((r for r in (getattr(feature, k, None) for k in
+                                 ("refs", "edges", "faces"))
+                     if r is not None and hasattr(r, "resolve_all")), None)
         if base is None or refs is None or not len(refs):
             return
         try:
@@ -6305,12 +6408,14 @@ class MainWindow(QtWidgets.QMainWindow):
             return [(s, c) for _n, s, c in separate.part(document)]
         own = getattr(document, "body_colours", None) or {}
         looks = getattr(document, "body_appearances", None) or {}
+        quilts = [(q.shape, C.surface) for q in
+                  getattr(document, "quilts", None) or [] if q.valid]
         if not own and not looks:
-            return []
+            return quilts
         # a colour of its own, or its own appearance's (Save Copy As Part)
         return [(b.shape, document.colour_of(b.name))
                 for b in document.bodies
-                if b.valid and (b.name in own or b.name in looks)]
+                if b.valid and (b.name in own or b.name in looks)] + quilts
 
     def _body_textures(self):
         """Solids with an appearance of their own that has a picture, for
@@ -6329,6 +6434,14 @@ class MainWindow(QtWidgets.QMainWindow):
             look = document.appearance_of(b.name)
             if look is not None and look.pictured:
                 out.append((b.shape, look))
+        if getattr(document, "quilts", None) and not looks and not (
+                getattr(document, "body_colours", None)):
+            # only the surfaces are painted: the solids keep the look of
+            # the part's own material
+            look = document.material_appearance
+            solids = document.visible_shape()
+            if solids is not None and look is not None and look.pictured:
+                out.append((solids, look))
         return out
 
     def set_separate_colours(self, mode: str) -> None:
@@ -6344,7 +6457,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             self.assembly_ui.show_components(keep_camera=True)
         else:
-            self.viewport.set_shape(doc.visible_shape(), keep_camera=True,
+            self.viewport.set_shape(doc.shown_shape(), keep_camera=True,
                                     appearance=doc.material_appearance)
             self._draw_visible_sketches()
         self._sync_separate()
@@ -6367,7 +6480,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def redisplay_body_colours(self) -> None:
         document = self.active_document
-        self.viewport.set_shape(document.visible_shape(), keep_camera=True,
+        self.viewport.set_shape(document.shown_shape(), keep_camera=True,
                                 appearance=document.material_appearance)
         if self.in_part:
             self._draw_visible_sketches()
@@ -7783,7 +7896,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.rollback_index = self.document.index_of(feature.id)
         self.document.rebuild()
         self.viewport.set_shape(
-            self.document.visible_shape(), keep_camera=True,
+            self.document.shown_shape(), keep_camera=True,
             appearance=self.document.material_appearance)
         self._refresh_trees()
         self._pending_plane_pick = True
@@ -7881,7 +7994,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.document.rollback_index = self.document.index_of(feature_id) + 1
         self.document.rebuild()
         self.viewport.set_shape(
-            self.document.visible_shape(), keep_camera=True,
+            self.document.shown_shape(), keep_camera=True,
             appearance=self.document.material_appearance)
 
         # where the camera was, to go back to when the sketch is finished
@@ -9355,6 +9468,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.assembly.undo():
                 self.assembly_ui.rebuild()
+                self.simulation.model_changed()
                 self.status_message.setText("Undo")
             return
         # inside a sketch, undo steps back through sketch edits; it should
@@ -9385,6 +9499,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             if self.assembly.redo():
                 self.assembly_ui.rebuild()
+                self.simulation.model_changed()
                 self.status_message.setText("Redo")
             return
         if self.editor.active:
@@ -9406,6 +9521,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         # cancel the innermost operation first; Esc never leaves a sketch
         if self.comments.stop():
+            return
+        if self.simulation.active:
+            if self.simulation.dialog is not None:
+                self.simulation.dialog.close()
             return
         if self.in_drawing:
             # placing views stops, or the selection on the sheet goes
@@ -9774,6 +9893,22 @@ class MainWindow(QtWidgets.QMainWindow):
     def _rules_dock_shown(self, visible: bool) -> None:
         if visible:
             self.rules_panel.set_document(self.active_document)
+
+    def show_chat(self):
+        """Open the AI Chat panel."""
+        from . import chat_ui
+        return chat_ui.show(self)
+
+    def toggle_chat(self) -> None:
+        chat = getattr(self, "chat_dock", None)
+        if chat is not None and chat.isVisible():
+            chat.hide()
+        else:
+            self.show_chat()
+
+    def describe_model(self, text: str) -> None:
+        """A description written on the start page, to be built."""
+        self.show_chat().start(text)
 
     def show_rules(self) -> None:
         """Open the icLogic panel on whatever document is in front."""
@@ -10694,7 +10829,7 @@ class MainWindow(QtWidgets.QMainWindow):
             doc.push_undo()
             doc.set_print_area(name, {"as": kind, "infill": 40}
                                if kind == "infill" else {"as": kind})
-        self.viewport.set_shape(doc.visible_shape(), keep_camera=True,
+        self.viewport.set_shape(doc.shown_shape(), keep_camera=True,
                                 appearance=doc.material_appearance)
         if doc.print_areas or action.startswith("print:"):
             self._draw_visible_sketches()
@@ -11248,6 +11383,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # Restarting for an update has already asked about unsaved work,
         # and asking twice would be its own small insult.
         if self._closing_for_update or self._confirm_discard():
+            if getattr(self, "chat_panel", None) is not None:
+                self.chat_panel.close_talk()
             self.agent_bridge.shutdown()
             if getattr(self, "agent_network", None) is not None:
                 self.agent_network.stop()

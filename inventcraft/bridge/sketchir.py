@@ -163,9 +163,16 @@ class SketchBuilder:
         ent.seen.update((shape, "closed", "comment"))
         if isinstance(given, dict):
             given = _Read(given)
-        getattr(self, "_" + shape)(ent, given,
-                                   bool(ent.get("construction")),
-                                   ent.get("id"))
+        try:
+            getattr(self, "_" + shape)(ent, given,
+                                       bool(ent.get("construction")),
+                                       ent.get("id"))
+        except (TypeError, ValueError, KeyError) as exc:
+            raise BridgeError(
+                "BAD_OP", "entity %d: this %s is not written as it should "
+                "be (%s: %s)" % (n, shape, type(exc).__name__, exc),
+                ["ic://schema/op/sketch shows how each entity is "
+                 "written."]) from exc
         for held, what in ((given, "a " + shape), (ent, "an entity")):
             extra = held.unread() if isinstance(held, _Read) else []
             if extra:
@@ -376,6 +383,10 @@ class SketchBuilder:
         self.loose += 1
 
     def _point(self, ent, p, construction, key) -> None:
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise BridgeError("BAD_OP", "a point is just its [x, y]%s" % (
+                ", it takes no %s" % ", ".join(sorted(map(str, p)))
+                if isinstance(p, dict) else ""), ['{"point": [10, 5]}'])
         x, y = p
         pid = self.sketch.add_point(self.num(x, "point x"),
                                     self.num(y, "point y"))
@@ -850,6 +861,21 @@ class SketchBuilder:
         if closed and pts[0] != pts[-1]:
             pts.append(pts[0])
             raw = raw + [raw[0]]
+        # a point the same as the one before it makes no line, and a line of
+        # no length would leave the profile open. The others keep the
+        # numbers they were given; p2 of a doubled point is p1
+        every = list(range(len(pts)))
+        kept = [0]
+        for i in every[1:]:
+            if math.dist(pts[i], pts[kept[-1]]) > 1e-6:
+                kept.append(i)
+        number = {i: k for k, i in enumerate(kept)}
+        for i in every:
+            number.setdefault(i, number.get(i - 1, 0))
+        if len(kept) < 2:
+            raise BridgeError("BAD_VALUE", "every point of this %s is the "
+                              "same point" % shape)
+        pts, raw = [pts[i] for i in kept], [raw[i] for i in kept]
         ids = [self.sketch.add_line(p, q, construction)
                for p, q in zip(pts, pts[1:])]
         dimension = ent.get("dimension")
@@ -873,11 +899,11 @@ class SketchBuilder:
                 self.name("%s.start" % key, "point", points[0])
                 self.name("%s.end" % key, "point", points[1])
             else:
-                for i, eid in enumerate(ids):
-                    self.name("%s.s%d" % (key, i), "entity", eid)
-                for i, pid in enumerate(points[:len(ids) + (0 if closed
-                                                             else 1)]):
-                    self.name("%s.p%d" % (key, i), "point", pid)
+                for i, eid in zip(kept[1:], ids):
+                    self.name("%s.s%d" % (key, i - 1), "entity", eid)
+                for i in every[:-1] if closed else every:
+                    self.name("%s.p%d" % (key, i), "point",
+                              points[number[i]])
 
     def _spline(self, ent, raw, construction, key) -> None:
         if not isinstance(raw, (list, tuple)) or not all(
