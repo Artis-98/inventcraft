@@ -229,7 +229,7 @@ dlg = tools.drive(lift.id)
 dlg.start.setText("0")
 dlg.end.setText("30")
 dlg.steps.setValue(6)
-dlg._ok()
+dlg.play()
 heights = [round(st.placements[lid.id].position[2], 3)
            for st in dlg.steps_done]
 check("Drive stops at the limit", max(heights) == 20.0, heights)

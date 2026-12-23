@@ -164,7 +164,7 @@ values.clear()
 
 
 def weld_exec(dialog, *a, **k):
-    dialog.weld.setCurrentIndex([k for k, _l in dwg.WELDS].index("fillet"))
+    dialog.weld.setCurrentData("fillet")
     dialog.size.setText("a5")
     dialog.length.setText("100")
     dialog.around.setChecked(True)
