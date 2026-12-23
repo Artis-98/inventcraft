@@ -701,8 +701,10 @@ def fit_candidates(doc, moving_id: int, target_id: int = 0, slack: float = 1.0,
                 locating = align_bores and pa.kind == pb.kind == portlib.BORE
                 if not locating and not portlib.fits(pa, pb):
                     continue
+                # a screw's standard hole may be wider than the usual slack,
+                # never than a tighter one that was asked for
                 if (abs(pa.diameter - pb.diameter) > slack
-                        and not screw_in_clearance(pa, pb)
+                        and (slack < 1.0 or not screw_in_clearance(pa, pb))
                         and not (locating and bolted_size(pa, pb))):
                     continue
                 distance = math.dist(wa.origin, wb.origin)
