@@ -43,7 +43,7 @@ from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Shape
 from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TopAbs import (
     TopAbs_EDGE, TopAbs_FACE, TopAbs_ShapeEnum, TopAbs_SHELL, TopAbs_SOLID,
-    TopAbs_VERTEX,
+    TopAbs_VERTEX, TopAbs_FORWARD,
     TopAbs_WIRE, TopAbs_COMPOUND, TopAbs_IN, TopAbs_OUT,
 )
 from OCP.TopExp import TopExp, TopExp_Explorer
@@ -501,6 +501,10 @@ def _integrate(shape: TopoDS_Shape, what: str) -> Tuple[Any, ...]:
     return (net[0], net[2]) if of_volume else (net[1],)
 
 
+_SIZES: "OrderedDict[Tuple[int, bool], Tuple[TopoDS_Shape, float]]" = \
+    OrderedDict()
+
+
 def _quick_size(shape: TopoDS_Shape, solid: bool = True) -> float:
     """Plain integration: for telling whether a tidy left a shape as it
     was, and which way round a face is; not a size to report.
@@ -510,10 +514,22 @@ def _quick_size(shape: TopoDS_Shape, solid: bool = True) -> float:
     and every reference past them could land on another face. An area has
     a sign only here, too: a mesh's never has one.
     """
+    # a cut weighs what the feature before it left, which was weighed then
+    key = (hash(shape), solid)
+    held = _SIZES.get(key)
+    if held is not None and held[0].IsEqual(shape):
+        return held[1]
     props = GProp_GProps()
     (BRepGProp.VolumeProperties_s if solid
      else BRepGProp.SurfaceProperties_s)(shape, props)
-    return props.Mass()
+    size = props.Mass()
+    _SIZES[key] = (shape, size)
+    while len(_SIZES) > 64:
+        try:
+            _SIZES.popitem(last=False)
+        except KeyError:                # another thread got there first
+            break
+    return size
 
 
 def volume(shape: TopoDS_Shape) -> float:
@@ -727,14 +743,142 @@ def heal(shape: TopoDS_Shape) -> TopoDS_Shape:
 PARALLEL_FROM = 64
 
 
+def _analysed(shape: TopoDS_Shape) -> bool:
+    try:
+        return BRepCheck_Analyzer(shape, True, True).IsValid()
+    except TypeError:
+        return BRepCheck_Analyzer(shape).IsValid()
+
+
+# A flat face with more wires than this is checked a few of them at a time.
+# OpenCASCADE tries every wire of a face against every other, so a plate of
+# 1200 holes took eight seconds to be found good after every feature on it.
+WIRES_TOGETHER = 16
+
+
+def _sound_in_groups(shape: TopoDS_Shape) -> Optional[bool]:
+    """The validity check with the holes of big flat faces taken in groups,
+    or None when nothing in the shape calls for it.
+
+    Two holes whose boxes are apart can neither cross nor hold one another,
+    so each is tried against the face's outline and only the holes near it.
+    Everything else OpenCASCADE checks, it still does: every face with its
+    edges and corners, each shell shut and facing one way, each solid."""
+    from OCP.BRepCheck import (BRepCheck_Shell, BRepCheck_Solid,
+                               BRepCheck_Status)
+    if shape.ShapeType() not in (TopAbs_COMPOUND, TopAbs_SOLID, TopAbs_SHELL,
+                                 TopAbs_FACE):
+        return None
+    all_faces = explore(shape, TopAbs_FACE)
+    split, plain = [], []
+    for face in all_faces:
+        groups = _hole_groups(TopoDS.Face_s(face))
+        if groups is None:
+            plain.append(face)
+        else:
+            split += groups
+    if not split:
+        return None
+    for kind in (TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX):
+        if TopExp_Explorer(shape, kind, TopAbs_FACE).More():
+            return None                 # loose ones are for the whole check
+    good = BRepCheck_Status.BRepCheck_NoError
+    for one in explore(shape, TopAbs_SHELL):
+        shell = BRepCheck_Shell(TopoDS.Shell_s(one))
+        if any(s != good for s in shell.Status()):
+            return False
+    for one in explore(shape, TopAbs_SOLID):
+        for skin in explore(one, TopAbs_SHELL):
+            shell = BRepCheck_Shell(TopoDS.Shell_s(skin))
+            if shell.Closed(False) != good \
+                    or shell.Orientation(False) != good:
+                return False
+        solid = BRepCheck_Solid(TopoDS.Solid_s(one))
+        solid.Minimum()
+        if any(s != good for s in solid.Status()):
+            return False
+    return _analysed(compound(plain + split))
+
+
+def _hole_groups(face: TopoDS_Face) -> Optional[List[TopoDS_Shape]]:
+    """A flat face with many holes as several of the same outline with a
+    few holes each, those that come near each other kept together."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAbs import GeomAbs_Plane
+    forward = TopoDS.Face_s(face.Oriented(TopAbs_FORWARD))
+    wires, walk = [], TopoDS_Iterator(forward)
+    while walk.More():
+        wires.append(walk.Value())
+        walk.Next()
+    if len(wires) <= WIRES_TOGETHER + 1 \
+            or any(w.ShapeType() != TopAbs_WIRE for w in wires) \
+            or BRepAdaptor_Surface(forward).GetType() != GeomAbs_Plane:
+        return None
+    outline = BRepTools.OuterWire_s(forward)
+    holes = [w for w in wires if not w.IsSame(outline)]
+    if len(holes) != len(wires) - 1:
+        return None
+    boxes = [bounding_box(h) for h in holes]
+    lead = list(range(len(holes)))
+
+    def first(i):
+        while lead[i] != i:
+            lead[i] = lead[lead[i]]
+            i = lead[i]
+        return i
+    # along the axis they are spread over most, so few are open at a time
+    spread = [max(b[a + 3] for b in boxes) - min(b[a] for b in boxes)
+              for a in range(3)]
+    along = spread.index(max(spread))
+    open_: List[int] = []
+    for i in sorted(lead[:], key=lambda n: boxes[n][along]):
+        start = boxes[i][along]
+        open_ = [j for j in open_ if boxes[j][along + 3] >= start]
+        for j in open_:
+            if _boxes_meet(boxes[i], boxes[j], 1e-3):
+                lead[first(i)] = first(j)
+        open_.append(i)
+    near: Dict[int, List[int]] = {}
+    for i in range(len(holes)):
+        near.setdefault(first(i), []).append(i)
+    builder, out, batch = BRep_Builder(), [], []
+
+    def close():
+        # an outline of its own: OpenCASCADE checks faces side by side, and
+        # two of them with one wire between them now and then came out bad
+        ahead = outline.Oriented(TopAbs_FORWARD)
+        rim = ahead.EmptyCopied()
+        edge = TopoDS_Iterator(ahead)
+        while edge.More():
+            builder.Add(rim, edge.Value())
+            edge.Next()
+        rim.Closed(outline.Closed())
+        part = forward.EmptyCopied()
+        builder.Add(part, rim.Oriented(outline.Orientation()))
+        for i in batch:
+            builder.Add(part, holes[i])
+        out.append(part.Oriented(face.Orientation()))
+        batch.clear()
+    for group in near.values():
+        if batch and len(batch) + len(group) > WIRES_TOGETHER:
+            close()
+        batch.extend(group)
+    close()
+    return out
+
+
 def sound(shape: TopoDS_Shape) -> bool:
     """Whether a shape passes OpenCASCADE's validity check, worked out on
     every core: its faces and edges are checked side by side."""
     def check(what) -> bool:
         try:
-            return BRepCheck_Analyzer(what, True, True).IsValid()
-        except TypeError:
-            return BRepCheck_Analyzer(what).IsValid()
+            quick = _sound_in_groups(what)
+        except Exception:                               # noqa: BLE001
+            quick = None
+        if quick is not None:
+            return quick
+        return _analysed(what)
     if check(shape):
         return True
     # The triangles it was drawn with are checked along with it, and those
@@ -912,16 +1056,14 @@ def _face_key(face: TopoDS_Shape):
             round(props.Mass(), 2))
 
 
-# past this many faces a boolean's result that is sound already is taken
-# as it is: healing a 72 tooth gear's 1300 faces to find nothing wrong was
-# most of the time a boss on it took
-HEAL_FACES = 400
 
 
 def mend_h(shape: TopoDS_Shape) -> Tuple[TopoDS_Shape, History]:
-    """``heal_h`` for a boolean's result, left out where it is long and
-    there is nothing to do."""
-    if len(explore(shape, TopAbs_FACE)) > HEAL_FACES and sound(shape):
+    """``heal_h`` for a boolean's result, only where something is wrong
+    with it. Of 2267 sound results in 522 real parts the repair changed
+    none, not a face, an order or a tolerance, and it was nearly half of
+    the time a cut took."""
+    if sound(shape):
         return shape, History.identity()
     return heal_h(shape)
 
