@@ -1,0 +1,1633 @@
+"""The drawing's windows in Inventor's shape: Edit Dimension, Edit Sheet, the
+symbols, the small window beside a view being placed, Break, Parts List and
+Revision Table, and the tool that carries a new table to where it goes.
+
+Each fills in from what it edits and writes it back in ``apply()`` or hands
+it over in ``values()``, so a test or a script can use it without clicking.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from ..core import bom, drawing as dwg, hlr, titleblocks, viewsetup
+from ..core.drawing import (AUXILIARY, BASE, DETAIL, SECTION, WITH_HIDDEN)
+from . import icons
+from .cadform import group, row
+from .theme import C
+
+STYLES = ((WITH_HIDDEN, "view_hidden", "Hidden Line"),
+          (dwg.VISIBLE_ONLY, "view_visible", "Hidden Line Removed"),
+          (dwg.SHADED, "shaded", "Shaded: visible lines over flat greys"))
+
+
+# ------------------------------------------------------------ the pieces
+
+class DrawForm(QtWidgets.QDialog):
+    """A window with Inventor's bottom row: the question mark on the left,
+    OK and Cancel on the right."""
+
+    def __init__(self, parent, title: str, help_text: str = "",
+                 icon: str = "") -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        if icon:
+            self.setWindowIcon(icons.icon(icon, 24))
+        self.root = QtWidgets.QVBoxLayout(self)
+        self.root.setContentsMargins(12, 12, 12, 10)
+        self.root.setSpacing(9)
+        self._help_text = help_text
+
+    def finish(self, *extra: QtWidgets.QWidget) -> None:
+        """The bottom row, with any buttons of the window's own first."""
+        self.buttons = bottom_row(self, self.root, self._help_text, *extra)
+        self.ok = self.buttons.button(QtWidgets.QDialogButtonBox.Ok)
+
+
+def bottom_row(dialog, root, help_text: str = "",
+               *extra) -> QtWidgets.QDialogButtonBox:
+    """The question mark, a window's own buttons, then OK and Cancel."""
+    foot = QtWidgets.QHBoxLayout()
+    foot.setSpacing(8)
+    mark = QtWidgets.QLabel("?")
+    mark.setObjectName("PanelHelp")
+    mark.setAlignment(QtCore.Qt.AlignCenter)
+    mark.setFixedSize(18, 18)
+    mark.setToolTip(help_text)
+    if not help_text:
+        mark.hide()
+    foot.addWidget(mark)
+    for widget in extra:
+        foot.addWidget(widget)
+    buttons = QtWidgets.QDialogButtonBox(
+        QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+    buttons.button(QtWidgets.QDialogButtonBox.Ok).setProperty(
+        "primary", True)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    foot.addWidget(buttons, 1)
+    root.addLayout(foot)
+    return buttons
+
+
+def picture_button(icon: str, tip: str, size: int = 22,
+                   checkable: bool = True) -> QtWidgets.QToolButton:
+    b = QtWidgets.QToolButton()
+    b.setObjectName("FormButton")
+    b.setCheckable(checkable)
+    if icon:
+        b.setIcon(icons.icon(icon, size))
+        b.setIconSize(QtCore.QSize(size, size))
+    b.setToolTip(tip)
+    b.setAccessibleName(tip.split(":")[0])
+    return b
+
+
+class StyleButtons(QtWidgets.QWidget):
+    """Hidden Line, Hidden Line Removed and Shaded, one of them down."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self, key: str = WITH_HIDDEN) -> None:
+        super().__init__()
+        line = QtWidgets.QHBoxLayout(self)
+        line.setContentsMargins(0, 0, 0, 0)
+        self._group = QtWidgets.QButtonGroup(self)
+        self._by_key = {}
+        for name, icon, tip in STYLES:
+            b = picture_button(icon, tip)
+            self._by_key[name] = b
+            self._group.addButton(b)
+            line.addWidget(b)
+        line.addStretch(1)
+        self.set_value(key)
+        # untouched, a view goes on taking its style from its base view
+        self.touched = False
+        self._group.buttonClicked.connect(self._clicked)
+
+    def _clicked(self, _b) -> None:
+        self.touched = True
+        self.changed.emit()
+
+    def set_value(self, key: str) -> None:
+        if key in self._by_key:
+            self._by_key[key].setChecked(True)
+
+    def value(self) -> str:
+        return next((k for k, b in self._by_key.items() if b.isChecked()),
+                    WITH_HIDDEN)
+
+    def click(self, key: str) -> None:
+        self._by_key[key].click()
+
+
+def scale_box(value: float) -> QtWidgets.QComboBox:
+    box = QtWidgets.QComboBox()
+    box.setEditable(True)
+    for v in dwg.SCALES:
+        box.addItem(dwg.scale_text(v), v)
+    box.setEditText(dwg.scale_text(value))
+    return box
+
+
+def labelled(text: str, widget: QtWidgets.QWidget) -> QtWidgets.QVBoxLayout:
+    """A box with its name over it, as Inventor stacks them."""
+    out = QtWidgets.QVBoxLayout()
+    out.setSpacing(3)
+    out.addWidget(QtWidgets.QLabel(text))
+    out.addWidget(widget)
+    return out
+
+
+# --------------------------------------------------------- Edit Dimension
+
+class MethodList(QtWidgets.QListWidget):
+    """The tolerance methods, listed; asked and set as a combo box is."""
+
+    currentIndexChanged = QtCore.Signal(int)
+
+    def __init__(self, items: Sequence[Tuple[str, str]]) -> None:
+        super().__init__()
+        for key, label in items:
+            item = QtWidgets.QListWidgetItem(label)
+            item.setData(QtCore.Qt.UserRole, key)
+            self.addItem(item)
+        self.currentRowChanged.connect(self.currentIndexChanged)
+
+    def findData(self, key) -> int:
+        return next((i for i in range(self.count())
+                     if self.item(i).data(QtCore.Qt.UserRole) == key), -1)
+
+    def setCurrentIndex(self, index: int) -> None:
+        self.setCurrentRow(index)
+
+    def currentData(self):
+        item = self.currentItem()
+        return item.data(QtCore.Qt.UserRole) if item is not None else ""
+
+
+class PrecisionBox(QtWidgets.QComboBox):
+    """Decimals as Inventor writes them, 2.12 for two; the drawing's own
+    when none is picked (-1)."""
+
+    valueChanged = QtCore.Signal(int)
+    NAMES = ("By Style", "0", "1.1", "2.12", "3.123", "4.1234", "5.12345",
+             "6.123456")
+
+    def __init__(self, value: int = -1) -> None:
+        super().__init__()
+        self.addItems(self.NAMES)
+        self.setValue(value)
+        self.currentIndexChanged.connect(
+            lambda i: self.valueChanged.emit(i - 1))
+
+    def value(self) -> int:
+        return self.currentIndex() - 1
+
+    def setValue(self, value: int) -> None:
+        self.setCurrentIndex(max(0, min(self.count() - 1, int(value) + 1)))
+
+
+HOLE_FITS = ("H6", "H7", "H8", "H9", "H11", "G7", "F8", "E9", "D10", "JS7",
+             "K7", "M7", "N7", "P7", "R7", "S7")
+SHAFT_FITS = tuple(f.lower() for f in (
+    "H5", "H6", "H7", "H8", "H9", "H11", "G6", "F7", "E8", "D9", "JS6",
+    "K6", "M6", "N6", "P6", "R6", "S6"))
+MARK = "<<>>"
+SYMBOLS = ("\u2300", "\u00b0", "\u00b1", "\u00d7", "\u2334", "\u2335",
+           "\u21a7", "\u25a1")
+
+
+class DimensionDialog(DrawForm):
+    """Inventor's Edit Dimension: Text, with <<>> where the value goes,
+    and Precision and Tolerance, the methods listed on the left and the
+    decimals on the right."""
+
+    TOLERANCES = (("", "Default"), ("basic", "Basic"),
+                  ("reference", "Reference"), ("symmetric", "Symmetric"),
+                  ("deviation", "Deviation"), ("limits", "Limits"),
+                  ("fit", "Limits/Fits"))
+
+    def __init__(self, parent, doc, sheet, note) -> None:
+        super().__init__(parent, "Edit Dimension",
+                         "Text: <<>> is the measured value. Write before or "
+                         "after it, or tick Override Displayed Value to "
+                         "show something else.", "dimension")
+        self.doc, self.sheet, self.note = doc, sheet, note
+        view = sheet.view(note.view)
+        self.scale = doc.view_scale(sheet, view) if view else 1.0
+        self.setMinimumWidth(500)
+        tabs = self.tabs = QtWidgets.QTabWidget()
+        self.root.addWidget(tabs)
+
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        self.words = QtWidgets.QLineEdit(note.prefix + MARK + note.suffix)
+        self.words.setToolTip("<<>> is the measured value")
+        f = self.words.font()
+        f.setPointSizeF(f.pointSizeF() * 1.25)
+        self.words.setFont(f)
+        self.words.setMinimumHeight(34)
+        lay.addWidget(self.words)
+        signs = QtWidgets.QHBoxLayout()
+        signs.setSpacing(4)
+        for sign in SYMBOLS:
+            b = QtWidgets.QToolButton()
+            b.setObjectName("FormButton")
+            b.setText(sign)
+            b.setFixedSize(28, 26)
+            b.setToolTip("Put %s where the cursor is" % sign)
+            b.setFocusPolicy(QtCore.Qt.NoFocus)
+            b.clicked.connect(lambda _=False, s=sign: self.words.insert(s))
+            signs.addWidget(b)
+        signs.addStretch(1)
+        lay.addLayout(signs)
+        self.height = QtWidgets.QDoubleSpinBox()
+        self.height.setRange(0.0, 50.0)
+        self.height.setDecimals(2)
+        self.height.setSuffix(" mm")
+        self.height.setSpecialValueText("By Style")
+        self.height.setValue(note.size or 0.0)
+        lay.addLayout(row("Text Height", self.height))
+        lay.addStretch(1)
+        tabs.addTab(page, "Text")
+
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        top = QtWidgets.QHBoxLayout()
+        import copy
+        bare = copy.copy(note)
+        bare.text = bare.prefix = bare.suffix = bare.tolerance = ""
+        self.model_value = QtWidgets.QLineEdit(bare.caption(self.scale))
+        self.model_value.setReadOnly(True)
+        self.model_value.setEnabled(False)
+        self.model_value.setMaximumWidth(110)
+        self.shown = QtWidgets.QLineEdit(note.text)
+        self.shown.setPlaceholderText("shown instead")
+        self.shown.setMaximumWidth(130)
+        self.instead = QtWidgets.QCheckBox("Override Displayed Value")
+        self.instead.setChecked(bool(note.text))
+        self.shown.setEnabled(bool(note.text))
+        self.instead.toggled.connect(self.shown.setEnabled)
+        for w in (self.model_value, QtWidgets.QLabel("Model Value"),
+                  self.shown, self.instead):
+            top.addWidget(w)
+        top.addStretch(1)
+        lay.addLayout(top)
+        sides = QtWidgets.QHBoxLayout()
+        lay.addLayout(sides)
+
+        box, inner = group("Tolerance Method")
+        self.method = MethodList(self.TOLERANCES)
+        self.method.setFixedHeight(128)
+        self.method.setCurrentIndex(max(0, self.method.findData(
+            note.tolerance)))
+        inner.addWidget(self.method)
+        self.upper = QtWidgets.QDoubleSpinBox()
+        self.lower = QtWidgets.QDoubleSpinBox()
+        for spin, value in ((self.upper, note.upper), (self.lower,
+                                                       note.lower)):
+            spin.setRange(-1000.0, 1000.0)
+            spin.setDecimals(4)
+            spin.setSingleStep(0.01)
+            spin.setValue(value)
+        self.hole, self.shaft = QtWidgets.QComboBox(), QtWidgets.QComboBox()
+        for combo, fits in ((self.hole, HOLE_FITS), (self.shaft,
+                                                     SHAFT_FITS)):
+            combo.setEditable(True)
+            combo.addItem("")
+            combo.addItems(fits)
+            combo.setMinimumWidth(80)
+        self._set_fit(note.fit)
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(8)
+        for col, (name, widget) in enumerate((("Upper", self.upper),
+                                              ("Hole", self.hole))):
+            grid.addWidget(QtWidgets.QLabel(name), 0, col + 1)
+            grid.addWidget(widget, 1, col + 1)
+        for col, (name, widget) in enumerate((("Lower", self.lower),
+                                              ("Shaft", self.shaft))):
+            grid.addWidget(QtWidgets.QLabel(name), 2, col + 1)
+            grid.addWidget(widget, 3, col + 1)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(2, 1)
+        grid.addWidget(QtWidgets.QLabel("+"), 1, 0)
+        grid.addWidget(QtWidgets.QLabel("\u2212"), 3, 0)
+        inner.addLayout(grid)
+        sides.addWidget(box, 3)
+
+        box, inner = group("Precision")
+        self.precision = PrecisionBox(note.precision)
+        inner.addLayout(labelled("Primary Unit", self.precision))
+        inner.addSpacing(6)
+        self.from_model_btn = QtWidgets.QPushButton("From the Model")
+        self.from_model_btn.setAutoDefault(False)
+        self.from_model_btn.setToolTip(
+            "The tolerance the part gave the parameter this size is")
+        self.from_model_btn.clicked.connect(self.from_model)
+        inner.addWidget(self.from_model_btn)
+        self.model_said = QtWidgets.QLabel("")
+        self.model_said.setProperty("hint", True)
+        self.model_said.setWordWrap(True)
+        inner.addWidget(self.model_said)
+        inner.addStretch(1)
+        sides.addWidget(box, 2)
+        tabs.addTab(page, "Precision and Tolerance")
+
+        self.preview = QtWidgets.QLabel()
+        self.preview.setAlignment(QtCore.Qt.AlignCenter)
+        font = self.preview.font()
+        font.setPointSizeF(font.pointSizeF() * 1.4)
+        self.preview.setFont(font)
+        self.root.addWidget(self.preview)
+        style = QtWidgets.QPushButton("Dimension Style...")
+        style.setAutoDefault(False)
+        style.setToolTip("The drawing's dimension style: text height, "
+                         "arrows and line, for every dimension on it")
+        style.clicked.connect(self._edit_style)
+        self.finish(style)
+
+        for widget in (self.words, self.shown):
+            widget.textChanged.connect(lambda _t: self._show())
+        for widget in (self.hole, self.shaft):
+            widget.editTextChanged.connect(lambda _t: self._show())
+        for widget in (self.upper, self.lower, self.height):
+            widget.valueChanged.connect(lambda _v: self._show())
+        self.instead.toggled.connect(lambda _on: self._show())
+        self.precision.valueChanged.connect(lambda _v: self._show())
+        self.method.currentIndexChanged.connect(lambda _i: self._show())
+        self._show()
+
+    # a fit is a hole's class, a shaft's, or both: H7, h6, H7/g6
+    def _set_fit(self, text: str) -> None:
+        hole = shaft = ""
+        for part in (text or "").split("/"):
+            part = part.strip()
+            if part[:1].isupper():
+                hole = part
+            elif part:
+                shaft = part
+        self.hole.setEditText(hole)
+        self.shaft.setEditText(shaft)
+
+    def fit_text(self) -> str:
+        return "/".join(t for t in (self.hole.currentText().strip(),
+                                    self.shaft.currentText().strip()) if t)
+
+    def _settled(self, note) -> None:
+        before, mark, after = self.words.text().partition(MARK)
+        note.prefix, note.suffix = (before, after) if mark else ("", "")
+        # with no <<>> left in it, what is written is what is shown
+        note.text = "" if mark else before.strip()
+        if self.instead.isChecked() and self.shown.text().strip():
+            note.text = self.shown.text().strip()
+        note.size = self.height.value()
+        note.tolerance = self.method.currentData() or ""
+        note.upper = self.upper.value()
+        note.lower = self.lower.value()
+        note.fit = self.fit_text()
+        note.precision = self.precision.value()
+
+    def _show(self) -> None:
+        import copy
+        method = self.method.currentData() or ""
+        self.upper.setEnabled(method in ("symmetric", "deviation",
+                                         "limits"))
+        self.lower.setEnabled(method in ("deviation", "limits"))
+        for box in (self.hole, self.shaft):
+            box.setEnabled(method == "fit")
+        trial = copy.copy(self.note)
+        self._settled(trial)
+        self.preview.setText(trial.caption(self.scale))
+
+    def _part(self):
+        """The part this dimension's view draws, opened."""
+        view = self.sheet.view(self.note.view)
+        while view is not None and not getattr(view.ref, "path", ""):
+            view = self.sheet.view(getattr(view, "parent", 0))
+        if view is None:
+            return None
+        path = view.ref.resolve(self.doc.base_dir) if self.doc.base_dir \
+            else view.ref.path
+        if not path or not os.path.exists(path):
+            return None
+        try:
+            from ..core.document import Document
+            return Document.load(path)
+        except Exception:                               # noqa: BLE001
+            return None
+
+    def from_model(self):
+        """The model's tolerance for this size, into the boxes."""
+        from ..core import tolerance as tollib
+        size = self.note.measure() / (self.scale or 1.0)
+        part = self._part()
+        found = tollib.from_model(part, size) if part is not None else None
+        if found is None:
+            self.model_said.setText("The model has no tolerance on a "
+                                    "%.3f size." % size)
+            return None
+        name, text = found
+        tol = tollib.parse(text, size)
+        if tollib._CLASS.match(text.strip()) or (
+                "/" in text and not tollib._DEV.match(text.strip())):
+            self.method.setCurrentIndex(self.method.findData("fit"))
+            self._set_fit(text.strip())
+        elif abs(tol.upper + tol.lower) < 1e-12:
+            self.method.setCurrentIndex(self.method.findData("symmetric"))
+            self.upper.setValue(tol.upper)
+        else:
+            self.method.setCurrentIndex(self.method.findData("deviation"))
+            self.upper.setValue(tol.upper)
+            self.lower.setValue(abs(tol.lower))
+        self.model_said.setText("%s: %s" % (name, text))
+        return found
+
+    def apply(self) -> None:
+        self._settled(self.note)
+
+    def _edit_style(self) -> None:
+        style = self.doc.styles.get("dimension", dwg.Style())
+        box = DrawForm(self, "Dimension Style",
+                       "For every dimension on the drawing")
+        form = QtWidgets.QFormLayout()
+        box.root.addLayout(form)
+        spins = []
+        for label, value, lo, hi, step in (
+                ("Text height", style.text_height, 1.0, 20.0, 0.5),
+                ("Arrow size", style.arrow_size, 0.5, 10.0, 0.5),
+                ("Line width", style.line_width, 0.13, 2.0, 0.05)):
+            spin = QtWidgets.QDoubleSpinBox()
+            spin.setRange(lo, hi)
+            spin.setDecimals(2)
+            spin.setSingleStep(step)
+            spin.setSuffix(" mm")
+            spin.setValue(value)
+            form.addRow(label, spin)
+            spins.append(spin)
+        box.finish()
+        if box.exec() == QtWidgets.QDialog.Accepted:
+            self.doc.push_undo()
+            (style.text_height, style.arrow_size,
+             style.line_width) = (s.value() for s in spins)
+            self.doc.styles["dimension"] = style
+            self.doc.modified = True
+
+
+# ------------------------------------------------------------- Edit Sheet
+
+GENERAL_TOLERANCES = ("ISO 2768-fH", "ISO 2768-mK", "ISO 2768-cL",
+                      "ISO 2768-vL", "ISO 22081", "ISO 13920-BF")
+
+
+class SheetPicture(QtWidgets.QWidget):
+    """The page as it stands, with where its title block is."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedSize(84, 66)
+        self.portrait = False
+
+    def paintEvent(self, _event) -> None:
+        p = QtGui.QPainter(self)
+        p.setPen(QtGui.QPen(QtGui.QColor(C.text), 1.3))
+        w, h = (40.0, 56.0) if self.portrait else (68.0, 48.0)
+        r = QtCore.QRectF((self.width() - w) / 2, (self.height() - h) / 2,
+                          w, h)
+        p.drawRect(r)
+        p.drawRect(QtCore.QRectF(r.right() - w * 0.42, r.bottom() - h * 0.2,
+                                 w * 0.42, h * 0.2))
+        p.end()
+
+
+class SheetDialog(DrawForm):
+    """Inventor's Edit Sheet: Format on the left, Orientation on the right,
+    then the border and title block and what the block asks for."""
+
+    def __init__(self, parent, doc, sheet) -> None:
+        super().__init__(parent, "Edit Sheet",
+                         "The page, its border and its title block")
+        self.doc = doc
+        self.sheet = sheet
+        top = QtWidgets.QHBoxLayout()
+        self.root.addLayout(top)
+
+        box, inner = group("Format")
+        self.name = QtWidgets.QLineEdit(sheet.name)
+        inner.addLayout(labelled("Name", self.name))
+        self.size = QtWidgets.QComboBox()
+        self.size.addItems(list(dwg.SHEET_ORDER))
+        if sheet.size in dwg.SHEET_ORDER:
+            self.size.setCurrentText(sheet.size)
+        inner.addLayout(labelled("Size", self.size))
+        self.tall, self.wide = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
+        for w in (self.tall, self.wide):
+            w.setReadOnly(True)
+            w.setEnabled(False)
+        pair = QtWidgets.QHBoxLayout()
+        pair.addLayout(labelled("Height", self.tall))
+        pair.addLayout(labelled("Width", self.wide))
+        inner.addLayout(pair)
+        top.addWidget(box, 1)
+
+        box, inner = group("Orientation")
+        self.picture = SheetPicture()
+        self.portrait = QtWidgets.QRadioButton("Portrait")
+        self.landscape = QtWidgets.QRadioButton("Landscape")
+        (self.portrait if sheet.orientation == dwg.PORTRAIT
+         else self.landscape).setChecked(True)
+        ways = QtWidgets.QVBoxLayout()
+        ways.addStretch(1)
+        ways.addWidget(self.portrait)
+        ways.addWidget(self.landscape)
+        ways.addStretch(1)
+        line = QtWidgets.QHBoxLayout()
+        line.addWidget(self.picture)
+        line.addLayout(ways)
+        inner.addLayout(line)
+        self.standard = QtWidgets.QComboBox()
+        self.standard.addItems(sorted(dwg.STANDARDS))
+        self.standard.setCurrentText(doc.standard)
+        self.standard.setToolTip(
+            "ISO puts projected views on the far side (first angle); "
+            "ANSI puts them on the near side (third angle).")
+        inner.addLayout(labelled("Projection", self.standard))
+        top.addWidget(box, 1)
+
+        box, inner = group("Border and Title Block")
+        form = QtWidgets.QFormLayout()
+        inner.addLayout(form)
+        self.border = QtWidgets.QComboBox()
+        self.border.addItem("(none)", "")
+        for name in sorted(doc.borders):
+            self.border.addItem(name, name)
+        self.border.setCurrentIndex(max(0, self.border.findData(
+            sheet.border)))
+        form.addRow("Border", self.border)
+        self.block = QtWidgets.QComboBox()
+        self.block.addItem("(none)", "")
+        # the drawing's own, and any that came with InventCraft since
+        self.shipped = titleblocks.shipped()
+        for name in sorted(set(doc.title_blocks) | set(self.shipped)):
+            self.block.addItem(name, name)
+        self.block.setCurrentIndex(
+            max(0, self.block.findData(sheet.title_block)))
+        form.addRow("Title Block", self.block)
+        self.every = QtWidgets.QCheckBox("On every sheet")
+        self.every.setToolTip(
+            "This border and title block on every sheet")
+        form.addRow("", self.every)
+        self.every.setVisible(len(doc.sheets) > 1)
+        self.root.addWidget(box)
+
+        # what a title block asks for that no model can answer
+        box, inner = group("Properties")
+        form = QtWidgets.QFormLayout()
+        inner.addLayout(form)
+        held = doc.properties
+        self.title = QtWidgets.QLineEdit(held.get("Title", ""))
+        self.title.setPlaceholderText(doc.title)
+        form.addRow("Title", self.title)
+        self.revision = QtWidgets.QLineEdit(held.get("Revision", ""))
+        # the newest row of a revision table is the revision, and is
+        # changed there
+        self.revision.setEnabled(not doc.revisions)
+        if doc.revisions:
+            self.revision.setToolTip("Read from the revision table")
+        form.addRow("Revision", self.revision)
+        self.checked = QtWidgets.QLineEdit(held.get("CheckedBy", ""))
+        form.addRow("Checked By", self.checked)
+        self.tolerances = QtWidgets.QComboBox()
+        self.tolerances.setEditable(True)
+        self.tolerances.addItems([""] + list(GENERAL_TOLERANCES))
+        self.tolerances.setEditText(held.get("Tolerances", ""))
+        self.tolerances.setToolTip(
+            "What holds for every dimension with no tolerance of its own")
+        form.addRow("General Tolerances", self.tolerances)
+        self.root.addWidget(box)
+        self.finish()
+        self.size.currentIndexChanged.connect(lambda _i: self._measure())
+        self.portrait.toggled.connect(lambda _on: self._measure())
+        self._measure()
+
+    def _way(self) -> str:
+        return dwg.PORTRAIT if self.portrait.isChecked() else dwg.LANDSCAPE
+
+    def _measure(self) -> None:
+        import copy
+        page = copy.copy(self.sheet)
+        page.size, page.orientation = self.size.currentText(), self._way()
+        w, h = page.extent()
+        self.wide.setText("%g mm" % w)
+        self.tall.setText("%g mm" % h)
+        self.picture.portrait = h > w
+        self.picture.update()
+
+    def apply(self) -> None:
+        self.sheet.name = self.name.text().strip() or self.sheet.name
+        self.sheet.size = self.size.currentText()
+        self.sheet.orientation = self._way()
+        self.sheet.border = self.border.currentData() or ""
+        self.sheet.title_block = self.block.currentData() or ""
+        if self.sheet.title_block \
+                and self.sheet.title_block not in self.doc.title_blocks:
+            self.doc.title_blocks[self.sheet.title_block] = self.shipped[
+                self.sheet.title_block]
+        if self.every.isChecked():
+            for sheet in self.doc.sheets:
+                sheet.border = self.sheet.border
+                sheet.title_block = self.sheet.title_block
+        said = [("Title", self.title.text()),
+                ("CheckedBy", self.checked.text()),
+                ("Tolerances", self.tolerances.currentText())]
+        if self.revision.isEnabled() and (
+                self.revision.text().strip()
+                or "Revision" in self.doc.properties):
+            said.append(("Revision", self.revision.text()))
+        for key, text in said:
+            self.doc.properties[key] = text.strip()
+        self.doc.standard = self.standard.currentText()
+        self.doc.modified = True
+
+
+# ------------------------------------------------------------ the symbols
+
+def _ink(w: float = 1.6) -> QtGui.QPen:
+    return QtGui.QPen(QtGui.QColor(C.text), w, QtCore.Qt.SolidLine,
+                      QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin)
+
+
+def drawn_icon(draw: Callable, size: int = 30) -> QtGui.QIcon:
+    """An icon from strokes on a ``size`` square, in the theme's ink."""
+    px = QtGui.QPixmap(size * 2, size * 2)
+    px.setDevicePixelRatio(2.0)
+    px.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(px)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    p.setPen(_ink())
+    draw(p)
+    p.end()
+    return QtGui.QIcon(px)
+
+
+def _tick(p, shape: str) -> None:
+    p.drawPolyline([QtCore.QPointF(*q) for q in ((7, 15), (12, 24),
+                                                 (22, 6))])
+    if shape == dwg.SURFACE_REMOVAL:
+        p.drawLine(QtCore.QPointF(7, 15), QtCore.QPointF(17, 15))
+    elif shape == dwg.SURFACE_NO_REMOVAL:
+        p.drawEllipse(QtCore.QPointF(12.2, 16), 3.6, 3.6)
+
+
+def _weld_sketch(p, kind: str, up: bool = False) -> None:
+    """A weld's mark, hanging from its line or standing on it."""
+    p.save()
+    if up:
+        p.translate(0, 30)
+        p.scale(1, -1)
+    p.drawLine(QtCore.QPointF(3, 8), QtCore.QPointF(27, 8))
+    lines = {"fillet": ((10, 8, 10, 21), (10, 21, 22, 8)),
+             "v_butt": ((9, 21, 15, 8), (15, 8, 21, 21)),
+             "bevel": ((11, 8, 11, 21), (11, 8, 21, 21)),
+             "square_butt": ((12, 8, 12, 21), (18, 8, 18, 21)),
+             "plug": ((9, 8, 9, 18), (9, 18, 21, 18), (21, 18, 21, 8))
+             }.get(kind, ())
+    for a, b, c, d in lines:
+        p.drawLine(QtCore.QPointF(a, b), QtCore.QPointF(c, d))
+    if kind == "spot":
+        p.drawEllipse(QtCore.QPointF(15, 8), 6, 6)
+    p.restore()
+
+
+class PictureMenu(QtWidgets.QToolButton):
+    """A button that opens a grid of pictures and wears the one picked."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self, choices: Sequence[Tuple[str, str, Any]],
+                 columns: int = 5) -> None:
+        """``choices`` are (key, name, icon or the sign itself)."""
+        super().__init__()
+        self.setObjectName("FormButton")
+        self.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.setIconSize(QtCore.QSize(30, 30))
+        self.setFixedSize(52, 36)
+        self._choices = list(choices)
+        self._key = self._choices[0][0]
+        menu = QtWidgets.QMenu(self)
+        holder = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(holder)
+        grid.setContentsMargins(6, 6, 6, 6)
+        grid.setSpacing(4)
+        for i, (key, name, face) in enumerate(self._choices):
+            b = QtWidgets.QToolButton()
+            b.setObjectName("FormButton")
+            b.setFixedSize(36, 36)
+            b.setIconSize(QtCore.QSize(30, 30))
+            self._wear(b, face)
+            b.setToolTip(name)
+            b.setAccessibleName(name)
+            b.clicked.connect(lambda _=False, k=key: (
+                menu.close(), self.setCurrentData(k)))
+            grid.addWidget(b, i // columns, i % columns)
+        action = QtWidgets.QWidgetAction(menu)
+        action.setDefaultWidget(holder)
+        menu.addAction(action)
+        self.setMenu(menu)
+        self._dress()
+
+    @staticmethod
+    def _wear(button, face) -> None:
+        if isinstance(face, QtGui.QIcon):
+            button.setIcon(face)
+        else:
+            button.setText(face)
+            button.setStyleSheet("font-size: 19px;")
+
+    def _dress(self) -> None:
+        _key, name, face = next(c for c in self._choices
+                                if c[0] == self._key)
+        self.setText("")
+        self.setIcon(QtGui.QIcon())
+        self._wear(self, face)
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+
+    def currentData(self) -> str:
+        return self._key
+
+    def setCurrentData(self, key: str) -> None:
+        if key != self._key and any(c[0] == key for c in self._choices):
+            self._key = key
+            self._dress()
+            self.changed.emit()
+
+
+class Diagram(QtWidgets.QWidget):
+    """A drawing with boxes set into it: Inventor's symbol windows."""
+
+    def __init__(self, width: int, height: int, draw: Callable) -> None:
+        super().__init__()
+        self.setFixedSize(width, height)
+        self._draw = draw
+
+    def put(self, widget: QtWidgets.QWidget, x: int, y: int, w: int,
+            h: int = 26, tip: str = "", label: str = ""
+            ) -> QtWidgets.QWidget:
+        widget.setParent(self)
+        widget.setGeometry(x, y, w, h)
+        if tip:
+            widget.setToolTip(tip)
+            widget.setAccessibleName(tip)
+        if label:
+            name = QtWidgets.QLabel(label, self)
+            name.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            name.setGeometry(x - 26, y, 20, h)
+        return widget
+
+    def paintEvent(self, _event) -> None:
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setPen(_ink(1.8))
+        self._draw(p)
+        p.end()
+
+
+class SymbolDialog(DrawForm):
+    """What a symbol says, laid out as Inventor lays it: a surface's boxes
+    round the tick, a frame's cells in a row, a weld's sizes along its
+    line; or a datum's letter."""
+
+    TITLES = {dwg.SURFACE: "Surface Texture",
+              dwg.FCF: "Feature Control Frame",
+              dwg.DATUM_ID: "Datum Identifier", dwg.WELD: "Welding Symbol"}
+
+    def __init__(self, parent, kind: str, letter: str = "A",
+                 note=None) -> None:
+        super().__init__(parent, self.TITLES.get(kind, "Symbol"),
+                         {dwg.SURFACE: "A is the roughness, B how the "
+                          "surface is made, C the sampling length, D the "
+                          "lay, E the machining allowance.",
+                          dwg.FCF: "The characteristic, its tolerance, "
+                          "then the datums in order.",
+                          dwg.WELD: "Under the line is the arrow side, over "
+                          "it the other side. Size before the weld, length "
+                          "after it."}.get(kind, "The letter this datum "
+                                           "goes by"))
+        self.kind = kind
+        {dwg.SURFACE: self._surface, dwg.FCF: self._frame,
+         dwg.WELD: self._weld}.get(kind, lambda: self._datum(letter))()
+        self._standing()
+        if note is not None:
+            self._fill(note)
+        self.finish()
+        self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+
+    # -- the four of them ----------------------------------------------------
+    def _surface(self) -> None:
+        box, inner = group("Surface Type")
+        line = QtWidgets.QHBoxLayout()
+        self.types = QtWidgets.QButtonGroup(self)
+        self._types = {}
+        for key, tip in ((dwg.SURFACE_ANY, "Basic: made any way"),
+                         (dwg.SURFACE_REMOVAL, "Material removal required"),
+                         (dwg.SURFACE_NO_REMOVAL,
+                          "Material removal prohibited")):
+            b = picture_button("", tip)
+            b.setIcon(drawn_icon(lambda p, k=key: _tick(p, k)))
+            b.setIconSize(QtCore.QSize(30, 30))
+            b.setFixedSize(38, 38)
+            self.types.addButton(b)
+            self._types[key] = b
+            line.addWidget(b)
+        line.addStretch(1)
+        self._types[dwg.SURFACE_REMOVAL].setChecked(True)
+        inner.addLayout(line)
+        self.root.addWidget(box)
+
+        box, inner = group("Requirements")
+
+        def tick(p):
+            p.drawPolyline([QtCore.QPointF(*q) for q in (
+                (92, 84), (108, 112), (158, 38), (392, 38))])
+        d = Diagram(396, 124, tick)
+        self.method = d.put(QtWidgets.QLineEdit(), 180, 4, 212,
+                            tip="Production method: ground, milled",
+                            label="B")
+        self.value = d.put(QtWidgets.QLineEdit("Ra 3.2"), 180, 46, 100,
+                           tip="Roughness", label="A")
+        self.sampling = d.put(QtWidgets.QLineEdit(), 312, 46, 80,
+                              tip="Sampling length", label="C")
+        self.lay = d.put(QtWidgets.QComboBox(), 180, 82, 100,
+                         tip="Lay: which way the marks run", label="D")
+        for sign, words in (("", ""), ("=", "=  Parallel"),
+                            ("\u22a5", "\u22a5  Square"),
+                            ("X", "X  Crossed"), ("M", "M  Many ways"),
+                            ("C", "C  Round"), ("R", "R  Radial"),
+                            ("P", "P  Pitted")):
+            self.lay.addItem(words, sign)
+        self.allowance = d.put(QtWidgets.QLineEdit(), 26, 82, 60,
+                               tip="Machining allowance", label="E")
+        inner.addWidget(d)
+        self.root.addWidget(box)
+
+    def _frame(self) -> None:
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(6)
+        for col, name in enumerate(("Sym", "", "Tolerance", "Datum")):
+            grid.addWidget(QtWidgets.QLabel(name), 0, col)
+        self.characteristic = PictureMenu(
+            [(key, label, glyph) for key, label, glyph in dwg.GDT])
+        self.characteristic.setCurrentData("position")
+        self.diameter = QtWidgets.QToolButton()
+        self.diameter.setObjectName("FormButton")
+        self.diameter.setCheckable(True)
+        self.diameter.setChecked(True)
+        self.diameter.setText("\u2300")
+        self.diameter.setStyleSheet("font-size: 17px;")
+        self.diameter.setFixedSize(30, 30)
+        self.diameter.setToolTip("A round zone")
+        self.tolerance = QtWidgets.QLineEdit("0.1")
+        self.tolerance.setMinimumWidth(110)
+        self.datums = [QtWidgets.QLineEdit(t) for t in ("A", "B", "")]
+        grid.addWidget(self.characteristic, 1, 0)
+        grid.addWidget(self.diameter, 1, 1)
+        grid.addWidget(self.tolerance, 1, 2)
+        for i, (name, edit) in enumerate(zip(
+                ("Primary", "Secondary", "Tertiary"), self.datums)):
+            edit.setMaxLength(6)
+            edit.setFixedWidth(52)
+            edit.setToolTip("%s datum" % name)
+            edit.setAccessibleName("%s datum" % name)
+            grid.addWidget(edit, 1, 3 + i)
+        self.root.addLayout(grid)
+        signs = QtWidgets.QHBoxLayout()
+        signs.setSpacing(4)
+        for sign, tip in (("\u24c2", "Maximum material (M)"),
+                          ("\u24c1", "Least material (L)"),
+                          ("\u24c5", "Projected zone (P)"),
+                          ("\u24bb", "Free state (F)"),
+                          ("\u24c9", "Tangent plane (T)")):
+            b = QtWidgets.QToolButton()
+            b.setObjectName("FormButton")
+            b.setText(sign)
+            b.setFixedSize(28, 26)
+            b.setToolTip(tip + ", where the cursor is")
+            b.setFocusPolicy(QtCore.Qt.NoFocus)
+            b.clicked.connect(lambda _=False, s=sign: self._sign(s))
+            signs.addWidget(b)
+        signs.addStretch(1)
+        self.root.addLayout(signs)
+
+    def _sign(self, sign: str) -> None:
+        at = self.focusWidget()
+        (at if at in [self.tolerance] + self.datums
+         else self.tolerance).insert(sign)
+
+    def _weld(self) -> None:
+        def pictures(up: bool, none: bool):
+            out = [("", "None", drawn_icon(lambda p: None))] if none else []
+            return out + [(key, label, drawn_icon(
+                lambda p, k=key: _weld_sketch(p, k, up)))
+                for key, label in dwg.WELDS]
+
+        def line(p):
+            p.drawPolyline([QtCore.QPointF(*q) for q in (
+                (16, 78), (380, 78), (418, 128))])
+            p.setBrush(QtGui.QColor(C.text))
+            p.drawPolygon([QtCore.QPointF(*q) for q in (
+                (418, 128), (406, 120), (415, 113))])
+            p.setBrush(QtCore.Qt.NoBrush)
+            if self.around.isChecked():
+                p.drawEllipse(QtCore.QPointF(380, 78), 7, 7)
+            if self.field.isChecked():
+                p.drawLine(QtCore.QPointF(380, 78), QtCore.QPointF(380, 34))
+                p.setBrush(QtGui.QColor(C.text))
+                p.drawPolygon([QtCore.QPointF(*q) for q in (
+                    (380, 34), (402, 42), (380, 50))])
+        d = self.diagram = Diagram(430, 136, line)
+        self.around = QtWidgets.QCheckBox("All Around")
+        self.field = QtWidgets.QCheckBox("Field Weld")
+        self.weld2 = PictureMenu(pictures(True, True), 4)
+        self.weld = PictureMenu(pictures(False, True), 4)
+        self.weld.setCurrentData("fillet")
+        self.size2, self.size = QtWidgets.QLineEdit(), QtWidgets.QLineEdit(
+            "a4")
+        self.length2, self.length = (QtWidgets.QLineEdit(),
+                                     QtWidgets.QLineEdit())
+        for y, side, size, weld, length in (
+                (36, "Other side", self.size2, self.weld2, self.length2),
+                (84, "Arrow side", self.size, self.weld, self.length)):
+            name = QtWidgets.QLabel(side, d)
+            name.setGeometry(16, y + 5, 70, 26)
+            d.put(size, 96, y + 5, 76, tip="%s: size, a4 or z6" % side)
+            weld.setParent(d)
+            weld.move(182, y)
+            d.put(length, 244, y + 5, 90, tip="%s: length" % side)
+            length.setPlaceholderText("all along")
+        self.root.addWidget(d)
+        box, inner = group("Options")
+        inner.addLayout(row(self.around, self.field))
+        self.root.addWidget(box)
+        for tick in (self.around, self.field):
+            tick.toggled.connect(lambda _on: d.update())
+        for weld, size, length in ((self.weld, self.size, self.length),
+                                   (self.weld2, self.size2, self.length2)):
+            weld.changed.connect(self._sides)
+        self._sides()
+
+    def side(self) -> str:
+        """Which side of the joint is welded: arrow, other or both."""
+        arrow, other = (self.weld.currentData(), self.weld2.currentData())
+        return "both" if arrow and other else "other" if other else "arrow"
+
+    def _sides(self) -> None:
+        for weld, size, length, first in (
+                (self.weld, self.size, self.length, self.size2),
+                (self.weld2, self.size2, self.length2, self.size)):
+            on = bool(weld.currentData())
+            size.setEnabled(on)
+            length.setEnabled(on)
+            if on and not size.text():
+                # a second side starts as the first one's size
+                size.setText(first.text())
+        if hasattr(self, "ok"):
+            self.ok.setEnabled(bool(self.weld.currentData()
+                                    or self.weld2.currentData()))
+
+    def _datum(self, letter: str) -> None:
+        self.letter = QtWidgets.QLineEdit(letter)
+        self.letter.setMaxLength(3)
+        self.letter.setFixedWidth(70)
+        self.root.addLayout(row("Datum", self.letter))
+
+    def _standing(self) -> None:
+        """How it stands: turned, mirrored and how big (#368)."""
+        box, inner = group("Placement")
+        self.turn = QtWidgets.QDoubleSpinBox(box)
+        self.turn.setRange(-360.0, 360.0)
+        self.turn.setSingleStep(15.0)
+        self.turn.setDecimals(1)
+        self.turn.setSuffix("\u00b0")
+        self.turn.setWrapping(True)
+        self.flip = QtWidgets.QCheckBox("Mirrored", box)
+        self.grow = QtWidgets.QSpinBox(box)
+        self.grow.setRange(25, 400)
+        self.grow.setSingleStep(10)
+        self.grow.setSuffix(" %")
+        self.grow.setValue(100)
+        line = QtWidgets.QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(QtWidgets.QLabel("Scale"))
+        line.addWidget(self.grow)
+        if self.kind in (dwg.SURFACE, dwg.FCF):
+            line.addWidget(QtWidgets.QLabel("Rotate"))
+            line.addWidget(self.turn)
+        else:
+            self.turn.hide()
+        if self.kind != dwg.DATUM_ID:
+            line.addWidget(self.flip)
+        else:
+            self.flip.hide()
+        line.addStretch(1)
+        inner.addLayout(line)
+        self.root.addWidget(box)
+
+    # -- in and out ----------------------------------------------------------
+    def _fill(self, note) -> None:
+        """What a placed symbol says, to be changed."""
+        self.turn.setValue(float(getattr(note, "turn", 0.0) or 0.0))
+        self.flip.setChecked(bool(getattr(note, "flip", False)))
+        self.grow.setValue(int(round((getattr(note, "scale", 1.0)
+                                      or 1.0) * 100)))
+        if self.kind == dwg.SURFACE:
+            value, method, lay, allowance, sampling = dwg.surface_parts(
+                note.text)
+            self.value.setText(value)
+            self.method.setText(method)
+            if lay and self.lay.findData(lay) < 0:
+                self.lay.addItem(lay, lay)
+            self.lay.setCurrentIndex(max(0, self.lay.findData(lay)))
+            self.allowance.setText(allowance)
+            self.sampling.setText(sampling)
+            if note.shape in self._types:
+                self._types[note.shape].setChecked(True)
+        elif self.kind == dwg.FCF:
+            parts = [p.strip() for p in (note.text or "").split("|")]
+            self.characteristic.setCurrentData(parts[0] if parts else "")
+            zone = parts[1] if len(parts) > 1 else ""
+            self.diameter.setChecked(zone.startswith(("\u00d8", "\u2300")))
+            self.tolerance.setText(zone.lstrip("\u00d8\u2300"))
+            for edit, value in zip(self.datums, parts[2:] + ["", "", ""]):
+                edit.setText(value)
+        elif self.kind == dwg.WELD:
+            kind, size, length, flags = dwg.weld_parts(note.text)
+            if "other" in flags:
+                self.weld.setCurrentData("")
+                self.size.clear()
+                self.length.clear()
+                self.weld2.setCurrentData(kind)
+                self.size2.setText(size)
+                self.length2.setText(length)
+            else:
+                self.weld.setCurrentData(kind)
+                self.size.setText(size)
+                self.length.setText(length)
+                if "both" in flags:
+                    kind2, size2, length2 = dwg.weld_other(note.text)
+                    self.weld2.setCurrentData(kind2)
+                    self.size2.setText(size2)
+                    self.length2.setText(length2)
+            self.around.setChecked("all_around" in flags)
+            self.field.setChecked("field" in flags)
+        else:
+            self.letter.setText(note.text)
+
+    def stance(self) -> dict:
+        """How it stands: turn, mirror and size."""
+        return {"turn": float(self.turn.value()) % 360.0,
+                "flip": bool(self.flip.isChecked()),
+                "scale": self.grow.value() / 100.0}
+
+    def values(self) -> dict:
+        return dict(self._words(), **self.stance())
+
+    def _words(self) -> dict:
+        if self.kind == dwg.SURFACE:
+            shape = next(k for k, b in self._types.items() if b.isChecked())
+            return {"text": dwg.surface_text(
+                self.value.text(), self.method.text(),
+                self.lay.currentData() or "", self.allowance.text(),
+                self.sampling.text()), "shape": shape}
+        if self.kind == dwg.FCF:
+            zone = ("\u00d8" if self.diameter.isChecked() else "") + \
+                self.tolerance.text().strip()
+            cells = [self.characteristic.currentData(), zone]
+            cells += [d.text().strip().upper() for d in self.datums
+                      if d.text().strip()]
+            return {"text": "|".join(cells)}
+        if self.kind == dwg.WELD:
+            side = self.side()
+            flags = [side] if side != "arrow" else []
+            flags += [name for name, box in (("all_around", self.around),
+                                             ("field", self.field))
+                      if box.isChecked()]
+            arrow = (self.weld.currentData() or "fillet",
+                     self.size.text().strip(), self.length.text().strip())
+            other = (self.weld2.currentData(), self.size2.text().strip(),
+                     self.length2.text().strip())
+            first = other if side == "other" else arrow
+            return {"text": dwg.weld_text(
+                *first, flags, other if side == "both" else None)}
+        return {"text": self.letter.text().strip().upper() or "A"}
+
+
+# ------------------------------------------------------ views, placed
+
+class ViewDialog(DrawForm):
+    """The window for a view that is not a base view: View / Scale Label
+    and Style, as Inventor's Section, Detail and Auxiliary View have them,
+    and what is this view's own under them."""
+
+    def __init__(self, parent, doc, sheet, view) -> None:
+        super().__init__(parent, view.label, "A view taken from another "
+                         "has that one's scale and style until it is given "
+                         "its own")
+        self.doc = doc
+        self.sheet = sheet
+        self.view = view
+        top = QtWidgets.QHBoxLayout()
+        self.root.addLayout(top)
+
+        box, inner = group("View / Scale Label")
+        pair = QtWidgets.QHBoxLayout()
+        self.name = QtWidgets.QLineEdit(
+            view.letter if view.kind in (SECTION, DETAIL) and view.letter
+            else view.name)
+        pair.addLayout(labelled("View Identifier", self.name))
+        self.scale = scale_box(doc.view_scale(sheet, view))
+        pair.addLayout(labelled("Scale", self.scale))
+        inner.addLayout(pair)
+        self.show_label = picture_button("bulb", "Show the label", 18)
+        self.show_label.setChecked(view.label_visible)
+        self.show_scale = QtWidgets.QToolButton()
+        self.show_scale.setObjectName("FormButton")
+        self.show_scale.setCheckable(True)
+        self.show_scale.setText("1:1")
+        self.show_scale.setToolTip("Show the scale under it")
+        self.show_scale.setAccessibleName("Show the scale")
+        self.show_scale.setChecked(view.scale_visible)
+        # A view taken from another has that one's scale, locked, unless
+        # it is given one of its own: the box says which, as Inventor's
+        self.own_scale = QtWidgets.QCheckBox("Its own scale")
+        self.own_scale.setToolTip("Off, it is the base view's")
+        line = row(self.show_label, self.show_scale)
+        if view.parent:
+            self.own_scale.setChecked(view.scale > 0)
+            self.scale.setEnabled(view.scale > 0)
+            self.own_scale.toggled.connect(self.scale.setEnabled)
+            line.insertWidget(2, self.own_scale)
+        inner.addLayout(line)
+        top.addWidget(box, 3)
+
+        box, inner = group("Style")
+        self.style_keys = StyleButtons(doc.view_display(sheet, view))
+        inner.addWidget(self.style_keys)
+        self.from_base = QtWidgets.QCheckBox("From the base view")
+        self.from_base.setChecked(bool(view.parent) and not view.display)
+        self.from_base.setVisible(bool(view.parent))
+        self.style_keys.changed.connect(
+            lambda: self.from_base.setChecked(False))
+        inner.addWidget(self.from_base)
+        inner.addStretch(1)
+        top.addWidget(box, 2)
+
+        self.orientation = QtWidgets.QComboBox()
+        for key, label in sorted(hlr.ORIENTATION_LABELS.items()):
+            self.orientation.addItem(label, key)
+        self.orientation.setCurrentIndex(
+            max(0, self.orientation.findData(view.orientation)))
+        self.flat = None
+        if view.kind == BASE:
+            self.root.addLayout(row("Orientation", self.orientation))
+            self.flat = QtWidgets.QCheckBox(
+                "Flat pattern (sheet metal), with bend lines")
+            self.flat.setChecked(view.flat)
+            self.root.addWidget(self.flat)
+
+        # only a section has cut faces, so only a section is asked
+        self.hatch = QtWidgets.QCheckBox("Hatch the cut faces")
+        self.hatch.setChecked(view.hatch)
+        self.pattern = QtWidgets.QComboBox()
+        self.pattern.addItem("From the material", "")
+        patterns = dwg.hatch_patterns()
+        for key in dwg.HATCH_ORDER:
+            self.pattern.addItem(patterns[key].name, key)
+        self.pattern.setCurrentIndex(
+            max(0, self.pattern.findData(view.hatch_pattern)))
+        self.hatch.toggled.connect(self.pattern.setEnabled)
+        self.pattern.setEnabled(view.hatch)
+        if view.kind == SECTION:
+            box, inner = group("Section")
+            inner.addLayout(row(self.hatch, self.pattern))
+            self.root.addWidget(box)
+        self.finish()
+
+    def _setup(self):
+        """The Front and Top of the model this view is of."""
+        model = self.doc.view_model(self.sheet, self.view)
+        if model is None or not model.ref.path:
+            return viewsetup.ViewSetup()
+        return viewsetup.of_file(model.ref.resolve(self.doc.base_dir) or "")
+
+    def apply(self) -> None:
+        view = self.view
+        said = self.name.text().strip()
+        if view.kind in (SECTION, DETAIL) and view.letter:
+            view.letter = said.upper() or view.letter
+        else:
+            view.name = said or view.name
+        if view.kind == BASE:
+            view.orientation = self.orientation.currentData() or "front"
+            view.direction = []
+            view.up = []
+            setup = self._setup()
+            if not setup.is_default():
+                # Front is where the model says it is
+                look, up = setup.orientation(view.orientation)
+                view.direction, view.up = list(look), list(up)
+        typed = dwg.parse_scale(self.scale.currentText())
+        if view.parent and not self.own_scale.isChecked():
+            view.scale = 0.0
+        elif typed:
+            view.scale = typed
+        view.display = "" if view.parent and self.from_base.isChecked() \
+            else self.style_keys.value()
+        if view.kind == SECTION:
+            view.hatch = self.hatch.isChecked()
+            view.hatch_pattern = self.pattern.currentData() or ""
+        if self.flat is not None:
+            view.flat = self.flat.isChecked()
+        view.label_visible = self.show_label.isChecked()
+        view.scale_visible = self.show_scale.isChecked()
+        self.doc.modified = True
+
+
+class PlaceViewForm(DrawForm):
+    """Beside the sheet while a section, detail or auxiliary view is being
+    placed: what it will be called, its scale and its style.  A click on
+    the sheet places it, or OK where it would go."""
+
+    NAMES = {SECTION: "Section View", DETAIL: "Detail View",
+             AUXILIARY: "Auxiliary View"}
+
+    def __init__(self, tool, kind: str, enlarge: float = 1.0) -> None:
+        super().__init__(tool.controller.host, self.NAMES[kind],
+                         "Click on the sheet where the view goes, or OK")
+        self.tool, self.kind = tool, kind
+        self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
+                            | QtCore.Qt.WindowCloseButtonHint)
+        # the sheet keeps the keys, so Esc still steps the tool back
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+        doc, sheet, parent = (tool.controller.document, tool.sheet,
+                              tool.view)
+        self.enlarge = enlarge
+        self._was_scale = doc.view_scale(sheet, parent) * enlarge
+        top = QtWidgets.QHBoxLayout()
+        self.root.addLayout(top)
+        box, inner = group("View / Scale Label")
+        pair = QtWidgets.QHBoxLayout()
+        self._was_name = doc.next_letter() if kind != AUXILIARY else ""
+        self.name = QtWidgets.QLineEdit(self._was_name)
+        self.name.setMinimumWidth(110)
+        if kind == AUXILIARY:
+            self.name.setPlaceholderText("Auxiliary")
+        pair.addLayout(labelled("View Identifier", self.name))
+        self.scale = scale_box(self._was_scale)
+        pair.addLayout(labelled("Scale", self.scale))
+        inner.addLayout(pair)
+        self.show_label = picture_button("bulb", "Show the label", 18)
+        self.show_label.setChecked(kind != AUXILIARY)
+        self.show_scale = QtWidgets.QToolButton()
+        self.show_scale.setObjectName("FormButton")
+        self.show_scale.setCheckable(True)
+        self.show_scale.setText("1:1")
+        self.show_scale.setToolTip("Show the scale under it")
+        self.show_scale.setAccessibleName("Show the scale")
+        inner.addLayout(row(self.show_label, self.show_scale))
+        top.addWidget(box, 3)
+        box, inner = group("Style")
+        self.style_keys = StyleButtons(doc.view_display(sheet, parent))
+        inner.addWidget(self.style_keys)
+        inner.addStretch(1)
+        top.addWidget(box, 2)
+        self.finish()
+        self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+
+    def ready(self) -> None:
+        self.ok.setEnabled(self.tool.can_place())
+
+    def scale_value(self) -> float:
+        return dwg.parse_scale(self.scale.currentText()) or self._was_scale
+
+    def given(self) -> Dict[str, Any]:
+        """Only what was changed: a view left alone goes on following the
+        one it is taken from."""
+        out: Dict[str, Any] = {
+            "label_visible": self.show_label.isChecked(),
+            "scale_visible": self.show_scale.isChecked()}
+        said = self.name.text().strip()
+        if said and said != self._was_name:
+            out["name" if self.kind == AUXILIARY else "letter"] = \
+                said if self.kind == AUXILIARY else said.upper()
+        if abs(self.scale_value() - self._was_scale) > 1e-9:
+            out["scale"] = self.scale_value()
+        if self.style_keys.touched:
+            out["display"] = self.style_keys.value()
+        return out
+
+    def accept(self) -> None:
+        self.tool.place_now()
+
+    def reject(self) -> None:
+        # Cancel ends the command, and with it this window
+        self.tool.controller.end_placement()
+
+
+class BreakForm(DrawForm):
+    """Inventor's Break: which way it runs and the gap it leaves, there
+    while the band is clicked on the view."""
+
+    def __init__(self, tool) -> None:
+        super().__init__(tool.controller.host, "Break",
+                         "Click the view where the part to leave out "
+                         "starts, then where it ends")
+        self.tool = tool
+        self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
+                            | QtCore.Qt.WindowCloseButtonHint)
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+        top = QtWidgets.QHBoxLayout()
+        self.root.addLayout(top)
+        box, inner = group("Orientation")
+        self.across = self._way(0, "Horizontal: shorter across the page")
+        self.up = self._way(1, "Vertical: shorter up the page")
+        self._both = QtWidgets.QButtonGroup(self)
+        self._both.setExclusive(False)
+        for b, other in ((self.across, self.up), (self.up, self.across)):
+            self._both.addButton(b)
+            b.clicked.connect(lambda on, o=other: o.setChecked(False))
+        inner.addLayout(row(self.across, self.up))
+        top.addWidget(box)
+        box, inner = group("Display")
+        self.gap = QtWidgets.QDoubleSpinBox()
+        self.gap.setRange(1.0, 50.0)
+        self.gap.setSuffix(" mm")
+        self.gap.setValue(dwg.BREAK_GAP)
+        self.symbols = QtWidgets.QSpinBox()
+        self.symbols.setRange(1, 3)
+        self.symbols.setToolTip("How many zigzags the break line has")
+        pair = QtWidgets.QHBoxLayout()
+        pair.addLayout(labelled("Gap", self.gap))
+        pair.addLayout(labelled("Symbols", self.symbols))
+        inner.addLayout(pair)
+        top.addWidget(box)
+        self.finish()
+        # each break is made by its second click: OK is when there are
+        # enough of them
+        self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+
+    @staticmethod
+    def _way(axis: int, tip: str) -> QtWidgets.QToolButton:
+        def draw(p):
+            if axis:
+                p.translate(30, 0)
+                p.rotate(90)
+            for x, w in ((4, 8), (18, 8)):
+                p.drawRect(QtCore.QRectF(x, 8, w, 14))
+            p.drawPolyline([QtCore.QPointF(*q) for q in (
+                (15, 4), (15, 12), (13, 14), (17, 17), (15, 19),
+                (15, 27))])
+        b = picture_button("", tip)
+        b.setIcon(drawn_icon(draw))
+        b.setIconSize(QtCore.QSize(30, 30))
+        b.setFixedSize(38, 38)
+        return b
+
+    def axis(self) -> Optional[int]:
+        """The way asked for, or None to go by how the band is drawn."""
+        return 0 if self.across.isChecked() else \
+            1 if self.up.isChecked() else None
+
+    def accept(self) -> None:
+        self.tool.controller.end_placement()
+
+    def reject(self) -> None:
+        self.tool.controller.end_placement()
+
+
+# ---------------------------------------------------------------- tables
+
+class PartsListDialog(DrawForm):
+    """Inventor's Parts List: the view it lists, how deep it counts and how
+    it wraps; and for one already there its columns and its look."""
+
+    def __init__(self, parent, table, views: Sequence = (),
+                 placing: bool = False) -> None:
+        super().__init__(parent, "Parts List",
+                         "OK, then click where the list goes" if placing
+                         else "What the list counts, shows and looks like",
+                         "parts_list")
+        self.table = table
+        self.placing = placing
+        self.setMinimumWidth(350)
+        self.source = QtWidgets.QComboBox()
+        for v in views:
+            self.source.addItem(v.label, v.id)
+        self.source.setCurrentIndex(max(0, self.source.findData(table.view)))
+        if views:
+            box, inner = group("Source")
+            inner.addLayout(labelled("Select View", self.source))
+            self.root.addWidget(box)
+
+        box, inner = group("BOM Settings and Properties")
+        self.recurse = QtWidgets.QComboBox()
+        self.recurse.addItem("Structured", False)
+        self.recurse.addItem("Parts Only", True)
+        self.recurse.setToolTip(
+            "Structured, a sub-assembly is one line; Parts Only, its parts "
+            "are listed instead of it")
+        self.recurse.setCurrentIndex(1 if table.recurse else 0)
+        inner.addLayout(labelled("BOM View", self.recurse))
+        self.root.addWidget(box)
+
+        box, inner = group("Table Wrapping")
+        self.wrap = QtWidgets.QCheckBox("Enable Automatic Wrap")
+        self.wrap_rows = QtWidgets.QSpinBox()
+        self.wrap_rows.setRange(2, 200)
+        self.wrap.setChecked(table.wrap_rows > 0)
+        self.wrap_rows.setValue(table.wrap_rows or 10)
+        self.wrap_rows.setEnabled(table.wrap_rows > 0)
+        self.wrap.toggled.connect(self.wrap_rows.setEnabled)
+        inner.addWidget(self.wrap)
+        inner.addLayout(row("Maximum Rows", self.wrap_rows))
+        self.root.addWidget(box)
+
+        look, inner = group("Table Layout")
+        form = QtWidgets.QFormLayout()
+        self.corner = QtWidgets.QComboBox()
+        for key, label in (("bottom-right", "Bottom right"),
+                           ("bottom-left", "Bottom left"),
+                           ("top-right", "Top right"),
+                           ("top-left", "Top left")):
+            self.corner.addItem(label, key)
+        self.corner.setCurrentIndex(max(0, self.corner.findData(
+            table.corner)))
+        form.addRow("Placed by its", self.corner)
+        self.row_height = QtWidgets.QDoubleSpinBox()
+        self.row_height.setRange(4.0, 25.0)
+        self.row_height.setSuffix(" mm")
+        self.row_height.setValue(table.row_height)
+        form.addRow("Row height", self.row_height)
+        self.text_height = QtWidgets.QDoubleSpinBox()
+        self.text_height.setRange(1.5, 10.0)
+        self.text_height.setSuffix(" mm")
+        self.text_height.setValue(table.text_height)
+        form.addRow("Text height", self.text_height)
+        inner.addLayout(form)
+        self.heading = QtWidgets.QCheckBox("Show the column headings")
+        self.heading.setChecked(table.heading)
+        inner.addWidget(self.heading)
+        self.auto_width = QtWidgets.QCheckBox(
+            "Columns as wide as what is in them")
+        self.auto_width.setChecked(table.auto_width)
+        inner.addWidget(self.auto_width)
+        self.root.addWidget(look)
+
+        cols, inner = group("Column Chooser")
+        self.columns = QtWidgets.QListWidget()
+        self.columns.setMaximumHeight(150)
+        # then every custom property the listed parts carry, so a Vendor
+        # typed into a part's Properties can become a column here
+        choices = list(bom.COLUMNS.items())
+        names = bom.property_names(table.rows)
+        names += [c[len(bom.PROP):] for c in table.columns
+                  if c.startswith(bom.PROP)
+                  and c[len(bom.PROP):] not in names]
+        for name in names:
+            key = bom.PROP + name
+            if any(key == k for k, _ in choices):
+                continue
+            # the fixed ones already have a column of their own
+            if name in ("PartNumber", "Description", "Part Number"):
+                continue
+            choices.append((key, bom.heading(key)))
+        for key, label in choices:
+            item = QtWidgets.QListWidgetItem(label)
+            item.setData(QtCore.Qt.UserRole, key)
+            item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
+            item.setCheckState(QtCore.Qt.Checked if key in table.columns
+                               else QtCore.Qt.Unchecked)
+            self.columns.addItem(item)
+        inner.addWidget(self.columns)
+        self.root.addWidget(cols)
+        # its columns and its look are asked of a list that is there
+        look.setVisible(not placing)
+        cols.setVisible(not placing)
+        self.finish()
+
+    def apply(self) -> None:
+        table = self.table
+        if self.source.count():
+            table.view = self.source.currentData()
+        table.corner = self.corner.currentData() or table.corner
+        table.row_height = self.row_height.value()
+        table.text_height = self.text_height.value()
+        table.heading = self.heading.isChecked()
+        table.recurse = bool(self.recurse.currentData())
+        table.auto_width = self.auto_width.isChecked()
+        table.wrap_rows = self.wrap_rows.value() if self.wrap.isChecked() \
+            else 0
+        chosen = []
+        for i in range(self.columns.count()):
+            item = self.columns.item(i)
+            if item.checkState() == QtCore.Qt.Checked:
+                chosen.append(item.data(QtCore.Qt.UserRole))
+        # a table with no columns is a rectangle, which helps nobody
+        table.columns = chosen or list(bom.DEFAULT_COLUMNS)
+
+
+class RevisionTableDialog(DrawForm):
+    """Inventor's Revision Table: letters or numbers, and the first one.
+    The rows are the drawing's, so every sheet's table shows the same."""
+
+    def __init__(self, parent, current: str = "") -> None:
+        super().__init__(parent, "Revision Table",
+                         "OK, then click where the table goes. Double-click "
+                         "it later to add revisions.")
+        box, inner = group("Revision Index")
+        self.alpha = QtWidgets.QRadioButton("Alpha")
+        self.numeric = QtWidgets.QRadioButton("Numeric")
+        self.start = QtWidgets.QLineEdit(current or "A")
+        self.start.setMaximumWidth(70)
+        (self.numeric if (current or "").strip().isdigit()
+         else self.alpha).setChecked(True)
+        ways = QtWidgets.QVBoxLayout()
+        ways.addWidget(self.alpha)
+        ways.addWidget(self.numeric)
+        line = QtWidgets.QHBoxLayout()
+        line.addLayout(ways)
+        line.addSpacing(20)
+        line.addLayout(labelled("Start Value", self.start))
+        line.addStretch(1)
+        inner.addLayout(line)
+        self.root.addWidget(box)
+        self.finish()
+        self.alpha.toggled.connect(self._kind)
+
+    def _kind(self, alpha: bool) -> None:
+        if self.start.text().strip().isdigit() == alpha:
+            self.start.setText("A" if alpha else "1")
+
+    def first(self) -> str:
+        return self.start.text().strip() or (
+            "A" if self.alpha.isChecked() else "1")
+
+
+class TablePlacer:
+    """A table just made, carried by the cursor until a click puts it down.
+    It sticks to the border, the title block and the other tables on the
+    way; Esc takes it off again."""
+
+    def __init__(self, controller, sheet, table, said: str) -> None:
+        self.controller, self.sheet, self.table = controller, sheet, table
+        self._said = said
+        self._guides: List = []
+        self._down = False
+        host = controller.host
+        host.status_message.setStyleSheet("")
+        host.status_message.setText("Click where the table goes. Esc leaves "
+                                    "it out.")
+
+    def move(self, point, device, held: bool) -> None:
+        self.table.x, self.table.y = float(point[0]), float(point[1])
+        canvas = self.controller.canvas
+        self._guides = canvas._snap_table(self.sheet, self.table)
+        canvas.update()
+
+    def press(self, point, device) -> None:
+        self.move(point, device, False)
+        self._down = True
+        self.controller.document.modified = True
+        self.controller.host.status_message.setText(self._said)
+        self.controller.end_placement()
+        self.controller.host.update_title()
+
+    def release(self, point, device) -> None:
+        pass
+
+    def right_click(self, point, device) -> bool:
+        return self.escape()
+
+    def escape(self) -> bool:
+        if not self._down:
+            self._down = True
+            self.controller.end_placement()
+            self.controller.host.undo()
+        return True
+
+    def cursor_shape(self, point, device):
+        return QtCore.Qt.CrossCursor
+
+    def paint(self, painter, layout) -> None:
+        painter.save()
+        painter.setPen(QtGui.QPen(QtGui.QColor("#e08a1e"), 1.0,
+                                  QtCore.Qt.DashLine))
+        for a, b in self._guides or []:
+            painter.drawLine(QtCore.QPointF(*layout.to_device(*a)),
+                             QtCore.QPointF(*layout.to_device(*b)))
+        painter.restore()
+
+    def close(self) -> None:
+        pass

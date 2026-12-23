@@ -347,7 +347,9 @@ class BorderDialog(QtWidgets.QDialog):
         self.doc, self.name = doc, name
         border = doc.borders[name]
         self.setWindowTitle("Edit Border - %s" % name)
-        form = QtWidgets.QFormLayout(self)
+        root = QtWidgets.QVBoxLayout(self)
+        form = QtWidgets.QFormLayout()
+        root.addLayout(form)
 
         def spin(value, low=0.0, high=100.0):
             box = QtWidgets.QDoubleSpinBox()
@@ -366,15 +368,9 @@ class BorderDialog(QtWidgets.QDialog):
         form.addRow("Left margin", self.left)
         form.addRow("", self.zones)
         form.addRow("Zone band", self.zone_size)
-        note = QtWidgets.QLabel("Every sheet using this border changes "
-                                "with it.")
-        note.setProperty("hint", True)
-        form.addRow(note)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+        from .drawing_forms import bottom_row
+        bottom_row(self, root, "Every sheet using this border changes with "
+                   "it")
 
     def apply(self) -> None:
         border = self.doc.borders[self.name]

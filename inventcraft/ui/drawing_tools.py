@@ -17,6 +17,9 @@ from ..core import drawing as dwg
 from ..core import views as viewgen
 from ..core.drawing import Annotation
 from . import drawpick
+from .drawing_forms import (                              # noqa: F401
+    BreakForm, PlaceViewForm, SymbolDialog, bottom_row,
+)
 
 OVERHANG = 2.0      # how far a centre line runs past what it marks, mm
 
@@ -510,11 +513,7 @@ class RetrieveDialog(QtWidgets.QDialog):
             item.setCheckState(QtCore.Qt.Checked)
             self.list.addItem(item)
         layout.addWidget(self.list)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bottom_row(self, layout, "Untick what should stay off the view")
 
     def chosen(self):
         return [self.list.item(i).data(QtCore.Qt.UserRole)
@@ -560,209 +559,6 @@ class SymbolTool(PickTool):
         self.controller.add_symbol(self.sheet, view, self.kind, on, **values)
 
 
-class SymbolDialog(QtWidgets.QDialog):
-    """What a symbol says: a surface's roughness and process, a frame's
-    characteristic, tolerance and datums, or a datum's letter."""
-
-    def __init__(self, parent, kind: str, letter: str = "A",
-                 note=None) -> None:
-        super().__init__(parent)
-        self.kind = kind
-        self.setWindowTitle(SymbolTool.titles.get(kind, "Symbol"))
-        form = QtWidgets.QFormLayout(self)
-        self._form = form
-        if kind == dwg.SURFACE:
-            self.process = QtWidgets.QComboBox(self)
-            for key, label in ((dwg.SURFACE_ANY, "Basic"),
-                               (dwg.SURFACE_REMOVAL,
-                                "Material removal required"),
-                               (dwg.SURFACE_NO_REMOVAL,
-                                "Material removal prohibited")):
-                self.process.addItem(label, key)
-            self.process.setCurrentIndex(1)
-            self.value = QtWidgets.QLineEdit("Ra 3.2", self)
-            form.addRow("Surface type", self.process)
-            form.addRow("Roughness", self.value)
-        elif kind == dwg.FCF:
-            self.characteristic = QtWidgets.QComboBox(self)
-            for key, label, glyph in dwg.GDT:
-                self.characteristic.addItem("%s  %s" % (glyph, label), key)
-            self.characteristic.setCurrentIndex(
-                [k for k, _l, _g in dwg.GDT].index("position"))
-            self.diameter = QtWidgets.QCheckBox("\u00d8 zone", self)
-            self.diameter.setChecked(True)
-            self.tolerance = QtWidgets.QLineEdit("0.1", self)
-            self.datums = [QtWidgets.QLineEdit(t, self)
-                           for t in ("A", "B", "")]
-            form.addRow("Characteristic", self.characteristic)
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(self.diameter)
-            row.addWidget(self.tolerance)
-            form.addRow("Tolerance", row)
-            for name, edit in zip(("Primary", "Secondary", "Tertiary"),
-                                  self.datums):
-                edit.setMaxLength(4)
-                form.addRow("%s datum" % name, edit)
-        elif kind == dwg.WELD:
-            self.weld = QtWidgets.QComboBox(self)
-            for key, label in dwg.WELDS:
-                self.weld.addItem(label, key)
-            self.size = QtWidgets.QLineEdit("a4", self)
-            self.length = QtWidgets.QLineEdit("", self)
-            self.length.setPlaceholderText("all along")
-            # which side of the joint: under the reference line for the
-            # arrow side, over it for the other, or a weld on each
-            self.side = QtWidgets.QComboBox(self)
-            self.side.addItem("Arrow side", "arrow")
-            self.side.addItem("Other side", "other")
-            self.side.addItem("Both sides", "both")
-            self.weld2 = QtWidgets.QComboBox(self)
-            for key, label in dwg.WELDS:
-                self.weld2.addItem(label, key)
-            self.size2 = QtWidgets.QLineEdit("a4", self)
-            self.length2 = QtWidgets.QLineEdit("", self)
-            self.length2.setPlaceholderText("all along")
-            self.around = QtWidgets.QCheckBox("All round", self)
-            self.field = QtWidgets.QCheckBox("Welded on site", self)
-            form.addRow("Side", self.side)
-            form.addRow("Weld", self.weld)
-            form.addRow("Size", self.size)
-            form.addRow("Length", self.length)
-            self._other_rows = []
-            for label, widget in (("Other side weld", self.weld2),
-                                  ("Other side size", self.size2),
-                                  ("Other side length", self.length2)):
-                form.addRow(label, widget)
-                self._other_rows.append(widget)
-            for box in (self.around, self.field):
-                form.addRow("", box)
-
-            def sides(_i=None, form=form) -> None:
-                both = self.side.currentData() == "both"
-                for widget in self._other_rows:
-                    form.setRowVisible(widget, both)
-            self.side.currentIndexChanged.connect(sides)
-            # the other side starts as the arrow side's, until changed
-            self.weld.currentIndexChanged.connect(
-                lambda i: self.weld2.setCurrentIndex(i)
-                if self.side.currentData() != "both" else None)
-            self.size.textChanged.connect(
-                lambda s: self.size2.setText(s)
-                if self.side.currentData() != "both" else None)
-            sides()
-        else:
-            self.letter = QtWidgets.QLineEdit(letter, self)
-            self.letter.setMaxLength(3)
-            form.addRow("Datum", self.letter)
-        # how it stands: turned, mirrored and how big (#368)
-        self.turn = QtWidgets.QDoubleSpinBox(self)
-        self.turn.setRange(-360.0, 360.0)
-        self.turn.setSingleStep(15.0)
-        self.turn.setDecimals(1)
-        self.turn.setSuffix("\u00b0")
-        self.turn.setWrapping(True)
-        self.flip = QtWidgets.QCheckBox("Mirrored", self)
-        self.grow = QtWidgets.QSpinBox(self)
-        self.grow.setRange(25, 400)
-        self.grow.setSingleStep(10)
-        self.grow.setSuffix(" %")
-        self.grow.setValue(100)
-        if kind not in (dwg.DATUM_ID, dwg.WELD):
-            form.addRow("Rotation", self.turn)
-        else:
-            # made with the dialog as parent, so one left out of the form
-            # sat in its top left corner over the first list (#437)
-            self.turn.hide()
-        if kind != dwg.DATUM_ID:
-            form.addRow("", self.flip)
-        else:
-            self.flip.hide()
-        form.addRow("Size", self.grow)
-        if note is not None:
-            self._fill(note)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
-
-    def _fill(self, note) -> None:
-        """What a placed symbol says, to be changed."""
-        self.turn.setValue(float(getattr(note, "turn", 0.0) or 0.0))
-        self.flip.setChecked(bool(getattr(note, "flip", False)))
-        self.grow.setValue(int(round((getattr(note, "scale", 1.0)
-                                      or 1.0) * 100)))
-        if self.kind == dwg.SURFACE:
-            self.value.setText(note.text)
-            index = self.process.findData(note.shape)
-            if index >= 0:
-                self.process.setCurrentIndex(index)
-        elif self.kind == dwg.FCF:
-            parts = [p.strip() for p in (note.text or "").split("|")]
-            index = self.characteristic.findData(parts[0] if parts else "")
-            if index >= 0:
-                self.characteristic.setCurrentIndex(index)
-            zone = parts[1] if len(parts) > 1 else ""
-            self.diameter.setChecked(zone.startswith("\u00d8"))
-            self.tolerance.setText(zone.lstrip("\u00d8"))
-            for edit, value in zip(self.datums, parts[2:] + ["", "", ""]):
-                edit.setText(value)
-        elif self.kind == dwg.WELD:
-            kind, size, length, flags = dwg.weld_parts(note.text)
-            index = self.weld.findData(kind)
-            if index >= 0:
-                self.weld.setCurrentIndex(index)
-            self.size.setText(size)
-            self.length.setText(length)
-            side = ("both" if "both" in flags else
-                    "other" if "other" in flags else "arrow")
-            self.side.setCurrentIndex(self.side.findData(side))
-            kind2, size2, length2 = dwg.weld_other(note.text)
-            index = self.weld2.findData(kind2)
-            if index >= 0:
-                self.weld2.setCurrentIndex(index)
-            self.size2.setText(size2)
-            self.length2.setText(length2)
-            self.around.setChecked("all_around" in flags)
-            self.field.setChecked("field" in flags)
-        else:
-            self.letter.setText(note.text)
-
-    def stance(self) -> dict:
-        """How it stands: turn, mirror and size."""
-        return {"turn": float(self.turn.value()) % 360.0,
-                "flip": bool(self.flip.isChecked()),
-                "scale": self.grow.value() / 100.0}
-
-    def values(self) -> dict:
-        return dict(self._words(), **self.stance())
-
-    def _words(self) -> dict:
-        if self.kind == dwg.SURFACE:
-            return {"text": self.value.text().strip(),
-                    "shape": self.process.currentData()}
-        if self.kind == dwg.FCF:
-            zone = ("\u00d8" if self.diameter.isChecked() else "") + \
-                self.tolerance.text().strip()
-            cells = [self.characteristic.currentData(), zone]
-            cells += [d.text().strip().upper() for d in self.datums
-                      if d.text().strip()]
-            return {"text": "|".join(cells)}
-        if self.kind == dwg.WELD:
-            side = self.side.currentData()
-            flags = [side] if side in ("other", "both") else []
-            flags += [name for name, box in (("all_around", self.around),
-                                             ("field", self.field))
-                      if box.isChecked()]
-            other = ((self.weld2.currentData(), self.size2.text().strip(),
-                      self.length2.text().strip())
-                     if side == "both" else None)
-            return {"text": dwg.weld_text(
-                self.weld.currentData(), self.size.text().strip(),
-                self.length.text().strip(), flags, other)}
-        return {"text": self.letter.text().strip().upper() or "A"}
-
-
 def view_under(sheet, point):
     """The view whose box a sheet point is in, and the point in that view's
     own unbroken millimetres; the top one where they overlap."""
@@ -801,6 +597,11 @@ class ViewTool:
     view commands do, and goes on from there."""
 
     name = ""
+    # the kind of view it places, whose window stands beside the sheet
+    # from the view being picked until the new one is down
+    form_kind = ""
+    form = None
+    ENLARGE = 1.0
 
     def __init__(self, controller, sheet) -> None:
         self.controller = controller
@@ -823,6 +624,59 @@ class ViewTool:
         host.status_message.setStyleSheet("")
         host.status_message.setText("%s: %s Esc to step back."
                                     % (self.name, self.prompt()))
+        self._show_form()
+
+    # -- its window ----------------------------------------------------------
+
+    def _show_form(self) -> None:
+        if not self.form_kind or not isinstance(self.controller.host,
+                                                QtWidgets.QWidget):
+            return
+        if self.view is None:
+            self._drop_form()
+            return
+        if self.form is None:
+            self.form = PlaceViewForm(self, self.form_kind, self.ENLARGE)
+            self.form.move(self.controller.canvas.mapToGlobal(
+                QtCore.QPoint(16, 16)))
+            self.form.show()
+        self.form.ready()
+
+    def _drop_form(self) -> None:
+        form, self.form = self.form, None
+        if form is not None:
+            form.hide()
+            form.deleteLater()
+
+    def given(self) -> dict:
+        return self.form.given() if self.form is not None else {}
+
+    def can_place(self) -> bool:
+        """Whether only where it goes is left to say."""
+        return self.view is not None
+
+    def place_now(self) -> None:
+        """OK: where the cursor left it, or beside the view when that is
+        over the view or off the sheet."""
+        if not self.can_place():
+            return
+        view = self.view
+        box = view.projection.box
+        width, height = self.sheet.extent()
+        at = self.cursor
+        if at is None or not (10.0 < at[0] < width - 10.0
+                              and 10.0 < at[1] < height - 10.0) or \
+                view_under(self.sheet, at) is not None:
+            at = self.beside(box)
+        self.pressed(at)
+        self.say()
+        self.controller.canvas.update()
+
+    def beside(self, box):
+        reach = (box[2] - box[0]) * 1.1 + 25.0
+        width, _height = self.sheet.extent()
+        x = self.view.x + reach
+        return (x if x < width - 20.0 else self.view.x - reach, self.view.y)
 
     def local(self, point):
         view = self.view
@@ -884,7 +738,7 @@ class ViewTool:
         paint_view_box(painter, layout, self.view)
 
     def close(self) -> None:
-        pass
+        self._drop_form()
 
 
 def snapped_angle(sheet, view, angle: float, tolerance: float = 3.0) -> float:
@@ -912,6 +766,7 @@ class AuxiliaryTool(ViewTool):
     on; the direction snaps square to the view's edges and to 45s."""
 
     name = "Auxiliary View"
+    form_kind = dwg.AUXILIARY
 
     def prompt(self) -> str:
         if self.view is None:
@@ -938,7 +793,8 @@ class AuxiliaryTool(ViewTool):
         if found is None:
             return
         (x, y), angle = found
-        self.controller.create_auxiliary(self.view.id, x, y, angle)
+        self.controller.create_auxiliary(self.view.id, x, y, angle,
+                                         **self.given())
 
     def paint(self, painter, layout) -> None:
         super().paint(painter, layout)
@@ -972,6 +828,7 @@ class SectionTool(ViewTool):
     the line, so a short line makes a small section."""
 
     name = "Section View"
+    form_kind = dwg.SECTION
     SNAP_PIXELS = 8.0
 
     def __init__(self, controller, sheet, editing=None) -> None:
@@ -980,6 +837,8 @@ class SectionTool(ViewTool):
         self.editing = editing
         super().__init__(controller, sheet)
         if editing is not None:
+            self.form_kind = ""
+            self._drop_form()
             self.name = "Edit Section Line"
             self.view = sheet.view(editing.parent)
             self.say()
@@ -1000,6 +859,18 @@ class SectionTool(ViewTool):
             self.points.pop()
             return True
         return super().back()
+
+    def can_place(self) -> bool:
+        return self.view is not None and len(self.points) == 2
+
+    def beside(self, box):
+        a, b = self.points
+        level = abs(b[0] - a[0]) >= abs(b[1] - a[1])
+        if not level:
+            return super().beside(box)
+        reach = (box[3] - box[1]) * 1.1 + 25.0
+        y = self.view.y - reach
+        return (self.view.x, y if y > 20.0 else self.view.y + reach)
 
     def _snapped(self, point):
         """The point in the view's millimetres, onto a corner or a centre
@@ -1060,7 +931,8 @@ class SectionTool(ViewTool):
                     self.controller.end_placement()
             return
         (a, b), (x, y) = self.spot(point)
-        made = self.controller.create_section(self.view.id, a, b, x, y)
+        made = self.controller.create_section(self.view.id, a, b, x, y,
+                                              **self.given())
         self.points = []
         if made is not None:
             self.view = None
@@ -1157,6 +1029,7 @@ class DetailTool(ViewTool):
     Each click can be taken back with Esc."""
 
     name = "Detail"
+    form_kind = dwg.DETAIL
     # how much bigger than its parent a detail is drawn
     ENLARGE = 2.0
 
@@ -1183,6 +1056,9 @@ class DetailTool(ViewTool):
             return True
         return super().back()
 
+    def can_place(self) -> bool:
+        return self.radius is not None
+
     def pressed(self, point) -> None:
         here = self.local(point)
         if self.centre is None:
@@ -1196,9 +1072,10 @@ class DetailTool(ViewTool):
             self.radius = reach
             return
         view, centre, radius = self.view, self.centre, self.radius
+        given = self.given()
         self.view = self.centre = self.radius = None
         self.controller.create_detail(self.sheet, view, centre, radius,
-                                      point[0], point[1])
+                                      point[0], point[1], **given)
 
     def paint(self, painter, layout) -> None:
         super().paint(painter, layout)
@@ -1224,7 +1101,9 @@ class DetailTool(ViewTool):
             pen.setStyle(QtCore.Qt.DashLine)
             painter.setPen(pen)
             at = QtCore.QPointF(*layout.to_device(*self.cursor))
-            big = r * self.ENLARGE
+            big = r * (self.form.scale_value() / max(
+                self.controller.document.view_scale(self.sheet, self.view),
+                1e-9) if self.form is not None else self.ENLARGE)
             painter.drawEllipse(at, big, big)
         painter.restore()
 
@@ -1235,12 +1114,19 @@ class BreakTool:
     way, up the page the other.  Stays on for the next until Esc."""
 
     name = "Break"
+    has_form = True
 
     def __init__(self, controller, sheet) -> None:
         self.controller = controller
         self.sheet = sheet
         self.first = None           # (view, point in its own unbroken mm)
         self.cursor = None
+        self.form = None
+        if self.has_form and isinstance(controller.host, QtWidgets.QWidget):
+            self.form = BreakForm(self)
+            self.form.move(controller.canvas.mapToGlobal(
+                QtCore.QPoint(16, 16)))
+            self.form.show()
         self.say()
 
     def say(self) -> None:
@@ -1275,8 +1161,13 @@ class BreakTool:
         self.first = None
         dx, dy = abs(end[0] - start[0]), abs(end[1] - start[1])
         axis = 0 if dx >= dy else 1
+        gap, signs = dwg.BREAK_GAP, 1
+        if self.form is not None:
+            asked = self.form.axis()
+            axis = axis if asked is None else asked
+            gap, signs = self.form.gap.value(), self.form.symbols.value()
         lo, hi = sorted((start[axis], end[axis]))
-        self.controller._break(self.sheet, view, axis, lo, hi)
+        self.controller._break(self.sheet, view, axis, lo, hi, gap, signs)
         self.say()
 
     def move(self, point, device, held: bool) -> None:
@@ -1312,7 +1203,10 @@ class BreakTool:
         painter.restore()
 
     def close(self) -> None:
-        pass
+        form, self.form = self.form, None
+        if form is not None:
+            form.hide()
+            form.deleteLater()
 
 
 class BreakOutTool(BreakTool):
@@ -1320,6 +1214,7 @@ class BreakOutTool(BreakTool):
     corner by corner, right-click to close it, then say how deep."""
 
     name = "Break Out"
+    has_form = False
 
     def __init__(self, controller, sheet) -> None:
         self.points = []

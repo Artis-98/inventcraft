@@ -76,11 +76,11 @@ note = dwg.Annotation(kind=dwg.WELD, view=0, points=[[0, 0]],
                       offset=[10, 10], text=both)
 dialog = SymbolDialog(None, dwg.WELD, note=note)
 check("the dialog opens on both sides",
-      dialog.side.currentData() == "both"
+      dialog.side() == "both"
       and dialog.weld2.currentData() == "v_butt")
 check("and gives the same back", dialog.values()["text"] == both,
       dialog.values()["text"])
-dialog.side.setCurrentIndex(dialog.side.findData("arrow"))
+dialog.weld2.setCurrentData("")
 check("an arrow side weld stores no other side",
       dwg.weld_parts(dialog.values()["text"])[3] == {"all_around"},
       dialog.values()["text"])

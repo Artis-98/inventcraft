@@ -1739,11 +1739,33 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
             r = size * 0.36 * layout.scale
             painter.setPen(pen)
             painter.drawEllipse(QtCore.QPointF(*centre), r, r)
-        if note.text:
-            reach = len(note.text) * h * 0.62 + 1.0
+        value, method, lay, allowance, sampling = dwg.surface_parts(
+            note.text)
+        # how it is made goes over the line, and then the roughness under
+        # it; the roughness alone stands over it
+        over, under = (method, value) if method else (value, "")
+        length = [len(w) * h * 0.62 + 1.0 if w else 0.0
+                  for w in (over, under, sampling)]
+        reach = max(length[0], length[1] + length[2])
+        if reach:
             tline(right, (right[0] + reach, right[1]))
-            text(note.text, right[0] + 0.6, right[0] + reach - 0.4,
+        if over:
+            text(over, right[0] + 0.6, right[0] + length[0] - 0.4,
                  right[1] + 0.8, h)
+        if under:
+            text(under, right[0] + 0.6, right[0] + length[1] - 0.4,
+                 right[1] - h - 0.8, h)
+        if sampling:
+            text(sampling, right[0] + length[1] + 0.6,
+                 right[0] + length[1] + length[2] - 0.4,
+                 right[1] - h - 0.8, h)
+        if lay:
+            text(lay, base[0] + size * 0.75, base[0] + size * 0.75 + h,
+                 base[1] + 0.4, h)
+        if allowance:
+            wide = len(allowance) * h * 0.62 + 1.0
+            text(allowance, left[0] - wide - 0.4, left[0] - 0.4,
+                 base[1] + size * 0.3, h)
         return
 
     if note.kind == dwg.DATUM_ID:

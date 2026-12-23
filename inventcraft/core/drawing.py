@@ -1139,7 +1139,7 @@ class View:
             depth=float(d.get("depth", 0.0)),
             flat=bool(d.get("flat", False)),
             tangents=bool(d.get("tangents", True)),
-            breaks=[[float(v) for v in b][:3]
+            breaks=[[float(v) for v in b][:5]
                     for b in d.get("breaks") or []],
             breakout=[[float(v) for v in p][:2]
                       for p in d.get("breakout") or []],
@@ -1165,9 +1165,16 @@ class View:
 BREAK_GAP = 6.0         # mm on the sheet between the two sides of a break
 
 
+def break_gap(b) -> float:
+    """The gap a break leaves: its own, or the usual one."""
+    return float(b[3]) if len(b) > 3 and b[3] else BREAK_GAP
+
+
 def _breaks(view, axis: int):
-    return sorted(((b[1], b[2]) for b in getattr(view, "breaks", None) or []
-                   if int(b[0]) == axis and b[2] - b[1] > BREAK_GAP),
+    """The bands taken out along an axis: (from, to, the gap left)."""
+    return sorted(((b[1], b[2], break_gap(b))
+                   for b in getattr(view, "breaks", None) or []
+                   if int(b[0]) == axis and b[2] - b[1] > break_gap(b)),
                   key=lambda ab: ab[0])
 
 
@@ -1176,14 +1183,14 @@ def _squeeze(v: float, spans) -> float:
     its middle: what is before a band moves on by half of what was taken
     out, what is after it back by half."""
     out = v
-    for a, b in spans:
-        removed = (b - a) - BREAK_GAP
+    for a, b, gap in spans:
+        removed = (b - a) - gap
         if v <= a:
             out += removed / 2.0
         elif v >= b:
             out -= removed / 2.0
         else:
-            out += (a + removed / 2.0 + (v - a) * BREAK_GAP / (b - a)) - v
+            out += (a + removed / 2.0 + (v - a) * gap / (b - a)) - v
     return out
 
 
@@ -1191,7 +1198,7 @@ def _unsqueeze(v: float, spans) -> float:
     """The other way: where on the unbroken view a drawn point is."""
     if not spans:
         return v
-    knots = sorted({k for a, b in spans for k in (a, b)})
+    knots = sorted({k for a, b, _gap in spans for k in (a, b)})
     knots = [knots[0] - 1e7] + knots + [knots[-1] + 1e7]
     drawn = [_squeeze(k, spans) for k in knots]
     for (k0, d0), (k1, d1) in zip(zip(knots, drawn),
@@ -1227,7 +1234,7 @@ def broken_segments(view, a, b):
         d = b[axis] - a[axis]
         if abs(d) < 1e-12:
             continue
-        for lo, hi in _breaks(view, axis):
+        for lo, hi, _gap in _breaks(view, axis):
             for edge in (lo, hi):
                 t = (edge - a[axis]) / d
                 if 0.0 < t < 1.0:
@@ -1239,7 +1246,7 @@ def broken_segments(view, a, b):
             continue
         mid = [a[i] + (b[i] - a[i]) * (t0 + t1) / 2.0 for i in (0, 1)]
         if any(lo < mid[axis] < hi for axis in (0, 1)
-               for lo, hi in _breaks(view, axis)):
+               for lo, hi, _gap in _breaks(view, axis)):
             continue
         p = [a[i] + (b[i] - a[i]) * t0 for i in (0, 1)]
         q = [a[i] + (b[i] - a[i]) * t1 for i in (0, 1)]
@@ -1261,16 +1268,20 @@ def break_lines(view):
             lo_o, hi_o = box[0] - 2.0, box[2] + 2.0
         else:
             lo_o, hi_o = box[1] - 2.0, box[3] + 2.0
-        for a, b in _breaks(view, axis):
+        signs = {(b[1], b[2]): int(b[4]) for b in view.breaks
+                 if len(b) > 4 and int(b[0]) == axis}
+        for a, b, gap in _breaks(view, axis):
+            count = max(1, min(3, signs.get((a, b), 1)))
             for edge in (a, b):
                 at = _squeeze(edge, _breaks(view, axis))
-                steps = 8
+                steps = 8 * count
+                reach = min(1.5, gap / 4.0)
                 points = []
                 for i in range(steps + 1):
                     o = lo_o + (hi_o - lo_o) * i / steps
                     wiggle = 0.0
-                    if i in (steps // 2 - 1, steps // 2 + 1):
-                        wiggle = 1.5 if i < steps // 2 else -1.5
+                    if i % 8 in (3, 5):
+                        wiggle = reach if i % 8 == 3 else -reach
                     p = [0.0, 0.0]
                     p[axis] = at + wiggle
                     p[other] = o
@@ -1350,6 +1361,23 @@ def weld_text(kind: str, size: str, length: str, flags,
 SURFACE_ANY = ""            # the plain tick: any process
 SURFACE_REMOVAL = "removal"     # a bar across: material must be removed
 SURFACE_NO_REMOVAL = "no_removal"   # a circle in it: must not be
+
+
+def surface_parts(text: str) -> Tuple[str, str, str, str, str]:
+    """A surface symbol as stored, roughness|method|lay|allowance|sampling
+    length: all but the first left out when there are none."""
+    parts = [p.strip() for p in (text or "").split("|")] + [""] * 5
+    return parts[0], parts[1], parts[2], parts[3], parts[4]
+
+
+def surface_text(value: str, method: str = "", lay: str = "",
+                 allowance: str = "", sampling: str = "") -> str:
+    """A surface symbol's stored text, from its parts."""
+    parts = [p.strip() for p in (value, method, lay, allowance, sampling)]
+    while len(parts) > 1 and not parts[-1]:
+        parts.pop()
+    return "|".join(parts)
+
 
 # the geometric characteristics a feature control frame can hold, in
 # Inventor's order, each with the symbol drawn in its first box

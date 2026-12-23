@@ -1627,7 +1627,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel = annotate.add_panel("Table")
         panel.add_big("parts_list", "Parts\nList",
                       "List what the assembly on this sheet is made of"
-                      ).clicked.connect(ui.add_parts_list)
+                      ).clicked.connect(ui.place_parts_list)
         panel.add_small("hole_table", "Hole Table",
                         "Click the corner of a view the holes are measured "
                         "from: every hole seen end on, tagged, with where "
@@ -1652,7 +1652,7 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("revision_table", "Revision",
                       "The revision table, in the top right of the sheet: "
                       "its history, and Add Revision for the next one"
-                      ).clicked.connect(ui.revision_table)
+                      ).clicked.connect(ui.place_revision_table)
 
         tools = r.add_tab(TAB_DRAWING_TOOLS)
         panel = tools.add_panel("Check")

@@ -1198,7 +1198,8 @@ class Generator:
                          view.crop[2] + dx, view.crop[3] + dy]
         view.breakout = shift(view.breakout)
         view.breaks = [[b[0], b[1] + (dy if b[0] else dx),
-                        b[2] + (dy if b[0] else dx)] for b in view.breaks]
+                        b[2] + (dy if b[0] else dx), *b[3:]]
+                       for b in view.breaks]
         return True
 
     def _recount(self, doc: DrawingDocument, sheet: Sheet, base: str,
