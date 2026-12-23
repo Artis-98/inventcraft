@@ -157,6 +157,7 @@ all ready to open and change.
 | 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
 | 📂 **File import** | Inventor `.ipt`/`.iam` and Fusion `.f3d`/`.f3z` through the bundled import plugin; STEP, IGES, BREP, STL, OBJ and 3MF import |
 | ⚙️ **CAM** | Sheet nesting, plasma/laser cutting and G-code; 3-axis milling with roughing, waterline and raster finishing, simulation and G-code |
+| 🏋️ **Static Simulation** | Fix faces, put loads on, press Simulate: stress colours, how it bends and the safety factor, for a part or a whole assembly |
 | 🎨 **Display** | Realistic ray-traced view, textured materials, decals, sections and exploded assembly instructions |
 | 💬 **AI Chat** | Say what to build or change and watch it happen in the window, as features you can edit and undo. It runs on Claude with an Anthropic API key of your own, kept in the system's password store |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
@@ -547,6 +548,28 @@ body is reloaded from that file whenever it changes on disk.
   number, so the part still opens on its own. Parts changed this way, or
   edited in place, are saved when the assembly is
 
+## Static Simulation
+
+**Environments, Static Simulation** asks whether a part or an assembly holds.
+The model stays in the same view, and everything goes on its own faces.
+
+- **Supports**: fixed, pinned in a round hole, or frictionless
+- **Loads**: force, pressure, moment, a shaft bearing on its hole, and the
+  model's own weight. Sizes take parameters and expressions
+- **Simulate** meshes and solves in a process of its own, so the window keeps
+  working, and colours the model by stress, displacement or safety factor,
+  with the worst place marked. The bend can be exaggerated, true to size or off
+- Materials come from the parts. Parts that touch count as welded together,
+  and one that touches nothing is named rather than quietly ignored
+- **Refine** solves again on finer meshes until the stress settles, which is
+  how to tell a real peak from a sharp corner
+- Studies are saved with the file and follow it when sizes change. Agents set
+  them up, run and read them with `simulate`
+
+It is linear and static: small movements, and no yielding, buckling,
+vibration, fatigue, slipping or lifting off. A guide for a design, not a
+certificate.
+
 ## CAM
 
 Flat parts laid out on stock, offset for the cutter, exported as DXF or
@@ -901,7 +924,8 @@ its referenced component files. The import report records what was retained.
 
 The sketch and assembly solvers are numeric. Check under-constrained or
 ambiguous mechanisms before relying on their motion. Engineering checks
-and visual simulations do not constitute a full finite-element analysis.
+and motion simulations are no strength check; Static Simulation is one, within
+the limits it lists.
 
 3-axis milling uses height fields: geometry under an overhang cannot be
 reached from that setup. Machine control and post-processing depend on the
