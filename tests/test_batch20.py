@@ -178,8 +178,9 @@ pump()
 settle(300)
 check("dragging it up sets the distance it is dragged to",
       near(dialog.distance.value(), 25.0, 0.6), dialog.distance.value())
-check("written into the field as a plain number",
-      dialog.distance.edit.text().replace(".", "", 1).isdigit(),
+check("written into the field as a plain number, its unit after it",
+      dialog.distance.text().replace(".", "", 1).isdigit()
+      and dialog.distance.edit.text() == dialog.distance.text() + " mm",
       dialog.distance.edit.text())
 check("and the part being previewed followed",
       near(kernel.volume(win.document.shape), 40 * 30 * 25, 40 * 30 * 0.6),

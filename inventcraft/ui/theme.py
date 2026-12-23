@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import os
 import sys
-
 from typing import Any, Dict, Optional
 
 from PySide6 import QtCore, QtGui
@@ -689,6 +689,22 @@ QComboBox::drop-down {{
     border: none;
     width: 18px;
 }}
+QComboBox::down-arrow, QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url("{icons}/drop_arrow.svg");
+    width: 11px;
+    height: 11px;
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url("{icons}/rise_arrow.svg");
+    width: 11px;
+    height: 11px;
+}}
+QSpinBox::up-button, QDoubleSpinBox::up-button,
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    border: none;
+    background: transparent;
+    width: 16px;
+}}
 QComboBox QAbstractItemView {{
     background: {panel_alt};
     border: 1px solid {border_light};
@@ -733,6 +749,49 @@ QPushButton[primary="true"]:disabled {{
 QPushButton[slim="true"] {{
     min-width: 0;
     padding: 5px 7px;
+}}
+
+#PanelTitle {{
+    font-size: 13px;
+    font-weight: 600;
+}}
+#PanelHelp {{
+    border: 1px solid {border_light};
+    border-radius: 10px;
+    color: {text_dim};
+}}
+
+/* a panel's groups, their headings and the fields that pick */
+#SectionBand {{
+    background: {panel_alt};
+    border: none;
+    border-radius: 2px;
+    color: {text};
+    font-weight: 600;
+    text-align: left;
+    padding: 2px 6px;
+}}
+#SectionBand:hover {{
+    background: {border};
+}}
+#PickField {{
+    background: {ribbon_tab};
+    border: 1px solid {border};
+    border-bottom: 2px solid {border_light};
+    border-radius: 2px;
+    text-align: left;
+    padding: 3px 6px;
+    min-width: 0;
+}}
+#PickField:hover {{
+    border-color: {accent};
+}}
+#PickField:checked {{
+    background: {accent_soft};
+    border-bottom: 2px solid {accent};
+}}
+#PickField:disabled {{
+    color: {text_disabled};
 }}
 
 /* the arrows and choices of a dialog, framed as buttons are */
@@ -872,6 +931,8 @@ QProgressBar::chunk {{ background: {accent}; }}
 def stylesheet() -> str:
     return browser_mode_css() + STYLESHEET.format(
         font=FONT_STACK,
+        icons=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "assets", "icons").replace(os.sep, "/"),
         window=C.window,
         ribbon=C.ribbon,
         ribbon_tab=C.ribbon_tab,

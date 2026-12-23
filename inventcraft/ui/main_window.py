@@ -844,7 +844,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)")
         self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)")
         for split in (self.line_button, self.circle_button, self.arc_button):
-            split.chosen.connect(self.set_sketch_tool)
+            split.chosen.connect(self._tool_button)
             for key in split.keys:
                 self.tool_buttons[key] = split
 
@@ -6593,9 +6593,17 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ============================================================== features
 
+    def another_feature(self, cls) -> None:
+        """The panel's plus: the command just used, from the start."""
+        if self._last_feature and self._last_feature[0] is cls:
+            self.new_feature(cls, **self._last_feature[1])
+
+    _last_feature = None
+
     def new_feature(self, cls, **preset) -> None:
         if not self.in_part:
             return
+        self._last_feature = (cls, preset)
         if self.editor.active:
             self.finish_sketch()
         needs_sketch = (ExtrudeFeature, RevolveFeature, HoleFeature,

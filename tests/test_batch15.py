@@ -638,7 +638,8 @@ for row in range(grid.rowCount()):
     if w is not None and w.property("section"):
         sections.append(w.text())
 check("Inventor's four sections, in its order",
-      sections == ["Input Geometry", "Behavior", "Output", "Advanced"],
+      sections == ["Input Geometry", "Behavior", "Output",
+                   "Advanced Properties"],
       sections)
 check("Direction is a row of four buttons, Asymmetric last",
       [k for k, _i, _t in dialog.DIRECTIONS]

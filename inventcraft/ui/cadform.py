@@ -47,7 +47,10 @@ def arrow_icon(filled: bool, under: str = "") -> QtGui.QIcon:
 
 
 def dots_icon(kind: str) -> QtGui.QIcon:
-    """The small signs beside a pattern's boxes and on its buttons."""
+    """The small signs beside a pattern's boxes and on its buttons; one
+    not drawn here is an icon file of its own."""
+    if kind.startswith("pp_"):
+        return icons.icon(kind, 20)
     ink, warm = QtGui.QColor(C.text), QtGui.QColor(C.accent)
 
     def dot(p, x, y, colour, r=1.9):

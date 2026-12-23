@@ -250,10 +250,9 @@ from inventcraft.ui.widgets import SelectionField                      # noqa: E
 
 field = SelectionField("Select features")
 field.set_picking(True)
-lit = field.button.styleSheet()
+lit = field.button.isChecked()
 field.set_picking(False)
-check("lit while on, plain when off", "background" in lit
-      and "background" not in field.button.styleSheet(), lit)
+check("lit while on, plain when off", lit and not field.button.isChecked())
 
 print("a part edited in place")
 from inventcraft.core.assembly import AssemblyDocument                 # noqa: E402

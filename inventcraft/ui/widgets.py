@@ -200,7 +200,7 @@ class ExpressionEdit(QtWidgets.QWidget):
 
     def _dress(self) -> None:
         """A plain number in a compact box reads with its unit, 10 mm."""
-        if not self.compact or self.unit not in ("mm", "deg"):
+        if self.unit not in ("mm", "deg") or not self.compact:
             return
         text = self.edit.text().strip()
         try:
@@ -298,8 +298,10 @@ class ExpressionEdit(QtWidgets.QWidget):
     def text(self) -> str:
         """What to store: in a length field, with the units written in."""
         typed = self.edit.text().strip()
-        if self.compact and self.unit == "deg" and typed.endswith("deg"):
-            bare = typed[:-3].strip()
+        # the unit the box writes after a plain number is only for show
+        shown = "deg" if self.unit == "deg" else self.doc_unit
+        if self.unit in ("mm", "deg") and typed.endswith(" " + shown):
+            bare = typed[:-len(shown)].strip()
             try:
                 float(bare)
                 typed = bare
@@ -319,6 +321,14 @@ class ExpressionEdit(QtWidgets.QWidget):
         self.edit.setText(self._for_display(str(text)))
         self._dress()
 
+    def set_unit(self, unit: str) -> None:
+        """The same number as a length, an angle or plain."""
+        if unit == self.unit:
+            return
+        text = self.text()
+        self.unit = unit
+        self.set_text(text)
+
     def set_params(self, params: ParameterTable) -> None:
         self.params = params
         self._validate()
@@ -327,6 +337,14 @@ class ExpressionEdit(QtWidgets.QWidget):
         ExpressionEdit._last = weakref.ref(self)
         self.edit.setFocus()
         self.edit.selectAll()
+
+
+def _choice_icon(name: str) -> QtGui.QIcon:
+    """A choice's icon, or with "sign:" one of cadform's drawn signs."""
+    if name.startswith("sign:"):
+        from .cadform import dots_icon
+        return dots_icon(name[5:])
+    return icons.icon(name, 20)
 
 
 class SegmentedControl(QtWidgets.QWidget):
@@ -349,8 +367,8 @@ class SegmentedControl(QtWidgets.QWidget):
 
         for key, icon_name, tip in options:
             btn = QtWidgets.QToolButton(self)
-            btn.setObjectName("RibbonButton")
-            btn.setIcon(icons.icon(icon_name, 20))
+            btn.setObjectName("FormButton")
+            btn.setIcon(_choice_icon(icon_name))
             btn.setIconSize(QtCore.QSize(20, 20))
             btn.setCheckable(True)
             btn.setToolTip(tip)
@@ -378,65 +396,86 @@ class SegmentedControl(QtWidgets.QWidget):
             btn.setChecked(True)
 
 
+class _FieldWords(QtWidgets.QLabel):
+    """What a pick field holds, in words: the field's button shows them, so
+    this label itself is never seen."""
+
+    def __init__(self, field: "SelectionField") -> None:
+        super().__init__(field)
+        self.hide()
+        self._field = field
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self._field.words_changed()
+
+
 class SelectionField(QtWidgets.QWidget):
-    """A button that puts the viewport into a pick mode and counts the picks."""
+    """Inventor's pick field: an arrow, red while it still wants something,
+    then what it is for or what it has.  Pressed in, clicks in the view go
+    to it, and the line under it lights up."""
 
     pick_toggled = QtCore.Signal(bool)
     cleared = QtCore.Signal()
 
-    def __init__(self, label: str, parent=None) -> None:
+    def __init__(self, label: str, parent=None, needed: bool = True) -> None:
         super().__init__(parent)
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
+        layout.setSpacing(2)
 
-        self.button = QtWidgets.QPushButton(label)
+        # one that may be left empty keeps a plain arrow
+        self.needed = needed
+        self.prompt = " ".join(
+            w if k and w in ("a", "an", "or", "of", "the", "to", "and")
+            else w[:1].upper() + w[1:]
+            for k, w in enumerate(label.split()))
+        self._mark: Optional[str] = None
+        self.button = QtWidgets.QPushButton(self.prompt)
+        self.button.setObjectName("PickField")
         self.button.setCheckable(True)
-        self.button.setIcon(icons.icon("select", 15))
+        self.button.setAutoDefault(False)
         self.button.setMinimumWidth(112)
-        layout.addWidget(self.button)
-
-        self.count = QtWidgets.QLabel("none")
-        self.count.setProperty("hint", True)
-        layout.addWidget(self.count, 1)
+        layout.addWidget(self.button, 1)
 
         self.clear_btn = QtWidgets.QToolButton()
-        self.clear_btn.setIcon(icons.icon("cancel", 14))
-        self.clear_btn.setToolTip("Clear selection")
+        self.clear_btn.setIcon(icons.icon("cancel", 13))
+        self.clear_btn.setToolTip("Clear Selections")
         self.clear_btn.setAutoRaise(True)
+        self.clear_btn.setFixedSize(20, 22)
+        keep = self.clear_btn.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.clear_btn.setSizePolicy(keep)
         layout.addWidget(self.clear_btn)
 
-        self._mark: Optional[str] = None
-        self.button.toggled.connect(self._restyle)
+        self.count = _FieldWords(self)
+        self.count.setText("")
+
         self.button.toggled.connect(self.pick_toggled.emit)
         self.clear_btn.clicked.connect(self.cleared.emit)
+
+    @property
+    def filled(self) -> bool:
+        return self.count.text() not in ("", "none selected")
+
+    def words_changed(self) -> None:
+        from .cadform import arrow_icon
+        filled = self.filled
+        words = self.count.text() if filled else self.prompt
+        self.button.setText(words[:1].upper() + words[1:])
+        self.button.setIcon(arrow_icon(filled or not self.needed))
+        self.clear_btn.setVisible(filled)
 
     def set_mark(self, colour: Optional[str]) -> None:
         """Underline the button in the colour its pick is shown in."""
         self._mark = colour
-        self._restyle()
-
-    def _restyle(self, _on: bool = False) -> None:
-        """Lit up in the accent while it is the field that clicks go to,
-        so which one is taking picks is plain to see; underlined in its
-        pick's colour if it has one."""
-        rules = []
-        if self.button.isChecked():
-            rules.append("background: %s; color: %s; border: 1px solid %s;"
-                         " font-weight: 600;"
-                         % (C.accent_soft, C.text, C.accent))
-        if self._mark:
-            rules.append("border-bottom: 3px solid %s;" % self._mark)
         self.button.setStyleSheet(
-            "QPushButton { %s }" % " ".join(rules) if rules else "")
+            "#PickField { border-bottom: 3px solid %s; }" % colour
+            if colour else "")
 
     def set_count(self, n: int, noun: str = "edge") -> None:
-        if n == 0:
-            self.count.setText("none selected")
-            self.count.setStyleSheet("color: %s;" % C.text_dim)
-        else:
-            self.count.setText("%d %s%s" % (n, noun, "" if n == 1 else "s"))
-            self.count.setStyleSheet("color: %s;" % C.ok)
+        self.count.setText("none selected" if n == 0 else "%d %s%s" % (
+            n, noun, "" if n == 1 else "s"))
 
     @property
     def picking(self) -> bool:
@@ -446,19 +485,49 @@ class SelectionField(QtWidgets.QWidget):
         self.button.setChecked(on)
 
 
+class SectionBand(QtWidgets.QToolButton):
+    """The heading of a group of rows: a band across the panel that a click
+    folds the group under, and opens again."""
+
+    def __init__(self, title: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("SectionBand")
+        self.setProperty("section", True)
+        self.setText(title)
+        self.setCheckable(True)
+        self.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
+                           QtWidgets.QSizePolicy.Fixed)
+        self.setFixedHeight(24)
+        self.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.toggled.connect(self._arrow)
+        self.setChecked(True)
+
+    def _arrow(self, on: bool) -> None:
+        self.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+
+
 class FormRows(QtWidgets.QWidget):
-    """A tidy two-column label/field form."""
+    """Inventor's property panel: a name on the left, its field on the
+    right, in groups that fold under their headings."""
+
+    LABEL_WIDTH = 86
+    # the groups left folded, by title, for every panel opened after
+    shut: set = set()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.grid = QtWidgets.QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(7)
+        self.grid.setHorizontalSpacing(8)
+        self.grid.setVerticalSpacing(5)
         self.grid.setColumnStretch(1, 1)
         self._row = 0
         self._labels: "dict[int, QtWidgets.QLabel]" = {}
-        self._sections: "dict[str, QtWidgets.QLabel]" = {}
+        # every row in order: a heading, or a field under the last one
+        self._items: list = []
+        self._sections: "dict[str, SectionBand]" = {}
+        self._off: set = set()          # headings hidden on purpose
         # rows folded away at the Simple level; see fold
         self._extra: "dict[int, QtWidgets.QWidget]" = {}
         self._idle: "dict[int, QtWidgets.QWidget]" = {}
@@ -492,16 +561,95 @@ class FormRows(QtWidgets.QWidget):
 
     def add(self, label: str, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
         if label:
-            lbl = QtWidgets.QLabel(label)
-            lbl.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-            lbl.setProperty("hint", True)
-            self.grid.addWidget(lbl, self._row, 0)
-            self.grid.addWidget(widget, self._row, 1)
-            self._labels[id(widget)] = lbl
-        else:
-            self.grid.addWidget(widget, self._row, 0, 1, 2)
-        self._row += 1
+            self._labels[id(widget)] = self._label(label)
+        self._items.append(widget)
+        self._put(widget)
         return widget
+
+    def _label(self, text: str) -> QtWidgets.QLabel:
+        out = QtWidgets.QLabel(text)
+        out.setObjectName("RowLabel")
+        out.setContentsMargins(6, 0, 0, 0)
+        out.setMinimumWidth(self.LABEL_WIDTH)
+        return out
+
+    def _put(self, item) -> None:
+        """Lay one row in the grid, after the last."""
+        label = self._labels.get(id(item))
+        if isinstance(item, SectionBand):
+            self.grid.addWidget(item, self._row, 0, 1, 2)
+        elif label is not None:
+            self.grid.addWidget(label, self._row, 0)
+            self.grid.addWidget(item, self._row, 1)
+        else:
+            self.grid.addWidget(item, self._row, 0, 1, 2)
+        self._row += 1
+
+    def rows(self) -> list:
+        return [w for w in self._items if not isinstance(w, SectionBand)]
+
+    def arrange(self, layout) -> str:
+        """Put the rows into Inventor's groups, order and words, whatever
+        order they were made in: ``layout`` is (heading, [(label, widget)])
+        pairs, a label of None left as it is.  Rows it does not name go
+        under Advanced Properties.  The notes among them are taken out and
+        returned, to be said as a tip instead."""
+        rows = self.rows()
+        notes, left = [], {}
+        for w in rows:
+            if isinstance(w, QtWidgets.QFrame) and not isinstance(
+                    w, QtWidgets.QLabel) and w.property("ruler"):
+                w.setParent(None)
+                w.deleteLater()
+            elif isinstance(w, QtWidgets.QLabel) and w.property("hint") \
+                    and id(w) not in self._labels:
+                notes.append(w.text())
+                w.setParent(None)
+                w.deleteLater()
+            else:
+                left[id(w)] = w
+        groups = []
+        for title, entries in layout:
+            mine = []
+            for label, w in entries:
+                if w is None or left.pop(id(w), None) is None:
+                    continue
+                if label is not None:
+                    old = self._labels.pop(id(w), None)
+                    if label and old is not None:
+                        old.setText(label)
+                        self._labels[id(w)] = old
+                    elif label:
+                        made = self._labels[id(w)] = self._label(label)
+                        made.setVisible(not w.isHidden())
+                    elif old is not None:
+                        old.setParent(None)
+                        old.deleteLater()
+                mine.append(w)
+            if mine:
+                groups.append([title, mine])
+        if left:
+            rest = list(left.values())
+            last = next((g for g in groups if g[0] == "Advanced Properties"),
+                        None)
+            if last is None:
+                groups.append(["Advanced Properties", rest])
+            else:
+                last[1].extend(rest)
+        for band in self._sections.values():
+            band.setParent(None)
+            band.deleteLater()
+        self._sections, self._items, self._row = {}, [], 0
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for title, mine in groups:
+            self.add_section(title)
+            for w in mine:
+                self._items.append(w)
+                self._put(w)
+        for title in self._sections:
+            self._section_shown(title)
+        return "\n\n".join(notes)
 
     def set_label(self, widget: QtWidgets.QWidget, text: str) -> None:
         """Retitle a row whose meaning changes with the mode it is in."""
@@ -516,32 +664,83 @@ class FormRows(QtWidgets.QWidget):
     def set_visible(self, widget: QtWidgets.QWidget, on: bool) -> None:
         """Show or hide a row, label and all, so no orphan caption is left."""
         self._wanted[id(widget)] = bool(on)
-        on = bool(on) and not self._put_away(widget)
+        band = self._band_of(widget)
+        self._show_row(widget, bool(on) and not self._put_away(widget)
+                       and (band is None or band.isChecked()))
+        if band is not None:
+            self._section_shown(next(t for t, b in self._sections.items()
+                                     if b is band))
+
+    def _show_row(self, widget: QtWidgets.QWidget, on: bool) -> None:
         widget.setVisible(on)
         label = self._labels.get(id(widget))
         if label is not None:
             label.setVisible(on)
 
-    def add_section(self, title: str) -> QtWidgets.QLabel:
+    # -- the groups ---------------------------------------------------------
+
+    def add_section(self, title: str) -> SectionBand:
         """A heading over the rows that follow, as Inventor groups its panels."""
-        head = QtWidgets.QLabel(title)
-        head.setProperty("section", True)
-        head.setStyleSheet(
-            "color: %s; font-size: 11px; font-weight: 600; padding-top: %dpx;"
-            % (C.text_dim, 6 if self._row else 0))
-        self.grid.addWidget(head, self._row, 0, 1, 2)
-        self._row += 1
+        head = SectionBand(title)
+        self._items.append(head)
+        self._put(head)
         self._sections[title] = head
+        if title in self.shut:
+            # the rows are not there yet: folded once the panel is up
+            QtCore.QTimer.singleShot(0, head, lambda: head.setChecked(False))
+        head.toggled.connect(lambda on, t=title: self._folded_by_hand(t, on))
         return head
 
-    def set_section_visible(self, title: str, on: bool) -> None:
+    def _band_of(self, widget) -> Optional[SectionBand]:
+        band = None
+        for item in self._items:
+            if isinstance(item, SectionBand):
+                band = item
+            elif item is widget:
+                return band
+        return None
+
+    def _rows_of(self, title: str) -> list:
+        head, out, inside = self._sections.get(title), [], False
+        for item in self._items:
+            if isinstance(item, SectionBand):
+                inside = item is head
+            elif inside:
+                out.append(item)
+        return out
+
+    def _folded_by_hand(self, title: str, on: bool) -> None:
+        (self.shut.discard if on else self.shut.add)(title)
+        for w in self._rows_of(title):
+            wanted = self._wanted.setdefault(id(w), not w.isHidden())
+            self._show_row(w, on and wanted and not self._put_away(w))
+        window = self.window()
+        if window is not self and window.isVisible():
+            QtCore.QTimer.singleShot(0, window, window.adjustSize)
+
+    def _section_shown(self, title: str) -> None:
+        """A heading over nothing is no heading."""
         head = self._sections.get(title)
-        if head is not None:
-            head.setVisible(on)
+        if head is None:
+            return
+        rows = self._rows_of(title)
+        head.setVisible(title not in self._off and (not rows or any(
+            self._wanted.get(id(w), not w.isHidden())
+            and not self._put_away(w) for w in rows)))
+
+    def rename_section(self, title: str, words: str) -> None:
+        """Another heading over the same rows; it is still asked for by
+        the title it was made with."""
+        self._sections[title].setText(words)
+
+    def set_section_visible(self, title: str, on: bool) -> None:
+        (self._off.discard if on else self._off.add)(title)
+        self._section_shown(title)
 
     def add_separator(self) -> None:
         line = QtWidgets.QFrame()
+        line.setProperty("ruler", True)
         line.setFrameShape(QtWidgets.QFrame.HLine)
         line.setStyleSheet("color: %s;" % C.border)
-        self.grid.addWidget(line, self._row, 0, 1, 2)
-        self._row += 1
+        self._items.append(line)
+        self._put(line)

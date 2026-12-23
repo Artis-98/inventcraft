@@ -91,14 +91,27 @@ class FeatureDialog(QtWidgets.QDialog):
         root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(9)
 
+        # what it is called in the tree, and Inventor's eye: with Preview
+        # off the part is shown without the feature until OK
+        from .cadform import option_button
         header = QtWidgets.QHBoxLayout()
         badge = QtWidgets.QLabel()
         badge.setPixmap(icons.pixmap(icon_name, 22, self.devicePixelRatioF()))
         header.addWidget(badge)
-        caption = QtWidgets.QLabel(title)
-        caption.setStyleSheet("font-size: 13px; font-weight: 600;")
+        caption = QtWidgets.QLabel(title if is_new else feature.name)
+        caption.setObjectName("PanelTitle")
         header.addWidget(caption)
         header.addStretch(1)
+        self.help_mark = QtWidgets.QLabel("?")
+        self.help_mark.setObjectName("PanelHelp")
+        self.help_mark.setAlignment(QtCore.Qt.AlignCenter)
+        self.help_mark.setFixedSize(20, 20)
+        self.help_mark.hide()
+        header.addWidget(self.help_mark)
+        self.eye = option_button("pp_eye", "Preview")
+        self.eye.setChecked(True)
+        self.eye.toggled.connect(self._preview_toggled)
+        header.addWidget(self.eye)
         root.addLayout(header)
 
         self.form = FormRows()
@@ -122,19 +135,31 @@ class FeatureDialog(QtWidgets.QDialog):
         root.addStretch(1)
 
         buttons = QtWidgets.QHBoxLayout()
-        buttons.addStretch(1)
         self.ok_button = QtWidgets.QPushButton("OK")
         self.ok_button.setProperty("primary", True)
         self.ok_button.setDefault(True)
         self.cancel_button = QtWidgets.QPushButton("Cancel")
         buttons.addWidget(self.ok_button)
         buttons.addWidget(self.cancel_button)
+        buttons.addStretch(1)
+        # Inventor's green plus: this one done, and on with the next
+        self.again_button = option_button(
+            "pp_plus", "Apply, and start another", checkable=False)
+        self.again_button.clicked.connect(self.commit_and_again)
+        self.again_button.setVisible(
+            is_new and hasattr(host, "another_feature"))
+        buttons.addWidget(self.again_button)
         root.addLayout(buttons)
 
         self.ok_button.clicked.connect(self.commit)
         self.cancel_button.clicked.connect(self.cancel)
 
         self.build()
+        # the notes among the rows are said by the question mark instead
+        notes = self.form.arrange(self.arrangement())
+        if notes:
+            self.help_mark.setToolTip(notes)
+            self.help_mark.show()
         self._updating = True
         self.load()
         self._updating = False
@@ -195,6 +220,35 @@ class FeatureDialog(QtWidgets.QDialog):
     def build(self) -> None:
         """Add rows to ``self.form``."""
 
+    # The groups Inventor's own panel has, in its order and its words:
+    # (heading, ((name, attribute), ...)), a name of None left as the row
+    # was made.  What Inventor has no word for keeps ours.
+    LAYOUT: Tuple = ()
+
+    def arrangement(self):
+        if self.LAYOUT:
+            return [(title, [(label, getattr(self, name, None))
+                             for label, name in rows])
+                    for title, rows in self.LAYOUT]
+        # none written down: what it works on, how, and what comes of it
+        output = [getattr(self, name, None)
+                  for name in ("body_name", "operation", "solids")]
+        picks = [w for w in self.form.rows()
+                 if isinstance(w, (SelectionField, AxisField, EndField))
+                 and w not in output]
+        rest = [w for w in self.form.rows()
+                if w not in output and w not in picks]
+        return [(title, [(None, w) for w in rows if w is not None])
+                for title, rows in (("Input Geometry", picks),
+                                    ("Behavior", rest), ("Output", output))]
+
+    def waiting(self) -> bool:
+        """Whether a new feature has yet to be given what it goes on: it
+        has not failed then, it is only not finished."""
+        return self.is_new and any(
+            f.needed and not f.filled and f.isVisibleTo(self)
+            for f in self.form.findChildren(SelectionField))
+
     def load(self) -> None:
         """Copy feature state into the widgets."""
 
@@ -213,9 +267,9 @@ class FeatureDialog(QtWidgets.QDialog):
     # a click on the thing, and the field counts what it has.  One field is
     # switched on at a time.
 
-    def picker(self, label: str, noun: str, mode: str,
-               on_view: Callable, on_tree: Optional[Callable] = None
-               ) -> SelectionField:
+    def pick_field(self, label: str, noun: str, mode: str,
+                   on_view: Callable, on_tree: Optional[Callable] = None
+                   ) -> SelectionField:
         """A pick field: ``on_view(shapes)`` for picks in the view in
         ``mode``, ``on_tree(kind, key)`` for a click in the tree, which says
         whether it was taken."""
@@ -312,8 +366,8 @@ class FeatureDialog(QtWidgets.QDialog):
         def from_tree(kind, key):
             return kind == "feature" and toggle(int(key))
 
-        field = self.picker("Select features", "feature", "face",
-                            from_view, from_tree)
+        field = self.pick_field("Select features", "feature", "face",
+                                from_view, from_tree)
         field.toggle = toggle
         field.cleared.connect(lambda: (self._picked_features.clear(),
                                        field.set_count(0, "feature"),
@@ -362,8 +416,8 @@ class FeatureDialog(QtWidgets.QDialog):
 
         # picked in solids, so the cursor lights the whole of the one
         # under it, and the ones picked stay lit
-        field = self.picker("Select solids", "solid", "body", from_view,
-                            from_tree)
+        field = self.pick_field("Select solids", "solid", "body", from_view,
+                                from_tree)
         self._solids_field = field
         field.toggle = toggle
         field.names = names
@@ -420,13 +474,42 @@ class FeatureDialog(QtWidgets.QDialog):
         with frame():
             return self._preview()
 
+    def _preview_toggled(self, on: bool) -> None:
+        self.eye.setToolTip("Preview is %s" % ("ON" if on else "OFF"))
+        if self._closed:
+            return
+        if on:
+            self.preview()
+            return
+        # the part as it is without the feature
+        self.store()
+        held, self.feature.suppressed = self.feature.suppressed, True
+        try:
+            self.host.rebuild(keep_camera=True)
+        finally:
+            self.feature.suppressed = held
+        self.status.setText("Preview is off.")
+        self.status.setStyleSheet("")
+        self.ok_button.setEnabled(True)
+
+    def commit_and_again(self) -> None:
+        cls = type(self.feature)
+        self.commit()
+        if self._closed:
+            self.host.another_feature(cls)
+
     def _preview(self) -> None:
         self.store()
+        if not self.eye.isChecked():
+            return
         report = self.host.rebuild(keep_camera=True)
         error = self.feature.error
         if error:
-            self.status.setText(error)
-            self.status.setStyleSheet("color: %s;" % C.error)
+            plain = self.waiting()
+            words = error.split(": ", 1)[-1] if plain else error
+            self.status.setText(words[:1].upper() + words[1:])
+            self.status.setStyleSheet("color: %s;" % (
+                C.text_dim if plain else C.error))
             self.ok_button.setEnabled(False)
         elif report.errors:
             self.status.setText(report.message)
@@ -436,6 +519,7 @@ class FeatureDialog(QtWidgets.QDialog):
             self.status.setText(self.feature.summary())
             self.status.setStyleSheet("color: %s;" % C.ok)
             self.ok_button.setEnabled(True)
+        self.again_button.setEnabled(self.ok_button.isEnabled())
         self._mark_solids()
 
     def _mark_solids(self) -> None:
@@ -510,7 +594,8 @@ class FeatureDialog(QtWidgets.QDialog):
         # every parameter of the part, dimensions and feature values too
         view = (self.doc.parameter_view()
                 if hasattr(self.doc, "parameter_view") else self.doc.params)
-        w = ExpressionEdit(value, view, unit, optional=optional)
+        w = ExpressionEdit(value, view, unit, optional=optional,
+                           compact=True)
         self.bind(w)
         return w
 
@@ -657,6 +742,8 @@ class FeatureDialog(QtWidgets.QDialog):
         if len(names) < 2:
             return
         self.solids = self.solids_picker(self.feature.solids)
+        self.solids.needed = False
+        self.solids.words_changed()
         self.solids.setToolTip(
             "The solids this works on, picked by a face or in the tree. "
             "None picked: the one it meets. A join fuses the new material "
@@ -763,7 +850,20 @@ class ExtrudeDialog(FeatureDialog):
     EXTRA = ("extend_face", "next_others", "match_row", "match_shape",
              "thin", "thickness",
              "thin_side", "taper", "taper2", "fit")
-    EXTRA_SECTIONS = ("Advanced",)
+    LAYOUT = (
+        ("Input Geometry", (("Profiles", "profiles"),
+                            ("From", "from_row"))),
+        ("Behavior", (("Direction", "direction"),
+                      ("Distance A", "extent_row"),
+                      ("Distance B", "distance2"), (None, "extend_face"),
+                      (None, "next_others"))),
+        ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
+                    ("Solids", "solids"))),
+        ("Advanced Properties", (("Taper A", "taper"), ("Taper B", "taper2"),
+                                 (None, "match_row"), (None, "thin"),
+                                 (None, "thickness"), (None, "thin_side"),
+                                 (None, "fit"))),
+    )
 
     def __init__(self, host, feature, is_new, snapshot=None):
         self._handle_drawn = []
@@ -979,6 +1079,7 @@ class ExtrudeDialog(FeatureDialog):
     ]
 
     def build(self):
+        from .cadform import option_button
         # Inventor's order: what to extrude, how, what it does, the rest
         self.form.add_section("Input Geometry")
         self.form.add("Profiles", self.profile_field())
@@ -989,7 +1090,15 @@ class ExtrudeDialog(FeatureDialog):
         self.from_end.setToolTip(
             "Where it starts: the sketch, or a flat face or a plane. "
             "Between runs from this to the one it runs to.")
-        self.form.add("From", self.from_end)
+        # Inventor's Between, beside From: from there to another face
+        self.between = option_button("pp_between", "Between")
+        self.from_row = QtWidgets.QWidget()
+        line = QtWidgets.QHBoxLayout(self.from_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(4)
+        line.addWidget(self.from_end, 1)
+        line.addWidget(self.between)
+        self.form.add("From", self.from_row)
 
         self.form.add_section("Behavior")
         self.direction = SegmentedControl(self.DIRECTIONS)
@@ -1022,10 +1131,28 @@ class ExtrudeDialog(FeatureDialog):
         row = QtWidgets.QHBoxLayout(extents)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
-        row.addWidget(self.extent)
         row.addWidget(self.distance, 1)
         row.addWidget(self.to_end, 1)
-        self.form.add("Extents", extents)
+        # Inventor's three buttons after the distance: one pressed takes
+        # its place, pressed again it is a distance.  The list they work is
+        # kept, unseen: it is what the rest of this reads
+        self.extent.setParent(self)
+        self.extent.hide()
+        self.extent_buttons = {}
+        for key, sign, tip in (("through_all", "pp_through", "Through All"),
+                               ("to_plane", "pp_to", "To"),
+                               ("to_next", "pp_next", "To Next")):
+            button = option_button(sign, tip)
+            button.setToolTip("%s: %s" % (tip, next(
+                words for _t, k, words in self.EXTENTS if k == key)))
+            button.clicked.connect(lambda on, k=key: self._extent_pressed(
+                k if on else "distance"))
+            self.extent_buttons[key] = button
+            row.addWidget(button)
+        self.between.clicked.connect(lambda on: self._extent_pressed(
+            "from_to" if on else "distance"))
+        self.extent_row = extents
+        self.form.add("Distance A", extents)
 
         self.distance2 = self.expression(self.feature.distance2)
         self.distance2.setToolTip("How far it goes the other way")
@@ -1136,8 +1263,17 @@ class ExtrudeDialog(FeatureDialog):
                 continue
         return 0
 
+    def _extent_pressed(self, mode: str) -> None:
+        self.extent.setCurrentIndex(self.extent.findData(mode))
+        # the face it runs to is what is wanted next
+        if mode in ("to_plane", "from_to") and not self.to_end.is_set():
+            self.to_end.pick.set_picking(True)
+
     def _sync_enabled(self):
         mode = self.extent.currentData()
+        for key, button in self.extent_buttons.items():
+            button.setChecked(key == mode)
+        self.between.setChecked(mode == "from_to")
         direction = self.direction.value()
         ending = mode in ("to_plane", "from_to")
         self.distance.setVisible(not ending)
@@ -1166,10 +1302,10 @@ class ExtrudeDialog(FeatureDialog):
         self.form.set_visible(self.taper2, asymmetric)
         # From is where a plain distance starts, or the first of the two
         # it runs between
-        self.form.set_visible(self.from_end, mode == "from_to" or (
+        self.form.set_visible(self.from_row, mode == "from_to" or (
             mode == "distance" and direction in ("default", "flipped")))
-        self.form.set_label(self.from_end, "From" if mode != "from_to"
-                            else "Between")
+        self.form.set_label(self.extent_row, "To" if ending else
+                            "Distance A")
         # a taper grows from the sketch, so it only makes sense one way
         self.taper.setEnabled(
             mode == "distance" and direction != "symmetric")
@@ -1264,6 +1400,15 @@ class ExtrudeDialog(FeatureDialog):
 
 
 class RevolveDialog(FeatureDialog):
+    LAYOUT = (
+        ("Input Geometry", (("Profiles", "profiles"), ("Axis", "axis_pick"),
+                            (" ", "axis"))),
+        ("Behavior", (("Direction", "direction"),
+                      ("Angle A", "angle_row"))),
+        ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
+                    ("Solids", "solids"))),
+    )
+
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Revolve", "revolve", is_new, snapshot)
 
@@ -1288,7 +1433,7 @@ class RevolveDialog(FeatureDialog):
         self.form.add("Axis", self.axis)
         # or a line of the profile's own sketch, clicked in the view, as
         # Inventor takes it: a centre line drawn for the purpose
-        self.axis_pick = SelectionField("Select line")
+        self.axis_pick = SelectionField("Select axis")
         self.axis_pick.setToolTip("Click a line of the profile's sketch to "
                                   "revolve around it")
         self.axis_pick.pick_toggled.connect(self._axis_pick_toggled)
@@ -1296,12 +1441,38 @@ class RevolveDialog(FeatureDialog):
         self._axis_eaten = False
         self.host.viewport.installEventFilter(self)
 
+        from .cadform import option_button
         self.angle = self.expression(self.feature.angle, "deg")
-        self.form.add("Angle", self.angle)
+        # Inventor's Full, beside the angle: all the way round, and what
+        # was typed kept for when it is pressed again
+        self.full = option_button("pp_full", "Full: all the way round")
+        self.full.toggled.connect(self._full_toggled)
+        self.angle_row = QtWidgets.QWidget()
+        line = QtWidgets.QHBoxLayout(self.angle_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(4)
+        line.addWidget(self.angle, 1)
+        line.addWidget(self.full)
+        self.form.add("Angle A", self.angle_row)
 
-        self.flip = QtWidgets.QCheckBox("Reverse direction")
-        self.bind(self.flip)
-        self.form.add("", self.flip)
+        self.direction = SegmentedControl([
+            ("default", "dir_default", "Default"),
+            ("flipped", "dir_flipped", "Flipped - the other way round")])
+        self.bind(self.direction)
+        self.form.add("Direction", self.direction)
+
+    def _full_toggled(self, on: bool) -> None:
+        self.angle.setEnabled(not on)
+        if on:
+            self._angle_kept = self.angle.text()
+            self.angle.set_text("360")
+        elif not self._updating:
+            kept = getattr(self, "_angle_kept", "")
+            self.angle.set_text(kept if kept not in ("", "360") else "90")
+            self.angle.focus()
+
+    def _name_axis(self) -> None:
+        self.axis_pick.count.setText(self.axis.currentText())
 
     # -- a sketch line as the axis ------------------------------------------
 
@@ -1409,6 +1580,7 @@ class RevolveDialog(FeatureDialog):
 
     def preview(self):
         self._sync_axis_lines()
+        self._name_axis()
         super().preview()
 
     def load(self):
@@ -1419,7 +1591,10 @@ class RevolveDialog(FeatureDialog):
         pos = self.axis.findData(data)
         self.axis.setCurrentIndex(max(0, pos))
         self.angle.set_text(self.feature.angle)
-        self.flip.setChecked(self.feature.reversed)
+        self.full.setChecked(self.angle.text().strip() == "360")
+        self.direction.set_value(
+            "flipped" if self.feature.reversed else "default")
+        self._name_axis()
         self.axis.activated.connect(
             lambda _i: setattr(self, "_axis_chosen", True))
 
@@ -1432,12 +1607,21 @@ class RevolveDialog(FeatureDialog):
         else:
             self.feature.axis = data
         self.feature.angle = self.angle.text()
-        self.feature.reversed = self.flip.isChecked()
+        self.feature.reversed = self.direction.value() == "flipped"
 
 
 class CoilDialog(RevolveDialog):
     """Inventor's Coil: a profile and an axis, as Revolve takes them, and
     the coil's size: two of pitch, revolutions and height, or a spiral."""
+
+    LAYOUT = (
+        RevolveDialog.LAYOUT[0],
+        ("Behavior", (("Method", "method"), ("Pitch", "pitch"),
+                      ("Revolution", "turns"), ("Height", "height"),
+                      ("Taper", "taper"), ("Rotation", "rotation"),
+                      ("Direction", "direction"), (None, "angle_row"))),
+        RevolveDialog.LAYOUT[2],
+    )
 
     def __init__(self, host, feature, is_new, snapshot=None):
         FeatureDialog.__init__(self, host, feature, "Coil", "coil", is_new,
@@ -1447,8 +1631,7 @@ class CoilDialog(RevolveDialog):
         super().build()
         # a coil has no angle; Reverse direction runs it the other way
         # along the axis
-        self.form.set_visible(self.angle, False)
-        self.form.add_section("Size")
+        self.form.set_visible(self.angle_row, False)
         self.method = QtWidgets.QComboBox()
         for key, label in COIL_METHODS:
             self.method.addItem(label, key)
@@ -1457,7 +1640,7 @@ class CoilDialog(RevolveDialog):
         self.pitch.setToolTip("How far it rises each turn; for a spiral, "
                               "how far it moves out each turn")
         self.form.add("Pitch", self.pitch)
-        self.turns = self.expression(self.feature.turns)
+        self.turns = self.expression(self.feature.turns, "")
         self.turns.setToolTip("How many times it goes round")
         self.form.add("Revolution", self.turns)
         self.height = self.expression(self.feature.height)
@@ -1467,9 +1650,11 @@ class CoilDialog(RevolveDialog):
         self.taper.setToolTip("Widening as it rises, a cone instead of a "
                               "cylinder; negative narrows it")
         self.form.add("Taper", self.taper)
-        self.left = QtWidgets.QCheckBox("Left hand (counterclockwise)")
-        self.bind(self.left)
-        self.form.add("", self.left)
+        self.rotation = SegmentedControl([
+            ("left", "turn_left", "Left Hand"),
+            ("right", "turn_right", "Right Hand")])
+        self.bind(self.rotation)
+        self.form.add("Rotation", self.rotation)
         self.method.currentIndexChanged.connect(
             lambda _i: (self._sync_size(), self.preview()))
 
@@ -1489,7 +1674,8 @@ class CoilDialog(RevolveDialog):
         self.turns.set_text(self.feature.turns)
         self.height.set_text(self.feature.height)
         self.taper.set_text(self.feature.taper)
-        self.left.setChecked(self.feature.left_hand)
+        self.rotation.set_value("left" if self.feature.left_hand
+                                else "right")
         self._sync_size()
 
     def store(self):
@@ -1499,10 +1685,17 @@ class CoilDialog(RevolveDialog):
         self.feature.turns = self.turns.text()
         self.feature.height = self.height.text()
         self.feature.taper = self.taper.text()
-        self.feature.left_hand = self.left.isChecked()
+        self.feature.left_hand = self.rotation.value() == "left"
 
 
 class SweepDialog(FeatureDialog):
+    LAYOUT = (
+        ("Input Geometry", (("Profiles", "profiles"), ("Path", "path_pick"),
+                            (" ", "path_sketch"))),
+        ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
+                    ("Solids", "solids"))),
+    )
+
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Sweep", "sweep", is_new, snapshot)
 
@@ -1659,6 +1852,14 @@ class SweepDialog(FeatureDialog):
 
 
 class LoftDialog(FeatureDialog):
+    LAYOUT = (
+        ("Sections", (("Sections", "profiles"), (None, "order"),
+                      (None, "order_buttons"))),
+        ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
+                    ("Solids", "solids"))),
+        ("Transition", ((None, "ruled"),)),
+    )
+
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Loft", "loft", is_new, snapshot)
 
@@ -1686,6 +1887,7 @@ class LoftDialog(FeatureDialog):
         buttons.addStretch(1)
         row = QtWidgets.QWidget()
         row.setLayout(buttons)
+        self.order_buttons = row
         self.form.add("", row)
 
         hint = QtWidgets.QLabel("Click each section's profile in the view; "
@@ -1789,8 +1991,25 @@ class LoftDialog(FeatureDialog):
 
 class HoleDialog(FeatureDialog):
     EXTRA = ("process", "lead_in", "bridge_layer", "thread_depth")
-    IDLE = ("size", "screw_fit", "bearing", "bearing_count", "fit",
-            "diameter", "depth", "cb_diameter", "cb_depth", "cs_angle")
+    LAYOUT = (
+        ("Input Geometry", (("Positions", "centres_label"),
+                            (" ", "sketch"), ("Solids", "solids"))),
+        ("Type", (("Hole", "hole_row"), ("Seat", "seat_row"))),
+        ("Fastener", (("Size", "size"), ("Fit", "screw_fit"),
+                      ("Made by", "process"), ("Bearing", "bearing"),
+                      ("Side by side", "bearing_count"),
+                      ("Fit", "fit"), ("Lead-in", "lead_in"))),
+        ("Behavior", (("Termination", "termination"),
+                      ("Direction", "direction"), ("Diameter", "diameter"),
+                      ("Depth", "depth"), ("Thread Depth", "thread_depth"),
+                      ("Seat Diameter", "cb_diameter"),
+                      ("Seat Depth", "cb_depth"),
+                      ("Seat Angle", "cs_angle"))),
+        ("Advanced Properties", ((None, "bridge_layer"),)),
+    )
+    # the list's holes as Inventor's two rows of buttons: what the hole is,
+    # and what its head sits in
+    SEATS = ("counterbore", "countersink")
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Hole", "hole", is_new, snapshot)
@@ -1827,7 +2046,23 @@ class HoleDialog(FeatureDialog):
         for key, label in holes.SCREW_TYPES.items():
             self.kind.addItem(label, key)
         self.bind(self.kind)
-        self.form.add("Type", self.kind)
+        self.kind.setParent(self)
+        self.kind.hide()
+        self.hole_row = SegmentedControl([
+            (key, "hole_" + key, label) for key, label in (
+                ("simple", "Simple Hole"),
+                ("clearance", "Clearance Hole"), ("tapped", "Tapped Hole"),
+                ("forming", "Thread forming screw"),
+                ("insert", "Heat insert"), ("nut", "Captive nut"),
+                ("bearing", "Bearing seat"))])
+        self.seat_row = SegmentedControl([
+            ("none", "seat_none", "None"),
+            ("counterbore", "seat_counterbore", "Counterbore"),
+            ("countersink", "seat_countersink", "Countersink")])
+        self.hole_row.changed.connect(lambda _k: self._kind_pressed())
+        self.seat_row.changed.connect(lambda _k: self._kind_pressed())
+        self.form.add("Hole", self.hole_row)
+        self.form.add("Seat", self.seat_row)
 
         self.size = QtWidgets.QComboBox()
         self.size.setEditable(True)
@@ -1881,7 +2116,14 @@ class HoleDialog(FeatureDialog):
 
         self.through = QtWidgets.QCheckBox("Through all")
         self.bind(self.through)
-        self.form.add("", self.through)
+        self.through.setParent(self)
+        self.through.hide()
+        self.termination = SegmentedControl([
+            ("distance", "pp_distance", "Distance"),
+            ("through", "pp_through", "Through All")])
+        self.termination.changed.connect(
+            lambda key: self.through.setChecked(key == "through"))
+        self.form.add("Termination", self.termination)
 
         self.depth = self.expression(self.feature.depth)
         self.form.add("Depth", self.depth)
@@ -1910,39 +2152,47 @@ class HoleDialog(FeatureDialog):
             "height (0.2) for one")
         self.form.add("Bridge layer", self.bridge_layer)
 
-        self.flip = QtWidgets.QCheckBox("Flip drill direction")
-        self.bind(self.flip)
-        self.form.add("", self.flip)
+        self.direction = SegmentedControl([
+            ("default", "dir_default", "Default"),
+            ("flipped", "dir_flipped", "Flipped - drilled the other way")])
+        self.bind(self.direction)
+        self.form.add("Direction", self.direction)
 
         self.kind.currentIndexChanged.connect(self._sync_enabled)
         self.through.toggled.connect(self._sync_enabled)
 
+    def _kind_pressed(self) -> None:
+        hole, seat = self.hole_row.value(), self.seat_row.value()
+        self.kind.setCurrentIndex(self.kind.findData(
+            seat if hole == "simple" and seat != "none" else hole))
+
     def _sync_enabled(self):
+        """Only the rows this hole has, as Inventor's panel changes with
+        the type."""
         from ..core import holes
         kind = self.kind.currentData()
         seat = kind == "bearing"
         screw = kind in holes.SCREW_TYPES
-        for widget in (self.bearing, self.bearing_count, self.fit,
-                       self.lead_in):
-            widget.setEnabled(seat)
-        self.size.setEnabled(screw)
-        self.thread_depth.setEnabled(kind == "tapped")
-        self.screw_fit.setEnabled(kind in ("clearance", "insert", "nut"))
-        self.process.setEnabled(screw)
-        self.bridge_layer.setEnabled(kind in ("counterbore", "insert",
-                                              "nut"))
-        self.diameter.setEnabled(not seat and not screw)
-        self.depth.setEnabled(not self.through.isChecked() and not seat)
-        if seat or screw:
-            self.cb_diameter.setEnabled(False)
-            self.cb_depth.setEnabled(False)
-            self.cs_angle.setEnabled(False)
-            self.form.refold()
-            return
-        self.cb_diameter.setEnabled(kind != "simple")
-        self.cb_depth.setEnabled(kind == "counterbore")
-        self.cs_angle.setEnabled(kind == "countersink")
-        self.form.refold()
+        self.hole_row.set_value("simple" if kind in self.SEATS else kind)
+        self.seat_row.set_value(kind if kind in self.SEATS else "none")
+        self.termination.set_value("through" if self.through.isChecked()
+                                   else "distance")
+        for widget, on in (
+                (self.seat_row, not seat and not screw),
+                (self.bearing, seat), (self.bearing_count, seat),
+                (self.fit, seat), (self.lead_in, seat), (self.size, screw),
+                (self.thread_depth, kind == "tapped"),
+                (self.screw_fit, kind in ("clearance", "insert", "nut")),
+                (self.process, screw),
+                (self.bridge_layer, kind in ("counterbore", "insert",
+                                             "nut")),
+                (self.diameter, not seat and not screw),
+                (self.depth, not self.through.isChecked() and not seat),
+                (self.cb_diameter, kind in self.SEATS),
+                (self.cb_depth, kind == "counterbore"),
+                (self.cs_angle, kind == "countersink")):
+            widget.setEnabled(on)
+            self.form.set_visible(widget, on)
 
     # -- the centres, seen and clicked in the view -------------------------
     #
@@ -2130,7 +2380,8 @@ class HoleDialog(FeatureDialog):
         self.cb_diameter.set_text(self.feature.cb_diameter)
         self.cb_depth.set_text(self.feature.cb_depth)
         self.cs_angle.set_text(self.feature.cs_angle)
-        self.flip.setChecked(self.feature.flip)
+        self.direction.set_value(
+            "flipped" if self.feature.flip else "default")
         pos = self.bearing.findData(self.feature.bearing)
         if pos >= 0:
             self.bearing.setCurrentIndex(pos)
@@ -2174,7 +2425,7 @@ class HoleDialog(FeatureDialog):
         self.feature.cb_diameter = self.cb_diameter.text()
         self.feature.cb_depth = self.cb_depth.text()
         self.feature.cs_angle = self.cs_angle.text()
-        self.feature.flip = self.flip.isChecked()
+        self.feature.flip = self.direction.value() == "flipped"
         self.feature.size = self.size.currentText().strip() or "M3"
         self.feature.screw_fit = self.screw_fit.currentData() or "normal"
         self.feature.process = self.process.currentData() or "print"
@@ -2194,7 +2445,7 @@ class TeardropDialog(FeatureDialog):
                          snapshot)
 
     def build(self):
-        self.picker = SelectionField("Select holes (none: all of them)")
+        self.picker = SelectionField("Select holes", needed=False)
         self.picker.pick_toggled.connect(self._toggle_pick)
         self.picker.cleared.connect(self._clear)
         self.form.add("Holes", self.picker)
@@ -2282,6 +2533,17 @@ class FieldsDialog(FeatureDialog):
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, self.TITLE, self.ICON, is_new,
                          snapshot)
+
+    def arrangement(self):
+        """The same groups Inventor's panels have, from what each field is:
+        what it goes on, its sizes, then the ways it can differ."""
+        picks, sizes, ways = [], [], []
+        for attr, _label, kind, _choices, _tip in self.FIELDS:
+            where = (picks if kind in ("sketch", "face", "points", "file")
+                     else ways if kind == "bool" else sizes)
+            where.append((None, self.widgets[attr][0]))
+        return [("Input Geometry", picks), ("Behavior", sizes),
+                ("Advanced Properties", ways)]
 
     def build(self):
         self.widgets = {}
@@ -3177,6 +3439,12 @@ class EdgeOpDialog(FeatureDialog):
 
 
 class FilletDialog(EdgeOpDialog):
+    LAYOUT = (
+        ("Selection Sets", (("Edges", "picker"), ("Radius", "size"),
+                            (None, "use_largest"), (None, "all_edges"))),
+        ("Advanced Properties", (("End Radius", "end_radius"),)),
+    )
+
     EXTRA = ("end_radius", "radius2")
     size_label = "Radius"
 
@@ -3208,6 +3476,12 @@ class FilletDialog(EdgeOpDialog):
 
 
 class ChamferDialog(EdgeOpDialog):
+    LAYOUT = (
+        ("Input Geometry", (("Edges", "picker"), (None, "all_edges"))),
+        ("Behavior", (("Method", "method"), ("Distance", "size"),
+                      (None, "use_largest"), ("Distance 2", "second"),
+                      (None, "flip"))),
+    )
     size_label = "Distance"
     KINDS = (("distance", "Distance"), ("two", "Two distances"),
              ("angle", "Distance and angle"))
@@ -3225,7 +3499,16 @@ class ChamferDialog(EdgeOpDialog):
         for key, text in self.KINDS:
             self.kind.addItem(text, key)
         self.bind(self.kind)
-        self.form.add("Chamfer", self.kind)
+        # Inventor's three buttons work the list, which is kept unseen
+        self.kind.setParent(self)
+        self.kind.hide()
+        self.method = SegmentedControl([
+            ("distance", "sign:chamfer_equal", "Distance"),
+            ("angle", "sign:chamfer_angle", "Distance and Angle"),
+            ("two", "sign:chamfer_two", "Two Distances")])
+        self.method.changed.connect(lambda key: self.kind.setCurrentIndex(
+            self.kind.findData(key)))
+        self.form.add("Method", self.method)
         self.second = self.expression(self.feature.distance2
                                       or self.feature.angle or "",
                                       optional="same as Distance")
@@ -3237,8 +3520,13 @@ class ChamferDialog(EdgeOpDialog):
 
     def _sync_kind(self, *_args):
         key = self.kind.currentData()
-        self.second.setEnabled(key != "distance")
-        self.flip.setEnabled(key != "distance")
+        self.method.set_value(key)
+        self.form.set_visible(self.second, key != "distance")
+        self.form.set_visible(self.flip, key != "distance")
+        self.form.set_label(self.second, "Angle" if key == "angle"
+                            else "Distance 2")
+        self.form.set_label(self.size, "Distance 1" if key == "two"
+                            else "Distance")
         self.second.setToolTip("Angle, degrees from the first face"
                                if key == "angle" else
                                "Distance along the other face")
@@ -3265,6 +3553,11 @@ class ChamferDialog(EdgeOpDialog):
 
 
 class ShellDialog(FeatureDialog):
+    LAYOUT = (
+        ("Behavior", (("Thickness", "thickness"), ("Remove", "picker"))),
+        ("Thickness Override Sets", (("Faces", "unique_picker"),
+                                     ("Thickness", "unique_thickness"))),
+    )
     EXTRA = ("unique_picker", "unique_thickness", "unique_refs")
 
     def __init__(self, host, feature, is_new, snapshot=None):
@@ -3287,7 +3580,7 @@ class ShellDialog(FeatureDialog):
         self.form.add("Wall", self.thickness)
 
         self.form.add_separator()
-        self.unique_picker = SelectionField("Select faces")
+        self.unique_picker = SelectionField("Select faces", needed=False)
         self.unique_picker.pick_toggled.connect(self._unique_toggled)
         self.unique_picker.cleared.connect(self._clear_unique)
         self.unique_picker.setToolTip(
@@ -3378,6 +3671,17 @@ class ThreadDialog(FeatureDialog):
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Thread", "thread", is_new, snapshot)
+
+    LAYOUT = (
+        ("Input Geometry", (("Face", "picker"),)),
+        ("Threads", (("Type", "standard"), ("Size", "size"),
+                     ("Diameter", "diameter"), ("Pitch", "pitch"),
+                     ("Direction", "hand"))),
+        ("Behavior", ((None, "full"), ("Depth", "length"),
+                      ("Offset", "offset"))),
+        ("Advanced Properties", ((None, "modelled"), ("Profile", "profile"),
+                                 ("Clearance", "clearance"))),
+    )
 
     def _sync_modelled(self) -> None:
         on = self.modelled.isChecked()
@@ -3615,8 +3919,8 @@ class AxisField(QtWidgets.QWidget):
             row.addWidget(button)
             self.buttons[name] = button
         mode = "project" if noun != "plane" else "face"
-        self.pick = dialog.picker("Select", noun, mode, self._from_view,
-                                  self._from_tree)
+        self.pick = dialog.pick_field("Select", noun, mode, self._from_view,
+                                      self._from_tree)
         self.pick.button.setMinimumWidth(72)
         self.pick.cleared.connect(lambda: self.set_name(names[0]))
         self.pick.setToolTip(
@@ -3668,7 +3972,6 @@ class AxisField(QtWidgets.QWidget):
         else:
             text = self.name
         self.pick.count.setText(text)
-        self.pick.count.setStyleSheet("color: %s;" % C.ok)
 
     def _from_view(self, shapes) -> None:
         from ..core.features import axis_from_shape, plane_from_face
@@ -3749,14 +4052,16 @@ class EndField(QtWidgets.QWidget):
             self.combo.blockSignals(False)
         row.addWidget(self.combo, 1)
         mode = "face_vertex" if points else "face"
-        self.pick = dialog.picker("Select", "face", mode, self._from_view,
-                                  self._from_tree)
+        self.pick = dialog.pick_field("Select", "face", mode, self._from_view,
+                                      self._from_tree)
         self.pick.button.setMinimumWidth(72)
         # editing in place, the To end may be a face of the part beside
         # this one, which the view does not offer as a pick (GitHub #49)
         self.outside = blank is None and hasattr(dialog.feature,
                                                  "set_outside_face")
         self.pick.takes_misses = self.outside
+        self.pick.needed = False
+        self.pick.words_changed()
         self.pick.cleared.connect(self._clear)
         self.pick.setToolTip(
             "Pick %s in the view, or a plane in the tree" % (
@@ -3799,12 +4104,10 @@ class EndField(QtWidgets.QWidget):
             self.pick.count.setText(
                 "a face of %s" % (self.dialog.feature.to_outside_label
                                   or "another part"))
-            self.pick.count.setStyleSheet("color: %s;" % C.ok)
         elif picked:
             kind = self.ref.refs[0].kind
             self.pick.count.setText("a picked %s" % (
                 "point" if kind == "vertex" else kind))
-            self.pick.count.setStyleSheet("color: %s;" % C.ok)
         else:
             self.pick.count.setText("")
 
@@ -3897,6 +4200,15 @@ class PatternDialog(FeatureDialog):
              ("circular", "pattern_circ", "Circular Pattern")]
     WHAT = [("features", "features", "Pattern features"),
             ("bodies", "bodies", "Pattern solids")]
+    LAYOUT = (
+        ("Input Geometry", (("Feature", "parents"), ("Solids", "bodies"))),
+        ("Direction A", (("Direction", "dir1"), ("Axis", "axis"),
+                         ("Number", "count1"), ("Distance", "spacing1"),
+                         (None, "full"), ("Angle", "angle"))),
+        ("Direction B", (("Direction", "dir2"), ("Number", "count2"),
+                         ("Distance", "spacing2"))),
+        ("Output Geometry", (("Copies", "copies"),)),
+    )
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Pattern", "pattern", is_new, snapshot)
@@ -3925,7 +4237,6 @@ class PatternDialog(FeatureDialog):
         self.bind(self.copies)
         self.form.add("Copies", self.copies)
 
-        self.form.add_section("Direction 1")
         self.dir1 = AxisField(self, ("X", "Y", "Z"), "axis", "axis")
         self.dir1.changed.connect(self.preview)
         self.form.add("Direction", self.dir1)
@@ -3934,7 +4245,6 @@ class PatternDialog(FeatureDialog):
         self.spacing1 = self.expression(self.feature.spacing1)
         self.form.add("Spacing", self.spacing1)
 
-        self.form.add_section("Direction 2")
         self.dir2 = AxisField(self, ("X", "Y", "Z"), "axis", "axis")
         self.dir2.changed.connect(self.preview)
         self.form.add("Direction", self.dir2)
@@ -3943,7 +4253,6 @@ class PatternDialog(FeatureDialog):
         self.spacing2 = self.expression(self.feature.spacing2)
         self.form.add("Spacing", self.spacing2)
 
-        self.form.add_section("Rotation")
         self.axis = AxisField(self, ("X", "Y", "Z"), "axis", "axis")
         self.axis.changed.connect(self.preview)
         self.form.add("Axis", self.axis)
@@ -3961,9 +4270,10 @@ class PatternDialog(FeatureDialog):
             self.form.set_visible(w, rect)
         for w in (self.axis, self.full, self.angle):
             self.form.set_visible(w, not rect)
-        self.form.set_section_visible("Direction 1", rect)
-        self.form.set_section_visible("Direction 2", rect)
-        self.form.set_section_visible("Rotation", not rect)
+        # Inventor's one group for a circular pattern is Orientation
+        self.form.rename_section("Direction A", "Direction A" if rect
+                                 else "Orientation")
+        self.form.set_label(self.count1, "Number" if rect else "Count")
         self.angle.setEnabled(not self.full.isChecked())
         # the count of a circular pattern is its only count
         if not rect:
@@ -4023,6 +4333,9 @@ class MirrorDialog(FeatureDialog):
 
     WHAT = [("features", "features", "Mirror features"),
             ("body", "bodies", "Mirror solids")]
+    LAYOUT = (("Input Geometry", (("Features", "parents"),
+                                  ("Solids", "solids"),
+                                  ("Mirror Plane", "plane"))),)
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Mirror", "mirror", is_new, snapshot)
@@ -4038,6 +4351,8 @@ class MirrorDialog(FeatureDialog):
         self.parents = self.feature_picker(None, self.feature.parents)
         self.form.add("Features", self.parents)
         self.solids = self.solids_picker(self.feature.solids)
+        self.solids.needed = False
+        self.solids.words_changed()
         self.solids.setToolTip(
             "The solids to mirror, picked by a face or in the tree. None "
             "picked: the whole part.")
@@ -4072,6 +4387,12 @@ class CombineDialog(FeatureDialog):
     """Inventor's Combine: a base solid, the solids it is combined with,
     Join, Cut or Intersect, and whether the tool solids are kept."""
 
+    LAYOUT = (
+        ("Input Geometry", (("Basebody", "base_pick"),
+                            ("Toolbodies", "tools"), (None, "keep"))),
+        ("Output", (("Boolean", "operation"),)),
+    )
+
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Combine", "combine", is_new,
                          snapshot)
@@ -4091,8 +4412,8 @@ class CombineDialog(FeatureDialog):
         def base_from_tree(kind, key):
             return kind == "body" and self._take_base(str(key))
 
-        self.base_pick = self.picker("Select base", "solid", "body",
-                                     base_from_view, base_from_tree)
+        self.base_pick = self.pick_field("Select base", "solid", "body",
+                                         base_from_view, base_from_tree)
         self.base_pick.setToolTip("The solid that takes the result")
         self.base_pick.cleared.connect(lambda: self._take_base(""))
         self.form.add("Base", self.base_pick)
@@ -4108,7 +4429,7 @@ class CombineDialog(FeatureDialog):
         self.bind(self.operation)
         self.form.add("Operation", self.operation)
 
-        self.keep = QtWidgets.QCheckBox("Keep Toolbody")
+        self.keep = QtWidgets.QCheckBox("Keep Toolbodies")
         self.keep.setToolTip("Leave the tool solids in the part as they "
                              "were, instead of using them up")
         self.bind(self.keep)
@@ -4180,6 +4501,11 @@ class SplitDialog(FeatureDialog):
          "Split Solid - cut a solid in two along the tool, each half a "
          "solid of its own"),
     ]
+    LAYOUT = (
+        ("Input Geometry", (("Tool", "tool_row"), ("Faces", "faces_pick"),
+                            (None, "all_faces"), ("Solids", "solids"))),
+        ("Behavior", (("Method", "method"), ("Keep", "keep"))),
+    )
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Split", "split", is_new, snapshot)
@@ -4200,9 +4526,9 @@ class SplitDialog(FeatureDialog):
         row.setSpacing(6)
         row.addWidget(self.plane, 1)
         row.addWidget(self.tool_pick)
-        self.form.add("Split Tool", tool)
+        self.tool_row = tool
+        self.form.add("Tool", tool)
 
-        self.form.add_section("Method")
         self.method = SegmentedControl(self.METHODS)
         self.bind(self.method)
         self.form.add("Method", self.method)
@@ -5336,6 +5662,12 @@ class MoveDialog(FeatureDialog):
 
 
 class DirectEditDialog(FeatureDialog):
+    LAYOUT = (("Input Geometry", (("Edit", "mode"), ("Faces", "picker"))),
+              ("Behavior", (("Move X", "dx"), ("Move Y", "dy"),
+                            ("Move Z", "dz"), ("Axis", "axis"),
+                            ("Angle", "angle"), ("Distance", "distance"),
+                            (None, "hint"))))
+
     """Inventor's Direct: pick faces, then move, rotate, size or delete
     them, on any solid, an imported one included."""
 
@@ -5632,6 +5964,12 @@ class DeleteBodyDialog(FeatureDialog):
 
 
 class EmbossDialog(FeatureDialog):
+    LAYOUT = (
+        ("Input Geometry", (("Profiles", "profiles"), ("Face", "face"))),
+        ("Behavior", (("Type", "mode"), ("Depth", "depth"), (None, "flip"),
+                      (None, "wrap"))),
+    )
+
     """Inventor's Emboss: the profile, raised or engraved, how deep, on
     which face, and whether it wraps round it."""
 
@@ -5653,8 +5991,8 @@ class EmbossDialog(FeatureDialog):
         self.depth = self.expression(self.feature.depth)
         self.form.add("Depth", self.depth)
 
-        self.face = self.picker("Select face", "face", "face",
-                                self._face_from_view)
+        self.face = self.pick_field("Select face", "face", "face",
+                                    self._face_from_view)
         self.face.cleared.connect(self._clear_face)
         self.face.setToolTip("The face to emboss on; left empty, the first "
                              "one the profile meets")
@@ -5769,8 +6107,8 @@ class FlangeDialog(FeatureDialog):
             viewport.span_changed.connect(self._draw_handle)
 
     def build(self):
-        self.edges = self.picker("Select edges", "edge", "edge",
-                                 self._edges_from_view)
+        self.edges = self.pick_field("Select edges", "edge", "edge",
+                                     self._edges_from_view)
         self.edges.cleared.connect(self._clear_edges)
         self.edges.setToolTip("The edges of the sheet to bend a wall up "
                               "from; pick one again to drop it")
@@ -6026,8 +6364,8 @@ class _EdgesDialog(FeatureDialog):
     each click, as Inventor's do."""
 
     def edges_field(self, tip: str) -> SelectionField:
-        field = self.picker("Select edges", "edge", "edge",
-                            self._edges_from_view)
+        field = self.pick_field("Select edges", "edge", "edge",
+                                self._edges_from_view)
         field.cleared.connect(self._clear_edges)
         field.setToolTip(tip)
         self.edges = field
@@ -6099,7 +6437,7 @@ class HemDialog(_EdgesDialog):
         a, b = probe.labels()
         self.form.set_label(self.first, a.title())
         self.form.set_label(self.second, b.title())
-        self.second.unit = "deg" if b == "angle" else "mm"
+        self.second.set_unit("deg" if b == "angle" else "mm")
 
     def _kind_changed(self, kind) -> None:
         from ..core import sheetmetal

@@ -66,7 +66,7 @@ def centre_radius(ent):
 
 check("Circle and Arc are drop-downs with Inventor's variants",
       set(win.circle_button.keys) == {"circle", "circle_3pt", "circle_2pt",
-                                       "circle_tangent", "circle_ttr"}
+                                       "circle_tangent", "circle_ttr", "ellipse"}
       and set(win.arc_button.keys) == {"arc", "arc_3pt", "arc_tangent"})
 
 use("circle_3pt")

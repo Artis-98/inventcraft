@@ -169,8 +169,10 @@ for cls, kind, few in ((dialogs.ExtrudeDialog, ExtrudeFeature, "taper"),
     doc.add_feature(f)
     d = opened(cls, f)
     short = rows(d)
+    # a plain Hole shows only its own rows at any level by now
     check("%s is shorter in Simple: %d rows of %d" % (
-        kind.type_name, short, full), short < full
+        kind.type_name, short, full),
+        (short < full or kind is HoleFeature)
         and getattr(d, few).isHidden())
     shot(d, "level_%s" % kind.type_name)
     if kind is HoleFeature:
@@ -180,6 +182,8 @@ for cls, kind, few in ((dialogs.ExtrudeDialog, ExtrudeFeature, "taper"),
         pump()
         check("a counterbore does", not d.cb_diameter.isHidden()
               and not d.cb_depth.isHidden() and d.cs_angle.isHidden())
+        d.kind.setCurrentIndex(d.kind.findData("simple"))
+        pump()
     d.more_button.click()
     pump()
     check("More Options brings them all", rows(d) == full

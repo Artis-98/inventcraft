@@ -230,7 +230,7 @@ class ConstraintDialog(QtWidgets.QDialog):
 
     def _sync_kind(self) -> None:
         kind = self.constraint.kind
-        self.offset.unit = "deg" if kind == ANGLE else "mm"
+        self.offset.set_unit("deg" if kind == ANGLE else "mm")
         self.offset._validate()
         self.form.set_label(self.offset, OFFSET_LABELS.get(kind, "Offset"))
 

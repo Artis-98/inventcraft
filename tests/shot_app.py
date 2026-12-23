@@ -225,7 +225,7 @@ def s_holes():
     dlg.sketch.setCurrentIndex(dlg.sketch.count() - 1)
     dlg.diameter.set_text("5")
     dlg.through.setChecked(True)
-    dlg.flip.setChecked(False)
+    dlg.direction.set_value("default")
     app.processEvents()
     dlg.commit()
     app.processEvents()
