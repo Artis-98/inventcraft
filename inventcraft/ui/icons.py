@@ -1642,6 +1642,10 @@ _RENDER_ACCENT = "#c48c14"
 _tinted: Dict[Tuple[str, str], QtGui.QImage] = {}
 
 
+# their colours are a stress scale, not the accent
+_OWN_COLOURS = {"simulation", "sim_result", "sim_run"}
+
+
 def _tint_render(path: str) -> QtGui.QImage:
     """A render with its copper turned to the scheme's accent.
 
@@ -1722,7 +1726,8 @@ def pixmap(name: str, size: int = 24, ratio: float = 1.0) -> QtGui.QPixmap:
     painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
     rendered = _render(name)
     if rendered is not None:
-        image = _tint_render(rendered)
+        image = QtGui.QImage(rendered) if name in _OWN_COLOURS \
+            else _tint_render(rendered)
         if not image.isNull():
             # scaled down in one go, averaging, so a 256 pixel render
             # stays crisp at 16 and does not shimmer

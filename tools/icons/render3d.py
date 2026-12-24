@@ -406,6 +406,10 @@ exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models_work.py"), encoding="utf-8").read(),
              "models_work.py", "exec"), globals())
+# 0.6.6's simulation, motion, joints and surfaces
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "models066.py"), encoding="utf-8").read(),
+             "models066.py", "exec"), globals())
 MODELS.update(MORE)
 # drawn icons that read better than their renders, picked 2026-11-18
 FLAT = {"move", "replace", "sm_perforation",
