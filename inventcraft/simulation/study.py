@@ -32,10 +32,21 @@ from ..core.params import evaluate
 
 FIXED, PIN, FRICTIONLESS = "fixed", "pin", "frictionless"
 FORCE, PRESSURE, MOMENT, BEARING = "force", "pressure", "moment", "bearing"
-CONSTRAINTS = (FIXED, PIN, FRICTIONLESS)
+# faces stuck to what they touch, where parts else only touch; and a bolt
+# pulled tight
+GLUED, BOLT = "glued", "bolt"
+# what it comes down on when it is dropped
+LANDS = "lands"
+CONSTRAINTS = (FIXED, PIN, FRICTIONLESS, GLUED, LANDS)
+# what a study of each kind has no use for, and what only it has
+ONLY = {GLUED: "contact", BOLT: "contact", LANDS: "drop"}
 # wind on the whole of it, water that pushes more the deeper it is
 WIND, WATER = "wind", "water"
-LOADS = (FORCE, PRESSURE, MOMENT, BEARING, WIND, WATER)
+LOADS = (FORCE, PRESSURE, MOMENT, BEARING, WIND, WATER, BOLT)
+# as tight as they are usually done up, kN: class 8.8, oiled lightly
+BOLTS = (("M3", "2.3"), ("M4", "4.1"), ("M5", "6.6"), ("M6", "9.4"),
+         ("M8", "17.2"), ("M10", "27.3"), ("M12", "39.8"), ("M16", "75"),
+         ("M20", "121"))
 # how much a shape takes of the wind's push, all told (EN 1991-1-4)
 SHAPES = (("Box or cabinet", "1.3"), ("Flat sign or panel", "1.8"),
           ("Round pole or tank", "1.2"))
@@ -48,10 +59,11 @@ HEATS = (TEMPERATURE, HEATING, COOLING)
 LABELS = {TEMPERATURE: "Temperature", HEATING: "Heat Source",
           COOLING: "Cooling", FIXED: "Fixed", PIN: "Pin", FRICTIONLESS: "Frictionless",
           FORCE: "Force", PRESSURE: "Pressure", MOMENT: "Moment",
-          BEARING: "Bearing Load", WIND: "Wind", WATER: "Water"}
+          BEARING: "Bearing Load", WIND: "Wind", WATER: "Water",
+          GLUED: "Glued", BOLT: "Bolt", LANDS: "Lands On"}
 UNITS = {TEMPERATURE: "\u00b0C", HEATING: "W", COOLING: "W/m\u00b2K",
          FORCE: "N", BEARING: "N", PRESSURE: "MPa", MOMENT: "N m",
-         WIND: "m/s", WATER: "mm"}
+         WIND: "m/s", WATER: "mm", BOLT: "kN"}
 GRAVITY = 9810.0                                    # mm/s2
 # parts this close are touching
 TOUCH = 0.01
@@ -177,7 +189,17 @@ class Item:
 STRESS, VIBRATION, BUCKLING = "stress", "vibration", "buckling"
 # or how warm it gets, or where the material does any good
 HEAT, SHAPE = "heat", "shape"
-KINDS = {STRESS: "Stress", VIBRATION: "Vibration", BUCKLING: "Buckling",
+# or how often the load can come and go
+FATIGUE = "fatigue"
+# or what parts do that only touch, and bolts that hold them together
+CONTACT = "contact"
+# or what stays bent once the load is off again
+PERMANENT = "permanent"
+# or what a drop on the floor does to it
+DROP = "drop"
+KINDS = {STRESS: "Stress", FATIGUE: "Fatigue",
+         PERMANENT: "Permanent Bending", CONTACT: "Contact and Bolts",
+         DROP: "Drop", VIBRATION: "Vibration", BUCKLING: "Buckling",
          HEAT: "Heat", SHAPE: "Lighter Shape"}
 
 
@@ -195,6 +217,15 @@ class Study:
     # of the material, %, and the thinnest it may get, mm, an expression
     keep: float = 40.0
     thin: str = ""
+    # the load comes and goes: how, how often it is to last, an
+    # expression, and what the skin is like (see fatigue.py)
+    cycle: str = "off"
+    times: str = "1000000"
+    finish: str = "machined"
+    # how much parts that touch rub on each other
+    friction: str = "0.15"
+    # how high it falls from, mm, an expression
+    height: str = "1000"
     items: List[Item] = field(default_factory=list)
     gravity: bool = False
     down: Tuple[float, float, float] = (0.0, 0.0, -1.0)
@@ -228,6 +259,11 @@ class Study:
                    if self.kind == HEAT else {}),
                 **({"keep": self.keep, "thin": self.thin}
                    if self.kind == SHAPE else {}),
+                **({"cycle": self.cycle, "times": self.times,
+                    "finish": self.finish} if self.kind == FATIGUE else {}),
+                **({"friction": self.friction}
+                   if self.kind == CONTACT else {}),
+                **({"height": self.height} if self.kind == DROP else {}),
                 "gravity": self.gravity, "down": list(self.down),
                 "fineness": self.fineness, "refine": self.refine,
                 "left_out": list(self.left_out)}
@@ -242,6 +278,11 @@ class Study:
                    still=max(0.0, float(d.get("still", 10.0))),
                    keep=max(5.0, min(95.0, float(d.get("keep", 40.0)))),
                    thin=str(d.get("thin", "")),
+                   cycle="back" if d.get("cycle") == "back" else "off",
+                   times=str(d.get("times", "1000000")),
+                   finish=str(d.get("finish", "machined")),
+                   friction=str(d.get("friction", "0.15")),
+                   height=str(d.get("height", "1000")),
                    items=[Item.from_dict(i) for i in d.get("items", [])
                           if i.get("kind") in CONSTRAINTS + LOADS + HEATS],
                    gravity=bool(d.get("gravity")),
@@ -249,6 +290,11 @@ class Study:
                    fineness=float(d.get("fineness", 1.0)),
                    refine=int(d.get("refine", 0)),
                    left_out=[int(v) for v in d.get("left_out", [])])
+
+
+def newtons(v: float) -> str:
+    """A force the way one says it."""
+    return "%.3g kN" % (v / 1000) if abs(v) >= 1000 else "%.3g N" % v
 
 
 def studies_of(document) -> List[Study]:
@@ -436,10 +482,12 @@ def check(item: Item, shapes: Sequence[Any]) -> None:
     only_faces = all(s.ShapeType() == TopAbs_FACE for s in shapes)
     frame = _frame(shapes[0]) if shapes else None
     name = item.name or LABELS[item.kind]
-    if item.kind in (PIN, BEARING) and (
+    if item.kind in (PIN, BEARING, BOLT) and (
             not only_faces or frame is None or not frame.radius):
-        raise StudyError("%s goes on a round face: a hole or a shaft" % name)
-    if item.kind in (FRICTIONLESS, PRESSURE, MOMENT, WATER) + HEATS \
+        raise StudyError("%s goes on the round shank of a bolt" % name
+                         if item.kind == BOLT else
+                         "%s goes on a round face: a hole or a shaft" % name)
+    if item.kind in (GLUED, FRICTIONLESS, PRESSURE, MOMENT, WATER) + HEATS \
             and not only_faces:
         raise StudyError("%s goes on faces only" % name)
     if item.is_load and not only_faces and any(
@@ -649,6 +697,8 @@ class Job:
     notes: List[str]
     # which bodies touch, by name, when there are several
     connected: Optional[List[List[str]]] = None
+    # what each body stands of a load that comes and goes
+    fatigue: Optional[Dict[str, Any]] = None
 
 
 def _joined(bodies: List[Body], notes: List[str]):
@@ -761,6 +811,17 @@ def prepare(document, study: Study, folder: str) -> Job:
         raise StudyError("there is no solid here to simulate")
     active = [i for i in study.items if not i.suppressed
               and i.is_heat == (study.kind == HEAT)]
+    # touching parts are one piece in all but one, and so on
+    idle = [i for i in active if ONLY.get(i.kind, study.kind) != study.kind]
+    if idle:
+        active = [i for i in active if i not in idle]
+        notes.append("%s has no part in a study of this kind" % (
+            ", ".join(i.name for i in idle)))
+    if study.kind == DROP:
+        idle = [i for i in active if i.kind != LANDS]
+        active = [i for i in active if i.kind == LANDS][:1]
+        if idle:
+            notes.append("supports and loads play no part in a drop")
     if study.kind == HEAT:
         if not active:
             raise StudyError("nothing warms or cools it: add a heat source "
@@ -768,9 +829,10 @@ def prepare(document, study: Study, folder: str) -> Job:
         if len({i.kind for i in active}) == 1 and active[0].kind == COOLING:
             raise StudyError("nothing warms it: add a heat source or a "
                              "temperature")
-    elif study.kind != VIBRATION and all(i.is_load for i in active):
+    elif study.kind not in (VIBRATION, DROP) and all(
+            i.is_load or i.kind == GLUED for i in active):
         raise StudyError("nothing holds it: add a support first")
-    if study.kind == HEAT:
+    if study.kind in (HEAT, DROP):
         pass
     elif study.kind == VIBRATION:
         if any(i.is_load for i in active) or study.gravity:
@@ -799,7 +861,8 @@ def prepare(document, study: Study, folder: str) -> Job:
                     return i
         return None
 
-    supports, loads, heats = [], [], []
+    supports, loads, heats, glued, bolts = [], [], [], [], []
+    lands = None
     for item in active:
         shapes, faces, edges, points = [], [], [], []
         for target in item.targets:
@@ -831,7 +894,24 @@ def prepare(document, study: Study, folder: str) -> Job:
             row["points"] = points
         check(item, shapes)
         frame = _frame(shapes[0]) if shapes else None
-        if item.kind in (WIND, WATER):
+        if item.kind == LANDS:
+            lands = _lands(shapes[0], bodies)
+        elif item.kind == GLUED:
+            glued += row["faces"]
+        elif item.kind == BOLT:
+            for target, shape in zip(item.targets, shapes):
+                b = next(b for b, body in enumerate(bodies)
+                         if body.occurrence == target.occurrence and any(
+                             f.IsSame(shape) for f in kernel.faces(
+                                 body.shape)))
+                size = value_of(document, item) * 1000.0
+                if not size > 0:
+                    raise StudyError("%s: say how tight it is, in kN"
+                                     % item.name)
+                bolts.append({"name": item.name if len(shapes) == 1 else
+                              "%s, %s" % (item.name, bodies[b].name),
+                              "value": size, "of": b, "shape": shape})
+        elif item.kind in (WIND, WATER):
             row.update(weather_of(document, study, item))
             loads.append(row)
         elif item.is_heat:
@@ -893,7 +973,20 @@ def prepare(document, study: Study, folder: str) -> Job:
                     size=size, curvature=1.0)
         if study.gravity:
             notes.append("its weight is taken as that of the whole block")
-    elif study.kind != STRESS:
+    elif study.kind == DROP:
+        data.update(_falls(document, study, lands), gravity=None)
+    elif study.kind == PERMANENT:
+        data.update(what=PERMANENT)
+        for row, b in zip(data["bodies"], owner):
+            row["harden"] = _hardens(row, bodies[b], notes)
+    elif study.kind == CONTACT:
+        rub = number_of(document, study.friction, "The friction")
+        if not 0 <= rub <= 2:
+            raise StudyError("the friction is a number from 0, as on ice, "
+                             "to about 1, as rubber")
+        data.update(what=CONTACT, friction=rub, **_joints(
+            whole, owner, bodies, document, glued, bolts, notes))
+    elif study.kind not in (STRESS, FATIGUE):
         data.update(what=study.kind, count=study.modes)
         if study.kind == VIBRATION and study.speed.strip():
             data["speed"] = speed_of(document, study)
@@ -903,15 +996,231 @@ def prepare(document, study: Study, folder: str) -> Job:
         joints = sum(pairs.values())
         connected = [[bodies[a].name, bodies[b].name]
                      for a, b in sorted(pairs)]
-        notes.append("%d bodies, taken as one piece where they touch "
-                     "(%d %s shared)" % (len(bodies), joints,
-                                          "face" if joints == 1
-                                          else "faces"))
+        if study.kind != CONTACT:
+            notes.append("%d bodies, taken as one piece where they touch "
+                         "(%d %s shared)" % (len(bodies), joints,
+                                             "face" if joints == 1
+                                             else "faces"))
     BRepTools.Write_s(whole, os.path.join(folder, "shape.brep"))
     with open(os.path.join(folder, "job.json"), "w",
               encoding="utf-8") as fh:
         json.dump(data, fh)
-    return Job(folder, data, bodies, notes, connected)
+    return Job(folder, data, bodies, notes, connected,
+               _wear(document, study, bodies, owner, notes)
+               if study.kind == FATIGUE else None)
+
+
+def _lands(shape, bodies: List[Body]) -> np.ndarray:
+    """Which way is down for it to come down on this: square to a flat
+    face, or with its weight right above an edge or a corner."""
+    from OCP.TopAbs import TopAbs_FACE
+    if shape.ShapeType() == TopAbs_FACE and _frame(shape) is not None \
+            and not _frame(shape).radius:
+        way = outward(shape)
+        if way is not None:
+            return way
+    library = materials.library().materials
+    weights, middles = [], []
+    for b in bodies:
+        known = library.get(b.material)
+        weights.append(kernel.volume(b.shape) * (
+            known.density if known is not None else 7.85))
+        middles.append(kernel.shape_centre(b.shape))
+    centre = np.average(np.array(middles, float), axis=0, weights=weights)
+    way = np.array(a_point_on(shape), float) - centre
+    if not np.linalg.norm(way) > 1e-6:
+        raise StudyError("it cannot land on that: its weight is not above "
+                         "it")
+    return way / np.linalg.norm(way)
+
+
+def _falls(document, study: Study, lands) -> Dict[str, Any]:
+    height = number_of(document, study.height, "The height")
+    if not 0 < height <= 1e6:
+        raise StudyError("say how high it falls from")
+    down = np.array(study.down if lands is None else lands, float)
+    if not np.linalg.norm(down) > 0:
+        raise StudyError("it has to know which way is down")
+    return {"what": DROP, "height": height, "g": GRAVITY,
+            "speed": math.sqrt(2 * GRAVITY * height),
+            "down": (down / np.linalg.norm(down)).tolist()}
+
+
+# how far metal and plastic stretch until they are at their strongest
+STRETCH = 0.12
+
+
+def _hardens(row: Dict[str, Any], body: Body, notes: List[str]) -> float:
+    """How much stronger it gets as it flows, MPa for a strain of one: a
+    straight line up to its tensile strength."""
+    known = materials.library().materials.get(body.material)
+    if not row.get("yield"):
+        said = ("%s has no yield strength on record, so it is taken never "
+                "to bend for good: give it a material"
+                % (body.material or "Generic"))
+        if said not in notes:
+            notes.append(said)
+        return 0.0
+    return max(0.0, known.tensile_strength - known.yield_strength) / STRETCH
+
+
+def _joints(whole, owner: List[int], bodies: List[Body], document,
+            glued: List[int], bolts: List[Dict[str, Any]],
+            notes: List[str]) -> Dict[str, Any]:
+    """Which bodies are one for good, and where each bolt can stretch.
+    Bodies are named by the solids of the joined shape."""
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID
+    from OCP.TopExp import TopExp
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    if len(bodies) < 2:
+        raise StudyError("there is only one body here: this is about parts "
+                         "that touch each other")
+    held = TopTools_IndexedDataMapOfShapeListOfShape()
+    TopExp.MapShapesAndAncestors_s(whole, TopAbs_FACE, TopAbs_SOLID, held)
+    solids, faces = kernel.solids(whole), kernel.faces(whole)
+    # the faces two solids share: (first, second, face)
+    shared = []
+    for face in faces:
+        at = held.FindIndex(face)
+        both = [i for i, s in enumerate(solids)
+                if at and any(s.IsSame(b) for b in held.FindFromIndex(at))]
+        if len(both) == 2:
+            shared.append((both[0], both[1], face))
+    if not shared:
+        raise StudyError("no two parts touch here: put them face to face "
+                         "first")
+    tied = set()
+    for a, b, face in shared:
+        if any(face.IsSame(faces[i]) for i in glued):
+            tied.add((a, b))
+        if owner[a] == owner[b]:
+            tied.add((a, b))
+    beads = {o.id for o in getattr(document, "occurrences", [])
+             if getattr(o, "weld", None)}
+    for a, b, _face in shared:
+        if bodies[owner[a]].occurrence in beads \
+                or bodies[owner[b]].occurrence in beads:
+            tied.add((a, b))
+    if glued and not any(face.IsSame(faces[i]) for i in glued
+                         for *_x, face in shared):
+        raise StudyError("the glued faces touch nothing")
+    out = []
+    for bolt in bolts:
+        row, screwed = _bolt(bolt, solids, owner, shared)
+        out.append(row)
+        tied |= screwed
+        notes.append("%s is screwed into %s" % (row["name"], ", ".join(
+            sorted({bodies[owner[i]].name for pair in screwed for i in pair
+                    if owner[i] != bolt["of"]}))))
+    return {"tied": [list(t) for t in sorted(tied)], "bolts": out}
+
+
+def _bolt(bolt: Dict[str, Any], solids, owner: List[int], shared):
+    """The shank between the head and the thread.  The head is where the
+    bolt is wider; the thread is what holds the shank furthest from it."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_SurfaceType
+    from OCP.TopoDS import TopoDS
+    frame, name = _frame(bolt["shape"]), bolt["name"]
+    axis = np.array([float(v) for v in frame.direction])
+    axis /= np.linalg.norm(axis)
+    centre = np.array([float(v) for v in frame.origin])
+    radius = float(frame.radius)
+
+    def ends(shape) -> Tuple[float, float]:
+        some = [t for e in kernel.edges(shape) for t in (
+            (np.array(_points_along(e)) - centre) @ axis)]
+        return min(some), max(some)
+
+    def on_shank(face) -> bool:
+        s = BRepAdaptor_Surface(TopoDS.Face_s(face))
+        if s.GetType() != GeomAbs_SurfaceType.GeomAbs_Cylinder:
+            return False
+        c = s.Cylinder()
+        p, d = c.Axis().Location(), c.Axis().Direction()
+        way = np.array([d.X(), d.Y(), d.Z()])
+        off = np.array([p.X(), p.Y(), p.Z()]) - centre
+        return (abs(c.Radius() - radius) < 1e-3 and abs(way @ axis) > 1 -
+                1e-9 and np.linalg.norm(off - (off @ axis) * axis) < 1e-3)
+    mine = [i for i, b in enumerate(owner) if b == bolt["of"]]
+    low, high = ends(bolt["shape"])
+    wide = []
+    for i in mine:
+        for e in kernel.edges(solids[i]):
+            p = np.array(_points_along(e)) - centre
+            t = p @ axis
+            out = np.linalg.norm(p - t[:, None] * axis, axis=1)
+            wide += t[out > 1.15 * radius].tolist()
+    grips = []                          # what it goes through and touches
+    for a, b, face in shared:
+        if (a in mine) != (b in mine) and on_shank(face):
+            grips.append((ends(face), (a, b)))
+    if not grips:
+        raise StudyError("%s: nothing holds its thread. A nut or a threaded "
+                         "part has to touch the shank all round" % name)
+    middle = (low + high) / 2
+    if wide:
+        head_low = abs(min(wide, key=lambda t: abs(t - middle)) - low) < abs(
+            min(wide, key=lambda t: abs(t - middle)) - high)
+        last = max(grips, key=lambda g: g[0][1]) if head_low \
+            else min(grips, key=lambda g: g[0][0])
+        # a nut may touch in several pieces: all of what it is counts
+        who = [i for i in last[1] if i not in mine][0]
+        all_ = [g for g in grips if who in g[1]]
+        span = (low, min(g[0][0] for g in all_)) if head_low \
+            else (max(g[0][1] for g in all_), high)
+        screwed = {g[1] for g in all_}
+    else:
+        # a stud: held at both ends
+        first = min(grips, key=lambda g: g[0][0])
+        last = max(grips, key=lambda g: g[0][1])
+        if set(first[1]) == set(last[1]):
+            raise StudyError("%s has no head and only one thread: nothing "
+                             "to pull against" % name)
+        span, screwed = (first[0][1], last[0][0]), {first[1], last[1]}
+    if span[1] - span[0] < 0.1 * radius:
+        raise StudyError("%s: there is no free shank between its head and "
+                         "its thread to stretch" % name)
+    body = next(i for i in mine)
+    return ({"name": name, "value": bolt["value"], "body": body,
+             "axis": axis.tolist(), "centre": centre.tolist(),
+             "radius": radius * 1.001, "span": list(span)}, screwed)
+
+
+def _wear(document, study: Study, bodies: List[Body], owner: List[int],
+          notes: List[str]) -> Dict[str, Any]:
+    from . import fatigue
+    wanted = number_of(document, study.times, "How often")
+    if wanted < 1:
+        raise StudyError("say how often the load is to come and go")
+    finish = study.finish if study.finish in fatigue.FINISHES \
+        else fatigue.MACHINED
+    rows = []
+    for b in owner:
+        body = bodies[b]
+        known = materials.library().materials.get(body.material)
+        tensile = known.tensile_strength if known is not None else 0.0
+        if tensile <= 0:
+            raise StudyError(
+                "how strong %s is, is not on record, so nothing can be said "
+                "about how long it lasts: give %s a material first"
+                % (body.material or "Generic", body.name))
+        kind = fatigue.family(body.material, known)
+        if kind == "soft":
+            said = ("%s: plastics are only roughly known here, and a load "
+                    "that comes and goes fast warms them as well"
+                    % body.material)
+            if said not in notes:
+                notes.append(said)
+        rows.append({"name": body.name, "material": body.material,
+                     "strength": fatigue.strength(
+                         tensile, known.yield_strength, kind, finish,
+                         4.0 * kernel.volume(body.shape)
+                         / max(kernel.surface_area(body.shape), 1e-9))})
+    if study.gravity:
+        notes.append("its weight is taken to come and go with the loads")
+    return {"bodies": rows, "cycle": study.cycle, "finish": finish,
+            "wanted": wanted}
 
 
 # --------------------------------------------------------------- running
@@ -990,6 +1299,8 @@ class Result:
     limits: np.ndarray                  # yield strength of each node's body
     # the highest stress at each mesh tried, coarse to fine
     tried: List[Dict[str, float]] = field(default_factory=list)
+    # the nodes that are not at the edge of a support or a point load
+    away: Optional[np.ndarray] = None
 
     FIELDS = (("mises", "Von Mises Stress", "MPa"),
               ("first", "1st Principal Stress", "MPa"),
@@ -1029,9 +1340,22 @@ class Result:
                 if b.get("safety") is not None]
         return min(some) if some else None
 
+    def verdict(self) -> str:
+        """The answer in one sentence."""
+        f = self.safety
+        if f is None:
+            return ("How strong it is, is not on record: give it a material "
+                    "to know whether it holds")
+        if f < 1:
+            return ("It does not hold: it bends for good at %.0f%% of this"
+                    % (100 * f))
+        return "It holds: it could take %.3g times this%s" % (
+            f, "" if f >= 1.5 else ", which is little to spare")
+
     def lines(self) -> List[str]:
         s = self.summary
-        out = ["Highest stress %.4g MPa at (%.1f, %.1f, %.1f)" % (
+        out = [self.verdict(),
+               "Highest stress %.4g MPa at (%.1f, %.1f, %.1f)" % (
             (s["max_stress"],) + tuple(s["max_stress_at"]))]
         if s["peak_at_support"] and s.get("max_stress_away"):
             out.append("  that is at the edge of a support or a point load, "
@@ -1059,6 +1383,154 @@ class Result:
                    "%.0f%% on average" % (s["elements"], s["nodes"],
                                           max(1.0, 100 * s["error"])))
         return out + ["Note: " + n for n in s["notes"]]
+
+
+@dataclass
+class ContactResult(Result):
+    """What parts do that only touch: they press, slide and lift off."""
+    pressure: Optional[np.ndarray] = None
+    gap: Optional[np.ndarray] = None
+
+    FIELDS = Result.FIELDS + (("pressure", "Pressed Together", "MPa"),
+                              ("gap", "Gap Opened", "mm"))
+
+    def values(self, what: str) -> np.ndarray:
+        if what in ("pressure", "gap"):
+            return getattr(self, what)
+        return super().values(what)
+
+    def lines(self) -> List[str]:
+        s = self.summary
+        apart = [j for j in s["joints"] if j["closed"] < 0.005]
+        slips = [j for j in s["joints"] if j["slips"] > 0
+                 and j not in apart]
+
+        def both(rows):
+            return ", ".join("%s and %s" % (j["a"], j["b"])
+                             for j in rows[:3])
+        out = ["%s come apart" % both(apart) if apart else
+               "%s slip" % both(slips) if slips else
+               "The parts stay together: nothing slips or comes apart"]
+        for j in s["joints"]:
+            names = "%s and %s" % (j["a"], j["b"])
+            if j["closed"] < 0.005:
+                out.append("%s come apart, %.3g mm" % (names, j["opens"]))
+                continue
+            words = "%s press on each other with %s, %.3g MPa at most" \
+                % (names, newtons(j["force"]), j["most"])
+            if j["slips"] > 0:
+                words += "; they slip %.2g mm" % j["slips"]
+            elif j["closed"] < 0.95:
+                words += "; %.0f%% of the face still touches" % (
+                    100 * j["closed"])
+            out.append(words)
+        for b in s["bolts"]:
+            out.append("%s: tightened to %.4g kN, %.4g kN with the load" % (
+                b["name"], b["tightened"] / 1000, b["loaded"] / 1000))
+        return out + super().lines()
+
+
+@dataclass
+class BentResult(Result):
+    """What a load past the yield strength does, and what is left of that
+    once it is off again.  ``u`` is under the load."""
+    stays: Optional[np.ndarray] = None  # still bent by, mm
+    rest: Optional[np.ndarray] = None   # stress left inside, MPa
+    strain: Optional[np.ndarray] = None  # flowed, %
+
+    FIELDS = (("stays", "Stays Bent", "mm"), ("strain", "Flowed", "%"),
+              ("rest", "Stress Left Inside", "MPa")) + tuple(
+        f for f in Result.FIELDS if f[0] != "safety")
+
+    def values(self, what: str) -> np.ndarray:
+        if what == "stays":
+            return np.linalg.norm(self.stays, axis=1)
+        if what in ("rest", "strain"):
+            return getattr(self, what)
+        return super().values(what)
+
+    def moves(self, what: str) -> np.ndarray:
+        return self.stays if what in ("stays", "rest") else self.u
+
+    def lines(self) -> List[str]:
+        s = self.summary
+        out = []
+        if s["breaks"]:
+            out.append("It gives way: it holds only up to about %.0f%% of "
+                       "this load" % (100 * s["held"]))
+            out.append("What is shown is at that share of it")
+        elif s["flowed"] < 1e-4:
+            out.append("Nothing stays bent: it springs back all the way")
+            out.append("It could take %.3g times this load before anything "
+                       "stays" % s["first"])
+        else:
+            out.append("It stays bent by %.3g mm at (%.1f, %.1f, %.1f)" % (
+                (s["stays"],) + tuple(s["stays_at"])))
+            out.append("It begins to yield at %.0f%% of the load; %.2g%% of "
+                       "it yields" % (100 * s["first"], 100 * s["yielded"]))
+        out.append("Under the load it moves %.4g mm at most" %
+                   s["max_displacement"])
+        if s["flowed"] >= 1e-4:
+            out.append("It flows %.3g%% at most%s" % (
+                s["flowed"], ": enough to tear most metals"
+                if s["flowed"] > 100 * STRETCH else ""))
+            out.append("%.4g MPa is left inside at most" % s["rests"])
+        out.append("Highest stress %.4g MPa" % s["max_stress"])
+        out.append("%d elements, %d nodes" % (s["elements"], s["nodes"]))
+        return out + ["Note: " + n for n in s["notes"]]
+
+
+@dataclass
+class DropResult(Result):
+    """What a drop on the floor did to it.  ``u`` is how it was bent when
+    it was worst."""
+    ever: Optional[np.ndarray] = None   # the highest stress each had
+    frames: Optional[np.ndarray] = None  # how it was bent, time after time
+    times: Optional[np.ndarray] = None
+
+    FIELDS = (("ever", "Highest Stress", "MPa"),
+              ("safety", "Safety factor", "")) + tuple(
+        f for f in Result.FIELDS if f[0] != "safety")
+
+    def values(self, what: str) -> np.ndarray:
+        if what == "ever":
+            return np.maximum(self.ever, self.mises)
+        if what == "safety":
+            return np.where(self.limits > 0, np.minimum(self.limits / (
+                np.maximum(self.values("ever"), 1e-9)), 15.0), 15.0)
+        return super().values(what)
+
+    def lines(self) -> List[str]:
+        s, worst = self.summary, self.values("ever")
+        k = int(np.where(self.limits > 0, worst / np.maximum(
+            self.limits, 1e-9), worst * 1e-9).argmax())
+        limit = float(self.limits[k])
+        name = s["bodies"][int(self.body[k])]["name"] \
+            if int(self.body[k]) < len(s["bodies"]) else ""
+        if limit <= 0:
+            first = "How much it stands is not on record: give it a material"
+        elif worst[k] < limit:
+            first = "It survives: the stress is %.0f%% of what it stands%s" \
+                % (100 * worst[k] / limit,
+                   ", so only just" if worst[k] > 0.8 * limit else "")
+        else:
+            first = "It is damaged: it dents, bends or breaks"
+        out = [first, "  %s has %.4g MPa at (%.1f, %.1f, %.1f)%s" % (
+            (name or "It", worst[k]) + tuple(self.x[k])
+            + ((", and stands %.4g" % limit) if limit > 0 else "",))]
+        out.append("It hits the floor at %.3g m/s with up to %s, %.0f "
+                   "times its weight" % (s["speed"] / 1000,
+                                         newtons(s["force"]), s["slows"]))
+        out.append("It touches for %.3g ms and leaves at %.3g m/s" % (
+            1000 * s["lasts"], max(s["rebound"], 0.0) / 1000))
+        out.append("%d elements, %d nodes" % (s["elements"], s["nodes"]))
+        return out + ["Note: " + n for n in s["notes"]]
+
+
+def moves_of(result, what: str) -> np.ndarray:
+    """How it moved, for a picture of ``what``."""
+    return result.moves(what) if isinstance(result, BentResult) \
+        else result.u
 
 
 @dataclass
@@ -1247,7 +1719,9 @@ def read(folder: str, study: str, job: Job):
             said["speed"] = job.data["speed"]
         return ModesResult(study=study, summary=said, **got)
     limits = np.array([b["yield"] for b in job.data["bodies"]])[got["body"]]
-    return Result(study=study, summary=said, limits=limits, **got)
+    return (ContactResult if "pressure" in got else
+            BentResult if "stays" in got else
+            DropResult if "ever" in got else Result)(study=study, summary=said, limits=limits, **got)
 
 
 def run(document, study: Study, say: Callable[[str], None] = lambda t: None,
@@ -1313,7 +1787,7 @@ def solve(job: Job, study: Study, say=lambda t: None,
                 "a finer mesh was too much for it; this is the last that "
                 "worked")
             break
-        if study.kind != STRESS:
+        if study.kind not in (STRESS, FATIGUE):
             return got
         s = got.summary
         peak = s.get("max_stress_away") if s["peak_at_support"] \
@@ -1327,6 +1801,9 @@ def solve(job: Job, study: Study, say=lambda t: None,
                 < 0.05 * tried[-1]["max_stress"]:
             break
         job.data["size"] /= 1.6
+    if job.fatigue is not None:
+        from . import fatigue
+        return fatigue.judge(best, **job.fatigue)
     return best
 
 
@@ -1342,6 +1819,8 @@ class Bands:
     legend: List[Tuple[float, float, Tuple[float, float, float]]]
     low: float
     high: float
+    # how a value is written, where a plain number says little
+    words: Callable[[float], str] = "{:.4g}".format
 
 
 def ramp(t: float) -> Tuple[float, float, float]:
@@ -1397,7 +1876,7 @@ def bands(result: Result, what: str = "mises", scale: float = 0.0,
     small = np.concatenate([t[:, [0, 5, 4]], t[:, [5, 1, 3]],
                             t[:, [4, 3, 2]], t[:, [5, 3, 4]]])
     field_ = result.values(what).astype(float)
-    where = (result.x + scale * result.u).astype(float)
+    where = (result.x + scale * moves_of(result, what)).astype(float)
     a = float(field_.min()) if low is None else float(low)
     b = float(field_.max()) if high is None else float(high)
     if b - a <= 1e-12 * max(1.0, abs(a), abs(b)):
@@ -1411,12 +1890,19 @@ def bands(result: Result, what: str = "mises", scale: float = 0.0,
     colours = []
     for i in range(count):
         at = i / max(1, count - 1)
-        colours.append(ramp(1.0 - at if what == "safety" else at))
+        colours.append(ramp(1.0 - at if what in ("safety", "life") else at))
     paint = np.array(colours)[which]
     return Bands(p.reshape(-1, 3), np.arange(len(p) * 3).reshape(-1, 3),
                  np.repeat(paint, 3, 0),
                  [(float(levels[i]), float(levels[i + 1]), colours[i])
-                  for i in range(count)], a, b)
+                  for i in range(count)], a, b, words_of(result, what))
+
+
+def words_of(result, what: str) -> Callable[[float], str]:
+    if what == "life":
+        from .fatigue import said_times
+        return lambda v: said_times(10.0 ** v)
+    return "{:.4g}".format
 
 
 def natural_scale(result: Result) -> float:

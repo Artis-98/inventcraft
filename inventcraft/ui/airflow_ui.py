@@ -22,6 +22,7 @@ from . import icons
 from .cadform import Choice, Summary, heading
 from .drawing_forms import bottom_row
 from .reportview import ReportView
+from .sim_guide import Guide, Step
 from .simulation_ui import Legend, Simulation
 from .theme import C
 from .widgets import FormRows, SelectionField
@@ -262,9 +263,11 @@ class AirPanel(QtWidgets.QWidget):
         self.name.activated.connect(
             lambda _i: ui.open(self.name.currentText()))
         layout.addWidget(self.name)
+        self.guide = Guide(ui.simulate)
+        layout.addWidget(self.guide)
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setHeaderHidden(True)
-        self.tree.setMinimumHeight(120)
+        self.tree.setMinimumHeight(100)
         self.tree.itemDoubleClicked.connect(
             lambda row, _c: ui.edit(row.data(0, QtCore.Qt.UserRole)))
         self.tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -379,6 +382,8 @@ class AirPanel(QtWidgets.QWidget):
         ui = self.ui
         self.stop.setVisible(ui.running)
         self.results.setVisible(ui.result is not None)
+        self.out.setVisible(ui.result is not None)
+        self.guide.show_steps(ui.steps(), ui.running)
         warm = ui.result is not None and ui.result.t is not None
         self.what.buttons[HEAT].setVisible(warm)
         self.by.setVisible(warm)
@@ -412,8 +417,6 @@ class Airflow(Simulation):
     """The environment, for the main window."""
 
     TITLE = "Airflow"
-    HELLO = ("Click the rim of an opening for each fan and each vent, then "
-             "Simulate.")
 
     def __init__(self, host) -> None:
         super().__init__(host)
@@ -441,6 +444,30 @@ class Airflow(Simulation):
 
     def _make_panel(self) -> AirPanel:
         return AirPanel(self)
+
+    def steps(self) -> List[Step]:
+        def some(kind):
+            return [o.name for o in self.study.openings
+                    if o.kind == kind and not o.suppressed]
+
+        def offer(kind, name):
+            return [(ICONS[kind], name, WHAT[kind],
+                     lambda: self.add(kind))]
+        fans, vents, warm = (some(k) for k in (
+            air.BLOWER, air.OPENING, air.WARM))
+        return [
+            Step("What blows the air", bool(fans), said=", ".join(fans[:4]),
+                 help="Click the edge of the hole the fan sits in, and say "
+                      "how much it blows.",
+                 buttons=offer(air.BLOWER, "Fan")),
+            Step("Where the air gets out, or in", bool(vents),
+                 said=", ".join(vents[:4]),
+                 help="Click the edges of the holes, a whole grille at once "
+                      "if you like.",
+                 buttons=offer(air.OPENING, "Vent")),
+            Step("What gets warm", True, said=", ".join(warm[:4])
+                 or "Only if you want to know how hot it gets",
+                 buttons=offer(air.WARM, "Heat Source"))]
 
     # -- studies
 

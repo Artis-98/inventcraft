@@ -662,9 +662,11 @@ def _mises(s) -> np.ndarray:
                    + 3 * (xy ** 2 + yz ** 2 + zx ** 2))
 
 
-def _stresses(m, job, u):
+def _stresses(m, job, u, own=None):
     """Stress at the nodes, averaged within each body, and how far the
-    elements disagree with that average: the usual guess at the error."""
+    elements disagree with that average: the usual guess at the error.
+    ``own``: strain of each element that is no stretching, as a tightened
+    bolt has it; or, given (elements, 4, 6), the stresses themselves."""
     x, tets, body = m["x"], m["tets"], m["body"]
     laws = np.array([_elastic(b["e"], b["nu"]) for b in job["bodies"]])
     soft = np.linalg.inv(laws)
@@ -675,10 +677,13 @@ def _stresses(m, job, u):
         s = slice(start, start + CHUNK)
         for k, at in enumerate(GAUSS):
             b, det = _strain(x, tets[s], at)
-            points[s, k] = np.einsum(
-                "ekl,el->ek", laws[body[s]],
-                np.einsum("eki,ei->ek", b, u[dof[s]]))
+            strain = np.einsum("eki,ei->ek", b, u[dof[s]])
+            if own is not None and own.ndim == 2:
+                strain = strain - own[s]
+            points[s, k] = np.einsum("ekl,el->ek", laws[body[s]], strain)
             dets[s, k] = det / 24.0
+    if own is not None and own.ndim == 3:
+        points = own
     out_to = np.linalg.inv(np.array(GAUSS))
     corner = np.einsum("ik,ekj->eij", out_to, points)
     nodal = np.concatenate([corner] + [
@@ -733,6 +738,15 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
     if job.get("what") == "heat":
         from . import heat
         return heat.solve(folder, job, say)
+    if job.get("what") == "contact":
+        from . import contact
+        return contact.solve(folder, job, say)
+    if job.get("what") == "drop":
+        from . import impact
+        return impact.solve(folder, job, say)
+    if job.get("what") == "permanent":
+        from . import yielding
+        return yielding.solve(folder, job, say)
     if job.get("what") == "shape":
         from . import lighten
         return lighten.solve(folder, job, say)
@@ -755,8 +769,18 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
     free, left = _solve(a, p.T @ f.ravel(), p.T @ _rigid(x))
     u = p @ free
     say("Stresses")
-    stress, mises, error = _stresses(m, job, u)
     pull = (k @ u - f.ravel()).reshape(-1, 3)
+    return tell(folder, job, m, u, f, pull, support_nodes, notes, left,
+                started)
+
+
+def tell(folder: str, job: Dict[str, Any], m, u, f, pull, support_nodes,
+         notes: List[str], left: float, started: float, own=None,
+         **more) -> Dict[str, Any]:
+    """The answer written down: ``pull`` is what the supports hold with,
+    ``more`` whatever else there is to say of each node."""
+    x = m["x"]
+    stress, mises, error = _stresses(m, job, u, own)
     held = np.zeros(len(x), bool)
     reactions = []
     taken = np.zeros(len(x), bool)
@@ -814,7 +838,7 @@ def run(folder: str, say=lambda text: None) -> Dict[str, Any]:
         u=u.reshape(-1, 3).astype(np.float32),
         stress=stress.astype(np.float32), mises=mises.astype(np.float32),
         tris=m["tris"].astype(np.int32), outer=m["outer"], face=m["face"].astype(np.int32),
-        body=node_body.astype(np.int32))
+        body=node_body.astype(np.int32), away=away, **more)
     return summary
 
 

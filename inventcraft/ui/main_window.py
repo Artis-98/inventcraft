@@ -2439,10 +2439,10 @@ class MainWindow(QtWidgets.QMainWindow):
         from .simulation_ui import ICONS, WHAT, Simulation
         from ..simulation import study as core
         sim = self.simulation = Simulation(self)
-        begin.add_big("simulation", "Static\nSimulation", "What the model "
-                      "does under load: held and pushed where you say, its "
-                      "stresses and how far it bends, the speeds it rings "
-                      "at, and when it buckles"
+        begin.add_big("simulation", "Strength\nand More", "Is it strong "
+                      "enough, how long will it last, does it survive a "
+                      "drop, how hot does it get: say what holds it and "
+                      "what pushes, and see"
                       ).clicked.connect(lambda: sim.enter())
         tab = r.add_tab(TAB_SIMULATION)
         panel = tab.add_panel("Manage")
@@ -2459,8 +2459,10 @@ class MainWindow(QtWidgets.QMainWindow):
             for i, kind in enumerate(kinds):
                 add = panel.add_big if not i or title == "Heat" \
                     else panel.add_small
-                add(ICONS[kind], core.LABELS[kind], WHAT[kind]
-                    ).clicked.connect(lambda _c=False, k=kind: sim.add(k))
+                button = add(ICONS[kind], core.LABELS[kind], WHAT[kind])
+                button.clicked.connect(lambda _c=False, k=kind: sim.add(k))
+                if kind in core.ONLY:
+                    sim.only[kind] = button
             if title == "Loads":
                 panel.add_small("sim_gravity", "Gravity", "The model's own "
                                 "weight, and which way is down"

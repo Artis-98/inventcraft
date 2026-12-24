@@ -24,6 +24,7 @@ TICK = 16                               # ms between two pictures
 AXES = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
 NAMES = ["+X", "\u2212X", "+Y", "\u2212Y", "+Z", "\u2212Z"]
 READY = "Grab any part and pull it. The other mouse buttons turn the view."
+SLOW = "Slow motion: there is a lot to work out. " + READY
 
 
 def nearest_axis(way) -> Tuple[int, int, int]:
@@ -336,12 +337,13 @@ class Free(QtCore.QObject):
         self._pose = got
         self._at = live.places(*got)
         self._show(self._at)
-        slow = live.pace < 0.8
-        if slow != getattr(self, "_slow", False):
-            self._slow = slow
-            self.bar.said.setText(
-                "Slow motion: there is a lot to work out. " + READY
-                if slow else READY)
+        # said only in place of the usual words, never over an answer; and
+        # not to and fro when it is just at the edge
+        said = self.bar.said.text()
+        if live.pace < 0.7 and said == READY:
+            self.bar.said.setText(SLOW)
+        elif live.pace > 0.9 and said == SLOW:
+            self.bar.said.setText(READY)
 
     def _show(self, places: Dict[int, Any]) -> None:
         drawn = getattr(self.host.assembly_ui, "_drawn", None) or {}

@@ -4842,6 +4842,9 @@ class Viewport(QtWidgets.QWidget):
                     self.context.Erase(ais, False)
             except Exception:
                 pass
+        if shown:
+            # what was taken away could no longer be picked from
+            self._apply_selection_mode()
         self.redraw()
 
     def _show_textures(self, shown: bool) -> None:

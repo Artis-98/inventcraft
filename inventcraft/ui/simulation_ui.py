@@ -15,7 +15,7 @@ import math
 import shutil
 import tempfile
 import threading
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -25,6 +25,7 @@ from ..simulation import study as core
 from . import icons
 from .annotate3d import card
 from .theme import C
+from .sim_guide import Field, Guide, Step
 from .widgets import SelectionField
 
 HELD, PUSHED = "#2e8b57", "#d2691e"
@@ -35,7 +36,8 @@ ICONS = {core.TEMPERATURE: "sim_temperature", core.HEATING: "sim_heat",
          core.FRICTIONLESS: "sim_frictionless", core.FORCE: "sim_force",
          core.PRESSURE: "sim_pressure", core.MOMENT: "sim_moment",
          core.BEARING: "sim_bearing", core.WIND: "sim_wind",
-         core.WATER: "sim_water"}
+         core.WATER: "sim_water", core.GLUED: "sim_glued",
+         core.BOLT: "sim_bolt", core.LANDS: "sim_lands"}
 WHAT = {core.TEMPERATURE: "Keeps a face at a temperature, whatever heat "
                           "that takes",
         core.HEATING: "So many watts go in through a face, or come from all "
@@ -43,6 +45,10 @@ WHAT = {core.TEMPERATURE: "Keeps a face at a temperature, whatever heat "
         core.COOLING: "Air or water takes heat from a face: about 10 in "
                       "still air, 25 to 100 in front of a fan, 500 and more "
                       "in water",
+        core.GLUED: "These faces are stuck to what they touch, as if glued "
+                    "or welded. All others may slide and lift off",
+        core.BOLT: "A bolt pulled tight. Click its round shank",
+        core.LANDS: "The face, edge or corner that hits the floor first",
         core.FIXED: "Holds a face, an edge or a corner still",
         core.PIN: "Holds a round face like a pin in its hole: no way out "
                   "to the side, nor along it, but free to turn",
@@ -60,6 +66,19 @@ WHAT = {core.TEMPERATURE: "Keeps a face at a temperature, whatever heat "
 WAYS = (("Square to the face", None), ("+X", (1, 0, 0)), ("-X", (-1, 0, 0)),
         ("+Y", (0, 1, 0)), ("-Y", (0, -1, 0)), ("+Z", (0, 0, 1)),
         ("-Z", (0, 0, -1)), ("Vector", "vector"))
+# what each kind of study answers, as one would ask it
+ASKS = {core.STRESS: "Is it strong enough?",
+        core.FATIGUE: "How many times can it take it?",
+        core.PERMANENT: "Does it stay bent?",
+        core.CONTACT: "Do parts slip or come apart?",
+        core.DROP: "Does it survive a drop?",
+        core.VIBRATION: "At what speeds does it shake?",
+        core.BUCKLING: "Does it give way sideways?",
+        core.HEAT: "How hot does it get?",
+        core.SHAPE: "Where can I take material away?"}
+RUBS = (("Oiled steel, 0.1", "0.1"), ("Steel on steel, 0.15", "0.15"),
+        ("Plastic, 0.3", "0.3"), ("Wood, 0.4", "0.4"),
+        ("Rubber, 0.8", "0.8"), ("None, 0", "0"))
 SCALES = (("Undeformed", 0.0), ("Actual", -1.0), ("Adjusted x0.5", 0.5),
           ("Adjusted x1", 1.0), ("Adjusted x2", 2.0), ("Adjusted x5", 5.0))
 
@@ -87,6 +106,9 @@ class Legend(QtWidgets.QWidget):
                             30 + 16 * len(bands.legend))
         self.update()
 
+    def words(self, value: float) -> str:
+        return getattr(self.bands, "words", "{:.4g}".format)(value)
+
     def paintEvent(self, _event) -> None:               # noqa: N802
         if self.bands is None:
             return
@@ -100,8 +122,8 @@ class Legend(QtWidgets.QWidget):
             p.fillRect(QtCore.QRectF(6, y, 26, 16), QtGui.QColor(
                 _hex(colour)))
             if i == 0:
-                p.drawText(QtCore.QPointF(40, y + 5), "%.4g" % high)
-            p.drawText(QtCore.QPointF(40, y + 21), "%.4g" % low)
+                p.drawText(QtCore.QPointF(40, y + 5), self.words(high))
+            p.drawText(QtCore.QPointF(40, y + 21), self.words(low))
             y += 16
         p.end()
 
@@ -119,7 +141,7 @@ class ItemDialog(QtWidgets.QDialog):
                 core.PRESSURE: "1", core.MOMENT: "10",
                 core.TEMPERATURE: "60", core.HEATING: "5",
                 core.COOLING: "50", core.WIND: "30",
-                core.WATER: "500"}.get(kind, "100"))
+                core.WATER: "500", core.BOLT: "17.2"}.get(kind, "100"))
         self.setWindowTitle(core.LABELS[self.item.kind])
         self.setWindowIcon(icons.icon(ICONS[self.item.kind], 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
@@ -132,7 +154,8 @@ class ItemDialog(QtWidgets.QDialog):
         kind = self.item.kind
         self.pick = SelectionField("Faces" if kind in core.HEATS + (
             core.FRICTIONLESS, core.PRESSURE, core.MOMENT, core.PIN,
-            core.BEARING, core.WATER) else "Location")
+            core.BEARING, core.WATER, core.GLUED, core.BOLT)
+            else "Location")
         self.pick.set_picking(True)
         self.pick.cleared.connect(self.clear)
         self.pick.setToolTip(WHAT[kind] + ". Click one again to take it "
@@ -148,12 +171,28 @@ class ItemDialog(QtWidgets.QDialog):
             row = QtWidgets.QHBoxLayout()
             row.addWidget(self.value, 1)
             row.addWidget(QtWidgets.QLabel(core.UNITS[kind]))
-            form.addRow({core.WIND: "Speed", core.WATER: "Depth"}.get(
+            form.addRow({core.WIND: "Speed", core.WATER: "Depth",
+                         core.BOLT: "Pulled with"}.get(
                 kind, "Magnitude"), row)
             if kind == core.WATER:
                 self.value.setToolTip("From the surface down to the lowest "
                                       "point of the faces picked")
             self.value.textChanged.connect(self.changed)
+        self.thread = None
+        if kind == core.BOLT:
+            self.thread = QtWidgets.QComboBox()
+            for text, data in core.BOLTS:
+                self.thread.addItem(text + ", as usual (8.8)", data)
+            self.thread.addItem("Other", None)
+            at = self.thread.findData(self.item.value)
+            self.thread.setCurrentIndex(
+                at if at >= 0 else self.thread.count() - 1)
+            self.thread.setToolTip("How hard a bolt of this size is "
+                                   "usually done up")
+            form.insertRow(form.rowCount() - 1, "Size", self.thread)
+            self.thread.activated.connect(
+                lambda _i: self.thread.currentData()
+                and self.value.setText(self.thread.currentData()))
         self.preset = self.number = None
         if kind in (core.WIND, core.WATER):
             wind = kind == core.WIND
@@ -174,7 +213,8 @@ class ItemDialog(QtWidgets.QDialog):
             form.addRow("Factor" if wind else "kg/m\u00b3", self.number)
             self.preset.currentIndexChanged.connect(self.changed)
             self.number.textChanged.connect(self.changed)
-        if self.item.is_load and kind not in (core.PRESSURE, core.WATER):
+        if self.item.is_load and kind not in (core.PRESSURE, core.WATER,
+                                              core.BOLT):
             self.way = QtWidgets.QComboBox()
             for text, data in WAYS[kind == core.WIND:]:
                 self.way.addItem({core.MOMENT: "About the face's axis",
@@ -211,7 +251,8 @@ class ItemDialog(QtWidgets.QDialog):
             self.whole.toggled.connect(self.changed)
             form.addRow("", self.whole)
         self.flip = None
-        if self.item.is_load and self.preset is None:
+        if self.item.is_load and self.preset is None \
+                and self.thread is None:
             self.flip = QtWidgets.QCheckBox("Flip direction")
             self.flip.setChecked(self.item.flip)
             self.flip.toggled.connect(self.changed)
@@ -255,6 +296,8 @@ class ItemDialog(QtWidgets.QDialog):
                     None)
         if same is not None:
             self.item.targets.remove(same)
+        elif self.item.kind == core.LANDS:
+            self.item.targets = [target]        # it lands on one
         else:
             self.item.targets.append(target)
         self.changed()
@@ -309,7 +352,7 @@ class ItemDialog(QtWidgets.QDialog):
                 core.weather_of(doc, self.ui.study, self.item)
             elif self.item.is_load:
                 core.value_of(doc, self.item)
-                if self.item.kind != core.PRESSURE:
+                if self.item.kind not in (core.PRESSURE, core.BOLT):
                     core.vector_of(doc, self.item, shapes)
         except core.StudyError as exc:
             return str(exc)
@@ -455,6 +498,8 @@ class StudyPanel(QtWidgets.QWidget):
     def __init__(self, ui: "Simulation") -> None:
         super().__init__()
         self.ui = ui
+        self.shown = None               # the answer last offered
+        self.setMinimumWidth(320)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         self.name = QtWidgets.QComboBox()
@@ -462,10 +507,15 @@ class StudyPanel(QtWidgets.QWidget):
             lambda _i: ui.open(self.name.currentText()))
         layout.addWidget(self.name)
         self.kind = QtWidgets.QComboBox()
+        self.kind.setMinimumHeight(28)
         for key, text in core.KINDS.items():
-            self.kind.addItem(text, key)
+            self.kind.addItem("%s  (%s)" % (ASKS[key], text), key)
         self.kind.setToolTip(
-            "Stress: how it bends and what it takes.\nVibration: the "
+            "Stress: how it bends and what it takes.\nFatigue: how many "
+            "times a load can come and go before it cracks.\nPermanent "
+            "Bending: how much of a bend stays.\nContact and Bolts: parts "
+            "that only touch, held together by bolts.\nDrop: what a fall "
+            "on the floor does.\nVibration: the "
             "speeds it rings at, and the shapes it rings in.\nBuckling: "
             "how much of the load it takes before it gives way sideways.\n"
             "Heat: how warm it gets, and where the heat goes.\n"
@@ -473,9 +523,11 @@ class StudyPanel(QtWidgets.QWidget):
         self.kind.activated.connect(
             lambda _i: ui.set_kind(self.kind.currentData()))
         layout.addWidget(self.kind)
+        self.guide = Guide(ui.simulate)
+        layout.addWidget(self.guide)
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setHeaderHidden(True)
-        self.tree.setMinimumHeight(170)
+        self.tree.setMinimumHeight(110)
         self.tree.itemDoubleClicked.connect(self._double)
         self.tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
@@ -535,7 +587,8 @@ class StudyPanel(QtWidgets.QWidget):
         for title, kinds in ((("Heat", core.HEATS),) if s.kind == core.HEAT
                              else (("Constraints", core.CONSTRAINTS),
                                    ("Loads", core.LOADS))):
-            idle = title == "Loads" and s.kind == core.VIBRATION
+            idle = s.kind == core.DROP or (
+                title == "Loads" and s.kind == core.VIBRATION)
             head = QtWidgets.QTreeWidgetItem(self.tree, [
                 title + ("  (no part in this)" if idle else "")])
             for item in s.items:
@@ -548,7 +601,9 @@ class StudyPanel(QtWidgets.QWidget):
                 row = QtWidgets.QTreeWidgetItem(head, [text])
                 row.setIcon(0, icons.icon(ICONS[item.kind], 16))
                 row.setData(0, QtCore.Qt.UserRole, item.id)
-                if item.suppressed or idle:
+                if item.suppressed or (
+                        core.ONLY[item.kind] != s.kind
+                        if item.kind in core.ONLY else idle):
                     row.setForeground(0, QtGui.QColor(C.text_dim))
             if title == "Loads" and s.gravity:
                 row = QtWidgets.QTreeWidgetItem(head, ["Gravity"])
@@ -586,6 +641,8 @@ class StudyPanel(QtWidgets.QWidget):
         ui = self.ui
         self.stop.setVisible(ui.running)
         self.results.setVisible(ui.result is not None)
+        self.out.setVisible(ui.result is not None)
+        self.guide.show_steps(ui.steps(), ui.running)
         if ui.result is not None and not ui.running:
             self.step.setText("The model or the study has changed since: "
                               "Simulate again." if ui.stale else "")
@@ -595,6 +652,7 @@ class StudyPanel(QtWidgets.QWidget):
         """What there is to look at in it: stresses, or one shape of
         several."""
         shapes = isinstance(result, core.ModesResult)
+        film = isinstance(result, core.DropResult)
         some = [(result.title(i), i) for i in range(len(result.shapes))] \
             if shapes else [(text, key) for key, text, _u in result.FIELDS]
         was = self.what.currentData()
@@ -602,10 +660,17 @@ class StudyPanel(QtWidgets.QWidget):
         self.what.clear()
         for text, key in some:
             self.what.addItem(text, key)
-        self.what.setCurrentIndex(max(0, self.what.findData(was)))
+        # what a study is about first, when it is another one
+        own = type(result) is type(self.shown)
+        self.shown = result
+        at = max(0, self.what.findData(was)) if own else 0
+        if not own and self.what.itemData(at) == "life" \
+                and result.worst["times"] >= 1e9:
+            at = 1                      # all alike: how near it is says more
+        self.what.setCurrentIndex(at)
         self.what.blockSignals(False)
         self.scale.setVisible(isinstance(result, core.Result))
-        self.play.setVisible(shapes)
+        self.play.setVisible(shapes or film)
         left = isinstance(result, core.ShapeResult)
         self.what.setVisible(not left)
         self.save.setVisible(left)
@@ -640,7 +705,7 @@ class Simulation(QtCore.QObject):
     stepped = QtCore.Signal(str)
     finished = QtCore.Signal(object)
     TITLE = "Simulation"
-    HELLO = ("Say what holds it and what pushes on it, then Simulate.")
+    HELLO = ""
 
     def __init__(self, host) -> None:
         super().__init__(host)
@@ -649,6 +714,8 @@ class Simulation(QtCore.QObject):
         self.study = core.Study()
         # the ribbon's panels that go with some kinds of study only
         self.groups: List[Any] = []
+        # and the buttons that do
+        self.only: Dict[str, Any] = {}
         self.result: Optional[core.Result] = None
         self.stale = False
         self.running = False
@@ -766,7 +833,177 @@ class Simulation(QtCore.QObject):
         for group in self.groups:
             group.setVisible((group.title == "Heat")
                              == (self.study.kind == core.HEAT))
+        for kind, button in self.only.items():
+            button.setVisible(core.ONLY[kind] == self.study.kind)
         self._draw_marks()
+
+    # -- the steps, in plain words
+
+    def set(self, key: str, value) -> None:
+        if getattr(self.study, key) != value:
+            self.doc.push_undo()
+            setattr(self.study, key, value)
+            self._keep()
+
+    def _made_of(self) -> Step:
+        """What it is made of, and whether enough is known about that."""
+        s = self.study
+        lacks = {core.FATIGUE: "tensile_strength",
+                 core.HEAT: "conductivity"}.get(s.kind, "yield_strength")
+        library = core.materials.library().materials
+        names, bad = [], []
+        try:
+            bodies = core.bodies_of(self.doc, s)
+        except Exception:                               # noqa: BLE001
+            bodies = []
+        for b in bodies:
+            if b.material not in names:
+                names.append(b.material)
+            if not getattr(library.get(b.material), lacks, 0) \
+                    and b.name not in bad:
+                bad.append(b.name)
+        step = Step("What it is made of", not bad, said=", ".join(
+            n or "Generic" for n in names[:3]) + (
+                " and %d more" % (len(names) - 3) if len(names) > 3 else ""),
+            # only what cannot be told without it has to be there
+            needed=bool(bad) and s.kind == core.FATIGUE)
+        if bad:
+            step.help = step.said = "%s has no strength on record" % (
+                ", ".join(bad[:3])) if s.kind != core.HEAT else \
+                "How %s carries heat is not on record" % ", ".join(bad[:3])
+            if not self.in_assembly:
+                step.buttons = [("material", "Choose Material",
+                                 "What the part is made of",
+                                 self._choose_material)]
+            else:
+                step.help += ": open the part and choose a material"
+        return step
+
+    def _choose_material(self) -> None:
+        library = core.materials.library().materials
+        names = sorted(n for n, m in library.items() if m.yield_strength)
+        name, ok = QtWidgets.QInputDialog.getItem(
+            self.host, "Material", "Made of", names, 0, False)
+        if ok:
+            self.made_of(name)
+
+    def made_of(self, name: str) -> None:
+        self.host.set_material(name)
+        self._outdated()
+        self.sync()
+
+    def _items(self, kinds) -> List[str]:
+        return [i.name for i in self.study.items
+                if i.kind in kinds and not i.suppressed]
+
+    def _offer(self, *kinds) -> List[Any]:
+        return [(ICONS[k], core.LABELS[k], WHAT[k],
+                 lambda kind=k: self.add(kind)) for k in kinds]
+
+    def steps(self) -> List[Step]:
+        """What is still to be said before it can be worked out."""
+        s, kind = self.study, self.study.kind
+        out = [self._made_of()]
+
+        def field(label, key, unit="", tip="", some=()):
+            return Field(label, getattr(s, key), lambda v: self.set(key, v),
+                         unit, tip, some)
+        if kind == core.DROP:
+            on = self._items((core.LANDS,))
+            try:
+                high = core.number_of(self.doc, s.height, "The height") > 0
+            except core.StudyError:
+                high = False
+            out.append(Step(
+                "How high it falls from", high,
+                help="A number of millimetres: 1000 is a table.",
+                fields=[field("Height", "height", "mm",
+                              "From the floor to its lowest point")]))
+            out.append(Step(
+                "What it lands on", bool(on), said=", ".join(on),
+                help="Click the face, edge or corner that hits first.",
+                buttons=[] if on else self._offer(core.LANDS)))
+            return out
+        if kind == core.HEAT:
+            warm = self._items((core.HEATING, core.TEMPERATURE))
+            out.append(Step(
+                "What warms it", bool(warm), said=", ".join(warm[:3]),
+                help="Click the part or the face that gets warm, and say "
+                     "how many watts.",
+                buttons=self._offer(core.HEATING, core.TEMPERATURE)))
+            cool = self._items((core.COOLING,))
+            out.append(Step(
+                "What cools it", True, said=", ".join(cool[:3]) or
+                "Still air at %s \u00b0C all round" % s.air,
+                buttons=self._offer(core.COOLING)))
+            return out
+        held = self._items((core.FIXED, core.PIN, core.FRICTIONLESS))
+        out.append(Step(
+            "What holds it", bool(held) or kind == core.VIBRATION,
+            said=", ".join(held[:4]) or "Nothing: it hangs free",
+            help="Press one, then click the faces where it is screwed on, "
+                 "stands or hangs.",
+            buttons=self._offer(core.FIXED, core.PIN, core.FRICTIONLESS)))
+        if kind == core.VIBRATION:
+            out.append(Step(
+                "What shakes it", True, said="Only if there is a motor or a "
+                "fan on it", fields=[field(
+                    "Motor speed", "speed", "rpm", "You are told if it is "
+                    "too near one of the shapes")]))
+            return out
+        pushed = self._items([k for k in core.LOADS if core.ONLY.get(
+            k, kind) == kind]) + (["Gravity"] if s.gravity else [])
+        out.append(Step(
+            "What pushes on it", bool(pushed), said=", ".join(pushed[:4]),
+            help="Press one, click where it pushes, and say how hard: a "
+                 "kilogram pushes with about 10 N.",
+            buttons=self._offer(*((core.BOLT,) if kind == core.CONTACT
+                                  else ()), core.FORCE, core.PRESSURE)
+            + [("sim_gravity", "Gravity", "Its own weight", self.gravity)]))
+        if kind == core.FATIGUE:
+            from ..simulation import fatigue
+            try:
+                often = core.number_of(self.doc, s.times, "Times") >= 1
+            except core.StudyError:
+                often = False
+            out.append(Step(
+                "How often", often,
+                help="Say how many times it has to last.",
+                fields=[
+                    field("Has to last", "times", "times", "A million is "
+                          "ten years of 270 times a day"),
+                    field("The load comes", "cycle", "", "On and off: there "
+                          "and gone. Back and forth: pushed, then pulled "
+                          "just as hard, as in a turning shaft", [
+                              (t, k) for k, t in fatigue.CYCLES.items()]),
+                    field("Its skin is", "finish", "", "Cracks start at the "
+                          "skin: the rougher, the sooner", [
+                              (t, k) for k, t in
+                              fatigue.FINISHES.items()])]))
+        if kind == core.CONTACT:
+            glued = self._items((core.GLUED,))
+            out.append(Step(
+                "How the parts touch", True, said=(
+                    ", ".join(glued) + ": stuck. " if glued else "")
+                + "Where they touch, they press and slide",
+                buttons=self._offer(core.GLUED),
+                fields=[field("They rub", "friction", "", "0 is like ice, "
+                              "1 like rubber", RUBS)]))
+        if kind == core.SHAPE:
+            out.append(Step(
+                "How much is to be left", True, fields=[
+                    Field("Keep", "%g" % s.keep, self._keep_share, "%",
+                          "How much of the material stays"),
+                    field("No thinner than", "thin", "mm", "What your "
+                          "printer or cutter can make; empty for as thin as "
+                          "it likes")]))
+        return out
+
+    def _keep_share(self, words: str) -> None:
+        try:
+            self.set("keep", max(5.0, min(95.0, float(words))))
+        except ValueError:
+            self.sync()
 
     # -- studies
 
@@ -972,7 +1209,10 @@ class Simulation(QtCore.QObject):
         if not self.active:
             return
         items = [i for i in self.study.items if not i.suppressed
-                 and i.is_heat == (self.study.kind == core.HEAT)]
+                 and i.is_heat == (self.study.kind == core.HEAT)
+                 and core.ONLY.get(i.kind, self.study.kind)
+                 == self.study.kind
+                 and (self.study.kind != core.DROP or i.kind == core.LANDS)]
         if self._preview is not None:
             items = [i for i in items if i.id != self._preview.id]
             items.append(self._preview)
@@ -997,7 +1237,8 @@ class Simulation(QtCore.QObject):
                     tops += self._arrows(item, shapes, colour, size * 0.12)
                 elif item.kind == core.WIND:
                     tops += self._gusts(item, box, colour, size * 0.2)
-            if self.study.gravity and self.study.kind != core.HEAT:
+            if self.study.gravity and self.study.kind not in (
+                    core.HEAT, core.DROP):
                 middle = [(box[i] + box[i + 3]) / 2 for i in range(3)]
                 tops += self.viewport.draw_arrow(
                     middle, self.study.down, "#6a5acd", size * 0.15,
@@ -1133,6 +1374,9 @@ class Simulation(QtCore.QObject):
         if not isinstance(got, core.Result):
             self.say(got.lines()[0])
             return
+        if type(got) is not core.Result:
+            self.say(got.lines()[0])
+            return
         self.say("Highest stress %.4g MPa, moves %.4g mm" % (
             got.summary["max_stress"], got.summary["max_displacement"]))
 
@@ -1157,6 +1401,8 @@ class Simulation(QtCore.QObject):
         what = self.panel.what.currentData()
         if isinstance(self.result, core.ModesResult):
             self.result.pick, what = int(what), "displacement"
+        elif what not in [f[0] for f in self.result.FIELDS]:
+            what = self.result.FIELDS[0][0]
         _key, title, unit = next(f for f in self.result.FIELDS
                                  if f[0] == what)
         scale = self.scale()
@@ -1165,9 +1411,15 @@ class Simulation(QtCore.QObject):
             shown, title + (", %s" % unit if unit else ""))
         values = self.result.values(what)
         # the worst place: the least of a safety factor, or of a squeeze
-        at = int(values.argmin() if what in ("safety", "third")
-                 else np.abs(values).argmax())
-        where = self.result.x[at] + scale * self.result.u[at]
+        least = what in ("safety", "third", "life")
+        if getattr(self.result, "times", None) is not None and least \
+                and hasattr(self.result, "margin") \
+                and what != "third":
+            # where a support ends is not to be believed
+            values = np.where(self.result.away, values, np.inf)
+        at = int(values.argmin() if least else np.abs(values).argmax())
+        where = self.result.x[at] + scale * core.moves_of(
+            self.result, what)[at]
         self.viewport.set_bodies_shown(False)
         with self.viewport.collecting() as drawn:
             solid = len(self.viewport.draw_colour_mesh(
@@ -1176,8 +1428,8 @@ class Simulation(QtCore.QObject):
             # in a box of its own, or it is lost against the colours
             words = self.result.title(self.result.pick).split(": ")[1] \
                 if isinstance(self.result, core.ModesResult) \
-                else "%s %.4g %s" % ("Min" if what in ("safety", "third")
-                                     else "Max", values[at], unit)
+                else "%s %s %s" % ("Min" if least else "Max",
+                                   shown.words(float(values[at])), unit)
             data, size = card([words], C.text, C.panel,
                 self.viewport.pixel_ratio())
             up = self.viewport.view_span() * 0.03
@@ -1187,7 +1439,7 @@ class Simulation(QtCore.QObject):
         self.viewport.on_top(drawn[solid:])
         self._draw_marks()
         if self.panel.play.isChecked() and isinstance(
-                self.result, core.ModesResult):
+                self.result, (core.ModesResult, core.DropResult)):
             self.play(True)
 
     def _show_shape(self) -> None:
@@ -1227,10 +1479,13 @@ class Simulation(QtCore.QObject):
                 self.viewport.show_drawn(self._map, True)
                 self.viewport.redraw()
             return
-        if not isinstance(self.result, core.ModesResult):
+        film = isinstance(self.result, core.DropResult)
+        if not film and not isinstance(self.result, core.ModesResult):
             return
         if not self._map:
             return self.show_result()
+        if film:
+            return self._film()
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
             for i in range(FRAMES):
@@ -1249,10 +1504,34 @@ class Simulation(QtCore.QObject):
         self._tick()
         self._clock.start()
 
+    def _film(self) -> None:
+        """How it bends while it is on the floor, a thousand times slower
+        or so, and far more than it really does."""
+        got, was = self.result, self.result.u
+        scale = self.scale() or core.natural_scale(got)
+        what = self.panel.what.currentData()
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            for u in got.frames:
+                got.u = u
+                shown = core.bands(got, what, scale)
+                with self.viewport.collecting() as drawn:
+                    self.viewport.draw_colour_mesh(
+                        shown.points, shown.triangles, shown.colours)
+                self.viewport.show_drawn(drawn, False)
+                self._frames.append(drawn)
+        finally:
+            got.u = was
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.viewport.show_drawn(self._map, False)
+        self._at = 0
+        self._tick()
+        self._clock.start()
+
     def _tick(self) -> None:
         if not self._frames:
             return self._clock.stop()
-        there = 2 * (FRAMES - 1)
+        there = 2 * (len(self._frames) - 1)
 
         def frame(n):
             return self._frames[min(n % there, there - n % there)]

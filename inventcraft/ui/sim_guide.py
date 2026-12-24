@@ -4,6 +4,7 @@ do it.  Nobody has to find anything in the ribbon to get an answer."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from dataclasses import field as dataclass_field
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtWidgets
@@ -24,6 +25,21 @@ class Step:
     buttons: Sequence[Tuple[str, str, str, Callable]] = field(
         default_factory=list)
     needed: bool = True
+    # what is asked right there, each a Field
+    fields: Sequence["Field"] = dataclass_field(default_factory=list)
+
+
+@dataclass
+class Field:
+    """A number to type, or one of a few to choose (``some``: words and
+    what they stand for)."""
+
+    label: str
+    value: str
+    put: Callable[[str], None]
+    unit: str = ""
+    tip: str = ""
+    some: Sequence[Tuple[str, str]] = ()
 
 
 class Guide(QtWidgets.QFrame):
@@ -47,13 +63,38 @@ class Guide(QtWidgets.QFrame):
         self._root.addWidget(self.run)
         self.steps: List[Step] = []
         self.buttons: dict = {}
+        self.fields: dict = {}
 
     def next(self) -> Optional[Step]:
         return next((s for s in self.steps if s.needed and not s.done), None)
 
+    def _field(self, one: Field) -> QtWidgets.QWidget:
+        def put(value: str) -> None:
+            if value != one.value:
+                # once the panel is not drawing itself any more
+                QtCore.QTimer.singleShot(0, self, lambda: one.put(value))
+        if one.some:
+            w = QtWidgets.QComboBox()
+            for text, data in one.some:
+                w.addItem(text, data)
+            at = w.findData(one.value)
+            if at < 0:
+                w.addItem(one.value, one.value)
+                at = w.count() - 1
+            w.setCurrentIndex(at)
+            w.activated.connect(lambda _i: put(w.currentData()))
+            w.setSizeAdjustPolicy(
+                QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            w.setMinimumContentsLength(10)
+        else:
+            w = QtWidgets.QLineEdit(one.value)
+            w.editingFinished.connect(lambda: put(w.text().strip()))
+        w.setToolTip(one.tip)
+        return w
+
     def show_steps(self, steps: Sequence[Step], running: bool = False
                    ) -> None:
-        self.steps, self.buttons = list(steps), {}
+        self.steps, self.buttons, self.fields = list(steps), {}, {}
         old = self._rows
         self._rows = QtWidgets.QWidget()
         lines = QtWidgets.QVBoxLayout(self._rows)
@@ -101,6 +142,19 @@ class Guide(QtWidgets.QFrame):
                     self.buttons[name] = b
                     held.addWidget(b, k // wide, k % wide)
                 words.addLayout(held)
+            if s.fields:
+                asked = QtWidgets.QGridLayout()
+                asked.setSpacing(4)
+                asked.setColumnStretch(1, 1)
+                for k, one in enumerate(s.fields):
+                    w = self._field(one)
+                    self.fields[one.label] = w
+                    label = QtWidgets.QLabel(one.label)
+                    label.setToolTip(one.tip)
+                    asked.addWidget(label, k, 0)
+                    asked.addWidget(w, k, 1)
+                    asked.addWidget(QtWidgets.QLabel(one.unit), k, 2)
+                words.addLayout(asked)
             row.addLayout(words, 1)
             lines.addLayout(row)
         self._root.replaceWidget(old, self._rows)

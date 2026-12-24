@@ -233,7 +233,8 @@ check("let go of", go.held is None)
 at = go._at[c.id].position[2]
 later(0.4, True)
 check("it falls again", go._at[c.id].position[2] != at)
-w, (x, y) = spot(a, (0, 130, 12))
+# its foot: the post has the links swinging before it
+w, (x, y) = spot(a, (118, 0, 95))
 mouse(PRESS, x, y)
 mouse(RELEASE, x, y, QtCore.Qt.NoButton)
 check("the stand says why it stays", "stands still" in go.bar.said.text(),
