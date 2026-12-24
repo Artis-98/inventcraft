@@ -1,12 +1,13 @@
-"""``simulate``: static studies for an agent.
+"""``simulate``: every study the window has, for an agent.
 
-The same studies the Simulation environment keeps with the document
-(simulation/study.py): what an agent sets up a person opens and sees, and
-the other way round.
+The same studies the Simulation, Airflow and Motion environments keep with
+the document: what an agent sets up a person opens and sees, and the other
+way round.
 """
 from __future__ import annotations
 
 import base64
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -21,9 +22,23 @@ from .workspace import Workspace
 # the client waits 300 s for an answer; this comes first
 LONGEST = 240.0
 SUPPORT_KEYS = {"kind", "refs", "name", "holds"}
-LOAD_KEYS = {"kind", "refs", "name", "value", "direction", "flip"}
+LOAD_KEYS = {"kind", "refs", "name", "value", "direction", "flip",
+             "factor", "density", "whole", "air"}
+# keys only some loads have
+OWN_KEYS = {"factor": core.WIND, "density": core.WATER,
+            "whole": core.HEATING, "air": core.COOLING}
 HOLDS = ("radial", "axial", "tangential")
-SHOW = tuple(f[0] for f in core.Result.FIELDS)
+AIR, MOTION = "airflow", "motion"
+KINDS = tuple(core.KINDS) + (AIR, MOTION)
+# what each kind of study can be told besides, and where it is kept
+SETTINGS = {
+    core.STRESS: (), core.FATIGUE: ("cycle", "times", "finish"),
+    core.PERMANENT: (), core.CONTACT: ("friction",),
+    core.DROP: ("height",), core.VIBRATION: ("modes", "speed"),
+    core.BUCKLING: ("modes",), core.HEAT: ("air", "still"),
+    core.SHAPE: ("keep", "thin"), AIR: ("air",),
+    MOTION: ("length", "touching", "floor", "drop", "surface", "joints",
+             "bounce", "let_go")}
 
 
 def _bad(text: str, *hints: str) -> BridgeError:
@@ -78,29 +93,178 @@ def _vector(given: Any, what: str) -> Optional[Tuple[float, float, float]]:
                "face.")
 
 
+def _kind(row: Dict[str, Any], kinds, at: str) -> str:
+    kind = str(row.get("kind", kinds[0]))
+    if kind not in kinds:
+        raise _bad("%s.kind: %r" % (at, kind),
+                   "Use one of: %s." % ", ".join(kinds))
+    return kind
+
+
+def _said(entry, row: Dict[str, Any], keys, at: str) -> Dict[str, str]:
+    """The numbers and expressions of a row, each one that works out."""
+    out = {}
+    for key in keys:
+        if row.get(key) in (None, ""):
+            continue
+        out[key] = str(row[key])
+        try:
+            core.number_of(entry.document, out[key], "%s.%s" % (at, key))
+        except core.StudyError as exc:
+            raise _bad(str(exc))
+    return out
+
+
+def _openings(entry, given) -> List[Any]:
+    """What a study of the air has: fans, vents, and parts that get warm."""
+    from ..simulation import airflow
+    kinds = {"fan": airflow.BLOWER, "vent": airflow.OPENING,
+             "heat": airflow.WARM}
+    fit = {"fan": {"kind", "refs", "name", "value", "unit", "out"},
+           "vent": {"kind", "refs", "name"},
+           "heat": {"kind", "refs", "name", "value"}}
+    units = {"l/s": airflow.LITRES, "m3/h": "m\u00b3/h", "cfm": "CFM"}
+    out = []
+    for n, row in enumerate(given or []):
+        at = "loads[%d]" % n
+        if not isinstance(row, dict):
+            raise _bad("%s is not an object" % at)
+        kind = _kind(row, tuple(kinds), at)
+        extra = sorted(set(row) - fit[kind])
+        if extra:
+            raise _bad("%s: no %s here" % (at, ", ".join(extra)),
+                       "It takes: %s." % ", ".join(sorted(fit[kind])))
+        o = airflow.Opening(kind=kinds[kind], name=str(row.get("name", "")),
+                            targets=_targets(entry, row.get("refs"), at))
+        if kind != "vent":
+            if row.get("value") in (None, ""):
+                raise _bad("%s.value: how much, in %s" % (
+                    at, "W" if kind == "heat" else "l/s, or say unit"))
+            o.flow = _said(entry, row, ("value",), at)["value"]
+        unit = str(row.get("unit") or "l/s").lower().replace("\u00b3", "3")
+        if unit not in units:
+            raise _bad("%s.unit: %r" % (at, row["unit"]),
+                       "Use one of: %s." % ", ".join(units))
+        o.unit, o.out = units[unit], bool(row.get("out"))
+        out.append(o)
+    return out
+
+
+def _drives(entry, given) -> List[Any]:
+    """What makes an assembly move, besides its weight."""
+    from ..simulation import motion
+    kinds = {"motor": motion.MOTOR, "pusher": motion.PUSHER,
+             "spring": motion.SPRING, "force": motion.PUSH}
+    fit = {"motor": {"most", "flip"}, "pusher": {"most", "flip"},
+           "spring": {"damp", "rest"},
+           "force": {"until", "flip", "direction"}}
+    out = []
+    for n, row in enumerate(given or []):
+        at = "loads[%d]" % n
+        if not isinstance(row, dict):
+            raise _bad("%s is not an object" % at)
+        kind = _kind(row, tuple(kinds), at)
+        keys = {"kind", "refs", "name", "value"} | fit[kind]
+        extra = sorted(set(row) - keys)
+        if extra:
+            raise _bad("%s: no %s here" % (at, ", ".join(extra)),
+                       "It takes: %s." % ", ".join(sorted(keys)))
+        if row.get("value") in (None, ""):
+            raise _bad("%s.value: how much, in %s" % (
+                at, motion.UNITS[kinds[kind]]))
+        item = motion.Item(
+            kind=kinds[kind], name=str(row.get("name", "")),
+            targets=_targets(entry, row.get("refs"), at),
+            flip=bool(row.get("flip")),
+            direction=_vector(row.get("direction"), at + ".direction"),
+            **_said(entry, row, ("value", "most", "damp", "rest", "until"),
+                    at))
+        if len(item.targets) != item.wants:
+            raise _bad("%s: a %s goes on %d, not %d" % (
+                at, kind, item.wants, len(item.targets)),
+                "A spring's refs are its two ends.")
+        out.append(item)
+    return out
+
+
+def _settle(entry, known, kind: str, given: Any) -> None:
+    """``settings`` put in the study, each checked and in words if wrong."""
+    if given is None:
+        return
+    if not isinstance(given, dict):
+        raise _bad("settings is not an object")
+    extra = sorted(set(given) - set(SETTINGS[kind]))
+    if extra:
+        raise _bad("settings: no %s in a study of %s" % (
+            ", ".join(extra), kind), "It takes: %s." % (
+                ", ".join(SETTINGS[kind]) or "none"))
+    from ..simulation import fatigue, motion
+    words = {"cycle": tuple(fatigue.CYCLES), "finish": tuple(
+        fatigue.FINISHES), "surface": [c[0] for c in motion.SURFACES],
+        "joints": [c[0] for c in motion.JOINTS],
+        "bounce": [c[0] for c in motion.BOUNCES]}
+    limits = {"modes": (1, 20), "keep": (5, 95), "still": (0, 1e5),
+              "length": (0.05, 120)}
+    for key, value in given.items():
+        if key in words:
+            if value not in words[key]:
+                raise _bad("settings.%s: %r" % (key, value),
+                           "Use one of: %s." % ", ".join(words[key]))
+        elif key in ("touching", "floor"):
+            value = bool(value)
+        elif key == "let_go":
+            value = [_constraint(entry, v) for v in value or []]
+        elif key in limits:
+            low, high = limits[key]
+            try:
+                value = int(value) if key == "modes" else float(value)
+            except (TypeError, ValueError):
+                raise _bad("settings.%s: %r is not a number" % (key, value))
+            if not low <= value <= high:
+                raise _bad("settings.%s: from %g to %g" % (key, low, high))
+        else:
+            value = _said(entry, given, (key,), "settings").get(key, "")
+            if not value and key not in ("thin", "speed"):
+                raise _bad("settings.%s: a number or an expression" % key)
+        setattr(known, key, value)
+
+
+def _constraint(entry, name: Any) -> int:
+    for c in entry.document.constraints:
+        if name in (c.id, c.name) or str(name) == "#%d" % c.id:
+            return c.id
+    raise _bad("settings.let_go: no constraint %r" % (name,))
+
+
 def _items(entry, given: Any, kinds, keys, what: str) -> List[core.Item]:
     out = []
     for n, row in enumerate(given or []):
         at = "%s[%d]" % (what, n)
         if not isinstance(row, dict):
             raise _bad("%s is not an object" % at)
-        extra = sorted(set(row) - keys)
+        kind = _kind(row, kinds, at)
+        fit = {k for k in keys if OWN_KEYS.get(k, kind) == kind}
+        extra = sorted(set(row) - fit)
         if extra:
             raise _bad("%s: no %s here" % (at, ", ".join(extra)),
-                       "It takes: %s." % ", ".join(sorted(keys)))
-        kind = str(row.get("kind", kinds[0]))
-        if kind not in kinds:
-            raise _bad("%s.kind: %r" % (at, kind),
-                       "Use one of: %s." % ", ".join(kinds))
+                       "It takes: %s." % ", ".join(sorted(fit)))
         item = core.Item(kind=kind, name=str(row.get("name", "")),
-                         targets=_targets(entry, row.get("refs"), at))
-        if item.is_load:
+                         targets=[] if kind == core.WIND and not
+                         row.get("refs") else
+                         _targets(entry, row.get("refs"), at))
+        for key in ("factor", "density", "air"):
+            if row.get(key) not in (None, ""):
+                setattr(item, key, str(row[key]))
+        item.whole = bool(row.get("whole"))
+        if item.is_load or item.is_heat:
             if row.get("value") in (None, ""):
                 raise _bad("%s.value: how much, in %s" % (
                     at, core.UNITS[kind]))
             item.value = str(row["value"])
             item.direction = _vector(row.get("direction"), at + ".direction")
             item.flip = bool(row.get("flip"))
+            if kind == core.WIND and item.direction is None:
+                raise _bad("%s.direction: which way the wind blows" % at)
         elif "holds" in row:
             holds = [str(h) for h in row["holds"]]
             if kind != core.PIN or set(holds) - set(HOLDS):
@@ -111,9 +275,9 @@ def _items(entry, given: Any, kinds, keys, what: str) -> List[core.Item]:
         try:
             shapes = [core.placed(entry.document, t) for t in item.targets]
             core.check(item, shapes)
-            if item.is_load:
+            if item.is_load or item.is_heat:
                 core.value_of(entry.document, item)
-                if kind != core.PRESSURE:
+                if kind in (core.FORCE, core.MOMENT, core.BEARING):
                     core.vector_of(entry.document, item, shapes)
         except core.StudyError as exc:
             raise _bad("%s: %s" % (at, exc))
@@ -121,8 +285,54 @@ def _items(entry, given: Any, kinds, keys, what: str) -> List[core.Item]:
     return out
 
 
+def kind_of(s) -> str:
+    from ..simulation.airflow import AirStudy
+    return AIR if isinstance(s, AirStudy) else s.kind
+
+
+def _described_moving(s, kind: str, out: Dict[str, Any]) -> Dict[str, Any]:
+    """An airflow or a motion study, as it was asked for."""
+    from ..simulation import airflow, motion
+    del out["supports"]
+    names = {airflow.BLOWER: "fan", airflow.OPENING: "vent",
+             airflow.WARM: "heat"} if kind == AIR else {
+        motion.MOTOR: "motor", motion.PUSHER: "pusher",
+        motion.SPRING: "spring", motion.PUSH: "force"}
+    for i in s.items:
+        row: Dict[str, Any] = {"name": i.name, "kind": names[i.kind],
+                               "on": len(i.targets)}
+        if kind == AIR:
+            if i.kind != airflow.OPENING:
+                row.update(value=i.flow, unit="W" if i.kind == airflow.WARM
+                           else i.unit)
+            if i.out:
+                row["out"] = True
+        else:
+            row.update(value=i.value, unit=motion.UNITS[i.kind])
+            row.update({k: getattr(i, k) for k in (
+                "most", "damp", "rest", "until") if getattr(i, k)})
+            if i.flip:
+                row["flip"] = True
+            if i.direction:
+                row["direction"] = list(i.direction)
+        if i.suppressed:
+            row["suppressed"] = True
+        out["loads"].append(row)
+    if kind == AIR:
+        out["fineness"] = s.fineness
+    else:
+        out["gravity"] = list(s.down) if s.gravity else False
+    return out
+
+
 def _described(s: core.Study) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"study": s.name, "supports": [], "loads": []}
+    kind = kind_of(s)
+    out: Dict[str, Any] = {"study": s.name, "kind": kind, "supports": [],
+                           "loads": []}
+    if SETTINGS[kind]:
+        out["settings"] = {k: getattr(s, k) for k in SETTINGS[kind]}
+    if kind in (AIR, MOTION):
+        return _described_moving(s, kind, out)
     for i in s.items:
         row: Dict[str, Any] = {"name": i.name, "kind": i.kind,
                                "on": len(i.targets)}
@@ -132,11 +342,21 @@ def _described(s: core.Study) -> Dict[str, Any]:
                        "normal")
             if i.flip:
                 row["flip"] = True
+            if i.kind == core.WIND:
+                row["factor"] = i.factor
+            if i.kind == core.WATER:
+                row["density"] = i.density
+        if i.is_heat:
+            row.update(value=i.value, unit=core.UNITS[i.kind])
+            if i.whole:
+                row["whole"] = True
+            if i.air:
+                row["air"] = i.air
         if i.kind == core.PIN:
             row["holds"] = [h for h in HOLDS if getattr(i, h)]
         if i.suppressed:
             row["suppressed"] = True
-        out["loads" if i.is_load else "supports"].append(row)
+        out["loads" if i.is_load or i.is_heat else "supports"].append(row)
     out["gravity"] = list(s.down) if s.gravity else False
     out["fineness"], out["refine"] = s.fineness, s.refine
     return out
@@ -193,13 +413,32 @@ def _numbers(got: core.Result) -> Dict[str, Any]:
 
 def picture(got: core.Result, what: str, view: Any, document,
             scale: Optional[float], size: Tuple[int, int]) -> bytes:
-    """The colours, drawn without a screen, with their scale beside."""
+    """The colours of a study, drawn without a screen."""
+    if isinstance(got, core.ShapeResult):
+        grey = (0.42, 0.55, 0.66)
+        # each triangle its own corners, so each is lit by itself
+        at = got.x[got.tris].reshape(-1, 3)
+        shown = core.Bands(at, np.arange(len(at)).reshape(-1, 3), np.repeat(
+            np.array([grey]), len(at), 0), [(0.0, 0.0, grey)], 0.0, 0.0)
+        return painted(shown, "What is left", view, document, size)
+    if isinstance(got, core.ModesResult):
+        scale = got.scale * (1.0 if scale is None else scale)
+    elif isinstance(got, core.HeatResult):
+        scale = 0.0
+    elif scale is None:
+        scale = core.natural_scale(got)
+    _key, title, unit = next((f for f in got.FIELDS if f[0] == what),
+                             got.FIELDS[0])
+    return painted(core.bands(got, what, scale),
+                   title + (" " + unit if unit else ""), view, document, size)
+
+
+def painted(shown: core.Bands, title: str, view: Any, document,
+            size: Tuple[int, int]) -> bytes:
+    """Coloured triangles from a side, with their scale beside."""
     from . import labels
     direction, up = render.view_direction(
         view, getattr(document, "view", None), None)
-    if scale is None:
-        scale = core.natural_scale(got)
-    shown = core.bands(got, what, scale)
     over = 2
     w, h = size[0] * over, size[1] * over
     axis = hlr.camera(direction, up)
@@ -234,7 +473,7 @@ def picture(got: core.Result, what: str, view: Any, document,
     tall = min(22, (size[1] - 60) // len(rows))
 
     def write(text, x, y):
-        ink = labels.writing(text)
+        ink = labels.writing(text.replace("\u00b0", "deg "))
         ink = np.asarray(ink, float)
         if ink.max() > 1:
             ink = ink / 255.0
@@ -243,27 +482,172 @@ def picture(got: core.Result, what: str, view: Any, document,
         ink = ink[:, :out.shape[1] - x0]
         spot = out[y0:y0 + ink.shape[0], x0:x0 + ink.shape[1]]
         spot *= 1.0 - 0.85 * ink[:, :, None]
-    _key, title, unit = next(f for f in core.Result.FIELDS if f[0] == what)
-    write(title + (" " + unit if unit else ""), 10, 14)
+    write(title, 10, 14)
+    if len(rows) < 2:
+        rows = []
     for i, (a, b, colour) in enumerate(rows):
         out[34 + i * tall:34 + (i + 1) * tall, 12:34] = colour
         if not i:
-            write("%.4g" % b, 40, 34)
-        write("%.4g" % a, 40, 34 + (i + 1) * tall)
+            write(shown.words(b), 40, 34)
+        write(shown.words(a), 40, 34 + (i + 1) * tall)
     return png((out * 255 + 0.5).clip(0, 255).astype(np.uint8))
+
+
+def _told(got, kind: str) -> Dict[str, Any]:
+    """An answer of any other kind: in words, as the window says it, and
+    the numbers somebody would go on with."""
+    s = got.summary
+    out: Dict[str, Any] = {"says": got.lines()}
+
+    def some(*keys):
+        for key in keys:
+            value = s.get(key)
+            if value is None:
+                continue
+            out[key] = float("%.5g" % value) if isinstance(value, float) \
+                else [round(float(v), 3) for v in value] \
+                if isinstance(value, (list, tuple)) and value and \
+                isinstance(value[0], (int, float)) else value
+    if kind in (core.VIBRATION, core.BUCKLING):
+        out["frequencies_hz" if kind == core.VIBRATION else
+            "buckles_at_times_the_load"] = [
+                float("%.5g" % v) for v in s["values"]]
+    elif kind == core.HEAT:
+        out["hottest_c"], out["coolest_c"] = (
+            round(float(s[k]), 2) for k in ("high", "low"))
+        some("high_at", "watts")
+    elif kind == core.SHAPE:
+        out["left_percent"] = round(100 * s["kept"], 1)
+        out["stiffness_percent"] = round(100 * s["stiff"], 1)
+        some("pieces")
+    elif kind == core.FATIGUE:
+        w = got.worst
+        out.update(lasts_times=float("%.3g" % w["times"]),
+                   load_could_be_times=float("%.3g" % w["margin"]),
+                   at=[round(float(v), 2) for v in w["at"]])
+    elif kind == core.PERMANENT:
+        some("stays", "stays_at", "first", "breaks", "held", "flowed")
+    elif kind == core.CONTACT:
+        some("joints", "bolts", "max_stress", "max_displacement")
+    elif kind == core.DROP:
+        out["highest_stress_mpa"] = float("%.4g" % got.values("ever").max())
+        some("force", "slows", "lasts")
+    elif kind == AIR:
+        some("volume", "flow", "change", "stale", "age", "settled")
+        if "warm" in s:
+            out["hottest_c"] = {b["name"]: round(float(b["high"]), 1)
+                                for b in s["warm"]["bodies"]}
+    return out
+
+
+def _track(got, count: int = 11) -> List[Dict[str, Any]]:
+    """Where each moving part's middle is, and how it has turned, at a few
+    moments spread over the study."""
+    pick = np.unique(np.linspace(0, len(got.t) - 1, count).round()
+                     .astype(int))
+    out = []
+    for b, name in enumerate(got.job.names):
+        if not b:
+            continue
+        out.append({"part": name, "seconds": [
+            round(float(got.t[k]), 3) for k in pick],
+            "middle": [[round(float(v), 2) for v in got.x[k, b]]
+                       for k in pick],
+            "speed_mm_s": [round(float(v), 2) for v in
+                           got.curve(b, "speed")[pick]],
+            "turning_rpm": [round(float(v), 2) for v in
+                            got.curve(b, "turning")[pick]]})
+    return out
+
+
+def _within(run, *args):
+    """Run with a stop at LONGEST, said in words."""
+    late: List[threading.Timer] = []
+
+    def started(solving) -> None:
+        if not late:
+            late.append(threading.Timer(LONGEST, solving.stop))
+            late[0].daemon = True
+            late[0].start()
+    try:
+        return run(*args, started=started)
+    except core.StudyError as exc:
+        if str(exc) == "stopped":
+            raise core.StudyError(
+                "not done in %.0f s: use a lower fineness or a shorter "
+                "length, or run it in the window" % LONGEST) from None
+        raise
+    finally:
+        for timer in late:
+            timer.cancel()
+
+
+def _air_picture(got, what: str, view: Any, document, size) -> bytes:
+    from ..simulation import airflow_view as look
+    fields = {"speed": (look.SPEED, "Air speed m/s"),
+              "age": (look.AGE, "Changes old"),
+              "heat": (look.HEAT, "Temperature \u00b0C")}
+    if what == "paths":
+        return painted(look.paths(got), "Air speed m/s", view, document,
+                       size)
+    field, title = fields[what]
+    # the cut that is square to where it is looked at from
+    direction, _up = render.view_direction(
+        view, getattr(document, "view", None), None)
+    axis = int(np.abs(np.array(direction)).argmax())
+    shown, where = look.slice_at(got, axis, 0.5, field)
+    return painted(shown, "%s, %s = %.0f" % (title, "XYZ"[axis], where),
+                   view, document, size)
+
+
+def _shows(kind: str) -> Tuple[str, ...]:
+    from ..simulation.fatigue import FatigueResult
+    if kind == AIR:
+        return ("paths", "speed", "age", "heat")
+    if kind in (core.VIBRATION, core.BUCKLING):
+        return tuple(str(n) for n in range(1, 21))
+    if kind == MOTION:
+        return ()
+    return tuple(f[0] for f in {
+        core.STRESS: core.Result, core.FATIGUE: FatigueResult,
+        core.PERMANENT: core.BentResult, core.CONTACT: core.ContactResult,
+        core.DROP: core.DropResult, core.HEAT: core.HeatResult,
+        core.SHAPE: core.ShapeResult}[kind].FIELDS)
+
+
+def _all(document) -> List[Any]:
+    from ..simulation import airflow, motion
+    return core.studies_of(document) + airflow.studies_of(document) \
+        + motion.studies_of(document)
+
+
+def _new(entry, kind: str, name: str):
+    from ..simulation import airflow, motion
+    d = entry.document
+    if kind == AIR:
+        return airflow.AirStudy(name or airflow.fresh_name(d))
+    if kind == MOTION:
+        if entry.doc_type != "assembly":
+            raise _bad("motion is for an assembly: a part has nothing to "
+                       "move against")
+        return motion.MotionStudy(name or motion.fresh_name(d))
+    return core.Study(name or core.fresh_name(d), kind=kind)
 
 
 @ops.op
 def simulate(ws: Workspace, action: str = "run", doc: str = "",
-             study: str = "", supports: Any = None, loads: Any = None,
+             study: str = "", kind: str = "", supports: Any = None,
+             loads: Any = None, settings: Any = None,
              gravity: Any = None, fineness: Optional[float] = None,
              refine: Optional[int] = None, leave_out: Any = None,
-             show: str = "mises", view: Any = "iso",
+             show: str = "", view: Any = "iso",
              scale: Optional[float] = None, width: int = 800,
              height: int = 600, picture_too: bool = True,
              expected_revision: Optional[int] = None) -> Dict[str, Any]:
-    """Static studies: list; set {study?, supports, loads, gravity,
-    fineness, refine, leave_out}; run (the same, and solved); remove."""
+    """Studies: list; set {study?, kind?, supports, loads, settings,
+    gravity, fineness, refine, leave_out}; run (the same, and solved);
+    remove."""
+    from ..simulation import motion
     entry = ws.get(doc)
     d = entry.document
     if entry.doc_type not in ("part", "assembly"):
@@ -272,54 +656,89 @@ def simulate(ws: Workspace, action: str = "run", doc: str = "",
     if action not in ("list", "set", "run", "remove"):
         raise _bad("unknown action %r" % action,
                    "Use list, set, run or remove.")
-    kept = core.studies_of(d)
+    if kind and kind not in KINDS:
+        raise _bad("kind: %r" % kind, "Use one of: %s." % ", ".join(KINDS))
+    kept = _all(d)
 
     def answer(**more) -> Dict[str, Any]:
         return dict({"doc": entry.handle, "revision": entry.revision}, **more)
     if action == "list":
         return answer(studies=[_described(s) for s in kept])
     known = next((s for s in kept if s.name == study), None) if study \
-        else (kept[0] if kept else None)
+        else next((s for s in kept if not kind or kind_of(s) == kind), None)
     if action == "remove":
         if known is None:
             raise BridgeError("NOT_FOUND", "no study %r" % study)
         ops._check_revision(entry, expected_revision)
         d.push_undo()
         core.drop(d, known.name)
-        return answer(studies=[s.name for s in core.studies_of(d)])
-    if show not in SHOW:
-        raise _bad("show: %r" % show, "Use one of: %s." % ", ".join(SHOW))
-    given = any(v is not None for v in (supports, loads, gravity, fineness,
-                                        refine, leave_out))
+        return answer(studies=[s.name for s in _all(d)])
+    given = any(v is not None for v in (supports, loads, settings, gravity,
+                                        fineness, refine, leave_out))
     if known is None:
-        if not given:
+        if not given and kind not in (core.DROP, MOTION):
             raise BridgeError("NOT_FOUND", "no study %r" % study if study
                               else "there is no study yet",
                               ["Give supports and loads."])
-        known = core.Study(study or core.fresh_name(d))
+        known, given = _new(entry, kind or core.STRESS, study), True
+    is_ = kind_of(known)
+    if kind and kind != is_:
+        if AIR in (kind, is_) or MOTION in (kind, is_):
+            raise _bad("%s is a study of %s: give another name for one of "
+                       "%s" % (known.name, is_, kind))
+        known.kind, is_, given = kind, kind, True
+    shows = _shows(is_)
+    if show and show not in shows:
+        raise _bad("show: %r" % show, "Use one of: %s." % ", ".join(shows)
+                   if shows else "A motion is told as numbers.")
     if given:
         ops._check_revision(entry, expected_revision)
-        held = _items(entry, supports, core.CONSTRAINTS, SUPPORT_KEYS,
-                      "supports") if supports is not None else \
-            [i for i in known.items if not i.is_load]
-        pushed = _items(entry, loads, core.LOADS, LOAD_KEYS, "loads") \
-            if loads is not None else [i for i in known.items if i.is_load]
-        known.items = []
-        for item in held + pushed:
-            known.add(item)
+        if is_ in (AIR, MOTION):
+            if supports:
+                raise _bad("supports: none in a study of %s" % is_)
+            if loads is not None:
+                some = (_openings if is_ == AIR else _drives)(entry, loads)
+                known.items = []
+                for item in some:
+                    known.add(item)
+        else:
+            warm = is_ == core.HEAT
+            if warm and supports:
+                raise _bad("supports: heat asks for none", "Its loads are "
+                           "%s." % ", ".join(core.HEATS))
+            pushes = core.HEATS if warm else core.LOADS
+            held = _items(entry, supports, core.CONSTRAINTS, SUPPORT_KEYS,
+                          "supports") if supports is not None else \
+                [i for i in known.items if not (i.is_load or i.is_heat)]
+            pushed = _items(entry, loads, pushes, LOAD_KEYS, "loads") \
+                if loads is not None else [
+                    i for i in known.items if i.is_load or i.is_heat]
+            known.items = []
+            for item in held + pushed:
+                known.add(item)
+        _settle(entry, known, is_, settings)
         if gravity is not None:
+            if is_ == AIR:
+                raise _bad("gravity: warm air rising by itself is not "
+                           "looked at")
             known.gravity = gravity is not False
             if gravity not in (True, False):
                 known.down = _vector(gravity, "gravity") or known.down
         if fineness is not None:
+            if is_ == MOTION:
+                raise _bad("fineness: a motion has no mesh")
             if not 0.1 <= float(fineness) <= 20:
                 raise _bad("fineness: 1 suits the model, 2 is twice as fine")
             known.fineness = float(fineness)
         if refine is not None:
+            if is_ not in (core.STRESS, core.FATIGUE):
+                raise _bad("refine: only for stress and fatigue; raise the "
+                           "fineness")
             known.refine = max(0, min(4, int(refine)))
         if leave_out is not None:
-            if entry.doc_type != "assembly":
-                raise _bad("leave_out is for an assembly's components")
+            if entry.doc_type != "assembly" or is_ == MOTION:
+                raise _bad("leave_out is for an assembly's components, and "
+                           "not in a motion")
             from .assembly_ops import find_occurrence
             known.left_out = [find_occurrence(d, n, "leave_out").id
                               for n in leave_out]
@@ -329,17 +748,40 @@ def simulate(ws: Workspace, action: str = "run", doc: str = "",
         return answer(**_described(known))
     if ops.seen_shape(entry) is None:
         raise BridgeError("NO_BODY", "there is no solid to simulate")
+    hints = ["The study is kept: correct it with the same call."] \
+        if given else []
     try:
-        got = core.run(d, known, longest=LONGEST)
+        if is_ == AIR:
+            from ..simulation import airflow
+            got = _within(airflow.run, d, known)
+        elif is_ == MOTION:
+            got = _within(motion.run, d, known)
+        else:
+            got = core.run(d, known, longest=LONGEST)
+    except motion.CannotMove as exc:
+        names = [c.name for c in d.constraints if c.id in exc.holding]
+        raise BridgeError("CANNOT_SOLVE", str(exc), hints + ([
+            "settings.let_go: %r lets go of what holds it." % names]
+            if names else []))
     except core.StudyError as exc:
-        raise BridgeError("CANNOT_SOLVE", str(exc), [
-            "The study is kept: correct it with the same call."]
-            if given else [])
-    out = answer(study=known.name, result=_numbers(got))
+        raise BridgeError("CANNOT_SOLVE", str(exc), hints)
+    out = answer(study=known.name, kind=is_, result=_numbers(got)
+                 if is_ == core.STRESS else _told(got, is_))
+    if is_ == MOTION:
+        out["result"]["track"] = _track(got)
+        return out
     if picture_too:
         size = (max(320, min(int(width), 1600)),
                 max(240, min(int(height), 1200)))
-        out["showing"] = show
-        out["png_base64"] = base64.b64encode(picture(
-            got, show, view, d, scale, size)).decode("ascii")
+        out["showing"] = show = show or shows[0]
+        if is_ == AIR:
+            if show == "heat" and got.t is None:
+                raise _bad("show: nothing in it gives off heat")
+            data = _air_picture(got, show, view, d, size)
+        else:
+            if isinstance(got, core.ModesResult):
+                got.pick = min(int(show), len(got.shapes)) - 1
+                out["showing"] = got.title(got.pick)
+            data = picture(got, show, view, d, scale, size)
+        out["png_base64"] = base64.b64encode(data).decode("ascii")
     return out

@@ -2467,38 +2467,46 @@ def model_annotation(action: str = "list", doc: str = "",
 
 @server.tool(annotations=CHANGE)
 def simulate(action: str = "run", doc: str = "", study: str = "",
+             kind: str = "",
              supports: Optional[List[Dict[str, Any]]] = None,
              loads: Optional[List[Dict[str, Any]]] = None,
+             settings: Optional[Dict[str, Any]] = None,
              gravity: Any = None, fineness: Optional[float] = None,
              refine: Optional[int] = None,
-             leave_out: Optional[List[str]] = None, show: str = "mises",
+             leave_out: Optional[List[str]] = None, show: str = "",
              view: Any = "iso", scale: Optional[float] = None,
              width: int = 800, height: int = 600,
              picture: bool = True) -> Any:
-    """Static stress analysis (FEA) of a part or a whole assembly: does it
-    hold, where is it worst, how far does it bend. Say what holds it and
-    what pushes on it; get the highest stress, safety factor against
-    yield, displacement, reactions, which parts are connected, and a
-    stress picture. The study is kept with the document, where the user
-    opens it under Environments, Static Simulation.
+    """Simulate a part or an assembly: does it hold, how long, does it
+    shake or buckle, how warm it gets, where air goes, how it moves. The
+    answer is numbers, words and a picture. The study is kept with the
+    document, where the user opens it in the Simulation, Airflow or Motion
+    environment.
 
     action: run (sets what is given, then solves), set, list, remove.
+    kind: stress (usual), fatigue, permanent, contact (bolts, parts that
+    only touch), drop, vibration, buckling, heat, shape (where material
+    can go), airflow (fans and vents), motion (assemblies).
     supports [{kind: fixed | pin (a round face; holds: any of radial,
-    axial, tangential) | frictionless (slides along its face), refs:
-    [faces or edges; in an assembly "Bracket:1/<ref>"], name?}].
-    loads [{kind: force N | pressure MPa | moment N m | bearing N (a shaft
-    pressing in its hole), refs, value (number or expression), direction
-    [x,y,z] or "-Z" (left out: into the face), flip?, name?}].
+    axial, tangential) | frictionless (slides along its face) | glued
+    (contact) | lands (drop: what it comes down on), refs: [faces or
+    edges; in an assembly "Bracket:1/<ref>"], name?}].
+    loads [{kind, refs, value (number or expression), name?, ...}]: force
+    N, pressure MPa, moment N m, bearing N, wind m/s, water mm deep, bolt
+    kN; direction [x,y,z] or "-Z" (left out: into the face), flip?. Heat,
+    airflow and motion have loads of their own: ic://guide/simulation has
+    them, and every kind's settings.
     gravity true, or which way is down. fineness 1 suits the model, 2 is
     elements half the size. refine 1 to 4: finer until the stress settles.
-    leave_out: components not to include.
-    show: mises, first, third, displacement, x, y, z or safety; scale:
-    how much the bending is exaggerated (0 none, left out: to be seen).
+    leave_out: components not to include. show: what the picture colours,
+    mises, displacement, safety, ...; a wrong one lists them. scale: how
+    much the bending is exaggerated (0 none, left out: to be seen).
 
-    Set materials first. Touching parts count as fully welded. Read
-    ic://guide/simulation before trusting a number."""
+    Set materials first. But for contact, touching parts count as fully
+    welded. Read ic://guide/simulation before trusting a number."""
     result = _call("simulate", action=action, doc=doc or None, study=study,
-                   supports=supports, loads=loads, gravity=gravity,
+                   kind=kind, supports=supports, loads=loads,
+                   settings=settings, gravity=gravity,
                    fineness=fineness, refine=refine, leave_out=leave_out,
                    show=show, view=view, scale=scale,
                    width=min(int(width), safety.MAX_IMAGE_SIDE),
