@@ -10,6 +10,8 @@ from typing import List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from .theme import C
+
 DEFAULT_PREVIEW = "Sample AaBbCc 123"
 _FOUNDRY_RE = re.compile(r"\s*\[[^\]]*\]$")
 
@@ -134,7 +136,7 @@ class _FontPreviewDelegate(QtWidgets.QStyledItemDelegate):
         label_font.setBold(False)
         label_font.setItalic(False)
         painter.setFont(label_font)
-        label_color = (palette.color(QtGui.QPalette.HighlightedText)
+        label_color = (QtGui.QColor(C.text_bright)
                        if selected
                        else palette.color(QtGui.QPalette.PlaceholderText))
         painter.setPen(label_color)
@@ -155,7 +157,7 @@ class _FontPreviewDelegate(QtWidgets.QStyledItemDelegate):
         preview_font.setBold(self._picker.preview_bold())
         preview_font.setItalic(self._picker.preview_italic())
         painter.setFont(preview_font)
-        text_color = (palette.color(QtGui.QPalette.HighlightedText)
+        text_color = (QtGui.QColor(C.text_bright)
                       if selected
                       else palette.color(QtGui.QPalette.Text))
         painter.setPen(text_color)

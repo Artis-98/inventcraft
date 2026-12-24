@@ -125,15 +125,10 @@ class ReportView(QtWidgets.QTextBrowser):
         self.setPlainText(text)
 
     def _colours(self) -> dict:
-        pal = self.palette()
-        base, ink = pal.base().color(), pal.text().color()
-
-        def mix(t: float) -> str:
-            return "#%02x%02x%02x" % tuple(
-                int(round(getattr(base, k)() * (1 - t)
-                          + getattr(ink, k)() * t))
-                for k in ("red", "green", "blue"))
-        return {"border": mix(0.3), "dim": mix(0.6), "shade": mix(0.07)}
+        # the scheme's own: the palette is the system's, and with Windows
+        # dark under a light scheme every other row came out black
+        return {"border": C.border_light, "dim": C.text_dim,
+                "shade": C.panel_alt}
 
     def setPlainText(self, text: str) -> None:            # noqa: N802
         self._text = text or ""
