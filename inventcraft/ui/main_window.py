@@ -1654,6 +1654,11 @@ class MainWindow(QtWidgets.QMainWindow):
                       "the title block and Insert Image there"
                       ).clicked.connect(ui.insert_image)
 
+        panel.add_small("own_symbol", "My Symbols",
+                        "Your own symbols: draw one with Start Sketch, keep "
+                        "it under a name, and stamp it on any drawing"
+                        ).clicked.connect(ui.own_symbols)
+
         panel = annotate.add_panel("Table")
         panel.add_big("parts_list", "Parts\nList",
                       "List what the assembly on this sheet is made of"

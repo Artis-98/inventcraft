@@ -529,6 +529,16 @@ class SheetCanvas(QtWidgets.QWidget):
                     if _segment_distance(local, a, b) < tolerance * 1.2:
                         return note.id
                 continue
+            if note.kind == dwg.OWN and note.text in self.doc.symbols:
+                # taken hold of anywhere on it
+                from ..core import symbols
+                w, h = symbols.reach(self.doc.symbols[note.text], note.turn,
+                                     note.scale or 1.0)
+                x0, y0 = dwg.label_at(note)
+                if abs(view.x + x0 - point[0]) < w + tolerance * 0.5 \
+                        and abs(view.y + y0 - point[1]) < h + tolerance * 0.5:
+                    return note.id
+                continue
             # taken hold of by its text, wherever that was put
             label = dwg.label_at(dwg.broken_note(
                 note, view, 1.0) if view.breaks else note)

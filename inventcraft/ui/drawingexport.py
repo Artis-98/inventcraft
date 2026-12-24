@@ -12,6 +12,7 @@ geometry and text, not pen weights or paper.
 
 from __future__ import annotations
 
+import math
 import os
 from typing import Callable, List, Optional, Sequence, Union
 
@@ -289,6 +290,14 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
             b = note.points[1]
             out.line((view.x + anchor[0], view.y + anchor[1]),
                      (view.x + b[0], view.y + b[1]), "CENTRE")
+            continue
+        if note.kind == dwg.CENTRE_MARK and note.shape == dwg.RING:
+            turns = [math.radians(5.0 * i) for i in range(73)]
+            ring = [(view.x + anchor[0] + note.value * math.cos(t),
+                     view.y + anchor[1] + note.value * math.sin(t))
+                    for t in turns]
+            for a, b in zip(ring, ring[1:]):
+                out.line(a, b, "CENTRE")
             continue
         if note.kind == dwg.CENTRE_MARK:
             reach = max(3.0, note.value or 6.0)

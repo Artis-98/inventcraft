@@ -1401,6 +1401,9 @@ def _annotation(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     if note.kind == dwg.WELD:
         _weld(painter, doc, view, note, layout, at, colour)
         return
+    if note.kind == dwg.OWN:
+        _own_symbol(painter, doc, view, note, layout, at, colour)
+        return
     if note.kind in (dwg.SURFACE, dwg.FCF, dwg.DATUM_ID):
         _symbol(painter, doc, view, note, layout, at, colour)
         return
@@ -2022,6 +2025,70 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
             x = base[0] + (whole - wide if backwards else 0.0)
             text(words, x, x + wide, edge + (0.8 if out > 0 else -h - 0.8),
                  h)
+
+
+def paint_symbol(painter, layout, symbol, x: float, y: float, style,
+                 turn: float = 0.0, flip: bool = False, grow: float = 1.0,
+                 colour: str = "") -> None:
+    """A symbol of one's own with its middle at a point of the sheet."""
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    way = -1.0 if flip else 1.0
+
+    def on(px, py):
+        px, py = px * grow * way, py * grow
+        return x + px * c - py * s, y + px * s + py * c
+    painter.setPen(_pen(layout, style, colour=colour or style.colour))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    for x1, y1, x2, y2 in symbol["lines"]:
+        painter.drawLine(QtCore.QPointF(*layout.to_device(*on(x1, y1))),
+                         QtCore.QPointF(*layout.to_device(*on(x2, y2))))
+    held = painter.font()
+    for tx, ty, size, words, bold, italic, family in symbol["texts"]:
+        font = QtGui.QFont(held)
+        font.setFamily(family or drawing_font())
+        font.setItalic(italic)
+        painter.setFont(font)
+        cap = size * cap_ratio(family or drawing_font()) * grow
+        for n, line in enumerate(dwg.fill_properties(
+                words, _values()).split(chr(10))):
+            # mirrored, it is written from its other end, never backwards
+            _text(painter, layout, line, *on(tx, ty - n * size * 1.2), cap,
+                  bold=bold, align="right" if flip else "left",
+                  colour=colour or style.colour, turn=turn)
+    painter.setFont(held)
+
+
+def _own_symbol(painter, doc, view, note, layout, at, colour) -> None:
+    """A symbol of one's own where it was stamped, and with a leader when
+    it was given one."""
+    if not note.points:
+        return
+    p = note.points[0]
+    ox, oy = (list(note.offset) + [0.0, 0.0])[:2]
+    base = (p[0] + ox, p[1] + oy)
+    style = doc.styles.get("dimension", dwg.Style())
+    grow = note.scale or 1.0
+    symbol = doc.symbols.get(note.text)
+    if symbol is None:
+        _text(painter, layout, note.text or "?", view.x + base[0],
+              view.y + base[1], style.text_height, align="centre",
+              colour=SICK)
+        return
+    if note.shape == dwg.LED:
+        from ..core import symbols
+        w, h = symbols.reach(symbol, note.turn, grow)
+        dx, dy = p[0] - base[0], p[1] - base[1]
+        # from the edge of its box towards the point, not from its middle
+        out = min(w / abs(dx) if abs(dx) > 1e-9 else 1e9,
+                  h / abs(dy) if abs(dy) > 1e-9 else 1e9)
+        if out < 1.0:
+            tip, tail = at(p), at((base[0] + dx * out, base[1] + dy * out))
+            painter.drawLine(QtCore.QPointF(*tip), QtCore.QPointF(*tail))
+            _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
+                        layout.pen_width(style.arrow_size) * 1.4)
+    paint_symbol(painter, layout, symbol, view.x + base[0],
+                 view.y + base[1], style, float(note.turn or 0.0),
+                 bool(note.flip), grow, colour)
 
 
 def _words_wide(painter, layout, words: str, height: float) -> float:

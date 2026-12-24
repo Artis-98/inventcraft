@@ -2187,6 +2187,10 @@ DRAWING_TOOL_ACTIONS = {
                   "every hole's position from the datum, beside the view",
     "table": "{rows [[...]], headings? [...], title?, at? [x, y] sheet mm, "
              "its top left corner}: a table of anything",
+    "own_symbol": "{do list|keep|place, name, sketch? (keep: a sketch on the "
+                  "sheet, by name), at? [x, y] sheet mm, scale?, turn?, "
+                  "leader? true (at is then what its arrow points at)}: "
+                  "symbols of the user's own, kept on this computer",
     "dimension_style": "{second? in|ft|cm|m or '' for none, places?, "
                        "text_height?, arrow_size?}: every dimension of the "
                        "drawing; one alone by edit_feature (second, "
@@ -2297,7 +2301,7 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
         return {"doc": entry.handle, "lines": report.lines()}
 
     v = None
-    if action not in ("revision", "sheet", "table",
+    if action not in ("revision", "sheet", "table", "own_symbol",
                       "dimension_style") and not (
             action == "sketch" and not view):
         _s, v = find_view(d, view, sh)
@@ -2343,6 +2347,36 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                                   x=v.x + box[2] + 12.0, y=v.y + box[3])
             d.add_parts_list(sh, table)
             made.append(table)
+        elif action == "own_symbol":
+            from ..core import symbols
+            do = str(args.get("do", "place"))
+            name = " ".join(str(args.get("name", "") or "").split())
+            held = {**d.symbols, **symbols.kept()}
+            if do == "keep":
+                drawn = next((s for s in sh.sketches
+                              if s.name == args.get("sketch")), None)
+                if drawn is None:
+                    raise BridgeError("NOT_FOUND", "sketch: one of %s" % (
+                        ", ".join(s.name for s in sh.sketches) or
+                        "none; draw one with drawing_tool(action='sketch')"))
+                try:
+                    symbols.keep(name, symbols.of_drawn(*drawn.drawn()))
+                except ValueError as exc:
+                    raise BridgeError("BAD_VALUE", str(exc))
+            elif do == "place":
+                if name not in held:
+                    raise BridgeError("NOT_FOUND", "no symbol %r; there are "
+                                      "%s" % (name, ", ".join(sorted(held))
+                                              or "none"))
+                spot = _at(args.get("at"), "at")
+                if spot is None:
+                    raise BridgeError("BAD_VALUE", "at: [x, y] on the sheet")
+                made.append(_ControllerShim(entry, sh, None).stamp_symbol(
+                    sh, name, held[name], spot, bool(args.get("leader")),
+                    float(args.get("scale") or 1.0),
+                    float(args.get("turn") or 0.0), undo=False))
+            elif do != "list":
+                raise BridgeError("BAD_VALUE", "do is list, keep or place")
         elif action == "dimension_style":
             style = d.styles.setdefault("dimension", dwg.Style("Dimension",
                                                                0.25))
@@ -2635,6 +2669,9 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
             out["rows"] = len(tables[0].rows)
             if tables[0].error:
                 out["error"] = tables[0].error
+        if action == "own_symbol":
+            from ..core import symbols
+            out["symbols"] = sorted({**d.symbols, **symbols.kept()})
         if action == "sheet":
             out["sheets"] = [s.name for s in d.live_sheets()]
             out["suppressed"] = [s.name for s in d.sheets if s.suppressed]

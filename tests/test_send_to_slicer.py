@@ -30,6 +30,8 @@ def check(name, cond, extra=""):
 
 
 GOT = {}
+OFFERS = []
+REMOVED = []
 
 
 class Opf(http.server.BaseHTTPRequestHandler):
@@ -43,14 +45,28 @@ class Opf(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Authorization") != "Bearer test-token":
             return self._answer(401, {"error": "Send the token."})
+        if self.path.endswith("/plates/options"):
+            return self._answer(200, OFFERS) if OFFERS else self._answer(
+                404, {"error": "Not found"})
         self._answer(200, [
             {"id": "a", "name": "Ada", "model": "Bambu Lab A1", "status":
-             "printing", "progress": 41.6, "current": {"name": "Clip"},
+             "printing", "progress": 0.416, "current": {"name": "Clip"},
+             "remaining_sec": 5400, "filament": [
+                 {"unit": 0, "slot": 0, "material": "PETG"},
+                 {"unit": 0, "slot": 1, "material": "PETG"},
+                 {"unit": 0, "slot": 2, "material": None}],
              "queue": [{"id": "q1", "name": "Hook", "minutes": 95,
                         "grams": 21}]},
             {"id": "b", "name": "Bo", "model": "Bambu Lab A1 mini",
              "status": "idle", "progress": 0, "current": None,
-             "queue": []}])
+             "queue": []},
+            {"id": "c", "name": "Cy", "model": "Bambu Lab A1",
+             "status": "finished", "progress": 1,
+             "current": {"name": "Cap"}, "queue": []}])
+
+    def do_DELETE(self):
+        REMOVED.append(self.path)
+        self._answer(200, {"ok": True})
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -65,7 +81,8 @@ class Opf(http.server.BaseHTTPRequestHandler):
                                       "fits_on": [{"name": "Ada"}]})
         self._answer(200, {"ok": True, "value": {
             "job": {"id": "n1", "name": GOT["name"].decode()},
-            "printer": {"name": "Ada"}, "minutes": 61, "grams": 14.5}})
+            "printer": {"name": "Ada"}, "minutes": 61, "grams": 14.5,
+            "material": GOT.get("material", b"PLA").decode()}})
 
     def log_message(self, *_args):
         pass
@@ -156,17 +173,49 @@ check("each component an object of its own", text.count("<object ") == 2,
 print("OPF")
 got = run("send_to_slicer.queue", doc, copies=3, material="PETG")
 check("sliced and queued, never started", got.get("said", [""])[-1] ==
-      "Queued on Ada: Side plate, 1 h 01 min, 14.5 g. Start it in OPF.", got)
+      "Queued on Ada: Side plate, PETG, 1 h 01 min, 14.5 g. Start it in "
+      "OPF." and not REMOVED, got)
 check("what OPF was sent", GOT.get("copies") == b"3"
       and GOT.get("material") == b"PETG" and "printer" not in GOT
       and GOT["file"][:2] == b"PK", list(GOT))
+got = run("send_to_slicer.queue", doc, material="")
+check("a material nobody named is said", any(
+    "sliced it as PLA" in s for s in got.get("said", [])), got)
+got = run("send_to_slicer.queue", doc, printer="Ada")
+check("what is loaded in it is what is used", GOT.get("material") == b"PETG"
+      and GOT.get("printer") == b"Ada", list(GOT.items())[:3])
+got = run("send_to_slicer.queue", doc, printer="Ada", queue=False)
+check("time and grams first, and taken out again",
+      REMOVED == ["/api/v1/queue/n1"] and got["said"][-1] ==
+      "Not queued. On Ada it would be PETG, 1 h 01 min, 14.5 g.", got)
+got = run("send_to_slicer.queue", doc, printer="Ada", brim="5")
+check("what OPF does not take is never sent", "brim" not in GOT, list(GOT))
+OFFERS.append({"id": "a", "bed": {"w": 256, "d": 256, "h": 256},
+               "filaments": ["PLA", "Bambu Lab TPU 95A HF"],
+               "plates": ["Textured PEI Plate"], "brims": ["none", "5"],
+               "layer_heights": [0.12, 0.2]})
+got = run("send_to_slicer.queue", doc, printer="Ada", brim="5",
+          plate="Textured PEI Plate", layer_height="0.12",
+          material="Bambu Lab TPU 95A HF")
+check("and what it says it takes is", (
+    GOT.get("brim"), GOT.get("plate"), GOT.get("layer_height"),
+    GOT.get("material")) == (b"5", b"Textured PEI Plate", b"0.12",
+                             b"Bambu Lab TPU 95A HF"), got)
+OFFERS[0]["bed"] = {"w": 30, "d": 30, "h": 30}
+GOT.clear()
+got = run("send_to_slicer.queue", doc, printer="Ada")
+check("too big is said before slicing", "30 x 30 x 30 mm" in got.get(
+    "error", "") and not GOT, got)
+del OFFERS[:]
 got = run("send_to_slicer.queue", doc, printer="Bo")
 check("a refusal in OPF's words, with what would fit",
       "Too big for Bo. It would go on Ada." in got.get("error", ""), got)
 got = run("send_to_slicer.show")
 check("the queue is read back", got["said"] == [
-    "Ada (Bambu Lab A1): printing Clip, 42%", "    1. Hook, 1 h 35 min, "
-    "21 g", "Bo (Bambu Lab A1 mini): idle", "    nothing queued"], got)
+    "Ada (Bambu Lab A1): printing Clip, 42%, 1 h 30 min left",
+    "    1. Hook, 1 h 35 min, 21 g", "Bo (Bambu Lab A1 mini): idle",
+    "    nothing queued", "Cy (Bambu Lab A1): finished Cap",
+    "    nothing queued"], got)
 os.environ["OPF_URL"] = "http://127.0.0.1:9"
 got = run("send_to_slicer.show")
 check("OPF not running is said plainly", "not running" in got.get(

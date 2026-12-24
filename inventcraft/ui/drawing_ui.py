@@ -27,7 +27,7 @@ from . import drawingexport, i18n, icons
 from .drawing_browser import DrawingBrowser
 from .drawing_forms import (                              # noqa: F401
     DimensionDialog, GENERAL_TOLERANCES, PartsListDialog,
-    CentrelinesDialog, OverlayDialog, RevisionTableDialog, SheetDialog, TableDialog,
+    CentrelinesDialog, OverlayDialog, RevisionTableDialog, SheetDialog, SymbolsDialog, TableDialog,
     TablePlacer, ViewDialog,
     bottom_row,
 )
@@ -1521,6 +1521,58 @@ class DrawingController(QtCore.QObject):
                           scale=float(scale or 1.0))
         doc.push_undo()
         self._anchor_exact(doc, sheet, view, note)
+        doc.add_annotation(sheet, note)
+        doc.modified = True
+        self.canvas.update()
+        self.browser.refresh()
+        self.host.update_title()
+        return note
+
+    def own_symbols(self) -> None:
+        """My Symbols: the ones kept, to stamp, and a sketch to keep."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        if sheet is None:
+            return
+        self.end_placement()
+        dialog = SymbolsDialog(self.host, [
+            s for s in sheet.sketches if s.sketch], doc.symbols)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        name = dialog.chosen()
+        symbol = dialog.all().get(name)
+        if symbol is None:
+            return
+        from .drawing_tools import OwnSymbolTool
+        self._start_placer(OwnSymbolTool(
+            self, sheet, name, symbol, dialog.leader.isChecked(),
+            dialog.grow.value() / 100.0))
+
+    def stamp_symbol(self, sheet, name: str, symbol, point, led: bool = False,
+                     grow: float = 1.0, turn: float = 0.0,
+                     undo: bool = True):
+        """A symbol put on the sheet at a point of it, kept with the view
+        it is on, or with the nearest."""
+        from .drawing_tools import led_offset, nearest_view
+        doc = self.document
+        if not sheet.views:
+            self._complain("Place a view first: a symbol is kept with a "
+                           "view.")
+            return None
+        view = nearest_view(sheet, point)
+        if undo:
+            doc.push_undo()
+        # one of this name already on it, and looking otherwise: another name
+        label, n = name, 2
+        while doc.symbols.get(label, symbol) != symbol:
+            label, n = "%s (%d)" % (name, n), n + 1
+        doc.symbols[label] = symbol
+        note = Annotation(
+            kind=dwg.OWN, view=view.id, text=label,
+            points=[[point[0] - view.x, point[1] - view.y]],
+            offset=led_offset(symbol, grow) if led else [0.0, 0.0],
+            shape=dwg.LED if led else "",
+            scale=float(grow), turn=float(turn))
         doc.add_annotation(sheet, note)
         doc.modified = True
         self.canvas.update()

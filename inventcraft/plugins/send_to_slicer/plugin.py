@@ -32,6 +32,11 @@ WAYS = [("best", "The way that needs least support"),
         ("-Z", "Upside down"), ("+X", "+X up"), ("-X", "-X up"),
         ("+Y", "+Y up"), ("-Y", "-Y up")]
 ANY = "OPF picks"
+MATERIALS = ["PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PA"]
+# what else a plate can be asked, where OPF takes it: OPF's list of them,
+# the field it goes in, the question
+MORE = (("plates", "plate", "Plate"), ("brims", "brim", "Brim"),
+        ("layer_heights", "layer_height", "Layer height"))
 OTHER = "Another program"
 
 
@@ -134,7 +139,8 @@ class Sender:
 
     # -- OPF ------------------------------------------------------------------
     def queue(self, ctx):
-        """Sliced by OPF and put in a printer's queue."""
+        """Sliced by OPF and put in a printer's queue: which printer, then
+        what it can be asked, then how long it takes, before it stays."""
         found = opf.printers()
         if not found:
             raise ValueError("OPF has no printers yet: add one in OPF "
@@ -145,27 +151,96 @@ class Sender:
             Field("printer", "Printer", CHOICE, kept.get("printer")
                   if kept.get("printer") in names else ANY, choices=names),
             Field("copies", "Copies", INTEGER, 1, low=1, high=200),
-            Field("material", "Material", CHOICE, kept.get("material", ""),
-                  "The printer's own when left open", choices=[
-                      ("", "The printer's own"), "PLA", "PETG", "TPU",
-                      "ABS", "ASA", "PC", "PA"]),
             Field("up", "Way up", CHOICE, kept.get("up", "best"),
                   choices=WAYS)])
         if answers is None:
             return None
+        chosen = next((p for p in found
+                       if p["name"] == answers["printer"]), None)
+        can = opf.options().get(str(chosen.get("id")), {}) if chosen else {}
+        there = opf.loaded(chosen) if chosen else []
+        fields = self._how(kept, there, can)
+        how = ctx.ask("Print on %s" % (chosen["name"] if chosen else "OPF"),
+                      fields)
+        if how is None:
+            return None
         path = self._write(ctx, answers["up"])
-        self.remember(printer=answers["printer"], up=answers["up"],
-                      material=answers["material"])
+        bed = can.get("bed") or {}
+        if chosen:
+            self._fits(path, bed, chosen["name"])
+        self.remember(printer=answers["printer"], up=answers["up"], **how)
         ctx.say("OPF is slicing it...")
         made = opf.make_plate(
-            path, answers["copies"], "" if answers["printer"] == ANY
-            else answers["printer"], answers["material"],
-            os.path.splitext(os.path.basename(path))[0])
-        ctx.say("Queued on %s: %s, %s, %g g. Start it in OPF." % (
-            (made.get("printer") or {}).get("name", "OPF"),
-            (made.get("job") or {}).get("name", ""),
-            opf.time_text(made.get("minutes")), made.get("grams") or 0))
+            path, answers["copies"], chosen["name"] if chosen else "",
+            how["material"], os.path.splitext(os.path.basename(path))[0],
+            **{k: v for k, v in how.items() if k != "material" and v})
+        on = (made.get("printer") or {}).get("name", "OPF")
+        job = made.get("job") or {}
+        used = str(made.get("material") or how["material"] or "")
+        costs = "%s%s, %g g" % (used + ", " if used else "", opf.time_text(
+            made.get("minutes")), made.get("grams") or 0)
+        if not how["material"] and used:
+            ctx.say("No material was named: OPF sliced it as %s." % used)
+        keep = ctx.ask("%s on %s: %s" % (job.get("name", ""), on, costs), [
+            Field("queue", "Keep it in the queue", BOOL, True,
+                  "Off, or Cancel: it is taken out again. Nothing prints "
+                  "until you start it in OPF")])
+        if keep is None or not keep["queue"]:
+            if job.get("id"):
+                opf.remove(job["id"])
+            ctx.say("Not queued. On %s it would be %s." % (on, costs))
+            return None
+        ctx.say("Queued on %s: %s, %s. Start it in OPF." % (
+            on, job.get("name", ""), costs))
         return made
+
+    @staticmethod
+    def _how(kept, there, can) -> list:
+        """The questions about the print itself, for this printer."""
+        names = [str(f) for f in can.get("filaments") or []] or MATERIALS
+        choices = [(m, "%s, loaded in it" % m) for m in there] + [
+            m for m in names if m not in there]
+        if not there:
+            choices.insert(0, ("", "Left to OPF"))
+        values = [c[0] if isinstance(c, tuple) else c for c in choices]
+        last = kept.get("material", "")
+        bed = can.get("bed") or {}
+        fields = [Field(
+            "material", "Material", CHOICE,
+            there[0] if there else last if last in values else values[0],
+            "What is loaded comes first." if there else
+            "OPF does not know what is loaded in it", choices=choices)]
+        for key, name, label in MORE:
+            offered = [str(v) for v in can.get(key) or []]
+            if offered:
+                last = str(kept.get(name, ""))
+                fields.append(Field(
+                    name, label + (" (mm)" if name == "layer_height"
+                                   else ""),
+                    CHOICE, last if last in offered else "",
+                    "Bed %g x %g mm" % (bed["w"], bed["d"])
+                    if name == "plate" and bed.get("w") and bed.get("d")
+                    else "", choices=[("", "The profile's own")] + offered))
+        return fields
+
+    @staticmethod
+    def _fits(path, bed, printer) -> None:
+        """Said before slicing when it cannot go on the bed."""
+        if not (bed.get("w") and bed.get("d")):
+            return
+        size = opf.size_of(path)
+        if size is None:
+            return
+        w, d, h = size
+        flat = (w <= bed["w"] and d <= bed["d"]) or (
+            d <= bed["w"] and w <= bed["d"])
+        if not flat or (bed.get("h") and h > bed["h"]):
+            raise ValueError(
+                "It is %.0f x %.0f x %.0f mm and the bed of %s takes %s mm."
+                " Pick another way up or another printer." % (
+                    w, d, h, printer, " x ".join(
+                        "%g" % bed[k] for k in ("w", "d", "h")
+                        if bed.get(k))))
 
     def show(self, ctx):
         """What prints and what waits, on every printer."""

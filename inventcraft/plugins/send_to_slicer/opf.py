@@ -3,6 +3,19 @@ token from its settings, the same way its agent tools go in.
 
 OPF slices what it is sent and puts the plate in a queue. It never starts
 a print from here: that stays a button in OPF.
+
+What a printer can be asked for is only offered when OPF says so itself, in
+``GET /api/v1/plates/options``, a list with one of these for each printer
+(all but the id may be left out):
+
+    {"id": "a", "bed": {"w": 256, "d": 256, "h": 256},
+     "filaments": ["PLA", "Bambu Lab TPU 95A HF"],
+     "plates": ["Textured PEI Plate"], "brims": ["auto", "none", "5"],
+     "layer_heights": [0.12, 0.2, 0.28]}
+
+``plates/make`` then gets them as the fields material, plate, brim and
+layer_height.  An OPF without that address takes a material and no more,
+and nothing is offered that it would quietly leave out.
 """
 from __future__ import annotations
 
@@ -90,8 +103,42 @@ def printers() -> list:
     return out if isinstance(out, list) else []
 
 
+def options() -> dict:
+    """What each printer can be asked for, by the printer's id; nothing
+    from an OPF that does not say."""
+    try:
+        out = call("GET", "/api/v1/plates/options", timeout=4.0)
+    except Refused:
+        return {}
+    return {str(p["id"]): p for p in out
+            if isinstance(p, dict) and p.get("id")} \
+        if isinstance(out, list) else {}
+
+
+def loaded(printer: dict) -> list:
+    """The materials in a printer, each once."""
+    out = []
+    for slot in printer.get("filament") or []:
+        what = str((slot or {}).get("material") or "").strip()
+        if what and what not in out:
+            out.append(what)
+    return out
+
+
+def remove(job: str) -> None:
+    """A plate taken out of the queue again."""
+    from urllib.parse import quote
+    call("DELETE", "/api/v1/queue/" + quote(str(job), safe=""))
+
+
+def percent(value) -> int:
+    """How far a print is: OPF says it from 0 to 1."""
+    value = float(value or 0)
+    return int(round(min(1.0, max(0.0, value)) * 100))
+
+
 def make_plate(path: str, copies: int = 1, printer: str = "",
-               material: str = "", name: str = "") -> dict:
+               material: str = "", name: str = "", **more) -> dict:
     """A model file sliced by OPF and queued; what it became."""
     edge = "ic" + uuid.uuid4().hex
     parts = []
@@ -100,7 +147,8 @@ def make_plate(path: str, copies: int = 1, printer: str = "",
         parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"'
                       '\r\n\r\n%s\r\n' % (edge, key, value)).encode("utf-8"))
     for key, value in (("copies", int(copies)), ("printer", printer),
-                       ("material", material), ("name", name)):
+                       ("material", material), ("name", name),
+                       *more.items()):
         if value:
             field(key, value)
     file_name = os.path.basename(path).replace('"', "'")
@@ -116,6 +164,27 @@ def make_plate(path: str, copies: int = 1, printer: str = "",
     return (out or {}).get("value") or {}
 
 
+def size_of(path: str):
+    """How big the largest object of a 3MF is, (w, d, h) in mm; None for
+    one that cannot be read here."""
+    import re
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            text = z.read("3D/3dmodel.model").decode("utf-8")
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return None
+    best = None
+    for block in re.findall(r"<vertices>(.*?)</vertices>", text, re.S):
+        pts = [tuple(map(float, m)) for m in re.findall(
+            r'x="([^"]+)" y="([^"]+)" z="([^"]+)"', block)]
+        if pts:
+            size = tuple(max(p[i] for p in pts) - min(p[i] for p in pts)
+                         for i in range(3))
+            best = size if best is None else tuple(map(max, best, size))
+    return best
+
+
 def time_text(minutes) -> str:
     minutes = int(round(float(minutes or 0)))
     return "%d h %02d min" % divmod(minutes, 60) if minutes >= 60 \
@@ -126,9 +195,17 @@ def queue_lines(found: list) -> list:
     out = []
     for p in found:
         now = p.get("current")
-        state = "printing %s, %d%%" % (
-            now.get("name", ""), round(p.get("progress") or 0)) if now \
-            else str(p.get("status") or "")
+        status = str(p.get("status") or "")
+        if now and status == "finished":
+            state = "finished %s" % now.get("name", "")
+        elif now:
+            # what it is doing in OPF's own word: printing, paused, ...
+            state = "%s %s, %d%%" % (status or "printing", now.get(
+                "name", ""), percent(p.get("progress")))
+            if p.get("remaining_sec") and status == "printing":
+                state += ", %s left" % time_text(p["remaining_sec"] / 60.0)
+        else:
+            state = status
         out.append("%s (%s): %s" % (p.get("name", ""), p.get("model", ""),
                                     state))
         for n, q in enumerate(p.get("queue") or [], 1):

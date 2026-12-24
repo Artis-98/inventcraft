@@ -1355,6 +1355,10 @@ CENTRELINE = "centreline"
 SURFACE = "surface"         # surface texture: the tick, and Ra above it
 FCF = "fcf"                 # feature control frame, GD&T
 DATUM_ID = "datum"          # datum identifier: a letter in a box
+# a symbol of one's own (core.symbols): its text is the symbol's name, and
+# its shape LED when a leader runs from its point to it
+OWN = "own_symbol"
+LED = "leader"
 TOOL = "tool"               # a manual's pictogram, by core/toolicons.py
 WELD = "weld"               # ISO 2553 weld symbol on a reference line
 
@@ -1578,7 +1582,7 @@ ANNOTATION_LABELS = {
     BALLOON: "Balloon", NOTE: "Text", LEADER: "Leader",
     CENTRE_MARK: "Centre Mark", CENTRELINE: "Centreline",
     SURFACE: "Surface Texture", FCF: "Feature Control Frame",
-    DATUM_ID: "Datum Identifier", WELD: "Weld Symbol",
+    DATUM_ID: "Datum Identifier", WELD: "Weld Symbol", OWN: "Symbol",
     TOOL: "Tool Picture",
 }
 
@@ -1588,7 +1592,7 @@ RING = "ring"
 DIMENSIONS = (LINEAR, ALIGNED, ANGULAR, RADIUS, DIAMETER, ORDINATE)
 
 
-SYMBOLS = (SURFACE, FCF, DATUM_ID, WELD)
+SYMBOLS = (SURFACE, FCF, DATUM_ID, WELD, OWN)
 
 # a hole table's columns, Inventor's names for them
 HOLE_COLUMNS = ["prop:HOLE", "prop:XDIM", "prop:YDIM", "prop:DESCRIPTION"]
@@ -2545,6 +2549,8 @@ class DrawingDocument:
         # pictures on the drawing's sketches and title blocks, PNG bytes by
         # hash, kept in the file once however many sheets show them
         self.images: Dict[str, bytes] = {}
+        # its own copies of the symbols that are on it, by name
+        self.symbols: Dict[str, Dict[str, Any]] = {}
 
         # what each referenced file looked like when its views were generated
         self.hashes: Dict[str, str] = {}
@@ -2844,6 +2850,12 @@ class DrawingDocument:
         """
         return list(table.rows)
 
+    def used_symbols(self) -> Dict[str, Dict[str, Any]]:
+        """The symbols that stand on some sheet, to be saved with it."""
+        used = {n.text for s in self.sheets for n in s.annotations
+                if n.kind == OWN}
+        return {k: v for k, v in self.symbols.items() if k in used}
+
     def balloon_number(self, sheet: Sheet, note: Annotation) -> int:
         """Which item number a balloon should be showing.
 
@@ -2909,6 +2921,8 @@ class DrawingDocument:
                 "borders": {k: v.to_dict() for k, v in self.borders.items()},
                 "title_blocks": {k: v.to_dict()
                                  for k, v in self.title_blocks.items()},
+                **({"symbols": self.used_symbols()}
+                   if self.used_symbols() else {}),
             },
             "sheets": [s.to_dict() for s in self.sheets],
             "active_sheet": self.active_sheet,
@@ -2946,6 +2960,10 @@ class DrawingDocument:
         self.title_blocks = ({str(k): TitleBlock.from_dict(v)
                               for k, v in blocks.items()}
                              or {"Standard": standard_title_block()})
+
+        from . import symbols
+        self.symbols = {str(k): symbols.clean(v) for k, v
+                        in (resources.get("symbols") or {}).items()}
 
         self.sheets = [Sheet.from_dict(s) for s in data.get("sheets", [])]
         if not self.sheets:

@@ -954,7 +954,8 @@ class SymbolDialog(DrawForm):
 
     TITLES = {dwg.SURFACE: "Surface Texture",
               dwg.FCF: "Feature Control Frame",
-              dwg.DATUM_ID: "Datum Identifier", dwg.WELD: "Welding Symbol"}
+              dwg.DATUM_ID: "Datum Identifier", dwg.WELD: "Welding Symbol",
+              dwg.OWN: "Symbol"}
 
     def __init__(self, parent, kind: str, letter: str = "A",
                  note=None) -> None:
@@ -966,18 +967,20 @@ class SymbolDialog(DrawForm):
                           "then the datums in order.",
                           dwg.WELD: "Under the line is the arrow side, over "
                           "it the other side. Size before the weld, length "
-                          "after it."}.get(kind, "The letter this datum "
+                          "after it.",
+                          dwg.OWN: "How it stands, and its arrow"}.get(kind, "The letter this datum "
                                            "goes by"),
                          {dwg.SURFACE: "an_surface", dwg.FCF: "an_fcf",
-                          dwg.WELD: "an_weld"}.get(kind, "an_datum"))
+                          dwg.WELD: "an_weld",
+                          dwg.OWN: "own_symbol"}.get(kind, "an_datum"))
         self.kind = kind
         {dwg.SURFACE: self._surface, dwg.FCF: self._frame,
-         dwg.WELD: self._weld}.get(kind, lambda: self._datum(letter))()
+         dwg.WELD: self._weld, dwg.OWN: self._own}.get(kind, lambda: self._datum(letter))()
         self._standing()
         if note is not None:
             self._fill(note)
         self.saved = Presets(kind, self.values, self._put_back)
-        if kind == dwg.DATUM_ID:
+        if kind in (dwg.DATUM_ID, dwg.OWN):
             self.saved.hide()
         self.finish(self.saved)
         self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
@@ -1222,6 +1225,10 @@ class SymbolDialog(DrawForm):
             self.ok.setEnabled(bool(self.weld.currentData()
                                     or self.weld2.currentData()))
 
+    def _own(self) -> None:
+        self.leader = QtWidgets.QCheckBox("With an arrow to what it is about")
+        self.root.addWidget(self.leader)
+
     def _datum(self, letter: str) -> None:
         self.letter = QtWidgets.QLineEdit(letter)
         self.letter.setMaxLength(3)
@@ -1248,7 +1255,7 @@ class SymbolDialog(DrawForm):
         line.setSpacing(8)
         line.addWidget(QtWidgets.QLabel("Scale"))
         line.addWidget(self.grow)
-        if self.kind in (dwg.SURFACE, dwg.FCF):
+        if self.kind in (dwg.SURFACE, dwg.FCF, dwg.OWN):
             line.addWidget(QtWidgets.QLabel("Rotate"))
             line.addWidget(self.turn)
         else:
@@ -1335,6 +1342,9 @@ class SymbolDialog(DrawForm):
                     widget.setCurrentData(more.get(key, ""))
                 else:
                     widget.setText(more.get(key, ""))
+        elif self.kind == dwg.OWN:
+            self._name = note.text
+            self.leader.setChecked(note.shape == dwg.LED)
         else:
             self.letter.setText(note.text)
 
@@ -1355,6 +1365,9 @@ class SymbolDialog(DrawForm):
                 self.lay.currentData() or "", self.allowance.text(),
                 self.sampling.text(), self.second.text(),
                 self.all_round.isChecked()), "shape": shape}
+        if self.kind == dwg.OWN:
+            return {"text": getattr(self, "_name", ""),
+                    "shape": dwg.LED if self.leader.isChecked() else ""}
         if self.kind == dwg.FCF:
             return {"text": dwg.fcf_text(
                 [r.cells() for r in self.rows], self.above.text(),
@@ -2263,6 +2276,148 @@ def read_cells(path: str) -> List[List[str]]:
     first = text.partition("\n")[0]
     split = max((";", "\t", ","), key=first.count)
     return [r for r in csv.reader(text.splitlines(), delimiter=split)]
+
+
+class SymbolsDialog(DrawForm):
+    """Symbols of one's own: the ones kept, to stamp on the sheet, and a
+    sketch on the sheet to make another of."""
+
+    def __init__(self, parent, sketches=(), used=None) -> None:
+        super().__init__(parent, "My Symbols",
+                         "Pick one, then click where it goes. To make one, "
+                         "draw it with Start Sketch and keep it here",
+                         "own_symbol")
+        self.sketches = list(sketches)
+        # the drawing's own, for one this computer has not kept
+        self.used = dict(used or {})
+        self.list = QtWidgets.QListWidget()
+        self.list.setViewMode(QtWidgets.QListView.IconMode)
+        self.list.setIconSize(QtCore.QSize(72, 72))
+        self.list.setGridSize(QtCore.QSize(108, 104))
+        self.list.setResizeMode(QtWidgets.QListView.Adjust)
+        self.list.setMovement(QtWidgets.QListView.Static)
+        self.list.setMinimumSize(460, 230)
+        self.list.itemDoubleClicked.connect(lambda _i: self.accept())
+        self.root.addWidget(self.list, 1)
+        self.none = QtWidgets.QLabel("None kept yet.")
+        self.none.setProperty("hint", True)
+        self.root.addWidget(self.none)
+        line = QtWidgets.QHBoxLayout()
+        self.leader = QtWidgets.QCheckBox("With an arrow to what it is about")
+        self.grow = QtWidgets.QSpinBox()
+        self.grow.setRange(10, 1000)
+        self.grow.setSingleStep(10)
+        self.grow.setValue(100)
+        self.grow.setSuffix(" %")
+        line.addWidget(self.leader)
+        line.addStretch(1)
+        line.addWidget(QtWidgets.QLabel("Size"))
+        line.addWidget(self.grow)
+        self.root.addLayout(line)
+        box, inner = group("Keep a sketch as a symbol")
+        self.source = QtWidgets.QComboBox()
+        for item in self.sketches:
+            self.source.addItem(item.name, item.id)
+        self.name = QtWidgets.QLineEdit()
+        self.name.setPlaceholderText("What it is called")
+        self.keep_btn = QtWidgets.QPushButton("Keep")
+        self.keep_btn.setAutoDefault(False)
+        self.keep_btn.clicked.connect(lambda _=False: self.keep())
+        self.forget_btn = QtWidgets.QPushButton("Forget the one picked")
+        self.forget_btn.setAutoDefault(False)
+        self.forget_btn.clicked.connect(lambda _=False: self.forget())
+        line = QtWidgets.QHBoxLayout()
+        line.addWidget(self.source)
+        line.addWidget(self.name, 1)
+        line.addWidget(self.keep_btn)
+        line.addWidget(self.forget_btn)
+        inner.addLayout(line)
+        self.said = QtWidgets.QLabel(
+            "" if self.sketches else "This sheet has no sketch yet.")
+        self.said.setProperty("hint", True)
+        self.said.setWordWrap(True)
+        inner.addWidget(self.said)
+        for widget in (self.source, self.name, self.keep_btn):
+            widget.setEnabled(bool(self.sketches))
+        self.root.addWidget(box)
+        self.finish(does="Place it")
+        self.list.currentItemChanged.connect(lambda _a, _b: self._ready())
+        self.fill()
+
+    def all(self) -> Dict[str, Dict[str, Any]]:
+        from ..core import symbols
+        return {**self.used, **symbols.kept()}
+
+    def fill(self, pick: str = "") -> None:
+        self.list.clear()
+        held = self.all()
+        for name in sorted(held, key=str.lower):
+            item = QtWidgets.QListWidgetItem(symbol_icon(held[name]), name)
+            item.setToolTip(name)
+            self.list.addItem(item)
+            if name == pick:
+                self.list.setCurrentItem(item)
+        if self.list.count() and self.list.currentItem() is None:
+            self.list.setCurrentRow(0)
+        self.none.setVisible(not held)
+        self._ready()
+
+    def _ready(self) -> None:
+        from ..core import symbols
+        name = self.chosen()
+        self.ok.setEnabled(bool(name))
+        self.forget_btn.setEnabled(name in symbols.kept())
+
+    def chosen(self) -> str:
+        item = self.list.currentItem()
+        return item.text() if item is not None else ""
+
+    def keep(self) -> None:
+        from ..core import symbols
+        source = next((s for s in self.sketches
+                       if s.id == self.source.currentData()), None)
+        name = " ".join(self.name.text().split())
+        if source is None or not name:
+            self.said.setText("Give it a name first.")
+            self.name.setFocus()
+            return
+        try:
+            name = symbols.keep(name, symbols.of_drawn(*source.drawn()))
+        except (ValueError, OSError) as exc:
+            self.said.setText("It was not kept: %s." % exc)
+            return
+        self.said.setText("Kept." + (
+            " Its pictures are left out: a symbol is lines and text."
+            if source.pictures() else ""))
+        self.name.clear()
+        self.fill(name)
+
+    def forget(self) -> None:
+        from ..core import symbols
+        name = self.chosen()
+        try:
+            symbols.forget(name)
+        except OSError as exc:
+            self.said.setText("It could not be forgotten: %s." % exc)
+            return
+        self.said.setText("Forgotten. Drawings that have it keep theirs.")
+        self.fill()
+
+
+def symbol_icon(symbol: Dict[str, Any], side: int = 72) -> QtGui.QIcon:
+    """What a symbol looks like, to fit a square."""
+    from . import sheetpaint
+    px = QtGui.QPixmap(side * 2, side * 2)
+    px.setDevicePixelRatio(2.0)
+    px.fill(QtGui.QColor("#ffffff"))
+    painter = QtGui.QPainter(px)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    most = max(max(symbol["size"]), 1.0) * 1.2
+    sheetpaint.paint_symbol(painter, sheetpaint.exact(most, side / most),
+                            symbol, most / 2.0, most / 2.0,
+                            dwg.Style("Symbol", most / side * 1.4))
+    painter.end()
+    return QtGui.QIcon(px)
 
 
 class RevisionTableDialog(DrawForm):

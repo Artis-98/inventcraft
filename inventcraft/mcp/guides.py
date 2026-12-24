@@ -716,9 +716,8 @@ Follow resume. bolt_plan before hardware; adopt_mount for grounded bore pairs.
 A new part in place: create_component(file=<new .icpart>, on=<face, part
 origin plane or "XY">), flush there; then sketch it on XY and save it.
 
-Batch checks with `assembly_check(reviews=["play","order","fasteners","tool_access"])`.
-Also available are `thermal` and `tip_over`. Read warnings and check
-assumptions about materials and loads even when the verdict passes.
+Batch checks: `assembly_check(reviews=["play","order","fasteners","tool_access"])`,
+also `thermal`, `tip_over`. Read the warnings even when the verdict passes.
 
 ## Occurrence references
 
@@ -734,11 +733,9 @@ placed body:
 - `Plate:1/origin.XY` (also XZ, YZ planes; X, Y, Z axes; `origin.point`):
   the part's own origin. A plane's normal is +Z (XY), -Y (XZ), +X (YZ), so
   `mate` flips a part onto it: use `flush` to keep it upright.
-- The occurrence is its name, `#7` (its id), or the part's name while one
-  occurrence has it. A whole component (`Plate:1`) is for measure() and
-  render_view(), not constraints.
-- A hole in a part is a cylinder wall: `insert` or `mate` it to a shaft
-  wall to make them concentric.
+- The occurrence is its name, `#7` (its id), or the part's name if only one
+  has it. A whole component (`Plate:1`) is for measure() and render_view().
+- A hole is a cylinder wall: `insert` or `mate` it to a shaft's wall.
 
 ## Constraint kinds
 
@@ -750,19 +747,17 @@ placed body:
 set with properties(parameters={...}); `angle` for kind angle).
 `flip` reverses the facing (insert, parallel, tangent). Geometry that is
 not a plane, cylinder, cone, line or circle (a spline) cannot be used.
-There are no joints (revolute, slider): an `insert` or `mate` on two
-axes leaves the part free to turn and slide, which is the same freedom.
+For a part that moves use one joint, not several mates: it says what stays
+free. `limits` ([least, most]) and offset or angle say how far and where.
 
 ## Editing
 
 There is no feature tree: **edit_feature(feature="Mate:2", params={"offset":5})**
 changes a constraint (offset, angle, flip, kind, a, b), `"Wheel:1"` an
 occurrence (transform, grounded, visible, transparent, model_state); suppress,
-rename and delete work on both (deleting an occurrence needs
-delete_dependents while constraints use it). properties() sets the
-assembly's parameters. Every change is atomic and one undo step; a
-constraint nothing can satisfy is refused (`CONSTRAINT_FAILED`) and the
-assembly stays as it was.
+rename and delete work on both (an occurrence in use needs
+delete_dependents). properties() sets the parameters. A constraint nothing
+can satisfy is refused (`CONSTRAINT_FAILED`), the assembly left as it was.
 
 ## Reading the checks
 
@@ -771,8 +766,7 @@ assembly stays as it was.
 - `redundant` constraints repeat others (consistent, but pointless).
 - Touching faces are not interference; overlapping volume is.
 - bom(): `flat` counts every part through sub-assemblies, `structured`
-  keeps them under their sub-assembly; mass is grams from volume and the
-  material's density, so set materials first.
+  keeps them under their sub-assembly; mass is in grams, by material.
 """ % kinds
 
 

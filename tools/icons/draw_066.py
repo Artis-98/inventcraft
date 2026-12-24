@@ -55,6 +55,12 @@ ICONS = {
               + line("M%g %gH%gM%g %gV%g" % (x - 1.4, y, x + 1.4, x, y - 1.4,
                                               y + 1.4), GOLD, 1.1)
               for x, y in ((12, 4.6), (5.6, 15.6), (18.4, 15.6))),
+    # a mark of one's own, put down with a stamp
+    "own_symbol": area("M8.6 2.4H15.4V7.6L14 11.4H18.4V15.2H5.6V11.4H10L8.6 "
+                       "7.6Z", GREY, INK, 1.5)
+    + line("M4 21.4H20", INK, 1.4)
+    + area("M12 16.8L13.2 18.9L15.6 19.2L13.8 20.9H10.2L8.4 19.2L10.8 18.9Z",
+           GOLD),
     # a table of anything
     "general_table": rect(2.6, 3.4, 18.8, 4.6, GOLD, 0.6)
     + '<rect x="2.6" y="3.4" width="18.8" height="17.2" rx="1" fill="none" '

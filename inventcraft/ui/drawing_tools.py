@@ -559,6 +559,66 @@ class SymbolTool(PickTool):
         self.controller.add_symbol(self.sheet, view, self.kind, on, **values)
 
 
+def led_offset(symbol, grow: float = 1.0) -> List[float]:
+    """Where a symbol stands from what its arrow points at."""
+    from ..core import symbols
+    w, h = symbols.reach(symbol, 0.0, grow)
+    return [w + 12.0, h + 12.0]
+
+
+class OwnSymbolTool:
+    """A symbol of one's own, carried by the cursor and stamped at every
+    click until Esc; with a leader, the click is what its arrow points at."""
+
+    name = "My Symbols"
+
+    def __init__(self, controller, sheet, name: str, symbol, led=False,
+                 grow: float = 1.0) -> None:
+        self.controller, self.sheet = controller, sheet
+        self.symbol_name, self.symbol = name, symbol
+        self.led, self.grow = led, grow
+        self.cursor = None
+        host = controller.host
+        host.status_message.setStyleSheet("")
+        host.status_message.setText("%s: click %s. Esc when done." % (
+            name, "what its arrow points at" if led else "where it goes"))
+
+    def move(self, point, device, held: bool) -> None:
+        self.cursor = (point[0], point[1])
+
+    def press(self, point, device) -> None:
+        self.controller.stamp_symbol(
+            self.sheet, self.symbol_name, self.symbol, point, self.led,
+            self.grow)
+
+    def release(self, point, device) -> None:
+        pass
+
+    def right_click(self, point, device) -> bool:
+        return False
+
+    def escape(self) -> bool:
+        return False
+
+    def cursor_shape(self, point, device):
+        return QtCore.Qt.CrossCursor
+
+    def paint(self, painter, layout) -> None:
+        if self.cursor is None:
+            return
+        from .sheetpaint import paint_symbol
+        dx, dy = led_offset(self.symbol, self.grow) if self.led \
+            else (0.0, 0.0)
+        painter.save()
+        paint_symbol(painter, layout, self.symbol, self.cursor[0] + dx,
+                     self.cursor[1] + dy, dwg.Style("Symbol", 0.25),
+                     grow=self.grow, colour="#e08a1e")
+        painter.restore()
+
+    def close(self) -> None:
+        pass
+
+
 def view_under(sheet, point):
     """The view whose box a sheet point is in, and the point in that view's
     own unbroken millimetres; the top one where they overlap."""
