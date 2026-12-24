@@ -1050,8 +1050,7 @@ BROWSER_MODE_CSS = """
 #BrowserModeTab:hover { color: %(text)s; }
 #BrowserModeTab:checked { color: %(text)s;
                           border-bottom: 2px solid %(accent)s; }
-""" % {"panel": C.panel, "border": C.border, "dim": C.text_dim,
-       "text": C.text, "accent": C.accent}
+"""
 
 
 # --------------------------------------------------------------- overrides

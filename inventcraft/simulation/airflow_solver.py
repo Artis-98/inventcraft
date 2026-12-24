@@ -32,7 +32,6 @@ W = np.array([1 / 3] + [1 / 18] * 6 + [1 / 36] * 12)
 OPPOSITE = np.array([0] + [i + 1 if i % 2 else i - 1 for i in range(1, 19)])
 SIDES = C[1:7]
 EDDIES = 0.12                       # Smagorinsky's constant
-SLOW_CELLS = 2.5e5                  # more than this wants the card
 SCHMIDT = 0.7                       # how air mixes against how it drags
 
 _HEAD = """#version 430
@@ -443,9 +442,9 @@ def flow(kind, vin, nu, slow: bool = False, **more):
     if not slow:
         try:
             return CardFlow(kind, vin, nu, **more)
-        except (NoCard, ImportError, AttributeError) as exc:
-            if kind.size > SLOW_CELLS:
-                raise NoCard(str(exc)) from None
+        except (ImportError, AttributeError) as exc:
+            # it starts again with a rougher grid: this one is for a card
+            raise NoCard(str(exc)) from None
     return SlowFlow(kind, vin, nu, **more)
 
 
