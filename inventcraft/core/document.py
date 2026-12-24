@@ -181,6 +181,8 @@ def _definition(feature: Feature, scope: Dict[str, float],
     reads a file, so the file's size and time are part of it.
     """
     data = feature.to_dict()
+    if isinstance(feature, SketchFeature):
+        data.pop("names", None)     # what an agent calls things builds nothing
     names = _reads(feature, scope, data)
     values = [(name, scope.get(name)) for name in names]
     extra: Any = None
@@ -235,9 +237,10 @@ def _results_to_disk(chain: str, ctx: "BuildContext") -> None:
                 "log": list(ctx.log)}
         side = bodycache._file_for(key)[:-4] + ".json"
         os.makedirs(os.path.dirname(side), exist_ok=True)
-        with open(side + ".part", "w", encoding="utf-8") as handle:
+        scratch = bodycache._scratch(side)
+        with open(scratch, "w", encoding="utf-8") as handle:
             json.dump(info, handle)
-        os.replace(side + ".part", side)
+        os.replace(scratch, side)
         bodycache.store(key, kernel.compound([b.shape
                                               for b in bodies + quilts]))
     except Exception:

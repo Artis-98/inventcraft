@@ -1220,7 +1220,9 @@ class Viewport(QtWidgets.QWidget):
     def _paint_parts(ais, shape, looks) -> None:
         """Colour each part of a sub-assembly as the part itself is coloured."""
         for piece, look in Viewport._look_pieces(shape, looks):
-            Viewport._paint_piece(ais, piece, look.colour, look)
+            # a colour per part (Separate Colours) is a colour and no more
+            Viewport._paint_piece(ais, piece, look.colour,
+                                  look if hasattr(look, "roughness") else None)
 
     @staticmethod
     def _look_pieces(shape, looks):

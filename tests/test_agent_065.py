@@ -172,10 +172,10 @@ check("the whole sub-assembly by name", whole["found"] >= 1, whole)
 try:
     O["constrain"](ws, doc=outer, kind="mate", a=deep["items"][0]["ref"],
                    b="Frame/origin.XY")
-    check("a constraint cannot reach inside", False)
+    check("a constraint inside one component", False)
 except BridgeError as exc:
-    check("a constraint cannot reach inside, and says so",
-          "sub-assembly" in str(exc), exc)
+    check("a constraint needs two components, and says so",
+          "two different components" in str(exc), exc)
 
 print("232: verify")
 many = O["new_document"](ws, type="assembly")["doc"]
