@@ -67,7 +67,7 @@ def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
             solid = moment.opacity.get(o.id, 1.0)
         if placed is None or placed.IsNull() or solid < 0.02:
             continue
-        path = o.ref.resolve(document.base_dir) if document.base_dir else None
+        path = None if o.weld else document.component_path(o)
         look, looks = materials.library().appearance("Default"), None
         names = None
         if path and os.path.exists(path):

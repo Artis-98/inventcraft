@@ -677,6 +677,15 @@ STriangle SceneNearestHit (in SRay theRay, in vec3 theInverse, inout SIntersect 
 }
 
 // =======================================================================
+// function : IsDecal
+// purpose  : InventCraft: a decal's material is told by how it shines
+// =======================================================================
+bool IsDecal (in float theShine)
+{
+  return abs (theShine - 128.f * 0.0123f) < 1.0e-3f;
+}
+
+// =======================================================================
 // function : SceneAnyHit
 // purpose  : Finds intersection with any scene triangle
 // =======================================================================
@@ -797,17 +806,19 @@ float SceneAnyHit (in SRay theRay, in vec3 theInverse, in float theDistance)
 
         IntersectTriangle (aSubTree.TrsfRay, aPoint0, aPoint1, aPoint2, aTimeUV, aNormal);
 
+        if (aTimeUV.x < theDistance)
+        {
+          // InventCraft: a decal is ink on a face and casts no shadow
+          vec4 aThrough = texelFetch (uRaytraceMaterialTexture, MATERIAL_TRAN (aTriangle.w));
+          if (!IsDecal (texelFetch (uRaytraceMaterialTexture, MATERIAL_SPEC (aTriangle.w)).w))
+          {
 #ifdef TRANSPARENT_SHADOWS
-        if (aTimeUV.x < theDistance)
-        {
-          aFactor *= 1.f - texelFetch (uRaytraceMaterialTexture, MATERIAL_TRAN (aTriangle.w)).x;
-        }
+            aFactor *= 1.f - aThrough.x;
 #else
-        if (aTimeUV.x < theDistance)
-        {
-          aFactor = 0.f;
-        }
+            aFactor = 0.f;
 #endif
+          }
+        }
       }
 
       toContinue = (aHead >= 0) && (aFactor > 0.1f);
@@ -1267,7 +1278,9 @@ vec4 Radiance (in SRay theRay, in vec3 theInverse)
       theInverse = mix (-theInverse, theInverse, step (ZERO, theRay.Direct));
     }
 
-    theRay.Origin += theRay.Direct * uSceneEpsilon;
+    // InventCraft: a decal lies 0.02 mm off its face, and a whole step from
+    // it went past the face and showed the inside of the part
+    theRay.Origin += theRay.Direct * (IsDecal (aSpecular.w) ? min (uSceneEpsilon, 0.004f) : uSceneEpsilon);
   }
 
   gl_FragDepth = aRaytraceDepth;

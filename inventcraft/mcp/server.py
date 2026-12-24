@@ -1123,7 +1123,8 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
     keep = ("summary", "ok", "doc", "revision", "created", "changed",
             "removed", "notes", "lint", "error", "delta", "would_create",
             "would_change", "would_remove", "rolled_back", "dependents",
-            "refs", "waiting_for_trust", "output", "result", "repeated")
+            "refs", "waiting_for_trust", "output", "result", "repeated",
+            "warnings")
     out = {k: result[k] for k in keep if result.get(k) not in (None, [], {})}
     after = result.get("after") or {}
     if after.get("bbox"):

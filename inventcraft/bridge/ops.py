@@ -1314,11 +1314,13 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
         png, info = shade.render_items(
             items, direction, up, (width, height),
             edges=style == "shaded_edges", section=section, highlight=lit,
-            focus=box, lighting=lighting,
+            focus=box, lighting=lighting, decals=_drawn_decals(entry),
             tags=_picture_tags(entry, items, labels) if labels else None)
         info["view"] = view if isinstance(view, str) else list(view)
     info.update(direction=list(direction), up=list(up), lighting=lighting)
     info["style"] = style
+    if style == "lines" and _drawn_decals(entry):
+        info["note"] = "decals are drawn with style shaded, not in lines"
     info["png_base64"] = base64.b64encode(png).decode("ascii")
     info["doc"] = entry.handle
     info["revision"] = entry.revision
@@ -1327,6 +1329,28 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
     if resolved:
         info["refs"] = resolved
     return info
+
+
+def _drawn_decals(entry: Entry) -> List[Tuple[Any, str]]:
+    """The pictures stuck on what is shown: (face where it sits, file)."""
+    d = entry.document
+    try:
+        if entry.doc_type != "assembly":
+            return [(f.patch, f.image_path)
+                    for f in d.features[:d.rollback_index]
+                    if getattr(f, "type_name", "") == "decal"
+                    and not f.suppressed and f.patch is not None
+                    and f.image_path]
+        out = []
+        for o in d.active():
+            path = d.component_path(o) if o.visible else None
+            if path:
+                where = o.placement.location()
+                out += [(face.Moved(where), image)
+                        for face, image in d.library.decals(path)]
+        return out
+    except Exception:                                   # noqa: BLE001
+        return []
 
 
 def _drawn_items(entry: Entry, moment=None) -> List[Dict[str, Any]]:
@@ -1524,9 +1548,17 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                           if fid not in waiting]
             if new_errors:
                 fits = getattr(d.feature(new_errors[0][0]), "largest", None)
+                said = new_errors[0][1]
+                got = classify(RuntimeError(said))
+                if got["kind"] == "PROFILE_NOT_CLOSED":
+                    # where: a gap of a hair is not to be seen in a picture
+                    sid = getattr(d.feature(new_errors[0][0]), "sketch_id", 0)
+                    held = d.all_sketches().get(sid)
+                    where = job.gap_words(held, sid) if held else []
+                    if where:
+                        said += ": " + "; ".join(where[:4])
                 raise BridgeError(
-                    "FEATURE_FAILED", new_errors[0][1],
-                    classify(RuntimeError(new_errors[0][1]))["hints"],
+                    "FEATURE_FAILED", said, got["hints"],
                     **({"largest_mm": round(fits, 6)} if fits else {}))
             # a feature meant to change the solid that left it exactly as
             # it was is reported, never passed off as done (agents' tools
@@ -1583,8 +1615,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         result["refs"] = job.vias
     if getattr(job, "sketch_dof", None) and not roll_back:
         result["sketches"] = job.sketch_dof
-    if strays:
-        result.setdefault("warnings", []).extend(strays)
+    if (strays or job.warnings) and not roll_back:
+        result.setdefault("warnings", []).extend(strays + job.warnings)
     if no_effect and not roll_back:
         result["no_effect"] = no_effect
         result.setdefault("warnings", [])
@@ -1660,14 +1692,26 @@ def _join_went(d: Document, job, spec: Dict[str, Any]) -> str:
             or spec.get("op") not in SHAPE_OPS | {"primitive"}:
         return ""
     f = d.feature(job.created[-1]["id"])
-    if f is None or getattr(f, "operation", "") != "join" or f.solids \
-            or f.suppressed:
+    if f is None or f.solids or f.suppressed \
+            or getattr(f, "operation", "") not in ("join", "cut"):
+        return ""
+    if f.operation == "cut" and len(d.bodies) < 2:
         return ""
     parts = d.preview_parts(f.id)
     if not parts or not parts["before"] or not parts["tool"]:
         return ""
     before = dict(parts["before"])
     held = d._built[f.id][0][1].tool_bodies.get(f.id)
+    if f.operation == "cut":
+        from ..core.features import _overlaps
+        whole = [n for n, s in before.items() if n != held
+                 and any(_overlaps(s, t) for t in parts["tool"][:20])]
+        if not whole:
+            return ""
+        return ("%s cut only %s and passes through %s too: a cut works on "
+                "one solid unless told; say solids: %s" % (
+                    f.name, held, ", ".join(whole[:6]),
+                    json.dumps([held] + whole[:6])))
     named = str(getattr(f, "body_name", "") or "")
     if named in before and named != held:
         return ("%s joined the solid %s, not %s: body_name only names a new "
@@ -1758,7 +1802,12 @@ def _summary(r: Dict[str, Any], d: Document) -> str:
     if r.get("lint"):
         bits.append("lint: %d" % len(r["lint"]))
     if r.get("warnings"):
-        bits.append("warnings: %d" % len(r["warnings"]))
+        # in words: "warnings: 1" told nobody that a cut had cut nothing
+        first = str(r["warnings"][0])
+        bits.append("WARNING: %s%s" % (
+            first if len(first) < 260 else first[:257] + "...",
+            " (and %d more in warnings)" % (len(r["warnings"]) - 1)
+            if len(r["warnings"]) > 1 else ""))
     return " | ".join(bits)
 
 
@@ -1907,6 +1956,7 @@ def sketch_status(ws: Workspace, sketch: Any, doc: str = ""
     out["regions"] = [{"index": i, "area": round(r["area"], 4),
                        "centre": [round(c, 4) for c in r["centre"]]}
                       for i, r in enumerate(regions)]
+    out["open_ends"] = job.gaps(sk, f.id)
     out.update({"doc": entry.handle, "revision": entry.revision,
                 "sketch": f.name, "id": f.id,
                 "plane": {"origin": list(sk.plane.origin),

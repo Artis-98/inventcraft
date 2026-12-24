@@ -763,10 +763,22 @@ class World:
 
     def _told(self, force: np.ndarray) -> None:
         """Each constraint's force: what its rows push the part with."""
+        from scipy.linalg import cho_solve
         self.push = {}
         self.about: Dict[int, np.ndarray] = {}
         at = 0
-        J = self._K[0]
+        J, JW, K = self._K
+        # Where parts are held twice over, a triangle of hinges say, two
+        # joints can push against each other by any amount and nothing
+        # moves. A misfit of a thousandth of a millimetre then came out as
+        # tonnes. Of all the forces that hold the parts as they are held,
+        # the least is told: what the load itself asks of them.
+        asked, force = JW @ (force @ J), np.zeros(len(force))
+        for _turn in range(5):
+            # over again for what the little added to K keeps back, which
+            # is a few hundredths where a light part holds a heavy one
+            force += cho_solve(K, asked - JW @ (force @ J),
+                               check_finite=False)
         for r in self.hard:
             w = WIDE[r["type"]]
             on = force[at:at + w] @ J[at:at + w, 6 * r["b"]:6 * r["b"] + 3]

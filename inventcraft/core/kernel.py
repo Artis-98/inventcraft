@@ -667,6 +667,21 @@ def _measure(piece: TopoDS_Shape, what: str):
     known = _measured(piece, what)
     if known is not None:
         return known
+    # A part weighs the same wherever it stands. Every placing of one makes
+    # a new location, so an assembly's parts were measured again each time
+    # they were asked about: nine seconds for a hose that needs its mesh.
+    from OCP.TopLoc import TopLoc_Location
+    where = piece.Location()
+    if not where.IsIdentity():
+        move = where.Transformation()
+        if not move.IsNegative() and abs(move.ScaleFactor() - 1.0) < 1e-12:
+            answer = _measure(piece.Located(TopLoc_Location()), what)
+            if what != "volume":
+                return answer
+            size, first = answer
+            return size, tuple(
+                sum(move.Value(r, c) * first[c - 1] for c in (1, 2, 3))
+                + size * move.Value(r, 4) for r in (1, 2, 3))
     answer = _integrate(piece, what)
     _keep_measure(piece, what, answer)
     return answer
@@ -3039,12 +3054,83 @@ def sweep(profile: TopoDS_Shape, path_wire: Any) -> TopoDS_Shape:
     return sweep_h(profile, path_wire)[0]
 
 
+def _folds_beside(profile: TopoDS_Shape, path_wire: Any) -> float:
+    """How far a profile lies beside its path, where being swept along a
+    free curve from there folds it over itself; 0 when it is fine. A
+    profile the path runs through is never looked at: that one the kernel
+    can answer for."""
+    import numpy as np
+    from OCP.BRepAdaptor import BRepAdaptor_CompCurve, BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
+    free = False
+    rows = []
+    try:
+        walk = BRepAdaptor_CompCurve(path_wire)
+        for e in edges(path_wire):
+            free = free or BRepAdaptor_Curve(e).GetType() not in (
+                GeomAbs_Line, GeomAbs_Circle)
+        if not free:
+            return 0.0
+        first, last = walk.FirstParameter(), walk.LastParameter()
+        n = 200
+        for i in range(n + 1):
+            p, d1, d2 = gp_Pnt(), gp_Vec(), gp_Vec()
+            walk.D2(first + (last - first) * i / n, p, d1, d2)
+            v = np.array([d1.X(), d1.Y(), d1.Z()])
+            a = np.array([d2.X(), d2.Y(), d2.Z()])
+            speed = float(np.linalg.norm(v))
+            if speed < 1e-12:
+                continue
+            t = v / speed
+            rows.append((np.array([p.X(), p.Y(), p.Z()]), t,
+                         (a - (a @ t) * t) / speed ** 2))
+        if len(rows) < 3:
+            return 0.0
+        start, t, _k = rows[0]
+        rim = []
+        for e in edges(profile):
+            c = BRepAdaptor_Curve(e)
+            f, g = c.FirstParameter(), c.LastParameter()
+            for i in range(9):
+                q = c.Value(f + (g - f) * i / 8.0)
+                rim.append([q.X(), q.Y(), q.Z()])
+        off = np.array(rim) - start
+        off -= np.outer(off @ t, t)
+        middle = (off.min(axis=0) + off.max(axis=0)) / 2.0
+        beside = float(np.linalg.norm(middle))
+        if beside <= float(np.linalg.norm(off - middle, axis=1).max()):
+            return 0.0
+        # carried along without twisting, as the sweep does
+        for (_p, t0, _a), (_q, t1, bend) in zip(rows, rows[1:]):
+            axis = np.cross(t0, t1)
+            s, c = float(np.linalg.norm(axis)), float(t0 @ t1)
+            if s > 1e-12:
+                u = axis / s
+                off = (off * c + np.cross(u, off) * s
+                       + np.outer(off @ u, u) * (1 - c))
+            # further off than the path's own bend, whichever way it leans:
+            # from 1.05 the kernel copes, at 1.9 it did not
+            if (float(np.linalg.norm(bend))
+                    * float(np.linalg.norm(off, axis=1).max())) >= 1.2:
+                return beside
+    except Exception:                                   # noqa: BLE001
+        return 0.0
+    return 0.0
+
+
 def sweep_h(profile: TopoDS_Shape, path_wire: Any
             ) -> Tuple[TopoDS_Shape, History]:
     if _has_corners(path_wire):
         # a mitred sweep cannot say which face became which: no history,
         # so the caller matches faces by geometry
         return _swept(_mitred_sweep(profile, path_wire)), History()
+    beside = _folds_beside(profile, path_wire)
+    if beside:
+        # the kernel does not fail at this, it ends the program
+        raise KernelError(
+            "the profile sits %.4g mm beside its path, which turns tighter "
+            "than that, so the sweep would fold through itself: draw the "
+            "profile where the path starts" % beside)
     mk = BRepOffsetAPI_MakePipe(path_wire, profile)
     mk.Build()
     if not mk.IsDone():
@@ -3468,6 +3554,19 @@ def _loft_wires(profiles: Sequence[Any], solid: bool, ruled: bool,
 def boolean(base: TopoDS_Shape, tool: TopoDS_Shape, op: str) -> TopoDS_Shape:
     """``op`` is one of join / cut / intersect."""
     return boolean_h(base, tool, op)[0]
+
+
+def common_volume(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+    """The volume two solids share, 0 for two that keep clear. ``boolean``
+    raises for nothing in common, which is not a failure here."""
+    try:
+        return abs(volume(boolean(a, b, "intersect")))
+    except KernelError as exc:
+        if "removed all material" in str(exc):
+            return 0.0
+        return float("inf")             # no answer: as good as meeting
+    except Exception:                                   # noqa: BLE001
+        return float("inf")
 
 
 def boolean_h(base: TopoDS_Shape, tool: TopoDS_Shape, op: str

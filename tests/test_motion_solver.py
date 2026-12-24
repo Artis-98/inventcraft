@@ -100,6 +100,29 @@ w, got = go(4, 200, bodies=some, rows=hinge(0, 1, [0, 0, 0])
 check("energy kept through the tumble", np.ptp(got["energy"])
       < 0.005 * 0.001 * G * 400, np.ptp(got["energy"]) / (0.001 * G * 400))
 
+print("a boom on a strut, every joint a hinge: held sideways twice")
+# nothing fits to the last thousandth, and that is no load
+for skew in (0.0, 1e-3):
+    boom = block(10, [600, 0, 0], 100, 60, 60)
+    strut = [block(0.001, [80, 0, -220], 20, 20, 20),
+             block(0.001, [220, 0, -80], 20, 20, 20)]
+    d45 = [math.sqrt(.5), 0, math.sqrt(.5)]
+    slide = dict(a=2, b=3, oa=[80, 0, -220], ob=[220, 0, -80], da=d45,
+                 db=d45, con=4)
+    last = hinge(1, 3, [300, 0, 0], con=3)
+    last[2]["ob"] = [300, skew, 0]
+    last[0]["db"] = [skew * 1e-2, 1, 0]
+    w, got = go(0.2, 40, bodies=[GROUND, boom] + strut,
+                rows=hinge(0, 1, [0, 0, 0]) + hinge(0, 2, [0, 0, -300], con=2)
+                + last + [dict(slide, type=mo.CROSS),
+                          dict(slide, type=mo.PERP),
+                          dict(slide, type=mo.ALONG, offset=math.sqrt(
+                              2) * 140)])
+    want = 0.01 * G * 600 / (300 * math.sqrt(.5))
+    check("the strut carries what the boom weighs, %g mm out" % skew,
+          near(w.push[4], want, 0.002) and near(w.push[3], want, 0.002),
+          (w.push, want))
+
 print("a thing turning freely")
 spun = block(1, [0, 0, 0], 30, 60, 100, w=[0.1, 12.0, 0.1])
 w, got = go(3, 300, bodies=[spun], gravity=[0, 0, 0])

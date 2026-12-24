@@ -85,6 +85,8 @@ class Build:
         self.changed: List[Dict[str, Any]] = []
         self.removed: List[Dict[str, Any]] = []
         self.notes: List[str] = []
+        # something the build did that is probably not what was meant
+        self.warnings: List[str] = []
         self.literals: List[Tuple[float, str]] = []
         # how each reference a pick used was resolved (refs: via)
         self.vias: List[Dict[str, Any]] = []
@@ -94,6 +96,10 @@ class Build:
 
     def commit(self) -> None:
         self.entry.sketch_names = self.sketch_names
+        for f in self.doc.features:
+            if isinstance(f, SketchFeature) and f.id in self.sketch_names:
+                f.names = {k: list(v)
+                           for k, v in self.sketch_names[f.id].items()}
 
     # values -----------------------------------------------------------
 
@@ -211,6 +217,15 @@ class Build:
                                   "the sketch, e.g. $s1.c1.center" % what)
             text = rest
         names = self.sketch_names.get(sketch_id) or {}
+        given = re.match(r"^#([pe])(\d+)$", text)
+        if given and text not in names:
+            # as what_is_there lists them
+            held = self.doc.all_sketches().get(sketch_id)
+            oid = int(given.group(2))
+            pool = {} if held is None else (
+                held.points if given.group(1) == "p" else held.entities)
+            if oid in pool:
+                return ("point" if given.group(1) == "p" else "entity", oid)
         if text not in names:
             raise BridgeError(
                 "BAD_REF", "%s: the sketch has nothing named %r" % (what, text),
@@ -232,7 +247,7 @@ class Build:
                 sum(c) / len(c) for c in (
                     [min(p[0] for p in poly), max(p[0] for p in poly)],
                     [min(p[1] for p in poly), max(p[1] for p in poly)]))
-            size = "d %.4g" % (long / math.pi) if e.kind == "circle" \
+            size = "d %.4g" % (2 * e.radius) if e.kind == "circle" \
                 else "%.4g long" % long
             rows.append("#e%d %s %s%s%s" % (
                 eid, e.kind, size, at,
@@ -259,9 +274,14 @@ class Build:
         def from_sketch(sid, how):
             regions = self.regions(sid)
             if not regions:
+                held = self.doc.all_sketches().get(sid)
+                where = self.gap_words(held, sid) if held is not None else []
                 raise BridgeError(
-                    "PROFILE_NOT_CLOSED", "the sketch has no closed region",
-                    ["Use rect, circle or polygon, or a closed polyline; "
+                    "PROFILE_NOT_CLOSED", "the sketch has no closed region"
+                    + (": " + "; ".join(where[:4]) if where else ""),
+                    (['Join two ends with {"coincident": [end, end]}.']
+                     if where else [])
+                    + ["Use rect, circle or polygon, or a closed polyline; "
                      "sketch_status shows what is open."])
             return [(sid, r["centre"]) for r in pick_regions(regions, how)]
 
@@ -519,6 +539,11 @@ class Build:
                data: Dict[str, Any]) -> Dict[str, Any]:
         """``data`` (a feature's dict) with the op's fields written in."""
         kinds = ir.kinds(type_name)
+        if type_name == "decal" and spec.get("image_path"):
+            if spec.get("image") not in (None, "", spec["image_path"]):
+                raise BridgeError("BAD_OP", "decal: image and image_path are "
+                                  "the same thing; give one")
+            spec = dict(spec, image=spec["image_path"])
         if "sketch" in spec and "sketch_id" in kinds:
             data["sketch_id"] = self.feature_id(spec["sketch"], "sketch")
         if "sketch_id" in spec:
@@ -902,6 +927,14 @@ class Build:
         held = self.doc.feature(sid)
         if not isinstance(held, SketchFeature):
             return
+        near = [r for r in self.gaps(held.sketch, sid)
+                if r.get("gap_mm", 9.0) <= 0.5]
+        if near:
+            self.warnings.append(
+                "%s: an outline in %s is open and was left out: %s misses "
+                "%s by %g mm at %s" % (
+                    feature.name, held.name, near[0]["ends"][0],
+                    near[0]["ends"][1], near[0]["gap_mm"], near[0]["at"]))
         n = kernel.overlapping_shapes(held.sketch)
         if n:
             self.notes.append(
@@ -952,14 +985,21 @@ class Build:
                 getattr(feature, value_key), value_key) <= 0:
             raise BridgeError("BAD_VALUE", "%s must be positive" % value_key)
         if "edges" not in spec:
-            return
+            # refs as somebody writes them mean the same here; only those a
+            # part was read out with are references already
+            if not spec.get("refs") or self.stored_refs(spec["refs"]):
+                return
+            spec = dict(spec, edges=spec["refs"])
         where = spec["edges"]
         if where == "all":
             feature.all_edges, feature.query = True, None
             feature.refs = RefSet()
             return
-        if isinstance(where, str) or (isinstance(where, list) and any(
-                isinstance(w, str) for w in where)):
+        def pointed(w) -> bool:
+            return isinstance(w, str) or (
+                isinstance(w, dict) and set(w) in ({"faces"}, {"edges"}))
+        if pointed(where) or (isinstance(where, list)
+                              and any(pointed(w) for w in where)):
             # references rather than a rule: kept as references, the way a
             # click is; a face given here stands for the edges round it
             kind, shapes = self.picks(where, "%s edges" % feature.name)
@@ -1171,8 +1211,14 @@ class Build:
         names = None
         if not new:
             names = dict(self.sketch_names.get(feature.id) or {})
-        if "plane" in spec:
-            self.place_sketch(feature, spec["plane"])
+        # the sketch's own field names mean what plane means
+        given = [k for k in ("plane", "plane_ref", "face_ref")
+                 if spec.get(k)]
+        if len(given) > 1 and any(spec[k] != spec[given[0]] for k in given):
+            raise BridgeError("BAD_OP", "a sketch goes on one plane: %s were "
+                              "both given" % " and ".join(given))
+        if given and not (given[0] != "plane" and "sketch" in spec):
+            self.place_sketch(feature, spec[given[0]])
         elif new and "sketch" not in spec:
             self.place_sketch(feature, "XY")
         draws = any(k in spec for k in ("entities", "constraints",
@@ -1204,6 +1250,8 @@ class Build:
             feature.sketch.name_pool = None
         if spec.get("images"):
             self.sketch_images(feature.sketch, spec["images"])
+        if sb.job_auto and "entities" in spec:
+            self._close_hairs(feature)
         sk = feature.sketch
         sk.solve(self.doc.parameter_scope())
         if sk.conflicting or sk.solve_message.startswith("over"):
@@ -1238,6 +1286,59 @@ class Build:
             feature._names = names
         else:
             self.sketch_names[feature.id] = names
+
+    HAIR = 0.002            # mm: rounded coordinates, never a gap meant
+
+    def _close_hairs(self, feature) -> None:
+        """Ends a rounded coordinate left a hair apart are made one point:
+        an outline open by a millionth is not closed, and beside another
+        shape it was left out of the part without a word."""
+        from ..core.sketch_review import inspect_profile, preview_joins
+        sketch, scope = feature.sketch, self.doc.parameter_scope()
+        try:
+            found = inspect_profile(sketch, self.HAIR)
+            gaps = [i for i in found["issues"] if i.get("fix")]
+            if not gaps:
+                return
+            made = preview_joins(sketch, scope, self.HAIR,
+                                 [i["fix"] for i in gaps])[0]
+        except ValueError:
+            return                  # said with the other gaps, later
+        feature.sketch = made
+        self.notes.append(
+            "%s: %d pair(s) of ends up to %.2g mm apart joined with a "
+            "coincident constraint" % (feature.name, len(gaps),
+                                       max(i["gap_mm"] for i in gaps)))
+
+    def gaps(self, sketch: Sketch, sketch_id: int = 0,
+             limit: float = 1.0) -> List[Dict[str, Any]]:
+        """Where an outline is open: the ends that meet nothing, with the
+        nearest other end when it is within ``limit``."""
+        from ..core.sketch_review import inspect_profile
+        names = self.sketch_names.get(sketch_id) or {}
+        said = {oid: k for k, (kind, oid) in names.items()
+                if kind == "point"}
+        curve = {oid: k for k, (kind, oid) in names.items()
+                 if kind != "point"}
+        out = []
+        for i in inspect_profile(sketch, limit)["issues"]:
+            if i["kind"] not in ("gap", "open", "ambiguous"):
+                continue
+            row: Dict[str, Any] = {
+                "ends": [said.get(p, "#p%d" % p) for p in i["points"]],
+                "of": [curve.get(e, "#e%d" % e) for e in i["entities"]],
+                "at": [_num(c) for c in i["at"]]}
+            if i["kind"] == "gap":
+                row["gap_mm"] = float("%.3g" % i["gap_mm"])
+            out.append(row)
+        return sorted(out, key=lambda r: r.get("gap_mm", math.inf))
+
+    def gap_words(self, sketch: Sketch, sketch_id: int) -> List[str]:
+        return ["%s misses %s by %g mm at %s" % (
+                    r["ends"][0], r["ends"][1], r["gap_mm"], r["at"])
+                if "gap_mm" in r else "%s meets nothing at %s" % (
+                    r["ends"][0], r["at"])
+                for r in self.gaps(sketch, sketch_id)]
 
     def keep_ids(self, feature, sk: Sketch, old_names, names) -> Sketch:
         """A sketch written out again keeps the ids of what it had before.

@@ -1455,8 +1455,8 @@ class AssemblyController(QtCore.QObject):
             # nothing where it actually matters.  Each one wears its own
             # appearance now; telling them apart is what selection
             # highlighting and the tree are for.
-            path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir \
-                else None
+            path = None if occurrence.weld \
+                else doc.component_path(occurrence)
             look = (doc.library.appearance(path)
                     if path and os.path.exists(path) else None)
             item = {
@@ -1603,8 +1603,8 @@ class AssemblyController(QtCore.QObject):
         for occurrence in doc.occurrences:
             if occurrence.suppressed or not occurrence.visible:
                 continue
-            path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir \
-                else None
+            path = None if occurrence.weld \
+                else doc.component_path(occurrence)
             if not path or not os.path.exists(path):
                 continue
             # where its picture was drawn: from there on they move as one
@@ -3118,7 +3118,8 @@ class AssemblyController(QtCore.QObject):
             occurrence = doc.occurrence(item["id"])
             if occurrence is None:
                 continue
-            path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir                 else None
+            path = None if occurrence.weld \
+                else doc.component_path(occurrence)
             if not path or not os.path.exists(path):
                 continue
             stickers = doc.library.decals(path)
@@ -3130,7 +3131,8 @@ class AssemblyController(QtCore.QObject):
             if placed is not None and not drawn.IsEqual(placed.Location()):
                 # exploded: the same move the part made
                 where = drawn.Multiplied(placed.Location().Inverted())                     .Multiplied(where)
-            out.extend((face.Moved(where), image) for face, image in stickers)
+            out.extend((face.Moved(where), image, item["id"])
+                       for face, image in stickers)
         self.viewport.set_decals(out)
 
     def toggle_transparency(self, occurrence_id: int) -> None:
@@ -3722,7 +3724,8 @@ class AssemblyController(QtCore.QObject):
         occurrence = doc.occurrence(occurrence_id)
         if occurrence is None:
             return
-        source = occurrence.ref.resolve(doc.base_dir) if doc.base_dir else None
+        source = None if occurrence.weld \
+                else doc.component_path(occurrence)
         if source is None or not os.path.exists(source):
             self.host.status_message.setStyleSheet("color: %s;" % C.error)
             self.host.status_message.setText(

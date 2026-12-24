@@ -61,6 +61,15 @@ class Entry:
 
     HISTORY = 50
 
+    def __post_init__(self) -> None:
+        # the names kept in the file, for what this session has not named
+        for f in getattr(self.document, "features", None) or []:
+            kept = getattr(f, "names", None)
+            if kept and getattr(f, "type_name", "") == "sketch" \
+                    and f.id not in self.sketch_names:
+                self.sketch_names[f.id] = {
+                    k: tuple(v) for k, v in kept.items()}
+
     @property
     def path(self) -> str:
         return getattr(self.document, "path", "") or ""

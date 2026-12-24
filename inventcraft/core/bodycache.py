@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 from typing import List, Optional
 
@@ -197,13 +198,19 @@ def store(key: str, shape: Optional[TopoDS_Shape]) -> bool:
         os.makedirs(os.path.dirname(target), exist_ok=True)
         # written beside and moved into place, so a half written file is
         # never found by anybody
-        scratch = target + ".part"
+        scratch = _scratch(target)
         BinTools.Write_s(shape, scratch)
         os.replace(scratch, target)
     except Exception:
         return False
     _write_roles(target, shape)
     return True
+
+
+def _scratch(target: str) -> str:
+    """The file one write goes to first, its own: several copies of the
+    program building the same part at the same moment wrote into one."""
+    return "%s.%d-%d.part" % (target, os.getpid(), threading.get_ident())
 
 
 def _write_roles(target: str, shape: TopoDS_Shape) -> None:
@@ -218,7 +225,7 @@ def _write_roles(target: str, shape: TopoDS_Shape) -> None:
             if os.path.exists(side):
                 os.remove(side)
             return
-        scratch = side + ".part"
+        scratch = _scratch(side)
         with open(scratch, "w", encoding="utf-8") as handle:
             json.dump(data, handle, separators=(",", ":"))
         os.replace(scratch, side)

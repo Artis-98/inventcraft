@@ -98,17 +98,64 @@ def _libraries() -> None:
         left = again
 
 
+# what the mesh has to say of itself, told with the study's own notes
+REMARKS: List[str] = []
+
+
+def _narrowest(shape, count: int = 2) -> List[str]:
+    """The faces that are long and thin: what a mesher trips over."""
+    found = []
+    for face in shape.shape.faces:
+        try:
+            area = float(face.mass)
+            around = sum(float(e.mass) for e in face.edges)
+            if area > 0 and around > 0:
+                found.append((2.0 * area / around, area, around,
+                              tuple(face.center)))
+        except Exception:                               # noqa: BLE001
+            continue
+    found.sort(key=lambda f: f[0])
+    return ["a face about %.2g mm wide and %.3g mm long round (%.1f, %.1f, "
+            "%.1f)" % (wide, around / 2.0, *at)
+            for wide, _area, around, at in found[:count]
+            if around > 20 * wide]
+
+
+def _mesh_of(shape, job: Dict[str, Any]):
+    """The mesh, finer where the size asked for will not go: a face much
+    narrower than the elements round it can stop the mesher at one size
+    and not at the next."""
+    size, why = float(job["size"]), ""
+    for share in (1.0, 0.7, 0.5, 0.35):
+        try:
+            mesh = shape.GenerateMesh(
+                maxh=size * share, grading=0.35,
+                curvaturesafety=float(job.get("curvature", 2.0)))
+        except Exception as exc:                        # noqa: BLE001
+            why = why or str(exc)
+            continue
+        many = len(mesh.Elements3D())
+        if share < 1.0 and many > MOST_ELEMENTS:
+            break
+        if share < 1.0 and many:
+            REMARKS.append(
+                "it would not mesh at %.3g mm, so the elements are at most "
+                "%.3g mm" % (size, size * share))
+        return mesh
+    thin = _narrowest(shape)
+    raise CannotSolve(
+        "the shape could not be meshed (%s)%s" % (why, (
+            ": in the way is most likely %s. Make it wider or take it away, "
+            "or try another fineness" % " or ".join(thin)) if thin else
+            ": try another fineness"))
+
+
 def make_mesh(folder: str, job: Dict[str, Any]) -> Dict[str, np.ndarray]:
     _libraries()
     from netgen.occ import OCCGeometry
 
     shape = OCCGeometry(os.path.join(folder, "shape.brep"))
-    try:
-        mesh = shape.GenerateMesh(
-            maxh=float(job["size"]), grading=0.35,
-            curvaturesafety=float(job.get("curvature", 2.0)))
-    except Exception as exc:
-        raise CannotSolve("the shape could not be meshed: %s" % exc)
+    mesh = _mesh_of(shape, job)
     if len(mesh.Elements3D()) > MOST_ELEMENTS:
         raise CannotSolve(
             "%d elements is more than this can take (%d): use a coarser "
@@ -848,7 +895,10 @@ def main(argv: List[str]) -> int:
     def say(text: str) -> None:
         print("STEP " + text, flush=True)
     try:
+        REMARKS.clear()
         out = {"ok": True, **run(folder, say)}
+        if REMARKS and isinstance(out.get("notes"), list):
+            out["notes"] = out["notes"] + REMARKS
     except CannotSolve as exc:
         out = {"ok": False, "why": str(exc)}
     except MemoryError:

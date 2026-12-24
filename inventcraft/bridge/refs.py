@@ -461,7 +461,8 @@ class Resolver:
             if side.group(2):
                 raise BridgeError(
                     "NO_PROVENANCE", "%s: %s on a side face needs the "
-                    "kernel's history (Phase 2)" % (text, side.group(2)),
+                    "kernel's history, which is not read here"
+                    % (text, side.group(2)),
                     ["find_geometry with {\"on\": \"%s.side(%s)\"} lists "
                      "its edges." % (feature.name, side.group(1))])
             return Resolved(text, "face",
@@ -473,8 +474,8 @@ class Resolver:
                 return sub
         raise BridgeError(
             "NO_PROVENANCE",
-            "%s: %s has no %r known by definition; roles from the kernel's "
-            "own history come in Phase 2" % (text, feature.name, rest),
+            "%s: %s has no %r that can be named" % (
+                text, feature.name, rest),
             ["By definition now: extrusions .start .end .side(entity), "
              "holes .wall[i] .cbore[i], sketches .region[i] and named "
              "points. Anything else: find_geometry (created_by, normal, "
@@ -492,8 +493,8 @@ class Resolver:
         if self.job.number(getattr(f, "taper", 0) or 0, "taper") or \
                 self.job.number(getattr(f, "taper2", 0) or 0, "taper2"):
             raise BridgeError("NO_PROVENANCE", "%s.side(): a tapered "
-                              "extrusion's sides need the kernel's history "
-                              "(Phase 2)" % f.name,
+                              "extrusion's sides cannot be named this way"
+                              % f.name,
                               ["Use find_geometry with created_by."])
         sid = (f.profiles.sketch_ids() or [f.sketch_id])[0]
         sk = self._sketch_of(sid)

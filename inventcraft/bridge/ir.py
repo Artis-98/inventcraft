@@ -252,6 +252,10 @@ SUGAR: Dict[str, Dict[str, Any]] = {
                          "list of queries"}},
     "chamfer": {"edges": {"description": "\"all\", an edge query, or a "
                           "list of queries"}},
+    "decal": {"image": {"type": "string", "description":
+                        "the picture: the path of a PNG or JPG"},
+              "image_path": {"type": "string", "description":
+                             "the same as image"}},
 }
 SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
                            "description": "the sketch: $id or its name "
@@ -319,11 +323,14 @@ def kinds(type_name: str) -> Dict[str, str]:
                 and not f.name.startswith("_"):
             fields[f.name] = getattr(inst, f.name)
     exprs = set(EXPRESSION_ATTRS.get(type_name, ()))
+    declared = {f.name: f for f in dataclasses.fields(cls)}
     out: Dict[str, str] = {}
     for name, default in fields.items():
         attr = getattr(inst, name, default)
-        if name in ("solids", "marks", "solved"):   # found by building
-            continue
+        if name in ("solids", "marks", "solved", "names"):
+            continue                                # found by building
+        if name in declared and not declared[name].compare:
+            continue        # what a build works out, for the view only
         if name == "profiles":
             out[name] = "profiles"
         elif isinstance(attr, Sketch):
@@ -565,5 +572,7 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
                 value = [dict(r, sketch=ref(r["sketch"])) if "sketch" in r
                          else r for r in value]
             item[name] = value
+        if f.type_name == "extrude" and "distance" not in item:
+            item["distance"] = d["distance"]    # asked for, default or not
         ops.append(item)
     return ops

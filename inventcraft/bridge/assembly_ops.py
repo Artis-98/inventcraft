@@ -251,6 +251,28 @@ def part_entry(entry: Entry, o: Occurrence, path: str = "") -> Entry:
     return made
 
 
+def one_bore(shapes: List[Any]) -> bool:
+    """Whether several faces are the walls of one round hole or shaft:
+    the same axis and the same radius."""
+    from ..core import requirements as reqs
+    try:
+        facts = [reqs.cylinder_facts(s) for s in shapes]
+    except Exception:                                   # noqa: BLE001
+        return False
+    if not facts or any(f is None for f in facts):
+        return False
+    first = facts[0]
+    for f in facts[1:]:
+        off = [p - q for p, q in zip(f["origin"], first["origin"])]
+        along = sum(p * q for p, q in zip(off, first["axis"]))
+        beside = math.sqrt(max(0.0, sum(p * p for p in off) - along ** 2))
+        turn = abs(sum(p * q for p, q in zip(f["axis"], first["axis"])))
+        if (abs(f["radius"] - first["radius"]) > 1e-4 or beside > 1e-3
+                or turn < 1 - 1e-9):
+            return False
+    return True
+
+
 class Located:
     """A face, edge or origin feature of a placed component, found."""
 
@@ -277,6 +299,7 @@ class AssemblyResolver:
     def __init__(self, entry: Entry, job: Any = None) -> None:
         self.entry = entry
         self.doc = need_assembly(entry)
+        self.notes: List[str] = []
 
     # the shape of the answer measure, render_view and the like expect
     def resolve(self, ref: Any, what: str = "ref",
@@ -314,10 +337,18 @@ class AssemblyResolver:
         d = self.doc
         head, rest = split_ref(ref, what)
         occ, path = find_occurrence(d, head, what), ""
-        if inside and rest and not ORIGIN_RE.match(rest):
+        holds = occ
+        if rest and not ORIGIN_RE.match(rest):
             inner = leaf_of(d, "%s/%s" % (occ.name, rest))
             if inner is not None:
                 occ, path, rest = inner
+                if not inside and ORIGIN_RE.match(rest):
+                    raise BridgeError(
+                        "NOT_YET", "%s: %s/%s is the origin of a part inside "
+                        "%s, which a constraint cannot hold on to"
+                        % (what, occ.name, rest, holds.name),
+                        ["Name a face or edge of the part, or %s/origin.XY."
+                         % holds.name])
         text = "%s/%s" % (occ.name, rest) if rest else occ.name
         if occ.shape is None or occ.shape.IsNull():
             raise BridgeError(
@@ -353,15 +384,56 @@ class AssemblyResolver:
                 "finds faces" % (occ.name,
                                  os.path.basename(path))]
             raise
-        if len(found.shapes) != 1:
+        note = found.note
+        if len(found.shapes) != 1 and one_bore(found.shapes):
+            # a hole through two lugs has two walls and one axis: either
+            # will do to hold it by
+            note = "; ".join(n for n in (note, "%s is one bore in %d walls: "
+                                         "the first is taken, they share "
+                                         "the axis" % (
+                                             text, len(found.shapes))) if n)
+        elif len(found.shapes) != 1:
+            indexed = rest.endswith("]")
             raise BridgeError(
                 "AMBIGUOUS_REF", "%s: %s names %d %ss; a constraint takes "
                 "exactly one" % (what, text, len(found.shapes), found.kind),
-                ["Add an index, such as %s[0], or use a more specific "
-                 "reference or a handle." % rest.split("[")[0]])
+                [("Take one by its handle, from find_geometry on the part "
+                  "(\"near\": [x, y, z] finds the one you mean)."
+                  if indexed else
+                  "Add an index, such as %s[0], or use a more specific "
+                  "reference or a handle." % rest)])
         local = self._on_placed(occ, part, found.shapes[0], found.kind, text)
-        return Located(occ, text, found.kind, local, None, found.via,
-                       found.note)
+        if holds is not occ and not inside:
+            local = self._on_whole(holds, occ, local, found.kind, text)
+            occ = holds
+        return Located(occ, text, found.kind, local, None, found.via, note)
+
+    @staticmethod
+    def _on_whole(whole: Occurrence, leaf: Occurrence, piece: Any,
+                  kind: str, text: str) -> Any:
+        """A face of a part inside a sub-assembly, on the body the whole
+        sub-assembly is here, which is what a constraint holds."""
+        there = whole.placement.location().Inverted().Multiplied(
+            leaf.placement.location())
+        want = piece.Moved(there)
+        spot = kernel.shape_centre(want)
+        make = kernel.faces if kind == "face" else kernel.edges
+        near = [c for c in make(whole.shape) if c.IsPartner(piece)]
+        if near:
+            hit = min(near, key=lambda c: math.dist(
+                kernel.shape_centre(c), spot))
+            if math.dist(kernel.shape_centre(hit), spot) <= 0.01:
+                return hit
+        ref = ShapeRef.capture(want, kind, 0)
+        hit = ref.resolve(whole.shape)
+        if hit is None or not ref.resolved or math.dist(
+                kernel.shape_centre(hit), spot) > 0.01:
+            raise BridgeError(
+                "STALE_COMPONENT", "%s: %s as placed here does not have the "
+                "piece %s names" % (text, whole.name, text),
+                ["Save the sub-assembly, then assembly_check() to rebuild "
+                 "this one from the files."])
+        return hit
 
     def _origin(self, occ: Occurrence, text: str, what: str) -> Located:
         from ..core.sketch import STANDARD_PLANES
@@ -897,6 +969,8 @@ def _attach(res: AssemblyResolver, ref: Any, what: str) -> Attachment:
                 ["Pick a flat face, a hole or shaft wall, or a circular "
                  "edge; find_geometry on the part lists them."])
     att.text = got.text.split("/", 1)[1] if "/" in got.text else ""
+    if got.note and getattr(res, "notes", None) is not None:
+        res.notes.append(got.note)
     return att
 
 
@@ -991,8 +1065,12 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
             "dof": {n: after.get(n) for n in names},
             "assembly": report_info(report)}
         warns: List[str] = []
+        # counted over the assembly: a joint between two parts that are
+        # both still free holds them to each other, and either can go
+        # anywhere yet
         if sum(before.get(n, 0) for n in names) == sum(
-                after.get(n, 0) for n in names):
+                after.get(n, 0) for n in names) \
+                and c.id in d.freedom().redundant:
             warns.append(
                 "%s took no freedom away: it repeats what the others "
                 "already hold, or the components were already placed "
@@ -1001,6 +1079,8 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
             warns.append("%s: %s" % (c.name, c.error))
         if warns:
             out["warnings"] = warns
+        if res.notes:
+            out["notes"] = list(dict.fromkeys(res.notes))
         out["occurrences"] = [occurrence_info(d, d.occurrence(i), after.get(
             d.occurrence(i).name)) for i in (c.a.occurrence, c.b.occurrence)
             if d.occurrence(i) is not None]

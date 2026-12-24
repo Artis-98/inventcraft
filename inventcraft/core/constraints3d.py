@@ -949,15 +949,54 @@ def _solve_group_now(placements: Dict[int, Placement],
                         rotation_matrix(x[6 * i + 3:6 * i + 6]))
         return out
 
+    # Where it was last worked out whole: a slope asks about the same place
+    # again and again with one part a hair aside, and only what holds that
+    # part has anything new to say.  On a crane of sixteen parts that is
+    # two joints out of nineteen.
+    touching: Dict[int, List[int]] = {i: [] for i in range(len(order))}
+    for k, row in enumerate(prepared):
+        for oid in {row[0].occ_a, row[0].occ_b}:
+            if oid in index:
+                touching[index[oid]].append(k)
+    last: Dict[str, Any] = {}
+
+    def one(k: int, current) -> List[float]:
+        c, ao, ad, bo, bd = prepared[k]
+        pa, Ra = current[c.occ_a]
+        pb, Rb = current[c.occ_b]
+        return _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd,
+                     _turn(c, Ra, Rb))
+
     def residuals(x: np.ndarray) -> np.ndarray:
+        if last:
+            moved = np.flatnonzero(
+                (x != last["x"]).reshape(-1, 6).any(axis=1))
+            if len(moved) == 0:
+                return last["all"].copy()
+            if len(moved) == 1:
+                i = int(moved[0])
+                current = dict(last["state"])
+                current[order[i]] = (
+                    x[6 * i:6 * i + 3],
+                    rotation_matrix(x[6 * i + 3:6 * i + 6]))
+                out, starts = last["all"].copy(), last["starts"]
+                for k in touching[i]:
+                    got = one(k, current)
+                    if len(got) != starts[k + 1] - starts[k]:
+                        break
+                    out[starts[k]:starts[k + 1]] = got
+                else:
+                    return out
+        x = x.copy()
         current = state(x)
         rows: List[float] = []
-        for c, ao, ad, bo, bd in prepared:
-            pa, Ra = current[c.occ_a]
-            pb, Rb = current[c.occ_b]
-            rows.extend(_rows(c, Ra @ ao + pa, Ra @ ad,
-                              Rb @ bo + pb, Rb @ bd, _turn(c, Ra, Rb)))
-        return np.asarray(rows, dtype=float) if rows else np.zeros(0)
+        starts = [0]
+        for k in range(len(prepared)):
+            rows.extend(one(k, current))
+            starts.append(len(rows))
+        whole = np.asarray(rows, dtype=float) if rows else np.zeros(0)
+        last.update(x=x, state=current, all=whole, starts=starts)
+        return whole.copy()
 
     span = _span(prepared, state(x0))
     weights = np.tile(
@@ -1000,8 +1039,38 @@ def _solve_group_now(placements: Dict[int, Placement],
         u = lstsq.minimise(scaled, u, max_iter)
         return u / unit
 
+    def by_degrees() -> Optional[np.ndarray]:
+        """There in small steps, each from where the last one ended: a
+        cylinder told to be 50 mm longer carries a whole crane round, and
+        taken in one leap the parts end up where no joint can bring them
+        together again. What is off at the start is let go of a share at
+        a time; a step that fails is halved."""
+        off = residuals(x0)
+        at, done, share = x0 * unit, 0.0, 0.25
+        while done < 1.0:
+            to = min(1.0, done + share)
+
+            def partly(u: np.ndarray, left: float = 1.0 - to) -> np.ndarray:
+                return scaled(u) - left * off
+            found = lstsq.minimise(partly, at, max_iter // 2)
+            if float(np.abs(partly(found)).max()) < SATISFIED:
+                at, done, share = found, to, share * 1.5
+                continue
+            share /= 2.0
+            if share < 0.03:
+                return None
+        return at / unit
+
     x = attempt(x0)
     worst = float(np.abs(residuals(x)).max())
+    if worst >= SATISFIED and len(live) > 1 and len(
+            _unsatisfied(prepared, state(x0))) == 1:
+        # it was all in order but for one thing: a value just changed
+        stepped = by_degrees()
+        if stepped is not None:
+            value = float(np.abs(residuals(stepped)).max())
+            if value < worst:
+                x, worst = stepped, value
 
     # Two faces pointing exactly away from each other are a stationary point
     # of the flush residual: turning the part either way improves it by the
@@ -1034,9 +1103,11 @@ def _solve_group_now(placements: Dict[int, Placement],
     if any(c is not unlimited(c) for c in live):
         # what a joint's stop holds is not held: it goes back the other way
         prepared = [(unlimited(row[0]),) + row[1:] for row in kept]
+        last.clear()
         final = residuals(x)
     J = lstsq.jacobian(residuals, x, final) if final.size else np.zeros((0, 0))
     prepared = kept
+    last.clear()
     report.dof = lstsq.degrees_of_freedom(J, 6 * len(order))
 
     if not report.ok:

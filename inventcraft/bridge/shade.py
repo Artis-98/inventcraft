@@ -196,18 +196,50 @@ def section_plane(spec: Any, towards: np.ndarray
     return n, at
 
 
+def decal_colours(face, picture: str, points: np.ndarray) -> np.ndarray:
+    """What a decal's picture shows at points of its face, which is flat or
+    round, its parameters running with the picture: u across, v up."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from ..core.printjoints import decal_pixels
+    s = BRepAdaptor_Surface(TopoDS.Face_s(face))
+    round_it = s.GetType() == GeomAbs_Cylinder
+    base = (s.Cylinder() if round_it else s.Plane()).Position()
+    o, x, y, z = (np.array([v.X(), v.Y(), v.Z()]) for v in (
+        base.Location(), base.XDirection(), base.YDirection(),
+        base.Direction()))
+    off = points - o
+    u0, u1 = s.FirstUParameter(), s.LastUParameter()
+    v0, v1 = s.FirstVParameter(), s.LastVParameter()
+    if round_it:
+        u = np.arctan2(off.dot(y), off.dot(x))
+        u = u0 + np.mod(u - u0 + 1e-6, 2 * math.pi) - 1e-6
+        v = off.dot(z)
+    else:
+        u, v = off.dot(x), off.dot(y)
+    got = decal_pixels(picture)
+    high, wide = got.shape[:2]
+    # the mean of what each point covers would be better; the picture is
+    # drawn twice the size and brought down, which comes to nearly that
+    col = np.clip((u - u0) / (u1 - u0) * wide, 0, wide - 1).astype(np.int64)
+    row = np.clip((v1 - v) / (v1 - v0) * high, 0, high - 1).astype(np.int64)
+    return got[row, col]
+
+
 def render_items(items: Sequence[Dict[str, Any]], direction, up,
                  size: Tuple[int, int] = (800, 600), edges: bool = True,
                  section: Any = None, highlight: Optional[Sequence] = None,
                  focus: Optional[Sequence[float]] = None, lighting="default",
                  frame: Optional[Tuple[Sequence[float], float]] = None,
-                 tags: Optional[Sequence[Dict[str, Any]]] = None
+                 tags: Optional[Sequence[Dict[str, Any]]] = None,
+                 decals: Sequence[Tuple[Any, str]] = ()
                  ) -> Tuple[bytes, Dict[str, Any]]:
     """``items`` are {shape, look} (a materials.Appearance); ``focus`` is a
     box [x0, y0, z0, x1, y1, z1] to fill the picture with; ``frame`` instead
     is what the middle of the picture looks at and how many mm high it is.
     ``tags`` are names to write on it: {name, items: [index]} for whole
-    items, or {name, shapes: [...]} for faces of them."""
+    items, or {name, shapes: [...]} for faces of them. ``decals`` are
+    pictures on faces: (the decal's own face, where it sits; image file)."""
     width, height = size
     over = 2 if width * height <= 2_200_000 else 1
     w, h = width * over, height * over
@@ -317,6 +349,37 @@ def render_items(items: Sequence[Dict[str, Any]], direction, up,
             image[shown] = CUT_FACE * (1.0 - 0.14 * stripe)[:, None]
         if edges:
             image[outlines(solid, 1.0 / scale)] *= EDGE
+
+    stuck = 0
+    for face, picture in decals:
+        try:
+            got = mesh(face, sag)
+            if got is None:
+                continue
+            p = got[0].dot(cam.T)
+            layer = Buffer(w, h)
+            layer.draw(np.column_stack((
+                (p[:, 0] - middle[0]) * scale + w / 2.0,
+                h / 2.0 - (p[:, 1] - middle[1]) * scale, p[:, 2])),
+                got[1].dot(cam.T), got[2], 0,
+                got[0].dot(cut[0]) - cut[1] if cut else None,
+                behind=solid, lift=1.0 * over / scale)
+            at = np.nonzero(layer.who >= 0)[0]
+            if not len(at):
+                continue
+            where = np.column_stack((
+                (at % w + 0.5 - w / 2.0) / scale + middle[0],
+                (h / 2.0 - at // w - 0.5) / scale + middle[1],
+                layer.depth[at] - 1.0 * over / scale)).dot(cam)
+            rgba = decal_colours(face, picture, where)
+            # as bright as white paint would be there
+            paper = light(layer.normal[at], np.array([[1, 1, 1, 0.9, 0.0]]),
+                          np.zeros(len(at), np.int64), world_up, lighting)
+            a = rgba[:, 3:]
+            image[at] = image[at] * (1 - a) + rgba[:, :3] * paper * a
+            stuck += 1
+        except Exception:                               # noqa: BLE001
+            continue
 
     through: Dict[int, List[np.ndarray]] = {}
     # see-through parts, the furthest first

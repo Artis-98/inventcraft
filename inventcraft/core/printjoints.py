@@ -1469,6 +1469,15 @@ class DecalFeature(Feature):
             v = np.cross(n, u)
             c = o + x * dx + y * dy + n * 0.02
             self.patch = decal_flat(c, u, v, w, h)
+            try:
+                over = _hangs_over(face, self.patch)
+            except Exception:                           # noqa: BLE001
+                over = 0.0
+            if over >= 0.02:
+                ctx.log.append(
+                    "%s: %d%% of the picture hangs over the edge of its "
+                    "face: make it smaller, or move it with x and y"
+                    % (self.name, round(100 * over)))
         else:
             mark = threads.mark_for_face(face)
             if mark is None:
@@ -1534,6 +1543,93 @@ def _image_aspect(path: str) -> float:
                 h, w = struct.unpack(">HH", fp.read(4))
                 return w / float(h) if h else 1.0
             fp.seek(size - 2, 1)
+
+
+def decal_pixels(path: str) -> np.ndarray:
+    """A decal's picture, top row first: red, green, blue, alpha 0..1."""
+    from PySide6.QtGui import QImage
+    image = QImage(path)
+    if image.isNull():
+        raise FeatureError("the picture %s cannot be read" % path)
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    raw = np.frombuffer(image.constBits(), np.uint8).reshape(
+        image.height(), image.bytesPerLine())[:, :image.width() * 4]
+    return raw.reshape(image.height(), image.width(), 4) / 255.0
+
+
+def decal_texture(path: str) -> str:
+    """The picture as the 3D view should be given it. What is clear in a
+    PNG is black underneath, and a soft edge blended with its neighbours
+    took that black in: the gaps between small letters filled up. So the
+    colours are carried on under the clear part. Kept in the temporary
+    folder; a picture with nothing clear in it is used as it is."""
+    import hashlib
+    import os
+    import tempfile
+    try:
+        stat = os.stat(path)
+        key = hashlib.sha1(("%s|%d|%d" % (
+            os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+            ).encode("utf-8")).hexdigest()[:20]
+        kept = os.path.join(tempfile.gettempdir(), "InventCraft decals",
+                            key + ".png")
+        if os.path.exists(kept):
+            return kept
+        rgba = decal_pixels(path)
+        alpha = rgba[..., 3]
+        if alpha.min() > 0.999:
+            return path
+        colour = rgba[..., :3] * alpha[..., None]
+        weight = alpha.copy()
+        out = np.where(alpha[..., None] > 0.004, rgba[..., :3], 0.0)
+        known = alpha > 0.004
+        # rounds of taking the mean of the neighbours that have a colour
+        for _ in range(24):
+            if known.all():
+                break
+            total, count = np.zeros_like(out), np.zeros(alpha.shape)
+            held = np.where(known[..., None], out, 0.0)
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                total += np.roll(held, (dy, dx), (0, 1))
+                count += np.roll(known, (dy, dx), (0, 1))
+            grown = ~known & (count > 0)
+            out[grown] = total[grown] / count[grown][:, None]
+            known = known | grown
+        if not known.all() and weight.sum() > 0:
+            out[~known] = colour.sum(axis=(0, 1)) / weight.sum()
+        from PySide6.QtGui import QImage
+        flat = np.ascontiguousarray(np.round(np.dstack(
+            [out, alpha]) * 255).astype(np.uint8))
+        h, w = alpha.shape
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        scratch = "%s.%d.png" % (kept[:-4], os.getpid())
+        if not QImage(flat.data, w, h, w * 4,
+                      QImage.Format.Format_RGBA8888).save(scratch):
+            return path
+        os.replace(scratch, kept)
+        return kept
+    except Exception:                                   # noqa: BLE001
+        return path
+
+
+def _hangs_over(face, patch) -> float:
+    """The share of a flat decal that is off the face it is on."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.TopAbs import TopAbs_IN, TopAbs_ON
+    from OCP.TopoDS import TopoDS
+    picture = BRepAdaptor_Surface(patch)
+    u0, u1 = picture.FirstUParameter(), picture.LastUParameter()
+    v0, v1 = picture.FirstVParameter(), picture.LastVParameter()
+    off, n = 0, 12
+    test = BRepClass_FaceClassifier()
+    for i in range(n):
+        for j in range(n):
+            test.Perform(TopoDS.Face_s(face), picture.Value(
+                u0 + (u1 - u0) * (i + 0.5) / n,
+                v0 + (v1 - v0) * (j + 0.5) / n), 0.05)
+            off += test.State() not in (TopAbs_IN, TopAbs_ON)
+    return off / float(n * n)
 
 
 def decal_flat(c, u, v, w: float, h: float):

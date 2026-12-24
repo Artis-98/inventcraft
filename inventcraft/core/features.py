@@ -598,10 +598,7 @@ def _overlaps(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
     if (ax1 < bx0 or bx1 < ax0 or ay1 < by0 or by1 < ay0
             or az1 < bz0 or bz1 < az0):
         return False
-    try:
-        return kernel.volume(kernel.boolean(a, b, "intersect")) > 1e-9
-    except Exception:
-        return True
+    return kernel.common_volume(a, b) > 1e-9
 
 
 # ==========================================================================
@@ -979,6 +976,10 @@ class SketchFeature(Feature):
     plane_ref: str = ""
     # facing the other way from that plane
     reverse_plane: bool = False
+    # what an agent called its points and curves, name -> [kind, id], so
+    # "Cut.side(c)" still means something once the file has been closed
+    names: Dict[str, List[Any]] = field(default_factory=dict, repr=False,
+                                        compare=False)
 
     def _follow_plane(self, ctx: BuildContext) -> None:
         """Sit on the plane it was started on, as that plane is now."""
@@ -1050,6 +1051,8 @@ class SketchFeature(Feature):
             d["plane_ref"] = self.plane_ref
             if self.reverse_plane:
                 d["reverse_plane"] = True
+        if self.names:
+            d["names"] = {k: list(v) for k, v in self.names.items()}
         return d
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -1060,6 +1063,9 @@ class SketchFeature(Feature):
         self.reverse_face = bool(data.get("reverse_face", False))
         self.plane_ref = str(data.get("plane_ref", ""))
         self.reverse_plane = bool(data.get("reverse_plane", False))
+        self.names = {str(k): [str(v[0]), int(v[1])] for k, v in
+                      (data.get("names") or {}).items()
+                      if isinstance(v, (list, tuple)) and len(v) == 2}
 
 
 @dataclass

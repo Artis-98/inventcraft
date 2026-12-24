@@ -1199,10 +1199,19 @@ class Viewport(QtWidgets.QWidget):
         self.redraw()
 
     @staticmethod
-    def _paint_piece(ais, piece, colour: str) -> None:
-        """One piece in a colour.  Its edges would take the colour too, and
-        go pale: they stay as every other part's are."""
+    def _paint_piece(ais, piece, colour: str, look=None) -> None:
+        """One piece in a colour, or in a whole look: a part is as shiny
+        and as dark inside a sub-assembly as placed on its own.  Its edges
+        would take the colour too, and go pale: they stay as every other
+        part's are."""
         ais.SetCustomColor(piece, _col(colour))
+        if look is not None:
+            material, base, clear = Viewport._look_material(look)
+            shading = ais.CustomAspects(piece).ShadingAspect()
+            shading.SetMaterial(material)
+            shading.SetColor(base)
+            if clear:
+                ais.SetCustomTransparency(piece, clear)
         ais.CustomAspects(piece).SetFaceBoundaryAspect(Prs3d_LineAspect(
             _col(C.material_edge), Aspect_TypeOfLine.Aspect_TOL_SOLID,
             EDGE_WIDTH))
@@ -1211,7 +1220,7 @@ class Viewport(QtWidgets.QWidget):
     def _paint_parts(ais, shape, looks) -> None:
         """Colour each part of a sub-assembly as the part itself is coloured."""
         for piece, look in Viewport._look_pieces(shape, looks):
-            Viewport._paint_piece(ais, piece, look.colour)
+            Viewport._paint_piece(ais, piece, look.colour, look)
 
     @staticmethod
     def _look_pieces(shape, looks):
@@ -2684,6 +2693,9 @@ class Viewport(QtWidgets.QWidget):
         thread = getattr(self, "_threads_by_id", {}).get(int(occurrence_id))
         if thread is not None:
             self.context.SetLocation(thread, TopLoc_Location(trsf))
+        for decal in getattr(self, "_decals_by_id", {}).get(
+                int(occurrence_id), ()):
+            self.context.SetLocation(decal, TopLoc_Location(trsf))
         self.request_frame()
         return True
 
@@ -2714,7 +2726,8 @@ class Viewport(QtWidgets.QWidget):
         # fade: they are there or not
         thread = getattr(self, "_threads_by_id", {}).get(oid)
         for face in list(getattr(self, "_texture_by_id", {}).get(
-                oid, ())) + ([thread] if thread is not None else []):
+                oid, ())) + ([thread] if thread is not None else []) + list(
+                    getattr(self, "_decals_by_id", {}).get(oid, ())):
             if opacity >= 1.0:
                 ctx.Display(face, False)
                 ctx.Deactivate(face)
@@ -3750,7 +3763,7 @@ class Viewport(QtWidgets.QWidget):
                     # one part of a sub-assembly, not all of it
                     whole = self._component_ais.get(entry[2])
                     if whole is not None:
-                        self._paint_piece(whole, entry[0], look.colour)
+                        self._paint_piece(whole, entry[0], look.colour, look)
                         self.context.Redisplay(whole, False)
                     bodies = []
                 elif len(entry) > 2:
@@ -3847,18 +3860,23 @@ class Viewport(QtWidgets.QWidget):
     def set_decals(self, decals) -> None:
         """Pictures drawn on faces: (face, image file) pairs, each a face
         built a hair off the part's, the picture stretched over its
-        parameters.  Seen and never picked, like the cosmetic threads."""
+        parameters.  Seen and never picked, like the cosmetic threads.
+        In an assembly each also says whose it is, and goes along when
+        that component is moved."""
         if not self._ready or self.context is None:
             return
+        from ..core.printjoints import decal_texture
         from OCP.AIS import AIS_TexturedShape
         from OCP.TCollection import TCollection_AsciiString
         for obj in getattr(self, "_decals", []):
             self.context.Remove(obj, False)
         self._decals = []
-        for face, image in decals or ():
+        self._decals_by_id = {}
+        for face, image, *whose in decals or ():
             try:
                 ais = AIS_TexturedShape(face)
-                ais.SetTextureFileName(TCollection_AsciiString(image))
+                ais.SetTextureFileName(TCollection_AsciiString(
+                    decal_texture(image)))
                 ais.SetTextureMapOn()
                 ais.SetTextureRepeat(False, 1.0, 1.0)
                 ais.SetTextureScale(True, 1.0, 1.0)
@@ -3870,6 +3888,21 @@ class Viewport(QtWidgets.QWidget):
                     from OCP.Graphic3d import Graphic3d_AlphaMode_MaskBlend
                     drawer = ais.Attributes()
                     drawer.SetupOwnShadingAspect()
+                    # white under the picture: the ray tracer always tints
+                    # it with the material, and a plain one is brass
+                    from OCP.Graphic3d import (
+                        Graphic3d_MaterialAspect,
+                        Graphic3d_NameOfMaterial as Named)
+                    from OCP.Quantity import Quantity_Color, Quantity_TOC_RGB
+                    paper = Graphic3d_MaterialAspect(
+                        Named.Graphic3d_NameOfMaterial_Plastered)
+                    clean = Quantity_Color(1.0, 1.0, 1.0, Quantity_TOC_RGB)
+                    paper.SetColor(clean)
+                    # how our ray tracing shader knows a decal: ink on a
+                    # face, right on it (ui/assets/shaders)
+                    paper.SetShininess(0.0123)
+                    drawer.ShadingAspect().SetMaterial(paper)
+                    drawer.ShadingAspect().SetColor(clean)
                     drawer.ShadingAspect().Aspect().SetAlphaMode(
                         Graphic3d_AlphaMode_MaskBlend, 0.05)
                 except Exception:                       # noqa: BLE001
@@ -3877,6 +3910,9 @@ class Viewport(QtWidgets.QWidget):
                 self.context.Display(ais, False)
                 self.context.Deactivate(ais)
                 self._decals.append(ais)
+                if whose:
+                    self._decals_by_id.setdefault(int(whose[0]),
+                                                  []).append(ais)
             except Exception:                           # noqa: BLE001
                 continue
         self.redraw()
