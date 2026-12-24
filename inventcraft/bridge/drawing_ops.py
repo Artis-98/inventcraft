@@ -62,7 +62,11 @@ REDRAW = {"scale", "display", "hatch", "hatch_pattern", "flat", "tangents",
           "cut", "centre", "radius", "bounded", "depth", "orientation",
           "slice", "tall", "overlays"}
 EDITABLE_NOTE = {"text", "prefix", "suffix", "offset", "axis", "size",
-                 "bold", "italic"}
+                 "bold", "italic", "precision", "tolerance", "upper",
+                 "lower", "fit", "second", "inspect"}
+NOTE_WORDS = {"tolerance": ("", "basic", "reference", "symmetric",
+                            "deviation", "limits", "fit"),
+              "second": ("", "none", *dwg.SECOND_UNITS)}
 
 
 # ---------------------------------------------------------------- helpers
@@ -413,7 +417,9 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
                            "view": view.name if view is not None else ""}
     if n.kind in (dwg.LINEAR, dwg.ALIGNED, dwg.RADIUS, dwg.DIAMETER,
                   dwg.ANGULAR, dwg.ORDINATE):
-        out["text"] = n.caption(scale)
+        out["text"] = n.caption(scale, d.styles.get("dimension"))
+        if n.inspect:
+            out["inspect"] = n.inspect
         out["value"] = _num(n.measure() / scale
                             if n.kind != dwg.ANGULAR else n.measure())
         out["anchored"] = n.tied
@@ -1614,6 +1620,10 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
                             and a.kind in (CENTRE_MARK, CENTRELINE))]
                 marks, lines = viewgen.centre_features(
                     shape, direction, up, middle, scale)
+                for centre, r in viewgen.bolt_circles(marks):
+                    made.append(Annotation(
+                        kind=CENTRE_MARK, view=v.id, points=[list(centre)],
+                        value=r, shape=dwg.RING, text=AUTO_TEXT))
                 for centre, reach in marks:
                     made.append(Annotation(
                         kind=CENTRE_MARK, view=v.id,
@@ -2085,14 +2095,22 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 raise BridgeError("BAD_OP", "an annotation takes: %s"
                                   % ", ".join(sorted(EDITABLE_NOTE)))
             for key, value in changes.items():
+                if value not in NOTE_WORDS.get(key, (value,)):
+                    raise BridgeError("BAD_VALUE", "%s is one of %s" % (
+                        key, ", ".join(w or '""' for w in NOTE_WORDS[key])))
+                if key in ("upper", "lower"):
+                    value = float(value)
+                elif key == "precision":
+                    value = int(value)
                 setattr(item, key, value)
         elif kind == "parts_list":
+            own = ("columns", "x", "y", "corner", "recurse", "heading",
+                   "title", "titles", "widths", "sort", "descending",
+                   "renumber", "heading_below", "wrap_rows")
             for key, value in changes.items():
-                if key not in ("columns", "x", "y", "corner", "recurse",
-                               "heading"):
-                    raise BridgeError("BAD_OP", "a parts list takes "
-                                      "columns, x, y, corner, recurse, "
-                                      "heading")
+                if key not in own:
+                    raise BridgeError("BAD_OP", "a parts list takes %s"
+                                      % ", ".join(own))
                 setattr(item, key, value)
         else:
             for key, value in changes.items():
@@ -2169,6 +2187,11 @@ DRAWING_TOOL_ACTIONS = {
                   "every hole's position from the datum, beside the view",
     "table": "{rows [[...]], headings? [...], title?, at? [x, y] sheet mm, "
              "its top left corner}: a table of anything",
+    "dimension_style": "{second? in|ft|cm|m or '' for none, places?, "
+                       "text_height?, arrow_size?}: every dimension of the "
+                       "drawing; one alone by edit_feature (second, "
+                       "tolerance, upper, lower, fit, precision, and inspect "
+                       "'label|100%' for one to be checked)",
     "bend_table": "{view} of a sheet metal part: its bends in brake order, "
                   "direction, angle, radius, length",
     "weld_symbols": "{view} of a frame or a welded assembly: a weld symbol "
@@ -2274,7 +2297,8 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
         return {"doc": entry.handle, "lines": report.lines()}
 
     v = None
-    if action not in ("revision", "sheet") and not (
+    if action not in ("revision", "sheet", "table",
+                      "dimension_style") and not (
             action == "sketch" and not view):
         _s, v = find_view(d, view, sh)
         _need_drawn(entry, sh, v)
@@ -2319,6 +2343,21 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                                   x=v.x + box[2] + 12.0, y=v.y + box[3])
             d.add_parts_list(sh, table)
             made.append(table)
+        elif action == "dimension_style":
+            style = d.styles.setdefault("dimension", dwg.Style("Dimension",
+                                                               0.25))
+            if str(args.get("second", "") or "") not in (
+                    "", *dwg.SECOND_UNITS):
+                raise BridgeError("BAD_VALUE", "second is in, ft, cm, m or "
+                                  "empty")
+            if "second" in args:
+                style.second = str(args["second"] or "")
+            if args.get("places") is not None:
+                style.second_places = max(0, min(6, int(args["places"])))
+            for key in ("text_height", "arrow_size"):
+                if args.get(key) is not None:
+                    setattr(style, key, max(0.5, float(args[key])))
+            made.append(style)
         elif action == "table":
             rows = args.get("rows")
             if not isinstance(rows, list) or not all(

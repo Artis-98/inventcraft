@@ -1374,7 +1374,8 @@ def _annotation(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         return
     if view.breaks:
         # drawn where the broken view puts it, reading the true value
-        note = dwg.broken_note(note, view, doc.view_scale(sheet, view))
+        note = dwg.broken_note(note, view, doc.view_scale(sheet, view),
+                               doc.styles.get("dimension"))
     style = doc.styles.get("dimension", dwg.Style())
     colour = SICK if note.sick else (SELECTED if selected
                                      else style.colour)
@@ -1436,16 +1437,82 @@ def _ordinate(painter, doc, sheet, view, note, layout, at, colour) -> None:
             QtCore.QPointF(*at((p[0] + way[0] * gap, p[1] + way[1] * gap))),
             QtCore.QPointF(*at(end)))
     scale = doc.view_scale(sheet, view)
-    text = note.caption(scale)
+    text = note.caption(scale, style, boxed=True)
     reach = len(text) * _size(style, note) * 0.32 + 1.0
     if note.axis == "x":
-        _text(painter, layout, text, view.x + end[0] - 0.4,
+        _dim_text(painter, layout, note, style, text, view.x + end[0] - 0.4,
               view.y + end[1] + way[1] * reach, _size(style, note),
               align="centre", colour=colour, turn=90.0)
     else:
-        _text(painter, layout, text, view.x + end[0] + way[0] * reach,
+        _dim_text(painter, layout, note, style, text, view.x + end[0] + way[0] * reach,
               view.y + end[1] - _size(style, note) * 0.4,
               _size(style, note), align="centre", colour=colour)
+
+
+def _dim_text(painter, layout, note, style, words, x, y, size,
+              align="centre", colour=None, turn=0.0) -> None:
+    """A dimension's value, and what goes round it: the box of a basic
+    size, and the rounded frame of one to be inspected, its label on one
+    side and how often on the other, a bar between."""
+    if not words:
+        return
+    label, _bar, rate = (note.inspect or "").partition("|")
+    basic = note.tolerance == "basic" and not note.text
+    if not note.inspect and not basic:
+        _text(painter, layout, words, x, y, size, align=align, colour=colour,
+              turn=turn)
+        return
+    pad = size * 0.45
+    cells = [c for c in (label.strip(), words, rate.strip())
+             if c] if note.inspect else [words]
+    wide = [_words_wide(painter, layout, c, size) + 2 * pad for c in cells]
+    whole = sum(wide)
+    main = cells.index(words, 1 if note.inspect and label.strip() else 0)
+    # the value stays where it would be, what is round it grows out of it
+    before = sum(wide[:main])
+    left = {"left": -pad - before + (before + pad if align == "left"
+                                     and note.kind in (RADIUS, DIAMETER)
+                                     else 0.0),
+            "right": -whole + pad}.get(align, -wide[main] / 2.0 - before)
+    if note.kind == dwg.ORDINATE:
+        left = -whole / 2.0
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+
+    def on(dx, dy):
+        return QtCore.QPointF(*layout.to_device(x + dx * c - dy * s,
+                                                y + dx * s + dy * c))
+    if note.kind not in (RADIUS, DIAMETER, dwg.ORDINATE):
+        # lifted, so the frame stands on the dimension line, not across it
+        x, y = x - s * size * 0.35, y + c * size * 0.35
+    low, high = -size * 0.42, size * 1.36
+    at = left
+    for n, (cell, w) in enumerate(zip(cells, wide)):
+        middle = at + w / 2.0
+        _text(painter, layout, cell, x + middle * c, y + middle * s, size,
+              align="centre", colour=colour, turn=turn)
+        at += w
+        painter.setPen(_pen(layout, style, colour=colour))
+        if n < len(cells) - 1:
+            painter.drawLine(on(at, low), on(at, high))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    if note.inspect:
+        r = (high - low) / 2.0
+        mid = (high + low) / 2.0
+        r_in = min(r, whole / 2.0)
+        ring = [on(left + r_in * 0.9 + r_in * math.cos(math.radians(v)),
+                   mid + r * math.sin(math.radians(v)))
+                for v in range(90, 271, 15)]
+        ring += [on(left + whole - r_in * 0.9 + r_in * math.cos(
+            math.radians(v)), mid + r * math.sin(math.radians(v)))
+            for v in range(-90, 91, 15)]
+        painter.drawPolygon(QtGui.QPolygonF(ring))
+    if basic:
+        a = left + before if note.inspect else left
+        w = wide[main] if note.inspect else whole
+        k = size * 0.14 if note.inspect else 0.0
+        painter.drawPolygon(QtGui.QPolygonF([
+            on(a + k, low + k), on(a + w - k, low + k),
+            on(a + w - k, high - k), on(a + k, high - k)]))
 
 
 def _size(style, note) -> float:
@@ -1497,7 +1564,8 @@ def _linear(painter, doc, sheet, view, note, layout, at, colour) -> None:
     lift = math.radians(angle + 90.0)
     # the points are in the view's own millimetres; text is placed on the
     # sheet, so it has to be carried across like every line above it
-    _text(painter, layout, note.caption(scale),
+    _dim_text(painter, layout, note, style, note.caption(
+        scale, style, boxed=True),
           view.x + label[0] + math.cos(lift) * 1.2,
           view.y + label[1] + math.sin(lift) * 1.2,
           _size(style, note), align="centre", colour=colour, turn=angle)
@@ -1515,7 +1583,8 @@ def _radial(painter, doc, sheet, view, note, layout, at, colour) -> None:
     _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
                 layout.pen_width(style.arrow_size) * 1.4)
     scale = doc.view_scale(sheet, view)
-    _text(painter, layout, note.caption(scale),
+    _dim_text(painter, layout, note, style, note.caption(
+        scale, style, boxed=True),
           view.x + rim[0] + ox, view.y + rim[1] + oy + 1.2,
           _size(style, note), align="left", colour=colour)
 
@@ -1552,7 +1621,8 @@ def _angular(painter, doc, sheet, view, note, layout, at, colour) -> None:
     painter.drawPath(path)
 
     mid = start + sweep / 2.0
-    _text(painter, layout, note.caption(1.0),
+    _dim_text(painter, layout, note, style, note.caption(
+        1.0, boxed=True),
           view.x + vertex[0] + math.cos(mid) * (radius + 3.0),
           view.y + vertex[1] + math.sin(mid) * (radius + 3.0),
           _size(style, note), align="centre", colour=colour)
@@ -1600,7 +1670,8 @@ def _between_lines(painter, doc, view, note, layout, at, colour) -> None:
                    math.cos(angle) * turn * math.copysign(1.0, sweep))
         _arrow_head(painter, tip, -tangent[0], tangent[1], size)
     middle = start + sweep / 2.0
-    _text(painter, layout, note.caption(1.0),
+    _dim_text(painter, layout, note, style, note.caption(
+        1.0, boxed=True),
           view.x + vertex[0] + math.cos(middle) * (radius + 3.5),
           view.y + vertex[1] + math.sin(middle) * (radius + 3.5),
           _size(style, note), align="centre", colour=colour)
@@ -1973,6 +2044,11 @@ def _centre_mark(painter, doc, note, layout, at, colour) -> None:
                          QtCore.QPointF(*at(note.points[1])))
         return
     centre = note.points[0]
+    if note.shape == dwg.RING:
+        r = note.value * layout.scale
+        painter.setBrush(QtCore.Qt.NoBrush)
+        painter.drawEllipse(QtCore.QPointF(*at(centre)), r, r)
+        return
     reach = max(3.0, note.value or 6.0)
     for dx, dy in ((reach, 0.0), (0.0, reach)):
         painter.drawLine(

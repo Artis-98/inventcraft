@@ -517,6 +517,11 @@ class SheetCanvas(QtWidgets.QWidget):
                     segments = [(note.points[0], note.points[1])]
                 else:
                     c = note.points[0]
+                    if note.shape == dwg.RING:
+                        if abs(math.dist(local, c[:2]) - note.value) \
+                                < tolerance * 1.2:
+                            return note.id
+                        continue
                     reach = max(3.0, note.value or 6.0)
                     segments = [((c[0] - reach, c[1]), (c[0] + reach, c[1])),
                                 ((c[0], c[1] - reach), (c[0], c[1] + reach))]

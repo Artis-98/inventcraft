@@ -171,6 +171,21 @@ class PrecisionBox(QtWidgets.QComboBox):
         self.setCurrentIndex(max(0, min(self.count() - 1, int(value) + 1)))
 
 
+def second_box(value: str, own: bool = False) -> QtWidgets.QComboBox:
+    """The second unit lengths are given in, in brackets after them: the
+    drawing's, or with ``own`` one dimension's."""
+    box = QtWidgets.QComboBox()
+    box.setToolTip("Every length again in brackets: 25.4 [1.000 in]")
+    if own:
+        box.addItem("By Style", "")
+    box.addItem("None", "none" if own else "")
+    for unit, name in (("in", "Inches"), ("ft", "Feet"),
+                       ("cm", "Centimetres"), ("m", "Metres")):
+        box.addItem(name, unit)
+    box.setCurrentIndex(max(0, box.findData(value)))
+    return box
+
+
 HOLE_FITS = ("H6", "H7", "H8", "H9", "H11", "G7", "F8", "E9", "D10", "JS7",
              "K7", "M7", "N7", "P7", "R7", "S7")
 SHAFT_FITS = tuple(f.lower() for f in (
@@ -302,6 +317,8 @@ class DimensionDialog(DrawForm):
         self.precision = PrecisionBox(note.precision)
         form.add("Decimals", self.precision)
         form.add("Text height", self.height)
+        self.second = second_box(note.second, True)
+        form.add("Second unit", self.second)
         style = QtWidgets.QPushButton("Style of every dimension...")
         style.setAutoDefault(False)
         style.setToolTip("The drawing's dimension style: text height, "
@@ -311,7 +328,31 @@ class DimensionDialog(DrawForm):
         lay.addWidget(form)
         lay.addStretch(1)
         tabs.addTab(page, "Appearance")
+
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        self.inspected = QtWidgets.QCheckBox(
+            "To be checked when the part is made")
+        self.inspected.setChecked(bool(note.inspect))
+        lay.addWidget(self.inspected)
+        form = self.inspect_rows = FormRows()
+        label, _bar, rate = (note.inspect or "|100%").partition("|")
+        self.inspect_label = QtWidgets.QLineEdit(label)
+        self.inspect_label.setPlaceholderText("A, 1 or nothing")
+        self.inspect_rate = QtWidgets.QComboBox()
+        self.inspect_rate.setEditable(True)
+        self.inspect_rate.addItems(["100%", "50%", "10%", "First piece", ""])
+        self.inspect_rate.setEditText(rate)
+        form.add("Label", self.inspect_label)
+        form.add("How many", self.inspect_rate)
+        lay.addWidget(form)
+        lay.addStretch(1)
+        tabs.addTab(page, "Inspection")
         self.finish()
+        self.inspected.toggled.connect(lambda _on: self._show())
+        self.inspect_label.textChanged.connect(lambda _t: self._show())
+        self.inspect_rate.editTextChanged.connect(lambda _t: self._show())
+        self.second.currentIndexChanged.connect(lambda _i: self._show())
 
         for widget in (self.words, self.shown):
             widget.textChanged.connect(lambda _t: self._show())
@@ -353,6 +394,11 @@ class DimensionDialog(DrawForm):
         note.lower = self.lower.value()
         note.fit = self.fit_text()
         note.precision = self.precision.value()
+        note.second = self.second.currentData() or ""
+        note.inspect = "%s|%s" % (
+            self.inspect_label.text().strip().replace("|", "/"),
+            self.inspect_rate.currentText().strip().replace("|", "/")) \
+            if self.inspected.isChecked() else ""
 
     def _show(self) -> None:
         import copy
@@ -364,9 +410,16 @@ class DimensionDialog(DrawForm):
         rows.set_visible(self.lower, method in ("deviation", "limits"))
         for box in (self.hole, self.shaft):
             rows.set_visible(box, method == "fit")
+        for box in (self.inspect_label, self.inspect_rate):
+            self.inspect_rows.set_visible(box, self.inspected.isChecked())
         trial = copy.copy(self.note)
         self._settled(trial)
-        self.preview.setText(trial.caption(self.scale))
+        words = trial.caption(self.scale, self.doc.styles.get("dimension"))
+        if trial.inspect:
+            label, _bar, rate = trial.inspect.partition("|")
+            words = "( %s )" % "  |  ".join(t for t in (label, words, rate)
+                                            if t)
+        self.preview.setText(words)
 
     def _part(self):
         """The part this dimension's view draws, opened."""
@@ -433,11 +486,23 @@ class DimensionDialog(DrawForm):
             spin.setValue(value)
             form.addRow(label, spin)
             spins.append(spin)
+        second = second_box(style.second)
+        places = QtWidgets.QSpinBox()
+        places.setRange(0, 6)
+        places.setValue(style.second_places)
+        places.setSuffix(" decimals")
+        form.addRow("Second unit", second)
+        form.addRow("", places)
+        places.setEnabled(bool(style.second))
+        second.currentIndexChanged.connect(
+            lambda _i: places.setEnabled(bool(second.currentData())))
         box.finish()
         if box.exec() == QtWidgets.QDialog.Accepted:
             self.doc.push_undo()
             (style.text_height, style.arrow_size,
              style.line_width) = (s.value() for s in spins)
+            style.second = second.currentData() or ""
+            style.second_places = places.value()
             self.doc.styles["dimension"] = style
             self.doc.modified = True
 
@@ -1643,6 +1708,75 @@ class PlaceViewForm(DrawForm):
     def reject(self) -> None:
         # Cancel ends the command, and with it this window
         self.tool.controller.end_placement()
+
+
+class CentrelinesDialog(DrawForm):
+    """Automated Centerlines: which of the sheet's views, and what on them
+    is marked."""
+
+    KEPT = {"holes": True, "sides": True, "rings": True, "smallest": 0.0,
+            "largest": 0.0, "past": 2.0}
+
+    def __init__(self, parent, views, picked=()) -> None:
+        super().__init__(parent, "Automated Centerlines",
+                         "Tick the views to do. Run again, the lines follow "
+                         "the model", "an_centreline")
+        kept = CentrelinesDialog.KEPT
+        box, inner = group("Views")
+        self.views = QtWidgets.QListWidget()
+        self.views.setMinimumSize(250, 120)
+        for view in views:
+            item = QtWidgets.QListWidgetItem(view.label)
+            item.setData(QtCore.Qt.UserRole, view.id)
+            item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
+            item.setCheckState(
+                QtCore.Qt.Checked if view.id in picked or len(views) == 1
+                else QtCore.Qt.Unchecked)
+            self.views.addItem(item)
+        inner.addWidget(self.views)
+        self.root.addWidget(box)
+        box, inner = group("What gets one")
+        self.holes = QtWidgets.QCheckBox("Round features seen end on")
+        self.sides = QtWidgets.QCheckBox("Round features seen from the side")
+        self.rings = QtWidgets.QCheckBox("Rings of three or more holes")
+        for name in ("holes", "sides", "rings"):
+            getattr(self, name).setChecked(kept[name])
+            inner.addWidget(getattr(self, name))
+        self.holes.toggled.connect(self.rings.setEnabled)
+        self.rings.setEnabled(self.holes.isChecked())
+        self.root.addWidget(box)
+        box, inner = group("Size")
+        self.smallest, self.largest, self.past = (
+            QtWidgets.QDoubleSpinBox() for _ in range(3))
+        for spin, value, most in ((self.smallest, kept["smallest"], 1e5),
+                                  (self.largest, kept["largest"], 1e5),
+                                  (self.past, kept["past"], 50.0)):
+            spin.setRange(0.0, most)
+            spin.setSuffix(" mm")
+            spin.setValue(value)
+        self.smallest.setSpecialValueText("Any")
+        self.largest.setSpecialValueText("Any")
+        line = QtWidgets.QHBoxLayout()
+        line.addLayout(labelled("From across", self.smallest))
+        line.addLayout(labelled("To across", self.largest))
+        line.addLayout(labelled("Past the edge", self.past))
+        inner.addLayout(line)
+        self.root.addWidget(box)
+        self.finish()
+
+    def chosen(self) -> List[int]:
+        return [self.views.item(i).data(QtCore.Qt.UserRole)
+                for i in range(self.views.count())
+                if self.views.item(i).checkState() == QtCore.Qt.Checked]
+
+    def options(self) -> Dict[str, Any]:
+        out = {"holes": self.holes.isChecked(),
+               "sides": self.sides.isChecked(),
+               "rings": self.rings.isChecked() and self.holes.isChecked(),
+               "smallest": self.smallest.value(),
+               "largest": self.largest.value(), "past": self.past.value()}
+        CentrelinesDialog.KEPT = dict(out)
+        return out
 
 
 class BreakForm(DrawForm):

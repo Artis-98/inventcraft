@@ -27,7 +27,7 @@ from . import drawingexport, i18n, icons
 from .drawing_browser import DrawingBrowser
 from .drawing_forms import (                              # noqa: F401
     DimensionDialog, GENERAL_TOLERANCES, PartsListDialog,
-    OverlayDialog, RevisionTableDialog, SheetDialog, TableDialog,
+    CentrelinesDialog, OverlayDialog, RevisionTableDialog, SheetDialog, TableDialog,
     TablePlacer, ViewDialog,
     bottom_row,
 )
@@ -1701,7 +1701,40 @@ class DrawingController(QtCore.QObject):
             "%d centre mark(s) and %d centre line(s) on %s."
             % (marks, lines, view.name))
 
-    def _place_centres(self, doc, sheet, view) -> Tuple[int, int]:
+    def pick_centrelines(self) -> None:
+        """The ribbon's Automated Centerlines: the views to do, ticked, the
+        selected ones to begin with, and what on them is marked."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        views = [v for v in sheet.views if v.projection is not None
+                 and v.projection.ok] if sheet else []
+        if not views:
+            self._complain("The sheet has no view that has been drawn.")
+            return
+        dialog = CentrelinesDialog(self.host, views,
+                                   self.canvas.selected_views)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        chosen, options = dialog.chosen(), dialog.options()
+        if not chosen:
+            self._complain("No view was ticked.")
+            return
+        doc.push_undo()
+        marks = lines = 0
+        for view in views:
+            if view.id in chosen:
+                m, n = self._place_centres(doc, sheet, view, **options)
+                marks, lines = marks + m, lines + n
+        doc.modified = True
+        self.canvas.update()
+        self.host.update_title()
+        self.host.status_message.setText(
+            "%d centre mark(s) and %d centre line(s) on %d view(s)."
+            % (marks, lines, len(chosen)))
+
+    def _place_centres(self, doc, sheet, view, holes=True, sides=True,
+                       rings=False, smallest=0.0, largest=0.0, past=2.0
+                       ) -> Tuple[int, int]:
         """A view's automated centre marks and lines, put there again:
         a mark on every hole and boss seen end on, a line down every one
         seen from the side.  No undo step of its own."""
@@ -1716,7 +1749,13 @@ class DrawingController(QtCore.QObject):
                     and a.kind in (dwg.CENTRE_MARK, dwg.CENTRELINE))]
         marks, lines = viewgen.centre_features(
             shape, direction, up, view.projection.centre,
-            doc.view_scale(sheet, view))
+            doc.view_scale(sheet, view), past, smallest, largest)
+        found = viewgen.bolt_circles(marks) if rings else []
+        marks, lines = marks if holes else [], lines if sides else []
+        for (x, y), r in found:
+            doc.add_annotation(sheet, Annotation(
+                kind=dwg.CENTRE_MARK, view=view.id, points=[[x, y]],
+                value=float(r), shape=dwg.RING, text=self.AUTO))
         for (x, y), reach in marks:
             doc.add_annotation(sheet, Annotation(
                 kind=dwg.CENTRE_MARK, view=view.id, points=[[x, y]],

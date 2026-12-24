@@ -475,15 +475,45 @@ def round_features(shape, direction, up, middle=(0.0, 0.0),
     return [(centre, r, len(seen)) for centre, r, seen in turned.values()]
 
 
+def bolt_circles(marks, scale: float = 1.0):
+    """The rings holes of one size stand on, three or more, evenly spaced:
+    ``[((x, y), radius)]`` on the view's paper, from its centre marks."""
+    out = []
+    sizes: Dict[float, List] = {}
+    for centre, reach in marks:
+        sizes.setdefault(round(reach, 3), []).append(centre)
+    for spots in sizes.values():
+        n = len(spots)
+        if n < 3 or n > 200:
+            continue
+        cx = sum(p[0] for p in spots) / n
+        cy = sum(p[1] for p in spots) / n
+        away = [math.dist(p, (cx, cy)) for p in spots]
+        r = sum(away) / n
+        if r < 1e-6 or max(abs(a - r) for a in away) > 0.01 * scale + 1e-3:
+            continue
+        turns = sorted(math.degrees(math.atan2(p[1] - cy, p[0] - cx)) % 360
+                       for p in spots)
+        steps = [(b - a) % 360 for a, b in zip(turns, turns[1:]
+                                               + [turns[0] + 360])]
+        # four in a rectangle stand on a ring too, but nobody drew one
+        if max(steps) - min(steps) < 0.5:
+            out.append(((cx, cy), r))
+    return out
+
+
 def centre_features(shape, direction, up, middle=(0.0, 0.0),
-                    scale: float = 1.0, overhang: float = 2.0):
+                    scale: float = 1.0, overhang: float = 2.0,
+                    smallest: float = 0.0, largest: float = 0.0):
     """Inventor's Automated Centerlines for one view: a centre mark on
     every hole and round boss seen end on, and a centre line down every
     one seen from the side.
 
     Returns ``(marks, lines)``: marks as ((x, y), half length) on the
     view's paper, lines as two points on it, each run ``overhang``
-    millimetres past what it marks, as a drawing has them.
+    millimetres past what it marks, as a drawing has them.  Only what is
+    between ``smallest`` and ``largest`` across, in the part's own
+    millimetres; 0 is no limit.
     """
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cylinder
@@ -518,6 +548,9 @@ def centre_features(shape, direction, up, middle=(0.0, 0.0),
         loc = axis.Location()
         loc = (loc.X(), loc.Y(), loc.Z())
         r = cylinder.Radius() * scale
+        across = cylinder.Radius() * 2.0
+        if across < smallest - 1e-6 or 0 < largest < across - 1e-6:
+            continue
         along = sum(a[i] * d[i] for i in range(3))
         if abs(along) > 0.999:
             centre = paper(loc)

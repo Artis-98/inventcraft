@@ -46,6 +46,15 @@ ICONS = {
     + '<path d="M16.6 4.2A9 9 0 0 1 20.6 10.4" fill="none" stroke="#c8402f" '
       'stroke-width="1.6" stroke-linecap="round"/>'
     + line("M18.6 8.9L20.7 11L22 8.4", "#c8402f", 1.6),
+    # three holes on a ring, all marked at once
+    "an_autocentre": '<circle cx="12" cy="12" r="7" fill="none" stroke="%s" '
+                     'stroke-width="1.5" stroke-dasharray="3.6 1.5 0.7 1.5"/>'
+                     % GOLD
+    + "".join('<circle cx="%g" cy="%g" r="2.9" fill="#ffffff" stroke="%s" '
+              'stroke-width="1.6"/>' % (x, y, INK)
+              + line("M%g %gH%gM%g %gV%g" % (x - 1.4, y, x + 1.4, x, y - 1.4,
+                                              y + 1.4), GOLD, 1.1)
+              for x, y in ((12, 4.6), (5.6, 15.6), (18.4, 15.6))),
     # a table of anything
     "general_table": rect(2.6, 3.4, 18.8, 4.6, GOLD, 0.6)
     + '<rect x="2.6" y="3.4" width="18.8" height="17.2" rx="1" fill="none" '

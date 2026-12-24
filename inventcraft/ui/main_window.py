@@ -1608,6 +1608,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("an_centremark", "Center Mark",
                         "Click a circle or an arc to mark its centre"
                         ).clicked.connect(ui.add_centre_mark)
+        panel.add_small("an_autocentre", "Automated Centerlines",
+                        "Centre marks and lines on the round features of the "
+                        "views you tick"
+                        ).clicked.connect(ui.pick_centrelines)
         panel.add_small("an_bisector", "Centerline Bisector",
                         "Click two lines for the centre line between them"
                         ).clicked.connect(ui.add_bisector)

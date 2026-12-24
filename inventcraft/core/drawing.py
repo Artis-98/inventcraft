@@ -229,11 +229,18 @@ class Style:
     text_height: float = 3.5
     arrow_size: float = 3.0
     colour: str = "#101010"
+    # dimensions: a second unit in brackets after every length, "" for
+    # none, and how many decimals it is given to
+    second: str = ""
+    second_places: int = 3
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "line_width": self.line_width,
                 "text_height": self.text_height, "arrow_size": self.arrow_size,
-                "colour": self.colour}
+                "colour": self.colour,
+                **({"second": self.second,
+                    "second_places": self.second_places}
+                   if self.second else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Style":
@@ -242,7 +249,13 @@ class Style:
                    line_width=float(d.get("line_width", base.line_width)),
                    text_height=float(d.get("text_height", base.text_height)),
                    arrow_size=float(d.get("arrow_size", base.arrow_size)),
-                   colour=str(d.get("colour", base.colour)))
+                   colour=str(d.get("colour", base.colour)),
+                   second=str(d.get("second", "") or ""),
+                   second_places=int(d.get("second_places", 3)))
+
+
+# the units a length can be given in besides millimetres
+SECOND_UNITS = {"in": 25.4, "ft": 304.8, "cm": 10.0, "m": 1000.0}
 
 
 def default_styles() -> Dict[str, Style]:
@@ -1311,17 +1324,16 @@ def break_lines(view):
     return out
 
 
-def broken_note(note: "Annotation", view, scale: float) -> "Annotation":
+def broken_note(note: "Annotation", view, scale: float,
+                style=None) -> "Annotation":
     """An annotation as it is drawn on a broken view: its points moved
     with the drawing, its value still the true one."""
-    import copy
-
     if not getattr(view, "breaks", None):
         return note
     out = copy.copy(note)
     out.points = [list(shown(view, p)) + list(p[2:]) for p in note.points]
     if note.kind in DIMENSIONS and not note.text:
-        out.text = note.caption(scale)
+        out.text = note.caption(scale, style)
         out.prefix = out.suffix = ""
     return out
 
@@ -1570,6 +1582,9 @@ ANNOTATION_LABELS = {
     TOOL: "Tool Picture",
 }
 
+# a centre mark that is the ring holes stand on, its value the radius
+RING = "ring"
+
 DIMENSIONS = (LINEAR, ALIGNED, ANGULAR, RADIUS, DIAMETER, ORDINATE)
 
 
@@ -1654,6 +1669,12 @@ class Annotation:
     upper: float = 0.0
     lower: float = 0.0
     fit: str = ""
+    # its own second unit: "" as the dimension style has it, "none" for
+    # none here, or one of SECOND_UNITS
+    second: str = ""
+    # to be checked when the part is made: drawn in a rounded frame with a
+    # label before it and how often after it, "A|100%"; "|" for a bare one
+    inspect: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         extra = {"retrieved": self.retrieved} if self.retrieved else {}
@@ -1665,6 +1686,10 @@ class Annotation:
             extra["scale"] = self.scale
         if self.precision >= 0:
             extra["precision"] = self.precision
+        if self.second:
+            extra["second"] = self.second
+        if self.inspect:
+            extra["inspect"] = self.inspect
         if self.box:
             extra["box"] = [float(v) for v in self.box[:2]]
         if self.valign != "top":
@@ -1726,7 +1751,9 @@ class Annotation:
                    tolerance=str(d.get("tolerance", "") or ""),
                    upper=float(d.get("upper", 0.0) or 0.0),
                    lower=float(d.get("lower", 0.0) or 0.0),
-                   fit=str(d.get("fit", "") or ""))
+                   fit=str(d.get("fit", "") or ""),
+                   second=str(d.get("second", "") or ""),
+                   inspect=str(d.get("inspect", "") or ""))
 
     @property
     def anchored(self) -> bool:
@@ -1788,10 +1815,29 @@ class Annotation:
                                                ax * bx + ay * by)))
         return 0.0
 
-    def caption(self, scale: float = 1.0) -> str:
-        """The text drawn, measured back to model size."""
+    def caption(self, scale: float = 1.0, style: Optional[Style] = None,
+                boxed: bool = False) -> str:
+        """The text drawn, measured back to model size, with the second
+        unit ``style`` asks for after it.  ``boxed`` leaves out the
+        brackets of a basic size, for whoever draws its box instead."""
         if self.text:
             return self.text
+        words = self._said(scale, boxed)
+        unit = self.second or (style.second if style is not None else "")
+        if unit not in SECOND_UNITS or self.kind not in (
+                LINEAR, ALIGNED, ORDINATE, RADIUS, DIAMETER):
+            return words
+        per = SECOND_UNITS[unit]
+        other = copy.copy(self)
+        other.prefix = other.suffix = other.fit = ""
+        other.precision = style.second_places if style is not None else 3
+        other.upper, other.lower = self.upper / per, self.lower / per
+        if other.tolerance in ("basic", "reference", "fit"):
+            other.tolerance = ""
+        return "%s [%s %s]" % (words, other._said(
+            (scale or 1.0) * per).lstrip("R\u2300"), unit)
+
+    def _said(self, scale: float, boxed: bool = False) -> str:
         if self.kind == BALLOON:
             return str(self.item) if self.item else "?"
         raw = self.measure() / (scale or 1.0)
@@ -1807,7 +1853,7 @@ class Annotation:
             # the two limits in place of the value, the larger first
             number = "%s/%s" % (self._number(raw + self.upper),
                                 self._number(raw - abs(self.lower)))
-        elif self.tolerance == "basic":
+        elif self.tolerance == "basic" and not boxed:
             number = "[%s]" % number
         elif self.tolerance == "reference":
             number = "(%s)" % number
