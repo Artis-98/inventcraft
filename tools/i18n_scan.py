@@ -112,7 +112,7 @@ def sentence(text):
 
 def scan(root):
     out = {}
-    for folder in ("ui", "core"):
+    for folder in ("ui", "core", "simulation"):
         for at, _dirs, names in os.walk(os.path.join(root, "inventcraft",
                                                      folder)):
             for name in sorted(names):
