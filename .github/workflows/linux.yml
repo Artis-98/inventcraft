@@ -81,7 +81,7 @@ jobs:
         include: ${{ fromJSON(inputs.arch == 'aarch64' && '[{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]' || inputs.arch == 'x86_64' && '[{"arch":"x86_64","runner":"ubuntu-22.04"}]' || '[{"arch":"x86_64","runner":"ubuntu-22.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.arch == 'aarch64' }}
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,6 +121,8 @@ jobs:
 
       - name: Window tests (for information)
         continue-on-error: true
+        # so many by now that they could eat the time the build needs
+        timeout-minutes: 40
         env:
           QT_QPA_PLATFORM: xcb
         run: xvfb-run -a -s "-screen 0 1600x1000x24" python tests/run.py -j 2
