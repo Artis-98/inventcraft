@@ -1213,6 +1213,8 @@ class Generator:
         the whole reason they are written out at all.
         """
         for table in sheet.parts_lists:
+            if table.kind == drawing.TABLE:
+                continue            # what was typed into it stands
             view = sheet.view(table.view) or sheet.base_view()
             if view is None:
                 table.error = "it has no view to list"
@@ -1235,6 +1237,7 @@ class Generator:
                 table.rows = bom.rows_for(entry[1], folder, self.library,
                                           table.recurse,
                                           mass="mass" in table.columns)
+                table.arrange()
                 table.error = ""
             except Exception as exc:
                 table.error = str(exc)

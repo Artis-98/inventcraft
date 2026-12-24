@@ -1705,6 +1705,7 @@ def drawing_image(ws: Workspace, doc: str = "", file: str = "",
 def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
                        balloons: bool = True, columns: Any = None,
                        recurse: bool = False, sheet: str = "",
+                       options: Any = None,
                        dry_run: bool = False,
                        expected_revision: Optional[int] = None
                        ) -> Dict[str, Any]:
@@ -1738,10 +1739,22 @@ def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
         raise BridgeError("BAD_VALUE", "columns come from %s, or prop:<name> "
                           "for a property of the parts' own"
                           % ", ".join(core_bom.DEFAULT_WIDTHS))
+    options = options or {}
+    kinds = {"title": str, "titles": dict, "widths": dict, "sort": str,
+             "heading_below": bool, "descending": bool, "renumber": bool,
+             "wrap_rows": int}
+    for key, value in (options.items() if isinstance(options, dict)
+                       else [("options", options)]):
+        if not isinstance(value, kinds.get(key, ())):
+            raise BridgeError("BAD_VALUE", "options are %s" % ", ".join(
+                "%s (%s)" % (k, t.__name__) for k, t in kinds.items()))
 
     def mutate():
         model = d.view_model(sh, v)
         table = PartsList(view=model.id if model else v.id, recurse=recurse)
+        for key, value in options.items():
+            setattr(table, key, {k: float(w) for k, w in value.items()}
+                    if key == "widths" else value)
         if columns:
             table.columns = list(columns)
         frame = frame_of(d, sh)
@@ -2154,6 +2167,8 @@ DRAWING_TOOL_ACTIONS = {
                       "corner and a note per hole size, kept on the sheet",
     "hole_table": "{view, datum? [x, y] view mm, default the lower left}: "
                   "every hole's position from the datum, beside the view",
+    "table": "{rows [[...]], headings? [...], title?, at? [x, y] sheet mm, "
+             "its top left corner}: a table of anything",
     "bend_table": "{view} of a sheet metal part: its bends in brake order, "
                   "direction, angle, radius, length",
     "weld_symbols": "{view} of a frame or a welded assembly: a weld symbol "
@@ -2302,6 +2317,20 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
                                   datum=[float(datum[0]), float(datum[1])],
                                   datum_corner=corner, corner="top-left",
                                   x=v.x + box[2] + 12.0, y=v.y + box[3])
+            d.add_parts_list(sh, table)
+            made.append(table)
+        elif action == "table":
+            rows = args.get("rows")
+            if not isinstance(rows, list) or not all(
+                    isinstance(r, (list, tuple)) for r in rows) or not rows:
+                raise BridgeError("BAD_VALUE", "rows: a list of rows, each "
+                                  "a list of cells")
+            width, height = sh.extent()
+            spot = _at(args.get("at"), "at") or (width / 3.0, height * 0.7)
+            table = dwg.PartsList.of_cells(
+                list(args.get("headings") or []), rows,
+                title=str(args.get("title", "") or ""),
+                row_height=7.0, x=spot[0], y=spot[1])
             d.add_parts_list(sh, table)
             made.append(table)
         elif action == "bend_table":

@@ -172,6 +172,8 @@ class DrawingBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             child = QtWidgets.QTreeWidgetItem(
                 item, ["Hole Table   %d hole(s)" % len(table.rows)
                        if table.kind == "holes" else
+                       (table.title or "Table") + "   %d row(s)"
+                       % len(table.rows) if table.kind == dwg.TABLE else
                        "Parts List   %d item(s)" % len(table.rows)])
             child.setData(0, ROLE_KIND, "parts_list")
             child.setData(0, ROLE_ID, table.id)

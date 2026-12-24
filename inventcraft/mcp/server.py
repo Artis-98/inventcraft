@@ -3358,17 +3358,20 @@ async def drawing_image(ctx: Context, file: str, doc: str = "",
 def drawing_parts_list(doc: str = "", view: str = "", balloons: bool = True,
                        columns: Optional[List[str]] = None,
                        recurse: bool = False, sheet: str = "",
+                       options: Optional[Dict[str, Any]] = None,
                        dry_run: bool = False) -> Any:
     """For a drawing of an assembly: a parts list (item, quantity, part
     number, description, material...) above the title block, read from the
     assembly every time the drawing is drawn, and with balloons=true a
     balloon on each part of the view (view: default the sheet's base view)
     whose number is the part's item number in the list. recurse counts the
-    parts inside sub-assemblies. columns picks and orders them. A drawing
+    parts inside sub-assemblies. columns picks and orders them. options:
+    title, titles {column: heading}, widths {column: mm}, sort (a column),
+    descending, renumber, heading_below, wrap_rows. A drawing
     of a part is WRONG_TYPE: there is nothing to list."""
     return _call("drawing_parts_list", doc=doc or None, view=view or None,
                  balloons=balloons, columns=columns, recurse=recurse,
-                 sheet=sheet or None, dry_run=dry_run,
+                 options=options, sheet=sheet or None, dry_run=dry_run,
                  expected_revision=None if dry_run else _changing(doc))
 
 

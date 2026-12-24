@@ -46,6 +46,12 @@ ICONS = {
     + '<path d="M16.6 4.2A9 9 0 0 1 20.6 10.4" fill="none" stroke="#c8402f" '
       'stroke-width="1.6" stroke-linecap="round"/>'
     + line("M18.6 8.9L20.7 11L22 8.4", "#c8402f", 1.6),
+    # a table of anything
+    "general_table": rect(2.6, 3.4, 18.8, 4.6, GOLD, 0.6)
+    + '<rect x="2.6" y="3.4" width="18.8" height="17.2" rx="1" fill="none" '
+      'stroke="%s" stroke-width="1.6"/>' % INK
+    + line("M2.6 8H21.4M2.6 12.2H21.4M2.6 16.4H21.4M9 3.4V20.6M15.2 3.4V20.6",
+           INK, 1.2),
     "fence_round": area("M3 21V11H11V3H21V21Z", GREY, INK, 1.2)
     + '<circle cx="12" cy="11.6" r="6.4" fill="none" stroke="%s" '
       'stroke-width="2"/>' % GOLD,

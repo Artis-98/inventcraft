@@ -196,18 +196,30 @@ def _revision_table(painter, doc, table, layout,
     thin = doc.styles.get("dimension", dwg.Style())
     text_style = doc.styles.get("text", dwg.Style())
     colour = SELECTED if selected else style.colour
+    columns = table.shown()
+    if table.newest_first:
+        rows.reverse()
     x0, y0, x1, y1 = table.box(len(rows))
     painter.setBrush(QtCore.Qt.NoBrush)
     painter.setPen(_pen(layout, style, colour=colour))
     a, b = layout.to_device(x0, y1), layout.to_device(x1, y0)
     painter.drawRect(QtCore.QRectF(a[0], a[1], b[0] - a[0], b[1] - a[1]))
+    if table.title:
+        line = y1 - table.row_height
+        painter.drawLine(QtCore.QPointF(*layout.to_device(x0, line)),
+                         QtCore.QPointF(*layout.to_device(x1, line)))
+        _text(painter, layout, _elide(table.title, x1 - x0 - 3.0,
+                                      table.text_height),
+              (x0 + x1) / 2.0, line + _lift(table), table.text_height,
+              bold=True, align="centre", colour=text_style.colour)
+        y1 = line
     painter.setPen(_pen(layout, thin, colour=colour))
     for i in range(1, len(rows) + 1):
         y = y1 - i * table.row_height
         painter.drawLine(QtCore.QPointF(*layout.to_device(x0, y)),
                          QtCore.QPointF(*layout.to_device(x1, y)))
     x = x0
-    for _key, _head, width in dwg.REVISION_COLUMNS[:-1]:
+    for _key, _head, width in columns[:-1]:
         x += width
         painter.drawLine(QtCore.QPointF(*layout.to_device(x, y0)),
                          QtCore.QPointF(*layout.to_device(x, y1)))
@@ -217,7 +229,7 @@ def _revision_table(painter, doc, table, layout,
         gap = (table.row_height - table.text_height) / 2.0
         baseline = top - table.row_height + gap + table.text_height * 0.15
         x = x0
-        for key, head, width in dwg.REVISION_COLUMNS:
+        for key, head, width in columns:
             text = head if row is None else getattr(row, key, "")
             if key in ("rev", "date", "approved"):
                 _text(painter, layout, _elide(text, width - 2.0,
@@ -1196,6 +1208,19 @@ def _parts_list(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     thin = doc.styles.get("dimension", dwg.Style())
     longest = max(len(rows) for rows in sections)
     top = y0 + table.height()
+    if table.title:
+        # its name, in a line of its own over the whole table
+        painter.setPen(_pen(layout, style, colour=colour))
+        painter.setBrush(QtCore.Qt.NoBrush)
+        a = layout.to_device(x0, top)
+        top -= table.row_height
+        b = layout.to_device(x0 + table.width(), top)
+        painter.drawRect(QtCore.QRectF(a[0], a[1], b[0] - a[0], b[1] - a[1]))
+        _text(painter, layout, _elide(table.title, table.width() - 3.0,
+                                      table.text_height),
+              x0 + table.width() / 2.0, top + _lift(table),
+              table.text_height, bold=True, align="centre",
+              colour=text_style.colour)
     for number, rows in enumerate(sections):
         left = x0 + number * span
         lines = len(rows) + (1 if table.heading else 0)
@@ -1226,16 +1251,19 @@ def _parts_list(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
 
         # the first row sits at the bottom, the heading at the top
         for index, row in enumerate(rows):
-            y = y0 + (len(rows) - 1 - index) * table.row_height
+            y = y0 + (len(rows) - 1 - index + (
+                table.heading and table.heading_below)) * table.row_height
             _row_text(painter, layout, table, row, left, y,
                       table.text_height, text_style.colour)
         if table.heading:
-            y = y0 + len(rows) * table.row_height
+            y = y0 + (0 if table.heading_below
+                      else len(rows)) * table.row_height
             _row_text(painter, layout, table, None, left, y,
                       table.text_height, text_style.colour, bold=True)
     if table.error and not table.rows:
         _text(painter, layout, table.error, x0 + 1.6,
-              top - table.height() / 2.0, table.text_height, colour=SICK)
+              table.origin()[1] + table.height() / 2.0, table.text_height,
+              colour=SICK)
 
 
 def _hole_tags(painter, doc, sheet, table, layout) -> None:
@@ -1279,16 +1307,20 @@ def _hole_tags(painter, doc, sheet, table, layout) -> None:
           colour=style.colour)
 
 
+def _lift(table) -> float:
+    """How far over the bottom of its row a table's writing stands."""
+    return (table.row_height - table.text_height) / 2.0 \
+        + table.text_height * 0.15
+
+
 def _row_text(painter, layout, table, row, x0: float, y: float,
               height: float, colour: str, bold: bool = False) -> None:
     """One line of a parts list, each value in its own column."""
-    from ..core import bom as bom_module
-
     x = x0
-    baseline = y + (table.row_height - height) / 2.0 + height * 0.15
+    baseline = y + _lift(table)
     for column in table.columns:
         span = table.column_width(column)
-        text = (bom_module.heading(column) if row is None
+        text = (table.heading_of(column) if row is None
                 else row.value(column))
         # numbers in the middle of their box, words against the left of it
         if column in ("item", "qty"):

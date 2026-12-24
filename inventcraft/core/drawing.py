@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -2023,6 +2024,14 @@ def _trim(value: float) -> str:
 # ------------------------------------------------------------------ sheets
 
 
+# the kind of table that says what was typed into it
+TABLE = "table"
+
+
+def row_said(row, column: str) -> bool:
+    return bool(row.value(column).strip())
+
+
 @dataclass
 class PartsList:
     """A table of what the sheet's assembly is made of.
@@ -2059,8 +2068,22 @@ class PartsList:
     # filled in by a rebuild
     rows: List[Any] = field(default_factory=list)
     error: str = ""
+    # a line over the whole table, and what its columns are called where
+    # that is not their usual name
+    title: str = ""
+    titles: Dict[str, str] = field(default_factory=dict)
+    heading_below: bool = False
+    # the column its rows are put in order of, "" for the order the
+    # assembly has them in, and whether the items are then counted afresh
+    sort: str = ""
+    descending: bool = False
+    renumber: bool = False
 
     infer_fasteners: bool = True  # legacy hole tables suggest a screw by diameter
+
+    # written to the file only where they say something
+    SAID = ("title", "titles", "heading_below", "sort", "descending",
+            "renumber")
 
     def sections(self) -> List[List[Any]]:
         """The rows, in the sections the table is drawn in, the first
@@ -2070,6 +2093,49 @@ class PartsList:
             return [rows]
         n = self.wrap_rows
         return [rows[i:i + n] for i in range(0, len(rows), n)]
+
+    def heading_of(self, column: str) -> str:
+        """What a column is called on this table."""
+        return self.titles.get(column) or bom.heading(column)
+
+    def arrange(self) -> None:
+        """The rows put in the order asked for, 9 before 10, those with
+        nothing to go by last."""
+        if not self.sort or self.kind != "parts":
+            return
+
+        def key(row):
+            return [(0, float(p), "") if p.replace(".", "", 1).isdigit()
+                    else (1, 0.0, p) for p in re.findall(
+                        r"\d+(?:\.\d+)?|\D+",
+                        row.value(self.sort).strip().lower())]
+        named = [r for r in self.rows if row_said(r, self.sort)]
+        rest = [r for r in self.rows if not row_said(r, self.sort)]
+        self.rows = sorted(named, key=key, reverse=self.descending) + rest
+        if self.renumber:
+            for n, row in enumerate(self.rows, 1):
+                row.item = n
+
+    def cells(self) -> List[List[str]]:
+        """What it shows, headings first, for a spreadsheet."""
+        return ([[self.heading_of(c) for c in self.columns]]
+                if self.heading else []) + [
+            [row.value(c) for c in self.columns] for row in self.rows]
+
+    @classmethod
+    def of_cells(cls, headings: Sequence[str], rows: Sequence[Sequence[str]],
+                 **kw) -> "PartsList":
+        """A general table: whatever is typed into it."""
+        wide = max([len(headings)] + [len(r) for r in rows] + [1])
+        columns = [bom.PROP + "c%d" % (n + 1) for n in range(wide)]
+        named = [str(h).strip() for h in headings]
+        table = cls(kind=TABLE, columns=columns, corner="top-left",
+                    heading=any(named), **kw)
+        table.titles = {c: h for c, h in zip(columns, named) if h}
+        table.rows = [bom.Row(item=n + 1, extra={
+            c[len(bom.PROP):]: str(v).strip() for c, v in zip(columns, r)
+            if str(v).strip()}) for n, r in enumerate(rows)]
+        return table
 
     def section_width(self) -> float:
         return sum(self.column_width(c) for c in self.columns)
@@ -2085,7 +2151,7 @@ class PartsList:
             return float(default)
         # as wide as the widest thing in it, heading included, but never
         # narrower than a number needs nor wider than a third of an A3
-        words = [bom.heading(column)] if self.heading else []
+        words = [self.heading_of(column)] if self.heading else []
         words += [row.value(column) for row in self.rows]
         longest = max((len(str(w)) for w in words), default=0)
         # the drawing lettering runs about 0.8 of its height a letter
@@ -2095,7 +2161,7 @@ class PartsList:
     def height(self) -> float:
         longest = max((len(rows) for rows in self.sections()), default=0)
         lines = longest + (1 if self.heading else 0)
-        return max(1, lines) * self.row_height
+        return (max(1, lines) + bool(self.title)) * self.row_height
 
     def origin(self) -> Tuple[float, float]:
         """The bottom-left of the table, whichever corner was placed."""
@@ -2115,6 +2181,8 @@ class PartsList:
                 "text_height": self.text_height, "heading": self.heading,
                 "recurse": self.recurse, "auto_width": self.auto_width,
                 "wrap_rows": self.wrap_rows, "kind": self.kind,
+                **{k: getattr(self, k) for k in self.SAID
+                   if getattr(self, k)},
                 "infer_fasteners": self.infer_fasteners,
                 "datum": [float(c) for c in self.datum[:2]],
                 **({"datum_corner": True} if self.datum_corner else {}),
@@ -2141,6 +2209,13 @@ class PartsList:
                    auto_width=bool(d.get("auto_width", False)),
                    wrap_rows=int(d.get("wrap_rows", 0) or 0),
                    kind=str(d.get("kind", "parts") or "parts"),
+                   title=str(d.get("title", "") or ""),
+                   titles={str(k): str(v) for k, v
+                           in (d.get("titles") or {}).items()},
+                   heading_below=bool(d.get("heading_below", False)),
+                   sort=str(d.get("sort", "") or ""),
+                   descending=bool(d.get("descending", False)),
+                   renumber=bool(d.get("renumber", False)),
                    infer_fasteners=bool(d.get("infer_fasteners", True)),
                    datum=[float(c) for c in (d.get("datum")
                                              or [0.0, 0.0])[:2]],
@@ -2206,25 +2281,46 @@ class RevisionTable:
     y: float = 0.0
     row_height: float = 7.0
     text_height: float = 2.5
+    title: str = ""
+    columns: List[str] = field(default_factory=lambda: [
+        k for k, _h, _w in REVISION_COLUMNS])
+    # how wide the description is, the one column that needs room
+    description: float = 70.0
+    newest_first: bool = False
+
+    def shown(self) -> List[Tuple[str, str, float]]:
+        """The columns it has: key, heading and width."""
+        return [(k, h, self.description if k == "description" else w)
+                for k, h, w in REVISION_COLUMNS if k in self.columns] \
+            or list(REVISION_COLUMNS)
 
     def width(self) -> float:
-        return sum(w for _k, _h, w in REVISION_COLUMNS)
+        return sum(w for _k, _h, w in self.shown())
 
     def box(self, rows: int) -> Tuple[float, float, float, float]:
-        height = (rows + 1) * self.row_height
+        height = (rows + 1 + bool(self.title)) * self.row_height
         return (self.x - self.width(), self.y - height, self.x, self.y)
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "x": self.x, "y": self.y,
                 "row_height": self.row_height,
-                "text_height": self.text_height}
+                "text_height": self.text_height,
+                "columns": list(self.columns),
+                "description": self.description,
+                **({"title": self.title} if self.title else {}),
+                **({"newest_first": True} if self.newest_first else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "RevisionTable":
         return cls(id=int(d.get("id", 0)), x=float(d.get("x", 0.0)),
                    y=float(d.get("y", 0.0)),
                    row_height=float(d.get("row_height", 7.0)),
-                   text_height=float(d.get("text_height", 2.5)))
+                   text_height=float(d.get("text_height", 2.5)),
+                   title=str(d.get("title", "") or ""),
+                   columns=[str(c) for c in d.get("columns") or
+                            [k for k, _h, _w in REVISION_COLUMNS]],
+                   description=float(d.get("description", 70.0)),
+                   newest_first=bool(d.get("newest_first", False)))
 
 
 @dataclass

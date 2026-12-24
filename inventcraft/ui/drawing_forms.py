@@ -1735,10 +1735,17 @@ class PartsListDialog(DrawForm):
         for v in views:
             self.source.addItem(v.label, v.id)
         self.source.setCurrentIndex(max(0, self.source.findData(table.view)))
+        # what it counts on the left, how it looks on the right
+        halves = QtWidgets.QHBoxLayout()
+        halves.setSpacing(16)
+        left, right = QtWidgets.QVBoxLayout(), QtWidgets.QVBoxLayout()
+        halves.addLayout(left, 1)
+        halves.addLayout(right, 0 if placing else 1)
+        self.root.addLayout(halves)
         if views:
             box, inner = group("Source")
             inner.addLayout(labelled("View", self.source))
-            self.root.addWidget(box)
+            left.addWidget(box)
 
         box, inner = group("What it lists")
         self.recurse = QtWidgets.QComboBox()
@@ -1749,7 +1756,7 @@ class PartsListDialog(DrawForm):
             "are listed instead of it")
         self.recurse.setCurrentIndex(1 if table.recurse else 0)
         inner.addLayout(labelled("Parts", self.recurse))
-        self.root.addWidget(box)
+        left.addWidget(box)
 
         box, inner = group("Wrapping")
         self.wrap = QtWidgets.QCheckBox("Wrap a long list into columns")
@@ -1761,7 +1768,7 @@ class PartsListDialog(DrawForm):
         self.wrap.toggled.connect(self.wrap_rows.setEnabled)
         inner.addWidget(self.wrap)
         inner.addLayout(row("Rows in a column", self.wrap_rows))
-        self.root.addWidget(box)
+        left.addWidget(box)
 
         look, inner = group("Appearance")
         form = QtWidgets.QFormLayout()
@@ -1774,6 +1781,9 @@ class PartsListDialog(DrawForm):
         self.corner.setCurrentIndex(max(0, self.corner.findData(
             table.corner)))
         form.addRow("Placed by its", self.corner)
+        self.title = QtWidgets.QLineEdit(table.title)
+        self.title.setPlaceholderText("None")
+        form.addRow("Title", self.title)
         self.row_height = QtWidgets.QDoubleSpinBox()
         self.row_height.setRange(4.0, 25.0)
         self.row_height.setSuffix(" mm")
@@ -1787,16 +1797,24 @@ class PartsListDialog(DrawForm):
         inner.addLayout(form)
         self.heading = QtWidgets.QCheckBox("Show the column headings")
         self.heading.setChecked(table.heading)
-        inner.addWidget(self.heading)
+        self.below = QtWidgets.QCheckBox("Under the rows")
+        self.below.setChecked(table.heading_below)
+        self.below.setEnabled(table.heading)
+        self.heading.toggled.connect(self.below.setEnabled)
+        inner.addLayout(row(self.heading, self.below))
         self.auto_width = QtWidgets.QCheckBox(
             "Columns as wide as what is in them")
         self.auto_width.setChecked(table.auto_width)
         inner.addWidget(self.auto_width)
-        self.root.addWidget(look)
+        right.addWidget(look)
 
         cols, inner = group("Columns")
         self.columns = QtWidgets.QListWidget()
-        self.columns.setMaximumHeight(150)
+        self.columns.setMinimumHeight(140)
+        self.columns.setDragDropMode(
+            QtWidgets.QAbstractItemView.InternalMove)
+        self.columns.setToolTip("Tick what it shows; drag to put them in "
+                                "order")
         # then every custom property the listed parts carry, so a Vendor
         # typed into a part's Properties can become a column here
         choices = list(bom.COLUMNS.items())
@@ -1812,22 +1830,93 @@ class PartsListDialog(DrawForm):
             if name in ("PartNumber", "Description", "Part Number"):
                 continue
             choices.append((key, bom.heading(key)))
+        # the ones it shows first, in the order it shows them
+        at = {c: n for n, c in enumerate(table.columns)}
+        choices.sort(key=lambda c: at.get(c[0], len(at)))
+        self.titles = dict(table.titles)
+        self.widths = dict(table.widths)
         for key, label in choices:
-            item = QtWidgets.QListWidgetItem(label)
+            item = QtWidgets.QListWidgetItem(self.titles.get(key) or label)
             item.setData(QtCore.Qt.UserRole, key)
             item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
             item.setCheckState(QtCore.Qt.Checked if key in table.columns
                                else QtCore.Qt.Unchecked)
             self.columns.addItem(item)
         inner.addWidget(self.columns)
-        self.root.addWidget(cols)
+        self.called, self.wide = QtWidgets.QLineEdit(), \
+            QtWidgets.QDoubleSpinBox()
+        self.called.setAccessibleName("What the column is called")
+        self.wide.setRange(0.0, 300.0)
+        self.wide.setSuffix(" mm")
+        self.wide.setSpecialValueText("As needed")
+        self.wide.setAccessibleName("How wide the column is")
+        one = QtWidgets.QHBoxLayout()
+        one.addLayout(labelled("Called", self.called), 1)
+        one.addLayout(labelled("Width", self.wide))
+        inner.addLayout(one)
+        self.columns.currentItemChanged.connect(self._column)
+        self.called.textEdited.connect(self._rename)
+        self.wide.valueChanged.connect(self._widen)
+        self.columns.setCurrentRow(0)
+        left.addWidget(cols, 1)
+        order, inner = group("Order")
+        self.sort = QtWidgets.QComboBox()
+        self.sort.addItem("As the assembly has them", "")
+        for key, label in choices:
+            self.sort.addItem(label, key)
+        self.sort.setCurrentIndex(max(0, self.sort.findData(table.sort)))
+        self.descending = QtWidgets.QCheckBox("Last first")
+        self.descending.setChecked(table.descending)
+        self.renumber = QtWidgets.QCheckBox("Number the items afresh")
+        self.renumber.setChecked(table.renumber)
+        self.renumber.setToolTip("The balloons follow")
+        inner.addWidget(self.sort)
+        inner.addLayout(row(self.descending, self.renumber))
+        for box in (self.descending, self.renumber):
+            box.setEnabled(bool(table.sort))
+            self.sort.currentIndexChanged.connect(
+                lambda _i, b=box: b.setEnabled(bool(self.sort.currentData())))
+        right.addWidget(order)
+        right.addStretch(1)
+        left.addStretch(0)
+        order.setVisible(not placing)
         # its columns and its look are asked of a list that is there
         look.setVisible(not placing)
         cols.setVisible(not placing)
         self.finish(does="Place list" if placing else "")
 
+    def _column(self, item, _was=None) -> None:
+        key = item.data(QtCore.Qt.UserRole) if item is not None else ""
+        self.called.setText(item.text() if item is not None else "")
+        self.wide.blockSignals(True)
+        self.wide.setValue(float(self.widths.get(key, 0.0)))
+        self.wide.blockSignals(False)
+
+    def _rename(self, text: str) -> None:
+        item = self.columns.currentItem()
+        if item is None:
+            return
+        key, text = item.data(QtCore.Qt.UserRole), text.strip()
+        self.titles.pop(key, None)
+        if text and text != bom.heading(key):
+            self.titles[key] = text
+        item.setText(text or bom.heading(key))
+
+    def _widen(self, wide: float) -> None:
+        item = self.columns.currentItem()
+        if item is not None:
+            self.widths.pop(item.data(QtCore.Qt.UserRole), None)
+            if wide > 0:
+                self.widths[item.data(QtCore.Qt.UserRole)] = wide
+
     def apply(self) -> None:
         table = self.table
+        table.title = self.title.text().strip()
+        table.titles, table.widths = dict(self.titles), dict(self.widths)
+        table.heading_below = self.below.isChecked()
+        table.sort = self.sort.currentData() or ""
+        table.descending = self.descending.isChecked()
+        table.renumber = self.renumber.isChecked()
         if self.source.count():
             table.view = self.source.currentData()
         table.corner = self.corner.currentData() or table.corner
@@ -1845,6 +1934,201 @@ class PartsListDialog(DrawForm):
                 chosen.append(item.data(QtCore.Qt.UserRole))
         # a table with no columns is a rectangle, which helps nobody
         table.columns = chosen or list(bom.DEFAULT_COLUMNS)
+
+
+class TableDialog(DrawForm):
+    """A table of anything: cells to type into, or to paste into from a
+    spreadsheet, the first line of them its headings."""
+
+    def __init__(self, parent, table=None) -> None:
+        super().__init__(parent, "Table",
+                         "Type into it, paste cells from a spreadsheet, or "
+                         "open a CSV file" + (
+                             "" if table is not None else
+                             ". OK, then click where it goes"),
+                         "general_table")
+        self.setMinimumWidth(560)
+        self.title = QtWidgets.QLineEdit(table.title if table else "")
+        self.title.setPlaceholderText("None")
+        self.root.addLayout(labelled("Title", self.title))
+        self.grid = QtWidgets.QTableWidget(0, 0)
+        self.grid.setMinimumHeight(230)
+        self.grid.horizontalHeader().hide()
+        self.grid.installEventFilter(self)
+        self.root.addWidget(self.grid, 1)
+        line = QtWidgets.QHBoxLayout()
+        for name, does in (("Add row", self.add_row),
+                           ("Add column", self.add_column),
+                           ("Take row out", self.drop_row),
+                           ("Take column out", self.drop_column)):
+            b = QtWidgets.QPushButton(name)
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _=False, d=does: d())
+            line.addWidget(b)
+        line.addStretch(1)
+        b = QtWidgets.QPushButton("Open CSV...")
+        b.setAutoDefault(False)
+        b.clicked.connect(lambda _=False: self.open_csv())
+        line.addWidget(b)
+        self.root.addLayout(line)
+        self.row_height = QtWidgets.QDoubleSpinBox()
+        self.row_height.setRange(4.0, 25.0)
+        self.row_height.setSuffix(" mm")
+        self.row_height.setValue(table.row_height if table else 7.0)
+        self.text_height = QtWidgets.QDoubleSpinBox()
+        self.text_height.setRange(1.5, 10.0)
+        self.text_height.setSuffix(" mm")
+        self.text_height.setValue(table.text_height if table else 3.0)
+        pair = QtWidgets.QHBoxLayout()
+        pair.addLayout(labelled("Row height", self.row_height))
+        pair.addLayout(labelled("Text height", self.text_height))
+        pair.addStretch(1)
+        self.root.addLayout(pair)
+        if table is None:
+            self.set_cells([[""] * 3 for _ in range(4)])
+        else:
+            cells = table.cells()
+            self.set_cells(cells if table.heading
+                           else [[""] * len(table.columns)] + cells)
+        self.finish()
+
+    MOST = 400
+
+    def set_cells(self, cells: Sequence[Sequence[str]]) -> None:
+        """Everything in it, the headings first."""
+        cells = [list(r) for r in cells][:self.MOST + 1] or [[""]]
+        wide = min(60, max(1, max(len(r) for r in cells)))
+        self.grid.setRowCount(max(2, len(cells)))
+        self.grid.setColumnCount(wide)
+        self.grid.clearContents()
+        for r, line in enumerate(cells):
+            for c, text in enumerate(line[:wide]):
+                self._set(r, c, text)
+        self._name_rows()
+
+    def _set(self, r: int, c: int, text) -> None:
+        item = QtWidgets.QTableWidgetItem(" ".join(str(text).split()))
+        if r == 0:
+            font = item.font()
+            font.setBold(True)
+            item.setFont(font)
+        self.grid.setItem(r, c, item)
+
+    def _name_rows(self) -> None:
+        self.grid.setVerticalHeaderLabels(["Headings"] + [
+            str(n) for n in range(1, self.grid.rowCount())])
+
+    def cells(self) -> List[List[str]]:
+        def said(r, c):
+            item = self.grid.item(r, c)
+            return " ".join(item.text().split()) if item else ""
+        return [[said(r, c) for c in range(self.grid.columnCount())]
+                for r in range(self.grid.rowCount())]
+
+    def add_row(self) -> None:
+        if self.grid.rowCount() <= self.MOST:
+            self.grid.insertRow(max(1, self.grid.currentRow() + 1)
+                                if self.grid.currentRow() >= 0
+                                else self.grid.rowCount())
+            self._name_rows()
+
+    def add_column(self) -> None:
+        if self.grid.columnCount() < 60:
+            self.grid.insertColumn(
+                self.grid.currentColumn() + 1
+                if self.grid.currentColumn() >= 0
+                else self.grid.columnCount())
+
+    def drop_row(self) -> None:
+        at = self.grid.currentRow()
+        if self.grid.rowCount() > 2:
+            # the headings' own line stays
+            self.grid.removeRow(at if at > 0 else self.grid.rowCount() - 1)
+            self._name_rows()
+
+    def drop_column(self) -> None:
+        at = self.grid.currentColumn()
+        if self.grid.columnCount() > 1:
+            self.grid.removeColumn(at if at >= 0
+                                   else self.grid.columnCount() - 1)
+
+    def paste(self, text: str) -> None:
+        """Cells from a spreadsheet, put in from where the cursor is."""
+        lines = [r.split("\t") for r in
+                 text.replace("\r\n", "\n").rstrip("\n").split("\n")]
+        r0 = max(0, self.grid.currentRow())
+        c0 = max(0, self.grid.currentColumn())
+        self.grid.setRowCount(min(self.MOST + 1, max(
+            self.grid.rowCount(), r0 + len(lines))))
+        self.grid.setColumnCount(min(60, max(
+            self.grid.columnCount(), c0 + max(len(r) for r in lines))))
+        for r, line in enumerate(lines):
+            for c, cell in enumerate(line):
+                if r0 + r < self.grid.rowCount() \
+                        and c0 + c < self.grid.columnCount():
+                    self._set(r0 + r, c0 + c, cell)
+        self._name_rows()
+
+    def eventFilter(self, target, event) -> bool:
+        if target is self.grid and event.type() == QtCore.QEvent.KeyPress:
+            if event.matches(QtGui.QKeySequence.Paste):
+                text = QtWidgets.QApplication.clipboard().text()
+                if text:
+                    self.paste(text)
+                return True
+            if event.key() == QtCore.Qt.Key_Delete:
+                for item in self.grid.selectedItems():
+                    item.setText("")
+                return True
+        return super().eventFilter(target, event)
+
+    def open_csv(self, path: str = "") -> None:
+        if not path:
+            path, _kind = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Open CSV", "", "Tables (*.csv *.tsv *.txt)")
+        if path:
+            try:
+                self.set_cells(read_cells(path))
+            except (OSError, ValueError) as exc:
+                QtWidgets.QMessageBox.warning(
+                    self, "Open CSV", "It could not be read: %s" % exc)
+
+    def made(self):
+        """The table it says, nowhere yet; empty lines at the end and
+        columns with nothing in them left out."""
+        cells = self.cells()
+        while len(cells) > 1 and not any(cells[-1]):
+            cells.pop()
+        keep = [c for c in range(len(cells[0])) if any(r[c] for r in cells)]
+        cells = [[r[c] for c in keep] for r in cells]
+        return dwg.PartsList.of_cells(
+            cells[0], cells[1:], title=self.title.text().strip(),
+            row_height=self.row_height.value(),
+            text_height=self.text_height.value())
+
+    def apply(self, table) -> None:
+        """What it says, put into a table that is there."""
+        new = self.made()
+        for name in ("title", "titles", "columns", "rows", "heading",
+                     "row_height", "text_height"):
+            setattr(table, name, getattr(new, name))
+
+
+def read_cells(path: str) -> List[List[str]]:
+    """A CSV or tab separated file's cells, whatever it is written with."""
+    import csv
+    with open(path, "rb") as fh:
+        raw = fh.read(4_000_000)
+    for coding in ("utf-8-sig", "utf-16" if raw[:2] in (
+            b"\xff\xfe", b"\xfe\xff") else "utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(coding)
+            break
+        except UnicodeDecodeError:
+            continue
+    first = text.partition("\n")[0]
+    split = max((";", "\t", ","), key=first.count)
+    return [r for r in csv.reader(text.splitlines(), delimiter=split)]
 
 
 class RevisionTableDialog(DrawForm):

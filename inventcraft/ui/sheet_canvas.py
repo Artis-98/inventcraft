@@ -52,6 +52,7 @@ class SheetCanvas(QtWidgets.QWidget):
     placing_finished = QtCore.Signal()      # right-click or Esc while placing
     delete_requested = QtCore.Signal()      # the Delete key on a selection
     annotation_activated = QtCore.Signal(int)   # a dimension double-clicked
+    table_activated = QtCore.Signal(int)        # a table double-clicked
     sketch_activated = QtCore.Signal(int)       # a drawing sketch, likewise
     title_block_activated = QtCore.Signal()     # the title block, likewise
     border_activated = QtCore.Signal()          # the border, likewise
@@ -963,6 +964,10 @@ class SheetCanvas(QtWidgets.QWidget):
         note_id = self.annotation_at(pos.x(), pos.y())
         if note_id is not None:
             self.annotation_activated.emit(note_id)
+            return
+        table_id = self.parts_list_at(pos.x(), pos.y())
+        if table_id is not None:
+            self.table_activated.emit(table_id)
             return
         # a drawing sketch's line, double-clicked, opens it again
         sketch_id = self.sketch_at(pos.x(), pos.y())

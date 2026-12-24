@@ -27,7 +27,8 @@ from . import drawingexport, i18n, icons
 from .drawing_browser import DrawingBrowser
 from .drawing_forms import (                              # noqa: F401
     DimensionDialog, GENERAL_TOLERANCES, PartsListDialog,
-    OverlayDialog, RevisionTableDialog, SheetDialog, TablePlacer, ViewDialog,
+    OverlayDialog, RevisionTableDialog, SheetDialog, TableDialog,
+    TablePlacer, ViewDialog,
     bottom_row,
 )
 from . import drawpick
@@ -82,6 +83,7 @@ class DrawingController(QtCore.QObject):
         # a dimension double-clicked opens its text; a leg dragged to
         # another point is tied to the model there
         canvas.annotation_activated.connect(self.edit_annotation)
+        canvas.table_activated.connect(self.edit_table)
         canvas.title_block_activated.connect(self.edit_title_block)
         canvas.sketch_activated.connect(self.edit_drawing_sketch)
         canvas.border_activated.connect(self.edit_border)
@@ -1930,7 +1932,7 @@ class DrawingController(QtCore.QObject):
             "%d balloon(s) added." % added if added
             else "Every component already has a balloon.")
 
-    def revision_table(self) -> None:
+    def revision_table(self, table_id: int = 0) -> None:
         """Inventor's Revision table: placed in the top right of the sheet
         the first time, and from then on the history edited, a row added
         for each new revision."""
@@ -1943,7 +1945,9 @@ class DrawingController(QtCore.QObject):
             doc.push_undo()
             pushed = True
             doc.add_revision_table(sheet)
-        dialog = RevisionsDialog(self.host, doc)
+        dialog = RevisionsDialog(self.host, doc, next(
+            (t for t in sheet.revision_tables if t.id == table_id),
+            sheet.revision_tables[0]))
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             # cancelled: the edits go, a table just placed stays
             self.canvas.update()
@@ -2012,6 +2016,61 @@ class DrawingController(QtCore.QObject):
             self, sheet, table, "Parts list placed: %d item(s)."
             % len(table.rows)))
 
+    def edit_table(self, table_id: int) -> None:
+        """A table double-clicked: its own window."""
+        sheet = self.document.active() if self.document else None
+        if sheet is None:
+            return
+        if sheet.parts_list(table_id) is not None:
+            self.parts_list_properties(table_id)
+        elif any(t.id == table_id for t in sheet.revision_tables):
+            self.revision_table(table_id)
+
+    def place_table(self) -> None:
+        """A table of anything: what it says, then a click where it goes."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        if sheet is None:
+            return
+        self.end_placement()
+        dialog = TableDialog(self.host)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        table = dialog.made()
+        if not table.rows and not table.titles:
+            self._complain("The table has nothing in it.")
+            return
+        doc.push_undo()
+        width, height = sheet.extent()
+        table.x, table.y = width / 3.0, height * 0.7
+        doc.add_parts_list(sheet, table)
+        self.canvas.update()
+        self.browser.refresh()
+        self._start_placer(TablePlacer(
+            self, sheet, table, "Double-click the table to change it."))
+
+    def save_table(self, list_id: int, path: str = "") -> None:
+        """What a table shows, as a CSV file for a spreadsheet."""
+        sheet = self.document.active() if self.document else None
+        table = sheet.parts_list(list_id) if sheet else None
+        if table is None:
+            return
+        if not path:
+            path, _kind = QtWidgets.QFileDialog.getSaveFileName(
+                self.host, "Save as CSV", (table.title or "Table") + ".csv",
+                "CSV (*.csv)")
+        if not path:
+            return
+        import csv
+        try:
+            # with the mark a spreadsheet needs to read it as UTF-8
+            with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+                csv.writer(fh).writerows(table.cells())
+        except OSError as exc:
+            self._complain("It could not be saved: %s" % exc)
+            return
+        self.host.status_message.setText("Saved to %s." % path)
+
     def _list_source(self, sheet) -> Optional[View]:
         """The base view a new list is of: the selected view's, or the
         sheet's first."""
@@ -2058,6 +2117,16 @@ class DrawingController(QtCore.QObject):
         sheet = doc.active() if doc else None
         table = sheet.parts_list(list_id) if sheet else None
         if table is None:
+            return
+        if table.kind == dwg.TABLE:
+            dialog = TableDialog(self.host, table)
+            if dialog.exec() == QtWidgets.QDialog.Accepted:
+                doc.push_undo()
+                dialog.apply(table)
+                doc.modified = True
+                self.canvas.update()
+                self.browser.refresh()
+                self.host.update_title()
             return
         if table.kind == "holes":
             # a hole table's columns are its own, so there is nothing to
@@ -2755,12 +2824,16 @@ class DrawingController(QtCore.QObject):
         notes = self.canvas.selected_annotations
         table = sheet.parts_list(notes[-1]) if (notes and sheet) else None
         if table is not None:
-            holes = table.kind == "holes"
-            menu.addAction("Count the Holes Again" if holes
-                           else "Parts List Properties...",
+            change, delete = {
+                "holes": ("Count the Holes Again", "Delete Hole Table"),
+                dwg.TABLE: ("Edit Table...", "Delete Table")}.get(
+                    table.kind, ("Parts List Properties...",
+                                 "Delete Parts List"))
+            menu.addAction(change,
                            lambda: self.parts_list_properties(table.id))
-            menu.addAction("Delete Hole Table" if holes
-                           else "Delete Parts List",
+            menu.addAction("Save as CSV...",
+                           lambda: self.save_table(table.id))
+            menu.addAction(delete,
                            lambda: self.delete_parts_list(table.id))
             menu.addSeparator()
         elif notes and self._symbol_note(notes[-1]) is not None:
@@ -4328,12 +4401,13 @@ class RevisionsDialog(QtWidgets.QDialog):
 
     COLUMNS = dwg.REVISION_COLUMNS
 
-    def __init__(self, parent, doc) -> None:
+    def __init__(self, parent, doc, place=None) -> None:
         super().__init__(parent)
         self.doc = doc
+        self.place = place
         self.changed = False
         self.setWindowTitle("Revision Table")
-        self.resize(640, 320)
+        self.resize(640, 380)
         layout = QtWidgets.QVBoxLayout(self)
         self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS), self)
         self.table.setHorizontalHeaderLabels([h for _k, h, _w
@@ -4353,8 +4427,38 @@ class RevisionsDialog(QtWidgets.QDialog):
         buttons.addWidget(remove)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        if place is not None:
+            self._look(layout, place)
         bottom_row(self, layout, "Every sheet's table shows these rows, and "
                    "the title block's REV reads the newest")
+
+    def _look(self, layout, place) -> None:
+        """How this sheet's table shows them."""
+        line = QtWidgets.QHBoxLayout()
+        line.addWidget(QtWidgets.QLabel("Shows"))
+        self.shows = {}
+        for key, head, _w in self.COLUMNS:
+            box = QtWidgets.QCheckBox(head.capitalize())
+            box.setChecked(key in place.columns)
+            self.shows[key] = box
+            line.addWidget(box)
+        line.addStretch(1)
+        layout.addLayout(line)
+        line = QtWidgets.QHBoxLayout()
+        self.title = QtWidgets.QLineEdit(place.title)
+        self.title.setPlaceholderText("None")
+        self.wide = QtWidgets.QDoubleSpinBox()
+        self.wide.setRange(20.0, 250.0)
+        self.wide.setSuffix(" mm")
+        self.wide.setValue(place.description)
+        self.newest = QtWidgets.QCheckBox("Newest on top")
+        self.newest.setChecked(place.newest_first)
+        for name, widget in (("Title", self.title),
+                             ("Description width", self.wide)):
+            line.addWidget(QtWidgets.QLabel(name))
+            line.addWidget(widget)
+        line.addWidget(self.newest)
+        layout.addLayout(line)
 
     def _append(self, row) -> None:
         index = self.table.rowCount()
@@ -4393,6 +4497,12 @@ class RevisionsDialog(QtWidgets.QDialog):
     def apply(self) -> None:
         """Write the table back: the drawing's history, and its REV the
         newest row's."""
+        if self.place is not None:
+            self.place.columns = [k for k, b in self.shows.items()
+                                  if b.isChecked()] or ["rev", "description"]
+            self.place.title = self.title.text().strip()
+            self.place.description = self.wide.value()
+            self.place.newest_first = self.newest.isChecked()
         self.doc.revisions = self.rows()
         if self.doc.revisions:
             self.doc.properties["Revision"] = self.doc.revisions[-1].rev

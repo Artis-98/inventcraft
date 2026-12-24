@@ -1654,6 +1654,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("parts_list", "Parts\nList",
                       "List what the assembly on this sheet is made of"
                       ).clicked.connect(ui.place_parts_list)
+        panel.add_small("general_table", "Table",
+                        "A table of anything: typed in, pasted from a "
+                        "spreadsheet or opened from a CSV file"
+                        ).clicked.connect(ui.place_table)
         panel.add_small("hole_table", "Hole Table",
                         "Click the corner of a view the holes are measured "
                         "from: every hole seen end on, tagged, with where "
