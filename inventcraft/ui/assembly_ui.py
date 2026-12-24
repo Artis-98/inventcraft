@@ -30,7 +30,7 @@ from ..core.constraints3d import (
     ANGLE, FLIP_LABELS, FLUSH, PARALLEL, KIND_HINTS, KIND_LABELS, MATE, OFFSET_LABELS,
     SOLUTION_HINTS, SOLUTIONS, TYPES, type_of,
 )
-from . import icons
+from . import i18n, icons
 from .assembly_browser import AssemblyBrowser
 from .cadform import group, heading, option_button, row
 from .theme import C
@@ -472,7 +472,7 @@ class ConstraintDialog(QtWidgets.QDialog):
                 field.count.setText("%s  %s" % (
                     occurrence.label if occurrence else
                     "Assembly" if attachment.occurrence == 0 else "?",
-                    attachment.frame.label))
+                    i18n.tr(attachment.frame.label)))
                 field.count.setStyleSheet("color: %s;" % C.ok)
             else:
                 field.set_count(0, "pick")

@@ -19,7 +19,7 @@ from ..core import constraints3d as c3
 from ..core import kernel
 from ..simulation import motion as mo
 from ..simulation import study as core
-from . import icons
+from . import i18n, icons
 from .cadform import Choice, Summary, heading
 from .drawing_forms import bottom_row
 from .reportview import ReportView
@@ -459,6 +459,7 @@ class MotionPanel(QtWidgets.QWidget):
                 add("%s  (let go at the start)" % mo._name(ui.doc, cid),
                     "mot_let_go", -1000 - cid)
         add("Surroundings", "mot_world", -2)
+        i18n.rows(self.tree)
         self.sync_run()
 
     def sync_run(self) -> None:
@@ -823,7 +824,7 @@ class Motion(Simulation):
 
     def _done(self, got: mo.MotionResult) -> None:
         p = self.panel
-        p.out.setPlainText("\n".join(got.lines()))
+        p.out.setPlainText(i18n.lines(got.lines()))
         was = p.part.currentText()
         for w in (p.part, p.path):
             w.blockSignals(True)

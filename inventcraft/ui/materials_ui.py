@@ -20,7 +20,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import materials
 from ..core.materials import Appearance, Material
-from . import icons
+from . import i18n, icons
 from .theme import C
 
 SWATCH = 46
@@ -288,7 +288,8 @@ class MaterialBar(QtWidgets.QWidget):
                 (self.appearance.currentData() or "")
             # only what is chosen now; the whole list when it is opened
             self.appearance.clear()
-            self.appearance.addItem("From the material", "")
+            self.appearance.addItem(
+                i18n.tr("From the material"), "")
             held = library.appearances.get(want_a) if want_a else None
             if held is not None:
                 self.appearance.addItem(QtGui.QIcon(swatch(held, 15, 3)),
@@ -306,7 +307,8 @@ class MaterialBar(QtWidgets.QWidget):
         try:
             want = self.appearance.currentData() or want or ""
             self.appearance.clear()
-            self.appearance.addItem("From the material", "")
+            self.appearance.addItem(
+                i18n.tr("From the material"), "")
             for item in sorted(library.appearances.values(),
                                key=lambda a: (a.category, a.name)):
                 self.appearance.addItem(QtGui.QIcon(swatch(item, 15, 3)),

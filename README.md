@@ -5,10 +5,11 @@
 # InventCraft
 
 **Free, open source parametric CAD for people who make things.**<br>
-Sketch, model, assemble, draw, print and cut, in one desktop app, in your language.
+Sketch, model, assemble, simulate, draw, print and cut, in one desktop app, in your language.
 
-**New in 0.6.2: open Autodesk Inventor and Fusion files with the bundled
-Inventor & Fusion Import plugin.** [Supported files and how to enable it](#open-inventor-and-fusion-files).
+**New in 0.6.6: simulation for everyone.** Will it hold, how warm does it get,
+where does the air go, what does it do when you let go of it?
+[Everything it can work out](#simulation).
 
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
@@ -20,9 +21,9 @@ Inventor & Fusion Import plugin.** [Supported files and how to enable it](#open-
 
 ### [Download](https://ic.iiteg.com) &nbsp;·&nbsp; [Website](https://ic.iiteg.com) &nbsp;·&nbsp; [Changelog](https://ic.iiteg.com/changelog.html) &nbsp;·&nbsp; [Plugins](docs/plugins.md) &nbsp;·&nbsp; [AI agents](docs/agent-quickstart.md) &nbsp;·&nbsp; [Examples](examples)
 
-<img src="docs/readme/excavator-block.jpg" alt="A four leg walking excavator designed in InventCraft, one wheel up on a block" width="100%">
+<img src="docs/readme/mulcher.jpg" alt="A forestry mulcher for a skid steer, designed in InventCraft" width="100%">
 
-<sub>A four leg walking excavator for uneven ground, every part designed in InventCraft: three wheels on the ground, one up on a brick block, decals and all.</sub>
+<sub>A forestry mulcher for a skid steer: drum, teeth, bearings, belt drive, hydraulics, welds and warning decals, built in InventCraft by an AI agent over MCP.</sub>
 
 </div>
 
@@ -95,6 +96,53 @@ for the parts list, the cut list and the drawing.
 </tr>
 </table>
 
+### Ask whether it holds, before you cut steel
+
+<img src="docs/readme/simulation.jpg" alt="The mulcher's push bar in the Simulation tab, coloured by stress" width="100%">
+
+<sub>The mulcher's push bar with a tonne of force on it. The panel says what to do next, and the answer comes in words: it holds, and could take 1.67 times this.</sub>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/readme/airflow.jpg" alt="Air paths through an enclosure from a fan to a grille">
+
+**Airflow.** Click the fan opening, click the vents, press Simulate. See
+the paths the air takes, where it stands still, and how warm the chips
+get in it.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/readme/free-mode.gif" alt="An assembly let go in Free Mode, swinging on its pins">
+
+**Free Mode.** One button lets the whole assembly go. Parts drop and swing
+on their joints, you grab them with the mouse, turn gravity round, and
+switch on bumping into each other.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/readme/lighter.jpg" alt="A bracket with the material that does little taken away">
+
+**Lighter Shape.** Say what holds it, what pushes on it and how much may
+stay: the material that does little is taken away, ready to save as STL.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/readme/mulcher-exploded.jpg" alt="The mulcher pulled apart: housing, drum, belt cover and door">
+
+**Real machines.** Exploded views, cutaways, drawings and films come from
+the same model, and so do the cut lists and the weld list.
+
+</td>
+</tr>
+</table>
+
 ### Brick models, made by AI agents
 
 <img src="docs/readme/brick-ship.jpg" alt="An orbital survey ship of 3,518 stud bricks made with BrickBuilder" width="100%">
@@ -157,7 +205,10 @@ all ready to open and change.
 | 🧩 **Plugins** | Builders and commands in plain Python with their own tabs and icons; New Plugin writes one to start from |
 | 📂 **File import** | Inventor `.ipt`/`.iam` and Fusion `.f3d`/`.f3z` through the bundled import plugin; STEP, IGES, BREP, STL, OBJ and 3MF import |
 | ⚙️ **CAM** | Sheet nesting, plasma/laser cutting and G-code; 3-axis milling with roughing, waterline and raster finishing, simulation and G-code |
-| 🏋️ **Static Simulation** | Fix faces, put loads on, press Simulate: stress colours, how it bends and the safety factor, for a part or a whole assembly |
+| 🏋️ **Simulation** | Stress, fatigue, bolts and contact, drops, vibration, buckling, heat, wind and water, lighter shapes: fix faces, put loads on, press Simulate |
+| 💨 **Airflow** | Fans, vents and grilles in an enclosure: air paths, stale pockets, and how warm it gets inside |
+| 🎢 **Motion and Free Mode** | Let an assembly go with gravity, motors, springs and dampers; read speeds and forces, or grab the parts with the mouse |
+| 🫧 **Surfaces** | Patch, trim, extend, thicken, stitch and sculpt, and mend broken faces |
 | 🎨 **Display** | Realistic ray-traced view, textured materials, decals, sections and exploded assembly instructions |
 | 💬 **AI Chat** | Say what to build or change and watch it happen in the window, as features you can edit and undo. It runs on Claude with an Anthropic API key of your own, kept in the system's password store |
 | 🤖 **AI agents** | An MCP server so Claude, Cursor or any MCP client can build parts, assemblies and drawings you can then edit by hand |
@@ -189,27 +240,27 @@ or directly:
 
 ## Open Inventor and Fusion files
 
-InventCraft 0.6.2 ships **Inventor & Fusion Import**. Enable it once in
+InventCraft ships **Inventor & Fusion Import**. Enable it once in
 **Plugins → Manage Plugins**, then use **File → Open** or **Import**.
 Opening a supported file while the plugin is off offers to enable it.
 
 | File | What comes into InventCraft |
 |---|---|
-| Autodesk Inventor part (`.ipt`) | Parameters, sketches and supported features when the rebuilt shape passes the importer's checks; otherwise the stored solid, with a report explaining the fallback |
-| Autodesk Inventor assembly (`.iam`) | Referenced parts and subassemblies in their saved positions; keep the referenced files together |
-| Autodesk Fusion design/archive (`.f3d`, `.f3z`) | Solid geometry; the Fusion timeline is not imported |
+| Inventor part (`.ipt`) | Parameters, sketches and supported features when the rebuilt shape passes the importer's checks; otherwise the stored solid, with a report explaining the fallback |
+| Inventor assembly (`.iam`) | Referenced parts and subassemblies in their saved positions; keep the referenced files together |
+| Fusion design/archive (`.f3d`, `.f3z`) | Solid geometry; the Fusion timeline is not imported |
 
 Imported Inventor parts can retain multiple bodies, sheet-metal settings,
-and mapped appearances and materials. The original Autodesk files are
+and mapped appearances and materials. The original files are
 left unchanged. This is import into native InventCraft documents, not
-Autodesk-format export or a promise of complete feature compatibility.
+export to those formats or a promise of complete feature compatibility.
 
-The plugin uses **autodesk2sc** by Patrick Demichiel, from
-[Autodesk Import for SolidCraft](https://github.com/patrickiel/solidcraft-autodesk-import).
+The reader is by Patrick Demichiel, from
+[his import project for SolidCraft](https://github.com/patrickiel/solidcraft-autodesk-import).
 The reader is bundled in supported packaged builds (Windows x64, Linux x64
 and Apple Silicon macOS); source runs offer to download the pinned reader
 when needed. See the [plugin notice](inventcraft/plugins/inventor_fusion_import/NOTICE.md).
-InventCraft is not affiliated with or endorsed by Autodesk.
+InventCraft is not affiliated with or endorsed by the makers of those programs.
 
 STEP, IGES and BREP solid import and STL, OBJ and 3MF mesh import are also
 available. Mesh import offers simplification with a preview and a choice
@@ -548,27 +599,53 @@ body is reloaded from that file whenever it changes on disk.
   number, so the part still opens on its own. Parts changed this way, or
   edited in place, are saved when the assembly is
 
-## Static Simulation
+## Simulation
 
-**Environments, Static Simulation** asks whether a part or an assembly holds.
-The model stays in the same view, and everything goes on its own faces.
+**Environments** holds three of them: Simulation, Airflow and Motion. The
+model stays in the same view, everything goes on its own faces, and a short
+list in the panel says what is done and what to do next.
+
+**Simulation** asks a question of a part or an assembly:
+
+| Question | What it works out |
+|---|---|
+| Is it strong enough? | Stress, bend and safety factor, linear |
+| How many times can it take it? | Cycles before a crack starts, from a load that comes and goes |
+| Does it stay bent? | What yields, and how much of the bend stays once the load is off |
+| Do parts slip or come apart? | Parts that only touch, with friction, and bolts with a preload |
+| Does it survive a drop? | A fall on the floor, from a height you give |
+| At what speeds does it shake? | The speeds it rings at and their shapes, against a motor's speed |
+| Does it give way sideways? | How many times the load before it gives way sideways |
+| How hot does it get? | Heat sources, cooling and temperatures in solid parts |
+| Where can I take material away? | The material that does little taken away |
 
 - **Supports**: fixed, pinned in a round hole, or frictionless
-- **Loads**: force, pressure, moment, a shaft bearing on its hole, and the
-  model's own weight. Sizes take parameters and expressions
+- **Loads**: force, pressure, moment, a shaft bearing on its hole, wind,
+  water by its depth, and the model's own weight. Sizes take parameters and
+  expressions
 - **Simulate** meshes and solves in a process of its own, so the window keeps
-  working, and colours the model by stress, displacement or safety factor,
-  with the worst place marked. The bend can be exaggerated, true to size or off
-- Materials come from the parts. Parts that touch count as welded together,
-  and one that touches nothing is named rather than quietly ignored
+  working, and says the answer in words, with the worst place marked
+- Materials come from the parts. Parts that touch count as welded together
+  unless the study is about contact, and one that touches nothing is named
+  rather than quietly ignored
 - **Refine** solves again on finer meshes until the stress settles, which is
   how to tell a real peak from a sharp corner
-- Studies are saved with the file and follow it when sizes change. Agents set
-  them up, run and read them with `simulate`
 
-It is linear and static: small movements, and no yielding, buckling,
-vibration, fatigue, slipping or lifting off. A guide for a design, not a
-certificate.
+**Airflow** finds the air inside an enclosure by itself. Click a fan's
+opening and give its flow, click the vents, and see the paths, a slice
+through it, the pockets where air goes stale, and with heat sources how warm
+the parts and the air become. It runs on the graphics card when there is one.
+
+**Motion** lets an assembly go for a set time with gravity, motors, springs,
+dampers and forces, and plots speeds, forces and what each joint carries.
+**Free Mode**, on the Assemble tab, does it live: grab parts with the mouse,
+turn gravity, let parts bump, then put everything back or keep the pose.
+
+Studies are saved with the file and follow it when sizes change. Agents set
+them up, run and read them with `simulate`.
+
+All of it is a guide for a design, not a certificate. Have what people's
+safety hangs on checked by an engineer.
 
 ## CAM
 
@@ -919,13 +996,13 @@ restores the harness rather than the blocking original.
 
 Inventor and Fusion compatibility depends on what the reader and translator
 support. Inventor history can fall back to solid import; Fusion timelines
-and Autodesk-format export are not supported. An Inventor assembly needs
+and export to those formats are not supported. An Inventor assembly needs
 its referenced component files. The import report records what was retained.
 
 The sketch and assembly solvers are numeric. Check under-constrained or
 ambiguous mechanisms before relying on their motion. Engineering checks
-and motion simulations are no strength check; Static Simulation is one, within
-the limits it lists.
+and motion simulations are no strength check; Simulation is one, within the
+limits it lists.
 
 3-axis milling uses height fields: geometry under an overhang cannot be
 reached from that setup. Machine control and post-processing depend on the

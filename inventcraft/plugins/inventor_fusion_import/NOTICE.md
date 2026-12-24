@@ -1,6 +1,6 @@
 # Inventor & Fusion Import
 
-Opens Autodesk Inventor and Fusion files in InventCraft.
+Opens Inventor and Fusion files in InventCraft.
 
 The files are read by **autodesk2sc**, part of
 [Autodesk Import for SolidCraft](https://github.com/patrickiel/solidcraft-autodesk-import)

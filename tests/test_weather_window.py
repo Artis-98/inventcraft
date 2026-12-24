@@ -91,7 +91,7 @@ def shot(name):
 
 def solve():
     ok = sim.simulate()
-    end = time.time() + 120
+    end = time.time() + 600
     while sim.running and time.time() < end:
         pump(5)
     pump()

@@ -18,7 +18,7 @@ from ..core.constraints3d import (
     BALL, GAPPED, HINGE, JOINTS, KIND_HINTS, KIND_LABELS, OFFSET_LABELS,
     RIGID, VALUED, unit_of,
 )
-from . import icons
+from . import i18n, icons
 from .assembly_ui import (
     PICK_COLOURS, ConstraintDialog, NumberPick, _said,
 )
@@ -95,7 +95,7 @@ class JointDialog(ConstraintDialog):
             field.pick_toggled.connect(
                 lambda on, f=field: self.arm(f if on else None))
         form.add("Join", self.first)
-        form.add("To", self.second)
+        form.add("Other part", self.second)
         # what the picking of a constraint also looks at, not shown here
         self.axis = NumberPick("Pick an axis", 3, needed=False)
         self.axis.setParent(self)
@@ -222,8 +222,8 @@ class JointDialog(ConstraintDialog):
     def _sync_kind(self) -> None:
         kind = self.constraint.kind
         unit = unit_of(kind)
-        self.kind_said.setText("<b>%s</b>  %s" % (KIND_LABELS[kind],
-                                                  KIND_HINTS[kind]))
+        self.kind_said.setText("<b>%s</b>  %s" % (
+            i18n.tr(KIND_LABELS[kind]), i18n.tr(KIND_HINTS[kind])))
         self.offset.set_unit(unit)
         for _on, value in self.limits.values():
             value.set_unit(unit)

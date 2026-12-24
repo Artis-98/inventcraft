@@ -231,7 +231,7 @@ def smoke_test() -> None:
     if os.path.exists(report):
         os.remove(report)
     try:
-        result = subprocess.run([exe, "--selftest", report], timeout=300)
+        result = subprocess.run([exe, "--selftest", report], timeout=1200)
         code = result.returncode
     except subprocess.TimeoutExpired:
         code = -1

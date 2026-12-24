@@ -9,7 +9,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtWidgets
 
-from . import icons
+from . import i18n, icons
 from .theme import C
 
 
@@ -129,7 +129,7 @@ class Guide(QtWidgets.QFrame):
                 held = QtWidgets.QGridLayout()
                 held.setSpacing(4)
                 # long names one to a line
-                wide = 1 if any(len(b[1]) > 14 for b in s.buttons) else 2
+                wide = 1 if any(len(i18n.tr(b[1])) > 14 for b in s.buttons) else 2
                 for k, (icon, name, tip, what) in enumerate(s.buttons):
                     b = QtWidgets.QPushButton(name)
                     if icon:
@@ -163,7 +163,7 @@ class Guide(QtWidgets.QFrame):
         ready = now is None and not running
         self.run.setEnabled(ready)
         self.run.setToolTip("" if ready else "Working on it" if running
-                            else "First: %s" % now.title)
+                            else "First: %s" % i18n.tr(now.title))
         self.run.setStyleSheet(
             "background: %s; color: %s; font-weight: 600; "
             "border-radius: 4px;" % (C.accent, C.on_accent) if ready else "")

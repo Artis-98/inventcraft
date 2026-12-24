@@ -63,6 +63,96 @@ def _show_error(kind, value, text) -> None:
     box.exec()
 
 
+def _other_studies(beam, bend, note) -> str:
+    """Every other kind of simulation once, small: each brings something
+    into the solver's process that nothing else does.  What went wrong, or
+    nothing."""
+    import math
+    import tempfile
+    import time
+
+    import numpy as np
+
+    from .core import kernel
+    from .core.document import Document
+    from .core.features import PrimitiveFeature
+    from .simulation import airflow, live, study
+    from .simulation.motion import MotionJob
+
+    beam.material = "Steel, Mild"
+    bend.fineness = 1.0
+    for kind in (study.FATIGUE, study.PERMANENT, study.VIBRATION,
+                 study.BUCKLING, study.SHAPE):
+        bend.kind = kind
+        # pushed along it, or there is nothing to buckle
+        bend.items[1].direction = (-1.0, 0.0, 0.0) \
+            if kind == study.BUCKLING else (0.0, 0.0, -1.0)
+        study.run(beam, bend)
+    face = bend.items[0].targets
+    end = bend.items[1].targets
+    warm = study.Study("selftest", kind=study.HEAT)
+    warm.add(study.Item(kind=study.TEMPERATURE, value="20", targets=face))
+    warm.add(study.Item(kind=study.HEATING, value="5", targets=end))
+    study.run(beam, warm)
+    note("ok  fatigue, bending, vibration, buckling, shape and heat")
+
+    box = Document()
+    for kind, a, b, c, at in (("box", 104, 64, 44, (0, 0, 0)),
+                              ("box", 100, 60, 40, (2, 2, 2)),
+                              ("cylinder", 12, 10, 0, (20, 32, 38)),
+                              ("cylinder", 12, 10, 0, (84, 32, 38))):
+        one = PrimitiveFeature()
+        one.kind, one.a, one.b, one.c = kind, str(a), str(b), str(c)
+        one.origin = [str(v) for v in at]
+        one.operation = "cut" if box.features else "new"
+        box.add_feature(one)
+    box.rebuild()
+    rims = {}
+    for edge in kernel.edges(box.shape):
+        x0, y0, z0, x1, y1, z1 = kernel.bounding_box(edge)
+        if z0 > 43.9 and x1 - x0 < 30 and y1 - y0 > 10:
+            rims[round((x0 + x1) / 2)] = study.capture(box, edge)
+    air = airflow.AirStudy(fineness=0.06)
+    air.add(airflow.Opening(airflow.BLOWER, targets=[rims[20]], flow="1"))
+    air.add(airflow.Opening(airflow.OPENING, targets=[rims[84]]))
+    airflow.run(box, air)
+    note("ok  air went through a box")
+
+    # one link on a pin, let go in a process that is talked to
+    folder = tempfile.mkdtemp(prefix="inventcraft-selftest-live-")
+    data = dict(
+        bodies=[dict(mass=1, centre=[0, 0, 0], fixed=True,
+                     inertia=np.eye(3).tolist()),
+                dict(mass=2e-4, centre=[30, 0, 0],
+                     inertia=np.diag([.004, .06, .06]).tolist())],
+        rows=[], rubs=[], joined=[], gravity=[0, 0, -9810], size=60.0,
+        pairs=[], bounce=0.3, slip=0.3,
+        floor=dict(at=[0, 0, -900], way=[0, 0, 1]))
+    np.savez(os.path.join(folder, "skins.npz"))
+    going = live.Live(MotionJob(folder, data, ["", "a"], [[], []], {}, [],
+                                [], {}), False, False)
+    try:
+        # answered by a thread, or a process that never came would hang this
+        import threading
+        calls = threading.Thread(target=going.connect, daemon=True)
+        calls.start()
+        calls.join(60)
+        fell, until = 0.0, time.perf_counter() + 20
+        while fell > -1.0 and time.perf_counter() < until \
+                and going.line is not None:
+            going.listen()
+            got = going.now()
+            if got is not None:
+                fell = float(got[0][1][2])
+            time.sleep(0.01)
+    finally:
+        going.close()
+    if fell > -1.0 or math.isnan(fell):
+        return "nothing fell in free mode"
+    note("ok  a part fell in free mode")
+    return ""
+
+
 def selftest(report_path: str = "") -> int:
     """Prove a built copy actually works, without opening a window.
 
@@ -194,6 +284,11 @@ def selftest(report_path: str = "") -> int:
                  % (told["nodes"], bent))
         if absent:
             note("note  %s" % absent)
+        else:
+            wrong = _other_studies(beam, bend, note)
+            if wrong:
+                note("FAIL  %s" % wrong)
+                return 1
 
         projection = hlr.project(document.shape, *hlr.ORIENTATIONS["front"])
         if not projection.ok or not projection.lines:

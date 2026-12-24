@@ -18,7 +18,7 @@ from ..core import kernel
 from ..simulation import airflow as air
 from ..simulation import airflow_view as view
 from ..simulation import study as core
-from . import icons
+from . import i18n, icons
 from .cadform import Choice, Summary, heading
 from .drawing_forms import bottom_row
 from .reportview import ReportView
@@ -359,7 +359,8 @@ class AirPanel(QtWidgets.QWidget):
                 text = o.name
                 if kind == air.BLOWER:
                     text += "  (%s %s %s)" % (o.flow, o.unit,
-                                              "out" if o.out else "in")
+                                              i18n.tr(
+                        "blowing out" if o.out else "blowing in"))
                 if kind == air.WARM:
                     text += "  (%s W)" % o.flow
                 row = QtWidgets.QTreeWidgetItem(head, [text])
@@ -370,12 +371,13 @@ class AirPanel(QtWidgets.QWidget):
             head.setExpanded(True)
         fine = min(FINENESS, key=lambda f: abs(f[2] - s.fineness))[1]
         row = QtWidgets.QTreeWidgetItem(self.tree, [
-            "Grid  (%s)" % fine.lower()])
+            "Grid  (%s)" % i18n.tr(fine).lower()])
         row.setData(0, QtCore.Qt.UserRole, -2)
         if any(o.kind == air.WARM for o in s.openings):
             row = QtWidgets.QTreeWidgetItem(self.tree, [
                 "Air outside  (%s \u00b0C)" % s.air])
             row.setData(0, QtCore.Qt.UserRole, -2)
+        i18n.rows(self.tree)
         self.sync_run()
 
     def sync_run(self) -> None:
@@ -689,7 +691,7 @@ class Airflow(Simulation):
                     % r.summary["warm"]["high"],
                     ", out of date" if name in self.old else ""))
         self.panel.out.setPlainText("\n".join(
-            s[:1].upper() + s[1:] for s in lines))
+            s[:1].upper() + s[1:] for s in map(i18n.tr, lines)))
 
     # -- results
 
@@ -734,9 +736,9 @@ class Airflow(Simulation):
                             (len(points), 1))):
                         vp.context.SetTransparency(ais, 0.45, False)
         self._map = drawn
-        p.legend.show_bands(shown, view.TITLES[
-            p.by.value() if what == PATHS else what]
-            + (", and over" if what == PATHS and p.by.value() == HEAT
+        p.legend.show_bands(shown, i18n.tr(view.TITLES[
+            p.by.value() if what == PATHS else what])
+            + i18n.tr(", and over" if what == PATHS and p.by.value() == HEAT
                else ""))
         self._draw_marks()
         if what == PATHS and p.play.isChecked():

@@ -22,7 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import kernel
 from ..simulation import study as core
-from . import icons
+from . import i18n, icons
 from .annotate3d import card
 from .theme import C
 from .sim_guide import Field, Guide, Step
@@ -509,7 +509,8 @@ class StudyPanel(QtWidgets.QWidget):
         self.kind = QtWidgets.QComboBox()
         self.kind.setMinimumHeight(28)
         for key, text in core.KINDS.items():
-            self.kind.addItem("%s  (%s)" % (ASKS[key], text), key)
+            self.kind.addItem("%s  (%s)" % (i18n.tr(ASKS[key]),
+                                           i18n.tr(text)), key)
         self.kind.setToolTip(
             "Stress: how it bends and what it takes.\nFatigue: how many "
             "times a load can come and go before it cracks.\nPermanent "
@@ -590,7 +591,8 @@ class StudyPanel(QtWidgets.QWidget):
             idle = s.kind == core.DROP or (
                 title == "Loads" and s.kind == core.VIBRATION)
             head = QtWidgets.QTreeWidgetItem(self.tree, [
-                title + ("  (no part in this)" if idle else "")])
+                i18n.tr(title) + ("  " + i18n.tr("(no part in this)")
+                                  if idle else "")])
             for item in s.items:
                 if item.kind not in kinds:
                     continue
@@ -613,18 +615,19 @@ class StudyPanel(QtWidgets.QWidget):
         mesh = QtWidgets.QTreeWidgetItem(self.tree, [
             "Mesh  (fineness %g%s)" % (
                 s.fineness, "" if not s.refine or s.kind != core.STRESS
-                else ", up to %d finer" % s.refine)])
+                else i18n.tr(", up to %d finer" % s.refine))])
         mesh.setData(0, QtCore.Qt.UserRole, -2)
         if s.kind == core.HEAT:
             row = QtWidgets.QTreeWidgetItem(self.tree, [
                 "Air around it  (%s \u00b0C, %s)" % (
                     s.air, "%g W/m\u00b2K" % s.still if s.still
-                    else "takes nothing")])
+                    else i18n.tr("takes nothing"))])
             row.setData(0, QtCore.Qt.UserRole, -2)
         if s.kind == core.SHAPE:
             row = QtWidgets.QTreeWidgetItem(self.tree, [
-                "Keep  (%.0f%%%s)" % (s.keep, ", no thinner than %s mm"
-                                      % s.thin if s.thin.strip() else "")])
+                "Keep  (%.0f%%%s)" % (s.keep, i18n.tr(
+                    ", no thinner than %s mm" % s.thin)
+                    if s.thin.strip() else "")])
             row.setData(0, QtCore.Qt.UserRole, -2)
         if s.kind in (core.VIBRATION, core.BUCKLING):
             row = QtWidgets.QTreeWidgetItem(self.tree, [
@@ -633,8 +636,10 @@ class StudyPanel(QtWidgets.QWidget):
         if s.kind == core.VIBRATION:
             row = QtWidgets.QTreeWidgetItem(self.tree, [
                 "Motor speed  (%s)" % (s.speed.strip() + " rpm"
-                                       if s.speed.strip() else "none")])
+                                       if s.speed.strip()
+                                       else i18n.tr("not given"))])
             row.setData(0, QtCore.Qt.UserRole, -2)
+        i18n.rows(self.tree)
         self.sync_run()
 
     def sync_run(self) -> None:
@@ -659,7 +664,7 @@ class StudyPanel(QtWidgets.QWidget):
         self.what.blockSignals(True)
         self.what.clear()
         for text, key in some:
-            self.what.addItem(text, key)
+            self.what.addItem(i18n.tr(text), key)
         # what a study is about first, when it is another one
         own = type(result) is type(self.shown)
         self.shown = result
@@ -1367,7 +1372,7 @@ class Simulation(QtCore.QObject):
         self._done(got)
 
     def _done(self, got) -> None:
-        self.panel.out.setPlainText("\n".join(got.lines()))
+        self.panel.out.setPlainText(i18n.lines(got.lines()))
         self.panel.offer(got)
         self.panel.sync_run()
         self.show_result()
@@ -1408,7 +1413,7 @@ class Simulation(QtCore.QObject):
         scale = self.scale()
         shown = core.bands(self.result, what, scale)
         self.panel.legend.show_bands(
-            shown, title + (", %s" % unit if unit else ""))
+            shown, i18n.tr(title) + (", %s" % unit if unit else ""))
         values = self.result.values(what)
         # the worst place: the least of a safety factor, or of a squeeze
         least = what in ("safety", "third", "life")

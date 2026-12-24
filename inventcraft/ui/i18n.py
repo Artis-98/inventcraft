@@ -334,6 +334,25 @@ class _Translator(QtCore.QObject):
         return False
 
 
+def lines(some) -> str:
+    """A report in the language in use, line by line."""
+    return "\n".join(tr(line) for line in some)
+
+
+def rows(tree: QtWidgets.QTreeWidget) -> None:
+    """The words in a list's rows, which no widget of their own shows.
+    Names somebody gave stay as they are."""
+    if not _table and _misses is None:
+        return
+    todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while todo:
+        row = todo.pop()
+        todo += [row.child(i) for i in range(row.childCount())]
+        new = tr(row.text(0))
+        if new != row.text(0):
+            row.setText(0, new)
+
+
 def translated_label(label: QtWidgets.QLabel) -> None:
     """A label whose text the code changes while it is on screen, the
     status bar's, translated each time it is set."""
@@ -345,6 +364,17 @@ def translated_label(label: QtWidgets.QLabel) -> None:
         put(label, tr(text))
     label.setText = set_text
     label.setText(label.text())
+
+
+def _labels() -> None:
+    """Labels that change while they are on screen, translated as they
+    are set; one that is not there yet is seen when it comes."""
+    label = QtWidgets.QLabel
+    put = label.setText
+
+    def set_text(self, text):
+        put(self, tr(text) if text and self.isVisible() else text)
+    label.setText = set_text
 
 
 def install(app: Optional[QtWidgets.QApplication] = None,
@@ -371,6 +401,7 @@ def install(app: Optional[QtWidgets.QApplication] = None,
     load(code)
     if not _table and _misses is None:
         return
+    _labels()
     if _code != ENGLISH:
         _qt_translator = QtCore.QTranslator(app)
         where = QtCore.QLibraryInfo.path(

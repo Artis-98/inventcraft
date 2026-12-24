@@ -118,7 +118,7 @@ check("a study of how it rings", sim.study.kind == core.VIBRATION
 rows = [panel.tree.topLevelItem(i).text(0)
         for i in range(panel.tree.topLevelItemCount())]
 check("its shapes and the motor are in the tree", "Shapes  (6)" in rows
-      and "Motor speed  (none)" in rows and "no part" in rows[1], rows)
+      and "Motor speed  (not given)" in rows and "no part" in rows[1], rows)
 
 
 def fill(box):
