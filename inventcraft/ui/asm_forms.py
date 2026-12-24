@@ -678,9 +678,15 @@ class MirrorDialog(PickForm):
                              "done with it")
         self.list.itemClicked.connect(self._row_clicked)
         self.layout_.insertWidget(2, self.list)
+        self.keep = QtWidgets.QCheckBox("Keep constraints")
+        self.keep.setToolTip("The new ones are held as their originals are, "
+                             "the other way about: to each other, and to the "
+                             "same place on the other side of what stays")
+        self.keep.setChecked(True)
         self.ground = QtWidgets.QCheckBox("Ground New Components")
-        self.ground.setChecked(True)
-        self.layout_.insertWidget(3, self.ground)
+        self.ground.setToolTip("Fixed where they come, whatever holds them")
+        self.keep.toggled.connect(lambda on: self.ground.setChecked(not on))
+        self.layout_.insertLayout(3, row(self.keep, self.ground))
         self.at = self.value("0", "mm", "How far along its normal from the "
                              "plane picked the mirror stands")
         self.at.changed.connect(self.changed)
@@ -792,11 +798,124 @@ class MirrorDialog(PickForm):
             raise ValueError("Pick the components to mirror first.")
         self.doc.push_undo()
         origin, normal = self.about()
+        lost: List[str] = []
         made = asmtools.mirror_components(
             self.doc, ids, origin, normal, self.doc.base_dir or "",
             reuse=[i for i, s in self.states.items() if s == "reuse"],
-            grounded=self.ground.isChecked())
-        self.tools.rebuilt("Mirrored %d." % len(made))
+            grounded=True if self.ground.isChecked() else
+            None if self.keep.isChecked() else False,
+            keep=self.keep.isChecked(), lost=lost)
+        self.tools.rebuilt("Mirrored %d.%s" % (len(made), (
+            " %s %s nothing to go to on the other side, so %s left out." % (
+                ", ".join(lost[:4]) + (" and %d more" % (len(lost) - 4)
+                                       if len(lost) > 4 else ""),
+                "has" if len(lost) == 1 else "have",
+                "it is" if len(lost) == 1 else "they are"))
+            if lost else ""))
+        return made
+
+
+# ------------------------------------------------------------------- copy
+
+class CopyDialog(PickForm):
+    """Copy Components: the picked ones again, with the constraints between
+    them, a step away for each copy."""
+
+    HINTS = {"components": "Click the components to copy; click one again "
+                           "to leave it out."}
+
+    def __init__(self, tools, ids: Sequence[int] = ()):
+        super().__init__(tools, "Copy Components", "copy_components")
+        self.ids: List[int] = []
+        self._own_step = False
+        self.names = QtWidgets.QLabel()
+        self.names.setWordWrap(True)
+        self.names.setMinimumWidth(230)
+        self.layout_.insertLayout(0, row(
+            self.arrow("components", "The components to copy"), self.names))
+        self.count = QtWidgets.QSpinBox()
+        self.count.setRange(1, 200)
+        self.count.valueChanged.connect(lambda _n: self.changed())
+        self.form.addRow("How many", self.count)
+        self.step = []
+        for name in "XYZ":
+            box = self.value("0", "mm", "How far along %s each copy stands "
+                             "from the one before" % name)
+            box.changed.connect(self._stepped)
+            self.form.addRow("Along %s" % name, box)
+            self.step.append(box)
+        self.keep = QtWidgets.QCheckBox("Keep constraints")
+        self.keep.setToolTip("What holds the picked components to one "
+                             "another holds their copies too")
+        self.keep.setChecked(True)
+        self.ground = QtWidgets.QCheckBox("Ground New Components")
+        self.form.addRow("", row(self.keep, self.ground))
+        self.note.setText("The copies are the same parts: change one and "
+                          "they all change.")
+        for oid in ids:
+            if self.doc.occurrence(oid) is not None:
+                self.ids.append(oid)
+        self._beside()
+        self.take("components")
+        self.changed()
+
+    def _stepped(self) -> None:
+        self._own_step = True
+        self.changed()
+
+    def _beside(self) -> None:
+        """Clear of the originals, until somebody types a step."""
+        from ..core import asmcopy
+        if self._own_step or not self.ids:
+            return
+        for box, v in zip(self.step, asmcopy.beside(self.doc, self.ids)):
+            box.blockSignals(True)
+            box.setText("%.6g" % v)
+            box.blockSignals(False)
+
+    def picked(self, role: str, oid: int, frame) -> None:
+        if oid in self.ids:
+            self.ids.remove(oid)
+        elif oid:
+            self.ids.append(oid)
+        self._beside()
+
+    def ready(self) -> bool:
+        names = [self.doc.occurrence(i).label for i in self.ids]
+        self.names.setText(", ".join(names[:4]) + (
+            " and %d more" % (len(names) - 4) if len(names) > 4 else "")
+            or "Click the components")
+        self.arrows["components"].set_filled(bool(names))
+        return bool(names)
+
+    def steps(self) -> List[float]:
+        return [_num(box) for box in self.step]
+
+    def ghosts(self) -> List[Any]:
+        out: List[Any] = []
+        if not any(self.steps()):
+            return out
+        for n in range(1, self.count.value() + 1):
+            for oid in self.ids:
+                occ = self.doc.occurrence(oid)
+                if occ.shape is None or len(out) >= MOST_GHOSTS:
+                    continue
+                at = occ.placement.translated([n * v for v in self.steps()])
+                out.append(occ.shape.Moved(at.location()))
+        return out
+
+    def apply(self):
+        from ..core import asmcopy
+        if not self.ids:
+            raise ValueError("Pick the components to copy first.")
+        if not any(self.steps()):
+            raise ValueError("Say how far away the copies go: on top of the "
+                             "originals nobody would see them.")
+        self.doc.push_undo()
+        made = asmcopy.copy_components(
+            self.doc, self.ids, self.count.value(), self.steps(),
+            self.keep.isChecked(), self.ground.isChecked())
+        self.tools.rebuilt("Copied %d." % len(made))
         return made
 
 
@@ -929,7 +1048,7 @@ class DriveDialog(_Form):
             c = self._held()[1]
         except ValueError:
             c = None
-        unit = "deg" if c is not None and c.kind == "angle" else "mm"
+        unit = constraints3d.unit_of(c.kind) if c is not None else "mm"
         for box in (self.start, self.end, self.amount):
             box.set_unit(unit)
         try:
@@ -938,6 +1057,10 @@ class DriveDialog(_Form):
                 if c is not None else 0.0
         except Exception:                                # noqa: BLE001
             now = 0.0
+        if getattr(c, "loose", False):
+            # a joint that is free: from where it stands
+            stands = asmtools.present_value(self.doc, c)
+            now = now if stands is None else round(stands, 4) + 0.0
         self.start.setText("%.6g" % now)
         self.end.setText("%.6g" % (now + 10.0))
         self._say_position(now)
@@ -1041,7 +1164,9 @@ class DriveDialog(_Form):
             self._round(c, value)
             c.offset = "%.6g" % value
             self.doc.modified = True
-            self.tools.solved("%s set to %g." % (c.name, value))
+            # a joint that is free goes there and stays free
+            with asmtools.Pinned(c):
+                self.tools.solved("%s set to %g." % (c.name, value))
         except Exception as exc:                         # noqa: BLE001
             self.note.setText(str(exc)[:1].upper() + str(exc)[1:])
             return

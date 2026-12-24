@@ -1174,6 +1174,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("c3d_mate", "Constrain",
                       "Place a constraint between two components (C)"
                       ).clicked.connect(lambda: self.assembly_ui.constrain(MATE))
+        panel.add_big("joint_hinge", "Joint",
+                      "How two components move against each other, in one go: "
+                      "a hinge, a slider, a ball in its socket (J)"
+                      ).clicked.connect(lambda: self.assembly_ui.joint())
         for kind, icon_name in ((FLUSH, "c3d_flush"), (INSERT, "c3d_insert"),
                                 (ANGLE, "c3d_angle"),
                                 (TANGENT, "c3d_tangent"),
@@ -1184,7 +1188,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         tools = lambda name: (lambda _c=False: getattr(  # noqa: E731
             self.assembly_ui.tools, name)())
-        panel.add_small("c3d_angle", "Joint",
+        panel.add_small("c3d_angle", "Motion",
                         "Gear, belt, screw, rack or cam: one constraint's "
                         "value driven by another's").clicked.connect(
             tools("motion"))
@@ -1216,6 +1220,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Pattern Component: copies of the picked components "
                         "in rows or round an axis, that follow them"
                         ).clicked.connect(tools("pattern"))
+        panel.add_small("copy_components", "Copy",
+                        "Copy Components: the picked ones again, with the "
+                        "constraints between them").clicked.connect(
+            tools("copies"))
         panel.add_small("mirror", "Mirror",
                         "Mirror Components about a plane, with right-hand "
                         "versions of parts that need one").clicked.connect(
@@ -1503,6 +1511,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_big("dv_detail", "Detail",
                       "Enlarge part of the selected view"
                       ).clicked.connect(ui.add_detail)
+        panel.add_big("dv_overlay", "Overlay",
+                      "Draw a view of an assembly in its other positions "
+                      "as well, in thin chain lines: a lid open over the "
+                      "lid shut").clicked.connect(ui.add_overlay)
 
         panel = place.add_panel("Modify")
         panel.add_big("dv_break", "Break",
@@ -3281,6 +3293,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "rectangle": lambda: self.set_sketch_tool("rect"),
             "dimension": lambda: self.set_sketch_tool("dimension"),
             "place": self._place_shortcut,
+            "joint": lambda: (self.assembly_ui.joint() if self.in_assembly
+                              else None),
             "free_move": self._move_shortcut,
             "free_rotate": lambda: (self.toggle_component_tool("rotate")
                                     if self.in_assembly else None),

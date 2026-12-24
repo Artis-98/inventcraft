@@ -47,6 +47,7 @@ COMMANDS: List[Tuple[str, str, str]] = [
     ("rectangle", "Sketch: Rectangle", "Ctrl+R"),
     ("dimension", "Sketch: Dimension", "D"),
     ("place", "Place Component (assembly, CAM sheet)", "P"),
+    ("joint", "Joint (assembly)", "J"),
     ("free_move", "Free Move (assembly, CAM sheet)", "V"),
     ("free_rotate", "Free Rotate (assembly)", "G"),
     # Inventor's, for the picked items (GitHub #52)

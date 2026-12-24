@@ -317,14 +317,21 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.status.setFixedWidth(346)
         root.addWidget(self.status)
 
-        self.ok_button = QtWidgets.QPushButton(
-            "Add constraint" if self.is_new else "OK")
+        self._buttons(root, "Add constraint" if self.is_new else "OK",
+                      "Keep this constraint and start another of the same "
+                      "kind")
+
+    def _on_motion(self) -> bool:
+        """Whether the Motion tab is the one showing."""
+        return self.tabs.currentIndex() == 1
+
+    def _buttons(self, root, words: str, again: str) -> None:
+        self.ok_button = QtWidgets.QPushButton(words)
         self.ok_button.setProperty("primary", True)
         self.ok_button.setDefault(True)
         self.cancel_button = QtWidgets.QPushButton("Cancel")
         self.apply_button = QtWidgets.QPushButton("Add, then next")
-        self.apply_button.setToolTip(
-            "Keep this constraint and start another of the same kind")
+        self.apply_button.setToolTip(again)
         self.apply_button.setVisible(self.is_new)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addWidget(self.apply_button)
@@ -795,7 +802,7 @@ class ConstraintDialog(QtWidgets.QDialog):
 
     def apply_and_continue(self) -> None:
         """Keep this one and open a fresh constraint of the same kind."""
-        if self.tabs.currentIndex() == 1:
+        if self._on_motion():
             self._apply_motion()
             return
         if not self.complete:
@@ -832,7 +839,7 @@ class ConstraintDialog(QtWidgets.QDialog):
             self.constraint.name = name
 
     def commit(self) -> None:
-        if self.tabs.currentIndex() == 1:
+        if self._on_motion():
             if not self._apply_motion():
                 return
         elif self.complete:
@@ -2891,6 +2898,22 @@ class AssemblyController(QtCore.QObject):
         doc.push_undo()
         self._open(ConstraintDialog(self, kind=kind))
 
+    def joint(self, kind: str = "") -> None:
+        """Say how two components move against each other."""
+        from .joint_ui import JointDialog
+        doc = self.document
+        if doc is None:
+            return
+        if len(doc.occurrences) < 2:
+            QtWidgets.QMessageBox.information(
+                self.host, "Joint",
+                "A joint is between two components. Place at least two "
+                "first.")
+            return
+        self.take_over()
+        doc.push_undo()
+        self._open(JointDialog(self, kind=kind or constraints3d.HINGE))
+
     def assemble(self) -> None:
         """Inventor's Assemble: pick a face on the part to move, then where
         it goes; the constraint is worked out and placed, and the next
@@ -2915,6 +2938,10 @@ class AssemblyController(QtCore.QObject):
             return
         self.close_dialogs()
         doc.push_undo()
+        if constraint.kind in constraints3d.JOINTS:
+            from .joint_ui import JointDialog
+            self._open(JointDialog(self, constraint))
+            return
         self._open(ConstraintDialog(self, constraint=constraint))
 
     def _edit_weld(self, oid: int) -> None:
@@ -3583,11 +3610,15 @@ class AssemblyController(QtCore.QObject):
                 "path": os.path.abspath(path),
                 "label": occurrence.ref.label or "",
                 "name": occurrence.name,
+                "id": oid,
                 "position": list(occurrence.placement.position),
                 "rotation": list(occurrence.placement.rotation),
             })
         if not entries:
             return
+        from ..core import asmcopy
+        # what holds them to one another goes with the first
+        entries[0]["ties"] = asmcopy.ties(doc, [e["id"] for e in entries])
         put_on_clipboard(entries)
         self._clipboard = entries
         self.host.status_message.setStyleSheet("")
@@ -3628,6 +3659,8 @@ class AssemblyController(QtCore.QObject):
         doc.push_undo()
         was_empty = not doc.occurrences
         arrivals, placed = [], []
+        new: Dict[int, int] = {}
+        ties = next((e["ties"] for e in entries if e.get("ties")), None)
         for entry in entries:
             occurrence = doc.place(entry["path"], entry.get("label", ""))
             occurrence.grounded = was_empty and not arrivals
@@ -3636,6 +3669,8 @@ class AssemblyController(QtCore.QObject):
                 occurrence.placement.rotation = list(
                     entry.get("rotation") or [0.0, 0.0, 0.0])
                 placed.append(occurrence)
+                if entry.get("id"):
+                    new[int(entry["id"])] = occurrence.id
             arrivals.append(occurrence)
         # the bodies have to be loaded before anything can be set down
         # beside anything else, so this first rebuild is what measures them
@@ -3645,6 +3680,9 @@ class AssemblyController(QtCore.QObject):
         loose = [o for o in arrivals if o not in placed]
         if loose:
             self._spread(loose)
+        if ties and new:
+            from ..core import asmcopy
+            asmcopy.tie(doc, ties, new)
         doc.modified = True
         self.rebuild()
         self.browser.select_occurrences([o.id for o in arrivals])
@@ -3924,6 +3962,9 @@ class AssemblyController(QtCore.QObject):
                                    "Constrain...")
         constrain.setEnabled(doc is not None and len(doc.occurrences) >= 2)
         constrain.triggered.connect(lambda: self.constrain(MATE))
+        joint = menu.addAction(icons.icon("joint_hinge", 16), "Joint...")
+        joint.setEnabled(constrain.isEnabled())
+        joint.triggered.connect(lambda: self.joint())
         menu.addSeparator()
         menu.addAction(icons.icon("fit", 16), "Fit All").triggered.connect(
             self.viewport.fit_all)

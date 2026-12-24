@@ -245,7 +245,8 @@ def _pen(layout: Layout, style: dwg.Style, dashed: bool = False,
         # ISO 128 gives them too, so they keep their proportions at any
         # zoom: a dashed line 12 widths on and 3 off, a chain line 24 on,
         # 3 off, a dot of half a width and 3 off.
-        pen.setDashPattern(CHAIN if dashed == "chain" else DASHED)
+        pen.setDashPattern({"chain": CHAIN, "phantom": PHANTOM}.get(
+            dashed, DASHED))
     return pen
 
 
@@ -619,6 +620,7 @@ KIND_STYLES = {
     hlr.BEND: ("centre", "chain"),
     hlr.THREAD: ("thread", False),
     hlr.TRAIL: ("smooth", True),
+    hlr.OVERLAY: ("smooth", "phantom"),
     hlr.ARROW: ("visible", False),
     hlr.ARROWHEAD: ("visible", False),
 }
@@ -626,9 +628,10 @@ KIND_STYLES = {
 # ISO 128-20 line types, in pen widths
 DASHED = [12.0, 3.0]
 CHAIN = [24.0, 3.0, 0.5, 3.0]
+PHANTOM = [24.0, 3.0, 0.5, 3.0, 0.5, 3.0]
 
 # hidden first so a visible line drawn over one wins
-DRAW_ORDER = (hlr.HIDDEN, hlr.TRAIL, hlr.SMOOTH, hlr.THREAD, hlr.OUTLINE,
+DRAW_ORDER = (hlr.OVERLAY, hlr.HIDDEN, hlr.TRAIL, hlr.SMOOTH, hlr.THREAD, hlr.OUTLINE,
               hlr.VISIBLE, hlr.BEND, hlr.ARROW, hlr.ARROWHEAD)
 
 
@@ -1056,11 +1059,16 @@ def _detail_circle(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     centre = layout.to_device(parent.x + view.centre[0],
                               parent.y + view.centre[1])
     radius = view.radius * layout.scale
-    painter.drawEllipse(QtCore.QPointF(*centre), radius, radius)
+    if view.tall > 0:
+        half = view.tall * layout.scale
+        painter.drawRect(QtCore.QRectF(centre[0] - radius, centre[1] - half,
+                                       2.0 * radius, 2.0 * half))
+    else:
+        painter.drawEllipse(QtCore.QPointF(*centre), radius, radius)
     if view.letter:
         _text(painter, layout, view.letter,
               parent.x + view.centre[0],
-              parent.y + view.centre[1] + view.radius + 3.0,
+              parent.y + view.centre[1] + (view.tall or view.radius) + 3.0,
               4.0, bold=True, align="centre", colour=style.colour)
 
 

@@ -53,8 +53,10 @@ THREAD = "thread"
 TRAIL = "trail"
 ARROW = "arrow"
 ARROWHEAD = "arrowhead"
+# an assembly in another of its positions, drawn over the one it is in
+OVERLAY = "overlay"
 KINDS = (HIDDEN, SMOOTH, OUTLINE, VISIBLE, CUT, BEND, THREAD, TRAIL, ARROW,
-         ARROWHEAD)
+         ARROWHEAD, OVERLAY)
 
 # how finely a curved edge is broken into straight segments, in millimetres
 # of allowed deviation.  Small enough that a 3 mm fillet still reads round.

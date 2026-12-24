@@ -304,8 +304,7 @@ def label(doc, action: Action) -> str:
 def unit(doc, action: Action) -> str:
     if action.kind == CONSTRAINT:
         c = constraint_of(doc, action.target)
-        return "deg" if c is not None and c.kind == constraints3d.ANGLE \
-            else "mm"
+        return constraints3d.unit_of(c.kind) if c is not None else "mm"
     if action.kind == COMPONENT:
         return "deg" if action.motion == TURN else "mm"
     if action.kind in (FADE, EXPLODE):
@@ -492,6 +491,9 @@ class Player:
             if isinstance(c, asmtools.Inside):
                 self._inside[a.target] = c
             now = self._number(c.offset)
+            if getattr(c, "loose", False):
+                stands = asmtools.present_value(self.doc, c)
+                now = now if stands is None else stands
             if c.kind == constraints3d.ANGLE and not isinstance(
                     c, asmtools.Inside) and not c.about:
                 said = [now] + [self._number(t) for x in track
@@ -609,7 +611,7 @@ class Player:
         if wanted == came[0]:
             return came
         doc = self.doc
-        held = [(c, c.offset, c.about) for c in doc.constraints]
+        held = [(c, c.offset, c.about, c.loose) for c in doc.constraints]
         params = {p.name: p.expression for p in doc.params}
         bodies = [(o, o.placement, o.shape, o._uncut, o._built, o.error)
                   for o in doc.occurrences]
@@ -633,14 +635,15 @@ class Player:
                     c = self._inside.get(name) or constraint_of(doc, name)
                     if c is not None:
                         c.offset = text
+                        c.loose = False
             doc.resolve()
             self._unmet[wanted] = asmtools.unmet(doc)
             return (wanted,
                     {o.id: o.placement.copy() for o in doc.active()},
                     {o.id: o.shape for o in doc.active() if o.flexible})
         finally:
-            for c, offset, about in held:
-                c.offset, c.about = offset, about
+            for c, offset, about, loose in held:
+                c.offset, c.about, c.loose = offset, about, loose
             for inside in self._inside.values():
                 inside.put_back()
             changed = False

@@ -1049,7 +1049,13 @@ class View:
     cut: List[float] = field(default_factory=list)      # x1,y1,x2,y2 on parent
     centre: List[float] = field(default_factory=list)   # detail centre
     radius: float = 25.0
-    depth: float = 0.0          # how far behind the cut line to look
+    # a detail's fence: 0 a circle, more a rectangle, radius either side of
+    # its middle and this much above and below
+    tall: float = 0.0
+    # a section: how far behind the cut to look, in the part's millimetres,
+    # 0 all the way; and nothing but the cut itself, a slice
+    depth: float = 0.0
+    slice: bool = False
     hatch: bool = True          # fill the faces the cut passed through
     hatch_pattern: str = ""     # "" asks the model's material
     # a sheet metal part's base view as its flat pattern, bend lines and all
@@ -1066,8 +1072,12 @@ class View:
     # inside it is taken away to show what is in there
     breakout: List[List[float]] = field(default_factory=list)
     breakout_depth: float = 0.0
-    # a section only as wide as the line drawn for it, not the whole part
+    # a section only as wide as the line drawn for it, not the whole part;
+    # a detail with its fence drawn round it
     bounded: bool = False
+    # an assembly's base view, and those taken from it: its positional
+    # representations drawn over it in thin chain lines
+    overlays: List[str] = field(default_factory=list)
     # Crop: the corners of a rectangle on the view, in its own unbroken
     # millimetres; only what is inside it is drawn
     crop: List[float] = field(default_factory=list)
@@ -1112,6 +1122,9 @@ class View:
                 "breakout_depth": self.breakout_depth}
                if self.breakout else {}),
             **({"bounded": True} if self.bounded else {}),
+            **({"tall": self.tall} if self.tall else {}),
+            **({"slice": True} if self.slice else {}),
+            **({"overlays": list(self.overlays)} if self.overlays else {}),
             **({"crop": list(self.crop)} if self.crop else {}),
             **({"exploded": self.exploded, "step": self.step,
                 "arrows": self.arrows} if self.exploded else {}),
@@ -1149,6 +1162,9 @@ class View:
                       for p in d.get("breakout") or []],
             breakout_depth=float(d.get("breakout_depth", 0.0) or 0.0),
             bounded=bool(d.get("bounded", False)),
+            tall=float(d.get("tall", 0.0) or 0.0),
+            slice=bool(d.get("slice", False)),
+            overlays=[str(n) for n in d.get("overlays") or []],
             crop=[float(v) for v in d.get("crop") or []][:4],
             exploded=str(d.get("exploded", "") or ""),
             step=max(0, int(d.get("step", 0) or 0)),

@@ -58,7 +58,7 @@ class SheetCanvas(QtWidgets.QWidget):
     grip_moved = QtCore.Signal(int, int)        # a dimension's leg, moved
     # a detail's circle moved or resized on its parent: the detail view,
     # and its centre and radius from before, for the undo step
-    fence_moved = QtCore.Signal(int, float, float, float)
+    fence_moved = QtCore.Signal(int, float, float, float, float)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -411,7 +411,7 @@ class SheetCanvas(QtWidgets.QWidget):
             out.append((view, "centre", QtCore.QPointF(
                 *layout.to_device(cx, cy))))
             out.append((view, "edge", QtCore.QPointF(
-                *layout.to_device(cx + view.radius, cy))))
+                *layout.to_device(cx + view.radius, cy + view.tall))))
         return out
 
     def _fence_at(self, pos: QtCore.QPoint):
@@ -431,6 +431,10 @@ class SheetCanvas(QtWidgets.QWidget):
         local = (point[0] - parent.x, point[1] - parent.y)
         if which == "centre":
             view.centre = [float(local[0]), float(local[1])]
+        elif view.tall > 0:
+            # a rectangle, by its corner
+            view.radius = max(1.0, abs(local[0] - view.centre[0]))
+            view.tall = max(1.0, abs(local[1] - view.centre[1]))
         else:
             view.radius = max(1.0, math.hypot(local[0] - view.centre[0],
                                               local[1] - view.centre[1]))
@@ -675,7 +679,7 @@ class SheetCanvas(QtWidgets.QWidget):
             view, which = fence
             self._drag_fence = (view.id, which,
                                 (view.centre[0], view.centre[1],
-                                 view.radius))
+                                 view.radius, view.tall))
             self._moved = False
             return
         grip = self._grip_at(pos)

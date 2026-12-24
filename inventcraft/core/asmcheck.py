@@ -29,7 +29,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import kernel
-from .constraints3d import INSERT, MATE, rotation_matrix
+from .constraints3d import (
+    BALL, INSERT, JOINTS, MATE, rotation_matrix)
 
 Vec = Tuple[float, float, float]
 FAR = 1e9
@@ -488,7 +489,7 @@ def _world_freedom(doc):
     terms: (translation basis, rotation basis, origin)."""
     from . import lstsq
     from .assembly import AssemblyReport
-    from .constraints3d import _rows, _turn
+    from .constraints3d import _rows, _turn, unlimited
     from .rigid import holds
     led = holds(doc)
     saved = {c.id: c.error for c in doc.constraints}
@@ -520,8 +521,9 @@ def _world_freedom(doc):
         for c, ao, ad, bo, bd in prepared:
             pa, ra = current[c.occ_a]
             pb, rb = current[c.occ_b]
+            c = unlimited(c)
             rows.extend(_rows(c, ra @ ao + pa, ra @ ad, rb @ bo + pb,
-                              rb @ bd, _turn(c, ra)))
+                              rb @ bd, _turn(c, ra, rb)))
         return np.asarray(rows, float) if rows else np.zeros(0)
 
     out = {}
@@ -695,7 +697,7 @@ def _approach(doc, oid: int, placed: Dict[int, Any]) -> Optional[np.ndarray]:
         if occ is None:
             continue
         d = np.asarray(occ.placement.apply_direction(frame.direction))
-        if rc.kind == INSERT:
+        if rc.kind == INSERT or rc.kind in JOINTS and rc.kind != BALL:
             return _unit(d)
         if rc.kind == MATE and pick is None:
             pick = _unit(d)

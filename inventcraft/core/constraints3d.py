@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -59,7 +59,22 @@ TANGENT = "tangent"
 INSERT = "insert"
 PARALLEL = "parallel"
 
-KINDS = (MATE, FLUSH, ANGLE, TANGENT, INSERT, PARALLEL)
+# joints: how two parts move against each other, said in one go.  Each puts
+# a point of one on a point of the other and leaves only its own motion free
+RIGID = "rigid"
+HINGE = "hinge"
+SLIDER = "slider"
+CYLINDER = "cylinder"
+PLANAR = "planar"
+BALL = "ball"
+
+JOINTS = (RIGID, HINGE, SLIDER, CYLINDER, PLANAR, BALL)
+# those with a value of their own, that is free until somebody sets it
+VALUED = (HINGE, SLIDER, CYLINDER)
+# those that keep the two apart by a gap, along the first one's direction
+GAPPED = (RIGID, HINGE, PLANAR)
+
+KINDS = (MATE, FLUSH, ANGLE, TANGENT, INSERT, PARALLEL) + JOINTS
 
 # Inventor does not offer Flush as a *type*: it is one of two Solutions to a
 # Mate, and which one you want is a property of the pair of faces rather than
@@ -80,6 +95,12 @@ KIND_LABELS = {
     TANGENT: "Tangent",
     INSERT: "Insert",
     PARALLEL: "Parallel",
+    RIGID: "Rigid",
+    HINGE: "Hinge",
+    SLIDER: "Slider",
+    CYLINDER: "Cylindrical",
+    PLANAR: "Planar",
+    BALL: "Ball",
 }
 
 SOLUTION_HINTS = {
@@ -94,9 +115,22 @@ KIND_HINTS = {
     TANGENT: "A round face touching a flat or round one.",
     INSERT: "Axes collinear and the two circles a set distance apart.",
     PARALLEL: "Two faces or axes kept parallel, free to slide apart.",
+    RIGID: "Fixed together: nothing between the two moves.",
+    HINGE: "Turns round one axis and does nothing else, like a door.",
+    SLIDER: "Slides along one line and does not turn, like a drawer.",
+    CYLINDER: "Turns and slides along one axis, like a rod in a tube.",
+    PLANAR: "Slides about on a flat face and turns on it, like a plate on "
+            "a table.",
+    BALL: "Turns every way round one point, like a ball in its socket.",
 }
 
-KIND_UNITS = {ANGLE: "deg"}
+KIND_UNITS = {ANGLE: "deg", HINGE: "deg", RIGID: "deg"}
+
+
+def unit_of(kind: str) -> str:
+    """What the value of a constraint is in."""
+    return KIND_UNITS.get(kind, "mm")
+
 
 # The offset expression means different things per kind, and the dialog says
 # so rather than leaving the user to guess.
@@ -107,12 +141,19 @@ OFFSET_LABELS = {
     TANGENT: "Clearance",
     INSERT: "Offset",
     PARALLEL: "Offset",
+    RIGID: "Turned",
+    HINGE: "Angle",
+    SLIDER: "Distance",
+    CYLINDER: "Distance",
+    PLANAR: "Offset",
+    BALL: "Offset",
 }
 
 FLIP_LABELS = {
     TANGENT: ("Outside", "Inside"),
     INSERT: ("Opposed", "Aligned"),
     PARALLEL: ("Aligned", "Opposed"),
+    **{kind: ("Opposed", "Aligned") for kind in JOINTS if kind != BALL},
 }
 
 # How hard a component resists being moved when the constraints do not care
@@ -389,6 +430,12 @@ def frame_from_shape(shape: TopoDS_Shape) -> Optional[Frame]:
                                          location.Z()), direction)
             return Frame(AXIS, origin, direction, cone.RefRadius(),
                          "conical face")
+
+        if surface_type == GeomAbs_SurfaceType.GeomAbs_Sphere:
+            ball = surface.Sphere()
+            centre = ball.Location()
+            return Frame(POINT, (centre.X(), centre.Y(), centre.Z()),
+                         (0.0, 0.0, 1.0), ball.Radius(), "round ball")
         return None
 
     if kind == TopAbs_EDGE:
@@ -428,6 +475,8 @@ def compatible(a: Frame, b: Frame, kind: str) -> bool:
     """Whether this pairing is one the solver knows how to drive."""
     if a is None or b is None:
         return False
+    if kind in JOINTS:
+        return kind == BALL or a.kind != POINT and b.kind != POINT
     if kind == INSERT:
         return a.axial and b.axial
     if kind in (ANGLE, PARALLEL):
@@ -448,6 +497,8 @@ def describe(kind: str, a: Frame, b: Frame) -> str:
         return "%s does not apply to a %s and a %s." % (
             KIND_LABELS.get(kind, kind), a.label if a else "?",
             b.label if b else "?")
+    if kind in JOINTS:
+        return KIND_HINTS[kind]
     if kind == INSERT:
         return "Axes collinear, circles held apart by the offset."
     if kind == ANGLE:
@@ -485,20 +536,94 @@ class ResolvedConstraint:
     # an Angle measured one way round: the axis it turns about, in the
     # first component's own space
     about: Optional[Tuple[float, float, float]] = None
+    # a joint's: how far apart its two points are held; whether its own
+    # motion is free, between limits when it has them; and a direction
+    # across the axis on each part, which a turn is measured between
+    gap: float = 0.0
+    loose: bool = False
+    low: Optional[float] = None
+    high: Optional[float] = None
+    across: Optional[Tuple[Tuple[float, float, float],
+                           Tuple[float, float, float]]] = None
 
 
-def _turn(c: ResolvedConstraint, rotation: np.ndarray
-          ) -> Optional[np.ndarray]:
-    """The axis a directed angle turns about, in world space."""
+def _turn(c: ResolvedConstraint, rotation: np.ndarray,
+          other: np.ndarray):
+    """The axis a directed angle turns about, in world space; for a joint
+    the two directions its turn is measured between."""
+    if c.across is not None:
+        return (rotation @ np.asarray(c.across[0], dtype=float),
+                other @ np.asarray(c.across[1], dtype=float))
     if c.about is None:
         return None
     return rotation @ np.asarray(c.about, dtype=float)
 
 
+def unlimited(c: ResolvedConstraint) -> ResolvedConstraint:
+    """A joint without its limits: a stop it stands against takes no
+    freedom away, it can still go back."""
+    if c.low is None and c.high is None:
+        return c
+    return replace(c, low=None, high=None)
+
+
+def turned_by(axis: np.ndarray, xa: np.ndarray, xb: np.ndarray) -> float:
+    """How far xb is turned from xa round an axis, in radians."""
+    u = xa - float(np.dot(xa, axis)) * axis
+    v = xb - float(np.dot(xb, axis)) * axis
+    return math.atan2(float(np.dot(_cross(u, v), axis)),
+                      float(np.dot(u, v)))
+
+
+def _past(value: float, c: ResolvedConstraint, turns: bool) -> float:
+    """How far a free joint is past its limits: 0 between them."""
+    low = -math.inf if c.low is None else c.low
+    high = math.inf if c.high is None else c.high
+    if turns:
+        low, high = math.radians(low), math.radians(high)
+        # a turn more or less is the same place: the one nearest them
+        ends = [v for v in (low, high) if math.isfinite(v)]
+        middle = sum(ends) / len(ends) if ends else 0.0
+        value += 2 * math.pi * round((middle - value) / (2 * math.pi))
+    return min(value - low, 0.0) + max(value - high, 0.0)
+
+
+def _joint_rows(c: ResolvedConstraint, delta: np.ndarray, da: np.ndarray,
+                db: np.ndarray, across) -> List[float]:
+    """Residuals of a joint; see JOINTS."""
+    if c.kind == BALL:
+        return [float(v) for v in delta]
+    out = [float(v) for v in (da - db if c.flip else da + db)]
+    along = float(np.dot(delta, da))
+    if c.kind == PLANAR:
+        return out + [along - c.gap]
+    out.extend(float(v) for v in (delta - along * da))
+    limited = c.loose and (c.low is not None or c.high is not None)
+    if c.kind in (RIGID, HINGE):
+        out.append(along - c.gap)
+    if c.kind != CYLINDER and across is not None:
+        now = turned_by(da, *across)
+        if c.kind == HINGE and c.loose:
+            if limited:
+                out.append(_past(now, c, True))
+        else:
+            off = now - (0.0 if c.kind == SLIDER
+                         else math.radians(c.offset))
+            out.append(math.atan2(math.sin(off), math.cos(off)))
+    if c.kind in (SLIDER, CYLINDER):
+        if not c.loose:
+            out.append(along - c.offset)
+        elif limited:
+            out.append(_past(along, c, False))
+    return out
+
+
 def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
           ob: np.ndarray, db: np.ndarray,
-          about: Optional[np.ndarray] = None) -> List[float]:
+          about=None) -> List[float]:
     """Residuals for one constraint, given both frames in world space."""
+    if c.kind in JOINTS:
+        return _joint_rows(c, ob - oa, da, db, about)
     ka, kb = c.frame_a.kind, c.frame_b.kind
     axis_a, axis_b = ka in AXIAL, kb in AXIAL
     ra, rb = c.frame_a.radius, c.frame_b.radius
@@ -641,7 +766,9 @@ def _span(prepared, current) -> float:
         pb, Rb = current[c.occ_b]
         reach = max(reach,
                     float(np.linalg.norm((Rb @ bo + pb) - (Ra @ ao + pa))),
-                    abs(c.offset), c.frame_a.radius, c.frame_b.radius)
+                    abs(c.offset) if c.kind not in JOINTS or
+                    unit_of(c.kind) == "mm" else 0.0, abs(c.gap),
+                    c.frame_a.radius, c.frame_b.radius)
     return max(ANCHOR_MIN_SPAN, reach)
 
 
@@ -747,7 +874,8 @@ def _group_key(what: str, placements: Dict[int, Placement],
         (i, tuple(placements[i].position), tuple(placements[i].rotation))
         for i in list(members) + sorted(used)), tuple(
         (c.id, c.kind, c.occ_a, c.occ_b, frame(c.frame_a), frame(c.frame_b),
-         c.offset, c.flip, None if c.about is None else tuple(c.about))
+         c.offset, c.flip, None if c.about is None else tuple(c.about),
+         c.gap, c.loose, c.low, c.high, c.across)
         for c in constraints))
 
 
@@ -828,7 +956,7 @@ def _solve_group_now(placements: Dict[int, Placement],
             pa, Ra = current[c.occ_a]
             pb, Rb = current[c.occ_b]
             rows.extend(_rows(c, Ra @ ao + pa, Ra @ ad,
-                              Rb @ bo + pb, Rb @ bd, _turn(c, Ra)))
+                              Rb @ bo + pb, Rb @ bd, _turn(c, Ra, Rb)))
         return np.asarray(rows, dtype=float) if rows else np.zeros(0)
 
     span = _span(prepared, state(x0))
@@ -902,7 +1030,13 @@ def _solve_group_now(placements: Dict[int, Placement],
         placements[oid].position = [float(v) for v in x[6 * i:6 * i + 3]]
         placements[oid].rotation = list(shorten(x[6 * i + 3:6 * i + 6]))
 
+    kept = prepared
+    if any(c is not unlimited(c) for c in live):
+        # what a joint's stop holds is not held: it goes back the other way
+        prepared = [(unlimited(row[0]),) + row[1:] for row in kept]
+        final = residuals(x)
     J = lstsq.jacobian(residuals, x, final) if final.size else np.zeros((0, 0))
+    prepared = kept
     report.dof = lstsq.degrees_of_freedom(J, 6 * len(order))
 
     if not report.ok:
@@ -918,7 +1052,7 @@ def _unsatisfied(prepared, current) -> List[int]:
         pa, Ra = current[c.occ_a]
         pb, Rb = current[c.occ_b]
         rows = _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd,
-                     _turn(c, Ra))
+                     _turn(c, Ra, Rb))
         if rows and max(abs(v) for v in rows) > SATISFIED:
             bad.append(c.id)
     return bad
@@ -1016,6 +1150,7 @@ def _group_freedom(placements: Dict[int, Placement],
     index = {oid: i for i, oid in enumerate(members)}
     fixed = {oid: (np.asarray(p.position, dtype=float), p.matrix())
              for oid, p in placements.items() if oid not in index}
+    constraints = [unlimited(c) for c in constraints]
     x = np.zeros(6 * len(members))
     for oid, i in index.items():
         x[6 * i:6 * i + 3] = placements[oid].position
@@ -1039,7 +1174,7 @@ def _group_freedom(placements: Dict[int, Placement],
             pa, Ra = current[c.occ_a]
             pb, Rb = current[c.occ_b]
             got = _rows(c, Ra @ ao + pa, Ra @ ad, Rb @ bo + pb, Rb @ bd,
-                        _turn(c, Ra))
+                        _turn(c, Ra, Rb))
             spans.append(len(got))
             rows.extend(got)
         return np.asarray(rows, dtype=float) if rows else np.zeros(0)

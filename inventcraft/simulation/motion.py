@@ -234,6 +234,14 @@ class _Joint:
         self.ob, self.db = _world(c.frame_b, places[c.occ_b])
         self.about = None if c.about is None else np.array(
             places[c.occ_a].apply_direction(c.about), float)
+        self.across = None if c.across is None else tuple(
+            np.array(places[o].apply_direction(v), float)
+            for o, v in zip(self.occs, c.across))
+
+    @property
+    def turns(self) -> bool:
+        """Whether its value is a turn."""
+        return self.kind in (c3.ANGLE, c3.HINGE)
 
     def rows(self) -> List[Dict[str, Any]]:
         """What it holds, said for the solver (constraints3d._rows)."""
@@ -253,6 +261,8 @@ class _Joint:
                         da=a["d"].tolist(), ob=b["o"].tolist(),
                         db=b["d"].tolist(), con=self.id, **more)
         off = c.offset
+        if c.kind in c3.JOINTS:
+            return self._joint(row)
         if c.kind == c3.ANGLE:
             return [row(ms.ANGLE, offset=math.radians(off),
                         about=None if self.about is None
@@ -295,8 +305,54 @@ class _Joint:
             return [row(ms.PERP)]
         return [row(ms.POINT)]
 
+    def _joint(self, row) -> List[Dict[str, Any]]:
+        """A joint, in the same rows (constraints3d._joint_rows)."""
+        c, kind = self.c, self.kind
+        if kind == c3.BALL:
+            return [row(ms.POINT)]
+        out = [row(ms.ALIGN, s=-1.0 if c.flip else 1.0)]
+        if kind == c3.PLANAR:
+            return out + [row(ms.ALONG, offset=c.gap)]
+        out.append(row(ms.PERP))
+        if kind in (c3.RIGID, c3.HINGE):
+            out.append(row(ms.ALONG, offset=c.gap))
+        if kind != c3.CYLINDER and not (kind == c3.HINGE and c.loose):
+            out.append(self.turned(0.0 if kind == c3.SLIDER else c.offset))
+        if kind in (c3.SLIDER, c3.CYLINDER) and not c.loose:
+            out.append(row(ms.ALONG, offset=c.offset))
+        return out
+
+    def turned(self, held: Optional[float] = None) -> Dict[str, Any]:
+        """The row of a joint's turn, held at so many degrees or not."""
+        xa, xb = self.across
+        now = c3.turned_by(self.da, xa, xb)
+        # square to the axis, as the rows of an angle are
+        xb = xb - float(xb @ self.db) * self.db
+        out = dict(type=ms.ANGLE, a=self.a, b=self.b, oa=self.oa.tolist(),
+                   ob=self.ob.tolist(), da=xa.tolist(), db=xb.tolist(),
+                   about=self.da.tolist(), con=self.id, begin=now)
+        if held is not None:
+            want = math.radians(held)
+            out["offset"] = want
+            out["begin"] = now + 2 * math.pi * round(
+                (want - now) / (2 * math.pi))
+        return out
+
+    def value(self) -> Optional[Dict[str, Any]]:
+        """The row of what a joint is free to do, by itself."""
+        if self.kind == c3.HINGE:
+            return self.turned()
+        if self.kind in (c3.SLIDER, c3.CYLINDER):
+            return dict(type=ms.ALONG, a=self.a, b=self.b,
+                        oa=self.oa.tolist(), da=self.da.tolist(),
+                        ob=self.ob.tolist(), db=self.db.tolist(),
+                        con=self.id)
+        return None
+
     def axis(self) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """The line the two may turn about, when it is that sort."""
+        if self.kind in (c3.HINGE, c3.CYLINDER):
+            return self.oa, self.da
         kinds = (self.c.frame_a.kind, self.c.frame_b.kind)
         if self.kind in (c3.MATE, c3.FLUSH, c3.INSERT) and all(
                 k in c3.AXIAL for k in kinds):
@@ -424,15 +480,21 @@ def _plan(document, study: MotionStudy) -> Dict[str, Any]:
         some = {i: Placement() for i in set(head.values()) | {0}}
         said = []
         for j in joints:
+            held = j.c
             if j.id in without:
-                continue
+                if j.kind not in c3.VALUED:
+                    continue
+                # a joint let go of is still a joint: it may move its way
+                held = replace(held, loose=True)
             said.append(replace(
-                j.c, occ_a=j.a, occ_b=j.b,
+                held, occ_a=j.a, occ_b=j.b,
                 frame_a=replace(j.c.frame_a, origin=tuple(j.oa),
                                 direction=tuple(j.da)),
                 frame_b=replace(j.c.frame_b, origin=tuple(j.ob),
                                 direction=tuple(j.db)),
-                about=None if j.about is None else tuple(j.about)))
+                about=None if j.about is None else tuple(j.about),
+                across=None if j.across is None else tuple(
+                    tuple(v) for v in j.across)))
         loose = [i for i in some if i not in still]
         found = c3.freedom(some, said, loose)
         return {i for i in loose if found.dof.get(i, 6) > 0}
@@ -449,7 +511,8 @@ def _plan(document, study: MotionStudy) -> Dict[str, Any]:
                 holding.append(j.id)
         # an angle or a distance is what one lets go of
         first = [i for i in holding if next(
-            j for j in joints if j.id == i).kind == c3.ANGLE]
+            j for j in joints if j.id == i).kind in (
+                c3.ANGLE,) + c3.VALUED]
         holding = first + [i for i in holding if i not in first]
     return dict(plan, moving=moving, holding=holding)
 
@@ -522,16 +585,28 @@ def prepare(document, study: MotionStudy, folder: str) -> MotionJob:
         if a == b:
             continue
         joined.add((min(a, b), max(a, b)))
-        if j.id in let_go:
+        c = document.constraint(j.id)
+        if j.kind in c3.VALUED:
+            # held at its value only when it is neither let go of, linked
+            # nor given a way to go
+            j.c = replace(j.c, loose=j.c.loose or j.id in let_go
+                          or j.id in linked or bool(c.low or c.high))
+        elif j.id in let_go:
             continue
         found = j.rows()
-        c = document.constraint(j.id)
-        if j.id in linked or c.low or c.high:
+        if j.kind in c3.JOINTS:
+            if j.kind in c3.VALUED and (c.low or c.high):
+                rows += _limited(document, c, j, joints, index, notes)
+            rows += [dict(r, a=index[r["a"]], b=index[r["b"]])
+                     for r in found]
+        elif j.id in linked or c.low or c.high:
             found = [r for r in found if r["type"] not in (
                 ms.ANGLE, ms.ALONG) and not (j.kind == c3.ANGLE)]
             if c.low or c.high:
                 rows += _limited(document, c, j, joints, index, notes)
-        rows += [dict(r, a=index[r["a"]], b=index[r["b"]]) for r in found]
+        if j.kind not in c3.JOINTS:
+            rows += [dict(r, a=index[r["a"]], b=index[r["b"]])
+                     for r in found]
         line = j.axis()
         if line is not None:
             rubs.append(dict(way="axle", a=a, b=b, con=j.id,
@@ -618,12 +693,21 @@ def _limited(document, c, j, joints, index, notes) -> List[Dict[str, Any]]:
         notes.append("the limits of %s make no sense, so it has none"
                      % _name(document, c.id))
         low = high = None
-    if j.kind == c3.ANGLE:
-        r = _start_angle(j, joints)
+    if j.turns:
+        r = j.value() if j.kind == c3.HINGE else _start_angle(j, joints)
         if r is None:
             return []
         low, high = (None if v is None else math.radians(v)
                      for v in (low, high))
+        ends = [v for v in (low, high) if v is not None]
+        if j.kind == c3.HINGE and ends:
+            # a turn more or less is the same place
+            r["begin"] += 2 * math.pi * round(
+                (sum(ends) / len(ends) - r["begin"]) / (2 * math.pi))
+    elif j.kind in c3.JOINTS:
+        r = j.value()
+        if r is None:
+            return []
     else:
         r = next((r for r in j.rows() if r["type"] == ms.ALONG), None)
         if r is None:
@@ -644,6 +728,8 @@ def _link(document, link, joints, index, notes, motion_value) -> List[Dict[str, 
     def row(j):
         if j.kind == c3.ANGLE:
             return _start_angle(j, joints)
+        if j.kind in c3.VALUED:
+            return j.value()
         return next((r for r in j.rows() if r["type"] == ms.ALONG), None)
     a, b = row(one), row(two)
     if a is None or b is None:
@@ -651,7 +737,7 @@ def _link(document, link, joints, index, notes, motion_value) -> List[Dict[str, 
             _name(document, link.driver), _name(document, link.driven)))
         return []
     # its ratio, from what it says itself: the value one on, less this one
-    turns, drives = one.kind == c3.ANGLE, two.kind == c3.ANGLE
+    turns, drives = one.turns, two.turns
     unit_in = 180 / math.pi if turns else 1.0
     unit_out = math.pi / 180 if drives else 1.0
     zero = motion_value(document, link, 0.0) * unit_out
@@ -727,9 +813,12 @@ def _freed(document, study, plan) -> None:
                     j.a in ends[0] and j.b in ends[1]
                     or j.b in ends[0] and j.a in ends[1]):
                 continue
-            if (item.kind == MOTOR and j.kind == c3.ANGLE) or (
-                    item.kind == PUSHER and j.kind in (c3.MATE, c3.FLUSH)
-                    and j.axis() is None
+            if j.kind in c3.VALUED and j.c.loose:
+                continue
+            if (item.kind == MOTOR and j.turns) or (
+                    item.kind == PUSHER and j.kind in (
+                        c3.MATE, c3.FLUSH, c3.SLIDER, c3.CYLINDER)
+                    and (j.axis() is None or j.kind in c3.VALUED)
                     and abs(float(j.da @ way)) > 0.999):
                 plan["let_go"].add(j.id)
                 plan["notes"].append("%s is let go of, for %s to move it" % (

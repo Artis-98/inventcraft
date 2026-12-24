@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..core import asmtools
 from ..core import constraints3d as c3
 from ..simulation import live as core
 from ..simulation import motion as mo
@@ -167,7 +168,8 @@ class Free(QtCore.QObject):
             if not some:
                 # an angle is what holds a mechanism that could turn
                 self.let_go = [i for i in holding if getattr(
-                    doc.constraint(i), "kind", "") == c3.ANGLE]
+                    doc.constraint(i), "kind", "") in (
+                        c3.ANGLE,) + c3.VALUED]
                 if not self.let_go:
                     return self._stuck(doc, holding)
             loose = self._loose(doc)
@@ -447,7 +449,13 @@ class Free(QtCore.QObject):
         places.setdefault(0, c3.Placement())
         for c in mo._resolved(doc):
             if c.id in let_go:
-                doc.constraint(c.id).offset = "%.4f" % angle_now(c, places)
+                held = doc.constraint(c.id)
+                if held.kind in c3.JOINTS:
+                    now = asmtools.present_value(doc, held)
+                    held.offset = held.offset if now is None \
+                        else "%.4f" % now
+                    continue
+                held.offset = "%.4f" % angle_now(c, places)
         self.host.assembly_ui.rebuild()
         self.host.status_message.setText(
             "The parts stay where they fell. Undo puts them back")

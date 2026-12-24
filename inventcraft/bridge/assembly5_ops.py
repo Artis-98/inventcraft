@@ -38,7 +38,11 @@ ACTIONS = {
     "stack": "{component, count, axis? X|Y|Z, gap?}",
     "pattern": "{components, kind rect|circ, count, spacing?, direction?, "
                "count2?, spacing2?, direction2?, origin?, axis?, angle?}",
-    "mirror": "{components, normal [x,y,z], origin? [x,y,z], folder?}",
+    "mirror": "{components, normal [x,y,z], origin? [x,y,z], folder?, "
+              "constraints? true: held as the originals are, the other way "
+              "about}",
+    "copy": "{components, step [x,y,z], count? 1, constraints? true: those "
+            "between them}",
     "replace": "keep its constraints: {component, file}",
     "limits": "{constraint, low?, high?}",
     "drive": "{constraint, start, end, steps?, collisions?}; one inside a "
@@ -503,6 +507,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             raise BridgeError("BAD_VALUE", "%s needs %s" % (action, key))
         return find_occurrence(d, args[key], key)
 
+    left_loose: List[str] = []
+
     def occs(key: str) -> List[int]:
         held = args.get(key) or []
         if isinstance(held, (str, int)):
@@ -652,12 +658,23 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
             return asmtools.pattern_components(
                 d, occs("components"), str(args.get("kind", "rect")),
                 **values)
+        if action == "copy":
+            from ..core import asmcopy
+            count = args.get("count", 1)
+            if not isinstance(count, int) or not 1 <= count <= 500:
+                raise BridgeError("BAD_VALUE", "count is 1 to 500")
+            some = occs("components")
+            step = _vec(args["step"], "step") if "step" in args \
+                else asmcopy.beside(d, some)
+            return asmcopy.copy_components(
+                d, some, count, step, bool(args.get("constraints", True)))
         if action == "mirror":
             return asmtools.mirror_components(
                 d, occs("components"), _vec(args.get("origin", (0, 0, 0)),
                                             "origin"),
                 _vec(args.get("normal", "X"), "normal"),
-                str(args.get("folder", "") or d.base_dir or ""))
+                str(args.get("folder", "") or d.base_dir or ""),
+                keep=bool(args.get("constraints", True)), lost=left_loose)
         if action == "replace":
             path = ops._absolute(str(args.get("file", "")), "replace")
             if not os.path.exists(path):
@@ -860,6 +877,8 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
                                     args=dict(component=moving.id, onto=occ("onto").id,
                                               revision=entry.revision, datums=mount["datums"],
                                               slack=args.get("slack", 0.1)))
+        if left_loose:
+            out["no_place_on_the_other_side"] = list(left_loose)
         if action == "replace":
             out["kept"], out["lost"] = made
         elif action in ("bolted", "insert_fasteners", "bolt_to_slot"):

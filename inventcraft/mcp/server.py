@@ -2177,7 +2177,7 @@ def assemble(steps: List[Dict[str, Any]], doc: str = "",
 def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
               offset: Any = None, angle: Any = None, flip: bool = False,
               name: str = "", dry_run: bool = False,
-              about: str = "") -> Any:
+              about: str = "", limits: Any = None) -> Any:
     """Constrain a face or edge of one occurrence to one of another, as one
     undoable change (a constraint nothing can satisfy is refused and the
     assembly is left as it was). a and b are occurrence references,
@@ -2198,6 +2198,14 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
     (a wheel, a crank, a gear) add about, an axis on a, square to it:
     a="Base:1/origin.XZ", b="Wheel:1/origin.XZ", about="Base:1/origin.Z"
     then runs the full circle, counter-clockwise seen against that axis.
+
+    Or a joint, the whole motion between two parts in one go: hinge (turns
+    round one axis; a and b are the two holes), slider, cylinder (turns and
+    slides), planar, ball (two balls, corners or hole centres), rigid.
+    offset is then the gap between them; angle holds a hinge or turns a
+    rigid one; offset holds a slider or cylinder where it is. Not said, the
+    motion is free, inside limits=[least, most] when given (deg or mm);
+    flip turns the part over. assembly_tool drive moves it.
     The first component placed is grounded, so constraints move the other.
     Answers with the degrees of freedom left on the two components;
     assembly_check() reports the whole assembly. Constrain until DOF is 0,
@@ -2205,7 +2213,7 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
     return _call("constrain", doc=doc or None, kind=kind, a=a, b=b,
                  offset=offset,
                  angle=angle, flip=flip, name=name or None,
-                 about=about or None,
+                 about=about or None, limits=limits,
                  dry_run=dry_run,
                  expected_revision=None if dry_run else _changing(doc))
 
@@ -2245,8 +2253,10 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
     pattern {components, kind rect|circ, count, spacing, direction,
       count2, spacing2, direction2 | origin, axis, angle}: copies that
       follow their originals.
-    mirror {components, normal, origin?}: a mirrored part where one is not
-      its own mirror image.
+    copy {components, step, count?}: again, with the constraints between
+      them. mirror {components, normal, origin?}: a mirrored part where one
+      is not its own mirror image, held as its original is (constraints:
+      false leaves them loose).
     replace {component, file}: keeps its constraints where the new part has
       the same faces, edges or ports; answers kept and lost.
     limits {constraint, low, high}; drive {constraint, start, end, steps,
@@ -3203,8 +3213,9 @@ def drawing_section_view(parent: str, cut: Dict[str, Any], doc: str = "",
                          place: str = "", scale: Any = None,
                          at: Optional[List[float]] = None, name: str = "",
                          sheet: str = "", hatch: bool = True,
-                         bounded: bool = False, dry_run: bool = False
-                         ) -> Any:
+                         bounded: bool = False,
+                         depth: Optional[float] = None, slice: bool = False,
+                         dry_run: bool = False) -> Any:
     """A section view of an existing view: the model cut along a line
     drawn on the parent, the cut half looked at, the cut faces hatched in
     the material's pattern, the cut line and its letter (A-A) put on the
@@ -3213,12 +3224,13 @@ def drawing_section_view(parent: str, cut: Dict[str, Any], doc: str = "",
     the part in half) or {"from": [x, y], "to": [x, y]} in the parent's
     own mm. The section stands beside the parent (right for a vertical
     cut, below for a horizontal one) or on the nearest free place; at
-    overrides. bounded=true cuts only as wide as the line. A cut that
+    overrides. bounded=true cuts only as wide as the line. depth shows
+    only so many mm behind the cut, slice=true nothing but the cut. A cut that
     misses the part is VIEW_FAILED."""
     return _call("drawing_section_view", doc=doc or None, parent=parent,
                  cut=cut, place=place or None, scale=scale, at=at,
                  name=name or None, sheet=sheet or None, hatch=hatch,
-                 bounded=bounded, dry_run=dry_run,
+                 bounded=bounded, depth=depth, slice=slice, dry_run=dry_run,
                  expected_revision=None if dry_run else _changing(doc))
 
 
@@ -3227,15 +3239,19 @@ def drawing_detail_view(parent: str, doc: str = "",
                         centre: Optional[List[float]] = None,
                         radius: Optional[float] = None, scale: Any = None,
                         at: Optional[List[float]] = None, name: str = "",
-                        sheet: str = "", dry_run: bool = False) -> Any:
+                        sheet: str = "", size: Optional[List[float]] = None,
+                        bounded: bool = False, dry_run: bool = False) -> Any:
     """A detail view: a circle of an existing view enlarged (twice the
     parent's scale by default), lettered (DETAIL B) with its circle drawn
     on the parent. centre is [x, y] and radius in the parent's model mm
-    (default: the middle of the view, about a fifth of its size). A circle
+    (default: the middle of the view, about a fifth of its size); size
+    [width, height] takes a rectangle instead; bounded=true draws that
+    outline round the detail too. A circle
     with nothing in it is VIEW_FAILED."""
     return _call("drawing_detail_view", doc=doc or None, parent=parent,
                  centre=centre, radius=radius, scale=scale, at=at,
-                 name=name or None, sheet=sheet or None, dry_run=dry_run,
+                 name=name or None, sheet=sheet or None, size=size,
+                 bounded=bounded, dry_run=dry_run,
                  expected_revision=None if dry_run else _changing(doc))
 
 

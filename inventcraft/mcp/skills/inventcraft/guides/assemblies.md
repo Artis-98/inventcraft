@@ -59,6 +59,12 @@ placed body:
 | `tangent` | A round face touching a flat or round one. |
 | `insert` | Axes collinear and the two circles a set distance apart. |
 | `parallel` | Two faces or axes kept parallel, free to slide apart. |
+| `rigid` | Fixed together: nothing between the two moves. |
+| `hinge` | Turns round one axis and does nothing else, like a door. |
+| `slider` | Slides along one line and does not turn, like a drawer. |
+| `cylinder` | Turns and slides along one axis, like a rod in a tube. |
+| `planar` | Slides about on a flat face and turns on it, like a plate on a table. |
+| `ball` | Turns every way round one point, like a ball in its socket. |
 
 `offset` is mm (or an expression over the assembly's parameters,
 set with properties(parameters={...}); `angle` for kind angle).

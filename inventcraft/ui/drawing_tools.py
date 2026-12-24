@@ -1036,6 +1036,7 @@ class DetailTool(ViewTool):
     def __init__(self, controller, sheet) -> None:
         self.centre = None          # in the parent's own mm
         self.radius = None
+        self.tall = 0.0             # more, and it is a rectangle
         super().__init__(controller, sheet)
 
     def prompt(self) -> str:
@@ -1044,8 +1045,20 @@ class DetailTool(ViewTool):
         if self.centre is None:
             return "click the middle of what to enlarge."
         if self.radius is None:
-            return "click how far round it the detail reaches."
+            return ("click a corner of what to enlarge." if self.square()
+                    else "click how far round it the detail reaches.")
         return "click where the detail view goes."
+
+    def square(self) -> bool:
+        return self.form is not None and self.form.fence is not None \
+            and self.form.fence.rectangle()
+
+    def _reach(self, here):
+        """How far the fence goes to a point: across and up, up 0 for a
+        circle."""
+        dx, dy = here[0] - self.centre[0], here[1] - self.centre[1]
+        return (abs(dx), abs(dy)) if self.square() else \
+            (math.hypot(dx, dy), 0.0)
 
     def back(self) -> bool:
         if self.radius is not None:
@@ -1065,14 +1078,17 @@ class DetailTool(ViewTool):
             self.centre = here
             return
         if self.radius is None:
-            reach = math.hypot(here[0] - self.centre[0],
-                               here[1] - self.centre[1])
-            if reach < 1.0:
+            reach, tall = self._reach(here)
+            if reach < 1.0 or self.square() and tall < 1.0:
                 return
-            self.radius = reach
+            self.radius, self.tall = reach, tall
             return
+        if self.square() != (self.tall > 0):
+            self.tall = self.radius if self.square() else 0.0
         view, centre, radius = self.view, self.centre, self.radius
         given = self.given()
+        if self.tall:
+            given["tall"] = self.tall
         self.view = self.centre = self.radius = None
         self.controller.create_detail(self.sheet, view, centre, radius,
                                       point[0], point[1], **given)
@@ -1082,30 +1098,58 @@ class DetailTool(ViewTool):
         if self.view is None or self.centre is None:
             return
         middle = self.sheet_point(self.centre)
-        radius = self.radius
+        radius, tall = self.radius, self.tall
         if radius is None and self.cursor is not None:
-            here = self.local(self.cursor)
-            radius = math.hypot(here[0] - self.centre[0],
-                                here[1] - self.centre[1])
+            radius, tall = self._reach(self.local(self.cursor))
+        elif self.square() != (tall > 0):
+            tall = radius if self.square() else 0.0
         if not radius:
             return
+
+        def fence(at, k):
+            if tall:
+                painter.drawRect(QtCore.QRectF(
+                    at.x() - radius * k, at.y() - tall * k,
+                    2.0 * radius * k, 2.0 * tall * k))
+            else:
+                painter.drawEllipse(at, radius * k, radius * k)
         painter.save()
         pen = QtGui.QPen(QtGui.QColor("#3b82d6"), 1.4)
         painter.setPen(pen)
         painter.setBrush(QtCore.Qt.NoBrush)
         c = QtCore.QPointF(*layout.to_device(*middle))
-        r = radius * layout.scale
-        painter.drawEllipse(c, r, r)
+        fence(c, layout.scale)
         if self.radius is not None and self.cursor is not None:
             # where it will go, the size it will be
             pen.setStyle(QtCore.Qt.DashLine)
             painter.setPen(pen)
             at = QtCore.QPointF(*layout.to_device(*self.cursor))
-            big = r * (self.form.scale_value() / max(
+            big = layout.scale * (self.form.scale_value() / max(
                 self.controller.document.view_scale(self.sheet, self.view),
                 1e-9) if self.form is not None else self.ENLARGE)
-            painter.drawEllipse(at, big, big)
+            fence(at, big)
         painter.restore()
+
+
+class OverlayTool(ViewTool):
+    """Overlay: click a view of an assembly, then say in which of its other
+    positions it is drawn as well."""
+
+    name = "Overlay"
+
+    def prompt(self) -> str:
+        return "click a view of an assembly."
+
+    def press(self, point, device) -> None:
+        found = view_under(self.sheet, point)
+        if found is None:
+            return
+        controller = self.controller
+        controller.end_placement()
+        controller.edit_overlays(found[0].id)
+
+    def pressed(self, point) -> None:
+        pass
 
 
 class BreakTool:

@@ -57,9 +57,10 @@ CORNERS = {"above-right": (1, 1), "above-left": (-1, 1),
 EDITABLE_VIEW = {"x", "y", "scale", "display", "name", "label_visible",
                  "scale_visible", "hatch", "hatch_pattern", "flat",
                  "tangents", "cut", "centre", "radius", "bounded", "depth",
-                 "letter", "orientation"}
+                 "letter", "orientation", "slice", "tall", "overlays"}
 REDRAW = {"scale", "display", "hatch", "hatch_pattern", "flat", "tangents",
-          "cut", "centre", "radius", "bounded", "depth", "orientation"}
+          "cut", "centre", "radius", "bounded", "depth", "orientation",
+          "slice", "tall", "overlays"}
 EDITABLE_NOTE = {"text", "prefix", "suffix", "offset", "axis", "size",
                  "bold", "italic"}
 
@@ -361,10 +362,20 @@ def view_info(d: DrawingDocument, sheet: Sheet, v: View) -> Dict[str, Any]:
                                              if sheet.view(v.parent) else v)
                                 or 1.0)) for c in v.cut]
         out["letter"] = v.letter
+        if v.slice:
+            out["slice"] = True
+        elif v.depth > 0:
+            out["depth"] = _num(v.depth)
+    if v.overlays:
+        out["overlays"] = list(v.overlays)
     if v.kind == DETAIL:
         out["letter"] = v.letter
         out["radius_mm"] = _num(v.radius / (d.view_scale(
             sheet, sheet.view(v.parent)) if sheet.view(v.parent) else 1.0))
+        if v.tall > 0:
+            out["size_mm"] = [2 * out["radius_mm"], _num(2 * v.tall / (
+                d.view_scale(sheet, sheet.view(v.parent))
+                if sheet.view(v.parent) else 1.0))]
     if v.projection is not None:
         b = v.projection.box
         out["box_mm"] = [_num(c / scale) for c in b]
@@ -1092,7 +1103,8 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
                          cut: Any = None, place: str = "",
                          scale: Any = None, at: Any = None, name: str = "",
                          sheet: str = "", hatch: bool = True,
-                         bounded: bool = False, dry_run: bool = False,
+                         bounded: bool = False, depth: Any = None,
+                         slice: bool = False, dry_run: bool = False,
                          expected_revision: Optional[int] = None
                          ) -> Dict[str, Any]:
     """A section: the parent cut along a line, and the cut half looked at."""
@@ -1109,6 +1121,7 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
     bm = [c / pscale for c in box]
     line = _cut_line(cut, bm)
     asked = _scale_value(scale)
+    deep = _mm(depth, "depth")
     position = _at(at)
     horizontal_cut = abs(line[3] - line[1]) < abs(line[2] - line[0])
     place = place or ("below" if horizontal_cut else "right")
@@ -1121,6 +1134,7 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
         view = View(kind=SECTION, parent=par.id, letter=letter,
                     cut=[c * pscale for c in line], bounded=bounded,
                     hatch=hatch, scale=asked or 0.0, name=name or "",
+                    depth=deep, slice=bool(slice),
                     x=par.x + (100.0 if place == "right" else
                                -100.0 if place == "left" else 0.0),
                     y=par.y + (100.0 if place == "above" else
@@ -1151,6 +1165,19 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
 
     return _apply(entry, mutate, finish, dry_run, "drawing_section_view",
                   expected_revision)
+
+
+def _mm(value: Any, what: str) -> float:
+    """A length above zero, or 0 for none given."""
+    if value in (None, "", 0):
+        return 0.0
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        out = -1.0
+    if not 0 < out < 1e7:
+        raise BridgeError("BAD_VALUE", "%s is a length in mm" % what)
+    return out
 
 
 def _cut_line(cut: Any, bm) -> List[float]:
@@ -1185,10 +1212,11 @@ def _cut_line(cut: Any, bm) -> List[float]:
 def drawing_detail_view(ws: Workspace, doc: str = "", parent: Any = "",
                         centre: Any = None, radius: Any = None,
                         scale: Any = None, at: Any = None, name: str = "",
-                        sheet: str = "", dry_run: bool = False,
+                        sheet: str = "", size: Any = None,
+                        bounded: bool = False, dry_run: bool = False,
                         expected_revision: Optional[int] = None
                         ) -> Dict[str, Any]:
-    """An enlarged circle of a view."""
+    """An enlarged circle, or with ``size`` a rectangle, of a view."""
     entry = ws.get(doc)
     d = need_drawing(entry)
     sh = _sheet(d, sheet)
@@ -1206,6 +1234,12 @@ def drawing_detail_view(ws: Workspace, doc: str = "", parent: Any = "",
         3.0, 0.22 * min(bm[2] - bm[0], bm[3] - bm[1]))
     if r <= 0:
         raise BridgeError("BAD_VALUE", "radius must be above zero (mm)")
+    tall = 0.0
+    if size not in (None, ""):
+        across = _at(size, "size")
+        r, tall = (_mm(v, "size") / 2.0 for v in across)
+        if not r or not tall:
+            raise BridgeError("BAD_VALUE", "size is [width, height] in mm")
     asked = _scale_value(scale) or min(
         dwg.SCALES[0], pscale * 2.0 if pscale * 2.0 in dwg.SCALES
         else pscale * 2.0)
@@ -1214,7 +1248,8 @@ def drawing_detail_view(ws: Workspace, doc: str = "", parent: Any = "",
     def mutate():
         view = View(kind=DETAIL, parent=par.id, letter=d.next_letter(),
                     centre=[middle[0] * pscale, middle[1] * pscale],
-                    radius=r * pscale, scale=asked, name=name or "",
+                    radius=r * pscale, tall=tall * pscale,
+                    bounded=bool(bounded), scale=asked, name=name or "",
                     label_visible=True, scale_visible=True,
                     x=par.x + 100.0, y=par.y)
         d.add_view(sh, view)
@@ -1697,8 +1732,11 @@ def drawing_parts_list(ws: Workspace, doc: str = "", view: Any = "",
             ["A parts list and balloons are for assemblies: draw an "
              ".icasm."])
     if columns is not None and (not isinstance(columns, list) or not all(
-            c in core_bom.DEFAULT_WIDTHS for c in columns)):
-        raise BridgeError("BAD_VALUE", "columns come from %s"
+            c in core_bom.DEFAULT_WIDTHS or isinstance(c, str)
+            and c.startswith(core_bom.PROP) and len(c) > len(core_bom.PROP)
+            for c in columns)):
+        raise BridgeError("BAD_VALUE", "columns come from %s, or prop:<name> "
+                          "for a property of the parts' own"
                           % ", ".join(core_bom.DEFAULT_WIDTHS))
 
     def mutate():
@@ -2001,10 +2039,18 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                         ps = d.view_scale(sh, par) if par else 1.0
                         pt = _at(value, key)
                         item.centre = [pt[0] * ps, pt[1] * ps]
-                elif key == "radius":
+                elif key == "overlays":
+                    if not isinstance(value, list):
+                        raise BridgeError("BAD_VALUE", "overlays is a list "
+                                          "of the assembly's positions")
+                    d.view_model(sh, item).overlays = [str(n) for n in value]
+                elif key in ("depth", "slice"):
+                    setattr(item, key, _mm(value, key) if key == "depth"
+                            else bool(value))
+                elif key in ("radius", "tall"):
                     par = sh.view(item.parent)
                     ps = d.view_scale(sh, par) if par else 1.0
-                    item.radius = float(value) * ps
+                    setattr(item, key, float(value or 0) * ps)
                 elif key == "orientation":
                     if value not in hlr.ORIENTATIONS:
                         raise BridgeError("BAD_VIEW", "no orientation %r"

@@ -520,6 +520,7 @@ class PartLibrary:
         for constraint in sub.constraints:
             if constraint.name in offsets:
                 constraint.offset = offsets[constraint.name]
+                constraint.loose = False
         sub.rebuild(depth=depth + 1)
         return sub
 

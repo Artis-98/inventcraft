@@ -1024,13 +1024,84 @@ def moved(placement: Placement, R, t) -> Placement:
         constraints3d.rotation_vector(R @ placement.matrix())))
 
 
+def across(doc, constraint) -> None:
+    """Which way across its axis a joint measures its turn on each part,
+    set from how the two stand: brought round to face each other the
+    shortest way, that is where the turn is 0."""
+    a, b = doc.world_frame(constraint.a), doc.world_frame(constraint.b)
+    if a is None or b is None:
+        return
+    da = np.asarray(portlib._unit(a.direction), float)
+    db = np.asarray(portlib._unit(b.direction), float)
+    want = da if constraint.flip else -da
+
+    def of(attachment) -> np.ndarray:
+        held = doc.occurrence(attachment.occurrence)
+        return held.placement.matrix() if held is not None else np.eye(3)
+    Ra, Rb = of(constraint.a), of(constraint.b)
+    # across the axis along whichever of the first part's own axes is
+    # squarest to it
+    own = Ra.T @ da
+    x = np.eye(3)[int(np.argmin(np.abs(own)))]
+    x = x - float(x @ own) * own
+    x = Ra @ (x / np.linalg.norm(x))
+    c = float(db @ want)
+    if c < -1 + 1e-9:
+        back = 2.0 * np.outer(x, x) - np.eye(3)     # half a turn about x
+    else:
+        v = np.cross(db, want)
+        cross = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]],
+                          [-v[1], v[0], 0]])
+        back = np.eye(3) + cross + cross @ cross / (1.0 + c)
+    constraint.across = [[float(v) for v in Ra.T @ x],
+                         [float(v) for v in Rb.T @ (back.T @ x)]]
+
+
+def nearer_flip(doc, constraint) -> bool:
+    """Whether a joint's two directions run the same way as they stand:
+    a round face or an edge has no front to go by."""
+    a, b = doc.world_frame(constraint.a), doc.world_frame(constraint.b)
+    if a is None or b is None or a.kind == PLANE and b.kind == PLANE:
+        return False
+    return float(np.dot(a.direction, b.direction)) > 0.0
+
+
+class Pinned:
+    """A joint that is free to move, set to a value of its own for as long
+    as this lasts: what driving it does."""
+
+    def __init__(self, constraint) -> None:
+        self.c, self.was = constraint, getattr(constraint, "loose", False)
+
+    def __enter__(self):
+        if self.was:
+            self.c.loose = False
+        return self.c
+
+    def __exit__(self, *_exc) -> None:
+        if self.was:
+            self.c.loose = True
+
+
 def present_value(doc, constraint) -> Optional[float]:
-    """The value a mate, a flush or an angle would have with everything
-    left where it is: Inventor's Predict Offset."""
+    """The value a mate, a flush, an angle or a joint would have with
+    everything left where it is: Inventor's Predict Offset."""
     a, b = doc.world_frame(constraint.a), doc.world_frame(constraint.b)
     if a is None or b is None:
         return None
     na, nb = np.asarray(a.direction, float), np.asarray(b.direction, float)
+    if constraint.kind in constraints3d.JOINTS:
+        if constraint.kind in (constraints3d.SLIDER, constraints3d.CYLINDER):
+            return float((np.asarray(b.origin, float)
+                          - np.asarray(a.origin, float)) @ na)
+        if constraint.kind != constraints3d.HINGE or not constraint.across:
+            return None
+        held = [doc.occurrence(t.occurrence) for t in (constraint.a,
+                                                       constraint.b)]
+        ways = [np.asarray(o.placement.apply_direction(tuple(v))
+                           if o is not None else v, float)
+                for o, v in zip(held, constraint.across)]
+        return math.degrees(constraints3d.turned_by(na, *ways))
     if constraint.kind == constraints3d.ANGLE:
         cos = float(na @ nb) / max(np.linalg.norm(na) * np.linalg.norm(nb),
                                    1e-12)
@@ -1113,17 +1184,22 @@ def _common_volume(a, b) -> float:
 
 def mirror_components(doc, ids: Sequence[int], origin, normal,
                       folder: str = "", reuse: Sequence[int] = (),
-                      grounded: Optional[bool] = None) -> List[int]:
+                      grounded: Optional[bool] = None,
+                      keep: bool = False, lost: Optional[List[str]] = None
+                      ) -> List[int]:
     """Mirror components about a plane.  A part that is its own mirror
     image about one of its origin planes is placed again turned over; one
     that is not gets a right-hand version beside it, a part of its own
     named "<name> Mirrored", placed where the mirror puts it.  Those in
     ``reuse`` are the same part placed again whatever their shape, and
     ``grounded`` says whether the new ones are; None leaves them as their
-    originals are."""
+    originals are.  ``keep`` holds the new ones as their originals are held,
+    the other way about; ``lost`` gets the names of the constraints that
+    have nothing to go to on the other side."""
     S = _reflection(normal)
     o = np.asarray(origin, float)
     out = []
+    made: Dict[int, Tuple[int, np.ndarray]] = {}
     for oid in ids:
         occ = doc.occurrence(oid)
         if occ is None or occ.shape is None:
@@ -1140,8 +1216,15 @@ def mirror_components(doc, ids: Sequence[int], origin, normal,
         else:
             new = doc.place(path, _base_label(occ) + " Mirrored")
             new.placement = placement
+            new.shape = doc.library.shape(path)
         new.grounded = occ.grounded if grounded is None else grounded
         out.append(new.id)
+        made[oid] = (new.id, own)
+    if keep and made:
+        from .asmcopy import mirror_ties
+        missed = mirror_ties(doc, made, S, o)[1]
+        if lost is not None:
+            lost.extend(missed)
     doc.modified = True
     return out
 
@@ -1422,6 +1505,7 @@ def drive(doc, constraint_id: int, start: float, end: float,
         raise ValueError("%s is driven by the %s joint from %s: drive %s"
                          % (c.name, link.kind, by.name, by.name))
     saved = c.offset
+    free = getattr(c, "loose", False)
     stood = [(o, o.placement.copy(), o.shape, o._uncut, o._built)
              for o in doc.occurrences]
     good = {o.id: o.placement.copy() for o in doc.active()}
@@ -1432,6 +1516,8 @@ def drive(doc, constraint_id: int, start: float, end: float,
         for i in range(n + 1):
             value = clamp(doc, c, start + (end - start) * i / n)
             c.offset = "%.6g" % value
+            if free:
+                c.loose = False
             doc.resolve()
             step = DriveStep(value, {o.id: o.placement.copy()
                                      for o in doc.active()},
@@ -1452,6 +1538,8 @@ def drive(doc, constraint_id: int, start: float, end: float,
                 break
     finally:
         c.offset = saved
+        if free:
+            c.loose = True
         if isinstance(c, Inside):
             c.put_back()
 
@@ -1568,8 +1656,8 @@ def motion_value(doc, link: MotionLink, driver_value: float) -> float:
         driven = inner_constraint(doc, link.within, link.inside) \
             if link.within else doc.constraint(link.driven)
         if driver is not None and driven is not None and ratio \
-                and driver.kind != constraints3d.ANGLE \
-                and driven.kind == constraints3d.ANGLE:
+                and constraints3d.unit_of(driver.kind) == "mm" \
+                and constraints3d.unit_of(driven.kind) == "deg":
             turns = driver_value / ratio
             return offset + (math.degrees(turns) if link.kind == "rack"
                              else 360.0 * turns)

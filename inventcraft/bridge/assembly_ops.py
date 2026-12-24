@@ -532,6 +532,17 @@ def constraint_info(d: AssemblyDocument, c: AssemblyConstraint
         "id": c.id, "name": c.name, "kind": c.kind,
         "a": describe_attachment(d, c.a), "b": describe_attachment(d, c.b),
         "offset": c.offset, "summary": c.summary()}
+    if c.kind in c3.JOINTS:
+        if c.kind in c3.VALUED:
+            out["free"] = c.loose
+            if c.loose:
+                del out["offset"]
+        elif c.kind != c3.RIGID:
+            del out["offset"]
+        if c.kind in c3.GAPPED:
+            out["gap"] = c.gap
+    if c.low or c.high:
+        out["limits"] = [c.low or None, c.high or None]
     if c.flip:
         out["flip"] = True
     if c.about:
@@ -779,6 +790,48 @@ def _offset_text(kind: str, offset: Any, angle: Any) -> str:
     return str(offset)
 
 
+def _joint_said(d: AssemblyDocument, kind: str, offset: Any, angle: Any,
+                limits: Any, now: Optional[AssemblyConstraint] = None
+                ) -> Dict[str, Any]:
+    """What a joint is told: offset is its gap, or along a slider or a
+    cylinder where it stands; angle is a hinge's or a rigid one's turn;
+    what is not said is free to move."""
+    out: Dict[str, Any] = {}
+
+    def text(value, what: str) -> str:
+        if isinstance(value, (bool, dict, list)):
+            raise BridgeError("BAD_VALUE", "%s must be a number or an "
+                              "expression" % what)
+        _check_offset(d, str(value), what)
+        return str(value)
+    if angle not in (None, ""):
+        if c3.unit_of(kind) != "deg":
+            raise BridgeError("BAD_VALUE", "angle is for hinge and rigid; a "
+                              "%s has none to set" % kind)
+        out.update(offset=text(angle, "angle"), loose=False)
+    if offset not in (None, ""):
+        if kind in (c3.SLIDER, c3.CYLINDER):
+            out.update(offset=text(offset, "offset"), loose=False)
+        elif kind in c3.GAPPED:
+            out["gap"] = text(offset, "offset")
+        else:
+            raise BridgeError("BAD_VALUE", "a ball joint has no offset")
+    if limits is not None:
+        if kind not in c3.VALUED:
+            raise BridgeError("BAD_VALUE", "limits are for %s"
+                              % ", ".join(c3.VALUED))
+        if limits in ("", [], ()):
+            limits = (None, None)
+        if not isinstance(limits, (list, tuple)) or len(limits) != 2:
+            raise BridgeError("BAD_VALUE", "limits is [least, most]; null "
+                              "for a side without one")
+        out["low"], out["high"] = (
+            "" if v in (None, "") else text(v, "limits") for v in limits)
+    if now is None and "loose" not in out:
+        out["loose"] = kind in c3.VALUED
+    return out
+
+
 def _about(res: "AssemblyResolver", about: Any, a: Any,
            kind: str) -> Optional[List[float]]:
     """The axis a directed angle turns about, in component a's space."""
@@ -859,8 +912,9 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
               angle: Any = None, flip: bool = False, name: str = "",
               dry_run: bool = False,
               expected_revision: Optional[int] = None,
-              about: Any = None) -> Dict[str, Any]:
-    """Constrain a face or edge of one occurrence to one of another."""
+              about: Any = None, limits: Any = None) -> Dict[str, Any]:
+    """Constrain a face or edge of one occurrence to one of another, or
+    join them with a joint."""
     entry = ws.get(doc)
     d = need_assembly(entry)
     if kind not in c3.KINDS:
@@ -868,8 +922,16 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
             "BAD_KIND", "no constraint kind %r" % kind,
             ["Kinds: %s" % "; ".join("%s (%s)" % (k, c3.KIND_HINTS[k])
                                      for k in c3.KINDS)])
-    text = _offset_text(kind, offset, angle)
-    _check_offset(d, text, "offset")
+    joint: Dict[str, Any] = {}
+    if kind in c3.JOINTS:
+        joint = _joint_said(d, kind, offset, angle, limits)
+        text = joint.pop("offset", "0")
+    else:
+        text = _offset_text(kind, offset, angle)
+        _check_offset(d, text, "offset")
+        if limits is not None:
+            raise BridgeError("BAD_VALUE", "limits go on a joint here; for "
+                              "%s use assembly_tool limits" % kind)
     res = AssemblyResolver(entry)
 
     def mutate():
@@ -890,11 +952,15 @@ def constrain(ws: Workspace, doc: str = "", kind: str = "mate",
                                         FRAME_WORDS.get(bb.frame.kind)),
                  "mate and flush take any pair except two points (flush "
                  "needs a face or an axis); insert needs two axes or "
-                 "circles; tangent a round and a flat or round; angle and "
-                 "parallel anything with a direction."])
+                 "circles; tangent a round and a flat or round; angle, "
+                 "parallel and every joint but ball anything with a "
+                 "direction."])
         c = AssemblyConstraint(kind=kind, a=aa, b=bb, offset=text,
                                flip=bool(flip), name=name or "",
-                               about=_about(res, about, aa, kind))
+                               about=_about(res, about, aa, kind), **joint)
+        if joint:
+            from ..core.asmtools import nearer_flip
+            c.flip = nearer_flip(d, c) != bool(flip)
         if name and any(x.name == name for x in d.constraints):
             raise BridgeError("BAD_NAME", "a constraint is already "
                               "called %r" % name)
@@ -1112,7 +1178,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
     allowed = ({"transform", "grounded", "visible", "transparent",
                 "model_state", "reference"}
                if what == "occurrence" else
-               {"offset", "angle", "flip", "kind", "a", "b", "about"})
+               {"offset", "angle", "flip", "kind", "a", "b", "about",
+                "limits", "free"})
     unknown = set(params) - allowed
     if unknown:
         raise BridgeError(
@@ -1163,8 +1230,28 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
             if kind not in c3.KINDS:
                 raise BridgeError("BAD_KIND", "no constraint kind %r"
                                   % kind)
-            item.kind = kind
-            if "offset" in params or "angle" in params:
+            was, item.kind = item.kind, kind
+            if kind in c3.JOINTS:
+                if was != kind:
+                    item.offset, item.gap = "0", "0"
+                    item.low = item.high = ""
+                    item.loose = kind in c3.VALUED
+                for key, value in _joint_said(
+                        d, kind, params.get("offset"), params.get("angle"),
+                        params.get("limits"), item).items():
+                    setattr(item, key, value)
+                if "free" in params and kind in c3.VALUED:
+                    from ..core.asmtools import present_value
+                    if not params["free"] and item.loose:
+                        now = present_value(d, item)
+                        item.offset = "%.6g" % (now or 0.0)
+                    item.loose = bool(params["free"])
+                if {"a", "b", "kind", "flip"} & set(params):
+                    item.across = None
+            elif {"limits", "free"} & set(params):
+                raise BridgeError("BAD_VALUE", "limits and free are a "
+                                  "joint's; use assembly_tool limits")
+            elif "offset" in params or "angle" in params:
                 text = _offset_text(kind, params.get("offset"),
                                     params.get("angle"))
                 _check_offset(d, text, "offset")
@@ -1224,6 +1311,8 @@ def _not_as_said(d: AssemblyDocument, c) -> str:
             c.name, link.kind, d.constraint(link.driver).name)
     scope = dict(d.component_values or {})
     scope.update(d.params.scope())
+    if c.loose:
+        return ""
     said = asmtools._eval(c.offset or "0", scope, 0.0)
     held = asmtools.clamp(d, c, said)
     if abs(held - said) > 1e-9:

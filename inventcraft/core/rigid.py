@@ -147,15 +147,23 @@ def redirect(doc, resolved: List[Any]) -> List[Any]:
     def said(frame, pose: Placement):
         return replace(frame, origin=pose.apply_point(frame.origin),
                        direction=pose.apply_direction(frame.direction))
+    def turned(c, side: int, pose: Placement):
+        """A joint's own directions, the one on this side said again."""
+        if c.across is None:
+            return None
+        ways = list(c.across)
+        ways[side] = tuple(pose.apply_direction(ways[side]))
+        return tuple(ways)
     out = []
     for c in resolved:
         a, b = held.get(c.occ_a), held.get(c.occ_b)
         if a:
             c = replace(c, occ_a=a[0], frame_a=said(c.frame_a, a[1]),
                         about=tuple(a[1].apply_direction(c.about))
-                        if c.about else None)
+                        if c.about else None, across=turned(c, 0, a[1]))
         if b:
-            c = replace(c, occ_b=b[0], frame_b=said(c.frame_b, b[1]))
+            c = replace(c, occ_b=b[0], frame_b=said(c.frame_b, b[1]),
+                        across=turned(c, 1, b[1]))
         if c.occ_a != c.occ_b:
             out.append(c)
     return out

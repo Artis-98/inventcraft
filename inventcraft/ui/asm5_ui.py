@@ -17,9 +17,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from PySide6 import QtCore, QtWidgets
 
 from ..core import asmtools, kernel, ports as portlib
+from ..core import constraints3d
 from ..core.constraints3d import Placement
 from .asm_forms import (                                       # noqa: F401
-    AXES, DIRECTIONS, DriveDialog, MirrorDialog, PatternDialog, _Form, _num,
+    AXES, DIRECTIONS, CopyDialog, DriveDialog, MirrorDialog, PatternDialog, _Form, _num,
 )
 
 # ------------------------------------------------------------------ ports
@@ -210,7 +211,7 @@ class LimitsDialog(_Form):
     def __init__(self, tools, constraint_id: int):
         super().__init__(tools, "Limits", "c3d_mate")
         self.constraint = self.doc.constraint(constraint_id)
-        unit = "deg" if self.constraint.kind == "angle" else "mm"
+        unit = constraints3d.unit_of(self.constraint.kind)
         self.high = self.line("Maximum", self.constraint.high,
                               "Blank for no limit", unit, "no limit")
         self.low = self.line("Minimum", self.constraint.low,
@@ -231,7 +232,9 @@ def _drivable(doc) -> List:
     """Every constraint that can be driven, those inside the placed
     sub-assemblies too."""
     from ..core.assembly import AssemblyDocument
-    out = [(c.name, c.id) for c in doc.constraints if not c.suppressed]
+    out = [(c.name, c.id) for c in doc.constraints if not c.suppressed
+           and (c.kind not in constraints3d.JOINTS
+                or c.kind in constraints3d.VALUED)]
     for o in doc.occurrences:
         path = doc.component_path(o)
         if o.suppressed or not path or not path.lower().endswith(".icasm"):
@@ -243,7 +246,7 @@ def _drivable(doc) -> List:
         out += [("%s / %s" % (o.label, c.name), "%d/%s" % (o.id, c.name))
                 for c in sub.constraints if not c.suppressed
                 and c.kind in ("mate", "flush", "angle", "insert",
-                               "tangent")]
+                               "tangent") + constraints3d.VALUED]
     return out
 
 
@@ -258,9 +261,11 @@ def _driven_by(doc, data):
 class MotionDialog(_Form):
     def __init__(self, tools):
         super().__init__(tools, "Motion", "c3d_angle")
-        self.kind = self.combo("Joint", [(asmtools.MOTION_LABELS[k], k)
+        self.kind = self.combo("Kind", [(asmtools.MOTION_LABELS[k], k)
                                          for k in asmtools.MOTION_KINDS])
-        names = [(c.name, c.id) for c in self.doc.constraints]
+        names = [(c.name, c.id) for c in self.doc.constraints
+                 if c.kind not in constraints3d.JOINTS
+                 or c.kind in constraints3d.VALUED]
         self.driver = self.combo("Driving", names)
         self.driven = self.combo("Drives", _drivable(self.doc))
         if len(names) > 1:
@@ -387,7 +392,8 @@ class FlexibleDialog(_Form):
         self.form.addRow("", self.flexible)
         self.values: Dict[str, QtWidgets.QLineEdit] = {}
         for c in self.sub.constraints:
-            if c.kind in ("mate", "flush", "angle", "insert", "tangent"):
+            if c.kind in ("mate", "flush", "angle", "insert",
+                          "tangent") + constraints3d.VALUED:
                 self.values[c.name] = self.line(
                     c.name, self.occ.flex.get(c.name, c.offset))
         self.note.setText("Two of the same sub-assembly can sit "
@@ -941,6 +947,10 @@ class AssemblyTools:
         return None if self.doc is None else self._open(
             PatternDialog(self, [] if pattern else self.selected(), pattern))
 
+    def copies(self):
+        return None if self.doc is None else self._open(
+            CopyDialog(self, self.selected()))
+
     def mirror(self):
         return None if self.doc is None else self._open(
             MirrorDialog(self, self.selected()))
@@ -956,8 +966,8 @@ class AssemblyTools:
 
     def motion(self):
         if self.doc is None or len(self.doc.constraints) < 2:
-            self.say("A joint needs two constraints, one to drive the "
-                     "other.")
+            self.say("Motion needs two constraints or joints, one to drive "
+                     "the other.")
             return None
         return self._open(MotionDialog(self))
 

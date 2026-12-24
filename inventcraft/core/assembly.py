@@ -311,6 +311,12 @@ class AssemblyConstraint:
     # direction in the first component's own space; None measures the
     # plain angle between the two, 0 to 180
     about: Optional[List[float]] = None
+    # a joint's own: how far apart its two points are held, whether its
+    # own motion is free (then the value is not used), and a direction
+    # across the axis on each part, that a turn is measured between
+    gap: str = "0"
+    loose: bool = False
+    across: Optional[List[List[float]]] = None
     # filled in by a rebuild
     error: str = ""
 
@@ -321,8 +327,9 @@ class AssemblyConstraint:
                 constraints3d.ANGLE: "dimension",
                 constraints3d.TANGENT: "c_tangent",
                 constraints3d.INSERT: "c_concentric",
-                constraints3d.PARALLEL: "c_parallel"}.get(self.kind,
-                                                          "c_coincident")
+                constraints3d.PARALLEL: "c_parallel",
+                **{k: "joint_" + k for k in constraints3d.JOINTS}}.get(
+                    self.kind, "c_coincident")
 
     def value(self, scope: Optional[Dict[str, float]] = None) -> float:
         try:
@@ -336,7 +343,22 @@ class AssemblyConstraint:
     def summary(self) -> str:
         if self.error:
             return self.error
-        unit = "deg" if self.kind == constraints3d.ANGLE else "mm"
+        unit = constraints3d.unit_of(self.kind)
+        if self.kind in constraints3d.JOINTS:
+            said = [KIND_LABELS[self.kind]]
+            if self.kind in constraints3d.VALUED:
+                said.append("free to move" if self.loose
+                            else "%s %s" % (self.offset or "0", unit))
+            elif self.kind == constraints3d.RIGID and \
+                    self.offset not in ("", "0"):
+                said.append("turned %s deg" % self.offset)
+            if self.kind in constraints3d.GAPPED and \
+                    self.gap not in ("", "0"):
+                said.append("gap %s mm" % self.gap)
+            if self.low or self.high:
+                said.append("between %s and %s" % (self.low or "any",
+                                                   self.high or "any"))
+            return "  ".join(said)
         if self.kind == constraints3d.PARALLEL:
             return "%s%s" % (KIND_LABELS.get(self.kind, self.kind),
                              "  (opposed)" if self.flip else "")
@@ -353,7 +375,11 @@ class AssemblyConstraint:
                 "suppressed": self.suppressed,
                 **({"low": self.low} if self.low else {}),
                 **({"high": self.high} if self.high else {}),
-                **({"about": list(self.about)} if self.about else {})}
+                **({"about": list(self.about)} if self.about else {}),
+                **({"gap": self.gap} if self.gap not in ("", "0") else {}),
+                **({"loose": True} if self.loose else {}),
+                **({"across": [list(v) for v in self.across]}
+                   if self.across else {})}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AssemblyConstraint":
@@ -368,7 +394,11 @@ class AssemblyConstraint:
                    low=str(data.get("low", "") or ""),
                    high=str(data.get("high", "") or ""),
                    about=[float(v) for v in data["about"]]
-                   if data.get("about") else None)
+                   if data.get("about") else None,
+                   gap=str(data.get("gap", "0") or "0"),
+                   loose=bool(data.get("loose", False)),
+                   across=[[float(v) for v in way] for way in data["across"]]
+                   if data.get("across") else None)
 
 
 @dataclass
@@ -1259,6 +1289,12 @@ class AssemblyDocument:
         for constraint in self.constraints:
             if constraint.id in solved.unsatisfied and not constraint.error:
                 constraint.error = "cannot be satisfied with the others"
+            elif getattr(constraint, "_fresh", False):
+                # a new joint's turn is 0 where it first came to stand
+                constraint._fresh = False
+                if constraint.loose:
+                    from .asmtools import across
+                    across(self, constraint)
 
         bodies, members, names = [], [], []
         for occurrence in self.active():
@@ -1367,6 +1403,8 @@ class AssemblyDocument:
                                                    constraint.error))
             if self.motions:
                 offset = self._driven(constraint, offset, scope)
+            extra = self._of_a_joint(constraint, scope, report) \
+                if constraint.kind in constraints3d.JOINTS else {}
             if constraint.low or constraint.high:
                 from .asmtools import clamp
                 offset = clamp(self, constraint, offset)
@@ -1376,9 +1414,44 @@ class AssemblyDocument:
                 frame_a=frames[0], frame_b=frames[1],
                 offset=offset, flip=constraint.flip,
                 about=tuple(constraint.about) if constraint.about
-                else None))
+                else None, **extra))
         from .rigid import redirect
         return redirect(self, out)
+
+    def _of_a_joint(self, constraint: "AssemblyConstraint", scope, report
+                    ) -> Dict[str, Any]:
+        """What a joint says beyond a constraint: its gap, whether it is
+        free to move and between what."""
+        from .asmtools import across
+
+        def said(text: str, what: str) -> Optional[float]:
+            if not text:
+                return None
+            try:
+                return float(evaluate(text, scope))
+            except ExpressionError as exc:
+                constraint.error = "%s %s: %s" % (what, text, exc)
+                report.warnings.append("%s: %s" % (constraint.name,
+                                                   constraint.error))
+                return None
+        if not constraint.across and constraint.kind not in (
+                constraints3d.BALL, constraints3d.PLANAR):
+            across(self, constraint)
+            constraint._fresh = True
+        # one a link sets, or that sets another, stands at its value
+        tied = any(constraint.id in (m.driver, m.driven)
+                   for m in self.motions)
+        low, high = said(constraint.low, "least"), said(constraint.high,
+                                                        "most")
+        if low is not None and high is not None and low > high:
+            low, high = high, low
+        return dict(
+            gap=said(constraint.gap, "gap") or 0.0,
+            loose=constraint.loose and not tied
+            and constraint.kind in constraints3d.VALUED,
+            low=low, high=high,
+            across=tuple(tuple(v) for v in constraint.across)
+            if constraint.across else None)
 
     def _driven(self, constraint: "AssemblyConstraint", offset: float,
                 scope, depth: int = 0) -> float:

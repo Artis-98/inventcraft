@@ -27,7 +27,8 @@ from . import drawingexport, i18n, icons
 from .drawing_browser import DrawingBrowser
 from .drawing_forms import (                              # noqa: F401
     DimensionDialog, GENERAL_TOLERANCES, PartsListDialog,
-    RevisionTableDialog, SheetDialog, TablePlacer, ViewDialog, bottom_row,
+    OverlayDialog, RevisionTableDialog, SheetDialog, TablePlacer, ViewDialog,
+    bottom_row,
 )
 from . import drawpick
 from .sheetcube import OrientationCube
@@ -1045,6 +1046,72 @@ class DrawingController(QtCore.QObject):
             self._complain("The crop did not work: %s" % view.error)
         return True
 
+    def positions(self, path: str) -> List[str]:
+        """An assembly's positional representations besides the one it is
+        saved in; [] for anything else."""
+        from ..core import asmtools
+        session = getattr(self.host, "session", None)
+        entry = session.by_path(path) if session is not None and path \
+            else None
+        document = getattr(entry, "document", None) if entry else None
+        try:
+            if document is not None and hasattr(document, "representations"):
+                names, now = (list(document.representations),
+                              document.representation)
+            elif fileformat.peek(path).type != fileformat.ASSEMBLY:
+                return []
+            else:
+                data = fileformat.read(path).geometry or {}
+                names, now = (list(data.get("representations") or {}),
+                              data.get("representation") or "")
+        except Exception:
+            return []
+        return [n for n in names if n != (now or asmtools.MASTER)]
+
+    def add_overlay(self) -> None:
+        """Overlay: the selected view, or the one clicked, drawn in more
+        than one of its assembly's positions."""
+        doc = self.document
+        sheet = doc.active() if doc else None
+        chosen = self.canvas.selected_views
+        if sheet is not None and chosen and sheet.view(chosen[-1]):
+            self.edit_overlays(chosen[-1])
+        else:
+            self._start_tool("OverlayTool")
+
+    def edit_overlays(self, view_id: int) -> None:
+        doc = self.document
+        sheet = doc.active() if doc else None
+        view = sheet.view(view_id) if sheet else None
+        origin = doc.view_model(sheet, view) if view is not None else None
+        path = origin.ref.resolve(doc.base_dir) \
+            if origin is not None and origin.ref.path else None
+        if not path or not fileformat.is_assembly(path):
+            self._complain("An overlay shows an assembly in its other "
+                           "positions; this view is of a part.")
+            return
+        names = self.positions(path)
+        # one no longer there stays listed, to be taken off
+        names += [n for n in origin.overlays if n not in names]
+        dialog = OverlayDialog(self.host, names, origin.overlays)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        self.set_overlays(origin, dialog.chosen())
+
+    def set_overlays(self, origin: View, names: Sequence[str]) -> None:
+        doc = self.document
+        sheet = doc.active() if doc else None
+        if sheet is None or list(names) == list(origin.overlays):
+            return
+        doc.push_undo()
+        origin.overlays = list(names)
+        for again in [origin] + _descendants(sheet, origin.id):
+            again.projection = None
+        doc.modified = True
+        self.rebuild()
+        if origin.error:
+            self._complain(origin.error)
+
     def add_detail(self) -> None:
         """Inventor's Detail: the middle and the reach are clicked on the
         view, then where the detail goes (#367: it used to be put in the
@@ -1222,7 +1289,7 @@ class DrawingController(QtCore.QObject):
         return item.a if item is not None else None
 
     def _fence_moved(self, view_id: int, cx: float, cy: float,
-                     radius: float) -> None:
+                     radius: float, tall: float = 0.0) -> None:
         """A detail's circle was dragged on its parent: the detail drawn
         again from where it now is, one undo step back to where it was."""
         doc = self.document
@@ -1230,10 +1297,10 @@ class DrawingController(QtCore.QObject):
         view = sheet.view(view_id) if sheet else None
         if view is None:
             return
-        now = (list(view.centre), view.radius)
-        view.centre, view.radius = [cx, cy], radius
+        now = (list(view.centre), view.radius, view.tall)
+        view.centre, view.radius, view.tall = [cx, cy], radius, tall
         doc.push_undo()
-        view.centre, view.radius = now
+        view.centre, view.radius, view.tall = now
         view.projection = None
         doc.modified = True
         self.rebuild()
@@ -3203,7 +3270,7 @@ class BaseViewDialog(QtWidgets.QDialog):
         self.show_label = QtWidgets.QToolButton()
         self.show_label.setCheckable(True)
         self.show_label.setChecked(False)
-        self.show_label.setIcon(icons.icon("bulb", 18))
+        self.show_label.setIcon(icons.icon("view_label", 18))
         self.show_label.setToolTip("Show the view identifier on the sheet; "
                                    "off, as Inventor has a base view")
         name_row = QtWidgets.QHBoxLayout()

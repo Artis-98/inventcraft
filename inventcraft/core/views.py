@@ -1653,6 +1653,7 @@ class Generator:
         self._add_threads(doc, sheet, view, document, projection, shape)
         self._add_fills(doc, sheet, view, shape, projection, document, path)
         self._add_trails(doc, sheet, view, origin, projection)
+        self._add_overlays(doc, sheet, view, origin, path, projection)
         if len(view.crop) >= 4:
             cropped = cropped_projection(projection, view.crop)
             if cropped is None:
@@ -1696,6 +1697,82 @@ class Generator:
         for line in lines:
             line.points = [(x * scale, y * scale) for x, y in line.points]
         projection.lines.extend(lines)
+
+    def _add_overlays(self, doc: DrawingDocument, sheet: Sheet, view: View,
+                      origin: Optional[View], path: str,
+                      projection: hlr.Projection) -> None:
+        """What moves of an assembly, drawn where it stands in its other
+        positional representations: the open position of a lid over the
+        closed one."""
+        names = getattr(origin, "overlays", None) or []
+        if not names or view.kind in (SECTION, DETAIL) or view.breakout \
+                or getattr(origin, "exploded", ""):
+            return
+        try:
+            direction, up = self._plain_direction(doc, sheet, view)
+        except Exception:
+            return
+        scale = doc.view_scale(sheet, view) or 1.0
+        for name in names:
+            try:
+                shape = self._positioned(path, name)
+            except Exception as exc:
+                view.error = "position %s: %s" % (name, exc)
+                continue
+            if shape is None:
+                continue            # nothing stands anywhere else in it
+            other = hlr.project(shape, direction, up, hidden=False,
+                                tangents=False)
+            if not other.ok:
+                continue
+            dx = other.centre[0] - projection.centre[0]
+            dy = other.centre[1] - projection.centre[1]
+            for line in other.lines:
+                line.moved(dx, dy)
+                line.scaled(scale)
+                line.kind = hlr.OVERLAY
+            projection.lines.extend(other.lines)
+            xs = [p[0] for line in other.lines for p in line.points]
+            ys = [p[1] for line in other.lines for p in line.points]
+            box = projection.box
+            projection.box = (min(box[0], *xs), min(box[1], *ys),
+                              max(box[2], *xs), max(box[3], *ys))
+
+    def _positioned(self, path: str, name: str):
+        """The components of an assembly that stand somewhere else in one of
+        its positions, there; None when none does."""
+        from . import asmtools
+        from .assembly import AssemblyDocument
+        held = self.__dict__.setdefault("_positions", {})
+        key = (os.path.normcase(os.path.abspath(path)),
+               drawing.file_hash(path), name)
+        if key not in held:
+            document = AssemblyDocument.load(path)
+            if name not in document.representations:
+                raise ValueError("the assembly has none of that name")
+            document.library = self.library
+            folder = os.path.dirname(os.path.abspath(path))
+            document.rebuild(folder)
+
+            def stands():
+                return {o.id: (o.placement.matrix().ravel().tolist()
+                               + list(o.placement.position), o.model_state,
+                               o.shape)
+                        for o in document.occurrences
+                        if o.visible and not o.suppressed
+                        and o.shape is not None}
+            before = stands()
+            asmtools.activate(document, name)
+            document.rebuild(folder)
+            moved = []
+            for oid, (pose, state, shape) in stands().items():
+                was = before.get(oid)
+                if was is None or state != was[1] or shape is not was[2] \
+                        or any(abs(p - q) > 1e-6
+                               for p, q in zip(pose, was[0])):
+                    moved.append(document.occurrence(oid).placed())
+            held[key] = kernel.compound(moved) if moved else None
+        return held[key]
 
     def _exploded(self, origin: View, document, path: str, stamp):
         """The assembly pulled apart as the base view asks, kept so every
@@ -2368,6 +2445,13 @@ class Generator:
                     raise ValueError("the cut line does not pass through "
                                      "the model")
 
+        if view.depth > 0 and not view.slice:
+            # only so far behind the cut
+            back = [point[i] - normal[i] * view.depth for i in range(3)]
+            near = half_space(cut, back, _negate(normal))
+            if near is not None and not near.IsNull():
+                cut = near
+
         # Look along the cut normal.  Which way is up then follows the same
         # rule a projected view uses, because a section is read exactly like
         # one: a horizontal cut on a front view is laid out like a top view,
@@ -2384,8 +2468,18 @@ class Generator:
         # The faces the knife made are the ones that get hatched.  They are
         # found on the cut solid rather than assumed, because a cut through
         # a hollow part makes several of them and misses others entirely.
-        faces = _cut_faces_by_body(cut, point, normal) if view.hatch \
-            else []
+        faces = _cut_faces_by_body(cut, point, normal) \
+            if view.hatch or view.slice else []
+        if view.slice:
+            # nothing but what the cut went through
+            if not faces:
+                raise ValueError("the cut line does not pass through the "
+                                 "model")
+            cut = kernel.compound([f[0] if isinstance(f, tuple) else f
+                                   for f in faces])
+            show_hidden = False
+            if not view.hatch:
+                faces = []
         projection = hlr.project(cut, direction, up, hidden=show_hidden,
                                  hatch=faces,
                                  tangents=self._tangents(doc, sheet, view))
@@ -2393,7 +2487,8 @@ class Generator:
 
     def _detail(self, doc: DrawingDocument, sheet: Sheet, view: View,
                 parent: View, scale: float) -> hlr.Projection:
-        """Enlarge a circle of the parent, clipping its lines to the circle."""
+        """Enlarge a circle or a rectangle of the parent, clipping its lines
+        to it."""
         if parent.projection is None:
             raise ValueError("its parent has not been drawn")
         if len(view.centre) < 2:
@@ -2403,6 +2498,8 @@ class Generator:
         cx, cy = view.centre[0], view.centre[1]
         radius = max(1.0, view.radius)
         factor = (scale or 1.0) / (parent_scale or 1.0)
+        box = (cx - radius, cy - view.tall, cx + radius, cy + view.tall) \
+            if view.tall > 0 else None
 
         lines: List[hlr.Polyline] = []
         for line in parent.projection.lines:
@@ -2411,18 +2508,31 @@ class Generator:
                 # way an edge is clipped would leave it open at the circle
                 # and the fill would leak out through the gap, so it is cut
                 # as a polygon and closed along the circle instead.
-                piece = _clip_loop_to_circle(line.points, cx, cy, radius)
+                piece = _clip_loop_to_rect(line.points, box) if box else \
+                    _clip_loop_to_circle(line.points, cx, cy, radius)
                 if len(piece) >= 3:
                     lines.append(hlr.Polyline(
                         [((x - cx) * factor, (y - cy) * factor)
                          for x, y in piece], line.kind, line.group))
                 continue
-            for piece in _clip_to_circle(line.points, cx, cy, radius):
+            for piece in _clip_to_rect(line.points, box) if box else \
+                    _clip_to_circle(line.points, cx, cy, radius):
                 lines.append(hlr.Polyline(
                     [((x - cx) * factor, (y - cy) * factor) for x, y in piece],
                     line.kind))
         if not lines:
-            raise ValueError("there is nothing inside the detail circle")
+            raise ValueError("there is nothing inside the detail %s"
+                             % ("rectangle" if box else "circle"))
+        if view.bounded:
+            # the fence round it, a thin line, as it is on the parent
+            r, h = radius * factor, view.tall * factor
+            lines.append(hlr.Polyline(
+                [(-r, -h), (r, -h), (r, h), (-r, h), (-r, -h)], hlr.SMOOTH)
+                if box else hlr.Polyline(
+                    [(r * math.cos(math.radians(a)),
+                      r * math.sin(math.radians(a)))
+                     for a in range(0, 361, 3)], hlr.SMOOTH, 0,
+                    (0.0, 0.0, r, 0.0, 360.0)))
         # a detail of a section is still a section: it keeps the fill
         # the box is what is actually in the circle, not the circle: a detail
         # of a corner should not carry a lot of empty paper around with it

@@ -1120,6 +1120,97 @@ def view_rows(box, form: FormRows, name: str, scale: float, label: bool,
     form.add("Style", box.style_keys)
 
 
+class CutShows(QtWidgets.QWidget):
+    """What a section shows behind its cut: all of it, so far, or nothing
+    but the cut itself."""
+
+    ALL, DEEP, SLICE = "all", "depth", "slice"
+
+    def __init__(self, view=None) -> None:
+        super().__init__()
+        self.kind = QtWidgets.QComboBox()
+        for name, key, tip in (
+                ("Everything behind the cut", self.ALL, ""),
+                ("Only so far behind it", self.DEEP,
+                 "What lies deeper than this is left out"),
+                ("Only the cut itself", self.SLICE,
+                 "A slice: just what the line goes through")):
+            self.kind.addItem(name, key)
+            self.kind.setItemData(self.kind.count() - 1, tip,
+                                  QtCore.Qt.ToolTipRole)
+        self.depth = QtWidgets.QDoubleSpinBox()
+        self.depth.setRange(0.01, 1e6)
+        self.depth.setDecimals(2)
+        self.depth.setSuffix(" mm")
+        self.depth.setValue(getattr(view, "depth", 0.0) or 10.0)
+        self.depth.setToolTip("How far behind the cut, on the part itself")
+        self.setLayout(row(self.kind, self.depth, stretch=False))
+        self.layout().setContentsMargins(0, 0, 0, 0)
+        self.kind.currentIndexChanged.connect(self._show)
+        self.set(self.SLICE if getattr(view, "slice", False) else
+                 self.DEEP if getattr(view, "depth", 0.0) > 0 else self.ALL)
+
+    def set(self, key: str) -> None:
+        self.kind.setCurrentIndex(self.kind.findData(key))
+        self._show()
+
+    def _show(self, *_a) -> None:
+        self.depth.setVisible(self.kind.currentData() == self.DEEP)
+
+    def given(self) -> Dict[str, Any]:
+        key = self.kind.currentData()
+        return {"slice": key == self.SLICE,
+                "depth": self.depth.value() if key == self.DEEP else 0.0}
+
+
+class Fence(QtWidgets.QWidget):
+    """What a detail is taken with: a circle or a rectangle."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self, tall: float = 0.0) -> None:
+        super().__init__()
+        self.round = picture_button("fence_round", "Circle")
+        self.square = picture_button("fence_rect", "Rectangle")
+        both = QtWidgets.QButtonGroup(self)
+        for b in (self.round, self.square):
+            both.addButton(b)
+        (self.square if tall > 0 else self.round).setChecked(True)
+        both.buttonClicked.connect(lambda _b: self.changed.emit())
+        self.setLayout(row(self.round, self.square))
+        self.layout().setContentsMargins(0, 0, 0, 0)
+
+    def rectangle(self) -> bool:
+        return self.square.isChecked()
+
+
+class OverlayDialog(DrawForm):
+    """Which other positions of an assembly are drawn over a view of it."""
+
+    def __init__(self, parent, names, chosen) -> None:
+        super().__init__(parent, "Overlay", "Positions kept in the assembly "
+                         "(Positions in its browser), drawn over the view "
+                         "in thin chain lines: a lid open over the lid shut",
+                         "dv_overlay")
+        note = QtWidgets.QLabel("Show it as well in" if names else
+                                "The assembly has only one position. Move "
+                                "it, keep that as a position in the "
+                                "assembly, and come back.")
+        note.setWordWrap(True)
+        self.root.addWidget(note)
+        self.boxes = []
+        for name in names:
+            box = QtWidgets.QCheckBox(name)
+            box.setChecked(name in chosen)
+            self.boxes.append(box)
+            self.root.addWidget(box)
+        self.setMinimumWidth(300)
+        self.finish()
+
+    def chosen(self) -> List[str]:
+        return [b.text() for b in self.boxes if b.isChecked()]
+
+
 class ViewDialog(DrawForm):
     """The window for a view that is not a base view: where it is taken
     from, what it is called, its looks, and under them its own."""
@@ -1190,6 +1281,14 @@ class ViewDialog(DrawForm):
             form.add_section("Section")
             form.add("", self.hatch)
             form.add("Pattern", self.pattern)
+            self.shows = form.add("Shows", CutShows(view))
+        self.fence = self.edge = None
+        if view.kind == DETAIL:
+            form.add_section("Detail")
+            self.fence = form.add("Taken with", Fence(view.tall))
+            self.edge = QtWidgets.QCheckBox("Drawn round the detail too")
+            self.edge.setChecked(view.bounded)
+            form.add("", self.edge)
         self.finish()
 
     def _setup(self):
@@ -1225,6 +1324,14 @@ class ViewDialog(DrawForm):
         if view.kind == SECTION:
             view.hatch = self.hatch.isChecked()
             view.hatch_pattern = self.pattern.currentData() or ""
+            for key, value in self.shows.given().items():
+                setattr(view, key, value)
+        if self.fence is not None:
+            view.bounded = self.edge.isChecked()
+            if not self.fence.rectangle():
+                view.tall = 0.0
+            elif view.tall <= 0:
+                view.tall = view.radius
         if self.flat is not None:
             view.flat = self.flat.isChecked()
         view.label_visible = self.show_label.isChecked()
@@ -1264,6 +1371,16 @@ class PlaceViewForm(DrawForm):
                   kind != AUXILIARY, False, doc.view_display(sheet, parent))
         if kind == AUXILIARY:
             self.name.setPlaceholderText("Auxiliary")
+        self.shows = self.fence = self.edge = None
+        if kind == SECTION:
+            form.add_section("Section")
+            self.shows = form.add("Shows", CutShows())
+        elif kind == DETAIL:
+            form.add_section("Detail")
+            self.fence = form.add("Taken with", Fence())
+            self.edge = QtWidgets.QCheckBox("Drawn round the detail too")
+            form.add("", self.edge)
+            self.fence.changed.connect(tool.controller.canvas.update)
         self.finish(does="Place view")
         self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
 
@@ -1287,6 +1404,10 @@ class PlaceViewForm(DrawForm):
             out["scale"] = self.scale_value()
         if self.style_keys.touched:
             out["display"] = self.style_keys.value()
+        if self.shows is not None:
+            out.update(self.shows.given())
+        if self.edge is not None and self.edge.isChecked():
+            out["bounded"] = True
         return out
 
     def accept(self) -> None:

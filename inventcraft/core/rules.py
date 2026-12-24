@@ -790,7 +790,8 @@ def _constrain(document, changes: List[str], kind: str, first: str,
     kinds = {"mate": constraints3d.MATE, "flush": constraints3d.FLUSH,
              "angle": constraints3d.ANGLE, "insert": constraints3d.INSERT,
              "tangent": constraints3d.TANGENT,
-             "parallel": constraints3d.PARALLEL}
+             "parallel": constraints3d.PARALLEL,
+             **{k: k for k in constraints3d.JOINTS}}
     if kind not in kinds:
         raise KeyError("a constraint is one of %s" % ", ".join(kinds))
     by_label = {o.label: o for o in document.occurrences}
@@ -805,6 +806,11 @@ def _constrain(document, changes: List[str], kind: str, first: str,
         ends.append(attachment)
     constraint = AssemblyConstraint(kind=kinds[kind], a=ends[0], b=ends[1],
                                     offset=str(offset))
+    if kind in constraints3d.JOINTS:
+        from .asmtools import nearer_flip
+        if kind in constraints3d.VALUED:
+            constraint.loose = offset in (None, "", 0, "0")
+        constraint.flip = nearer_flip(document, constraint)
     document.add_constraint(constraint)
     changes.append("constraint")
 
