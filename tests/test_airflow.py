@@ -33,12 +33,20 @@ def check(name, cond, extra=""):
         FAILS.append(name)
 
 
+def flow(kind, vin, nu, slow=False, **more):
+    """On the card, or on the processor where there is none that can."""
+    try:
+        return lbm.flow(kind, vin, nu, slow=slow, **more)
+    except lbm.NoCard:
+        return lbm.flow(kind, vin, nu, slow=True, **more)
+
+
 def duct(slow, n, steps):
     """A square duct pushed along: how far from the series answer."""
     kind = np.ones((4, n + 2, n + 2), "u1")
     kind[:, 1:-1, 1:-1] = 0
     nu, push = 0.1, 1e-5
-    f = lbm.flow(kind, None, nu, slow=slow, eddies=0, push=(push, 0, 0))
+    f = flow(kind, None, nu, slow=slow, eddies=0, push=(push, 0, 0))
     f.run(steps)
     got = f.speed()[0, 1:-1, 1:-1, 0]
     at = (np.arange(n) + 0.5) / n
@@ -113,7 +121,7 @@ def both_ways(out):
     vin[kind == 2] = (0, 0, -0.08 if out else 0.08)
     got = []
     for slow in (True, False):
-        f = lbm.flow(kind, vin, 0.01, slow=slow)
+        f = flow(kind, vin, 0.01, slow=slow)
         f.start_age(500.0)
         f.run(700)
         f.run(100, True)

@@ -78,7 +78,11 @@ h, kind, body = slit(n, 200.0, 12)
 vin = np.zeros(kind.shape + (3,), "f4")
 vin[1, 3:3 + n, :, 0] = 0.06
 scale = speed / 0.06
-going = fs.flow(kind, vin, 1.52e-5 / scale / (h / 1000))
+NU = 1.52e-5 / scale / (h / 1000)
+try:
+    going = fs.flow(kind, vin, NU)
+except fs.NoCard:
+    going = fs.flow(kind, vin, NU, slow=True)
 start = np.zeros(kind.shape + (3,), "f4")
 start[kind == fs.FLUID, 0] = 0.06
 going.begin(start)

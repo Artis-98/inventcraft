@@ -835,6 +835,11 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
           started=lambda s: None, model: Optional[Model] = None,
           slow: bool = False) -> AirResult:
     """Solved in a process of its own.  Touches no model."""
+    try:
+        # what an earlier try said is not this one's answer
+        os.remove(os.path.join(folder, "result.json"))
+    except OSError:
+        pass
     solving = base.Solving(folder)
     started(solving)
     solving.wait(say)
