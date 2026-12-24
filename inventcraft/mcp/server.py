@@ -569,7 +569,7 @@ async def export(ctx: Context, path: str, doc: str = "",
                  attach: bool = False, frame: str = "",
                  about: str = "",
                  publish: Optional[Dict[str, Any]] = None,
-                 schema: str = "") -> Any:
+                 schema: str = "", keep_position: bool = False) -> Any:
     """Export the solid to STEP, STL, 3MF, GLB (web pages, in colour), IGES or BREP, chosen by the
     extension of the absolute path (STEP and 3MF keep each solid's name
     and colour, and a part's model_annotation sizes, datums and tolerance
@@ -586,7 +586,9 @@ async def export(ctx: Context, path: str, doc: str = "",
     3mf|stl} makes what a model site asks for instead (Printables,
     MakerWorld), in a Publish folder in the folder at path: a file for each
     part to print, four pictures and the text, about being the description.
-    Nothing is uploaded. An existing file is only replaced with
+    Nothing is uploaded. keep_position leaves a 3MF where it is modelled,
+    for parts laid out on the plate in the model; without it the corner
+    goes to zero. An existing file is only replaced with
     overwrite=true, and the user is asked first (or pass confirm=true once
     they said yes): an export keeps no old version."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
@@ -594,7 +596,8 @@ async def export(ctx: Context, path: str, doc: str = "",
         return bad
     result = await _blocking("export", path=path, doc=doc or None,
                              overwrite=overwrite, frame=frame, about=about,
-                             publish=publish, schema=schema)
+                             publish=publish, schema=schema,
+                             keep_position=keep_position or None)
     return _attached(result, path) if attach else result
 
 
@@ -734,7 +737,9 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
                material: str = "", appearance: str = "",
                body_colours: Optional[Dict[str, str]] = None,
                print_as: Optional[Dict[str, Any]] = None,
-               section_views: Optional[Dict[str, Any]] = None) -> Any:
+               section_views: Optional[Dict[str, Any]] = None,
+               rename: Optional[Dict[str, str]] = None,
+               update_links: bool = False) -> Any:
     """Read or change a part's parameters, iProperties, material and
     appearance (or an assembly's).
 
@@ -759,15 +764,19 @@ def properties(doc: str = "", parameters: Optional[Dict[str, Any]] = None,
     its own, is not in the mass, STEP or STL, and goes in the 3MF.
     section_views keeps cuts in the file by name, for the user's Section
     View menu and render_view(section=name): {"Through the bore": "XZ"} or
-    any section render_view takes; null lets one go."""
+    any section render_view takes; null lets one go. rename is {"old":
+    "new"} for parameters, user and model, and rewrites every expression
+    that reads them. update_links reads what is linked from other files
+    again, parameters and an assembly's parts, and says what changed."""
     changing = bool(parameters or remove or props or material or appearance
-                    or body_colours or print_as or section_views)
+                    or body_colours or print_as or section_views or rename)
     return _call("properties", doc=doc or None, parameters=parameters,
                  remove=remove, props=props, material=material or None,
                  appearance=appearance or None,
                  body_colours=body_colours or None,
                  print_as=print_as or None,
                  section_views=section_views or None,
+                 rename=rename or None, update_links=update_links or None,
                  expected_revision=_changing(doc) if changing else None)
 
 
@@ -2620,7 +2629,8 @@ def library(action: str, doc: str = "", folder: str = "",
 
 @server.tool(annotations=READ)
 def bom(doc: str = "", structure: str = "both", offset: int = 0,
-        limit: int = 0, match: str = "", count_only: bool = False) -> Any:
+        limit: int = 0, match: str = "", count_only: bool = False,
+        props: Optional[List[str]] = None) -> Any:
     """The bill of materials of an assembly: `flat` (every part, counted
     through sub-assemblies) and/or `structured` (one line per file, a
     sub-assembly's parts under it as children); structure is flat,
@@ -2632,9 +2642,12 @@ def bom(doc: str = "", structure: str = "both", offset: int = 0,
     paging.flat.next_offset or paging.structured.next_offset with the
     corresponding structure. Children stay with their parent. Totals
     cover the complete assembly. match keeps rows with that text (wildcards
-    allowed); count_only gives only the counts and totals."""
+    allowed); count_only gives only the counts and totals. props adds the
+    parts' own properties by name, ["Make"], or ["*"] for every one, and
+    match looks in them too."""
     return safety.page(safety.narrow(
-                           _call("bom", doc=doc or None, structure=structure),
+                           _call("bom", doc=doc or None, structure=structure,
+                                 props=props or None),
                            ("flat", "structured"), match, count_only),
                        ("flat", "structured"), offset, limit, 200)
 

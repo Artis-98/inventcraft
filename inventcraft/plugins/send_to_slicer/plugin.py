@@ -56,7 +56,7 @@ class Sender:
             json.dump(dict(self.settings(), **values), f, indent=1)
 
     # -- what is sent -------------------------------------------------------
-    def _write(self, ctx, up) -> str:
+    def _write(self, ctx, up, keep=False) -> str:
         if ctx.kind not in ("part", "assembly"):
             raise ValueError("Open a part or an assembly first: that is "
                              "what goes to the slicer.")
@@ -69,7 +69,8 @@ class Sender:
         where = hashlib.sha1(os.path.dirname(ctx.path).lower().encode(
             "utf-8")).hexdigest()[:8]
         return ctx.export(os.path.join(self._folder(), "sent", where,
-                                       name + ".3mf"), up)
+                                       name + ".3mf"), up,
+                          **({"keep": True} if keep else {}))
 
     def send(self, ctx):
         found = slicers.installed()
@@ -81,6 +82,9 @@ class Sender:
                   last if last in names else names[0], choices=names),
             Field("up", "Way up", CHOICE, kept.get("up", "best"),
                   choices=WAYS),
+            Field("keep", "Keep position", BOOL, False,
+                  "Where it is modelled is where it lies on the plate: "
+                  "for parts laid out in the model"),
             Field("program", "Program", TEXT, kept.get("program", ""),
                   "The slicer's program file, for %s" % OTHER.lower()),
             Field("open", "Open the slicer", BOOL, True,
@@ -98,7 +102,7 @@ class Sender:
                 and program.endswith(".app") else [program]
         else:
             start = found[answers["slicer"]]
-        path = self._write(ctx, answers["up"])
+        path = self._write(ctx, answers["up"], answers["keep"])
         self.remember(slicer=answers["slicer"], up=answers["up"],
                       program=answers["program"])
         if answers["open"]:

@@ -396,7 +396,8 @@ class SketchBuilder:
     def _text(self, ent, t, construction, key) -> None:
         """Text, its first line starting bottom left at ``at``:
         {"text": "IITEG", "at": [x, y], "size": 5, "font": "Arial",
-        "bold": false, "italic": false, "angle": 0}.  Emboss or engrave
+        "bold": false, "italic": false, "angle": 0}.  ``cap_height``
+        in place of size is how tall a capital H comes out.  Emboss or engrave
         the sketch to put it on a part; its point is named ``key.at``."""
         if isinstance(t, str):
             t = {"text": t}
@@ -406,19 +407,24 @@ class SketchBuilder:
                 ['{"text": {"text": "IITEG", "at": [0, 0], "size": 5, '
                  '"font": "Arial"}}'])
         extra = set(t) - {"text", "at", "size", "font", "bold", "italic",
-                          "angle"}
+                          "angle", "cap_height"}
         if extra:
             raise BridgeError("BAD_OP", "text: unknown key(s) %s"
                               % ", ".join(sorted(extra)))
         x, y = t.get("at", [0, 0])
-        size = self.num(t.get("size", 5), "text size")
+        caps = "cap_height" in t
+        if caps and "size" in t:
+            raise BridgeError("BAD_OP", "a text takes size or cap_height, "
+                              "not both")
+        size = self.num(t["cap_height"] if caps else t.get("size", 5),
+                        "text size")
         if size <= 0:
             raise BridgeError("BAD_VALUE", "a text needs a positive size")
         tid = self.sketch.add_text(
             self.num(x, "text x"), self.num(y, "text y"), str(t["text"]),
             str(t.get("font") or "Arial"), size,
             float(self.num(t.get("angle", 0), "text angle")),
-            bool(t.get("bold", False)), bool(t.get("italic", False)))
+            bool(t.get("bold", False)), bool(t.get("italic", False)), caps)
         pid = self.sketch.texts[tid].point
         self.place(pid, x, y)
         if key:

@@ -214,10 +214,34 @@ class Build:
         if text not in names:
             raise BridgeError(
                 "BAD_REF", "%s: the sketch has nothing named %r" % (what, text),
-                ["Names: %s" % (", ".join(sorted(names)) or
-                                "none (only names given by a build are "
-                                "known; use ids from sketch_status)")])
+                self.what_is_there(sketch_id, names))
         return tuple(names[text])
+
+    def what_is_there(self, sketch_id: int, names) -> List[str]:
+        """The names a sketch has and every line and curve in it, with its
+        size, for somebody who asked for one that is not."""
+        out = ["Names: %s" % ", ".join(sorted(names))] if names else []
+        sketch = self.doc.all_sketches().get(sketch_id)
+        if sketch is None:
+            return out or ["Names: none"]
+        rows = []
+        for eid, e in sorted(sketch.entities.items()):
+            poly = sketch.entity_polyline(eid)
+            long = sum(math.dist(a, b) for a, b in zip(poly, poly[1:]))
+            at = "" if not poly else " at [%.4g, %.4g]" % tuple(
+                sum(c) / len(c) for c in (
+                    [min(p[0] for p in poly), max(p[0] for p in poly)],
+                    [min(p[1] for p in poly), max(p[1] for p in poly)]))
+            size = "d %.4g" % (long / math.pi) if e.kind == "circle" \
+                else "%.4g long" % long
+            rows.append("#e%d %s %s%s%s" % (
+                eid, e.kind, size, at,
+                " (construction)" if e.construction else ""))
+        more = len(rows) - 24
+        out.append("In the sketch: %s%s" % (
+            "; ".join(rows[:24]) or "nothing",
+            "; and %d more" % more if more > 0 else ""))
+        return out
 
     # geometry ------------------------------------------------------------
 

@@ -21,9 +21,67 @@ from .refs import _num, _rnd, facts, resolver_for
 ALLOW = ("face", "edge", "vertex", "region", "body", "point")
 
 
+def _datum(entry, res, ref: Any, what: str):
+    """An origin plane, axis or point, or a work plane, axis or point: as
+    a reference with a shape big enough to measure to, else None."""
+    from ..core import datums
+    from .refs import Resolved
+    if not isinstance(ref, str) or not ref.strip():
+        return None
+    text, d = ref.strip(), entry.document
+    if entry.doc_type == "assembly":
+        found = None
+        if "/" not in text:
+            if text.lower().startswith("origin."):
+                found = datums.origin(text[7:])
+            else:
+                from ..core import asm_work
+                item = next((w for w in d.work if w.name == text), None)
+                frame = asm_work.world_frame(d, item) if item else None
+                if frame is not None:
+                    found = datums.of_frame(frame, text)
+        else:
+            from .assembly_ops import ORIGIN_RE
+            if ORIGIN_RE.match(text.rsplit("/", 1)[1]):
+                got = res.locate(text, what, inside=True)
+                if got.frame is not None:
+                    from ..core import constraints3d as c3
+                    p = got.occurrence.placement
+                    m = p.matrix()
+                    turn = lambda v: [sum(m[i][k] * v[k]          # noqa: E731
+                                          for k in range(3))
+                                      for i in range(3)]
+                    at = turn(got.frame.origin)
+                    found = datums.Datum(
+                        {c3.PLANE: "plane", c3.AXIS: "axis"}.get(
+                            got.frame.kind, "point"),
+                        tuple(at[i] + p.position[i] for i in range(3)),
+                        tuple(turn(got.frame.direction)), text)
+    else:
+        found = datums.of_part(d, text)
+    if found is None:
+        return None
+    whole = getattr(d, "shape", None)
+    box = kernel.bounding_box(whole) if whole is not None \
+        and not whole.IsNull() else None
+    out = Resolved(text, found.kind, [datums.shape(found, box)],
+                   "definition")
+    out.datum = found
+    return out
+
+
 def _one(r) -> Dict[str, Any]:
     out: Dict[str, Any] = r.describe()
     shapes = r.shapes
+    datum = getattr(r, "datum", None)
+    if datum is not None:
+        if datum.kind == "point":
+            out["point"] = _rnd(datum.origin)
+        else:
+            out["normal" if datum.kind == "plane" else "axis"] = _rnd(
+                datum.direction)
+            out["centre"] = _rnd(datum.origin)
+        return out
     if r.kind in ("body",):
         props = kernel.geometry_properties(shapes[0])
         out.update({"volume": _rnd(props["volume_mm3"], 3),
@@ -96,6 +154,9 @@ def _pair(ra, rb, fa, fb) -> Dict[str, Any]:
     elif (na and lb) or (nb and la):
         n, l = (na, lb) if na else (nb, la)
         out["angle"] = _rnd(90 - _angle(n, l, True), 6)
+    if any(getattr(r, "datum", None) and r.datum.kind != "point"
+           for r in (ra, rb)):
+        return out                  # it has no middle to measure from
     ca = fa.get("circle_centre") or fa.get("centre") or fa.get("point")
     cb = fb.get("circle_centre") or fb.get("centre") or fb.get("point")
     if ca and cb:
@@ -105,14 +166,14 @@ def _pair(ra, rb, fa, fb) -> Dict[str, Any]:
 
 def measure(entry, a: Any, b: Any = None) -> Dict[str, Any]:
     res = resolver_for(entry)
-    ra = res.resolve(a, "a", ALLOW)
+    ra = _datum(entry, res, a, "a") or res.resolve(a, "a", ALLOW)
     fa = _one(ra)
     out: Dict[str, Any] = {"doc": entry.handle, "revision": entry.revision,
                            "a": fa}
     if b is None:
         out["summary"] = _line(fa)
         return out
-    rb = res.resolve(b, "b", ALLOW)
+    rb = _datum(entry, res, b, "b") or res.resolve(b, "b", ALLOW)
     fb = _one(rb)
     out["b"] = fb
     pair = _pair(ra, rb, fa, fb)
@@ -125,8 +186,10 @@ def measure(entry, a: Any, b: Any = None) -> Dict[str, Any]:
         sb = rb.shapes[0] if len(rb.shapes) == 1 else kernel.compound(
             rb.shapes)
         named = inspection.named(sa, sb)
-        out["what"] = named["what"]
-        if "max" in named:
+        datum = any(getattr(r, "datum", None) for r in (ra, rb))
+        if not datum:
+            out["what"] = named["what"]
+        if "max" in named and not datum:
             out["max_distance"] = _num(named["max"]["distance"])
     except Exception:                                   # noqa: BLE001
         pass

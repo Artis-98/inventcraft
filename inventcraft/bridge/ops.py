@@ -366,7 +366,8 @@ def export(ws: Workspace, path: str, doc: str = "",
            overwrite: bool = False, app_open: Any = None,
            frame: str = "", about: str = "",
            publish: Optional[Dict[str, Any]] = None,
-           schema: str = "") -> Dict[str, Any]:
+           schema: str = "", keep_position: bool = False
+           ) -> Dict[str, Any]:
     if publish is not None:
         return _publish(ws.get(doc), path, about, overwrite, dict(publish))
     if str(path).lower().endswith(".html"):
@@ -424,7 +425,7 @@ def export(ws: Workspace, path: str, doc: str = "",
     if ext == ".3mf":
         from ..core import threemf
         threemf.write(path, threemf.at_origin(
-            threemf.pieces_of(entry.document)))
+            threemf.pieces_of(entry.document), keep_position))
     elif ext in (".step", ".stp") and (coloured is not None
                                        or entry.doc_type == "assembly"):
         # a part's solids, or an assembly's parts, by name and colour
@@ -710,11 +711,23 @@ def properties(ws: Workspace, doc: str = "",
                appearance: str = "",
                body_colours: Optional[Dict[str, str]] = None,
                print_as: Optional[Dict[str, Any]] = None,
-               section_views: Optional[Dict[str, Any]] = None
-               ) -> Dict[str, Any]:
+               section_views: Optional[Dict[str, Any]] = None,
+               rename: Optional[Dict[str, str]] = None,
+               update_links: bool = False) -> Dict[str, Any]:
     """Read, or change, parameters, iProperties, material, appearance,
     each solid's own colour and the section views kept in the file."""
     entry = ws.get(doc)
+    if update_links:
+        changed = _update_links(entry)
+        out = properties(ws, doc, parameters, remove, props, material, None,
+                         appearance, body_colours, print_as, section_views,
+                         rename)
+        out["links_updated"] = changed
+        return out
+    if rename:
+        _check_revision(entry, expected_revision)
+        _rename_parameters(entry, rename)
+        expected_revision = None
     kept = _sections(entry, section_views)
     rest = (parameters, remove, props, material, appearance, body_colours,
             print_as)
@@ -736,6 +749,49 @@ def properties(ws: Workspace, doc: str = "",
     if getattr(entry.document, "section_views", None):
         out["section_views"] = list(entry.document.section_views)
     return out
+
+
+def _update_links(entry: Entry) -> List[str]:
+    """What is taken from other files read again: parameters and, in an
+    assembly, the parts. In words, what changed."""
+    from ..core import paramlink
+    d = entry.document
+    if entry.doc_type not in ("part", "assembly"):
+        raise BridgeError("WRONG_TYPE", "a drawing's views are brought up "
+                          "to date with drawing_update()")
+    was = {p.name: p.expression for p in d.params}
+    files = d.behind() if entry.doc_type == "assembly" else []
+    changed = paramlink.refresh(d)
+    if files:
+        d.library.forget()
+    if files or changed:
+        d.rebuild()
+        entry.touch()
+    return ["%s is %s, was %s" % (n, d.params[n].expression, was.get(n))
+            for n in changed] + [
+                "%s changed on disk" % os.path.basename(f) for f in files] \
+        + _link_trouble(entry)
+
+
+def _rename_parameters(entry: Entry, names: Dict[str, str]) -> None:
+    """Parameters renamed, in every expression that reads them too."""
+    d = entry.document
+    if entry.doc_type not in ("part", "assembly"):
+        raise BridgeError("WRONG_TYPE", "a drawing has no parameters")
+    d.push_undo()
+    before = d.snapshot()
+    try:
+        for old, new in names.items():
+            d.rename_parameter(str(old), str(new))
+    except Exception as exc:
+        d.load_dict(json.loads(before))
+        if d._undo:
+            d._undo.pop()
+        d.rebuild()
+        raise BridgeError("BAD_NAME", str(exc), [
+            "Parameters: %s" % ", ".join(p.name for p in d.params)])
+    d.rebuild()
+    entry.touch()
 
 
 def _sections(entry: Entry, given: Optional[Dict[str, Any]]
@@ -2593,7 +2649,9 @@ def _call(ws: Workspace, method: str, fn, params: Dict[str, Any]
           ) -> Dict[str, Any]:
     from . import codepolicy
     del codepolicy.pending[:]
-    caught_up = _catch_up(ws, params) if method in READS else []
+    # update_links does it itself, and says what changed as its answer
+    caught_up = _catch_up(ws, params) if method in READS \
+        and not params.get("update_links") else []
     result = fn(ws, **params)
     if caught_up and isinstance(result, dict):
         result["brought_up_to_date"] = caught_up

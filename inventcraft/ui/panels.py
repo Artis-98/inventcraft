@@ -497,7 +497,7 @@ class ParametersDialog(QtWidgets.QDialog):
             return
         try:
             if col == NAME:
-                if self._has_model:
+                if hasattr(self.doc, "rename_parameter"):
                     self.doc.rename_parameter(name, text.strip())
                 else:
                     self.doc.params.rename(name, text.strip())

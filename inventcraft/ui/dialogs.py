@@ -7042,8 +7042,15 @@ class SketchTextDialog(QtWidgets.QDialog):
         self.size.setDecimals(3)
         self.size.setSuffix(" " + units)
         self.size.setValue(float(current.get("size", 5.0)))
-        self.size.setToolTip("The font's size")
         row.addWidget(self.size)
+        self.caps = QtWidgets.QComboBox(self)
+        self.caps.addItem("Font size", False)
+        self.caps.addItem("Capital letter height", True)
+        self.caps.setCurrentIndex(1 if current.get("caps") else 0)
+        self.caps.setToolTip("What the number is: the size of the font, or "
+                             "how tall an H comes out")
+        self.caps.activated.connect(self._caps_changed)
+        row.addWidget(self.caps)
         self.bold = QtWidgets.QToolButton(self)
         self.bold.setText("B")
         self.bold.setCheckable(True)
@@ -7132,6 +7139,7 @@ class SketchTextDialog(QtWidgets.QDialog):
         self.angle.valueChanged.connect(lambda _v: self._emit_changed())
         self.bold.toggled.connect(lambda _b: self._style_changed())
         self.italic.toggled.connect(lambda _i: self._style_changed())
+        self._was_caps = bool(self.caps.currentData())
         self._look()
 
         buttons = QtWidgets.QDialogButtonBox(
@@ -7145,6 +7153,19 @@ class SketchTextDialog(QtWidgets.QDialog):
 
     def _emit_changed(self) -> None:
         self.changed.emit(self.values())
+
+    def _caps_changed(self, _index: int = 0) -> None:
+        """The other way of saying it, for letters of the same size."""
+        caps = bool(self.caps.currentData())
+        if caps != self._was_caps:
+            from ..core import kernel
+            ratio = kernel.capital_ratio(self.font.current_family(),
+                                         self.bold.isChecked(),
+                                         self.italic.isChecked())
+            self._was_caps = caps
+            self.size.setValue(self.size.value() * ratio if caps
+                               else self.size.value() / ratio)
+        self._emit_changed()
 
     def _text_changed(self) -> None:
         self.font.set_preview_text(self.text.toPlainText())
@@ -7171,6 +7192,7 @@ class SketchTextDialog(QtWidgets.QDialog):
         return {"text": self.text.toPlainText(),
                 "font": self.font.current_family(),
                 "size": float(self.size.value()),
+                "caps": bool(self.caps.currentData()),
                 "angle": float(self.angle.value()),
                 "bold": self.bold.isChecked(),
                 "italic": self.italic.isChecked()}

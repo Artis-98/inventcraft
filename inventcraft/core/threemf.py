@@ -189,19 +189,65 @@ def write(path: str, parts: Sequence[Tuple[str, object, Optional[str]]],
     return path
 
 
+def names_of(document) -> dict:
+    """What each solid of a part is called in the slicer: the name it was
+    given, else the feature that made it; the only one is the part."""
+    bodies = [b for b in getattr(document, "bodies", ()) or () if b.valid]
+    labels = getattr(document, "solid_labels", None) or {}
+    order = {f.id: (i, f.name) for i, f in enumerate(
+        getattr(document, "features", ()) or ())}
+    out, taken = {}, set()
+    for body in bodies:
+        name = labels.get(body.name, "")
+        if not name and len(bodies) == 1:
+            name = getattr(document, "title", "") or body.name
+        if not name and body.name.startswith("Solid") \
+                and body.name[5:].isdigit():
+            tags = getattr(document, "tags", None) or {}
+            tags = tags.get(body.name) or getattr(body, "tags", None)
+            made = [order[int(role.partition(":")[0])] for roles in (
+                tags.tags.values() if tags else ()) for role in roles
+                if int(role.partition(":")[0]) in order]
+            name = min(made)[1] if made else ""
+        name = name or body.name
+        plain, n = name, 1
+        while name in taken:
+            n += 1
+            name = "%s %d" % (plain, n)
+        taken.add(name)
+        out[body.name] = name
+    return out
+
+
 def pieces_of(document) -> List[Tuple]:
-    """A document's solids for a 3MF, the slicer's areas among them."""
+    """A document's solids for a 3MF, the slicer's areas among them; an
+    assembly's components, each an object of its own."""
     from . import exportall
+    occurrences = getattr(document, "occurrences", None)
+    if occurrences is not None:
+        parts = []
+        for o in occurrences:
+            placed = None if o.suppressed or not o.visible else o.placed()
+            if placed is not None and not placed.IsNull():
+                parts.append((o.label, placed,
+                              getattr(o, "colour", "") or ""))
+        return parts
     pieces = getattr(document, "print_pieces", None)
     if pieces is not None and getattr(document, "print_areas", None):
-        return [p for p in pieces() if p[1] is not None]
-    return exportall._parts(document)
+        found = [p for p in pieces() if p[1] is not None]
+    else:
+        found = exportall._parts(document)
+    names = names_of(document)
+    return [(names.get(p[0], p[0]),) + tuple(p[1:]) for p in found]
 
 
-def at_origin(parts: Sequence[Tuple]) -> List[Tuple]:
+def at_origin(parts: Sequence[Tuple], keep: bool = False) -> List[Tuple]:
     """The parts moved together so the plastic's corner is at zero; an area
-    may stick out past it."""
+    may stick out past it.  With ``keep`` they stay where they are modelled,
+    for a plate laid out in the model."""
     from . import kernel
+    if keep:
+        return [tuple(p) for p in parts]
     solid = [p[1] for p in parts if not (len(p) > 3 and p[3].get("as"))] \
         or [p[1] for p in parts]
     # by the triangles that get written: a bounding box is a little larger

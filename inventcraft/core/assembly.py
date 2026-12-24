@@ -557,6 +557,41 @@ class AssemblyDocument:
 
     # ---------------------------------------------------------- parameters
 
+    def rename_parameter(self, old: str, new: str) -> None:
+        """A parameter renamed, in everything here that reads it."""
+        from . import modelparams
+        from .params import CONSTANTS, FUNCTIONS
+        new = str(new).strip()
+        if new == old:
+            return
+        if old not in self.params:
+            raise ExpressionError("there is no parameter called %r" % old)
+        if new in FUNCTIONS or new in CONSTANTS:
+            raise ExpressionError("%r is a reserved name" % new)
+        self.params.rename(old, new)
+        to = {old: new}
+
+        def say(text):
+            return modelparams._substitute(text, to) if text else text
+        for held, fields in ((self.constraints, ("offset", "low", "high")),
+                             (self.work, ("offset", "angle")),
+                             (self.patterns, (
+                                 "count", "spacing", "count2", "spacing2",
+                                 "angle"))):
+            for item in held:
+                for name in fields:
+                    text = getattr(item, name, None)
+                    if isinstance(text, str):
+                        setattr(item, name, say(text))
+        self.drivers = {k: say(v) for k, v in self.drivers.items()}
+
+        class Features:                 # what is cut in the assembly
+            params = ()
+            features = list(getattr(self, "cuts", None) or ())
+        modelparams.rewrite(Features, to)
+        self.params.evaluate_all()
+        self.modified = True
+
     def _foreign_names(self) -> set:
         """Names the offsets and parameters use that are not the assembly's.
 

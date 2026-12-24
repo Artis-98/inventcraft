@@ -320,11 +320,15 @@ class SketchText:
     angle: float = 0.0          # degrees, anticlockwise from the sketch X
     bold: bool = False
     italic: bool = False
+    caps: bool = False          # size is how tall a capital letter is
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"id": self.id, "point": self.point, "text": self.text,
-                "font": self.font, "size": self.size, "angle": self.angle,
-                "bold": self.bold, "italic": self.italic}
+        out = {"id": self.id, "point": self.point, "text": self.text,
+               "font": self.font, "size": self.size, "angle": self.angle,
+               "bold": self.bold, "italic": self.italic}
+        if self.caps:
+            out["caps"] = True
+        return out
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "SketchText":
@@ -334,7 +338,8 @@ class SketchText:
                    size=float(d.get("size", 5.0)),
                    angle=float(d.get("angle", 0.0)),
                    bold=bool(d.get("bold", False)),
-                   italic=bool(d.get("italic", False)))
+                   italic=bool(d.get("italic", False)),
+                   caps=bool(d.get("caps", False)))
 
 
 @dataclass
@@ -959,12 +964,13 @@ class Sketch:
 
     def add_text(self, x: float, y: float, text: str, font: str = "Arial",
                  size: float = 5.0, angle: float = 0.0, bold: bool = False,
-                 italic: bool = False) -> int:
-        """Text whose first line starts, bottom left, at (x, y)."""
+                 italic: bool = False, caps: bool = False) -> int:
+        """Text whose first line starts, bottom left, at (x, y).  ``size``
+        is the font's, or with ``caps`` how tall its capitals are."""
         pid = self.add_point(x, y)
         tid = self._new_id()
         self.texts[tid] = SketchText(tid, pid, text, font, float(size),
-                                     float(angle), bold, italic)
+                                     float(angle), bold, italic, bool(caps))
         return tid
 
     def add_image(self, image: str, width: float, height: float,

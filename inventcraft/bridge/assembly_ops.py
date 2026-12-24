@@ -41,7 +41,7 @@ import os
 import re
 import time
 from fnmatch import fnmatchcase
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..core import bom as core_bom
 from ..core import constraints3d as c3
@@ -1673,7 +1673,10 @@ def _line(path: str, library, qty: int, label: str) -> Dict[str, Any]:
         "mass_total_g": None if each is None else _num(each * qty, 3),
         "file": os.path.basename(path or ""),
         "kind": ("assembly" if path and fileformat.is_assembly(path)
-                 else "part")}
+                 else "part"),
+        "_own": {k: str(v) for k, v in (getattr(
+            document, "properties", None) or {}).items()
+            if v not in (None, "")}}
     if not pn:
         line["no_part_number"] = True
     return line
@@ -1738,8 +1741,8 @@ def _collect(d: AssemblyDocument, library, out: Dict[str, Dict[str, Any]],
 
 
 @op
-def bom(ws: Workspace, doc: str = "", structure: str = "both"
-        ) -> Dict[str, Any]:
+def bom(ws: Workspace, doc: str = "", structure: str = "both",
+        props: Optional[List[str]] = None) -> Dict[str, Any]:
     """The bill of materials: flat (every part, counted through
     sub-assemblies) and structured (one line per file, a sub-assembly's
     parts under it), with quantities, part numbers, materials and mass."""
@@ -1770,6 +1773,23 @@ def bom(ws: Workspace, doc: str = "", structure: str = "both"
         for n, line in enumerate(tree_rows, 1):
             line["item"] = n
         out["structured"] = tree_rows
+    if props:
+        # the parts' own properties, the ones asked for or every one
+        def own(rows):
+            for line in rows:
+                held = dict(line.pop("_own", None) or {})
+                line["properties"] = held if "*" in props else {
+                    k: held.get(k, "") for k in props}
+                own(line.get("children") or [])
+        own(flat)
+        own(out.get("structured") or [])
+    else:
+        def drop(rows):
+            for line in rows:
+                line.pop("_own", None)
+                drop(line.get("children") or [])
+        drop(flat)
+        drop(out.get("structured") or [])
     parts = sum(line["qty"] for line in flat)
     known = [line for line in flat if line["mass_total_g"] is not None]
     total = sum(line["mass_total_g"] for line in known)

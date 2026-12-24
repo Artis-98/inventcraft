@@ -647,11 +647,11 @@ class AgentRunner:
     def run_builder(self, builder: str, values) -> Any:
         return run(self.ws, builder, values, folder=self.folder)
 
-    def export(self, path: str, up: str = "") -> str:
+    def export(self, path: str, up: str = "", keep: bool = False) -> str:
         entry = self._entry() if self.ws.entries else None
         if entry is None:
             raise ValueError("no part or assembly is open")
-        return export_document(entry.document, path, up)
+        return export_document(entry.document, path, up, keep)
 
     def ask(self, title, fields, given) -> Optional[Dict[str, Any]]:
         from ..plugin_api import read_values
@@ -663,21 +663,15 @@ class AgentRunner:
         self.said.append(text)
 
 
-def export_document(document, path: str, up: str = "") -> str:
+def export_document(document, path: str, up: str = "",
+                    keep: bool = False) -> str:
     """``Context.export``: a part or assembly written over ``path``."""
     from . import exportall, kernel, printing, threemf
     ext = os.path.splitext(path)[1].lower()
     occurrences = getattr(document, "occurrences", None)
     if occurrences is not None:
         # an assembly: each component an object of its own
-        parts = []
-        for o in occurrences:
-            placed = o.placed()
-            if placed is None or placed.IsNull() or o.suppressed \
-                    or not o.visible:
-                continue
-            parts.append((o.label, placed,
-                          getattr(o, "colour", "") or ""))
+        parts = threemf.pieces_of(document)
         shape = kernel.compound([p[1] for p in parts]) if parts else None
     else:
         parts = (threemf.pieces_of(document) if ext == ".3mf"
@@ -692,12 +686,12 @@ def export_document(document, path: str, up: str = "") -> str:
         raise ValueError("up is one of %s, or best" % ", ".join(
             printing.UPS))
     if ext == ".3mf":
-        if up:
+        if up and not keep:
             from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
             turn = printing.turn_to(up)
             parts = [(p[0], BRepBuilderAPI_Transform(p[1], turn, True)
                       .Shape()) + tuple(p[2:]) for p in parts]
-        threemf.write(path, threemf.at_origin(parts),
+        threemf.write(path, threemf.at_origin(parts, keep),
                       source=getattr(document, "path", "") or "")
         return path
     from . import fileio

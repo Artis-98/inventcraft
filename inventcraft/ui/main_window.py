@@ -2024,6 +2024,8 @@ class MainWindow(QtWidgets.QMainWindow):
         panel = manage.add_panel("Update")
         panel.add_big("rollback", "Roll to\nEnd", "Rebuild the whole tree"
                       ).clicked.connect(lambda: self.set_rollback(None))
+        panel.add_small("update_views", "Update Links", self.LINKS_TIP
+                        ).clicked.connect(self.update_links)
         panel.add_small("undo", "Undo", "Ctrl+Z").clicked.connect(self.undo)
         panel.add_small("redo", "Redo", "Ctrl+Y").clicked.connect(self.redo)
         panel.add_small("delete", "Delete Feature").clicked.connect(
@@ -2054,6 +2056,8 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("update_views", "Update All",
                         "Reload every component from disk"
                         ).clicked.connect(self.reload_components)
+        panel.add_small("update_views", "Update Links", self.LINKS_TIP
+                        ).clicked.connect(self.update_links)
         panel.add_small("params", "Parameters", "Named parameters (Ctrl+P)"
                         ).clicked.connect(self.edit_parameters)
         panel.add_small("ic_properties", "icProperties",
@@ -5189,6 +5193,51 @@ class MainWindow(QtWidgets.QMainWindow):
                     for holder in entry.holders_of(source.path):
                         library.forget(holder)
         return sorted({s.label for s in stale})
+
+    LINKS_TIP = ("Everything open brought up to date at once: parameters "
+                 "linked from other files, and the parts of assemblies and "
+                 "drawings")
+
+    def update_links(self) -> None:
+        """Every open document reads again what it takes from other files."""
+        from ..core import paramlink
+        said, trouble = [], []
+        self.session.publish_all()
+        for entry in self.session:
+            d = entry.document
+            if entry.doc_type == fileformat.DRAWING \
+                    or not hasattr(d, "params"):
+                continue
+            changed = paramlink.refresh(d)
+            if changed:
+                said.append("%s: %s" % (entry.label, ", ".join(changed)))
+                if entry is not self.session.active:
+                    d.rebuild()
+            trouble += ["%s, %s" % (entry.label, p)
+                        for p in paramlink.problems(d)]
+        self.session.publish_all()
+        entry = self.session.active
+        if entry is not None:
+            if entry.is_part:
+                if said:
+                    self.rebuild(keep_camera=True)
+            else:
+                names = self._take_part_edits(entry)
+                if names:
+                    said.append("%s: %s" % (entry.label, ", ".join(names)))
+                if names or said:
+                    if self.in_drawing:
+                        self.drawing_ui.update_views("")
+                        self.session.record_sources(entry)
+                    else:
+                        self.rebuild(keep_camera=True)
+        self._sync_update_button()
+        self.status_message.setStyleSheet(
+            "color: %s;" % C.error if trouble else "")
+        self.status_message.setText(
+            trouble[0] if trouble else
+            "Updated %s." % "; ".join(said) if said
+            else "Already up to date.")
 
     def _on_picked_components(self, what: str) -> None:
         """Alt+V and Alt+T: the picked components shown or hidden, drawn
@@ -10955,6 +11004,9 @@ class MainWindow(QtWidgets.QMainWindow):
         """A click in the tree: projects it, if Project Geometry is on, or
         goes to the open feature dialog's pick field."""
         if self.work_pick.on_tree(kind, key):
+            return
+        if self.measure_dialog is not None \
+                and self.measure_dialog.on_tree_pick(kind, key):
             return
         dialog = self._active_dialog
         if dialog is not None and hasattr(dialog, "on_tree_pick"):

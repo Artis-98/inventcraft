@@ -1743,6 +1743,9 @@ class AssemblyController(QtCore.QObject):
             if dialog is not None and hasattr(dialog, "take_origin"):
                 dialog.take_origin(occurrence_id, what)
                 return
+        measure = getattr(self.host, "measure_dialog", None)
+        if measure is not None:
+            measure.take_origin(occurrence_id, what)
 
     # ------------------------------------------- the parts' sketches, placed
 

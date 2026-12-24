@@ -250,6 +250,8 @@ def narrow(result: Any, keys: Iterable[str], match: str = "",
             if isinstance(value, str):
                 yield (value.replace("\\", "/").rsplit("/", 1)[-1]
                        if key in ("path", "file") else value).lower()
+            elif key == "properties" and isinstance(value, dict):
+                yield from (str(v).lower() for v in value.values())
             elif key == "children" and isinstance(value, list):
                 for child in value:
                     if isinstance(child, dict):

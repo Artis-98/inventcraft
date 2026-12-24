@@ -49,10 +49,11 @@ def _largest_flat_face(shape):
 
 
 def export_all(document, folder: str, kinds: Sequence[str] = KINDS,
-               name: str = "", stl_deflection: float = 0.05
-               ) -> Dict[str, List]:
+               name: str = "", stl_deflection: float = 0.05,
+               keep: bool = False) -> Dict[str, List]:
     """Write each of ``kinds`` into ``folder``; {"written": [paths],
-    "skipped": [(kind, why)]}."""
+    "skipped": [(kind, why)]}.  ``keep`` leaves the 3MF where the model
+    is, not moved to the corner of a plate."""
     from . import fileio, process, threemf
     os.makedirs(folder, exist_ok=True)
     name = name or getattr(document, "title", "") or "Part"
@@ -80,7 +81,7 @@ def export_all(document, folder: str, kinds: Sequence[str] = KINDS,
         elif kind == "3mf":
             path = base + ".3mf"
             threemf.write(path, threemf.at_origin(
-                threemf.pieces_of(document)), stl_deflection)
+                threemf.pieces_of(document), keep), stl_deflection)
             written.append(path)
         elif kind == "dxf":
             if is_assembly:

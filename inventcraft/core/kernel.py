@@ -2232,12 +2232,41 @@ def _text_outline(text: str, font: str, size: float, bold: bool,
     return shape
 
 
+_CAPITALS: Dict[Tuple[str, bool, bool], float] = {}
+
+
+def capital_ratio(font: str, bold: bool = False, italic: bool = False
+                  ) -> float:
+    """How tall a capital H is, for a font of size 1."""
+    key = (font or "Arial", bool(bold), bool(italic))
+    if key not in _CAPITALS:
+        made = _text_raw("H", key[0], 100.0, key[1], key[2])
+        tall = 0.0
+        if made is not None and faces(made):
+            box = Bnd_Box()
+            BRepBndLib.AddOptimal_s(made, box, False, False)
+            tall = (box.CornerMax().Y() - box.CornerMin().Y()) / 100.0
+        _CAPITALS[key] = tall if tall > 0.05 else 0.7
+    return _CAPITALS[key]
+
+
+def font_size(record: Any) -> float:
+    """The size of a sketch text's font, worked out where it was asked for
+    by the height of its capitals."""
+    if not getattr(record, "caps", False):
+        return record.size
+    return record.size / capital_ratio(record.font, record.bold,
+                                       record.italic)
+
+
 def text_faces(sketch: Sketch, tid: int) -> List[TopoDS_Face]:
     """The faces of one sketch text, in place on the sketch's plane."""
     record = sketch.texts.get(tid)
     if record is None or record.point not in sketch.points:
         return []
-    outline = _text_outline(sketch.shown_text(tid) if hasattr(sketch, "shown_text") else record.text, record.font, record.size,
+    outline = _text_outline(sketch.shown_text(tid) if hasattr(
+        sketch, "shown_text") else record.text, record.font,
+                            font_size(record),
                             record.bold, record.italic)
     if outline is None:
         return []
@@ -2267,7 +2296,7 @@ def sketch_text_faces(sketch: Sketch) -> Dict[int, List[TopoDS_Face]]:
             raise KernelError(
                 "the letter %s of %s has an outline that crosses itself and "
                 "cannot be made into a shape: use another font" % (
-                    bad_letter(text, r.font, r.size, r.bold, r.italic)
+                    bad_letter(text, r.font, font_size(r), r.bold, r.italic)
                     or text, r.font or "Arial"))
         if found:
             out[tid] = found
@@ -2281,7 +2310,9 @@ def text_box(sketch: Sketch, tid: int
     record = sketch.texts.get(tid)
     if record is None or record.point not in sketch.points:
         return None
-    outline = _text_outline(sketch.shown_text(tid) if hasattr(sketch, "shown_text") else record.text, record.font, record.size,
+    outline = _text_outline(sketch.shown_text(tid) if hasattr(
+        sketch, "shown_text") else record.text, record.font,
+                            font_size(record),
                             record.bold, record.italic)
     if outline is None:
         x0, y0, x1, y1 = 0.0, 0.0, record.size * 2.0, record.size * 0.7

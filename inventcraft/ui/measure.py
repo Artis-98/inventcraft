@@ -179,6 +179,8 @@ class MeasureDialog(QtWidgets.QDialog):
         # what each pick is called, when it says more than its shape does:
         # a sketch's point or line
         self._names: dict = {}
+        # the picks that are planes and axes with no size of their own
+        self._endless: List = []
         self._drawn: List = []
         self._eaten = False
         # the label, moved by dragging: pixels from where it would sit
@@ -197,7 +199,8 @@ class MeasureDialog(QtWidgets.QDialog):
 
         hint = QtWidgets.QLabel(
             "Pick a point, an edge or a face, then a second one. A third "
-            "pick starts again.")
+            "pick starts again. An origin plane or axis is picked in the "
+            "tree.")
         hint.setWordWrap(True)
         hint.setProperty("hint", True)
         layout.addWidget(hint)
@@ -303,6 +306,59 @@ class MeasureDialog(QtWidgets.QDialog):
             return
         self.take(shapes[-1])
 
+    def take_datum(self, datum) -> None:
+        """An origin plane, axis or point, or a work one, clicked in the
+        tree: measured to as if it went on for ever."""
+        from ..core import datums
+        document = getattr(self.host, "active_document", None)
+        whole = getattr(document, "shape", None)
+        box = kernel.bounding_box(whole) if whole is not None \
+            and not whole.IsNull() else None
+        shape = datums.shape(datum, box)
+        if len(self.picks) >= PICKS:
+            self.picks = []
+        self._endless.append(shape)
+        self.take(shape, datum.name)
+
+    def on_tree_pick(self, kind: str, key: str) -> bool:
+        """A row of the part's tree."""
+        from ..core import datums
+        document = getattr(self.host, "document", None)
+        if kind == "feature":
+            feature = document.feature(int(key))
+            key = getattr(feature, "name", "")
+        elif kind == "origin_point":
+            key = "point"
+        elif kind not in ("plane", "axis", "ucs_point"):
+            return False
+        found = datums.of_part(document, key)
+        if found is None:
+            return False
+        self.take_datum(found)
+        return True
+
+    def take_origin(self, occurrence_id: int, what: str) -> bool:
+        """An origin's plane, axis or point in an assembly's tree."""
+        from ..core import datums
+        document = self.host.active_document
+        found = datums.origin(what)
+        if found is None:
+            return False
+        if occurrence_id:
+            o = document.occurrence(occurrence_id)
+            if o is None:
+                return False
+            turn = o.placement.matrix()
+            found = found._replace(
+                origin=o.placement.apply_point(found.origin),
+                direction=tuple(float(c) for c in turn @ found.direction),
+                name="%s, %s" % (o.name, found.name))
+        self.take_datum(found)
+        return True
+
+    def _is_endless(self, shape) -> bool:
+        return any(shape is e for e in self._endless)
+
     def restart(self) -> None:
         self.picks = []
         self._names = {}
@@ -345,6 +401,8 @@ class MeasureDialog(QtWidgets.QDialog):
         out = []
         for index, shape in enumerate(self.picks):
             kind, measures = describe(shape)
+            if self._is_endless(shape):
+                measures = [m for m in measures if m[2] == "point"]
             kind = self._names.get(id(shape), kind)
             out.append("%s  %s" % ("First " if index == 0 else "Second",
                                    kind))
@@ -373,7 +431,8 @@ class MeasureDialog(QtWidgets.QDialog):
                 if found is not None:
                     out.append("Angle     %s deg, %s" % (
                         unitlib.fmt(found[0], 4), found[2]))
-                named = self.named()
+                named = None if any(map(self._is_endless, self.picks)) \
+                    else self.named()
                 if named is not None:
                     from ..core.inspection import named_lines
                     out.append("")

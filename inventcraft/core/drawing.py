@@ -740,7 +740,11 @@ class TitleBlock:
         for record in sketch.texts.values():
             point = sketch.points.get(record.point)
             if point is not None:
-                texts.append((point.x, point.y, record.size, record.text,
+                size = record.size
+                if record.caps:
+                    from . import kernel
+                    size = kernel.font_size(record)
+                texts.append((point.x, point.y, size, record.text,
                                record.bold, record.italic, record.font))
         return pieces, texts
 

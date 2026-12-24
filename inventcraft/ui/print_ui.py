@@ -421,6 +421,14 @@ class ExportAllDialog(QtWidgets.QDialog):
             box.setChecked(True)
             self.boxes[kind] = box
             lay.addWidget(box)
+            if kind == "3mf":
+                self.keep = QtWidgets.QCheckBox("Keep position")
+                self.keep.setToolTip(
+                    "The 3MF stays where it is modelled, for parts laid out "
+                    "on the plate in the model. Off, it goes to the corner")
+                self.keep.setStyleSheet("margin-left: 22px;")
+                box.toggled.connect(self.keep.setEnabled)
+                lay.addWidget(self.keep)
         row = QtWidgets.QHBoxLayout()
         document = host.active_document
         self.folder = QtWidgets.QLineEdit(os.path.join(
@@ -451,7 +459,8 @@ class ExportAllDialog(QtWidgets.QDialog):
         document = self.host.active_document
         try:
             done = exportall.export_all(document, self.folder.text(), kinds,
-                                        getattr(document, "title", ""))
+                                        getattr(document, "title", ""),
+                                        keep=self.keep.isChecked())
         except Exception as exc:  # noqa: BLE001
             QtWidgets.QMessageBox.critical(self, "Export All", str(exc))
             return {}
