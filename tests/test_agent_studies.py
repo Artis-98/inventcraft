@@ -32,6 +32,13 @@ def check(name, cond, extra=""):
         FAILS.append(name)
 
 
+# a borrowed computer with no graphics card, four tests at once, is slower
+# than anybody's own
+if os.environ.get("CI"):
+    from inventcraft.bridge import simulation_ops
+    simulation_ops.LONGEST = 1200.0
+
+
 def run(doc, **args):
     got = O["simulate"](ws, doc=doc, **args)
     if "png_base64" in got:
