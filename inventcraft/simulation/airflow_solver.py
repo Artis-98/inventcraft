@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List
 
 import numpy as np
@@ -296,6 +297,10 @@ class SlowFlow:
         vin = np.zeros((kind.size, 3)) if vin is None \
             else np.asarray(vin, float).reshape(-1, 3)
         self.links: List[Any] = []
+        n = len(self.cells)
+        # where each number comes from: next door, or its own cube when a
+        # wall sends it back
+        self.take = np.empty((19, n), np.intp)
         for k in range(19):
             j = np.ravel_multi_index((at - C[k][:, None]) % size, kind.shape)
             t = flat[j]
@@ -303,15 +308,19 @@ class SlowFlow:
                 np.flatnonzero(t == VENT)
             driven = (vin[j] @ C[k]) * (t == FAN)
             drawn = np.flatnonzero(driven < 0)
+            self.take[k] = k * n + number[j]
+            self.take[k][solid] = OPPOSITE[k] * n + solid
             self.links.append((
-                number[j], solid,
-                (6 * W[k] * driven[solid]).astype("f4"), vents, drawn,
-                driven[drawn].astype("f4")))
+                np.flatnonzero(driven),
+                (6 * W[k] * driven[driven != 0]).astype("f4"),
+                vents, drawn, driven[drawn].astype("f4")))
         self.sides = []
         for c in SIDES:
             j = np.ravel_multi_index((at + c[:, None]) % size, kind.shape)
             t = flat[j]
-            self.sides.append((number[j], t, vin[j] @ c, c))
+            wall = np.where(t == FLUID, 1, 0).astype("f4")
+            self.sides.append((number[j], t, (vin[j] @ c).astype("f4"),
+                               c.astype("f4"), wall))
         self.f = np.zeros((19, len(self.cells)), "f4")
         self.u = np.zeros((len(self.cells), 3), "f4")
         self.dense = np.zeros(len(self.cells), "f4")
@@ -331,14 +340,61 @@ class SlowFlow:
     def run(self, steps: int, keep: bool = False, power: float = 1.0
             ) -> None:
         c, w = C.astype("f4"), W.astype("f4")
+        pairs = np.stack([c[:, a] * c[:, b] for a, b in (
+            (0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (2, 0))], 1)
+        twice = pairs * np.array((1, 1, 1, 2, 2, 2), "f4")
+        pushed = (1.5 * w * (c @ self.push))[:, None]
+        n = len(self.cells)
+        # in pieces that stay close to the processor, a few at once
+        cut = [slice(k, min(k + 4096, n)) for k in range(0, n, 4096)]
+        g, after = np.empty_like(self.f), np.empty_like(self.f)
+        self.f = np.ascontiguousarray(self.f)
+        whole = self.f.ravel()                      # a view, not a copy
+
+        def fetch(s) -> None:
+            np.take(whole, self.take[:, s], out=g[:, s], mode="clip")
+
+        def collide(s) -> None:
+            x = g[:, s]
+            dr = x.sum(0)
+            v = (x.T @ c) / (1 + dr)[:, None] + 0.5 * self.push
+            cu = c @ v.T
+            e = 4.5 * cu
+            e += 3
+            e *= cu
+            e -= 1.5 * (v * v).sum(1)
+            e *= 1 + dr
+            e += dr
+            e *= w[:, None]
+            # the stress: xx yy zz, then xy yz zx, which count twice
+            p = pairs.T @ (x - e + pushed)
+            size = np.sqrt((p[:3] * p[:3]).sum(0)
+                           + 2 * (p[3:] * p[3:]).sum(0))
+            te = 0.5 * (self.tau + np.sqrt(
+                self.tau ** 2 + 25.4558441 * self.cs2 * size))
+            q = twice @ p
+            q -= p[:3].sum(0) / 3
+            q *= 4.5 * w[:, None]
+            q *= 1 - 1 / te
+            q += e
+            q += pushed
+            after[:, s] = q
+            self.u[s], self.dense[s] = v, dr
+
+        with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+            self._steps(steps, keep, power, c, w, g, after, cut, pool,
+                        fetch, collide)
+
+    def _steps(self, steps, keep, power, c, w, g, after, cut, pool,
+               fetch, collide) -> None:
         for _ in range(steps):
             f, u = self.f, self.u
-            g = np.empty_like(f)
+            list(pool.map(fetch, cut))
             uu = (u * u).sum(1)
-            for k, (j, solid, moved, vents, drawn, pull) in enumerate(
+            for k, (blown, moved, vents, drawn, pull) in enumerate(
                     self.links):
-                g[k] = f[k][j]
-                g[k][solid] = f[OPPOSITE[k]][solid] + moved * power
+                if len(blown):
+                    g[k][blown] += moved * power
                 if len(vents):
                     cu = u[vents] @ c[k]
                     square = 4.5 * cu * cu - 1.5 * uu[vents]
@@ -349,33 +405,21 @@ class SlowFlow:
                     cu = u[drawn] @ c[k]
                     g[k][drawn] = w[k] * (self.dense[drawn] + 3 * pull * power
                                           + 4.5 * cu * cu - 1.5 * uu[drawn])
-            dr = g.sum(0)
-            v = (g.T @ c) / (1 + dr)[:, None] + 0.5 * self.push
-            cu, uu = c @ v.T, (v * v).sum(1)
-            e = w[:, None] * (dr + (1 + dr) * (
-                3 * cu + 4.5 * cu * cu - 1.5 * uu))
-            pushed = 1.5 * w * (c @ self.push)
-            d = g - e + pushed[:, None]
-            p = np.einsum("ka,kb,kn->abn", c, c, d, optimize=True)
-            size = np.sqrt((p * p).sum((0, 1)))
-            te = 0.5 * (self.tau + np.sqrt(
-                self.tau ** 2 + 25.4558441 * self.cs2 * size))
-            q = np.einsum("ka,kb,abn->kn", c, c, p, optimize=True) \
-                - np.trace(p) / 3
-            self.f = e + (1 - 1 / te) * 4.5 * w[:, None] * q \
-                + pushed[:, None]
-            self.u, self.dense = v, dr
+            list(pool.map(collide, cut))
+            # the same place in memory, so the pieces go on fitting
+            f[:] = after
+            v = self.u
             if self.age is not None:
                 t = self.age
                 d = np.ones_like(t)
-                for j, what, driven, c6 in self.sides:
+                t = t.astype("f4")
+                for j, what, driven, c6, fluid in self.sides:
                     mine = v @ c6
                     along = np.where(what == FAN, driven, np.where(
                         what == VENT, mine, 0.5 * (mine + v[j] @ c6)))
-                    into = np.maximum(-along, 0) + np.where(
-                        what == FLUID, self.nu / SCHMIDT, 0)
-                    d += np.where(what == WALL, 0, into * (
-                        np.where(what == FLUID, t[j], 0) - t))
+                    into = np.maximum(-along, 0) + fluid * (
+                        self.nu / SCHMIDT)
+                    d += np.where(what == WALL, 0, into * (fluid * t[j] - t))
                 self.age = (t + d).astype("f4")
             if keep:
                 self.total += v
