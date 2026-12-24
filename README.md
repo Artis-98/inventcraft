@@ -98,7 +98,7 @@ for the parts list, the cut list and the drawing.
 
 ### Ask whether it holds, before you cut steel
 
-<img src="docs/readme/simulation.jpg" alt="The mulcher's push bar in the Simulation tab, coloured by stress" width="100%">
+<img src="docs/readme/simulation.jpg" alt="The mulcher's push bar in the Simulation tab, coloured by how far it moves" width="100%">
 
 <sub>The mulcher's push bar with a tonne of force on it. The panel says what to do next, and the answer comes in words: it holds, and could take 1.67 times this.</sub>
 
@@ -115,7 +115,7 @@ get in it.
 </td>
 <td width="50%" valign="top">
 
-<img src="docs/readme/free-mode.gif" alt="An assembly let go in Free Mode, swinging on its pins">
+<img src="docs/readme/free-mode.gif" alt="The mulcher door in Free Mode: pulled open by hand, let go, and swinging on its hinges">
 
 **Free Mode.** One button lets the whole assembly go. Parts drop and swing
 on their joints, you grab them with the mouse, turn gravity round, and
