@@ -7,7 +7,9 @@ it over in ``values()``, so a test or a script can use it without clicking.
 """
 from __future__ import annotations
 
+import json
 import os
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -653,16 +655,9 @@ def _weld_sketch(p, kind: str, up: bool = False) -> None:
         p.translate(0, 30)
         p.scale(1, -1)
     p.drawLine(QtCore.QPointF(3, 8), QtCore.QPointF(27, 8))
-    lines = {"fillet": ((10, 8, 10, 21), (10, 21, 22, 8)),
-             "v_butt": ((9, 21, 15, 8), (15, 8, 21, 21)),
-             "bevel": ((11, 8, 11, 21), (11, 8, 21, 21)),
-             "square_butt": ((12, 8, 12, 21), (18, 8, 18, 21)),
-             "plug": ((9, 8, 9, 18), (9, 18, 21, 18), (21, 18, 21, 8))
-             }.get(kind, ())
-    for a, b, c, d in lines:
-        p.drawLine(QtCore.QPointF(a, b), QtCore.QPointF(c, d))
-    if kind == "spot":
-        p.drawEllipse(QtCore.QPointF(15, 8), 6, 6)
+    for points in dwg.weld_strokes(kind):
+        p.drawPolyline([QtCore.QPointF(15 + 12.5 * x, 8 + 12.5 * y)
+                        for x, y in points])
     p.restore()
 
 
@@ -760,6 +755,133 @@ class Diagram(QtWidgets.QWidget):
         p.end()
 
 
+class Presets(QtWidgets.QToolButton):
+    """Saved ones: what a window says kept under a name, to be put back into
+    it later.  Kept on this computer, a list for each kind of symbol."""
+
+    def __init__(self, kind: str, get: Callable, put: Callable) -> None:
+        super().__init__()
+        self.kind, self._get, self._put = kind, get, put
+        self.setText("Saved")
+        self.setMinimumWidth(68)
+        self.setObjectName("FormButton")
+        self.setToolTip("Ones kept under a name, and this one to keep")
+        self.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+        menu = QtWidgets.QMenu(self)
+        menu.aboutToShow.connect(self._list)
+        self.setMenu(menu)
+
+    @staticmethod
+    def _store() -> QtCore.QSettings:
+        from .browser import _settings
+        return _settings()
+
+    def all(self) -> Dict[str, Dict[str, Any]]:
+        try:
+            held = json.loads(str(self._store().value(
+                "drawing/saved_" + self.kind, "") or "{}"))
+            return held if isinstance(held, dict) else {}
+        except ValueError:
+            return {}
+
+    def _write(self, held) -> None:
+        self._store().setValue("drawing/saved_" + self.kind,
+                               json.dumps(held))
+
+    def keep(self, name: str) -> None:
+        name = " ".join(name.split())
+        if name:
+            self._write({**self.all(), name: self._get()})
+
+    def drop(self, name: str) -> None:
+        self._write({k: v for k, v in self.all().items() if k != name})
+
+    def use(self, name: str) -> None:
+        held = self.all().get(name)
+        if held is not None:
+            self._put(held)
+
+    def _list(self) -> None:
+        menu = self.menu()
+        menu.clear()
+        held = self.all()
+        for name in sorted(held, key=str.lower):
+            menu.addAction(name, lambda n=name: self.use(n))
+        if held:
+            menu.addSeparator()
+        menu.addAction("Keep this one...", self._ask)
+        if held:
+            gone = menu.addMenu("Forget")
+            for name in sorted(held, key=str.lower):
+                gone.addAction(name, lambda n=name: self.drop(n))
+
+    def _ask(self) -> None:
+        name, ok = QtWidgets.QInputDialog.getText(
+            self.window(), "Keep this one", "What it is called")
+        if ok:
+            self.keep(name)
+
+
+class FrameRow:
+    """One row of a feature control frame: its characteristic, a round zone
+    or not, the tolerance and three datums."""
+
+    def __init__(self, grid, at: int, drop: Optional[Callable],
+                 datums=("A", "B", "")) -> None:
+        self.characteristic = PictureMenu(
+            [(key, label, glyph) for key, label, glyph in dwg.GDT])
+        self.characteristic.setCurrentData("position")
+        self.diameter = QtWidgets.QToolButton()
+        self.diameter.setObjectName("FormButton")
+        self.diameter.setCheckable(True)
+        self.diameter.setChecked(True)
+        self.diameter.setText("\u2300")
+        self.diameter.setStyleSheet("font-size: 17px;")
+        self.diameter.setFixedSize(30, 30)
+        self.diameter.setToolTip("A round zone")
+        self.tolerance = QtWidgets.QLineEdit("0.1")
+        self.tolerance.setMinimumWidth(110)
+        self.tolerance.setAccessibleName("Tolerance")
+        self.datums = [QtWidgets.QLineEdit(t) for t in datums]
+        self.widgets = [self.characteristic, self.diameter, self.tolerance,
+                        *self.datums]
+        for name, edit in zip(("Primary", "Secondary", "Tertiary"),
+                              self.datums):
+            edit.setMaxLength(6)
+            edit.setFixedWidth(52)
+            edit.setToolTip("%s datum" % name)
+            edit.setAccessibleName("%s datum" % name)
+        if drop is not None:
+            gone = QtWidgets.QToolButton()
+            gone.setObjectName("FormButton")
+            gone.setText("\u2715")
+            gone.setToolTip("Take this row out")
+            gone.setAccessibleName("Take this row out")
+            gone.clicked.connect(lambda: drop(self))
+            self.widgets.append(gone)
+        for col, widget in enumerate(self.widgets):
+            grid.addWidget(widget, at, col)
+
+    def edits(self) -> List[QtWidgets.QLineEdit]:
+        return [self.tolerance] + self.datums
+
+    def cells(self) -> List[str]:
+        zone = ("\u00d8" if self.diameter.isChecked() else "") + \
+            self.tolerance.text().strip()
+        return [self.characteristic.currentData(), zone] + [
+            d.text().strip().upper() for d in self.datums
+            if d.text().strip()]
+
+    def fill(self, cells: Sequence[str]) -> None:
+        cells = list(cells) + [""] * 5
+        self.characteristic.setCurrentData(cells[0])
+        self.diameter.setChecked(cells[1].startswith(("\u00d8", "\u2300")))
+        self.tolerance.setText(cells[1].lstrip("\u00d8\u2300"))
+        for edit, value in zip(self.datums, cells[2:]):
+            edit.setText(value)
+
+
 class SymbolDialog(DrawForm):
     """What a symbol says, laid out as Inventor lays it: a surface's boxes
     round the tick, a frame's cells in a row, a weld's sizes along its
@@ -789,7 +911,10 @@ class SymbolDialog(DrawForm):
         self._standing()
         if note is not None:
             self._fill(note)
-        self.finish()
+        self.saved = Presets(kind, self.values, self._put_back)
+        if kind == dwg.DATUM_ID:
+            self.saved.hide()
+        self.finish(self.saved)
         self.root.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
 
     # -- the four of them ----------------------------------------------------
@@ -837,39 +962,36 @@ class SymbolDialog(DrawForm):
             self.lay.addItem(words, sign)
         self.allowance = d.put(QtWidgets.QLineEdit(), 26, 82, 60,
                                tip="Machining allowance", label="E")
+        self.second = d.put(QtWidgets.QLineEdit(), 26, 46, 60,
+                            tip="A second roughness, the upper limit when "
+                                "there are two", label="A2")
         inner.addWidget(d)
+        self.all_round = QtWidgets.QCheckBox(
+            "Every surface round the outline")
+        inner.addWidget(self.all_round)
         self.root.addWidget(box)
 
     def _frame(self) -> None:
-        grid = QtWidgets.QGridLayout()
+        grid = self.grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(6)
         for col, name in enumerate(("Sym", "", "Tolerance", "Datum")):
             grid.addWidget(QtWidgets.QLabel(name), 0, col)
-        self.characteristic = PictureMenu(
-            [(key, label, glyph) for key, label, glyph in dwg.GDT])
-        self.characteristic.setCurrentData("position")
-        self.diameter = QtWidgets.QToolButton()
-        self.diameter.setObjectName("FormButton")
-        self.diameter.setCheckable(True)
-        self.diameter.setChecked(True)
-        self.diameter.setText("\u2300")
-        self.diameter.setStyleSheet("font-size: 17px;")
-        self.diameter.setFixedSize(30, 30)
-        self.diameter.setToolTip("A round zone")
-        self.tolerance = QtWidgets.QLineEdit("0.1")
-        self.tolerance.setMinimumWidth(110)
-        self.datums = [QtWidgets.QLineEdit(t) for t in ("A", "B", "")]
-        grid.addWidget(self.characteristic, 1, 0)
-        grid.addWidget(self.diameter, 1, 1)
-        grid.addWidget(self.tolerance, 1, 2)
-        for i, (name, edit) in enumerate(zip(
-                ("Primary", "Secondary", "Tertiary"), self.datums)):
-            edit.setMaxLength(6)
-            edit.setFixedWidth(52)
-            edit.setToolTip("%s datum" % name)
-            edit.setAccessibleName("%s datum" % name)
-            grid.addWidget(edit, 1, 3 + i)
+        first = FrameRow(grid, 1, None)
+        self.rows = [first]
+        # the first row's own, by the names they always had
+        self.characteristic, self.diameter = (first.characteristic,
+                                              first.diameter)
+        self.tolerance, self.datums = first.tolerance, first.datums
         self.root.addLayout(grid)
+        self.more_rows = QtWidgets.QToolButton()
+        self.more_rows.setObjectName("FormButton")
+        self.more_rows.setText("Add a row")
+        self.more_rows.setToolTip("Rows of one characteristic share its sign")
+        self.more_rows.clicked.connect(lambda: self.add_row())
+        self.above, self.below = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
+        self.above.setPlaceholderText("4x \u23008")
+        self.below.setPlaceholderText("Between A and B")
+        self.all_round = QtWidgets.QCheckBox("All round the outline")
         signs = QtWidgets.QHBoxLayout()
         signs.setSpacing(4)
         for sign, tip in (("\u24c2", "Maximum material (M)"),
@@ -886,11 +1008,42 @@ class SymbolDialog(DrawForm):
             b.clicked.connect(lambda _=False, s=sign: self._sign(s))
             signs.addWidget(b)
         signs.addStretch(1)
+        signs.addWidget(self.more_rows)
         self.root.addLayout(signs)
+        box, inner = group("Notes")
+        words = QtWidgets.QGridLayout()
+        for n, (name, edit) in enumerate((("Over it", self.above),
+                                          ("Under it", self.below))):
+            words.addWidget(QtWidgets.QLabel(name), n, 0)
+            words.addWidget(edit, n, 1)
+        inner.addLayout(words)
+        inner.addWidget(self.all_round)
+        self.root.addWidget(box)
+
+    MOST_ROWS = 6
+
+    def add_row(self, cells: Optional[Sequence[str]] = None) -> None:
+        """Another row under the last, starting as that one is."""
+        if len(self.rows) >= self.MOST_ROWS:
+            return
+        new = FrameRow(self.grid, self.grid.rowCount(), self._drop_row)
+        new.fill(self.rows[-1].cells() if cells is None else cells)
+        self.rows.append(new)
+        self.more_rows.setEnabled(len(self.rows) < self.MOST_ROWS)
+
+    def _drop_row(self, gone: FrameRow) -> None:
+        if gone not in self.rows[1:]:
+            return
+        self.rows.remove(gone)
+        for widget in gone.widgets:
+            self.grid.removeWidget(widget)
+            widget.hide()
+            widget.deleteLater()
+        self.more_rows.setEnabled(True)
 
     def _sign(self, sign: str) -> None:
         at = self.focusWidget()
-        (at if at in [self.tolerance] + self.datums
+        (at if any(at in r.edits() for r in self.rows)
          else self.tolerance).insert(sign)
 
     def _weld(self) -> None:
@@ -936,7 +1089,44 @@ class SymbolDialog(DrawForm):
             length.setPlaceholderText("all along")
         self.root.addWidget(d)
         box, inner = group("Options")
-        inner.addLayout(row(self.around, self.field))
+        self.stagger = QtWidgets.QCheckBox("Staggered")
+        self.stagger.setToolTip("Short welds that take turns on the two "
+                                "sides")
+        inner.addLayout(row(self.around, self.field, self.stagger))
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(8)
+        for col, name in enumerate(("", "Face", "Groove angle",
+                                    "Root gap")):
+            grid.addWidget(QtWidgets.QLabel(name), 0, col)
+        self.more = {}
+
+        def face(key):
+            return drawn_icon(lambda p: [p.drawPolyline(
+                [QtCore.QPointF(15 + 20 * x, 18 - 20 * y) for x, y in pts])
+                for pts in dwg.contour_strokes(key)])
+        for r, (side, mark) in enumerate((("Other side", "2"),
+                                          ("Arrow side", "")), 1):
+            contour = PictureMenu([(key, label, face(key))
+                                   for key, label in dwg.CONTOURS])
+            angle, gap = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
+            angle.setPlaceholderText("60\u00b0")
+            gap.setPlaceholderText("2")
+            grid.addWidget(QtWidgets.QLabel(side), r, 0)
+            for col, (key, widget) in enumerate((
+                    ("contour", contour), ("angle", angle), ("gap", gap)),
+                    1):
+                self.more[key + mark] = widget
+                if isinstance(widget, QtWidgets.QLineEdit):
+                    widget.setMaximumWidth(90)
+                    widget.setAccessibleName("%s: %s" % (side, {
+                        "angle": "groove angle", "gap": "root gap"}[key]))
+                grid.addWidget(widget, r, col)
+        self.more["tail"] = QtWidgets.QLineEdit()
+        self.more["tail"].setPlaceholderText("Process or a note: 135, "
+                                             "ISO 5817-C")
+        grid.addWidget(QtWidgets.QLabel("Tail"), 3, 0)
+        grid.addWidget(self.more["tail"], 3, 1, 1, 3)
+        inner.addLayout(grid)
         self.root.addWidget(box)
         for tick in (self.around, self.field):
             tick.toggled.connect(lambda _on: d.update())
@@ -957,6 +1147,9 @@ class SymbolDialog(DrawForm):
             on = bool(weld.currentData())
             size.setEnabled(on)
             length.setEnabled(on)
+            mark = "" if weld is self.weld else "2"
+            for key in ("contour", "angle", "gap"):
+                self.more[key + mark].setEnabled(on)
             if on and not size.text():
                 # a second side starts as the first one's size
                 size.setText(first.text())
@@ -1004,6 +1197,12 @@ class SymbolDialog(DrawForm):
         self.root.addWidget(box)
 
     # -- in and out ----------------------------------------------------------
+    def _put_back(self, held: Dict[str, Any]) -> None:
+        """What was kept under a name, put into the window."""
+        self._fill(SimpleNamespace(**{
+            "text": "", "shape": "", "turn": 0.0, "flip": False,
+            "scale": 1.0, **held}))
+
     def _fill(self, note) -> None:
         """What a placed symbol says, to be changed."""
         self.turn.setValue(float(getattr(note, "turn", 0.0) or 0.0))
@@ -1020,16 +1219,22 @@ class SymbolDialog(DrawForm):
             self.lay.setCurrentIndex(max(0, self.lay.findData(lay)))
             self.allowance.setText(allowance)
             self.sampling.setText(sampling)
+            second, around = dwg.surface_more(note.text)
+            self.second.setText(second)
+            self.all_round.setChecked(around)
             if note.shape in self._types:
                 self._types[note.shape].setChecked(True)
         elif self.kind == dwg.FCF:
-            parts = [p.strip() for p in (note.text or "").split("|")]
-            self.characteristic.setCurrentData(parts[0] if parts else "")
-            zone = parts[1] if len(parts) > 1 else ""
-            self.diameter.setChecked(zone.startswith(("\u00d8", "\u2300")))
-            self.tolerance.setText(zone.lstrip("\u00d8\u2300"))
-            for edit, value in zip(self.datums, parts[2:] + ["", "", ""]):
-                edit.setText(value)
+            said = dwg.fcf_sheet(note.text)
+            for extra in self.rows[1:]:
+                self._drop_row(extra)
+            rows = said["rows"] or [["position", ""]]
+            self.rows[0].fill(rows[0])
+            for cells in rows[1:]:
+                self.add_row(cells)
+            self.above.setText(said["above"])
+            self.below.setText(said["below"])
+            self.all_round.setChecked(said["around"])
         elif self.kind == dwg.WELD:
             kind, size, length, flags = dwg.weld_parts(note.text)
             if "other" in flags:
@@ -1043,13 +1248,28 @@ class SymbolDialog(DrawForm):
                 self.weld.setCurrentData(kind)
                 self.size.setText(size)
                 self.length.setText(length)
-                if "both" in flags:
+                if "both" not in flags:
+                    self.weld2.setCurrentData("")
+                    self.size2.clear()
+                    self.length2.clear()
+                else:
                     kind2, size2, length2 = dwg.weld_other(note.text)
                     self.weld2.setCurrentData(kind2)
                     self.size2.setText(size2)
                     self.length2.setText(length2)
             self.around.setChecked("all_around" in flags)
             self.field.setChecked("field" in flags)
+            self.stagger.setChecked("stagger" in flags)
+            more = dwg.weld_more(note.text)
+            if "other" in flags:
+                # one weld, on the other side: what it says is that one's
+                more = {k + "2" if k != "tail" else k: v
+                        for k, v in more.items()}
+            for key, widget in self.more.items():
+                if key.startswith("contour"):
+                    widget.setCurrentData(more.get(key, ""))
+                else:
+                    widget.setText(more.get(key, ""))
         else:
             self.letter.setText(note.text)
 
@@ -1068,27 +1288,34 @@ class SymbolDialog(DrawForm):
             return {"text": dwg.surface_text(
                 self.value.text(), self.method.text(),
                 self.lay.currentData() or "", self.allowance.text(),
-                self.sampling.text()), "shape": shape}
+                self.sampling.text(), self.second.text(),
+                self.all_round.isChecked()), "shape": shape}
         if self.kind == dwg.FCF:
-            zone = ("\u00d8" if self.diameter.isChecked() else "") + \
-                self.tolerance.text().strip()
-            cells = [self.characteristic.currentData(), zone]
-            cells += [d.text().strip().upper() for d in self.datums
-                      if d.text().strip()]
-            return {"text": "|".join(cells)}
+            return {"text": dwg.fcf_text(
+                [r.cells() for r in self.rows], self.above.text(),
+                self.below.text(), self.all_round.isChecked())}
         if self.kind == dwg.WELD:
             side = self.side()
             flags = [side] if side != "arrow" else []
             flags += [name for name, box in (("all_around", self.around),
-                                             ("field", self.field))
+                                             ("field", self.field),
+                                             ("stagger", self.stagger))
                       if box.isChecked()]
+            said = {key: widget.currentData() if key.startswith("contour")
+                    else widget.text().strip()
+                    for key, widget in self.more.items()}
+            more = {"tail": said["tail"]}
+            for key in ("contour", "angle", "gap"):
+                more[key] = said[key + "2" if side == "other" else key]
+                if side == "both":
+                    more[key + "2"] = said[key + "2"]
             arrow = (self.weld.currentData() or "fillet",
                      self.size.text().strip(), self.length.text().strip())
             other = (self.weld2.currentData(), self.size2.text().strip(),
                      self.length2.text().strip())
             first = other if side == "other" else arrow
             return {"text": dwg.weld_text(
-                *first, flags, other if side == "both" else None)}
+                *first, flags, other if side == "both" else None, more)}
         return {"text": self.letter.text().strip().upper() or "A"}
 
 

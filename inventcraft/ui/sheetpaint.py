@@ -1594,7 +1594,12 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
         ox = -ox
     knee = (p[0] + ox, p[1] + oy)
     way = 1.0 if ox >= 0 else -1.0
-    span = 8.0 + h * 0.62 * (len(size) + len(length)) + h * 2.0
+    more = dwg.weld_more(note.text)
+    longest = len(size) + len(length)
+    if "both" in flags:
+        _k, size2, length2 = dwg.weld_other(note.text)
+        longest = max(len(size), len(size2)) + max(len(length), len(length2))
+    span = 8.0 + h * 0.62 * longest + h * 2.0
     end = (knee[0] + way * span, knee[1])
 
     def line(a, b):
@@ -1617,8 +1622,11 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
     widest = max(len(w[1]) for w in welds)
     mid = knee[0] + way * (3.0 + h * 0.62 * widest + s)
     for kind, size, length, side in welds:
-        _weld_mark(painter, layout, pen, line, at, kind, mid, knee[1],
-                   side, s)
+        which = "2" if side > 0 and "both" in flags else ""
+        _weld_mark(painter, layout, line, at, kind, mid, knee[1], side, s,
+                   h, colour, view, more.get("contour" + which, ""),
+                   more.get("angle" + which, ""), more.get("gap" + which,
+                                                           ""))
         base = knee[1] + (side * s * 0.25 if side > 0 else -s * 0.9)
         if size:
             _text(painter, layout, size,
@@ -1628,6 +1636,24 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
             _text(painter, layout, length,
                   view.x + mid + way * (s / 2 + 1.0), view.y + base, h,
                   align="left" if way > 0 else "right", colour=colour)
+    if "stagger" in flags:
+        # welds that take turns on the two sides: a Z across the line
+        z = end[0] - way * h * 0.2
+        line((z - h * 0.6, knee[1] + s * 0.7), (z + h * 0.6,
+                                                knee[1] + s * 0.7))
+        line((z + h * 0.6, knee[1] + s * 0.7), (z - h * 0.6,
+                                                knee[1] - s * 0.7))
+        line((z - h * 0.6, knee[1] - s * 0.7), (z + h * 0.6,
+                                                knee[1] - s * 0.7))
+    if more.get("tail"):
+        # the fork at its end, with the process or a note in it
+        fork = (end[0] + way * h * 0.8 * bool("stagger" in flags), end[1])
+        line(end, fork)
+        for up in (1.0, -1.0):
+            line(fork, (fork[0] + way * h * 0.8, fork[1] + up * h * 0.8))
+        _text(painter, layout, more["tail"],
+              view.x + fork[0] + way * h * 1.1, view.y + fork[1] - h * 0.5,
+              h, align="left" if way > 0 else "right", colour=colour)
     if "all_around" in flags:
         r = h * 0.55 * layout.scale
         painter.setPen(pen)
@@ -1643,32 +1669,35 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
         painter.setBrush(QtCore.Qt.NoBrush)
 
 
-def _weld_mark(painter, layout, pen, line, at, kind, mid, y, side,
-               s) -> None:
+def _weld_mark(painter, layout, line, at, kind, mid, y, side, s, h, colour,
+               view, contour: str = "", angle: str = "",
+               gap: str = "") -> None:
     """One weld's mark on the reference line at ``mid``: under it for the
-    arrow side (side -1), over it for the other (side 1)."""
-    if kind == "fillet":
-        line((mid - s / 2, y), (mid - s / 2, y + side * s))
-        line((mid - s / 2, y + side * s), (mid + s / 2, y))
-    elif kind == "v_butt":
-        line((mid - s / 2, y + side * s), (mid, y))
-        line((mid, y), (mid + s / 2, y + side * s))
-    elif kind == "bevel":
-        line((mid - s / 2, y), (mid - s / 2, y + side * s))
-        line((mid - s / 2, y), (mid + s / 2, y + side * s))
-    elif kind == "square_butt":
-        line((mid - s / 4, y), (mid - s / 4, y + side * s))
-        line((mid + s / 4, y), (mid + s / 4, y + side * s))
-    elif kind == "plug":
-        a = at((mid - s / 2, y + side * s * 0.6))
-        b = at((mid + s / 2, y))
-        painter.setPen(pen)
-        painter.drawRect(QtCore.QRectF(QtCore.QPointF(*a),
-                                       QtCore.QPointF(*b)).normalized())
-    else:       # spot: a circle on the line
-        r = s * 0.45 * layout.scale
-        painter.setPen(pen)
-        painter.drawEllipse(QtCore.QPointF(*at((mid, y))), r, r)
+    arrow side (side -1), over it for the other (side 1); outside it how
+    its face is left and the groove's angle, inside it the root gap."""
+    def strokes(lines, lift):
+        for points in lines:
+            for a, b in zip(points, points[1:]):
+                line((mid + a[0] * s, y + side * (a[1] * s + lift)),
+                     (mid + b[0] * s, y + side * (b[1] * s + lift)))
+
+    def words(text, out, height):
+        base = y + side * out - (0.0 if side > 0 else height)
+        _text(painter, layout, text, view.x + mid, view.y + base, height,
+              align="centre", colour=colour)
+    marks = dwg.weld_strokes(kind)
+    strokes(marks, 0.0)
+    top = max(p[1] for points in marks for p in points) * s
+    if gap:
+        words(gap, top + h * 0.25 if kind in ("fillet", "spot", "seam")
+              else s * 0.45, h * 0.75)
+        if kind not in ("fillet", "spot", "seam"):
+            top = max(top, s * 0.45 + h * 0.75)
+    if contour:
+        strokes(dwg.contour_strokes(contour), top + s * 0.18)
+        top += s * 0.5
+    if angle:
+        words(angle, top + h * 0.3, h * 0.85)
 
 
 def _symbol(painter, doc, view, note, layout, at, colour) -> None:
@@ -1736,7 +1765,10 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
                         layout.pen_width(style.arrow_size) * 1.4)
         size = h * 1.6
         left = (base[0] - size * 0.58, base[1] + size)
-        right = (base[0] + size * 1.15, base[1] + size * 2.0)
+        # taller with a second limit, so both stand clear of the lay
+        high = size * 2.0 + (h + 0.8 if dwg.surface_more(note.text)[0]
+                             else 0.0)
+        right = (base[0] + high * 0.575, base[1] + high)
         tline(base, left)
         tline(base, right)
         if note.shape == dwg.SURFACE_REMOVAL:
@@ -1749,20 +1781,36 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
             painter.drawEllipse(QtCore.QPointF(*centre), r, r)
         value, method, lay, allowance, sampling = dwg.surface_parts(
             note.text)
+        second, around = dwg.surface_more(note.text)
+        clear = 0.0
+        if around:
+            # every surface round the outline: a ring where the line turns
+            r = h * 0.42 * layout.scale
+            painter.setPen(pen)
+            painter.drawEllipse(QtCore.QPointF(*at(T(right))), r, r)
+            clear = h * 0.5
         # how it is made goes over the line, and then the roughness under
         # it; the roughness alone stands over it
         over, under = (method, value) if method else (value, "")
+        if second:
+            # two limits: the upper over the lower, both under the line
+            over, under = method, second
         length = [len(w) * h * 0.62 + 1.0 if w else 0.0
                   for w in (over, under, sampling)]
-        reach = max(length[0], length[1] + length[2])
+        reach = max(length[0], length[1] + length[2],
+                    len(value) * h * 0.62 + 1.0 if second else 0.0)
         if reach:
-            tline(right, (right[0] + reach, right[1]))
+            tline(right, (right[0] + clear + reach, right[1]))
+            right = (right[0] + clear, right[1])
         if over:
             text(over, right[0] + 0.6, right[0] + length[0] - 0.4,
                  right[1] + 0.8, h)
         if under:
             text(under, right[0] + 0.6, right[0] + length[1] - 0.4,
                  right[1] - h - 0.8, h)
+        if second:
+            text(value, right[0] + 0.6, right[0] + len(value) * h * 0.62
+                 + 0.6, right[1] - 2.0 * h - 1.6, h)
         if sampling:
             text(sampling, right[0] + length[1] + 0.6,
                  right[0] + length[1] + length[2] - 0.4,
@@ -1804,33 +1852,81 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
               view.y + centre[1] - h * 0.5, h, align="centre", colour=colour)
         return
 
-    # a feature control frame: a leader to the feature, then its boxes
-    cells = dwg.fcf_cells(note.text)
-    if not cells:
+    # a feature control frame: a leader to the feature, then its boxes, a
+    # row under another, their first ones run together where rows are of
+    # the same characteristic
+    rows = dwg.fcf_rows(note.text)
+    said = dwg.fcf_sheet(note.text)
+    if not rows:
         return
     if math.hypot(ox, oy) > 1e-6:
         line(p, base)
         tip, tail = at(p), at(base)
         _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
                     layout.pen_width(style.arrow_size) * 1.4)
+    if said["around"]:
+        r = h * 0.45 * layout.scale
+        painter.setPen(pen)
+        painter.setBrush(QtCore.Qt.NoBrush)
+        painter.drawEllipse(QtCore.QPointF(*at(base)), r, r)
     tall = h * 2.4
-    x = base[0]
-    top, bottom = base[1] + tall / 2.0, base[1] - tall / 2.0
-    widths = [tall if index == 0 else max(tall, len(cell) * h * 0.78 + 2.0)
-              for index, cell in enumerate(cells)]
     # A frame reads left to right whichever way it is put: mirrored, or
     # turned past upright, it runs back from the leader with its cells
     # taken in the other order, so the characteristic still comes first.
     backwards = (-1.0 if flip else 1.0) * cos_t < -1e-9
-    order = list(enumerate(cells))
-    if backwards:
-        order.reverse()
-    for index, cell in order:
-        width = widths[index]
-        cell_box((x, top), (x + width, bottom))
-        text(cell, x, x + width, base[1] - h * 0.5,
-             h * (1.15 if index == 0 else 1.0), centre=True)
-        x += width
+    # and top to bottom: past upright the rows go the other way too
+    down = 1.0 if cos_t >= -1e-9 else -1.0
+
+    def width_of(index, cell):
+        return tall if index == 0 else max(tall, len(cell) * h * 0.78 + 2.0)
+    spans = [sum(width_of(i, c) for i, c in enumerate(row)) for row in rows]
+    whole = max(spans)
+    n = 0
+    while n < len(rows):
+        # the rows of one characteristic, with one sign for them all
+        run = 1
+        while n + run < len(rows) and rows[n + run][0] == rows[n][0]:
+            run += 1
+        for r in range(n, n + run):
+            row = rows[r]
+            y = base[1] - down * r * tall
+            order = list(enumerate(row))
+            x = base[0]
+            if backwards:
+                order.reverse()
+                x += whole - spans[r]
+            for index, cell in order:
+                width = width_of(index, cell)
+                if index or run == 1:
+                    cell_box((x, y + tall / 2.0), (x + width,
+                                                   y - tall / 2.0))
+                    text(cell, x, x + width, y - h * 0.5,
+                         h * (1.15 if index == 0 else 1.0), centre=True)
+                elif r == n:
+                    far = y - down * (run - 1) * tall
+                    cell_box((x, max(y, far) + tall / 2.0),
+                             (x + width, min(y, far) - tall / 2.0))
+                    text(cell, x, x + width, (y + far) / 2.0 - h * 0.5,
+                         h * 1.15, centre=True)
+                x += width
+        n += run
+    first = base[1] + down * tall / 2.0
+    last = base[1] - down * (len(rows) - 0.5) * tall
+    for words, edge, out in ((said["above"], first, down),
+                             (said["below"], last, -down)):
+        if words:
+            wide = _words_wide(painter, layout, words, h)
+            x = base[0] + (whole - wide if backwards else 0.0)
+            text(words, x, x + wide, edge + (0.8 if out > 0 else -h - 0.8),
+                 h)
+
+
+def _words_wide(painter, layout, words: str, height: float) -> float:
+    """How wide words of that height come out, in sheet millimetres."""
+    font = QtGui.QFont(painter.font())
+    font.setPixelSize(100)
+    return _true_width(font.family(), False, font.italic(), words) \
+        * _em_for(font, height)
 
 
 def _centre_mark(painter, doc, note, layout, at, colour) -> None:

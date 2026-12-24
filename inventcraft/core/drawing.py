@@ -1347,8 +1347,70 @@ WELD = "weld"               # ISO 2553 weld symbol on a reference line
 
 # the welds a symbol can call for, ISO 2553's commonest
 WELDS = (("fillet", "Fillet"), ("v_butt", "Single V butt"),
-         ("square_butt", "Square butt"), ("bevel", "Single bevel butt"),
-         ("plug", "Plug or slot"), ("spot", "Spot"))
+         ("bevel", "Bevel butt"), ("square_butt", "Square butt"),
+         ("y_butt", "V butt, broad root face"), ("u_butt", "U butt"),
+         ("j_butt", "J butt"), ("flare_v", "Flare V"),
+         ("flare_bevel", "Flare bevel"), ("backing", "Backing run"),
+         ("plug", "Plug or slot"), ("spot", "Spot"), ("seam", "Seam"),
+         ("edge", "Edge"), ("surfacing", "Surfacing"))
+# how the face of a weld is left
+CONTOURS = (("", "As welded"), ("flat", "Flat"), ("convex", "Convex"),
+            ("concave", "Concave"), ("smooth", "Toes blended smooth"))
+
+
+def _bow(x0: float, x1: float, y: float, rise: float, n: int = 10):
+    """An arc from one x to the other, bulging by ``rise`` from ``y``."""
+    return [(x0 + (x1 - x0) * i / n,
+             y + rise * math.sin(math.pi * i / n)) for i in range(n + 1)]
+
+
+def weld_strokes(kind: str) -> List[List[Tuple[float, float]]]:
+    """A weld's mark as lines, a unit wide, standing on its reference line:
+    x from -0.5 to 0.5 along it and y out from it."""
+    quarter = [(math.sin(math.radians(a)), 1 - math.cos(math.radians(a)))
+               for a in range(0, 91, 15)]          # (0, 0) round to (1, 1)
+    ring = [(0.42 * math.cos(math.radians(a)),
+             0.42 * math.sin(math.radians(a))) for a in range(0, 361, 15)]
+    marks = {
+        "fillet": [[(-0.5, 0), (-0.5, 1), (0.5, 0)]],
+        "v_butt": [[(-0.5, 1), (0, 0), (0.5, 1)]],
+        "bevel": [[(-0.5, 0), (-0.5, 1)], [(-0.5, 0), (0.5, 1)]],
+        "square_butt": [[(-0.25, 0), (-0.25, 1)], [(0.25, 0), (0.25, 1)]],
+        "y_butt": [[(0, 0), (0, 0.4)], [(-0.5, 1), (0, 0.4), (0.5, 1)]],
+        "u_butt": [[(0, 0), (0, 0.4)],
+                   [(-0.45 * x, 0.4 + 0.6 * y) for x, y in quarter[::-1]]
+                   + [(0.45 * x, 0.4 + 0.6 * y) for x, y in quarter]],
+        "j_butt": [[(-0.2, 0), (-0.2, 1)],
+                   [(-0.2, 0.4)] + [(-0.2 + 0.6 * x, 0.4 + 0.6 * y)
+                                    for x, y in quarter]],
+        "flare_v": [[(-0.55 + 0.45 * math.cos(math.radians(a)),
+                      math.sin(math.radians(a))) for a in range(0, 91, 15)],
+                    [(0.55 - 0.45 * math.cos(math.radians(a)),
+                      math.sin(math.radians(a))) for a in range(0, 91, 15)]],
+        "flare_bevel": [[(-0.2, 0), (-0.2, 1)],
+                        [(0.5 - 0.5 * math.cos(math.radians(a)),
+                          math.sin(math.radians(a)))
+                         for a in range(0, 91, 15)]],
+        "backing": [_bow(-0.5, 0.5, 0, 0.55)],
+        "plug": [[(-0.5, 0), (-0.5, 0.6), (0.5, 0.6), (0.5, 0)]],
+        "spot": [ring],
+        "seam": [ring, [(-0.62, 0.17), (0.62, 0.17)],
+                 [(-0.62, -0.17), (0.62, -0.17)]],
+        "edge": [[(-0.3, 0), (-0.3, 0.8), (0.3, 0.8), (0.3, 0)],
+                 [(0, 0), (0, 0.8)]],
+        "surfacing": [_bow(-0.6, 0, 0, 0.45), _bow(0, 0.6, 0, 0.45)],
+    }
+    return marks.get(kind, marks["fillet"])
+
+
+def contour_strokes(kind: str) -> List[List[Tuple[float, float]]]:
+    """How a weld's face is left, drawn over its mark, on y = 0."""
+    return {"flat": [[(-0.5, 0.1), (0.5, 0.1)]],
+            "convex": [_bow(-0.5, 0.5, 0, 0.3)],
+            "concave": [_bow(-0.5, 0.5, 0.3, -0.3)],
+            "smooth": [[(-0.5, 0.3), (-0.5, 0.0)]
+                       + _bow(-0.5, 0.5, 0.0, 0.0)[1:] + [(0.5, 0.3)]]
+            }.get(kind, [])
 
 
 def weld_parts(text: str):
@@ -1370,12 +1432,31 @@ def weld_other(text: str):
 
 
 def weld_text(kind: str, size: str, length: str, flags,
-              other=None) -> str:
-    """A weld symbol's stored text, from its parts (see weld_parts)."""
+              other=None, more=None) -> str:
+    """A weld symbol's stored text, from its parts (see weld_parts) and
+    whatever ``more`` it says (see weld_more)."""
     cells = [kind, size, length, ",".join(f for f in flags if f)]
-    if other is not None:
-        cells += list(other)
-    return "|".join(cells)
+    said = ["%s=%s" % (k, str(v).replace("|", "/"))
+            for k, v in (more or {}).items() if k in WELD_MORE and v]
+    if other is not None or said:
+        cells += list(other or ("", "", ""))
+    return "|".join(cells + said)
+
+
+# what else a weld symbol can say, after the seven cells it always had, as
+# name=value: the arrow side's contour, groove angle and root gap, the same
+# for the other side, and what stands in the tail
+WELD_MORE = ("contour", "angle", "gap", "contour2", "angle2", "gap2", "tail")
+
+
+def weld_more(text: str) -> Dict[str, str]:
+    """The rest of a weld symbol, by name; only what is said."""
+    out = {}
+    for cell in (text or "").split("|")[7:]:
+        key, sep, value = cell.partition("=")
+        if sep and key in WELD_MORE and value:
+            out[key] = value
+    return out
 
 # surface texture, by what the symbol's shape says
 SURFACE_ANY = ""            # the plain tick: any process
@@ -1390,10 +1471,19 @@ def surface_parts(text: str) -> Tuple[str, str, str, str, str]:
     return parts[0], parts[1], parts[2], parts[3], parts[4]
 
 
+def surface_more(text: str) -> Tuple[str, bool]:
+    """The rest of a surface symbol: a second roughness, over the first,
+    and whether it is meant for every surface round the outline."""
+    parts = [p.strip() for p in (text or "").split("|")] + [""] * 7
+    return parts[5], parts[6] == "around"
+
+
 def surface_text(value: str, method: str = "", lay: str = "",
-                 allowance: str = "", sampling: str = "") -> str:
+                 allowance: str = "", sampling: str = "", second: str = "",
+                 around: bool = False) -> str:
     """A surface symbol's stored text, from its parts."""
-    parts = [p.strip() for p in (value, method, lay, allowance, sampling)]
+    parts = [p.strip() for p in (value, method, lay, allowance, sampling,
+                                 second)] + ["around" if around else ""]
     while len(parts) > 1 and not parts[-1]:
         parts.pop()
     return "|".join(parts)
@@ -1423,15 +1513,51 @@ def gdt_symbol(key: str) -> str:
     return next((glyph for k, _name, glyph in GDT if k == key), "?")
 
 
+def fcf_sheet(text: str) -> Dict[str, Any]:
+    """A feature control frame as it is stored, taken apart.  A line for
+    each row: the characteristic, the tolerance, then any datums, split by
+    |.  Lines that start with ``above:`` or ``below:`` are words over and
+    under it, and the line ``around`` puts it on every surface round the
+    outline."""
+    out: Dict[str, Any] = {"rows": [], "above": "", "below": "",
+                           "around": False}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        word, sep, rest = line.partition(":")
+        if sep and word in ("above", "below"):
+            out[word] = rest.strip()
+        elif line == "around":
+            out["around"] = True
+        else:
+            parts = [p.strip() for p in line.split("|")]
+            if parts[0]:
+                out["rows"].append(parts)
+    return out
+
+
+def fcf_text(rows: Sequence[Sequence[str]], above: str = "",
+             below: str = "", around: bool = False) -> str:
+    """A feature control frame's stored text, from what it says."""
+    lines = ["|".join(str(c).strip() for c in row) for row in rows]
+    if above.strip():
+        lines.append("above: " + " ".join(above.split()))
+    if below.strip():
+        lines.append("below: " + " ".join(below.split()))
+    if around:
+        lines.append("around")
+    return "\n".join(lines)
+
+
+def fcf_rows(text: str) -> List[List[str]]:
+    """A feature control frame's boxes, row by row."""
+    return [[gdt_symbol(row[0])] + [p for p in row[1:] if p]
+            for row in fcf_sheet(text)["rows"]]
+
+
 def fcf_cells(text: str) -> List[str]:
-    """A feature control frame's boxes, from how it is stored: the
-    characteristic, then the tolerance, then any datums, split by |."""
-    parts = [p.strip() for p in (text or "").split("|")]
-    if not parts or not parts[0]:
-        return []
-    cells = [gdt_symbol(parts[0])]
-    cells += [p for p in parts[1:] if p]
-    return cells
+    """A feature control frame's boxes in one line, a row after another."""
+    return [cell for row in fcf_rows(text) for cell in row]
+
 
 ANNOTATION_LABELS = {
     LINEAR: "Linear", ALIGNED: "Aligned", ANGULAR: "Angular",

@@ -2159,7 +2159,12 @@ DRAWING_TOOL_ACTIONS = {
     "weld_symbols": "{view} of a frame or a welded assembly: a weld symbol "
                     "at every bead, and every joint without one",
     "symbol": "{view, kind surface|fcf|datum|weld, at [x, y] view mm, "
-              "text?, shape? (surface: removal|no_removal)}",
+              "text?, shape? (surface: removal|no_removal)}. text of fcf: "
+              "a line per row, position|\u00d80.1|A|B, then above: ..., "
+              "below: ..., around; of weld: kind|size|length|flags (both, "
+              "other, all_around, field, stagger)|kind|size|length of the "
+              "other side|then name=value of contour, angle, gap, tail; of "
+              "surface: Ra 3.2|method|lay|allowance|sampling|second|around",
     "revision": "{description, rev? (next after the last), approved?}: a "
                 "row in the revision table; the title block's REV follows",
     "break": "{view, axis x|y, start, end} view mm: a band of a long view "
