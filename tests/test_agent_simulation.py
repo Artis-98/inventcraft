@@ -7,7 +7,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import harness  # noqa: E402,F401
+import harness  # noqa: E402
+
+harness.needs_mesher()
 
 os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 

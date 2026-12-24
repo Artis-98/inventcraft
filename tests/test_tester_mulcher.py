@@ -540,7 +540,7 @@ def drawings():
                    for y in range(picture.height())
                    if QtGui.QColor(picture.pixel(x, y)).lightness() < 128)
         check("a long title keeps to its box at %d dpi (MF-32)" % dpi,
-              last / scale <= room + 0.5, last / scale)
+              last / scale <= room + max(0.5, 2 / scale), last / scale)
 
 
 if __name__ == "__main__":

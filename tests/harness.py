@@ -399,3 +399,14 @@ def _install_clipboard() -> None:
 
 
 _install_clipboard()
+
+
+def needs_mesher() -> None:
+    """Ends the test, passed, where the simulation cannot run: there is no
+    mesher to install on some computers (Linux on ARM)."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    from inventcraft.simulation import study
+    if study.available():
+        print("not here: " + study.available())
+        sys.exit(0)

@@ -91,8 +91,10 @@ def _source(path):
 
 
 def is_core(path):
-    """A suite with no QApplication in it, so no window to build."""
-    return "QApplication" not in _source(path)
+    """A suite with no QApplication in it, so no window to build.  Some get
+    theirs from the harness, and say so by their name."""
+    return "QApplication" not in _source(path) \
+        and not path.endswith("_window.py")
 
 
 def shards_of(path):

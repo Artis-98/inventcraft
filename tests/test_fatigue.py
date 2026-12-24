@@ -6,6 +6,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import harness  # noqa: E402
+
+harness.needs_mesher()
 SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "test_simulation.py"), encoding="utf-8").read()
 exec(compile(SRC[:SRC.index("\nprint(")], "test_simulation", "exec"))

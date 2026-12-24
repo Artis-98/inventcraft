@@ -1,6 +1,7 @@
 """Airflow through an enclosure: the solver against answers known by hand,
 the space inside found from the model, leaks said where they are, and the
 same air found where it sits."""
+import json
 import math
 import os
 import sys
@@ -164,6 +165,32 @@ for k in range(12):
 check("a lid that fits with 0.3 mm to spare does not leak, wherever the "
       "cubes fall", all(isinstance(v, float) and abs(v - want) < 0.06 * want
                         for v in sizes), sizes)
+
+
+print("a graphics card that takes the solver down with it")
+real, tries = st.Solving, []
+
+
+class Dies(real):
+    """Ends at once and leaves nothing behind."""
+
+    def __init__(self, folder, *more) -> None:
+        with open(os.path.join(folder, "job.json"), encoding="utf-8") as fh:
+            tries.append(json.load(fh)["slow"])
+        super().__init__(folder, *more)
+        self.process.kill()
+
+
+st.Solving = Dies
+try:
+    air.run(d, study(d))
+    why = ""
+except st.StudyError as exc:
+    why = str(exc)
+finally:
+    st.Solving = real
+check("is tried on the processor before giving up", tries == [False, True]
+      and "without an answer" in why, (tries, why))
 
 
 def refused(d, s):

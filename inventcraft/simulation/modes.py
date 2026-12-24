@@ -74,8 +74,8 @@ def _geometric(m, job, u):
     return out
 
 
-def _loose(m, ways) -> int:
-    """How many ways the whole of it moves without bending."""
+def _loose(m, ways) -> np.ndarray:
+    """The ways the whole of it moves without bending, one a column."""
     import scipy.sparse as sp
     from scipy.sparse.csgraph import connected_components
     x, tets = m["x"], m["tets"]
@@ -87,18 +87,32 @@ def _loose(m, ways) -> int:
         raise fe.CannotSolve(
             "it is in %d pieces that do not touch: hold each of them, or "
             "see that the parts touch" % count)
-    total = 0
+    out = []
     for p in range(count):
         mine = np.where(piece == p)[0]
         rigid = fe._rigid(x[mine])
         rows = [way @ rigid[3 * at:3 * at + 3] for at, n in enumerate(mine)
                 for way in ways.get(n, ())]
-        if not rows:
-            total += 6
-            continue
-        s = np.linalg.svd(np.array(rows), compute_uv=False)
-        total += 6 - int((s > 1e-5 * s[0]).sum())
-    return total
+        if rows:
+            _u, s, vt = np.linalg.svd(np.array(rows), full_matrices=True)
+            rigid = rigid @ vt[int((s > 1e-5 * s[0]).sum()):].T
+        some = np.zeros((3 * len(x), rigid.shape[1]))
+        some[(3 * mine[:, None] + np.arange(3)).ravel()] = rigid
+        out.append(some)
+    return np.hstack(out)
+
+
+def _without(mm, ways):
+    """The mass as it looks to a shape that has none of ``ways`` in it, so
+    that none of them is found.  Looked for with the others, six alike
+    came out as five now and then, and a real one was dropped for the
+    sixth."""
+    import scipy.sparse.linalg as sl
+    pull = mm @ ways
+    # as heavy as one each, and none in another
+    pull = pull @ np.linalg.inv(np.linalg.cholesky(ways.T @ pull)).T
+    return sl.LinearOperator(mm.shape, dtype=float, matvec=lambda v: (
+        mm @ np.ravel(v) - pull @ (pull.T @ np.ravel(v))))
 
 
 def _most(a, b, count: int, near, direct: int = 100000
@@ -152,7 +166,8 @@ def solve(folder: str, job: Dict[str, Any], say) -> Dict[str, Any]:
     if job["what"] == VIBRATION:
         whole, heavy = mass(m, job)
         mm = (p.T @ whole @ p).tocsr()
-        loose = _loose(m, ways)
+        rigid = p.T @ _loose(m, ways)
+        loose = rigid.shape[1]
         shift = 0.0
         if loose:
             # nothing stops it: made a little stiff everywhere, and that
@@ -164,11 +179,11 @@ def solve(folder: str, job: Dict[str, Any], say) -> Dict[str, Any]:
         say("Looking for %d ways it rings" % count)
         k.sort_indices()
         try:
-            mu, v, off = _most(mm, k, count + loose, near)
+            mu, v, off = _most(_without(mm, rigid) if loose else mm, k,
+                               count, near)
         except sl.ArpackNoConvergence:
             raise fe.CannotSolve("the shapes it rings in did not settle: "
                                  "ask for fewer") from None
-        mu, v, off = mu[loose:], v[:, loose:], off[loose:]
         value = np.sqrt(np.maximum(1.0 / mu - shift, 0.0)) / (2 * np.pi)
         # which way the weight goes in each: the way it is best shaken
         rows = []

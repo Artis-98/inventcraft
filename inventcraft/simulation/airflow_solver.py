@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from typing import Any, Dict, List
 
@@ -132,6 +133,11 @@ class CardFlow:
 
     def __init__(self, kind, vin, nu, eddies=EDDIES, push=(0, 0, 0)) -> None:
         from PySide6 import QtGui, QtOpenGL
+        if sys.platform.startswith("linux") and not any(
+                os.environ.get(name) for name in (
+                    "DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
+            # Qt ends the whole process where there is no screen
+            raise NoCard("no screen to reach the graphics card by")
         self._qt = QtOpenGL
         # Qt has to go on being held for as long as the context is
         self.app = QtGui.QGuiApplication.instance() \
@@ -489,6 +495,5 @@ def run(folder: str, job: Dict[str, Any], say=lambda text: None
 
 
 if __name__ == "__main__":                              # pragma: no cover
-    import sys
     with open(os.path.join(sys.argv[1], "job.json"), encoding="utf-8") as fh:
         print(run(sys.argv[1], json.load(fh), print))

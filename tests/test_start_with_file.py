@@ -1,4 +1,6 @@
-"""InventCraft started with a file, as Windows' Open With does."""
+"""InventCraft started with a file, as Windows' Open With does.
+
+Each start opens the real window, with a QApplication of its own."""
 import os
 import subprocess
 import sys

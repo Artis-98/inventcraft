@@ -543,10 +543,10 @@ def _area(tris) -> float:
         tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1).sum()) / 2
 
 
-def cube(model: Model, fineness: float) -> float:
+def cube(model: Model, fineness: float, least: float = 0.05) -> float:
     """The size of cube that suits the model: so many in the box."""
     size = np.maximum(model.high - model.low, 1e-3)
-    return float((np.prod(size) / min(CELLS * max(fineness, 0.05), MOST))
+    return float((np.prod(size) / min(CELLS * max(fineness, least), MOST))
                  ** (1 / 3))
 
 
@@ -802,9 +802,11 @@ def measures(space: Space, u: np.ndarray, age: np.ndarray,
             "openings": openings, "notes": []}
 
 
-def prepare(model: Model, study: AirStudy, folder: str, slow: bool = False):
-    """Both grids written; the model itself is not touched any more."""
-    h = cube(model, study.fineness * (0.05 if slow else 1.0))
+def prepare(model: Model, study: AirStudy, folder: str, slow: float = 0.0):
+    """Both grids written; the model itself is not touched any more.
+    ``slow``: for the processor, on so much of the fineness."""
+    h = cube(model, study.fineness * slow, slow) if slow \
+        else cube(model, study.fineness)
     spaces = []
     for k, size in enumerate((h * 1.5, h)):
         try:
@@ -818,7 +820,7 @@ def prepare(model: Model, study: AirStudy, folder: str, slow: bool = False):
                  **({} if space.body is None else {"body": space.body}))
         spaces.append((name, space))
     with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as fh:
-        json.dump({"what": "air", "slow": slow, "parts": model.parts,
+        json.dump({"what": "air", "slow": bool(slow), "parts": model.parts,
                    "air": model.air,
                    "grids": [s.grid(name) for name, s in spaces]}, fh)
     return [s for _name, s in spaces], [o[0].name for o in model.openings]
@@ -830,8 +832,8 @@ class NoCard(StudyError):
 
 def solve(folder: str, study: AirStudy, spaces: List[Space],
           names: Sequence[str], say=lambda t: None,
-          started=lambda s: None, model: Optional[Model] = None
-          ) -> AirResult:
+          started=lambda s: None, model: Optional[Model] = None,
+          slow: bool = False) -> AirResult:
     """Solved in a process of its own.  Touches no model."""
     solving = base.Solving(folder)
     started(solving)
@@ -843,6 +845,10 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
                   encoding="utf-8") as fh:
             told = json.load(fh)
     except OSError:
+        if not slow:
+            # a graphics driver, or a computer with no screen, can take
+            # the whole process with it: the processor can still do it
+            raise NoCard("the solver stopped without an answer") from None
         raise StudyError("the solver stopped without an answer") from None
     if not told.get("ok"):
         if "NoCard" in told.get("why", ""):
@@ -911,13 +917,20 @@ def work(model: Model, study: AirStudy, say=lambda t: None,
     folder = tempfile.mkdtemp(prefix="ic_air_")
     try:
         try:
-            spaces, names = prepare(model, study, folder, slow)
+            if slow:
+                raise NoCard("the processor was asked for")
+            spaces, names = prepare(model, study, folder)
             return solve(folder, study, spaces, names, say, started, model)
         except NoCard:
             say("No graphics card can do this here: on the processor, "
                 "rougher")
-            spaces, names = prepare(model, study, folder, True)
-            got = solve(folder, study, spaces, names, say, started, model)
+            try:
+                spaces, names = prepare(model, study, folder, 0.02)
+            except StudyError:
+                # too rough for its openings
+                spaces, names = prepare(model, study, folder, 0.05)
+            got = solve(folder, study, spaces, names, say, started, model,
+                        True)
             got.summary["notes"].append(
                 "solved on the processor, on a much rougher grid")
             return got
