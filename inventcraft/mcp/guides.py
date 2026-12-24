@@ -826,8 +826,8 @@ steps. Continue there with the individual tools below.
    automatic; a tapped Hole reads `M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16)`, from
    its size and `thread_depth`. For an assembly: `drawing_parts_list(balloons=true)`.
    `drawing_tool(action=...)` has the rest: auto_dimension, hole_table,
-   bend_table, weld_symbols, symbol, revision, break, crop, sheet,
-   check_layout, gdt_check.
+   bend_table, weld_symbols, symbol, revision, table, own_symbol, sheet,
+   dimension_style, break, crop, auxiliary, check_layout, gdt_check.
    `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a logo on.
 7. **drawing_render()** and look at it; model_tree() has every view's
    position and size as numbers, and warns of overlaps and overflow.
@@ -861,9 +861,8 @@ changes the title block's fields. A `dry_run` shows what would happen.
   not deleted.
 - A drawing shows the part as saved, in the state it was saved in
   (ic://guide/model-states): save the part in the state you want drawn.
-- Not yet: a model state per view, several sheets from the tools, broken
-  and auxiliary views, GD&T symbols, revision tables, a flat pattern view
-  of sheet metal. The app has them; ask the user, or edit_feature().
+- Millimetres with inches, tolerances and sizes to be inspected:
+  `dimension_style` for all, edit_feature() for one. `table`, `own_symbol`.
 """ % (sizes, ", ".join(d["scales"]))
 
 

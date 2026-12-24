@@ -3332,7 +3332,11 @@ def drawing_tool(action: str, doc: str = "", view: str = "",
     sheets? [names] or which? assemblies|parts|all}: a suppressed sheet is
     not exported or counted, or {do new_state|activate_state|rename_state|
     delete_state, name, new_name?, copy_of?}: drawing states, each its own
-    set of suppressed sheets; check_layout (views and notes over each other, read
+    set of suppressed sheets; table {rows, headings?, title?, at? sheet
+    mm}; dimension_style {second? in|ft|cm|m, places?, text_height?}: every
+    size in two units (one alone, a tolerance or a size to be inspected:
+    edit_feature on its id); own_symbol {do list|keep|place, name, sketch?,
+    at?, scale?, turn?, leader?} the user's own symbols; check_layout (views and notes over each other, read
     only); gdt_check (read only). args holds the {...} fields."""
     return _call("drawing_tool", action=action, doc=doc or None,
                  view=view or "", sheet=sheet or None, args=args or {},
