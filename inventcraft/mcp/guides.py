@@ -721,10 +721,10 @@ also `thermal`, `tip_over`. Read the warnings even when the verdict passes.
 
 ## Occurrence references
 
-`<occurrence>/<reference in that part>`, in the grammar of
-ic://guide/references, resolved *in the component's part* (by the roles
-of its features, so they survive changes to the part), then taken on the
-placed body:
+`<occurrence>/<reference in that part>`, in a sub-assembly
+`Sub:1/Plate:1/<reference>`, in the grammar of ic://guide/references,
+resolved *in the component's part* by the roles of its features, so they
+survive changes to the part, then taken on the placed body:
 
 - `Plate:1/Hole1.wall[0]`, `Axle:1/Extrude.end`, `Axle:1/Extrude.side(#e1)`
   (the feature names are the part's own: model_tree on the part lists

@@ -206,9 +206,8 @@ constrains faces and edges of one to another, so:
 5. bom(): check quantities, part numbers and the total mass against the
    description; fix the part's properties and save it again if not.
 
-Not yet: joints with limits and motion, a sub-assembly's own faces as
-constraint targets, drawings of the assembly, skeleton-driven (top-down)
-design. Say so if the request needs them.
+A face of a part inside a sub-assembly can hold a constraint too:
+"Sub:1/Part:1/Hole1.wall[0]".
 
 %s
 
@@ -238,7 +237,7 @@ variants and their results, with the part back in Primary.
 Variants that differ in an exact table of sizes (a standard's) go in as
 the states' parameters from that table. If the user wants one file per
 variant instead, activate the state and save_document() to a new path.
-Not yet: the planned evaluate tool, which builds variants in parallel.
+evaluate() builds several variants at once without changing the part.
 
 %s""" % (description, variants or "(ask, or choose sensible sizes and "
          "say so)", LOOP, _save(save_to))
