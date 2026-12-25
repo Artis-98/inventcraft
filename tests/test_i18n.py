@@ -128,7 +128,9 @@ check("German, French, Spanish, Polish, Czech and Portuguese offered",
 sizes = {}
 for code in ("de", "fr", "es", "pl", "cs", "pt_BR"):
     i18n.load(code)
-    sizes[code] = len(i18n._table)
+    # but for the words only one place in the window needs
+    sizes[code] = sum(not k.endswith(tuple(i18n._PLACES.values()))
+                      for k in i18n._table)
 check("each has as many entries as German",
       len(set(sizes.values())) == 1, sizes)
 

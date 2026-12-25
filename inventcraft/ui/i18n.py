@@ -157,6 +157,10 @@ def load(code: str) -> None:
         strings = {}
     _table = {str(k): str(v) for k, v in strings.items() if v}
     _reverse = {v: k for k, v in _table.items()}
+    for key, value in _table.items():
+        for place in _PLACES.values():
+            if key.endswith(place):
+                _reverse[value] = key[:-len(place)]
     found = []
     for key, value in _table.items():
         if "%" not in key:
@@ -242,6 +246,18 @@ def _missed(text: str) -> None:
 # ------------------------------------------------------------ the widgets
 
 
+# Where one English word is two in another language: Inventor's View tab is
+# "Visualizar" in Portuguese, and a view on a sheet "Vista".  A table can
+# have an entry for the place, "View (tab)", before the plain one.
+_PLACES = {"RibbonTabButton": " (tab)", "RibbonPanelTitle": " (panel)",
+           "DocumentTabs": " (start page)"}
+
+
+def placed(text: str, place: str) -> str:
+    """The table's word for ``text`` in this one place, or as it is."""
+    return _table.get(text + place, text)
+
+
 def _swap(obj, key: str, get, put) -> None:
     """Put the translation of what ``get`` returns, once: the translated
     text is remembered on the object, so seeing it again does nothing,
@@ -252,7 +268,9 @@ def _swap(obj, key: str, get, put) -> None:
         return
     if not text or obj.property(key) == text:
         return
-    new = tr(text)
+    place = _PLACES.get(obj.objectName(), "")
+    new = _table.get(text + place) if place else None
+    new = new or tr(text)
     if new != text:
         put(new)
         # what the widget shows, which a ribbon button may have wrapped
