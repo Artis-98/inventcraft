@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import units as unitlib
 from ..core.params import ExpressionError, ParameterTable, evaluate
-from . import icons
+from . import i18n, icons
 from .theme import C
 
 
@@ -405,7 +405,8 @@ class SegmentedControl(QtWidgets.QWidget):
 
 class _FieldWords(QtWidgets.QLabel):
     """What a pick field holds, in words: the field's button shows them, so
-    this label itself is never seen."""
+    this label itself is never seen, and what it says stays English for the
+    code that reads it back."""
 
     def __init__(self, field: "SelectionField") -> None:
         super().__init__(field)
@@ -465,8 +466,11 @@ class SelectionField(QtWidgets.QWidget):
     def words_changed(self) -> None:
         from .cadform import arrow_icon
         filled = self.filled
-        words = self.count.text() if filled else self.prompt
-        self.button.setText(words[:1].upper() + words[1:])
+        words = i18n.tr(self.count.text() if filled else self.prompt)
+        words = words[:1].upper() + words[1:]
+        self.button.setText(words)
+        # already in the language: not to be looked up again when it shows
+        self.button.setProperty("_i18n_text", words)
         self.button.setIcon(arrow_icon(filled, needed=self.needed))
         self.clear_btn.setVisible(filled)
 
