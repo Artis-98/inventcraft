@@ -962,6 +962,9 @@ def inspect(ws: Workspace, doc: str = "",
             analysis: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     entry = ws.get(doc)
     shape = shape_of(entry)
+    if entry.doc_type == "assembly":
+        from ..core import bom as core_bom
+        core_bom.weigh_together(shape)
     m = metrics(shape)
     out: Dict[str, Any] = {"doc": entry.handle, "revision": entry.revision,
                            "units": _units(entry)}

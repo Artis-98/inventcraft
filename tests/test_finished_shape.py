@@ -16,7 +16,7 @@ os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
 
 from inventcraft.bridge.host import InProcessHost  # noqa: E402
 from inventcraft.core import bodycache, fileformat, finished  # noqa: E402
-from inventcraft.core import gittree, kernel, provenance  # noqa: E402
+from inventcraft.core import gittree, kernel, parts, provenance  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.sketch import SketchPlane  # noqa: E402
 
@@ -126,6 +126,31 @@ bodycache.CACHE_VERSION += 1
 check("and so is one from another version", finished.unpack(
     blob, key) is None)
 bodycache.CACHE_VERSION -= 1
+
+print("what it weighs is remembered too")
+weighed = Document.load(PART)
+want = kernel.volume_and_centre(weighed.shape), kernel.total_area(
+    weighed.shape)
+sized = os.path.join(WORK, "Sized.icpart")
+weighed.save(sized)
+real, asked = kernel._integrate, []
+kernel._integrate = lambda *a: asked.append(a) or real(*a)
+kernel.forget()
+new = cold(sized)
+check("by the file, on another computer", (
+    kernel.volume_and_centre(new.shape), kernel.total_area(new.shape))
+    == want and not asked, len(asked))
+library = parts.PartLibrary()
+first_look = library.shape(PART)
+kernel.volume(first_look)
+kernel.forget()
+del asked[:]
+got = kernel.volume(parts.PartLibrary().shape(PART))
+check("and by this computer, for a file that does not say",
+      abs(got - want[0][0]) < 1e-6 and not asked, len(asked))
+kernel.sizes_given(new.shape, [[9, "volume", [1.0, [0, 0, 0]]],
+                               [0, "volume", [float("nan"), [0, 0, 0]]]])
+kernel._integrate = real
 
 print("round about")
 check("git's text folder leaves it out", not any(

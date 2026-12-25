@@ -8,6 +8,7 @@ algorithm return a null shape that explodes three calls later.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections import OrderedDict
 import os
@@ -621,12 +622,14 @@ def forget() -> None:
     _BOXES.clear()
     with _MEASURES_LOCK:
         _MEASURES.clear()
+        _KEPT_BY.clear()
 
 
 def _measured_pieces(shape: TopoDS_Shape) -> List[TopoDS_Shape]:
     if shape.ShapeType() == TopAbs_COMPOUND:
+        # one in a wrapper is that one: measured inside or out, it is known
         found = pieces(shape)
-        if len(found) > 1:
+        if found:
             return found
     return [shape]
 
@@ -654,8 +657,51 @@ def remember_measure(piece: TopoDS_Shape, what: str, answer) -> None:
         _keep_measure(piece, what, tuple(answer))
 
 
+# Pieces that are kept somewhere: hash -> (piece, who to tell its size).
+_KEPT_BY: "OrderedDict[int, Tuple[TopoDS_Shape, Callable]]" = OrderedDict()
+
+
+def sizes_known(shape: TopoDS_Shape) -> List[List[Any]]:
+    """What has been measured of a shape: [piece, what, answer] each."""
+    out: List[List[Any]] = []
+    for i, piece in enumerate(_measured_pieces(shape)):
+        for what in ("volume", "area"):
+            answer = _measured(piece, what)
+            if answer is not None:
+                out.append([i, what, answer])
+    return out
+
+
+def sizes_given(shape: TopoDS_Shape, sizes) -> None:
+    """Take what ``sizes_known`` said of this same shape as measured here.
+    It is only a memory: anything that does not read right is left."""
+    parts = _measured_pieces(shape)
+    for i, what, answer in sizes or []:
+        numbers = [answer[0]] + (list(answer[1]) if what == "volume" else [])
+        if not 0 <= i < len(parts) or what not in ("volume", "area") \
+                or len(numbers) != (4 if what == "volume" else 1) \
+                or not all(math.isfinite(n) for n in numbers):
+            continue
+        remember_measure(parts[i], what, (float(answer[0]),) if what == "area"
+                         else (float(answer[0]),
+                               tuple(float(n) for n in answer[1])))
+
+
+def tell_sizes(shape: TopoDS_Shape, told: Callable) -> None:
+    """``told(piece number, what, answer)`` whenever a piece of this shape
+    is measured from here on."""
+    with _MEASURES_LOCK:
+        for i, piece in enumerate(_measured_pieces(shape)):
+            _KEPT_BY[hash(piece)] = (piece, functools.partial(told, i))
+        while len(_KEPT_BY) > _MEASURES_KEEP:
+            _KEPT_BY.popitem(last=False)
+
+
 def _keep_measure(piece: TopoDS_Shape, what: str, answer) -> None:
     key = hash(piece)
+    keeper = _KEPT_BY.get(key)
+    if keeper is not None and keeper[0].IsEqual(piece):
+        keeper[1](what, answer)
     with _MEASURES_LOCK:
         _MEASURES.setdefault(key, []).append((piece, what, answer))
         _MEASURES.move_to_end(key)

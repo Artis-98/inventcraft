@@ -405,6 +405,29 @@ def _open(path: str, library) -> Optional[Any]:
 _MASSES: Dict[str, Any] = {}
 
 
+def weigh_together(shape, wait=None) -> int:
+    """Every different piece of an assembly that has not been measured,
+    measured on all cores at once; the list then only adds them up."""
+    from OCP.TopLoc import TopLoc_Location
+
+    from . import kernel, workers
+    if shape is None or shape.IsNull():
+        return 0
+    found: Dict[int, List[Any]] = {}
+    alone = []
+    for piece in kernel.pieces(shape):
+        piece = piece.Located(TopLoc_Location())
+        same = found.setdefault(hash(piece), [])
+        if not any(p.IsEqual(piece) for p in same):
+            same.append(piece)
+            alone.append(piece)
+    try:
+        return workers.measure(kernel.compound(alone), wait) \
+            if len(alone) > 1 else 0
+    except Exception:                                   # noqa: BLE001
+        return 0                        # one at a time then, as ever
+
+
 def mass_grams(path: str, library, density_of=None) -> Optional[float]:
     """What one of the file at ``path`` weighs, in grams, or None.
 

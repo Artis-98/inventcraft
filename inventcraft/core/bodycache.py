@@ -166,7 +166,37 @@ def load(key: str) -> Optional[TopoDS_Shape]:
     except OSError:
         pass
     _read_roles(target, shape)
+    _read_sizes(target, shape)
     return shape
+
+
+def _sizes_file(target: str) -> str:
+    return target[:-4] + ".sizes"
+
+
+def _read_sizes(target: str, shape: TopoDS_Shape) -> None:
+    """What the body was measured to be before, and from here on a line
+    more for whatever is measured of it: weighing a log with bark on it
+    takes seconds, and every parts list asked again."""
+    from . import kernel
+    side = _sizes_file(target)
+    try:
+        with open(side, encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    kernel.sizes_given(shape, [json.loads(line)])
+                except (ValueError, TypeError, IndexError):
+                    continue            # a line cut short
+    except OSError:
+        pass
+
+    def told(piece, what, answer) -> None:
+        try:
+            with open(side, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps([piece, what, answer]) + "\n")
+        except OSError:
+            pass
+    kernel.tell_sizes(shape, told)
 
 
 def _roles_file(target: str) -> str:
@@ -204,6 +234,14 @@ def store(key: str, shape: Optional[TopoDS_Shape]) -> bool:
     except Exception:
         return False
     _write_roles(target, shape)
+    try:
+        from . import kernel
+        known = kernel.sizes_known(shape)
+        with open(_sizes_file(target), "w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(one) + "\n" for one in known)
+    except OSError:
+        pass
+    _read_sizes(target, shape)
     return True
 
 
@@ -278,6 +316,10 @@ def prune(budget: int = BUDGET) -> int:
             if full.endswith(".bin"):
                 try:
                     os.remove(_roles_file(full))
+                except OSError:
+                    pass
+                try:
+                    os.remove(_sizes_file(full))
                 except OSError:
                     pass
         except OSError:

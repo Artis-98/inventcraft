@@ -1922,6 +1922,8 @@ def bom(ws: Workspace, doc: str = "", structure: str = "both",
                           "both")
     if d.occurrences and not any(o.shape is not None for o in d.occurrences):
         d.rebuild()
+    from ..core import bom as core_bom
+    core_bom.weigh_together(d.shape)
     out: Dict[str, Any] = {"doc": entry.handle, "revision": entry.revision}
     flat_map: Dict[str, Dict[str, Any]] = {}
     order: List[str] = []

@@ -138,11 +138,13 @@ check("viewport is ready", win.viewport._ready)
 check("sync_size is available and safe", win.viewport.sync_size() is None)
 win.resize(1100, 700)
 pump()
-size = win.viewport.view.Window().Size()
+# the window counts real pixels, the widget the screen's scaled ones
+ratio = win.viewport._occt_ratio()
+size = [v / ratio for v in win.viewport.view.Window().Size()]
 check("OCCT window follows the widget",
       abs(size[0] - win.viewport.width()) <= 2
       and abs(size[1] - win.viewport.height()) <= 2,
-      "occt %s vs widget %dx%d" % (size, win.viewport.width(),
+      "occt %s vs widget %dx%d" % (tuple(size), win.viewport.width(),
                                    win.viewport.height()))
 
 # ==========================================================================

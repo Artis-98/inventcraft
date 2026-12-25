@@ -249,6 +249,8 @@ def _results_info(ctx) -> Tuple[Dict[str, Any], Optional[TopoDS_Shape]]:
             # which feature made each face, or a reference to one would
             # have only its place to find it by
             "roles": [provenance.dump(b.shape) for b in bodies + quilts],
+            # and what is known of its size, slow to work out on a spline
+            "sizes": [kernel.sizes_known(b.shape) for b in bodies + quilts],
             "quilts": len(quilts),
             "sketches": {str(k): v.to_dict()
                          for k, v in ctx.sketches.items()},
@@ -296,6 +298,8 @@ def _take_results(info: Dict[str, Any], whole: TopoDS_Shape,
         from . import provenance
         for body, roles in zip(held, info.get("roles") or []):
             body.tags = provenance.restore(body.shape, roles)
+        for body, sizes in zip(held, info.get("sizes") or []):
+            kernel.sizes_given(body.shape, sizes)
         solids = len(held) - int(info.get("quilts") or 0)
         ctx.bodies, ctx.quilts = held[:solids], held[solids:]
         ctx.sketches = {int(k): Sketch.from_dict(v)

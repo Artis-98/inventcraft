@@ -826,7 +826,8 @@ def part_info(path: Optional[str]) -> Dict[str, Any]:
             if read(path).manifest.type == ASSEMBLY:
                 info = {"assembly": True}
             else:
-                d = Document.load(path)
+                # read, not built: only what it says of itself is wanted
+                d = Document.load(path, build=False)
                 info = {"material": d.material, "density": d.density,
                         "properties": dict(d.properties),
                         "spec": dict(d.standard_part or {}),
