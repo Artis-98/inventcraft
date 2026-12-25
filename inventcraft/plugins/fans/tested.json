@@ -12,5 +12,12 @@
   "on": "2026-12-24",
   "builders": 3,
   "tests": true
+ },
+ "0.6.7": {
+  "ok": true,
+  "plugin": "1.0",
+  "on": "2026-12-25",
+  "builders": 3,
+  "tests": true
  }
 }

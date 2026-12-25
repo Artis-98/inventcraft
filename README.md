@@ -7,9 +7,9 @@
 **Free, open source parametric CAD for people who make things.**<br>
 Sketch, model, assemble, simulate, draw, print and cut, in one desktop app, in your language.
 
-**New in 0.6.6: simulation for everyone.** Will it hold, how warm does it get,
-where does the air go, what does it do when you let go of it?
-[Everything it can work out](#simulation).
+**New in 0.6.7: big assemblies open fast, and unsaved work comes back after a
+crash.** Plus the simulations: will it hold, how warm does it get, where does
+the air go? [Everything it can work out](#simulation).
 
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
