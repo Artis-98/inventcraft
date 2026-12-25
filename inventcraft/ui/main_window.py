@@ -849,12 +849,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
         panel = sketch.add_panel("Create")
         self.tool_buttons: Dict[str, QtWidgets.QToolButton] = {}
-        self.line_button = panel.add_split(LINE_OPTIONS, "Chained lines (L)")
+        self.line_button = panel.add_split(LINE_OPTIONS, "Chained lines (L)",
+                                          brief=True)
 
         # circle and arc each one button with their variants behind it, as
         # Inventor has them; the button keeps the one last used
-        self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)")
-        self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)")
+        self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)",
+                                             brief=True)
+        self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)", brief=True)
         for split in (self.line_button, self.circle_button, self.arc_button):
             split.chosen.connect(self._tool_button)
             for key in split.keys:
@@ -864,7 +866,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # way Inventor groups them.  The button remembers the variant last
         # used, so the common two-point rectangle stays a single click.
         self.rect_button = panel.add_split(RECT_OPTIONS,
-                                           "Rectangles, slots and polygons")
+                                           "Rectangles, slots and polygons",
+                                           brief=True)
         self.rect_button.chosen.connect(self.set_sketch_tool)
         for key in self.rect_button.keys:
             self.tool_buttons[key] = self.rect_button
@@ -917,7 +920,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "held symmetric to it").clicked.connect(
             lambda: open_pattern(self, "mirror"))
 
+        # a grid of icons, as Inventor's: the signs are the ones drawn on the
+        # sketch, and in words it was the widest group of all.  With only
+        # the few of the Simple level there is room for the words
         panel = sketch.add_panel("Constrain")
+        panel.icons_past = 6
         btn = panel.add_big("dimension", "Dimension",
                             "Add a driving dimension (D)", checkable=True)
         btn.clicked.connect(lambda _=False: self._tool_button("dimension"))
@@ -943,7 +950,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # works either way round: pick geometry first, or the constraint
             b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
 
-        panel.add_small("c_coincident", "Check Profile",
+        panel.add_small("sk_check", "Check Profile",
                         "Find open ends and preview joins before adding constraints"
                         ).clicked.connect(self.check_sketch_profile)
         panel = sketch.add_panel("Insert")

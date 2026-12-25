@@ -161,8 +161,8 @@ pump()
 check("picking one fires it", picked == ["slot_arc_centre"], picked)
 check("the button moves to it", button.current == "slot_arc_centre",
       button.current)
-check("the caption says which", "Center Point Arc" in button.text(),
-      button.text())
+check("the tip says which", "Center Point Arc" in button.toolTip()
+      and button.text() == "Slot", (button.toolTip(), button.text()))
 check("and the editor is actually on that tool",
       ed.tool == "slot_arc_centre", ed.tool)
 check("the button is lit", button.isChecked())

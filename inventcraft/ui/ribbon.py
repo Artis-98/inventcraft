@@ -473,12 +473,16 @@ class RibbonSplitButton(RibbonButton):
     chosen = QtCore.Signal(str)
 
     def __init__(self, options, tip: str = "", parent=None,
-                 toggles: bool = False) -> None:
+                 toggles: bool = False, brief: bool = False) -> None:
         """``options`` is a list of (key, icon name, title, subtitle), and
         after them how the list words it, when that is longer than a
         caption can be.  One that ``toggles`` stays down while it is on: a
-        click lets it up and says "" was chosen, or puts it down again."""
+        click lets it up and says "" was chosen, or puts it down again.
+        A ``brief`` one is captioned by the title alone, as Inventor's
+        drawing tools are: Circle and not Circle Center Point, which made
+        four of them as wide as seven.  Its tip has the variant."""
         first = options[0]
+        self.brief = brief
         self.toggles = toggles
         super().__init__(first[1], first[2], tip, True, parent)
         self.options = list(options)
@@ -522,12 +526,12 @@ class RibbonSplitButton(RibbonButton):
             self.setIcon(icons.icon(icon_name, 26))
             # the caption is the variant, because "Rectangle" alone does not
             # say which of the four is armed
-            self.setText(title + chr(10) + subtitle)
-            self.setToolTip("%s - %s" % (title, subtitle))
+            self.setText(title if self.brief else title + chr(10) + subtitle)
+            self.setToolTip(" - ".join(w for w in (title, subtitle) if w))
             # as wide as the variant's words need, the arrow beside them:
             # at a fixed 108 "Component (P)" lost its caption to its icon
             self.setMaximumWidth(min(160, max(
-                108, self.sizeHint().width() + 2)))
+                0 if self.brief else 108, self.sizeHint().width() + 2)))
             return
 
 
@@ -563,6 +567,14 @@ class RibbonPanel(QtWidgets.QWidget):
         # left out by the workspace, whatever the document would show
         self.withheld = False
         self._wanted = True
+        # with more small buttons than this it is icons at any width; None
+        # keeps the words while there is room
+        self.icons_past: Optional[int] = None
+
+    def icons_only(self) -> bool:
+        """Is this group a grid of icons even with room for its words?"""
+        return self.icons_past is not None and sum(
+            not b.left_out for b in self.small_buttons()) > self.icons_past
 
     def setVisible(self, on: bool) -> None:              # noqa: N802
         self._wanted = bool(on)
@@ -624,11 +636,11 @@ class RibbonPanel(QtWidgets.QWidget):
         self.body.addWidget(btn, 0, QtCore.Qt.AlignTop)
         return btn
 
-    def add_split(self, options, tip: str = "",
-                  toggles: bool = False) -> "RibbonSplitButton":
+    def add_split(self, options, tip: str = "", toggles: bool = False,
+                  brief: bool = False) -> "RibbonSplitButton":
         """A big button whose arrow opens a list of variants."""
         self._column = None
-        btn = RibbonSplitButton(options, tip, self, toggles)
+        btn = RibbonSplitButton(options, tip, self, toggles, brief)
         self.body.addWidget(btn, 0, QtCore.Qt.AlignTop)
         return btn
 
@@ -705,7 +717,7 @@ class RibbonTab(QtWidgets.QWidget):
         try:
             room = self.width()
             for panel in self.panels:
-                panel.set_compact(False)
+                panel.set_compact(panel.icons_only())
             order = sorted((p for p in self.panels if p.small_buttons()),
                            key=lambda p: -len(p.small_buttons()))
             for panel in order:

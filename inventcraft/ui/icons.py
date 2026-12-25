@@ -314,6 +314,16 @@ def _i_trim(p):
     p.drawLine(QtCore.QPointF(19.5, 14), QtCore.QPointF(14.5, 19))
 
 
+def _i_sk_check(p):
+    # an outline with an end left open, and the tick over it
+    _pen(p, _LINE, 1.6)
+    p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*q) for q in (
+        (12.0, 19.5), (4.5, 19.5), (4.5, 5.0), (19.0, 5.0), (19.0, 9.0))]))
+    _pen(p, _ACCENT, 2.0)
+    p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*q) for q in (
+        (12.0, 15.0), (15.0, 18.5), (21.0, 11.5))]))
+
+
 def _i_offset(p):
     _pen(p, _LINE, 1.8)
     p.drawRect(QtCore.QRectF(7, 8, 10, 8))
@@ -1535,6 +1545,7 @@ PAINTERS: Dict[str, Callable[[QtGui.QPainter], None]] = {
     "wireframe": _i_wireframe, "section": _i_section, "ortho": _i_ortho,
     "grid": _i_grid, "finish": _i_finish, "cancel": _i_cancel,
     "select": _i_select, "material": _i_material,
+    "sk_check": _i_sk_check,
     "c_coincident": _i_c_coincident, "c_horizontal": _i_c_horizontal,
     "c_vertical": _i_c_vertical, "c_parallel": _i_c_parallel,
     "c_collinear": _i_c_collinear,
