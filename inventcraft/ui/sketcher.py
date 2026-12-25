@@ -5111,6 +5111,8 @@ class SketchEditor(QtCore.QObject):
         return self.sketch.plane.to_3d(uv[0], uv[1])
 
     def render(self) -> None:
+        # drawn at the scale the view has now: none owed for a zoom before
+        self._rescale.stop()
         vp = self.viewport
         vp.clear_overlay()
         self._dim_labels = {}
