@@ -746,7 +746,7 @@ class Viewport(QtWidgets.QWidget):
             cube.SetBoxEdgeGap(0.0)
             cube.SetTextColor(_col(C.cube_text))
             cube.SetFont(TCollection_AsciiString(view_font(heavier=True)))
-            cube.SetFontHeight(12.0 * ratio)
+            cube.SetFontHeight(self._name_cube_faces(cube) * ratio)
             for style in (cube.BoxSideStyle(), cube.BoxEdgeStyle(),
                           cube.BoxCornerStyle()):
                 style.SetTransparency(1.0)
@@ -773,6 +773,27 @@ class Viewport(QtWidgets.QWidget):
             self._cube_areas = []
         self._make_cube_buttons()
         self.orient_cube()
+
+    @staticmethod
+    def _name_cube_faces(cube: AIS_ViewCube) -> float:
+        """The faces' names in the window's language, and the height that
+        has the longest of them fit: one for all six, as on Inventor's."""
+        from . import i18n
+        # "Back" alone is also the button that goes back, so the two that
+        # the window has no other use for have entries of their own
+        names = {"V3d_Yneg": "Front", "V3d_Ypos": "BACK",
+                 "V3d_Zpos": "Top", "V3d_Zneg": "BOTTOM",
+                 "V3d_Xneg": "Left", "V3d_Xpos": "Right"}
+        font = QtGui.QFont(view_font(heavier=True))
+        font.setPixelSize(100)
+        metrics = QtGui.QFontMetricsF(font)
+        widest = 0.0
+        for side, name in names.items():
+            shown = i18n.tr(name).upper()
+            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, side),
+                                 TCollection_AsciiString(shown))
+            widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
+        return min(12.0, 0.84 * CUBE_SIDE / max(widest, 1.0))
 
     @staticmethod
     def _cube_material(value: str) -> Graphic3d_MaterialAspect:
