@@ -122,10 +122,11 @@ prefs.prefs().language = "en"
 
 print("six languages, every table the same size")
 langs = i18n.languages()
-check("German, French, Spanish, Polish and Czech offered",
-      all(c in langs for c in ("de", "fr", "es", "pl", "cs")), langs)
+check("German, French, Spanish, Polish, Czech and Portuguese offered",
+      all(c in langs for c in ("de", "fr", "es", "pl", "cs",
+                                 "pt_BR")), langs)
 sizes = {}
-for code in ("de", "fr", "es", "pl", "cs"):
+for code in ("de", "fr", "es", "pl", "cs", "pt_BR"):
     i18n.load(code)
     sizes[code] = len(i18n._table)
 check("each has as many entries as German",
