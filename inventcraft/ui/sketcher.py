@@ -295,6 +295,10 @@ class SketchEditor(QtCore.QObject):
         # the picks that produced _dim_target, kept so a further pick can
         # reconsider what is being measured instead of placing the label
         self._dim_picks: List[Tuple[str, int]] = []
+        # a dimension put down and waiting for its value: (target, offset),
+        # kept on screen while the value box is open
+        self._dim_placed: Optional[Tuple[Dict[str, Any],
+                                         Tuple[float, float]]] = None
         self._dim_offset: Tuple[float, float] = (0.0, 0.0)
         # whether a first dimension may scale the sketch, which the window
         # allows while there is no body yet
@@ -402,6 +406,7 @@ class SketchEditor(QtCore.QObject):
         self._chain_from = None
         self._dim_target = None
         self._dim_picks = []
+        self._dim_placed = None
         self.set_tool("select")
         self.viewport.grid_unit = self.units
         self.viewport.enter_plane_mode(sketch.plane, self.grid_step,
@@ -439,6 +444,7 @@ class SketchEditor(QtCore.QObject):
         self._pending = []
         self._dim_target = None
         self._dim_picks = []
+        self._dim_placed = None
         self.live.dismiss()
         self.value_popup.hide()
         self.viewport.leave_plane_mode()
@@ -507,6 +513,7 @@ class SketchEditor(QtCore.QObject):
         self._offset_chain = None
         self._dim_target = None
         self._dim_picks = []
+        self._dim_placed = None
         self.live.dismiss()
         self.viewport.clear_preview()
         if tool == "offset" and self.sketch is not None and self.selected_entities:
@@ -575,6 +582,7 @@ class SketchEditor(QtCore.QObject):
         self._pending_constraint = None
         self._dim_target = None
         self._dim_picks = []
+        self._dim_placed = None
         self.live.dismiss()
         self.viewport.clear_preview()
         self.constraint_armed.emit("")
@@ -1469,6 +1477,7 @@ class SketchEditor(QtCore.QObject):
         self._pending = []
         self._dim_target = None
         self._dim_picks = []
+        self._dim_placed = None
         self.clear_selection()
         self.solve()
         self.render()
@@ -3591,6 +3600,7 @@ class SketchEditor(QtCore.QObject):
             # a click clear of the geometry: put the label there
             self._dim_offset = self._dimension_offset(self._dim_target, point)
             target = self._dim_target
+            self._dim_placed = (target, self._dim_offset)
             self._ask_value(
                 self._shown(target["kind"], target["current"]),
                 lambda text, t=target, off=self._dim_offset:
@@ -4172,15 +4182,23 @@ class SketchEditor(QtCore.QObject):
         apply = self._value_apply
         self._value_apply = None
         self._editing_dimension = None
+        self._drop_placed()
         if apply is not None:
             apply(text)
         self.viewport.setFocus()
+
+    def _drop_placed(self) -> None:
+        """Take away the dimension that was waiting for its value."""
+        if self._dim_placed is not None:
+            self._dim_placed = None
+            self.viewport.clear_preview()
 
     def _value_cancelled(self) -> None:
         self._value_apply = None
         self._editing_dimension = None
         self._dim_target = None
         self._dim_picks = []
+        self._dim_placed = None
         self.viewport.clear_preview()
         self.viewport.setFocus()
         self.render()
@@ -5596,6 +5614,10 @@ class SketchEditor(QtCore.QObject):
             vp.redraw()
             return
 
+        if self._dim_placed is not None and self.value_popup.isVisible():
+            # put down, its value being typed: it stays where it was put
+            self._preview_dimension(*self._dim_placed)
+
         if self._box_start is not None and self._box_end is not None:
             self._preview_box()
             vp.redraw()
@@ -5767,9 +5789,11 @@ class SketchEditor(QtCore.QObject):
             if edge is not None:
                 edge.SetZLayer(vp.TOPMOST_LAYER)
 
-    def _preview_dimension(self) -> None:
-        """Show the dimension following the cursor before it is placed."""
-        target = self._dim_target
+    def _preview_dimension(self, target=None, offset=None) -> None:
+        """Show the dimension following the cursor before it is placed, or
+        the one given, put down at ``offset``."""
+        if target is None:
+            target, offset = self._dim_target, self._dim_offset
         if target is None:
             return
         ghost = Constraint(id=-1, kind=target["kind"],
@@ -5777,7 +5801,7 @@ class SketchEditor(QtCore.QObject):
                            entities=list(target["entities"]),
                            value=target["current"],
                            flip=bool(target.get("flip")))
-        self._render_dimension(ghost, self._dim_offset, preview=True)
+        self._render_dimension(ghost, offset, preview=True)
 
     def _preview_circle(self, centre, radius, colour) -> None:
         if radius < 1e-7:
