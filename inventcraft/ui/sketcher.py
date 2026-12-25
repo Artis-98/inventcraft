@@ -248,6 +248,15 @@ def _auto_hv() -> bool:
     from ..core import prefs as user_prefs
     return user_prefs.prefs().auto("hv")
 
+def sketch_corners(sketch) -> List[Tuple[float, float, float]]:
+    """The corners of everything drawn on a sketch, in space."""
+    if sketch is None or not sketch.entities:
+        return []
+    umin, vmin, umax, vmax = sketch.bounds()
+    return [sketch.plane.to_3d(u, v) for u in (umin, umax)
+            for v in (vmin, vmax)]
+
+
 class SketchEditor(QtCore.QObject):
     """Drives sketch creation and editing in the viewport."""
 
@@ -413,12 +422,7 @@ class SketchEditor(QtCore.QObject):
 
     def _fit_points(self) -> List[Tuple[float, float, float]]:
         """The corners of everything drawn on the sketch, in space."""
-        s = self.sketch
-        if s is None or not s.entities:
-            return []
-        umin, vmin, umax, vmax = s.bounds()
-        return [s.plane.to_3d(u, v) for u in (umin, umax)
-                for v in (vmin, vmax)]
+        return sketch_corners(self.sketch)
 
     def end(self) -> None:
         if self.form is not None:
