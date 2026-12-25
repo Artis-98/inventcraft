@@ -4350,6 +4350,27 @@
 "circular edge": "круглая кромка",
 "straight edge": "прямая кромка",
 "vertex": "вершина",
-"Other part": "Другая деталь"
+"Other part": "Другая деталь",
+"Copy unsaved work every": "Копировать несохранённую работу каждые",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "Несохранённая работа копируется с этим интервалом и предлагается при следующем запуске, если InventCraft или компьютер аварийно завершит работу. Ваши файлы не затрагиваются.",
+"Unsaved Work": "Несохранённая работа",
+"Unsaved work found": "Найдена несохранённая работа",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft хранит копию несохранённой работы, пока вы чертите. Частота задаётся в настройках.",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "В прошлый раз InventCraft завершился неправильно. Это не было сохранено. «Открыть» вернёт всё как было; сохранённые файлы не изменятся, пока вы не сохраните.",
+"Delete All": "Удалить всё",
+"Let go of this work for good": "Отказаться от этой работы навсегда",
+"Not Now": "Не сейчас",
+"Keep it, and ask again next time": "Оставить и спросить в следующий раз",
+"Never saved to a file": "Никогда не сохранялось в файл",
+"Delete this unsaved work? It cannot be brought back.": "Удалить эту несохранённую работу? Вернуть её будет нельзя.",
+"This could not be brought back, and is kept:\n\n%s": "Это не удалось вернуть, копия сохранена:\n\n%s",
+"just now": "только что",
+"%d min ago": "%d мин назад",
+"%d h ago": "%d ч назад",
+"kept %s": "скопировано %s",
+"kept %s, InventCraft closed again while opening it": "скопировано %s, при открытии InventCraft снова закрылся",
+"kept %s, the file was saved after this": "скопировано %s, файл был сохранён позже",
+"kept %s, never saved": "скопировано %s, никогда не сохранялось",
+"ATV log trailer designed in InventCraft": "Прицеп для брёвен к квадроциклу, спроектирован в InventCraft"
 }
 }

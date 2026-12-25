@@ -23,6 +23,7 @@ import numpy as np
 from . import motion_solver as ms
 
 STEP = 1 / 125.0                        # s
+LONG = 1 / 60.0                         # s, a step when it is behind
 EVERY = 1 / 60.0                        # s between two pictures sent
 SETTLES = 0.35                          # of its speed is lost in a second
 BEHIND = 0.05                           # s it may be late before it slows
@@ -41,7 +42,7 @@ class Engine:
         self.floor, self.world.floor = self.world.floor, None
         self.all_pairs = [tuple(p) for p in job.get("pairs", [])]
         self.folder = folder
-        self.paused, self.thin = False, 1.0
+        self.paused = False
         self.weight = float(self.world.mass[~self.world.fixed].sum()) * G
         if job.get("floor_on"):
             self.set_floor(True)
@@ -57,8 +58,6 @@ class Engine:
                     self.world.skins[i] = ms.Skin(
                         data["p%d" % i] - self.world.start[i],
                         data["t%d" % i], True)
-        self.thin = min((s.thin for s in self.world.skins
-                         if s is not None), default=1.0)
         self.world.measure()
 
     def touch(self, on: bool) -> None:
@@ -125,13 +124,15 @@ class Engine:
             return False
         return True
 
-    def step(self) -> None:
+    def step(self, behind: bool = False) -> None:
+        """``behind``: it does not keep up, so longer steps while nothing
+        goes fast, rather than slow motion."""
         w = self.world
         spin = float(np.linalg.norm(w.w, axis=1).max(initial=0.0))
-        h = min(STEP, 0.12 / max(spin, 1e-9))
+        h = min(LONG if behind else STEP, 0.12 / max(spin, 1e-9))
         if (w.pairs or w.floor is not None) and w.near < 3 * h:
             # not through a thin one between two steps
-            h = min(h, max(STEP / 6, 0.55 * self.thin / max(w.quick, 1e-9)))
+            h = min(h, max(STEP / 6, 0.55 / max(w.rush, 1e-9)))
         h = w.go(h)
         # air and joints: it comes to rest in the end
         keep = math.exp(-SETTLES * h * (6.0 if w.hand is not None else 1.0))
@@ -171,7 +172,7 @@ def serve(folder: str, job: Dict[str, Any]) -> Dict[str, Any]:
                     began += late - BEHIND
                 was = engine.world.t
                 try:
-                    engine.step()
+                    engine.step(late > BEHIND / 2)
                 except RuntimeError:
                     engine.world.v[:] = engine.world.w[:] = 0.0
                     engine.world._K = None

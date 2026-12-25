@@ -4350,6 +4350,27 @@
 "circular edge": "圆形边",
 "straight edge": "直边",
 "vertex": "顶点",
-"Other part": "另一个零件"
+"Other part": "另一个零件",
+"Copy unsaved work every": "自动备份未保存工作的间隔",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "未保存的工作会按此间隔备份，如果 InventCraft 或电脑意外关闭，下次启动时可以恢复。您自己的文件不会被改动。",
+"Unsaved Work": "未保存的工作",
+"Unsaved work found": "发现未保存的工作",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "绘图时 InventCraft 会保留未保存工作的副本。间隔可在首选项中设置。",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "InventCraft 上次没有正常关闭。以下内容尚未保存。点击“打开”可恢复原状；在您保存之前，已保存的文件不会改变。",
+"Delete All": "全部删除",
+"Let go of this work for good": "永久放弃这些工作",
+"Not Now": "以后再说",
+"Keep it, and ask again next time": "保留，下次再询问",
+"Never saved to a file": "从未保存为文件",
+"Delete this unsaved work? It cannot be brought back.": "删除这些未保存的工作？删除后无法恢复。",
+"This could not be brought back, and is kept:\n\n%s": "以下内容无法恢复，副本已保留：\n\n%s",
+"just now": "刚刚",
+"%d min ago": "%d 分钟前",
+"%d h ago": "%d 小时前",
+"kept %s": "备份于 %s",
+"kept %s, InventCraft closed again while opening it": "备份于 %s，打开时 InventCraft 再次关闭",
+"kept %s, the file was saved after this": "备份于 %s，此后文件已保存",
+"kept %s, never saved": "备份于 %s，从未保存",
+"ATV log trailer designed in InventCraft": "用 InventCraft 设计的 ATV 原木拖车"
 }
 }

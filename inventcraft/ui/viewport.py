@@ -333,6 +333,12 @@ class Viewport(QtWidgets.QWidget):
         self._arm_timer.setSingleShot(True)
         self._arm_timer.setInterval(0)
         self._arm_timer.timeout.connect(self._arm_some)
+        # textures still to be laid on, and the one being laid
+        self._texture_waiting: List[Any] = []
+        self._texture_doing = None
+        self._texture_timer = QtCore.QTimer(self)
+        self._texture_timer.setSingleShot(True)
+        self._texture_timer.timeout.connect(self._lay_some)
         # set while a rebuild runs in a worker: the view still pans,
         # orbits and zooms, but a click does not select or open a menu
         self.busy = False
@@ -1193,7 +1199,8 @@ class Viewport(QtWidgets.QWidget):
                            in self._look_pieces(item["shape"], item["looks"])]
             elif item.get("appearance") is not None:
                 wanted.append((item["shape"], item["appearance"], oid))
-        self._set_textures("components", wanted)
+        self._set_textures("components", wanted, patient=getattr(
+            self, "_section_def", None) is None)
         self._apply_selection_mode()
         if getattr(self, "_section_def", None) is not None:
             # shown again while a section is on: cut again, part by part
@@ -2762,6 +2769,7 @@ class Viewport(QtWidgets.QWidget):
         """Another body for one component, everything else about it kept:
         a sub-assembly with something moved inside it."""
         ais = self._component_ais.get(int(occurrence_id))
+        self._finish_textures()
         if not self._ready or ais is None or shape is None:
             return False
         mesh.mesh_all([shape])
@@ -3654,7 +3662,47 @@ class Viewport(QtWidgets.QWidget):
     # a see-through body, where its colour already says what it is
     TEXTURE_MODES = ("shaded", "shaded_edges", "realistic")
 
-    def _set_textures(self, owner: str, wanted) -> None:
+    # how long an assembly may keep its first picture waiting for textures,
+    # and how much of a frame laying the rest takes after that
+    TEXTURES_NOW = 0.6
+    TEXTURES_SLICE = 0.03
+
+    def _lay_some(self) -> None:
+        """A few more textures, for as long as a frame lasts."""
+        if not self._ready or not (self._texture_waiting
+                                   or self._texture_doing):
+            return
+        if getattr(self, "_moving", False):
+            self._texture_timer.start(120)      # not while it is turned
+            return
+        end = time.perf_counter() + self.TEXTURES_SLICE
+        while time.perf_counter() < end:
+            if self._texture_doing is None:
+                if not self._texture_waiting:
+                    break
+                self._texture_doing = self._texture_waiting.pop(0)
+            try:
+                next(self._texture_doing)
+            except StopIteration:
+                self._texture_doing = None
+        more = bool(self._texture_waiting or self._texture_doing)
+        now = time.perf_counter()
+        if not more or now - getattr(self, "_texture_drawn", 0.0) > 0.5:
+            self._texture_drawn = now
+            self.request_frame()
+        if more:
+            self._texture_timer.start(0)
+
+    def _finish_textures(self) -> None:
+        """All of them on now, for a picture that has to be complete."""
+        self._texture_timer.stop()
+        doing, waiting = self._texture_doing, self._texture_waiting
+        self._texture_doing, self._texture_waiting = None, []
+        for steps in ([doing] if doing is not None else []) + waiting:
+            texturing.whole(steps)
+
+    def _set_textures(self, owner: str, wanted,
+                      patient: bool = False) -> None:
         """Lay the textures of these (shape, appearance) pairs over them,
         replacing what ``owner`` ("model" or "components") had before.
 
@@ -3662,7 +3710,18 @@ class Viewport(QtWidgets.QWidget):
         as the face is wide over the appearance's tile size.  On an upright
         face the picture is stood the right way up, so bricks lie in
         courses whichever way the face was modelled.
+
+        ``patient``: what takes long is laid on after the picture is up,
+        a little at a time.
         """
+        if self._texture_doing is not None or self._texture_waiting:
+            if owner == "components":
+                # asked for afresh: what was still to come is stale
+                self._texture_timer.stop()
+                self._texture_doing, self._texture_waiting = None, []
+            else:
+                self._finish_textures()
+        upto = time.perf_counter() + self.TEXTURES_NOW
         from OCP.TopLoc import TopLoc_Location
         from ..core import materials
         held = getattr(self, "_textures", None)
@@ -3741,21 +3800,43 @@ class Viewport(QtWidgets.QWidget):
                     if not self.context.IsDisplayed(ais):
                         self.context.Display(ais, False)
                         self.context.Deactivate(ais)
-            elif pair:
-                drawn = [self._relief(shape, faces, appearance, pair)]
             else:
-                drawn = [self._textured_face(f, path, scale) for f in faces]
-            drawn = [ais for ais in drawn if ais is not None]
-            out += drawn
-            now_laid.append((shape, what, drawn))
-            if oid is not None and drawn:
+                drawn = None
+
+            def lay(shape=shape, faces=faces, look=appearance, pair=pair,
+                    path=path, scale=scale, what=what, oid=oid, nth=order.get(
+                        i), drawn=drawn, late=False):
+                if drawn is None and pair:
+                    drawn = [(yield from self._relief_steps(
+                        shape, faces, look, pair))]
+                elif drawn is None:
+                    drawn = []
+                    for f in faces:
+                        drawn.append(self._textured_face(f, path, scale))
+                        yield
+                drawn = [ais for ais in drawn if ais is not None]
+                out.extend(drawn)
+                now_laid.append((shape, what, drawn))
+                if oid is None or not drawn:
+                    return
                 by_id.setdefault(oid, []).extend(drawn)
                 where = shape.Location()
                 # relief is made where the part was drawn, and moved
                 laid_at = TopLoc_Location() if pair and _movable(where) \
                     else where
                 parts.setdefault(oid, []).append(
-                    [order[i], laid_at, where, drawn])
+                    [nth, laid_at, where, drawn])
+                if late:
+                    # gone along with its component meanwhile, or faded
+                    self._place_textures(oid)
+                    if id(self._component_ais.get(oid)) in getattr(
+                            self, "_faded", {}):
+                        for ais in drawn:
+                            self.context.Erase(ais, False)
+            if patient and drawn is None and time.perf_counter() > upto:
+                self._texture_waiting.append(lay(late=True))
+            else:
+                texturing.whole(lay())
         staying = {id(ais) for ais in out}
         for ais in old:
             if id(ais) not in staying:
@@ -3765,6 +3846,8 @@ class Viewport(QtWidgets.QWidget):
         if owner == "components":
             for oid in parts:
                 self._place_textures(oid)
+        if self._texture_waiting:
+            self._texture_timer.start(0)
         self.redraw()
 
     def preview_appearance(self, name: str, look) -> None:
@@ -3807,7 +3890,7 @@ class Viewport(QtWidgets.QWidget):
                 self._set_textures(owner, fresh)
         self.redraw()
 
-    def _relief(self, shape, faces, look, pair):
+    def _relief_steps(self, shape, faces, look, pair):
         """A body with its picture turned or its relief on it."""
         try:
             images = getattr(self, "_texture_images", None)
@@ -3834,8 +3917,8 @@ class Viewport(QtWidgets.QWidget):
             kept = next((m for s, m in meshes.get(key, ())
                          if s.IsEqual(own)), None)
             if kept is None:
-                kept = texturing.mesh(kernel.faces(own), look, pair[2],
-                                      extents)
+                kept = yield from texturing.mesh_steps(
+                    kernel.faces(own), look, pair[2], extents)
                 if kept is None:
                     return None
                 meshes.setdefault(key, []).append((own, kept))
@@ -4924,6 +5007,7 @@ class Viewport(QtWidgets.QWidget):
 
     def _show_textures(self, shown: bool) -> None:
         """The finishes laid over the faces, away with what they are on."""
+        self._finish_textures()
         for some in (getattr(self, "_textures", None) or {}).values():
             for ais in some:
                 try:
@@ -5336,6 +5420,7 @@ class Viewport(QtWidgets.QWidget):
         """The section on each part apart: the same plane, but the hatch
         turned the other way on every other part and its spacing varied,
         as Inventor tells the parts of an assembly section apart."""
+        self._finish_textures()
         self._drop_part_cuts()
         held = getattr(self, "_section_def", None)
         if held is None:
@@ -6068,6 +6153,7 @@ class Viewport(QtWidgets.QWidget):
         corner axes, as a document's own picture wants: the model alone."""
         if not self._ready:
             return False
+        self._finish_textures()
         if not clean:
             self.view.Redraw()
             return bool(self.view.Dump(path))
@@ -6109,6 +6195,7 @@ class Viewport(QtWidgets.QWidget):
         from .quick_scene import scene as temporary_scene, perspective, textures
         if not self._ready:
             return False
+        self._finish_textures()
         with perspective(self, fov), temporary_scene(self, scene, floor, rotation, exposure), \
                 textures(self, bump, bump_map):
 

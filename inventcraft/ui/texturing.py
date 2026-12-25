@@ -261,8 +261,9 @@ def lifted(face, far: float):
     return own
 
 
-def mesh(faces, look, size: float, extents):
-    """Faces as one lot of triangles; None when there are none."""
+def mesh_steps(faces, look, size: float, extents):
+    """Faces as one lot of triangles, stopping for breath after each;
+    comes to None when there are none."""
     from OCP.Graphic3d import Graphic3d_ArrayOfTriangles
     parts = []
     for face, extent in zip(faces, extents):
@@ -274,6 +275,7 @@ def mesh(faces, look, size: float, extents):
             continue                # a face without a proper surface
         if part is not None and part[1]:
             parts.append(part)
+        yield
     if not parts:
         return None
     out = Graphic3d_ArrayOfTriangles(
@@ -287,6 +289,19 @@ def mesh(faces, look, size: float, extents):
             out.AddEdges(a + start, b + start, d + start)
         start += len(corners)
     return out
+
+
+def whole(steps):
+    """What a thing done in steps comes to, done in one go."""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as end:
+            return end.value
+
+
+def mesh(faces, look, size: float, extents):
+    return whole(mesh_steps(faces, look, size, extents))
 
 
 def _image(path: str, normal: bool, cache: dict):

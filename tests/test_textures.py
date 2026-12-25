@@ -211,5 +211,37 @@ pump(10)
 check("laid again they are still where the wall was moved to",
       at() == [(0.0, 0.0, 500.0)] * 2, at())
 
+print("an assembly too big for all of them at once")
+vp.set_display_mode("shaded_edges")
+vp._finish_textures()
+was = corners()
+vp.TEXTURES_NOW = -1.0
+vp._relief_meshes = None
+vp._set_textures("components", [])
+win.assembly_ui.rebuild()
+check("the picture is up before they are laid",
+      len(vp._texture_waiting) == 3 and not vp._textures["components"],
+      (len(vp._texture_waiting), len(vp._textures["components"])))
+vp.move_component(oid, t)
+pump(60)
+check("they come by themselves", not vp._texture_waiting
+      and vp._texture_doing is None and len(vp._textures["components"]) == 3,
+      len(vp._textures["components"]))
+check("and where their part has been moved to meanwhile", len(corners()) == 2
+      and all(abs(a - b) < 1.0 for c, d in zip(corners(), was)
+              for a, b in zip(c, d)), (corners(), was))
+vp._relief_meshes = None
+vp._set_textures("components", [])
+win.assembly_ui.rebuild()
+vp.grab_image(os.path.join(WORK, "all.png"))
+check("a picture saved of it has them all",
+      not vp._texture_waiting and len(vp._textures["components"]) == 3)
+vp._relief_meshes = None
+vp._set_textures("components", [])
+win.assembly_ui.rebuild()
+vp._set_textures("components", [])
+check("none come after they are called off", not vp._texture_waiting
+      and not vp._textures["components"])
+
 print("FAILED: %s" % FAILS if FAILS else "ALL PASS")
 os._exit(1 if FAILS else 0)

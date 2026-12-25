@@ -4350,6 +4350,27 @@
 "circular edge": "krawędź kołowa",
 "straight edge": "krawędź prosta",
 "vertex": "wierzchołek",
-"Other part": "Druga część"
+"Other part": "Druga część",
+"Copy unsaved work every": "Kopiuj niezapisaną pracę co",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "Niezapisana praca jest kopiowana tak często i proponowana przy następnym uruchomieniu, jeśli InventCraft lub komputer przestanie działać. Twoje własne pliki nie są ruszane.",
+"Unsaved Work": "Niezapisana praca",
+"Unsaved work found": "Znaleziono niezapisaną pracę",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft przechowuje kopię niezapisanej pracy podczas rysowania. Częstotliwość ustawia się w Preferencjach.",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "InventCraft nie zamknął się ostatnio poprawnie. To nie zostało zapisane. Otwórz przywraca to w takim stanie, w jakim było; zapisane pliki nie zmienią się, dopóki nie zapiszesz.",
+"Delete All": "Usuń wszystko",
+"Let go of this work for good": "Porzuć tę pracę na stałe",
+"Not Now": "Nie teraz",
+"Keep it, and ask again next time": "Zachowaj i zapytaj ponownie następnym razem",
+"Never saved to a file": "Nigdy nie zapisano do pliku",
+"Delete this unsaved work? It cannot be brought back.": "Usunąć tę niezapisaną pracę? Nie będzie można jej przywrócić.",
+"This could not be brought back, and is kept:\n\n%s": "Tego nie udało się przywrócić, kopia zostaje:\n\n%s",
+"just now": "przed chwilą",
+"%d min ago": "%d min temu",
+"%d h ago": "%d godz. temu",
+"kept %s": "skopiowano %s",
+"kept %s, InventCraft closed again while opening it": "skopiowano %s, InventCraft znów się zamknął przy otwieraniu",
+"kept %s, the file was saved after this": "skopiowano %s, plik zapisano później",
+"kept %s, never saved": "skopiowano %s, nigdy nie zapisano",
+"ATV log trailer designed in InventCraft": "Przyczepa do drewna za quad zaprojektowana w InventCraft"
 }
 }

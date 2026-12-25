@@ -4350,6 +4350,27 @@
 "circular edge": "runde Kante",
 "straight edge": "gerade Kante",
 "vertex": "Ecke",
-"Other part": "Anderes Teil"
+"Other part": "Anderes Teil",
+"Copy unsaved work every": "Ungespeicherte Arbeit sichern alle",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "Nicht gespeicherte Arbeit wird so oft gesichert und beim nächsten Start angeboten, falls InventCraft oder der Computer abstürzt. Ihre eigenen Dateien bleiben unberührt.",
+"Unsaved Work": "Ungespeicherte Arbeit",
+"Unsaved work found": "Ungespeicherte Arbeit gefunden",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft sichert ungespeicherte Arbeit, während Sie zeichnen. Wie oft, legen die Einstellungen fest.",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "InventCraft wurde beim letzten Mal nicht richtig beendet. Dies war nicht gespeichert. Öffnen stellt es wieder her; Ihre gespeicherten Dateien ändern sich erst, wenn Sie speichern.",
+"Delete All": "Alle löschen",
+"Let go of this work for good": "Diese Arbeit endgültig verwerfen",
+"Not Now": "Nicht jetzt",
+"Keep it, and ask again next time": "Behalten und beim nächsten Mal wieder fragen",
+"Never saved to a file": "Nie in eine Datei gespeichert",
+"Delete this unsaved work? It cannot be brought back.": "Diese ungespeicherte Arbeit löschen? Sie lässt sich nicht wiederherstellen.",
+"This could not be brought back, and is kept:\n\n%s": "Dies ließ sich nicht wiederherstellen und wird aufbewahrt:\n\n%s",
+"just now": "gerade eben",
+"%d min ago": "vor %d Min.",
+"%d h ago": "vor %d Std.",
+"kept %s": "gesichert %s",
+"kept %s, InventCraft closed again while opening it": "gesichert %s, InventCraft stürzte beim Öffnen erneut ab",
+"kept %s, the file was saved after this": "gesichert %s, die Datei wurde danach gespeichert",
+"kept %s, never saved": "gesichert %s, nie gespeichert",
+"ATV log trailer designed in InventCraft": "ATV-Rückewagen, in InventCraft konstruiert"
 }
 }

@@ -4350,6 +4350,27 @@
     "circular edge": "kruhová hrana",
     "straight edge": "přímá hrana",
     "vertex": "vrchol",
-    "Other part": "Druhý díl"
+    "Other part": "Druhý díl",
+    "Copy unsaved work every": "Kopírovat neuloženou práci každých",
+    "Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "Neuložená práce se kopíruje takto často a nabídne se při dalším spuštění, pokud InventCraft nebo počítač spadne. Vašich souborů se to nedotkne.",
+    "Unsaved Work": "Neuložená práce",
+    "Unsaved work found": "Nalezena neuložená práce",
+    "InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft si při kreslení uchovává kopii neuložené práce. Jak často, nastavíte v Předvolbách.",
+    "InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "InventCraft se minule neukončil správně. Toto nebylo uloženo. Otevřít to vrátí, jak to bylo; vaše uložené soubory se nezmění, dokud neuložíte.",
+    "Delete All": "Smazat vše",
+    "Let go of this work for good": "Zahodit tuto práci natrvalo",
+    "Not Now": "Teď ne",
+    "Keep it, and ask again next time": "Ponechat a příště se znovu zeptat",
+    "Never saved to a file": "Nikdy neuloženo do souboru",
+    "Delete this unsaved work? It cannot be brought back.": "Smazat tuto neuloženou práci? Nelze ji vrátit.",
+    "This could not be brought back, and is kept:\n\n%s": "Toto se nepodařilo obnovit a zůstává uchováno:\n\n%s",
+    "just now": "právě teď",
+    "%d min ago": "před %d min",
+    "%d h ago": "před %d h",
+    "kept %s": "uchováno %s",
+    "kept %s, InventCraft closed again while opening it": "uchováno %s, InventCraft při otevírání znovu spadl",
+    "kept %s, the file was saved after this": "uchováno %s, soubor byl uložen později",
+    "kept %s, never saved": "uchováno %s, nikdy neuloženo",
+    "ATV log trailer designed in InventCraft": "Přívěs na klády za čtyřkolku navržený v InventCraft"
   }
 }

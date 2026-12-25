@@ -4350,6 +4350,27 @@
 "circular edge": "円形エッジ",
 "straight edge": "直線エッジ",
 "vertex": "頂点",
-"Other part": "もう一方の部品"
+"Other part": "もう一方の部品",
+"Copy unsaved work every": "未保存の作業をコピーする間隔",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "保存していない作業をこの間隔でコピーし、InventCraft やコンピューターが落ちた場合は次回起動時に復元を提案します。ご自分のファイルには触れません。",
+"Unsaved Work": "未保存の作業",
+"Unsaved work found": "未保存の作業が見つかりました",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft は作図中に未保存の作業のコピーを取ります。間隔は環境設定で変えられます。",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "前回 InventCraft は正常に終了しませんでした。以下は保存されていません。「開く」で元の状態に戻ります。保存するまで、保存済みのファイルは変わりません。",
+"Delete All": "すべて削除",
+"Let go of this work for good": "この作業を完全に破棄します",
+"Not Now": "後で",
+"Keep it, and ask again next time": "残しておき、次回もう一度たずねます",
+"Never saved to a file": "ファイルに保存されたことがありません",
+"Delete this unsaved work? It cannot be brought back.": "この未保存の作業を削除しますか？元に戻せません。",
+"This could not be brought back, and is kept:\n\n%s": "復元できませんでした。コピーは残してあります:\n\n%s",
+"just now": "たった今",
+"%d min ago": "%d 分前",
+"%d h ago": "%d 時間前",
+"kept %s": "コピー: %s",
+"kept %s, InventCraft closed again while opening it": "コピー: %s、開く途中で InventCraft が再び終了しました",
+"kept %s, the file was saved after this": "コピー: %s、ファイルはその後に保存されています",
+"kept %s, never saved": "コピー: %s、未保存",
+"ATV log trailer designed in InventCraft": "InventCraft で設計した ATV 用丸太トレーラー"
 }
 }

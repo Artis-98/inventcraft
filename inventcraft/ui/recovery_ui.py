@@ -205,13 +205,14 @@ class RecoveryDialog(QtWidgets.QDialog):
             box = QtWidgets.QCheckBox(item.title)
             box.setToolTip(item.path or "Never saved to a file")
             box.setChecked(not item.tried and not item.saved_since)
-            said = "kept %s" % _ago(item.at)
+            said = "kept %s"
             if item.tried:
-                said += ", InventCraft closed again while opening it"
+                said = "kept %s, InventCraft closed again while opening it"
             elif item.saved_since:
-                said += ", the file was saved after this"
+                said = "kept %s, the file was saved after this"
             elif not item.path:
-                said += ", never saved"
+                said = "kept %s, never saved"
+            said %= _ago(item.at)
             root.addLayout(cadform.row(box, None, cadform.dimmed(said)))
             box.toggled.connect(self._sync)
             self.boxes.append((box, item))

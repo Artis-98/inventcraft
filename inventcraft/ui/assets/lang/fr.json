@@ -4350,6 +4350,27 @@
 "circular edge": "arête circulaire",
 "straight edge": "arête droite",
 "vertex": "sommet",
-"Other part": "Autre pièce"
+"Other part": "Autre pièce",
+"Copy unsaved work every": "Copier le travail non enregistré toutes les",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "Le travail non enregistré est copié à cet intervalle et proposé au prochain démarrage si InventCraft ou l'ordinateur s'arrête brusquement. Vos propres fichiers ne sont pas modifiés.",
+"Unsaved Work": "Travail non enregistré",
+"Unsaved work found": "Travail non enregistré trouvé",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft garde une copie du travail non enregistré pendant que vous dessinez. La fréquence se règle dans les Préférences.",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "InventCraft ne s'est pas fermé correctement la dernière fois. Ceci n'était pas enregistré. Ouvrir le restaure tel quel ; vos fichiers enregistrés ne changent pas tant que vous n'enregistrez pas.",
+"Delete All": "Tout supprimer",
+"Let go of this work for good": "Abandonner définitivement ce travail",
+"Not Now": "Pas maintenant",
+"Keep it, and ask again next time": "Le garder et redemander la prochaine fois",
+"Never saved to a file": "Jamais enregistré dans un fichier",
+"Delete this unsaved work? It cannot be brought back.": "Supprimer ce travail non enregistré ? Il ne pourra pas être récupéré.",
+"This could not be brought back, and is kept:\n\n%s": "Ceci n'a pas pu être récupéré et est conservé :\n\n%s",
+"just now": "à l'instant",
+"%d min ago": "il y a %d min",
+"%d h ago": "il y a %d h",
+"kept %s": "copié %s",
+"kept %s, InventCraft closed again while opening it": "copié %s, InventCraft s'est encore fermé en l'ouvrant",
+"kept %s, the file was saved after this": "copié %s, le fichier a été enregistré après",
+"kept %s, never saved": "copié %s, jamais enregistré",
+"ATV log trailer designed in InventCraft": "Remorque forestière pour quad conçue dans InventCraft"
 }
 }

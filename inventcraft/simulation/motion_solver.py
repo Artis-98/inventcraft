@@ -24,10 +24,17 @@ ALIGN, DOT, CROSS, PERP, ALONG, POINT, APART, ANGLE = range(8)
 WIDE = {ALIGN: 3, DOT: 1, CROSS: 3, PERP: 3, ALONG: 1, POINT: 3, APART: 1,
         ANGLE: 1}
 MOST = 1e30
+EYE = np.eye(3)
 
 
 def skew(v: np.ndarray) -> np.ndarray:
     return np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+
+
+def beside(d) -> np.ndarray:
+    """A direction square to d, a unit long."""
+    u = cross(d, EYE[int(np.abs(d).argmin())])
+    return u / math.sqrt(float(u @ u))
 
 
 def cross(a, b) -> np.ndarray:
@@ -37,7 +44,7 @@ def cross(a, b) -> np.ndarray:
 
 def turned(w: np.ndarray) -> np.ndarray:
     """The rotations of (n, 3) rotation vectors."""
-    angle = np.linalg.norm(w, axis=1)
+    angle = np.sqrt(_dot(w, w))
     small = angle < 1e-8
     a = np.where(small, 1.0, angle)
     s = np.where(small, 1.0, np.sin(a) / a)[:, None, None]
@@ -45,7 +52,7 @@ def turned(w: np.ndarray) -> np.ndarray:
     k = np.zeros((len(w), 3, 3))
     k[:, 0, 1], k[:, 0, 2], k[:, 1, 2] = -w[:, 2], w[:, 1], -w[:, 0]
     k[:, 1, 0], k[:, 2, 0], k[:, 2, 1] = w[:, 2], -w[:, 1], w[:, 0]
-    return np.eye(3) + s * k + c * (k @ k)
+    return EYE + s * k + c * (k @ k)
 
 
 class Skin:
@@ -78,6 +85,7 @@ class Skin:
         cut, self.p = p, whole
         n = np.cross(whole[:, 1] - whole[:, 0], whole[:, 2] - whole[:, 0])
         self.n = n / np.linalg.norm(n, axis=1)[:, None]
+        self.edges = _edges(whole)
         self.lows = whole.min(1) - 1e-6 * size
         self.highs = whole.max(1) + 1e-6 * size
         self.cell = size / 40
@@ -128,73 +136,104 @@ class Skin:
         """For the little cube each point is in: the triangles that can be
         the nearest to anything in it, and how far its middle is outside.
         Remembered: things that touch do so in the same places."""
-        out = []
-        for key in map(tuple, np.floor(x / self.cell).astype(int).tolist()):
-            got = self.known.get(key)
-            if got is None:
-                if len(self.known) > 60000:
-                    self.known.clear()
-                # found among those of the big cube it is in
-                big = tuple(k // 6 for k in key) + (6,)
-                some = self.known.get(big)
-                if some is None:
-                    some = self.known[big] = self._cell(
-                        (np.array(big[:3]) + 0.5) * 6 * self.cell,
-                        6 * self.cell, np.arange(len(self.p)))
-                got = self.known[key] = self._cell(
-                    (np.array(key) + 0.5) * self.cell, self.cell, some[0])
-            out.append(got)
+        keys = list(map(tuple, np.floor(x / self.cell).astype(int).tolist()))
+        known = self.known
+        new = [k for k in dict.fromkeys(keys) if k not in known]
+        if new:
+            if len(known) > 60000:
+                known.clear()
+                new = list(dict.fromkeys(keys))
+            # found among those of the big cube it is in
+            bigs = [(a // 6, b // 6, c // 6, 6) for a, b, c in new]
+            fresh = [k for k in dict.fromkeys(bigs) if k not in known]
+            if fresh:
+                every = np.arange(len(self.p))
+                known.update(zip(fresh, self._made(
+                    (np.array(fresh)[:, :3] + 0.5) * 6 * self.cell,
+                    6 * self.cell, [every] * len(fresh))))
+            known.update(zip(new, self._made(
+                (np.array(new) + 0.5) * self.cell, self.cell,
+                [known[b][0] for b in bigs])))
+        return [known[k] for k in keys]
+
+    def _made(self, c: np.ndarray, wide: float, lists: List[np.ndarray]
+              ) -> List[Tuple[np.ndarray, float]]:
+        """The cubes round the middles c, each from its own list."""
+        out: List[Tuple[np.ndarray, float]] = []
+        at = 0
+        while at < len(lists):
+            # as many at once as fit in the processor's own memory
+            upto, many = at, 0
+            while upto < len(lists) and (many < 40000 or upto == at):
+                many += len(lists[upto])
+                upto += 1
+            out += self._made_some(c[at:upto], wide, lists[at:upto])
+            at = upto
         return out
 
-    def _cell(self, c: np.ndarray, wide: float, some: np.ndarray
-              ) -> Tuple[np.ndarray, float]:
-        off = np.maximum(np.maximum(self.lows[some] - c,
-                                    c - self.highs[some]), 0)
-        least = np.sqrt((off * off).sum(1))
-        if len(some) > 60:
-            # the nearest is no further than the far corner of any one's box
-            most = np.maximum(np.abs(self.lows[some] - c),
-                              np.abs(c - self.highs[some]))
-            best = math.sqrt((most * most).sum(1).min())
-            some = some[least <= best + wide * 1.7321]
-        tri = self.p[some]
-        off = c - _closest(np.broadcast_to(c, (len(some), 3)), tri[:, 0],
-                           tri[:, 1], tri[:, 2])
-        far = np.sqrt((off * off).sum(1))
-        best = float(far.min())
-        tied = np.flatnonzero(far <= best + 1e-5 * (1 + best))
-        n = self.n[some[tied]].sum(0)
-        inside = float(off[tied[0]] @ n) < -0.1 * best * math.sqrt(n @ n)
-        gap = -best if inside else best
+    def _made_some(self, c, wide, lists):
+        t = np.concatenate(lists)
+        i = np.repeat(np.arange(len(lists)), [len(k) for k in lists])
+        low, high = self.lows[t] - c[i], c[i] - self.highs[t]
+        off = np.maximum(np.maximum(low, high), 0)
+        least = np.sqrt(_dot(off, off))
+        # the nearest is no further than the far corner of any one's box
+        most = np.maximum(np.abs(low), np.abs(high))
+        first = np.searchsorted(i, np.arange(len(lists)))
+        best = np.sqrt(np.minimum.reduceat(_dot(most, most), first))
+        some = least <= best[i] + wide * 1.7321
+        t, i = t[some], i[some]
+        first = np.searchsorted(i, np.arange(len(lists)))
+        off = _off(c[i], self.edges, t)
+        far = np.sqrt(_dot(off, off))
+        best = np.minimum.reduceat(far, first)
+        tied = far <= best[i] + 1e-5 * (1 + best[i])
+        n = np.add.reduceat(self.n[t] * tied[:, None], first, axis=0)
+        hit = np.flatnonzero(tied)
+        way = off[hit[np.searchsorted(i[hit], np.arange(len(lists)))]]
+        inside = _dot(way, n) < -0.1 * best * np.sqrt(_dot(n, n))
         # nearest to a point r from the middle: at most 2 r further from
         # the middle than the middle's own nearest
-        return (some[far <= abs(gap) + wide * 1.7321 + 1e-4 * self.cell],
-                float(gap))
+        keep = far <= best[i] + wide * 1.7321 + 1e-4 * self.cell
+        ends = np.cumsum(np.bincount(i[keep], minlength=len(lists)))[:-1]
+        return list(zip(np.split(t[keep], ends),
+                        np.where(inside, -best, best).tolist()))
 
     def _nearest(self, x: np.ndarray, i: np.ndarray, t: np.ndarray):
-        return _nearest(self.p, self.n, x, i, t)
+        return _nearest(self.edges, self.n, x, i, t)
 
 
-def _nearest(tris: np.ndarray, normals: np.ndarray, x: np.ndarray,
-             i: np.ndarray, t: np.ndarray):
+def _dot(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    return np.einsum("ij,ij->i", u, v)
+
+
+def _edges(tris: np.ndarray) -> Tuple[np.ndarray, ...]:
+    """What finding the nearest point of a triangle asks of the triangle
+    alone, worked out once: a corner, the two edges from it, and those by
+    each other."""
+    a = tris[:, 0]
+    ab, ac = tris[:, 1] - a, tris[:, 2] - a
+    return a, ab, ac, np.stack([_dot(ab, ab), _dot(ab, ac), _dot(ac, ac)])
+
+
+def _nearest(edges: Tuple[np.ndarray, ...], normals: np.ndarray,
+             x: np.ndarray, i: np.ndarray, t: np.ndarray):
     """The nearest of the triangles t each point i of x is offered; i
     goes up from 0 and leaves none out."""
-    q = x[i]
-    tri = tris[t]
-    off = q - _closest(q, tri[:, 0], tri[:, 1], tri[:, 2])
-    far = np.sqrt((off * off).sum(1))
+    off = _off(x[i], edges, t)
+    far = np.sqrt(_dot(off, off))
     first = np.searchsorted(i, np.arange(len(x)))
     best = np.minimum.reduceat(far, first)
     # an edge or a corner: the triangles that meet there, together
     tied = far <= best[i] + 1e-5 * (1 + best[i])
     n = np.add.reduceat(normals[t] * tied[:, None], first, axis=0)
-    n /= np.maximum(np.sqrt((n * n).sum(1)), 1e-12)[:, None]
+    n /= np.maximum(np.sqrt(_dot(n, n)), 1e-12)[:, None]
     hit = np.flatnonzero(tied)
     pick = hit[np.searchsorted(i[hit], np.arange(len(x)))]
     way = off[pick]
     # level with a face and past its edge is outside, whichever way it
     # was rounded
-    side = np.where((way * n).sum(1) >= -0.1 * best, 1.0, -1.0)
+    side = np.where(_dot(way, n) >= -0.1 * best, 1.0, -1.0)
     clear = best > 1e-6
     out = np.where(clear[:, None], side[:, None] * way
                    / np.maximum(best, 1e-12)[:, None], n)
@@ -207,37 +246,33 @@ def _around(w: np.ndarray, r: np.ndarray) -> np.ndarray:
                          [w[1], -w[0], 0.0]])
 
 
-def _closest(p, a, b, c):
-    """The nearest point of each triangle (Ericson)."""
-    ab, ac, ap = b - a, c - a, p - a
-
-    def dot(u, v):
-        return (u * v).sum(-1)
-    d1, d2 = dot(ab, ap), dot(ac, ap)
-    bp, cp = p - b, p - c
-    d3, d4, d5, d6 = dot(ab, bp), dot(ac, bp), dot(ab, cp), dot(ac, cp)
+def _off(p: np.ndarray, edges: Tuple[np.ndarray, ...], t: np.ndarray
+         ) -> np.ndarray:
+    """From the nearest point of each triangle t to p (Ericson), found as
+    how far along its two edges that is."""
+    a, ab, ac, (aa, m, cc) = edges
+    ab, ac, aa, m, cc = ab[t], ac[t], aa[t], m[t], cc[t]
+    ap = p - a[t]
+    d1, d2 = _dot(ab, ap), _dot(ac, ap)
+    d3, d4, d5, d6 = d1 - aa, d2 - m, d1 - m, d2 - cc
     va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
 
     def over(u, v):
         return u / np.where(np.abs(v) < 1e-300, 1e-300, v)
-    whole = over(np.ones_like(va), va + vb + vc)
-    v, w = vb * whole, vc * whole
-    out = a + v[..., None] * ab + w[..., None] * ac
+    whole = va + vb + vc
+    v, w = over(vb, whole), over(vc, whole)
 
-    def put(when, what):
-        nonlocal out
-        out = np.where(when[..., None], what, out)
-    t = over(d4 - d3, (d4 - d3) + (d5 - d6))
-    put((va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0),
-        b + t[..., None] * (c - b))
-    put((vb <= 0) & (d2 >= 0) & (d6 <= 0),
-        a + over(d2, d2 - d6)[..., None] * ac)
-    put((d6 >= 0) & (d5 <= d6), c)
-    put((vc <= 0) & (d1 >= 0) & (d3 <= 0),
-        a + over(d1, d1 - d3)[..., None] * ab)
-    put((d3 >= 0) & (d4 <= d3), b)
-    put((d1 <= 0) & (d2 <= 0), a)
-    return out
+    def put(when, one, two):
+        v[when] = one if np.isscalar(one) else one[when]
+        w[when] = two if np.isscalar(two) else two[when]
+    along = over(d4 - d3, (d4 - d3) + (d5 - d6))
+    put((va <= 0) & (d4 >= d3) & (d5 >= d6), 1.0 - along, along)
+    put((vb <= 0) & (d2 >= 0) & (d6 <= 0), 0.0, over(d2, d2 - d6))
+    put((d6 >= 0) & (d5 <= d6), 0.0, 1.0)
+    put((vc <= 0) & (d1 >= 0) & (d3 <= 0), over(d1, d1 - d3), 0.0)
+    put((d3 >= 0) & (d4 <= d3), 1.0, 0.0)
+    put((d1 <= 0) & (d2 <= 0), 0.0, 0.0)
+    return ap - v[:, None] * ab - w[:, None] * ac
 
 
 def _skews(v: np.ndarray) -> np.ndarray:
@@ -416,7 +451,7 @@ class World:
                     np.array(j["da"], float)))
         self.measure()
         self.push: Dict[int, float] = {}        # each constraint's force now
-        self.near, self.quick = math.inf, 0.0
+        self.near, self.quick, self.rush = math.inf, 0.0, 0.0
         self._seen: Dict[Tuple[int, int], Tuple] = {}
         self.haste = 0.0
         self.fine = 1e-9                        # how exactly joints hold
@@ -432,7 +467,9 @@ class World:
         count = np.cumsum([0] + [0 if s is None else len(s.p)
                                  for s in self.skins])
         self._first = count[:-1]
-        self._tris = np.concatenate([s.p for s in some]) if some else None
+        self._edges = tuple(np.concatenate(v, axis=-1 if k == 3 else 0)
+                            for k, v in enumerate(zip(*(
+                                s.edges for s in some)))) if some else None
         self._normals = np.concatenate([s.n for s in some]) \
             if some else None
         self._sizes()
@@ -902,9 +939,8 @@ class World:
                 most, ways = self.rub * float(np.linalg.norm(side)), [d]
             else:
                 most = self.rub * abs(float(load @ d))
-                u = np.cross(d, np.eye(3)[int(np.abs(d).argmin())])
-                u /= np.linalg.norm(u)
-                ways = [u, np.cross(d, u)]
+                u = beside(d)
+                ways = [u, cross(d, u)]
             ra = R[j["a"]] @ (np.array(j["oa"]) - self.start[j["a"]])
             rb = x[j["a"]] + ra - x[j["b"]]
             for u in ways:
@@ -915,7 +951,7 @@ class World:
 
     def _touching(self, add, vw, h) -> None:
         self._now: List[Tuple[int, int, int, np.ndarray, float]] = []
-        self.near, self.quick = math.inf, 0.0
+        self.near, self.quick, self.rush = math.inf, 0.0, 0.0
         V = vw.reshape(self.n, 6)
         fast = np.linalg.norm(V[:, :3], axis=1) \
             + np.linalg.norm(V[:, 3:], axis=1) * self.reach
@@ -986,7 +1022,8 @@ class World:
                     go = V[j, :3] - V[i, :3] + _around(
                         V[j, 3:], p - X[j]) - _around(V[i, 3:], p - X[i])
                     go = np.sqrt((go * go).sum(1)) + self.haste
-                    self._close(left[on & (left > 0)], go[on & (left > 0)])
+                    self._close(left[on & (left > 0)], go[on & (left > 0)],
+                                min(one.thin, two.thin))
                 else:
                     go = None
                 if not len(look):
@@ -1002,7 +1039,7 @@ class World:
         found: Dict[Tuple[int, int], List] = {}
         if asked:
             gaps, ways = _nearest(
-                self._tris, self._normals, np.concatenate(points),
+                self._edges, self._normals, np.concatenate(points),
                 np.repeat(np.arange(len(lists)), [len(t) for t in lists]),
                 np.concatenate(lists))
         done = 0
@@ -1012,7 +1049,8 @@ class World:
             _q, side, least = self._seen[(i, j)]
             side[look], least[look] = np.sign(gap), np.abs(gap)
             if go is not None:
-                self._close(np.abs(gap), go[look])
+                self._close(np.abs(gap), go[look], min(
+                    self.skins[i].thin, self.skins[j].thin))
             ok = (gap < room) & (gap > -deep)
             if ok.any():
                 # from a to b
@@ -1032,16 +1070,20 @@ class World:
             if len(p):
                 self._contact(add, V, h, a, b, p, n, gap, True)
 
-    def _close(self, gap: np.ndarray, fast: np.ndarray) -> None:
-        """How soon two parts may meet, and how fast that is."""
+    def _close(self, gap: np.ndarray, fast: np.ndarray,
+               thin: float = math.inf) -> None:
+        """How soon two parts may meet, how fast that is, and how many
+        times a second it would go through the thinner of the two; there
+        is no going through a floor."""
         if not len(gap):
             return
         soon = np.maximum(gap, 0.0) / np.maximum(fast, 1e-9)
         k = int(soon.argmin())
         if soon[k] < self.near:
             self.near = float(soon[k])
-        self.quick = max(self.quick, float(fast[soon < 0.03].max(
-            initial=0.0)))
+        most = float(fast[soon < 0.03].max(initial=0.0))
+        self.quick = max(self.quick, most)
+        self.rush = max(self.rush, most / max(thin, 1e-9))
 
 
     def _contact(self, add, V, h, a, b, p, n, gap, then=False) -> None:
@@ -1100,9 +1142,8 @@ class World:
             A, B = both(way)
             on = add(a, A, b, B, want, 0.0, MOST)
             self._now.append((on, a, b, at, float(gap[k])))
-            u = np.cross(way, np.eye(3)[int(np.abs(way).argmin())])
-            u /= np.linalg.norm(u)
-            for side in (u, np.cross(way, u)):
+            u = beside(way)
+            for side in (u, cross(way, u)):
                 A, B = both(side)
                 add(a, A, b, B, 0.0, 0.0, 0.0, on)
 

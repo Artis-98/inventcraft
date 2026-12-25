@@ -3,10 +3,9 @@
 A panel with the name, the version and what is loading, and a machine
 made in InventCraft standing in front of it, breaking out over its edge.
 The picture is one of MACHINES, whichever comes up: a Blender render of
-the walking excavator in examples/walking-excavator, made by
-examples/walking_excavator/blender_render.py, or of the forestry mulcher,
-built over MCP.  Nothing here needs the modeller: it shows before the
-heavy modules load, so it has something to say while they do.
+the forestry mulcher or of the ATV log trailer, both built over MCP.
+Nothing here needs the modeller: it shows before the heavy modules load,
+so it has something to say while they do.
 
 The rule along the top, the beaver and the version are in the colour
 scheme's own colour, as the rest of the window will be, and the panel is
@@ -24,8 +23,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
 # what may stand on it when nothing was sent in, and what is said of it
 MACHINES = (
-    ("splash-excavator.png", "Walking excavator designed in InventCraft"),
-    ("splash-mulcher.png", "Forestry mulcher designed in InventCraft"))
+    ("splash-mulcher.png", "Forestry mulcher designed in InventCraft"),
+    ("splash-log-trailer.png", "ATV log trailer designed in InventCraft"))
 # the panel when the picture has no colour to set it against
 NAVY = QtGui.QColor("#1e2d4a")
 YELLOW = QtGui.QColor("#f5b301")

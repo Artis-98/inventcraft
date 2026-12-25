@@ -4350,6 +4350,27 @@
 "circular edge": "arista circular",
 "straight edge": "arista recta",
 "vertex": "vértice",
-"Other part": "Otra pieza"
+"Other part": "Otra pieza",
+"Copy unsaved work every": "Copiar el trabajo sin guardar cada",
+"Work that is not saved is copied this often, and offered at the next start if InventCraft or the computer goes down. Your own files are not touched.": "El trabajo sin guardar se copia con esta frecuencia y se ofrece en el siguiente inicio si InventCraft o el equipo se cierra de golpe. Sus propios archivos no se tocan.",
+"Unsaved Work": "Trabajo sin guardar",
+"Unsaved work found": "Se encontró trabajo sin guardar",
+"InventCraft keeps a copy of unsaved work while you draw. Preferences sets how often.": "InventCraft guarda una copia del trabajo sin guardar mientras dibuja. La frecuencia se ajusta en Preferencias.",
+"InventCraft did not close properly last time. This was not saved. Open brings it back as it was; your saved files are not changed until you save.": "InventCraft no se cerró bien la última vez. Esto no estaba guardado. Abrir lo recupera tal como estaba; sus archivos guardados no cambian hasta que guarde.",
+"Delete All": "Eliminar todo",
+"Let go of this work for good": "Descartar este trabajo para siempre",
+"Not Now": "Ahora no",
+"Keep it, and ask again next time": "Conservarlo y volver a preguntar la próxima vez",
+"Never saved to a file": "Nunca guardado en un archivo",
+"Delete this unsaved work? It cannot be brought back.": "¿Eliminar este trabajo sin guardar? No se podrá recuperar.",
+"This could not be brought back, and is kept:\n\n%s": "Esto no se pudo recuperar y se conserva:\n\n%s",
+"just now": "ahora mismo",
+"%d min ago": "hace %d min",
+"%d h ago": "hace %d h",
+"kept %s": "copiado %s",
+"kept %s, InventCraft closed again while opening it": "copiado %s, InventCraft se cerró otra vez al abrirlo",
+"kept %s, the file was saved after this": "copiado %s, el archivo se guardó después",
+"kept %s, never saved": "copiado %s, nunca guardado",
+"ATV log trailer designed in InventCraft": "Remolque forestal para quad diseñado en InventCraft"
 }
 }
