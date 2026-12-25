@@ -84,8 +84,11 @@ LIGHT = {
     # what the view draws to be read: an extrude's arrow, a measurement
     "annotation": _screen("#a96a00"),
     "axis_label": _screen("#3a434d"),
-    "cube_box": "#cfd5dc",
-    "cube_text": "#000000",
+    "cube_box": "#eef1f4",
+    "cube_text": _screen("#2b333d"),
+    "cube_line": _screen("#7a8693"),
+    "cube_hover": _screen("#a9d1f5"),
+    "cube_button": "#000000",
     "cube_axis_label": _screen("#2b333d"),
     "wordmark": "#20242a",
     "origin_mark": _screen("#2b333d"),
@@ -144,8 +147,11 @@ DARK = {
     "sketch_reference_dim": "#95a0ad",
     "annotation": "#ffcf4d",
     "axis_label": "#c8d0da",
-    "cube_box": "#3a434f",
-    "cube_text": "#ffffff",
+    "cube_box": "#e4e7eb",
+    "cube_text": _screen("#2b333d"),
+    "cube_line": _screen("#5b6570"),
+    "cube_hover": _screen("#a9d1f5"),
+    "cube_button": "#ffffff",
     "cube_axis_label": "#ffff00",
     "wordmark": "#d5dee8",
     "origin_mark": "#e8ecef",
@@ -183,7 +189,6 @@ MIDNIGHT = dict(DARK, **{
     "accent_soft": "#2b4373",
     "on_accent": "#0d1426",
     "axis_label": "#c9d3e6",
-    "cube_box": "#2c3c60",
     "wordmark": "#dbe4f2",
     "bg_top": _linear("#33497a"),
     "bg_bottom": _linear("#0c1322"),
@@ -212,7 +217,6 @@ COPPER = dict(DARK, **{
     "accent_soft": "#5a3427",
     "on_accent": "#1c100b",
     "axis_label": "#e6d2c8",
-    "cube_box": "#4c3329",
     "wordmark": "#f0dcd2",
     "bg_top": _linear("#6a3b2c"),
     "bg_bottom": _linear("#140d0b"),
@@ -234,7 +238,6 @@ CHARCOAL = dict(DARK, **{
     "accent_dark": "#84949f",
     "accent_soft": "#3c454b",
     "on_accent": "#14181b",
-    "cube_box": "#3d464c",
     "bg_top": _linear("#4a5359"),
     "bg_bottom": _linear("#111315"),
 })
@@ -261,7 +264,6 @@ OLIVE = dict(DARK, **{
     "accent_soft": "#414a26",
     "on_accent": "#141708",
     "axis_label": "#d9dec8",
-    "cube_box": "#3e4628",
     "wordmark": "#e3e8d2",
     "bg_top": _linear("#4a532f"),
     "bg_bottom": _linear("#0e100a"),
@@ -329,7 +331,7 @@ def _super_light(colour: str) -> Dict[str, Any]:
         "accent_soft": _mix(white, colour, 0.18),
         "on_accent": "#ffffff",
         "wordmark": _mix(ink, colour, 0.5),
-        "cube_box": _mix(white, colour, 0.22),
+        "cube_box": _mix(white, colour, 0.08),
         "bg_top": _linear(_mix(white, colour, 0.02)),
         "bg_bottom": _linear(_mix(white, colour, 0.24)),
         "paper_selected": _mix(white, colour, 0.6),
@@ -455,13 +457,15 @@ FONT_STACK = '"Segoe UI", "Inter", system-ui, sans-serif'
 MONO_STACK = '"Cascadia Mono", "Consolas", monospace'
 
 
-def view_font() -> str:
+def view_font(heavier: bool = False) -> str:
     """The window's font by its one name, for OpenCASCADE: it takes no list
-    to choose from, and lettering given none comes out in a serif."""
+    to choose from, and lettering given none comes out in a serif.
+    ``heavier`` is its semibold, where there is one."""
     there = set(QtGui.QFontDatabase.families())
     for name in re.findall(r'"([^"]+)"', FONT_STACK):
         if name in there:
-            return name
+            semibold = name + " Semibold"
+            return semibold if heavier and semibold in there else name
     return QtGui.QFontInfo(QtGui.QFont()).family()
 
 # The wordmark wants a heavy grotesque with flat sides, not the interface

@@ -37,7 +37,7 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
 )
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone
 from OCP.Geom import Geom_CartesianPoint, Geom_Line, Geom_Plane
 from OCP.Graphic3d import (
     Graphic3d_Camera, Graphic3d_ClipPlane, Graphic3d_MaterialAspect,
@@ -91,6 +91,12 @@ SEL_SHAPE, SEL_VERTEX, SEL_EDGE, SEL_WIRE, SEL_FACE, SEL_SHELL, SEL_SOLID = rang
 # how far from an edge or a corner, in screen pixels, a click still takes
 # it: OCCT's own 2 pixels meant pointing exactly at a line to chamfer it
 EDGE_PICK_PIXELS = 8
+
+# the ViewCube's side in screen pixels, and how far in from an edge a click
+# still takes it, for the view between two faces, or three at a corner
+# (GitHub #45: 4.5 made them a sliver to hit)
+CUBE_SIDE = 72.0
+CUBE_EDGE = 15.0
 
 SELECTION_MODES = {
     "none": (),
@@ -321,6 +327,8 @@ class Viewport(QtWidgets.QWidget):
         self.view: Optional[V3d_View] = None
         self._window = None
         self._cube: Optional[AIS_ViewCube] = None
+        self._cube_box: Optional[AIS_Shape] = None
+        self._cube_areas: List[Tuple[AIS_Shape, Any]] = []
 
         self._model_ais: Optional[AIS_Shape] = None
         # or, for a body of many pieces, one per piece
@@ -553,8 +561,9 @@ class Viewport(QtWidgets.QWidget):
             return
         try:
             self._cube_dpr = dpr
-            self._cube.SetTransformPersistence(self._cube_persistence(dpr))
-            self.context.Redisplay(self._cube, False)
+            for part in self._cube_parts():
+                part.SetTransformPersistence(self._cube_persistence(dpr))
+                self.context.Redisplay(part, False)
         except Exception:
             pass
         self._make_cube_buttons()
@@ -728,25 +737,19 @@ class Viewport(QtWidgets.QWidget):
             # rest of the window around it (on macOS OCCT already counts
             # in points, so _occt_ratio is 1 there - see _occt_ratio)
             ratio = self._occt_ratio()
-            # bigger, with a dark box behind near-white lettering - the stock
-            # mid-grey cube makes FRONT / BACK / RIGHT almost unreadable
-            cube.SetSize(64.0 * ratio)
-            # small chamfers, so it reads as a cube rather than a rounded
-            # lump (OCCT's own are 15 % of the size); still wide enough to
-            # click an edge or a corner for the view between two faces
-            # GitHub #45: 4.5 made the edges and corners a sliver to hit;
-            # 8 keeps the faces a cube's and gives them room to be clicked
-            cube.SetBoxFacetExtension(8.0 * ratio)
-            try:
-                cube.SetBoxEdgeMinSize(6.0 * ratio)
-                cube.SetBoxCornerMinSize(6.0 * ratio)
-            except Exception:
-                pass
-            cube.SetBoxColor(_col(C.cube_box))
+            # only its lettering is seen: the box is drawn by _make_cube_box
+            # and the clicks are taken by _make_cube_areas, since its own
+            # edges and corners are flat strips laid across, not Inventor's
+            # areas folded over the faces they join
+            cube.SetSize(CUBE_SIDE * ratio)
+            cube.SetBoxFacetExtension(0.0)
+            cube.SetBoxEdgeGap(0.0)
             cube.SetTextColor(_col(C.cube_text))
-            cube.SetFont(TCollection_AsciiString(view_font()))
+            cube.SetFont(TCollection_AsciiString(view_font(heavier=True)))
             cube.SetFontHeight(12.0 * ratio)
-            cube.SetTransparency(0.0)
+            for style in (cube.BoxSideStyle(), cube.BoxEdgeStyle(),
+                          cube.BoxCornerStyle()):
+                style.SetTransparency(1.0)
             # no axes of its own: the cube turns with the part's Front and
             # Top (Set Current View as Front), where world axes would only
             # mislead; the triad bottom left says where the world's are
@@ -758,12 +761,142 @@ class Viewport(QtWidgets.QWidget):
                 cube.SetTransformPersistence(self._cube_persistence(dpr))
             except Exception:
                 pass
-            self.context.Display(cube, False)
             self._cube = cube
+            self._make_cube_box(ratio)
+            self._make_cube_areas(ratio)
+            # last, for the lettering's soft edges to blend with the box
+            # and not with what is behind it
+            self.context.Display(cube, False)
+            self.context.Deactivate(cube)
         except Exception:
-            self._cube = None
+            self._cube = self._cube_box = None
+            self._cube_areas = []
         self._make_cube_buttons()
         self.orient_cube()
+
+    @staticmethod
+    def _cube_material(value: str) -> Graphic3d_MaterialAspect:
+        """Most of a face's light is its own, so the sides away from the
+        lamp stay light too and only a shade tells them apart.  It is
+        multiplied by the shape's own colour, which has to be white."""
+        colour = _col(value)
+
+        def part(t: float) -> Quantity_Color:
+            return Quantity_Color(colour.Red() * t, colour.Green() * t,
+                                  colour.Blue() * t, Quantity_TOC_RGB)
+
+        look = Graphic3d_MaterialAspect(
+            Graphic3d_NameOfMaterial.Graphic3d_NOM_PLASTER)
+        look.SetEmissiveColor(part(0.62))
+        look.SetAmbientColor(part(0.0))
+        look.SetDiffuseColor(part(0.38))
+        look.SetSpecularColor(part(0.0))
+        return look
+
+    def _make_cube_box(self, ratio: float) -> None:
+        """The box that is seen, as Inventor draws it: light in every
+        scheme, square, with a thin line along each edge."""
+        # a hair inside the cube's own sides, for the lettering to be on it
+        side = CUBE_SIDE * ratio * 0.990
+        half = side / 2.0
+        box = AIS_Shape(BRepPrimAPI_MakeBox(
+            gp_Pnt(-half, -half, -half), side, side, side).Shape())
+        box.SetMaterial(self._cube_material(C.cube_box))
+        box.SetColor(_col("#ffffff"))
+        drawer = box.Attributes()
+        drawer.SetFaceBoundaryDraw(True)
+        drawer.SetFaceBoundaryAspect(Prs3d_LineAspect(
+            _col(C.cube_line), Aspect_TypeOfLine.Aspect_TOL_SOLID,
+            1.0 * ratio))
+        box.SetDisplayMode(1)
+        box.SetTransformPersistence(self._cube.TransformPersistence())
+        box.SetZLayer(Graphic3d_ZLayerId_Topmost)
+        # not infinite, as OpenCASCADE then draws its lines alone; being on
+        # the screen's corner already keeps it out of a fit
+        self.context.Display(box, False)
+        self.context.Deactivate(box)
+        self._cube_box = box
+
+    def _make_cube_areas(self, ratio: float) -> None:
+        """The 26 places to click, clear until the pointer is on one: the
+        middle of each face, a strip along each edge folded over its two
+        faces, and at each corner a small cube's three sides."""
+        from OCP.BRep import BRep_Builder
+        from OCP.Aspect import Aspect_InteriorStyle
+        from OCP.Graphic3d import Graphic3d_AspectFillArea3d
+        from OCP.TopoDS import TopoDS_Compound
+        from OCP.V3d import V3d
+        # between the box and the lettering, so a name stays readable
+        half = CUBE_SIDE * ratio * 0.995 / 2.0
+        inner = half - CUBE_EDGE * ratio
+        spans = {-1: (-half, -inner), 0: (-inner, inner), 1: (inner, half)}
+        sides = {}
+        for name in dir(V3d_TypeOfOrientation):
+            if name.startswith(("V3d_X", "V3d_Y", "V3d_Z")):
+                side = getattr(V3d_TypeOfOrientation, name)
+                way = V3d.GetProjAxis_s(side)
+                sides[tuple((v > 0.1) - (v < -0.1) for v in
+                            (way.X(), way.Y(), way.Z()))] = side
+        self._cube_areas = []
+        for way, side in sides.items():
+            builder, shape = BRep_Builder(), TopoDS_Compound()
+            builder.MakeCompound(shape)
+            for axis in range(3):
+                if not way[axis]:
+                    continue
+                # counter-clockwise seen from outside
+                u, v = (axis + 1) % 3, (axis + 2) % 3
+                (u0, u1), (v0, v1) = spans[way[u]], spans[way[v]]
+                ring = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+                if way[axis] < 0:
+                    ring.reverse()
+                outline = BRepBuilderAPI_MakePolygon()
+                for a, b in ring:
+                    at = [0.0, 0.0, 0.0]
+                    at[axis], at[u], at[v] = way[axis] * half, a, b
+                    outline.Add(gp_Pnt(*at))
+                outline.Close()
+                builder.Add(shape, BRepBuilderAPI_MakeFace(
+                    outline.Wire()).Face())
+            area = AIS_Shape(shape)
+            area.SetTransparency(1.0)
+            area.SetDisplayMode(1)
+            # Inventor's light blue
+            lit = Prs3d_Drawer()
+            lit.SetLink(area.Attributes())
+            lit.SetColor(_col(C.cube_hover))
+            lit.SetDisplayMode(1)
+            # given whole: a highlight takes only the colour of the rest,
+            # and the sides away from the lamp came out nearly navy
+            fill = Graphic3d_AspectFillArea3d()
+            fill.SetInteriorStyle(Aspect_InteriorStyle.Aspect_IS_SOLID)
+            fill.SetInteriorColor(_col("#ffffff"))
+            fill.SetFrontMaterial(self._cube_material(C.cube_hover))
+            fill.SetBackMaterial(self._cube_material(C.cube_hover))
+            lit.SetBasicFillAreaAspect(fill)
+            lit.SetZLayer(Graphic3d_ZLayerId_Topmost)
+            area.SetDynamicHilightAttributes(lit)
+            area.SetTransformPersistence(self._cube.TransformPersistence())
+            area.SetZLayer(Graphic3d_ZLayerId_Topmost)
+            self.context.Display(area, False)
+            # exactly what is under the pointer: seen square on, the sides
+            # that are edge-on were taken along the whole outline
+            self.context.SetSelectionSensitivity(area, SEL_SHAPE, 0)
+            self._cube_areas.append((area, side))
+
+    def _cube_parts(self) -> list:
+        """Everything the cube is made of, the parts only drawn first."""
+        parts = [self._cube, self._cube_box]
+        parts += [area for area, _side in self._cube_areas]
+        return [part for part in parts if part is not None]
+
+    def _cube_side(self):
+        """The side, edge or corner of the cube that is lit up, or None."""
+        found = self.context.DetectedInteractive()
+        for area, side in self._cube_areas:
+            if found is area or found == area:
+                return side
+        return None
 
     # --------------------------------------------------------- model display
 
@@ -1473,6 +1606,9 @@ class Viewport(QtWidgets.QWidget):
             selector.AllowOverlapDetection(bool(crossing))
         except Exception:
             pass
+        # a box drawn over the cube is after the model behind it
+        for area, _side in self._cube_areas:
+            self.context.Deactivate(area)
         try:
             self.context.SelectRectangle(
                 Graphic3d_Vec2i(*self._px(min(start.x(), end.x()),
@@ -1485,6 +1621,8 @@ class Viewport(QtWidgets.QWidget):
                 selector.AllowOverlapDetection(False)
             except Exception:
                 pass
+            for area, _side in self._cube_areas:
+                self.context.Activate(area, SEL_SHAPE)
         self.view.Redraw()
         self.selection_changed.emit()
 
@@ -1870,7 +2008,8 @@ class Viewport(QtWidgets.QWidget):
                        r[1], -f[1], t[1], 0.0,
                        r[2], -f[2], t[2], 0.0)
         try:
-            self.context.SetLocation(self._cube, TopLoc_Location(turn))
+            for part in self._cube_parts():
+                self.context.SetLocation(part, TopLoc_Location(turn))
             self.redraw()
         except Exception:
             pass
@@ -2104,7 +2243,7 @@ class Viewport(QtWidgets.QWidget):
         if self.nav_mode and name == "nav_" + {
                 "look_at": "look"}.get(self.nav_mode, self.nav_mode):
             return C.accent
-        return C.cube_text
+        return C.cube_button
 
     def set_nav_mode(self, mode: Optional[str]) -> None:
         """Start or end one of the navigation bar's tools."""
@@ -3362,6 +3501,7 @@ class Viewport(QtWidgets.QWidget):
         helpers += list(getattr(self, "_axis_display", {}).values())
         helpers += [ais for _i, ais in self._profile_display]
         helpers += [ais for _i, ais in self._curve_display]
+        helpers += self._cube_parts()
         for ais in helpers:
             if obj is ais:
                 return True
@@ -4441,7 +4581,7 @@ class Viewport(QtWidgets.QWidget):
             self._detect(px, py)
             if not self.context.HasDetected():
                 return False
-            return isinstance(self.context.DetectedInteractive(), AIS_ViewCube)
+            return self._cube_side() is not None
         except Exception:
             return False
 
@@ -4450,11 +4590,11 @@ class Viewport(QtWidgets.QWidget):
         if not self.over_cube(x, y):
             return False
         try:
-            owner = self.context.DetectedOwner()
-            if isinstance(owner, AIS_ViewCubeOwner) \
-                    and self._turned_cube_click(owner):
-                return True
-            if isinstance(owner, AIS_ViewCubeOwner):
+            side = self._cube_side()
+            if side is not None:
+                owner = AIS_ViewCubeOwner(self._cube, side)
+                if self._turned_cube_click(owner):
+                    return True
                 # the owner knows which face it is and snaps the camera to
                 # it; SelectDetected on its own only highlights the gizmo.
                 # 0 is the left button - OCCT's Aspect_VKeyMouse is not
@@ -6184,7 +6324,7 @@ class Viewport(QtWidgets.QWidget):
                         or obj in self._origin_ais:
                     hidden.append(obj)
         except Exception:
-            hidden = [o for o in [self._cube] + list(self._origin_ais)
+            hidden = [o for o in self._cube_parts() + list(self._origin_ais)
                       if o is not None]
         try:
             for obj in hidden:
@@ -6195,8 +6335,9 @@ class Viewport(QtWidgets.QWidget):
         finally:
             for obj in hidden:
                 ctx.Display(obj, False)
-            for obj in self._origin_ais:
-                ctx.Deactivate(obj)
+            for obj in self._origin_ais + [self._cube, self._cube_box]:
+                if obj is not None:
+                    ctx.Deactivate(obj)
             self._show_triad()
             self.redraw()
 
@@ -6284,7 +6425,7 @@ class Viewport(QtWidgets.QWidget):
                         or obj in self._origin_ais:
                     hidden.append(obj)
         except Exception:
-            hidden = [o for o in [self._cube] + list(self._origin_ais)
+            hidden = [o for o in self._cube_parts() + list(self._origin_ais)
                       if o is not None]
         mode = self.display_mode
 
@@ -6337,8 +6478,9 @@ class Viewport(QtWidgets.QWidget):
                 self.apply_background()
             for obj in hidden:
                 ctx.Display(obj, False)
-            for obj in self._origin_ais:
-                ctx.Deactivate(obj)
+            for obj in self._origin_ais + [self._cube, self._cube_box]:
+                if obj is not None:
+                    ctx.Deactivate(obj)
             self._show_triad()
             self.redraw()
 
