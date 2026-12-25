@@ -208,7 +208,8 @@ DISK_AFTER = 0.25
 
 def _disk_key(chain: str) -> str:
     import hashlib
-    text = "results-v1|" + chain
+    # 2: with the names of each body's faces
+    text = "results-v2|" + chain
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -219,39 +220,50 @@ def _results_to_disk(chain: str, ctx: "BuildContext") -> None:
     from . import bodycache
     try:
         key = _disk_key(chain)
-        bodies = [b for b in ctx.bodies if b.shape is not None
-                  and not b.shape.IsNull()]
-        quilts = [b for b in ctx.quilts if b.valid]
-        if not bodies + quilts or bodycache.has(key):
+        if bodycache.has(key):
             return
-        info = {"names": [b.name for b in bodies + quilts],
-                "quilts": len(quilts),
-                "sketches": {str(k): v.to_dict()
-                             for k, v in ctx.sketches.items()},
-                "planes": {str(k): v.to_dict()
-                           for k, v in ctx.planes.items()},
-                "axes": {str(k): v.to_dict() for k, v in ctx.axes.items()},
-                "points": {str(k): list(v) for k, v in
-                           getattr(ctx, "points", {}).items() if k != "O"},
-                "curves": {str(k): v for k, v in ctx.curves.items()},
-                "log": list(ctx.log)}
+        info, whole = _results_info(ctx)
+        if whole is None:
+            return
         side = bodycache._file_for(key)[:-4] + ".json"
         os.makedirs(os.path.dirname(side), exist_ok=True)
         scratch = bodycache._scratch(side)
         with open(scratch, "w", encoding="utf-8") as handle:
             json.dump(info, handle)
         os.replace(scratch, side)
-        bodycache.store(key, kernel.compound([b.shape
-                                              for b in bodies + quilts]))
+        bodycache.store(key, whole)
     except Exception:
         pass
 
 
+def _results_info(ctx) -> Tuple[Dict[str, Any], Optional[TopoDS_Shape]]:
+    """What a finished build left, as JSON and one shape; no shape when
+    it left no body."""
+    bodies = [b for b in ctx.bodies if b.shape is not None
+              and not b.shape.IsNull()]
+    quilts = [b for b in ctx.quilts if b.valid]
+    if not bodies + quilts:
+        return {}, None
+    from . import provenance
+    info = {"names": [b.name for b in bodies + quilts],
+            # which feature made each face, or a reference to one would
+            # have only its place to find it by
+            "roles": [provenance.dump(b.shape) for b in bodies + quilts],
+            "quilts": len(quilts),
+            "sketches": {str(k): v.to_dict()
+                         for k, v in ctx.sketches.items()},
+            "planes": {str(k): v.to_dict()
+                       for k, v in ctx.planes.items()},
+            "axes": {str(k): v.to_dict() for k, v in ctx.axes.items()},
+            "points": {str(k): list(v) for k, v in
+                       getattr(ctx, "points", {}).items() if k != "O"},
+            "curves": {str(k): v for k, v in ctx.curves.items()},
+            "log": list(ctx.log)}
+    return info, kernel.compound([b.shape for b in bodies + quilts])
+
+
 def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
-    from OCP.TopoDS import TopoDS_Iterator
     from . import bodycache
-    from .features import WorkAxis
-    from .sketch import Sketch, SketchPlane
     key = _disk_key(chain)
     side = bodycache._file_for(key)[:-4] + ".json"
     if not os.path.exists(side):
@@ -260,8 +272,18 @@ def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
         with open(side, encoding="utf-8") as handle:
             info = json.load(handle)
         whole = bodycache.load(key)
-        if whole is None:
-            return False
+        return whole is not None and _take_results(info, whole, ctx)
+    except Exception:
+        return False
+
+
+def _take_results(info: Dict[str, Any], whole: TopoDS_Shape,
+                  ctx: "BuildContext") -> bool:
+    """What `_results_info` gave, put back as if it had just been built."""
+    from OCP.TopoDS import TopoDS_Iterator
+    from .features import WorkAxis
+    from .sketch import Sketch, SketchPlane
+    try:
         shapes = []
         it = TopoDS_Iterator(whole)
         while it.More():
@@ -271,6 +293,9 @@ def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
         if len(shapes) != len(names):
             return False
         held = [Body(name, shape) for name, shape in zip(names, shapes)]
+        from . import provenance
+        for body, roles in zip(held, info.get("roles") or []):
+            body.tags = provenance.restore(body.shape, roles)
         solids = len(held) - int(info.get("quilts") or 0)
         ctx.bodies, ctx.quilts = held[:solids], held[solids:]
         ctx.sketches = {int(k): Sketch.from_dict(v)
@@ -281,6 +306,8 @@ def _results_from_disk(chain: str, ctx: "BuildContext") -> bool:
                     for k, v in (info.get("axes") or {}).items()}
         ctx.curves = {int(k): v
                       for k, v in (info.get("curves") or {}).items()}
+        ctx.points.update({k: tuple(v) for k, v in
+                           (info.get("points") or {}).items()})
         ctx.log = list(info.get("log") or [])
         return True
     except Exception:
@@ -701,6 +728,10 @@ class Document:
         # when something is about to change, not on every open
         self._unlearned: Optional[BuildContext] = None
         self._chain: Optional[str] = None
+        # the finished shape its file came with, until it is asked for
+        self._finished: Optional[bytes] = None
+        # what its 3D sketches solved to; None when a worker built it
+        self._curves: Optional[Dict[int, Any]] = {}
         self._applied_chain: Optional[str] = None
         self._named_for: Optional[str] = None
         self._rebuilding = False
@@ -1638,8 +1669,15 @@ class Document:
                     final = _fingerprint(final, _definition(
                         feature, scope, ctx.base_dir))
             asked = final
-            if _results_from_disk(final, ctx):
+            brought, self._finished = self._finished, None
+            if not _results_from_disk(final, ctx):
+                from . import finished
+                got = finished.unpack(brought, _disk_key(final))
+                restored = got is not None and _take_results(
+                    got[0], got[1], ctx)
+            else:
                 restored = True
+            if restored:
                 chain = final
                 self._unlearned = ctx
         if not restored:
@@ -1765,6 +1803,7 @@ class Document:
 
         self.bodies = list(ctx.bodies)
         self.quilts = list(ctx.quilts)
+        self._curves = dict(ctx.curves)
         self.shape = self._part_shape(ctx.shape)
         self._sketch_cache = dict(ctx.sketches)
         self.planes = dict(ctx.planes)
@@ -1954,6 +1993,7 @@ class Document:
                                 for k, v in marks.items()}
         # the tree this answer is for; see rebuild()
         self._applied_chain = result.get("chain")
+        self._curves = None
         self.bodies = bodies
         self.quilts = quilts
         live = [b for b in bodies if b.valid]
@@ -2524,12 +2564,14 @@ class Document:
 
         from . import paramlink
         paramlink.rebase(self, path)
+        blobs = self.file_blobs()
+        blobs.update(self._finished_blob(path))
         written = fileformat.write(
             path, self.doc_type, self.to_dict(), units=self.units,
             references=paramlink.references(self),
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),
-            blobs=self.file_blobs(), facts=self.page_facts, mirror=mirror,
+            blobs=blobs, facts=self.page_facts, mirror=mirror,
         )
         self.path = written
         self.modified = False
@@ -2542,6 +2584,7 @@ class Document:
         ``build`` False reads it without building: for looking at what a
         part holds (the Frame Generator asking whether a member's part is
         already as it should be) building it is all cost and no use."""
+        from . import finished
         opened = fileformat.read(path, expected_type=fileformat.PART)
         doc = cls()
         doc.load_dict(opened.geometry)
@@ -2555,6 +2598,7 @@ class Document:
                       if name.endswith(".png")}
         doc.stored = {name[:-6]: data for name, data in opened.blobs.items()
                       if name.endswith(".bbrep")}
+        doc._finished = opened.blobs.get(finished.NAME)
         if build:
             doc.rebuild()
         return doc
@@ -2579,6 +2623,46 @@ class Document:
         key = hashlib.sha1(data).hexdigest()
         self.images[key] = data
         return key
+
+    def _finished_blob(self, path: str) -> Dict[str, bytes]:
+        """The finished shape to save with the part, when what is held is
+        what the tree as it stands builds to, and it took any time."""
+        from . import finished
+        from .features import CodeFeature
+        try:
+            # not known for bodies built side by side on other cores
+            costs = [self._costs.get(f.id, finished.WORTH)
+                     for f in self.features if not f.suppressed]
+            if not REUSE_RESULTS or self.shape is None \
+                    or self.rollback_index is not None \
+                    or not self.last_report.ok \
+                    or sum(costs) < finished.WORTH \
+                    or any(isinstance(f, CodeFeature)
+                           for f in self.features):
+                return {}
+            if self._curves is None and any(
+                    getattr(f, "curves", None) for f in self.features):
+                return {}
+            before, self.path = self.path, path
+            try:
+                chain = self._walk()[0]
+            finally:
+                self.path = before
+            if chain is None or chain not in (self._chain,
+                                              self._applied_chain):
+                return {}
+            left = BuildContext({})
+            left.bodies, left.quilts = self.bodies, self.quilts
+            left.sketches = self._sketch_cache
+            left.planes, left.axes = self.planes, self.axes
+            left.points, left.curves = self.work_points, self._curves or {}
+            left.log = list(self.last_report.warnings)
+            info, whole = _results_info(left)
+            data = finished.pack(info, whole, _disk_key(chain)) \
+                if whole is not None else None
+            return {finished.NAME: data} if data else {}
+        except Exception:                               # noqa: BLE001
+            return {}                   # it opens by building, as before
 
     def file_blobs(self) -> Dict[str, bytes]:
         """Everything kept in the file beside its JSON: the pictures still

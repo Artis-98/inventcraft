@@ -12,6 +12,8 @@ import sys
 
 # before Qt starts, or it is too late to change
 os.environ["QT_SCALE_FACTOR"] = "1.5"
+# and not on top of what the screen itself is set to
+os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

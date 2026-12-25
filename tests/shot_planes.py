@@ -95,7 +95,7 @@ def go():
     face = max(kernel.faces(win.document.shape),
                key=lambda f: kernel.shape_centre(f)[0])
     px, py = win.viewport.project(kernel.shape_centre(face))
-    win.viewport.context.MoveTo(int(px), int(py), win.viewport.view, True)
+    win.viewport.context.MoveTo(*win.viewport._px(px, py), win.viewport.view, True)
     shot("face_hover")
 
     win.viewport.context.SelectDetected()

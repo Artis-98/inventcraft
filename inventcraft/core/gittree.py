@@ -28,7 +28,7 @@ import zipfile
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import fileformat
+from . import fileformat, finished
 
 SUFFIX = ".src"
 MODEL = "model.json"
@@ -141,6 +141,8 @@ def _archive_parts(path: str):
     thumbnail = None
     with zipfile.ZipFile(path) as z:
         for name in z.namelist():
+            if name == fileformat.BLOB_FOLDER + finished.NAME:
+                continue                # made from the rest; not for git
             data = z.read(name)
             if name == fileformat.MANIFEST_NAME:
                 manifest = json.loads(data.decode("utf-8"))

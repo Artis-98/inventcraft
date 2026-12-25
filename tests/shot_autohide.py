@@ -101,7 +101,7 @@ def go():
 
     plane = win.document.planes[wp.name]
     px, py = win.viewport.project(plane.to_3d(-20.0, -14.0))
-    win.viewport.context.MoveTo(int(px), int(py), win.viewport.view, True)
+    win.viewport.context.MoveTo(*win.viewport._px(px, py), win.viewport.view, True)
     shot("04_work_plane_highlighted")
 
     win.viewport.context.SelectDetected()

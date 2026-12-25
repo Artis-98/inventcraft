@@ -242,7 +242,7 @@ win.viewport.set_view("iso")
 pump()
 face = top_face()
 px, py = win.viewport.project(kernel.shape_centre(face))
-win.viewport.context.MoveTo(int(px), int(py), win.viewport.view, False)
+win.viewport.context.MoveTo(*win.viewport._px(px, py), win.viewport.view, False)
 check("hovering the body detects something",
       win.viewport.context.HasDetected())
 win.viewport.context.SelectDetected()

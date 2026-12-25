@@ -63,7 +63,7 @@ def pick_at(point3d):
     win.viewport.finish_animation()
     pump(1)
     px, py = win.viewport.project(point3d)
-    win.viewport.context.MoveTo(int(px), int(py), win.viewport.view, False)
+    win.viewport.context.MoveTo(*win.viewport._px(px, py), win.viewport.view, False)
     detected = win.viewport.context.HasDetected()
     win.viewport.context.SelectDetected()
     win.viewport.view.Redraw()

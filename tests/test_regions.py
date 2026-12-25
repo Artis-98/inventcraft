@@ -243,7 +243,7 @@ def click_region(index):
     world = feature.sketch.plane.to_3d(region["centre"][0],
                                        region["centre"][1])
     px, py = win.viewport.project(world)
-    win.viewport.context.MoveTo(int(px), int(py), win.viewport.view, False)
+    win.viewport.context.MoveTo(*win.viewport._px(px, py), win.viewport.view, False)
     detected = win.viewport.context.HasDetected()
     win.viewport.context.SelectDetected()
     win.viewport.view.Redraw()

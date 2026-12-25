@@ -56,7 +56,7 @@ def settle(ms=400):
 
 def pick_at(x, y):
     """A real click at a screen point, and whichever plane it landed on."""
-    vp.context.MoveTo(int(x), int(y), vp.view, False)
+    vp.context.MoveTo(*vp._px(x, y), vp.view, False)
     vp.context.SelectDetected()
     vp.view.Redraw()
     key = vp.picked_plane()
@@ -112,7 +112,7 @@ for key in ("XZ", "YZ", "XY"):
     for fu in (0.8, -0.8, 0.45, -0.45):
         for fv in (0.8, -0.8, 0.45, -0.45):
             x, y = vp.project(plane.to_3d(size * fu, size * fv))
-            vp.context.MoveTo(int(x), int(y), vp.view, False)
+            vp.context.MoveTo(*vp._px(x, y), vp.view, False)
             vp.context.SelectDetected()
             vp.view.Redraw()
             if vp.picked_plane() == key:

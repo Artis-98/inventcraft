@@ -46,6 +46,11 @@ class SketchPlane:
         n = math.sqrt(sum(c * c for c in v))
         if n < TOL:
             raise ValueError("zero-length direction vector")
+        # one that is a unit already stays exactly itself: divided again at
+        # every load it drifted in its last digit, the part no longer read
+        # as what it was saved as, and was built instead of remembered
+        if abs(n - 1.0) < 1e-15:
+            return (float(v[0]), float(v[1]), float(v[2]))
         return (v[0] / n, v[1] / n, v[2] / n)
 
     def __post_init__(self) -> None:
@@ -55,7 +60,8 @@ class SketchPlane:
         n = self.normal
         # re-orthogonalise xdir against the normal (Gram-Schmidt)
         dot = sum(a * b for a, b in zip(x, n))
-        x = tuple(a - dot * b for a, b in zip(x, n))
+        if abs(dot) > 1e-15:
+            x = tuple(a - dot * b for a, b in zip(x, n))
         if math.sqrt(sum(c * c for c in x)) < TOL:
             fallback = (0.0, 0.0, 1.0) if abs(n[0]) > 0.9 else (1.0, 0.0, 0.0)
             dot = sum(a * b for a, b in zip(fallback, n))
