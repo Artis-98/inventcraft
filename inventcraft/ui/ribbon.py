@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Callable, Dict, List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -19,24 +20,250 @@ class _Squeezable:
     shows only its icon, and hovering it says what it is.
     """
 
+    # the arrow of a button with a list: half its width, its height, and
+    # the gap between it and the caption
+    ARROW, ARROW_HIGH, ARROW_GAP = 3.5, 4.0, 5.0
+
     def squeezed(self) -> bool:
         """Whether the caption would have to be cut short to fit."""
         if self.toolButtonStyle() == QtCore.Qt.ToolButtonIconOnly:
             return False
-        return self.width() + 1 < QtWidgets.QToolButton.sizeHint(self).width()
+        return self.width() + 1 < self.sizeHint().width()
+
+    def has_list(self) -> bool:
+        """Whether an arrow on it opens a list, the button itself aside."""
+        return (self.menu() is not None and self.popupMode()
+                == QtWidgets.QToolButton.MenuButtonPopup)
+
+    def _large(self) -> bool:
+        return self.objectName() == "RibbonButton"
+
+    def _lines(self) -> List[str]:
+        """The caption's lines; a variant with no words of its own leaves
+        an empty one after the name."""
+        return self.text().rstrip().split("\n")
+
+    def _bare(self) -> QtWidgets.QStyleOptionToolButton:
+        """The button without the style's own arrow, which stands in a box
+        at its right edge, away from the words it goes with."""
+        option = QtWidgets.QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.features &= ~(
+            QtWidgets.QStyleOptionToolButton.MenuButtonPopup
+            | QtWidgets.QStyleOptionToolButton.HasMenu)
+        option.subControls = QtWidgets.QStyle.SC_ToolButton
+        return option
+
+    def sizeHint(self) -> QtCore.QSize:                  # noqa: N802
+        size = QtWidgets.QToolButton.sizeHint(self)
+        if not self.has_list():
+            return size
+        arrow = 2 * self.ARROW + self.ARROW_GAP
+        if self.toolButtonStyle() == QtCore.Qt.ToolButtonTextUnderIcon:
+            metrics = self.fontMetrics()
+            lines = self._lines()
+            if len(lines) > 1:
+                wide = max([metrics.horizontalAdvance(line)
+                            for line in lines[:-1]]
+                           + [metrics.horizontalAdvance(lines[-1]) + arrow])
+            else:
+                wide = metrics.horizontalAdvance(lines[0])
+            size.setWidth(int(math.ceil(wide)) + 18)
+        else:
+            option = self._bare()
+            plain = option.fontMetrics.size(QtCore.Qt.TextShowMnemonic,
+                                            self.text())
+            size.setWidth(int(self.iconSize().width() + 4 + plain.width()
+                              + 14 + arrow))
+        return size
+
+    def _words_at(self):
+        """Where the words of a large button go: ([(line, x, baseline)],
+        the middle of the arrow).  The whole lot, arrow included, is in the
+        middle of its half, by the letters and not by the font's line."""
+        room = QtCore.QRectF(self.arrow_room())
+        middle = room.center().x()
+        metrics = QtGui.QFontMetricsF(self.fontMetrics())
+        tall, step = metrics.capHeight(), round(metrics.height() * 0.95)
+        lines = [] if self.squeezed() else self._lines()
+        if not lines:
+            return [], room.center()
+        if len(lines) == 1:
+            high = tall + 7.0 + self.ARROW_HIGH
+            top = room.center().y() - high / 2.0
+            return ([(lines[0], middle - metrics.horizontalAdvance(
+                lines[0]) / 2.0, top + tall)],
+                QtCore.QPointF(middle, top + high - self.ARROW_HIGH / 2.0))
+        base = room.center().y() - (tall + step * (len(lines) - 1)) / 2.0 \
+            + tall
+        placed = []
+        for k, line in enumerate(lines):
+            wide = metrics.horizontalAdvance(line)
+            if k == len(lines) - 1:
+                wide += self.ARROW_GAP + 2 * self.ARROW
+            placed.append((line, middle - wide / 2.0, base + k * step))
+        return placed, QtCore.QPointF(middle + wide / 2.0 - self.ARROW,
+                                      placed[-1][2] - tall / 2.0 + 0.5)
+
+    def _paint_large(self, painter: QtGui.QPainter,
+                     icon: QtGui.QIcon) -> None:
+        """The icon in the middle of its half, by what is drawn of it and
+        not by its frame, and the words in the middle of theirs."""
+        ratio = self.devicePixelRatioF() or 1.0
+        mode = QtGui.QIcon.Normal if self.isEnabled() else QtGui.QIcon.Disabled
+        picture = icon.pixmap(self.iconSize(), ratio, mode)
+        if not picture.isNull():
+            ink = QtGui.QRegion(picture.mask()).boundingRect() \
+                if picture.hasAlphaChannel() else picture.rect()
+            if ink.isEmpty():
+                ink = picture.rect()
+            scale = picture.devicePixelRatio()
+            at = QtCore.QPointF(
+                self.width() / 2.0 - (ink.x() + ink.width() / 2.0) / scale,
+                self.arrow_room().top() / 2.0
+                - (ink.y() + ink.height() / 2.0) / scale)
+            # on whole screen pixels, or it blurs
+            painter.drawPixmap(QtCore.QPointF(
+                round(at.x() * ratio) / ratio, round(at.y() * ratio) / ratio),
+                picture)
+        painter.setPen(QtGui.QColor(
+            C.text if self.isEnabled() else C.text_disabled))
+        painter.setFont(self.font())
+        for line, x, base in self._words_at()[0]:
+            painter.drawText(QtCore.QPointF(x, base), line)
+
+    def arrow_at(self) -> QtCore.QPointF:
+        """The middle of the arrow: after the last line of the caption, or
+        under a caption of one line on a large button."""
+        if self._large():
+            return self._words_at()[1]
+        room = QtCore.QRectF(self.rect())
+        if self.toolButtonStyle() == QtCore.Qt.ToolButtonIconOnly:
+            return QtCore.QPointF(room.right() - self.ARROW - 1.0,
+                                  room.bottom() - self.ARROW_HIGH)
+        return QtCore.QPointF(room.right() - self.ARROW_GAP - self.ARROW,
+                              room.center().y() + 0.5)
+
+    def arrow_room(self) -> QtCore.QRect:
+        """Where a press opens the list: on a large button all that is
+        under the icon, the words with the arrow, as in Inventor."""
+        room = self.rect()
+        if self._large():
+            return room.adjusted(0, self.iconSize().height() + 6, 0, 0)
+        left = int(self.arrow_at().x() - self.ARROW - 3)
+        return room.adjusted(left, 0, 0, 0)
+
+    def mousePressEvent(self, event) -> None:            # noqa: N802
+        if (event.button() == QtCore.Qt.LeftButton and self.has_list()
+                and self.isEnabled()):
+            if self.arrow_room().contains(event.position().toPoint()):
+                self.showMenu()
+                return
+            # the style keeps a strip for its own arrow, not drawn here: a
+            # press there is on the button
+            QtWidgets.QToolButton.setPopupMode(
+                self, QtWidgets.QToolButton.DelayedPopup)
+            menu = self.menu()
+            self.setMenu(None)
+            try:
+                QtWidgets.QToolButton.mousePressEvent(self, event)
+            finally:
+                self.setMenu(menu)
+                QtWidgets.QToolButton.setPopupMode(
+                    self, QtWidgets.QToolButton.MenuButtonPopup)
+            return
+        QtWidgets.QToolButton.mousePressEvent(self, event)
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        if not self.squeezed():
+        listed, on = self.has_list(), self.isChecked()
+        if not self.squeezed() and not listed and not on:
             QtWidgets.QToolButton.paintEvent(self, event)
             return
         painter = QtWidgets.QStylePainter(self)
-        option = QtWidgets.QStyleOptionToolButton()
-        self.initStyleOption(option)
-        option.toolButtonStyle = QtCore.Qt.ToolButtonIconOnly
-        option.text = ""
-        painter.drawComplexControl(QtWidgets.QStyle.CC_ToolButton, option)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        option = self._bare() if listed else QtWidgets.QStyleOptionToolButton()
+        if not listed:
+            self.initStyleOption(option)
+        if on:
+            # the tool in use has its icon in the scheme's colour too
+            option.icon = self._lit_icon()
+        if self.squeezed():
+            option.toolButtonStyle = QtCore.Qt.ToolButtonIconOnly
+            option.text = ""
+        if listed:
+            self._paint_halves(painter)
+            option.state &= ~(QtWidgets.QStyle.State_MouseOver
+                              | QtWidgets.QStyle.State_On
+                              | QtWidgets.QStyle.State_Sunken)
+        if listed and self._large():
+            self._paint_large(painter, option.icon)
+        else:
+            painter.drawComplexControl(QtWidgets.QStyle.CC_ToolButton, option)
+        if listed:
+            at = self.arrow_at()
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QColor(
+                C.text if self.isEnabled() else C.text_disabled))
+            half, high = self.ARROW, self.ARROW_HIGH / 2.0
+            painter.drawPolygon(QtGui.QPolygonF([
+                QtCore.QPointF(at.x() - half, at.y() - high),
+                QtCore.QPointF(at.x() + half, at.y() - high),
+                QtCore.QPointF(at.x(), at.y() + high)]))
+
+    def _paint_halves(self, painter: QtGui.QPainter) -> None:
+        """The two parts of a button with a list, a line between them: the
+        one under the pointer lit, and the icon's while its tool is on."""
+        over = self.isEnabled() and self.underMouse()
+        if not over and not self.isChecked():
+            return
+        words = self.arrow_room()
+        whole = QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        shape = QtGui.QPainterPath()
+        shape.addRoundedRect(whole, 3.0, 3.0)
+        rest = QtGui.QRegion(self.rect()).subtracted(QtGui.QRegion(words))
+        on_words = over and words.contains(
+            self.mapFromGlobal(QtGui.QCursor.pos()))
+        for part, lit, down in (
+                (rest.boundingRect(), over and not on_words,
+                 self.isChecked() or self.isDown()),
+                (words, on_words, False)):
+            if not lit and not down:
+                continue
+            painter.save()
+            painter.setClipRect(part)
+            painter.fillPath(shape, QtGui.QColor(
+                C.accent_soft if down else C.panel_alt))
+            painter.restore()
+        painter.setPen(QtGui.QPen(QtGui.QColor(
+            C.accent if self.isChecked() else C.border_light), 1.0))
+        painter.setBrush(QtCore.Qt.NoBrush)
+        painter.drawPath(shape)
+        if self._large():
+            y = words.top() + 0.5
+            painter.drawLine(QtCore.QPointF(whole.left(), y),
+                             QtCore.QPointF(whole.right(), y))
+        else:
+            x = words.left() + 0.5
+            painter.drawLine(QtCore.QPointF(x, whole.top()),
+                             QtCore.QPointF(x, whole.bottom()))
+
+    def _lit_icon(self) -> QtGui.QIcon:
+        """The icon with the scheme's colour over it, its shading kept."""
+        ratio = self.devicePixelRatioF() or 1.0
+        picture = self.icon().pixmap(self.iconSize(), ratio)
+        if picture.isNull():
+            return self.icon()
+        painter = QtGui.QPainter(picture)
+        painter.setCompositionMode(QtGui.QPainter.CompositionMode_SourceAtop)
+        colour = QtGui.QColor(C.accent)
+        colour.setAlphaF(0.75)
+        painter.fillRect(picture.rect(), colour)
+        painter.end()
+        return QtGui.QIcon(picture)
 
     def event(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.HoverMove and self.has_list():
+            self.update()               # it may be on the other part now
         if event.type() == QtCore.QEvent.ToolTip and self.squeezed():
             name = " ".join(self.text().split())
             tip = self.toolTip()
@@ -131,6 +358,8 @@ class RibbonButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
         self.setMaximumWidth(96)
         self.setFixedHeight(68)
         self.setStyleSheet("font-size: 11px;")
+        if len(text.split()) == 1:
+            self._make_room()
         self.setCursor(QtCore.Qt.PointingHandCursor)
         self.clicked.connect(lambda _=False: _LastCommand.remember(self))
 
@@ -139,12 +368,27 @@ class RibbonButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
         space that leaves the lines most even: a translation is often
         longer than the English it replaces."""
         QtWidgets.QToolButton.setText(self, text)
+        if " " not in text.strip() and "\n" not in text:
+            # one long word cannot be broken: room for it, or its caption
+            # was left off altogether
+            self._make_room()
         if ("\n" not in text and " " in text.strip()
                 and QtWidgets.QToolButton.sizeHint(self).width()
                 > self.maximumWidth()):
             self.ensurePolished()
             QtWidgets.QToolButton.setText(
                 self, _two_lines(text, QtGui.QFontMetrics(self.font())))
+
+
+    def setPopupMode(self, mode) -> None:                # noqa: N802
+        super().setPopupMode(mode)
+        if self.has_list():
+            self._make_room()
+
+    def _make_room(self) -> None:
+        self.ensurePolished()
+        self.setMaximumWidth(max(self.maximumWidth(),
+                                 min(128, self.sizeHint().width())))
 
 
 def _two_lines(text: str, metrics: QtGui.QFontMetrics) -> str:
@@ -283,7 +527,7 @@ class RibbonSplitButton(RibbonButton):
             # as wide as the variant's words need, the arrow beside them:
             # at a fixed 108 "Component (P)" lost its caption to its icon
             self.setMaximumWidth(min(160, max(
-                108, QtWidgets.QToolButton.sizeHint(self).width() + 2)))
+                108, self.sizeHint().width() + 2)))
             return
 
 
