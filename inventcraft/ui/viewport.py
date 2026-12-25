@@ -361,6 +361,7 @@ class Viewport(QtWidgets.QWidget):
         # components drawn as context only: seen, never picked
         self._component_locked: set = set()
         self._origin_ais: List[AIS_InteractiveObject] = []
+        self._sketch_axes: List[AIS_InteractiveObject] = []
         self._overlay: List[AIS_InteractiveObject] = []
         self._preview: List[AIS_InteractiveObject] = []
         self._plane_picker: Dict[str, AIS_Shape] = {}
@@ -4515,6 +4516,7 @@ class Viewport(QtWidgets.QWidget):
                          show_grid: bool = False) -> None:
         self.sketch_plane = plane
         self.plane_mode = True
+        self._show_sketch_axes(plane)
         self._cube_pressed = False
         # the grid is off by default - snapping does not need it drawn
         self.set_grid(show_grid, plane, grid_step)
@@ -4524,6 +4526,7 @@ class Viewport(QtWidgets.QWidget):
         self.plane_mode = False
         self.edge_picking = False
         self.sketch_plane = None
+        self._show_sketch_axes(None)
         self.plane_drag_allowed = True
         self._cube_pressed = False
         self.set_grid(False)
@@ -4532,6 +4535,39 @@ class Viewport(QtWidgets.QWidget):
         # back to face picking, the resting mode - not the whole body
         self.set_selection_mode("face")
         self.redraw()
+
+    def _show_sketch_axes(self, plane: Optional[SketchPlane]) -> None:
+        """The sketch's X and Y through its origin, from edge to edge of
+        the view, as Inventor draws them; None takes them away.
+
+        They say where zero is with the grid off, which is how a sketch
+        opens.  Their length is counted in pixels, so no zoom shows an end
+        to them, and being infinite they are nothing to fit the view to.
+        """
+        if not self._ready:
+            return
+        for obj in self._sketch_axes:
+            self.context.Remove(obj, False)
+        self._sketch_axes = []
+        if plane is None:
+            return
+        from OCP.Graphic3d import (Graphic3d_TransformPers,
+                                   Graphic3d_TransModeFlags)
+        pers = Graphic3d_TransformPers(
+            Graphic3d_TransModeFlags.Graphic3d_TMF_ZoomPers,
+            gp_Pnt(*plane.origin))
+        reach = self.SKETCH_AXIS_PIXELS
+        for way in (plane.xdir, plane.ydir):
+            ais = AIS_Shape(BRepBuilderAPI_MakeEdge(
+                gp_Pnt(*(-reach * c for c in way)),
+                gp_Pnt(*(reach * c for c in way))).Edge())
+            ais.SetColor(_col(C.sketch_axis))
+            ais.SetWidth(1.0)
+            ais.SetInfiniteState(True)
+            ais.SetTransformPersistence(pers)
+            self.context.Display(ais, False)
+            self.context.Deactivate(ais)
+            self._sketch_axes.append(ais)
 
     def set_grid(self, visible: bool, plane: Optional[SketchPlane] = None,
                  step: float = 5.0) -> None:
@@ -5476,6 +5512,8 @@ class Viewport(QtWidgets.QWidget):
 
     # half length of each origin axis, in screen pixels
     ORIGIN_AXIS_PIXELS = 45.0
+    # and of each sketch axis: past the side of any view of the sketch
+    SKETCH_AXIS_PIXELS = 1.0e6
 
     # the cut face's stripes: one dark line across a light tile, at 45
     # degrees, repeated; about this many across the model's biggest size
@@ -6179,7 +6217,7 @@ class Viewport(QtWidgets.QWidget):
         finally:
             for obj in hidden:
                 ctx.Display(obj, False)
-            for obj in self._origin_ais:
+            for obj in self._origin_ais + self._sketch_axes:
                 ctx.Deactivate(obj)
             view.TriedronDisplay(
                 Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
@@ -6323,7 +6361,7 @@ class Viewport(QtWidgets.QWidget):
                 self.apply_background()
             for obj in hidden:
                 ctx.Display(obj, False)
-            for obj in self._origin_ais:
+            for obj in self._origin_ais + self._sketch_axes:
                 ctx.Deactivate(obj)
             view.TriedronDisplay(
                 Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
