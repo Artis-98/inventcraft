@@ -426,6 +426,7 @@ class Viewport(QtWidgets.QWidget):
         # the house and the menu arrow beside the cube, and what says which
         # way the document's Front is
         self._cube_buttons: Dict[str, Any] = {}
+        self._nav_panel: List[Any] = []
         self._button_hot: Optional[str] = None
         self._button_pressed: Optional[str] = None
         # whether the view is square to a face of the cube, which is when
@@ -1966,6 +1967,7 @@ class Viewport(QtWidgets.QWidget):
         from OCP.BRep import BRep_Builder
         from OCP.TopoDS import TopoDS_Compound
         size = self._occt_ratio()
+        self._make_nav_panel(size, dpr)
         for name, (at, strokes) in self.CUBE_BUTTONS.items():
             try:
                 builder = BRep_Builder()
@@ -1994,6 +1996,82 @@ class Viewport(QtWidgets.QWidget):
                 self._cube_buttons[name] = drawn
             except Exception:
                 continue
+
+    # half as wide as the navigation bar's panel, how far it goes past the
+    # middles of the first button and the last, and how round its corners are
+    NAV_HALF = 15.0
+    NAV_END = 17.0
+    NAV_ROUND = 5.0
+
+    def _nav_panel_box(self) -> Tuple[float, float, float, float]:
+        """Left, top, right and bottom of the navigation bar's panel, in
+        points from the top right of the view."""
+        middles = [self.CUBE_BUTTONS[n][0] for n in self.NAV_BUTTONS]
+        x = middles[0][0]
+        return (x + self.NAV_HALF, middles[0][1] - self.NAV_END,
+                x - self.NAV_HALF, middles[-1][1] + self.NAV_END)
+
+    def _make_nav_panel(self, size: float, dpr: float) -> None:
+        """The panel behind the navigation bar: see-through, with a thin
+        edge, so the buttons are held together and not left floating over
+        the model, as Inventor's are."""
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        from OCP.Graphic3d import (Graphic3d_TransformPers,
+                                   Graphic3d_TransModeFlags,
+                                   Graphic3d_TypeOfShadingModel)
+        for ais in self._nav_panel:
+            try:
+                self.context.Remove(ais, False)
+            except Exception:
+                pass
+        self._nav_panel = []
+        # see-through things are drawn last of all, after the layers above
+        # them, until a layer clears the depth: without that the panel came
+        # out over its own buttons
+        viewer = self.context.CurrentViewer()
+        layer = viewer.ZLayerSettings(Graphic3d_ZLayerId_TopOSD)
+        layer.SetClearDepth(True)
+        viewer.SetZLayerSettings(Graphic3d_ZLayerId_TopOSD, layer)
+        left, top, right, bottom = self._nav_panel_box()
+        middle = ((left + right) / 2.0, (top + bottom) / 2.0)
+        # on whole pixels, or the thin edge is a blur two pixels wide
+        w, h = round((left - right) / 2.0 * size), round(
+            (bottom - top) / 2.0 * size)
+        r = self.NAV_ROUND * size
+        ring = BRepBuilderAPI_MakePolygon()
+        for cx, cy, start in ((w - r, h - r, 0), (r - w, h - r, 90),
+                              (r - w, r - h, 180), (w - r, r - h, 270)):
+            for step in range(0, 91, 15):
+                a = math.radians(start + step)
+                ring.Add(gp_Pnt(cx + r * math.cos(a), cy + r * math.sin(a),
+                                0.0))
+        ring.Close()
+        where = Graphic3d_TransformPers(
+            Graphic3d_TransModeFlags.Graphic3d_TMF_2d,
+            Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_UPPER,
+            Graphic3d_Vec2i(int(middle[0] * dpr), int(middle[1] * dpr)))
+        light = sum(C.bg_top) / 3.0 > 0.4         # the view behind it
+        try:
+            fill = AIS_Shape(BRepBuilderAPI_MakeFace(ring.Wire(), True).Face())
+            fill.SetColor(_col("#ffffff"))
+            fill.Attributes().ShadingAspect().Aspect().SetShadingModel(
+                Graphic3d_TypeOfShadingModel.Graphic3d_TypeOfShadingModel_Unlit)
+            fill.SetTransparency(0.45 if light else 0.88)
+            fill.SetDisplayMode(1)
+            edge = AIS_Shape(ring.Wire())
+            edge.SetColor(_col(C.border_light))
+            edge.SetWidth(1.0)
+            for ais in (fill, edge):
+                ais.SetTransformPersistence(where)
+                # under the buttons, which are on the layer above, and over
+                # the model; the edge with the buttons, clear of the fill
+                ais.SetZLayer(Graphic3d_ZLayerId_Topmost if ais is fill
+                              else Graphic3d_ZLayerId_TopOSD)
+                self.context.Display(ais, False)
+                self.context.Deactivate(ais)
+                self._nav_panel.append(ais)
+        except Exception:
+            pass
 
     # the turning arrows fade in when the pointer comes near the cube with
     # the view square to it, and out when it goes; this near its middle
@@ -2219,8 +2297,12 @@ class Viewport(QtWidgets.QWidget):
         for name in self._shown_buttons():
             at = self.CUBE_BUTTONS[name][0]
             cx, cy = self.width() - at[0], at[1]
-            if (abs(x - cx) <= self.BUTTON_REACH
-                    and abs(y - cy) <= self.BUTTON_REACH):
+            wide = high = self.BUTTON_REACH
+            if name in self.NAV_BUTTONS:
+                # side by side on their panel: no gap between two of them
+                # for a click to go through to the model
+                wide, high = self.NAV_HALF, _NAV_STEP / 2.0
+            if abs(x - cx) <= wide and abs(y - cy) <= high:
                 return name
         return None
 
