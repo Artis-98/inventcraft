@@ -160,8 +160,9 @@ class PreferencesDialog(QtWidgets.QDialog):
         "keyboard": ("shortcut",), "keys": ("shortcut",),
         "mouse": ("zoom", "orbit", "pan", "navigation"),
         "ai": ("agent", "assistant"), "claude": ("agent",),
-        "backup": ("old version", "autosave"),
-        "autosave": ("save",), "language": ("language",),
+        "backup": ("old version", "autosave", "unsaved"),
+        "autosave": ("save",), "crash": ("unsaved",),
+        "recovery": ("unsaved",), "recover": ("unsaved",), "language": ("language",),
         "metric": ("unit", "mm"), "imperial": ("unit", "inch"),
         "inch": ("unit",), "inches": ("unit",),
         "name": ("designer", "initials"), "company": ("company",),
@@ -320,6 +321,17 @@ class PreferencesDialog(QtWidgets.QDialog):
             "be opened if something goes wrong. This many are kept; 0 "
             "keeps none.")
         form.addRow("Old versions kept on save", self.versions_spin)
+
+        self.recovery_spin = QtWidgets.QSpinBox()
+        self.recovery_spin.setRange(0, 60)
+        self.recovery_spin.setSpecialValueText("Off")
+        self.recovery_spin.setSuffix(" min")
+        self.recovery_spin.setValue(self.prefs.recovery_minutes)
+        self.recovery_spin.setToolTip(
+            "Work that is not saved is copied this often, and offered at "
+            "the next start if InventCraft or the computer goes down. Your "
+            "own files are not touched.")
+        form.addRow("Copy unsaved work every", self.recovery_spin)
 
         # Inventor's Templates folder: where New Part, New Assembly and
         # New Drawing look for templates, a shared drive for a company
@@ -862,6 +874,7 @@ class PreferencesDialog(QtWidgets.QDialog):
                                 or core_prefs.MOUSE_MIDDLE)
         self.prefs.zoom_reversed = self.zoom_reversed_box.isChecked()
         self.prefs.old_versions = self.versions_spin.value()
+        self.prefs.recovery_minutes = self.recovery_spin.value()
         self.prefs.templates_folder = self.templates_edit.text().strip()
         self.prefs.language = self.language_combo.currentData() or "en"
         self.prefs.level = self.level_combo.currentData()

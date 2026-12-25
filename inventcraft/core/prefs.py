@@ -139,6 +139,8 @@ class Preferences:
     # how many of the files a save replaces are kept in OldVersions beside
     # it, as Inventor's setting is: 0 none, a negative number every one
     old_versions: int = 1
+    # minutes between copies of unsaved work, for after a crash; 0 none
+    recovery_minutes: int = 1
     # keyboard shortcuts somebody changed: command -> keys ("" for none);
     # see ui.shortcuts for the commands and their defaults
     shortcuts: Dict[str, str] = field(default_factory=dict)
@@ -204,6 +206,7 @@ class Preferences:
                 "mouse_pan": self.mouse_pan,
                 "zoom_reversed": self.zoom_reversed,
                 "old_versions": self.old_versions,
+                "recovery_minutes": self.recovery_minutes,
                 "shortcuts": dict(self.shortcuts),
                 "templates_folder": self.templates_folder,
                 "language": self.language,
@@ -290,6 +293,7 @@ class Preferences:
                 if isinstance(v, dict)}
             if isinstance(data.get("workspace_changes"), dict) else {},
             old_versions=_count(data.get("old_versions"), 1),
+            recovery_minutes=max(0, _count(data.get("recovery_minutes"), 1)),
             shortcuts={str(k): str(v) for k, v in
                        (data.get("shortcuts") or {}).items()
                        if isinstance(v, str)}

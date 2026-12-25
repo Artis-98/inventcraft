@@ -495,6 +495,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._closing_for_update = False
         self.updater = updater.UpdateController(self)
+        # unsaved work, kept in case the program goes down
+        from .recovery_ui import RecoveryController
+        self.recovery = RecoveryController(self)
 
         centre = QtWidgets.QWidget(self)
         layout = QtWidgets.QVBoxLayout(centre)
@@ -4687,6 +4690,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Repaint with whatever Preferences just changed."""
         # first: it needs nothing on screen, which the lines after do
         self.agent_bridge.apply_preferences()
+        self.recovery.apply_preferences()
         self.apply_shortcuts()
         self._show_trade()              # the level may have changed
         self.viewport.apply_background()
@@ -5086,6 +5090,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_title()
         self.start_page.remember(written, document.doc_type)
         self.refresh_tabs()
+        self.recovery.settled()
         self.status_message.setText(
             "Saved %s" % os.path.basename(written)
             + (", and %s" % ", ".join(also) if also else ""))
@@ -5118,6 +5123,7 @@ class MainWindow(QtWidgets.QMainWindow):
         dependents = self.session.dependents_of(entry)
         was_active = self.session.active is entry
         self.session.remove(entry)
+        self.recovery.settled()
         # the copy a worker kept of it, to rebuild only what changed
         helpers = workers.pool() if workers.ENABLED else None
         key = getattr(entry.document, "remote_key", None)
@@ -11584,6 +11590,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if getattr(self, "agent_network", None) is not None:
                 self.agent_network.stop()
             self.spacemouse.stop()
+            self.recovery.finish()
             event.accept()
         else:
             event.ignore()

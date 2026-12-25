@@ -575,6 +575,9 @@ def main(argv=None) -> int:
     from .ui import winassoc
     QtCore.QTimer.singleShot(3500, winassoc.register_if_installed)
 
+    # what a crash left unsaved, once the window has drawn itself
+    QtCore.QTimer.singleShot(700, window.recovery.on_start)
+
     from .core import fileformat
 
     for arg in argv[1:]:

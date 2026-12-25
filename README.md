@@ -459,6 +459,7 @@ Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [C
   it shown
 - Drag the **End of Part** marker to roll the model back to any point
 - Undo / redo across the whole document
+- Unsaved work is copied every minute and offered at the next start after a crash
 - Live mass properties: volume, area, mass by material, centre of mass,
   bounding box
 - **dProperties**, InventCraft's iProperties: title, part number, designer,
