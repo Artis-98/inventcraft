@@ -44,6 +44,35 @@ for key in ("slate_light", "slate"):
         ratio = contrast(scheme[ink], scheme[ground])
         check("%s: %s reads on %s" % (key, ink, ground), ratio >= least,
               "%.1f" % ratio)
+light = theme.THEMES["slate_light"]
+for ink, ground in (("on_tab_fill", "tab_fill"), ("on_file", "file_button")):
+    ratio = contrast(light[ink], light[ground])
+    check("slate_light: %s reads on it" % ground, ratio >= 4.5,
+          "%.1f" % ratio)
+
+
+def shown(colour):
+    """A sketch colour as the screen has it: the view brightens it."""
+    if isinstance(colour, str):
+        colour = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(255 * (
+        12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055))
+        for c in colour)
+
+
+for ink in sorted(k for k in light if k.startswith("sketch_") and k not in (
+        "sketch_hover", "sketch_magnet", "sketch_drag", "sketch_selected",
+        "sketch_picked", "sketch_fixed")):
+    ratio = contrast(shown(light[ink]), shown(light["bg_top"]))
+    check("slate_light: %s shows on the darkest of its sky" % ink,
+          ratio >= 3.0, "%.1f" % ratio)
+check("the other schemes keep their tabs and File as they were", all(
+    not s["tab_fill"] and not s["file_button"] and not s["ribbon_line"]
+    for k, s in theme.THEMES.items() if k != "slate_light"))
+theme.set_theme("slate_light")
+sheet = theme.stylesheet()
+check("its tab in front is filled", "background: %s" % light["tab_fill"]
+      in sheet)
 theme.set_theme("slate")
 check("it is a dark one", theme.is_dark() and theme.current_theme() == "slate")
 

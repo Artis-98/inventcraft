@@ -44,6 +44,15 @@ LIGHT = {
     "ribbon": "#fbfbfa",
     "ribbon_tab": "#ececea",
     "ribbon_tab_active": "#fbfbfa",
+    # the tab in front filled, the line round the ribbon and the File
+    # button, for a scheme that has them of their own; empty, the tab is the
+    # ribbon's colour over an accent line and File is the accent
+    "tab_fill": "",
+    "on_tab_fill": "",
+    "ribbon_line": "",
+    "file_button": "",
+    "file_hover": "",
+    "on_file": "",
     "panel": "#f8f8f6",
     "panel_alt": "#ebebe8",
     "border": "#d6d6d1",
@@ -107,6 +116,12 @@ DARK = {
     "ribbon": "#2a2e32",
     "ribbon_tab": "#212528",
     "ribbon_tab_active": "#2a2e32",
+    "tab_fill": "",
+    "on_tab_fill": "",
+    "ribbon_line": "",
+    "file_button": "",
+    "file_hover": "",
+    "on_file": "",
     "panel": "#24282c",
     "panel_alt": "#2e3338",
     "border": "#3a4046",
@@ -367,13 +382,13 @@ def _super_light(colour: str) -> Dict[str, Any]:
     })
 
 
-# The super light one of each: the same colours, nearly white (Slate
-# Blue's is its accent, since the slate itself would be Charcoal again)
+# The super light one of each: the same colours, nearly white; Slate Blue's
+# is replaced below by one of its own, and gives this its icons' colour
 for _key, _colour, _name in (("midnight", "#263a64", "Midnight Navy"),
                              ("copper", "#a8563c", "Copper Rust"),
                              ("charcoal", "#424a50", "Charcoal"),
                              ("olive", "#6c773e", "Olive Moss"),
-                             ("slate", "#2f6f9f", "Slate Blue")):
+                             ("slate", "#0a6ebd", "Slate Blue")):
     _light_key = _key + "_light"
     THEMES[_light_key] = _super_light(_colour)
     THEME_NAMES[_light_key] = _name + " Light"
@@ -398,6 +413,46 @@ for _key, (_picked, _hover) in SELECTION.items():
             THEMES[_scheme] = dict(THEMES[_scheme],
                                    highlight=_linear(_picked),
                                    preselect=_linear(_hover))
+
+# Slate Blue Light is the light chrome Inventor users come from, as Slate
+# Blue is the dark one: grey round a near white ribbon with a blue line, the
+# tab in front filled in blue, File alone in orange, and a blue sky behind
+# the part.  That sky is darker than the other light ones' backdrop, so what
+# is drawn faint in a sketch is drawn darker on it.
+THEMES["slate_light"].update({
+    "window": "#ececec",
+    "ribbon": "#f7f7f7",
+    "ribbon_tab": "#dcdcdc",
+    "ribbon_tab_active": "#f7f7f7",
+    "tab_fill": "#0a78c8",
+    "on_tab_fill": "#ffffff",
+    "ribbon_line": "#0a78c8",
+    "file_button": "#f39a14",
+    "file_hover": "#ffb13d",
+    "on_file": "#20160a",
+    "panel": "#f7f7f7",
+    "panel_alt": "#e3e8ee",
+    "border": "#cdd1d6",
+    "border_light": "#aab2bb",
+    "text": "#23272c",
+    "text_dim": "#565e67",
+    "text_disabled": "#a0a5ab",
+    "accent": "#0a6ebd",
+    "accent_dark": "#085a9c",
+    "accent_soft": "#c6dcf3",
+    "wordmark": "#23272c",
+    "bg_top": _linear("#a9b9cf"),
+    "bg_bottom": _linear("#d6e4f4"),
+    "sketch_free": _screen("#4b33bd"),
+    "sketch_construction": _screen("#4d5966"),
+    "sketch_projected": _screen("#805a00"),
+    "sketch_ground": _screen("#116b34"),
+    "sketch_dim": _screen("#0c5a3c"),
+    "sketch_preview": _screen("#4d5966"),
+    "sketch_reference": _screen("#566270"),
+    "sketch_reference_dim": _screen("#46515d"),
+    "annotation": _screen("#7d4c00"),
+})
 
 # which beaver goes on the window and the taskbar: the tile in the
 # scheme's own colour, from inventcraft/ui/brand/<folder> ("" is the navy one)
@@ -551,7 +606,7 @@ QMainWindow::separator:hover {{
 
 #RibbonBar {{
     background: {ribbon};
-    border-bottom: 1px solid {border};
+    border-bottom: 1px solid {ribbon_line};
 }}
 
 QToolButton#WindowButton, QToolButton#WindowClose {{
@@ -571,7 +626,10 @@ QToolButton#WindowClose:hover {{
 #RibbonBar QStackedWidget, RibbonTab {{
     background: {ribbon};
 }}
-RibbonPanel .QWidget, RibbonPanel QLabel {{
+#RibbonBar QStackedWidget {{
+    border-bottom: {ribbon_under};
+}}
+RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
     background: transparent;
 }}
 
@@ -582,7 +640,7 @@ RibbonPanel .QWidget, RibbonPanel QLabel {{
 
 #RibbonTabStrip {{
     background: {ribbon_tab};
-    border-bottom: 1px solid {border};
+    border-bottom: 1px solid {ribbon_line};
 }}
 
 #RibbonTabButton {{
@@ -598,9 +656,9 @@ RibbonPanel .QWidget, RibbonPanel QLabel {{
     background: {panel_alt};
 }}
 #RibbonTabButton:checked {{
-    color: {text_bright};
-    background: {ribbon};
-    border-bottom: 2px solid {accent};
+    color: {on_tab_fill};
+    background: {tab_fill};
+    border-bottom: 2px solid {tab_line};
     font-weight: 600;
 }}
 
@@ -1072,6 +1130,12 @@ def stylesheet() -> str:
         window=C.window,
         ribbon=C.ribbon,
         ribbon_tab=C.ribbon_tab,
+        ribbon_line=C.ribbon_line or C.border,
+        ribbon_under="1px solid " + C.ribbon_line if C.ribbon_line
+        else "none",
+        tab_fill=C.tab_fill or C.ribbon,
+        on_tab_fill=C.on_tab_fill or C.text_bright,
+        tab_line=C.tab_fill or C.accent,
         panel=C.panel,
         panel_alt=C.panel_alt,
         border=C.border,
