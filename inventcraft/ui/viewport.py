@@ -4357,9 +4357,22 @@ class Viewport(QtWidgets.QWidget):
                          fittable=True)
 
     def draw_text(self, text: str, position: Sequence[float], colour: str,
-                  height: float = 14.0,
-                  preview: bool = False) -> AIS_InteractiveObject:
+                  height: float = 14.0, preview: bool = False,
+                  centred: bool = False) -> AIS_InteractiveObject:
+        """Words that face the screen, from ``position`` on or, when
+        ``centred``, round it."""
         label = AIS_TextLabel()
+        if centred:
+            from OCP.Graphic3d import (Graphic3d_HTA_CENTER,
+                                       Graphic3d_VTA_TOPFIRSTLINE)
+            label.SetHJustification(Graphic3d_HTA_CENTER)
+            # by its figures and not the font's line, which has room over
+            # and under them that differs from font to font: placed on its
+            # baseline, half a figure's height below the middle
+            label.SetVJustification(Graphic3d_VTA_TOPFIRSTLINE)
+            drop = 0.35 * height * self.pixel_scale()
+            up = self.screen_basis()[1]
+            position = [p - u * drop for p, u in zip(position, up)]
         # isMultiByte=True so the UTF-8 bytes of characters like "ø" survive
         label.SetText(TCollection_ExtendedString(str(text), True))
         label.SetPosition(gp_Pnt(*position))

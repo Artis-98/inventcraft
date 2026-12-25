@@ -152,8 +152,9 @@ class SheetSketchSurface(QtCore.QObject):
         return self._keep(("label", data, colour, record.size, False),
                           preview)
 
-    def draw_text(self, text, position, colour, height=14.0, preview=False):
-        return self._keep(("text", (tuple(position[:2]), str(text)), colour,
+    def draw_text(self, text, position, colour, height=14.0, preview=False,
+                  centred=False):
+        return self._keep(("centred" if centred else "text", (tuple(position[:2]), str(text)), colour,
                            height, False), preview)
 
     def draw_fill(self, corners, colour, transparency=0.85, preview=True,
@@ -273,11 +274,17 @@ class SheetSketchSurface(QtCore.QObject):
                     painter.drawText(QtCore.QPointF(
                         0.0, row * size * 1.25 * layout.scale), line)
                 painter.restore()
-            elif kind == "text":
+            elif kind in ("text", "centred"):
                 font = painter.font()
                 font.setPixelSize(max(8, int(size * 0.8)))
                 painter.setFont(font)
-                painter.drawText(at(data[0]), data[1])
+                spot = at(data[0])
+                if kind == "centred":
+                    metrics = QtGui.QFontMetricsF(font)
+                    spot += QtCore.QPointF(
+                        -metrics.horizontalAdvance(data[1]) / 2.0,
+                        metrics.capHeight() / 2.0)
+                painter.drawText(spot, data[1])
         painter.restore()
 
     # -- the mouse and keys, sent on as the 3D view sends them ---------------
