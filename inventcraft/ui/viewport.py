@@ -55,13 +55,16 @@ from OCP.Prs3d import (
     Prs3d_TypeOfHighlight,
 )
 from OCP.Quantity import Quantity_Color, Quantity_NOC_BLACK, Quantity_TOC_RGB
-from OCP.TCollection import TCollection_ExtendedString
+from OCP.TCollection import (
+    TCollection_AsciiString, TCollection_ExtendedString,
+)
 from OCP.TopAbs import (TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE,
                         TopAbs_SHAPE, TopAbs_VERTEX)
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 from OCP.V3d import (
-    V3d_AmbientLight, V3d_DirectionalLight, V3d_TypeOfOrientation, V3d_View,
+    V3d_AmbientLight, V3d_DirectionalLight, V3d_TypeOfAxe,
+    V3d_TypeOfOrientation, V3d_View,
     V3d_Viewer,
 )
 # the window OpenCASCADE draws into is a different class on each system
@@ -80,7 +83,7 @@ from . import texturing
 from ..core import mesh
 from ..core import kernel
 from ..core.sketch import Sketch, SketchPlane
-from .theme import C
+from .theme import C, view_font
 
 # OCCT selection mode indices for AIS_Shape
 SEL_SHAPE, SEL_VERTEX, SEL_EDGE, SEL_WIRE, SEL_FACE, SEL_SHELL, SEL_SOLID = range(7)
@@ -610,9 +613,7 @@ class Viewport(QtWidgets.QWidget):
         except Exception:
             pass
 
-        self.view.TriedronDisplay(
-            Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
-            _col(C.axis_label), 0.09)
+        self._show_triad()
 
         self._make_view_cube()
         self.set_projection(orthographic=True)
@@ -707,6 +708,19 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 pass
 
+    def _show_triad(self) -> None:
+        """The world's axes, bottom left, lettered in the window's font."""
+        self.view.TriedronDisplay(
+            Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
+            _col(C.axis_label), 0.09)
+        try:
+            triad = self.view.Trihedron(True)
+            for axis in (V3d_TypeOfAxe.V3d_X, V3d_TypeOfAxe.V3d_Y,
+                         V3d_TypeOfAxe.V3d_Z):
+                triad.LabelAspect(axis).SetFont(view_font())
+        except Exception:
+            pass
+
     def _make_view_cube(self) -> None:
         try:
             cube = AIS_ViewCube()
@@ -730,6 +744,7 @@ class Viewport(QtWidgets.QWidget):
                 pass
             cube.SetBoxColor(_col(C.cube_box))
             cube.SetTextColor(_col(C.cube_text))
+            cube.SetFont(TCollection_AsciiString(view_font()))
             cube.SetFontHeight(12.0 * ratio)
             cube.SetTransparency(0.0)
             # no axes of its own: the cube turns with the part's Front and
@@ -4362,6 +4377,7 @@ class Viewport(QtWidgets.QWidget):
         label = AIS_TextLabel()
         # isMultiByte=True so the UTF-8 bytes of characters like "ø" survive
         label.SetText(TCollection_ExtendedString(str(text), True))
+        label.SetFont(view_font())
         label.SetPosition(gp_Pnt(*position))
         label.SetColor(_col(colour))
         # ``height`` is in the window's logical pixels, as Qt's fonts are;
@@ -6181,9 +6197,7 @@ class Viewport(QtWidgets.QWidget):
                 ctx.Display(obj, False)
             for obj in self._origin_ais:
                 ctx.Deactivate(obj)
-            view.TriedronDisplay(
-                Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
-                _col(C.axis_label), 0.09)
+            self._show_triad()
             self.redraw()
 
     def render_image(self, path: str, width: int = 0, height: int = 0,
@@ -6325,9 +6339,7 @@ class Viewport(QtWidgets.QWidget):
                 ctx.Display(obj, False)
             for obj in self._origin_ais:
                 ctx.Deactivate(obj)
-            view.TriedronDisplay(
-                Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
-                _col(C.axis_label), 0.09)
+            self._show_triad()
             self.redraw()
 
     def shutdown(self) -> None:

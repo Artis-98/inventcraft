@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from typing import Any, Dict, Optional
 
@@ -452,6 +453,17 @@ def set_theme(name: str) -> None:
 
 FONT_STACK = '"Segoe UI", "Inter", system-ui, sans-serif'
 MONO_STACK = '"Cascadia Mono", "Consolas", monospace'
+
+
+def view_font() -> str:
+    """The window's font by its one name, for OpenCASCADE: it takes no list
+    to choose from, and lettering given none comes out in a serif."""
+    there = set(QtGui.QFontDatabase.families())
+    for name in re.findall(r'"([^"]+)"', FONT_STACK):
+        if name in there:
+            return name
+    return QtGui.QFontInfo(QtGui.QFont()).family()
+
 # The wordmark wants a heavy grotesque with flat sides, not the interface
 # font at a heavier weight - Segoe UI has no black cut, so it falls back to
 # whichever of these is installed before settling for bolding the UI face.

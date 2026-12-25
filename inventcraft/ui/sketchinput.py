@@ -17,7 +17,7 @@ from typing import Callable, List, Optional, Sequence
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .theme import MONO_STACK, C
+from .theme import FONT_STACK, C
 
 FIELD_STYLE = """
 QLineEdit {
@@ -50,7 +50,7 @@ def _styled_field(width: int = 78) -> QtWidgets.QLineEdit:
     field.setAlignment(QtCore.Qt.AlignRight)
     field.setFocusPolicy(QtCore.Qt.NoFocus)
     field.setStyleSheet(FIELD_STYLE % (
-        C.panel_alt, C.border_light, C.text, MONO_STACK, C.accent,
+        C.panel_alt, C.border_light, C.text, FONT_STACK, C.accent,
         C.on_accent, C.accent, C.accent_soft, C.text_bright, C.ok, C.ok,
     ))
     return field
@@ -81,7 +81,7 @@ class ValuePopup(QtWidgets.QWidget):
         self.field = QtWidgets.QLineEdit()
         self.field.setFixedWidth(104)
         self.field.setStyleSheet(FIELD_STYLE % (
-            C.panel_alt, C.accent, C.text_bright, MONO_STACK, C.accent,
+            C.panel_alt, C.accent, C.text_bright, FONT_STACK, C.accent,
             C.on_accent, C.accent, C.accent_soft, C.text_bright, C.ok, C.ok,
         ))
         layout.addWidget(self.field)
