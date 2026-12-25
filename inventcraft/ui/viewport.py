@@ -2330,10 +2330,17 @@ class Viewport(QtWidgets.QWidget):
 
     def is_square(self) -> bool:
         """Is the view looking straight at a face of the cube, the right
-        way up or turned a quarter?"""
+        way up or turned a quarter?  While it is on its way somewhere, will
+        it be?"""
         if not self._ready:
             return False
-        right, up, forward = self.screen_basis()
+        end = self._animation_end if self._animation is not None else None
+        if end is not None:
+            eye, centre, up = end[:3]
+            forward = _unit3(tuple(centre[i] - eye[i] for i in range(3)))
+            up = _unit3(up)
+        else:
+            _right, up, forward = self.screen_basis()
         axes = self._cube_axes()
 
         def on_axis(v) -> bool:
@@ -2359,10 +2366,9 @@ class Viewport(QtWidgets.QWidget):
         """Show the turning arrows when square to a face, hide them when
         not.  Cheap enough to ask on every frame, and only changes what is
         drawn when the answer changes."""
-        if getattr(self, "_animation", None) is not None:
-            # swinging from one face to the next: the arrows stay as they
-            # are rather than fading out and in on every click of one
-            return
+        # swinging from one face to the next is square all the way, so the
+        # arrows do not fade out and in on every click of one; to a corner
+        # it is not, and they go before the cube turns under them
         square = self.is_square()
         if square == self._square:
             return
@@ -4616,18 +4622,6 @@ class Viewport(QtWidgets.QWidget):
                 owner = AIS_ViewCubeOwner(self._cube, side)
                 if self._turned_cube_click(owner):
                     return True
-                # the owner knows which face it is and snaps the camera to
-                # it; SelectDetected on its own only highlights the gizmo.
-                # 0 is the left button - OCCT's Aspect_VKeyMouse is not
-                # exposed by the bindings, and the cube ignores it anyway.
-                # The point is the probed one, in the units the picker
-                # counts (see _cube_probe).
-                px, py = self._px(*self._cube_probe(x, y))
-                if owner.HandleMouseClick(
-                        Graphic3d_Vec2i(px, py), 0, 0, False):
-                    self.context.ClearSelected(False)
-                    self.view.Redraw()
-                    return True
         except Exception:
             pass
         # Never leave the gizmo selected: a click on a corner or an axis
@@ -4642,14 +4636,15 @@ class Viewport(QtWidgets.QWidget):
         return True
 
     def _turned_cube_click(self, owner) -> bool:
-        """A click on the cube while it is turned to the document's Front:
-        OCCT would snap to the face as the world has it, so the view is
-        worked out here, in the document's frame.  A face is that named
-        view, the right way up; an edge or a corner looks from there with
-        the document's Top up."""
+        """A click on the cube.  A face is that named view, the right way
+        up; an edge or a corner looks from there with the document's Top
+        up, as Inventor's does.
+
+        OCCT's own answer is not used: it keeps whatever roll the view had,
+        so a corner clicked from the top view left the part on its side, it
+        knows nothing of the document's Front, and it moves the camera
+        behind our back, with the arrows for the last view still up."""
         setup = self.view_setup()
-        if setup.is_default():
-            return False
         from OCP.V3d import V3d
         try:
             toward = V3d.GetProjAxis_s(owner.MainOrientation())
@@ -4661,8 +4656,14 @@ class Viewport(QtWidgets.QWidget):
         except Exception:
             pass
         name = setup.face_at(setup.turn(stock))
+        self.before_navigation.emit()
         if sum(abs(c) > 1e-9 for c in stock) == 1 and name is not None:
-            self.set_view(name)
+            look, up = setup.orientation(name)
+            if name == "bottom":
+                # as its name reads on the cube, and as turning down from
+                # Front comes to it
+                up = setup.front
+            self.aim(look, up, animate=True)
             return True
         eye = setup.turn(stock)
         look = (-eye[0], -eye[1], -eye[2])
@@ -4671,7 +4672,7 @@ class Viewport(QtWidgets.QWidget):
         up = [top[i] - along * look[i] for i in range(3)]
         if sum(c * c for c in up) < 1e-12:
             up = list(setup.front)
-        self.aim(look, up)
+        self.aim(look, up, animate=True)
         return True
 
     def apply_background(self) -> None:
