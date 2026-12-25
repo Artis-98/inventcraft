@@ -268,19 +268,49 @@ OLIVE = dict(DARK, **{
     "paper_selected": "#6f7a48",
 })
 
-# Every scheme, by the name kept in the preferences. The four offered are
-# the logo's colours; "light" and "dark" are the two the earlier versions
+# Slate Blue, #3B4453: the blue-grey dark chrome Inventor users come from,
+# lighter than the others, with a flat backdrop and a sky blue accent.
+SLATE = dict(DARK, **{
+    "window": "#222933",
+    "ribbon": "#3b4453",
+    "ribbon_tab": "#222933",
+    "ribbon_tab_active": "#3b4453",
+    "panel": "#3b4453",
+    "panel_alt": "#475264",
+    "border": "#2b3340",
+    "border_light": "#5b677b",
+    "text": "#eceff4",
+    "text_dim": "#b3bccb",
+    "text_disabled": "#7b8698",
+    "field_disabled": "#343c4a",
+    "button_disabled": "#373f4e",
+    "tree_hidden": "#8390a4",
+    "tree_faint": "#8d99ac",
+    "accent": "#6bb3ee",
+    "accent_dark": "#4a93cf",
+    "accent_soft": "#35597a",
+    "on_accent": "#14202c",
+    "axis_label": "#d3dae5",
+    "wordmark": "#e6ebf3",
+    "bg_top": _linear("#3a4150"),
+    "bg_bottom": _linear("#303744"),
+    "paper_selected": "#5a7fa3",
+})
+
+# Every scheme, by the name kept in the preferences. Four of those offered
+# are the logo's colours; "light" and "dark" are the two the earlier versions
 # had, kept underneath as what the others are made from.
 THEMES = {"midnight": MIDNIGHT, "copper": COPPER, "charcoal": CHARCOAL,
-          "olive": OLIVE, "light": LIGHT, "dark": DARK}
+          "olive": OLIVE, "slate": SLATE, "light": LIGHT, "dark": DARK}
 # as the Preferences list shows them
 THEME_NAMES = {"midnight": "Midnight Navy", "copper": "Copper Rust",
                "charcoal": "Charcoal", "olive": "Olive Moss",
-               "light": "Light", "dark": "Dark"}
+               "slate": "Slate Blue", "light": "Light", "dark": "Dark"}
 # light or dark underneath: what the 3D view's sketch colours, the
 # selection colours and anything drawn on the chrome are tuned for
 THEME_BASE = {"midnight": "dark", "copper": "dark", "charcoal": "dark",
-              "olive": "dark", "light": "light", "dark": "dark"}
+              "olive": "dark", "slate": "dark", "light": "light",
+              "dark": "dark"}
 # Midnight Navy Light, made below with the other super light ones
 DEFAULT_THEME = "midnight_light"
 
@@ -293,6 +323,7 @@ ICON_TONES = {
     "copper": ("#efe0d9", "#e2916f", "#7d6a62"),
     "charcoal": ("#d5dde3", "#a3b3bf", "#69737a"),
     "olive": ("#e4e8d6", "#b9c77b", "#6f765c"),
+    "slate": ("#e8edf5", "#78bcf2", "#8995a9"),
 }
 
 
@@ -336,11 +367,13 @@ def _super_light(colour: str) -> Dict[str, Any]:
     })
 
 
-# The super light one of each: the same four colours, nearly white
+# The super light one of each: the same colours, nearly white (Slate
+# Blue's is its accent, since the slate itself would be Charcoal again)
 for _key, _colour, _name in (("midnight", "#263a64", "Midnight Navy"),
                              ("copper", "#a8563c", "Copper Rust"),
                              ("charcoal", "#424a50", "Charcoal"),
-                             ("olive", "#6c773e", "Olive Moss")):
+                             ("olive", "#6c773e", "Olive Moss"),
+                             ("slate", "#2f6f9f", "Slate Blue")):
     _light_key = _key + "_light"
     THEMES[_light_key] = _super_light(_colour)
     THEME_NAMES[_light_key] = _name + " Light"
@@ -357,6 +390,7 @@ SELECTION = {
     "copper": ("#e2703a", "#f5b48d"),       # copper, light copper
     "charcoal": ("#4f8ec4", "#a3c8e6"),     # steel, light steel
     "olive": ("#8bb021", "#cbe07c"),        # moss, light moss
+    "slate": ("#3d9be9", "#9ad2fb"),        # sky blue, light sky
 }
 for _key, (_picked, _hover) in SELECTION.items():
     for _scheme in (_key, _key + "_light"):
@@ -368,7 +402,8 @@ for _key, (_picked, _hover) in SELECTION.items():
 # which beaver goes on the window and the taskbar: the tile in the
 # scheme's own colour, from inventcraft/ui/brand/<folder> ("" is the navy one)
 THEME_BRAND = {"midnight": "", "copper": "copper", "charcoal": "charcoal",
-               "olive": "olive", "light": "", "dark": "charcoal"}
+               "olive": "olive", "slate": "charcoal", "light": "",
+               "dark": "charcoal"}
 for _key in list(THEME_BRAND):
     if _key + "_light" in THEMES:
         THEME_BRAND[_key + "_light"] = THEME_BRAND[_key]
@@ -395,7 +430,8 @@ for _name, _value in LIGHT.items():
 
 SYSTEM_SUFFIX = "_system"
 for _key, _name in (("midnight", "Midnight Navy"), ("copper", "Copper Rust"),
-                    ("charcoal", "Charcoal"), ("olive", "Olive Moss")):
+                    ("charcoal", "Charcoal"), ("olive", "Olive Moss"),
+                    ("slate", "Slate Blue")):
     THEME_NAMES[_key + SYSTEM_SUFFIX] = _name + ", following the system"
 
 
@@ -528,6 +564,15 @@ QToolButton#WindowButton:hover {{
 }}
 QToolButton#WindowClose:hover {{
     background: #c42b1c;
+}}
+
+/* what the tabs' pages lie in was painted as the window, over the ribbon's
+   own colour: next to nothing in most schemes, all of it in Slate Blue */
+#RibbonBar QStackedWidget, RibbonTab {{
+    background: {ribbon};
+}}
+RibbonPanel .QWidget, RibbonPanel QLabel {{
+    background: transparent;
 }}
 
 #RibbonQat {{
