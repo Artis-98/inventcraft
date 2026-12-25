@@ -535,6 +535,49 @@ class RibbonSplitButton(RibbonButton):
             return
 
 
+class FoldButton(_Squeezable, QtWidgets.QToolButton):
+    """What a group is folded into when the ribbon has no room for it: one
+    button, and a press on it opens the whole group underneath."""
+
+    pressed_open = QtCore.Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("RibbonButton")
+        self.setIconSize(QtCore.QSize(26, 26))
+        self.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
+        self.setMinimumWidth(54)
+        self.setMaximumWidth(128)
+        self.setFixedHeight(68)
+        self.setStyleSheet("font-size: 11px;")
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+
+    def has_list(self) -> bool:
+        return True
+
+    def arrow_room(self) -> QtCore.QRect:
+        # all of it opens the group; the icon still stands above the words
+        return self.rect().adjusted(0, self.iconSize().height() + 6, 0, 0)
+
+    def _paint_halves(self, painter: QtGui.QPainter) -> None:
+        if self.isEnabled() and self.underMouse():
+            painter.setPen(QtGui.QPen(QtGui.QColor(C.border_light), 1.0))
+            painter.setBrush(QtGui.QColor(C.panel_alt))
+            painter.drawRoundedRect(QtCore.QRectF(self.rect()).adjusted(
+                0.5, 0.5, -0.5, -0.5), 3.0, 3.0)
+
+    def mousePressEvent(self, event) -> None:            # noqa: N802
+        if event.button() == QtCore.Qt.LeftButton:
+            self.pressed_open.emit()
+
+    def keyPressEvent(self, event) -> None:              # noqa: N802
+        if event.key() in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Return,
+                           QtCore.Qt.Key_Down):
+            self.pressed_open.emit()
+        else:
+            super().keyPressEvent(event)
+
+
 class RibbonPanel(QtWidgets.QWidget):
     """A titled group of commands inside a ribbon tab."""
 
@@ -551,15 +594,22 @@ class RibbonPanel(QtWidgets.QWidget):
         outer.setContentsMargins(6, 4, 6, 1)
         outer.setSpacing(1)
 
-        self.body = QtWidgets.QHBoxLayout()
+        self._outer = outer
+        # the buttons in one piece, to be moved to a popup and back
+        self.inside = QtWidgets.QWidget(self)
+        self.body = QtWidgets.QHBoxLayout(self.inside)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(2)
-        outer.addLayout(self.body, 1)
+        outer.addWidget(self.inside, 1)
 
         label = QtWidgets.QLabel(title)
         label.setObjectName("RibbonPanelTitle")
         label.setAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignBottom)
         outer.addWidget(label)
+        self.label = label
+        self.folded = False
+        self._fold_button: Optional[FoldButton] = None
+        self._popup: Optional[QtWidgets.QFrame] = None
 
         self._column: Optional[QtWidgets.QVBoxLayout] = None
         self._column_count = 0
@@ -584,6 +634,90 @@ class RibbonPanel(QtWidgets.QWidget):
         if on != self.withheld:
             self.withheld = on
             super().setVisible(self._wanted and not on)
+
+    # -- folded into one button ---------------------------------------------
+
+    def _fold_parts(self) -> FoldButton:
+        """The button this folds into, made when it is first wanted."""
+        if self._fold_button is None:
+            self._fold_button = FoldButton(self)
+            self._fold_button.hide()
+            self._fold_button.pressed_open.connect(self.open_fold)
+            self._outer.insertWidget(0, self._fold_button, 0,
+                                     QtCore.Qt.AlignTop)
+            self._popup = QtWidgets.QFrame(self, QtCore.Qt.Popup)
+            self._popup.setObjectName("RibbonFold")
+            self._popup.setStyleSheet(
+                "#RibbonFold { background: %s; border: 1px solid %s; }"
+                % (C.ribbon, C.border_light))
+            box = QtWidgets.QVBoxLayout(self._popup)
+            box.setContentsMargins(6, 6, 6, 6)
+        # its words as they stand, in whatever language, and the picture of
+        # its first button
+        text = self.label.text()
+        metrics = self._fold_button.fontMetrics()
+        if " " in text and metrics.horizontalAdvance(text) > 70:
+            text = _two_lines(text, metrics)
+        self._fold_button.setText(text)
+        first = next((b for b in self.inside.findChildren(
+            QtWidgets.QToolButton) if not b.isHidden()
+            and not b.icon().isNull()), None)
+        if first is not None:
+            self._fold_button.setIcon(first.icon())
+        return self._fold_button
+
+    def open_width(self) -> int:
+        """How wide it is with its buttons on the ribbon."""
+        margins = self._outer.contentsMargins()
+        return (max(self.inside.sizeHint().width(),
+                    self.label.sizeHint().width())
+                + margins.left() + margins.right())
+
+    def folded_width(self) -> int:
+        margins = self._outer.contentsMargins()
+        button = self._fold_parts()
+        button.ensurePolished()
+        return (min(128, max(54, button.sizeHint().width()))
+                + margins.left() + margins.right())
+
+    def set_folded(self, on: bool) -> None:
+        """The buttons in a popup under one, or back on the ribbon."""
+        if on == self.folded:
+            return
+        self.folded = on
+        button = self._fold_parts()
+        self._popup.hide()
+        if on:
+            for b in self.inside.findChildren(QtWidgets.QToolButton):
+                if not b.property("closes_fold"):
+                    b.setProperty("closes_fold", True)
+                    b.clicked.connect(self._popup.hide)
+                    if isinstance(b, RibbonSplitButton):
+                        b.chosen.connect(self._popup.hide)
+            self._popup.layout().addWidget(self.inside)
+        else:
+            self._outer.insertWidget(0, self.inside, 1)
+        self.inside.show()
+        self.label.setVisible(not on)
+        button.setVisible(on)
+        self._outer.invalidate()
+        self.updateGeometry()
+
+    def open_fold(self) -> None:
+        """Show what is folded away, under its button and on the screen."""
+        if not self.folded:
+            return
+        popup = self._popup
+        popup.adjustSize()
+        at = self._fold_button.mapToGlobal(
+            QtCore.QPoint(0, self._fold_button.height() + 2))
+        screen = self._fold_button.screen()
+        if screen is not None:
+            room = screen.availableGeometry()
+            at.setX(max(room.left(), min(at.x(),
+                                         room.right() - popup.width())))
+        popup.move(at)
+        popup.show()
 
     def small_buttons(self) -> List["RibbonSmallButton"]:
         return self.findChildren(RibbonSmallButton)
@@ -697,19 +831,28 @@ class RibbonTab(QtWidgets.QWidget):
         # or Russian tab overflowed and its big buttons lost their captions
         QtCore.QTimer.singleShot(0, self.fit)
 
-    def _needed(self) -> int:
+    def _needed(self, folded=()) -> int:
         margins = self._layout.contentsMargins()
-        return (sum(panel.sizeHint().width() for panel in self.panels
+        return (sum(panel.folded_width() if panel in folded
+                    else panel.open_width() for panel in self.panels
                     if not panel.isHidden())
                 + margins.left() + margins.right())
 
+    def minimumSizeHint(self) -> QtCore.QSize:           # noqa: N802
+        # its groups fold to whatever room there is, so they must not hold
+        # the window open: it could not be made narrower than its widest tab
+        return QtCore.QSize(320, super().minimumSizeHint().height())
+
     def fit(self) -> None:
-        """Fold groups down to icons, most buttons first, until all fit.
+        """Take groups down to icons, most buttons first, until all fit.
 
         On a scaled up display, or a narrow window, the ribbon is wider
         than the room it has.  The group with the most small buttons saves
         the most by going to icons, so it goes first, then the next, until
-        the whole ribbon fits; a wider window puts the words back.
+        the whole ribbon fits; a wider window puts the words back.  With
+        every group in icons and still no room, groups fold into one button
+        each, from the right, as Inventor's do; one that is no wider than
+        its button, like Finish Sketch, never does.
         """
         if self._fitting or not self.panels:
             return
@@ -724,6 +867,18 @@ class RibbonTab(QtWidgets.QWidget):
                 if self._needed() <= room:
                     break
                 panel.set_compact(True)
+            folded: List[RibbonPanel] = []
+            for panel in reversed(self.panels):
+                if self._needed(folded) <= room:
+                    break
+                if not panel.isHidden() \
+                        and panel.folded_width() + 8 < panel.open_width():
+                    folded.append(panel)
+            for panel in self.panels:
+                if panel in folded:
+                    # there is room for its words where it opens
+                    panel.set_compact(panel.icons_only())
+                panel.set_folded(panel in folded)
         finally:
             self._fitting = False
 
@@ -956,6 +1111,8 @@ class Ribbon(QtWidgets.QWidget):
         i18n.translated_label(self.status_hint)
         self.status_hint.setStyleSheet(
             "color: %s; font-size: 11px;" % C.text_dim)
+        # cut short before it holds the window open
+        self.status_hint.setMinimumWidth(1)
         strip_layout.addWidget(self.status_hint)
 
         # under the window's own buttons, at the right of the tab strip: a
@@ -1007,6 +1164,12 @@ class Ribbon(QtWidgets.QWidget):
         strip_layout.addSpacing(6)
         strip_layout.addWidget(self.suggest_button)
 
+        # it makes room by itself, see _fit_strip
+        self.strip.setMinimumWidth(320)
+        self._strip_extras = {b: b.text() for b in (
+            self.chat_button, self.suggest_button)}
+        self._strip_short = False
+        self._strip_close = False
         root.addWidget(self.strip)
 
         self.stack = QtWidgets.QStackedWidget(self)
@@ -1062,6 +1225,47 @@ class Ribbon(QtWidgets.QWidget):
 
     # -- behaviour ----------------------------------------------------------
 
+    # what each side of a tab's name gives up when they stand closer, the
+    # difference between the two paddings in the style sheet
+    TAB_CLOSER = 9
+
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_strip()
+
+    def _fit_strip(self) -> None:
+        """Short of room for every tab's name, the chat and the suggestion
+        button keep to their icons, and then the tabs stand closer: their
+        names are what is looked for."""
+        def wide(widgets):
+            return sum(b.sizeHint().width() for b in widgets
+                       if not b.isHidden())
+        extras = list(self._strip_extras)
+        words = wide(extras) if not self._strip_short \
+            else self._strip_words
+        self._strip_words = words
+        tabs = [b for b in self._buttons.values() if not b.isHidden()]
+        names = wide(tabs) + (2 * self.TAB_CLOSER * len(tabs)
+                              if self._strip_close else 0)
+        room = self.width() - names \
+            - wide([self.file_button, self.news_button]) - 40
+        short = words > room
+        if short != self._strip_short:
+            self._strip_short = short
+            self.status_hint.setVisible(not short)
+            for b in extras:
+                b.setToolButtonStyle(
+                    QtCore.Qt.ToolButtonIconOnly if short
+                    else QtCore.Qt.ToolButtonTextBesideIcon)
+        close = short and wide(extras) > room
+        if close != self._strip_close:
+            self._strip_close = close
+            self.strip.setProperty("close", close)
+            for b in self._buttons.values():
+                b.style().unpolish(b)
+                b.style().polish(b)
+                b.updateGeometry()
+
     def show_tab(self, title: str) -> None:
         tab = self._tabs.get(title)
         if tab is None:
@@ -1072,6 +1276,7 @@ class Ribbon(QtWidgets.QWidget):
             self._buttons[other].setVisible(False)
         self._buttons[title].setVisible(True)
         self._tab_wanted[title] = True
+        self._fit_strip()
         self._buttons[title].setChecked(True)
         self.stack.setCurrentWidget(tab)
         self.tab_changed.emit(title)
@@ -1094,6 +1299,7 @@ class Ribbon(QtWidgets.QWidget):
         if btn is not None:
             self._tab_wanted[title] = bool(visible)
             btn.setVisible(visible and title not in self._withheld)
+            self._fit_strip()
 
     def arrange_tabs(self, titles) -> None:
         """The tab buttons in this order; any not named (a plugin's) stay

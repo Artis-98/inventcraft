@@ -213,6 +213,21 @@ ARC_OPTIONS = [
 ]
 
 
+class _Pages(QtWidgets.QStackedWidget):
+    """Pages that need the room of the one in front, not of the widest: the
+    start page, out of sight, kept a drawing window from being narrowed."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _=0: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QtCore.QSize:           # noqa: N802
+        page = self.currentWidget()
+        if page is None:
+            return super().minimumSizeHint()
+        return page.minimumSizeHint().expandedTo(page.minimumSize())
+
+
 class _Relay(QtCore.QObject):
     """Carries "the worker is done" from its thread to the window's."""
 
@@ -486,7 +501,7 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda name: self.set_trade(name))
         self.start_page.level_picked.connect(
             lambda name: self.set_level(name))
-        self.stack = QtWidgets.QStackedWidget(self)
+        self.stack = _Pages(self)
         self.stack.addWidget(self.start_page)
         self.stack.addWidget(self.viewport)
         self.stack.addWidget(self.sheet_canvas)

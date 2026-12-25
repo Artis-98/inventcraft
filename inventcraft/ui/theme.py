@@ -536,6 +536,9 @@ QToolButton#WindowClose:hover {{
     color: {text_dim};
     font-size: 12px;
 }}
+#RibbonTabStrip[close="true"] #RibbonTabButton {{
+    padding: 6px 7px 5px 7px;
+}}
 #RibbonTabButton:hover {{
     color: {text};
     background: {panel_alt};
