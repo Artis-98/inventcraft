@@ -211,6 +211,25 @@ if shown:
           and ed._dims_shown[0][3][0] is not shown[0][3][0]
           and shown[0][3][0] not in vp._overlay)
 
+print("closing with a drawing still owed")
+win.document.modified = False
+win.close()
+settle(100)
+check("the view's window went with it", not vp.internalWinId())
+# told by asking, not by crashing: a stand-in counts what reaches the view
+asked = []
+
+
+class Gone:
+    def Redraw(self):
+        asked.append(1)
+
+
+real, vp.view = vp.view, Gone()
+vp.redraw()
+vp.view = real
+check("and nothing is drawn into it", not asked)
+
 print()
 print("all passed" if not FAILS else "FAILED: %s" % FAILS)
 sys.exit(1 if FAILS else 0)

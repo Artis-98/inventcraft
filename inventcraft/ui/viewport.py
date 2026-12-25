@@ -2847,6 +2847,10 @@ class Viewport(QtWidgets.QWidget):
     def redraw(self) -> None:
         if not self._ready or self.view is None:
             return
+        # closing the program's window takes this one with it, and a drawing
+        # still owed, a dimension's after a zoom, would crash
+        if not self.internalWinId():
+            return
         # a full frame may change what is lit up: the next hover draws
         self._lit_owner = None
         if getattr(self, "_frame_depth", 0):
