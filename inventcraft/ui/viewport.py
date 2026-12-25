@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import dataclasses
+from collections import OrderedDict
 import gc
 import math
 import os
@@ -1603,6 +1604,9 @@ class Viewport(QtWidgets.QWidget):
     # bodies it is done once the model is drawn, a few at a time between
     # events, and anything that picks finishes it first.
     ARM_NOW = 24
+    # and past this many faces, however few the bodies: a machine placed as
+    # one body takes the better part of a second
+    ARM_NOW_FACES = 6000
 
     def _apply_selection_mode(self) -> None:
         if not self._ready:
@@ -1620,7 +1624,10 @@ class Viewport(QtWidgets.QWidget):
                 pending.append(ais)
         self._arming = (pending, tuple(modes))
         self._highlight_layer(modes)
-        if len(pending) <= self.ARM_NOW:
+        if len(pending) <= self.ARM_NOW and sum(
+                kernel.face_count(ais.Shape(), self.ARM_NOW_FACES + 1)
+                for ais in pending if hasattr(ais, "Shape")
+                ) <= self.ARM_NOW_FACES:
             self._finish_arming()
         else:
             self._arm_timer.start()
@@ -3656,6 +3663,7 @@ class Viewport(QtWidgets.QWidget):
         face the picture is stood the right way up, so bricks lie in
         courses whichever way the face was modelled.
         """
+        from OCP.TopLoc import TopLoc_Location
         from ..core import materials
         held = getattr(self, "_textures", None)
         if held is None:
@@ -3743,8 +3751,11 @@ class Viewport(QtWidgets.QWidget):
             if oid is not None and drawn:
                 by_id.setdefault(oid, []).extend(drawn)
                 where = shape.Location()
+                # relief is made where the part was drawn, and moved
+                laid_at = TopLoc_Location() if pair and _movable(where) \
+                    else where
                 parts.setdefault(oid, []).append(
-                    [order[i], where, where, drawn])
+                    [order[i], laid_at, where, drawn])
         staying = {id(ais) for ais in out}
         for ais in old:
             if id(ais) not in staying:
@@ -3804,27 +3815,43 @@ class Viewport(QtWidgets.QWidget):
                 images = self._texture_images = {}
             # the triangles are kept: laying them on again, which every
             # change of display mode does, then costs next to nothing
+            from OCP.TopLoc import TopLoc_Location
             meshes = getattr(self, "_relief_meshes", None)
             if meshes is None:
-                meshes = self._relief_meshes = []
-            key = (pair[2], bool(look.texture), look.texture_rotation,
-                   look.texture_x, look.texture_y, look.bump_rotation)
-            held = next((m for s, k, m in meshes
-                         if k == key and _same_body(s, shape)), None)
-            if held is None:
-                held = texturing.mesh(faces, look, pair[2],
-                                      [_face_extent(f) for f in faces])
-                if held is None:
+                meshes = self._relief_meshes = OrderedDict()
+            # made once where the part was drawn, however often it is
+            # placed: six of one machine had each bolt worked out six times
+            where = shape.Location()
+            own = shape
+            if _movable(where):
+                own = shape.Located(TopLoc_Location())
+            extents = [_face_extent(f) for f in faces]
+            key = (hash(own), pair[2], bool(look.texture),
+                   look.texture_rotation, look.texture_x, look.texture_y,
+                   look.bump_rotation,
+                   # which way is up depends on how it stands
+                   tuple(e and e[1] for e in extents))
+            kept = next((m for s, m in meshes.get(key, ())
+                         if s.IsEqual(own)), None)
+            if kept is None:
+                kept = texturing.mesh(kernel.faces(own), look, pair[2],
+                                      extents)
+                if kept is None:
                     return None
-                meshes.append((shape, key, held))
-                del meshes[:-self.RELIEF_KEPT]
+                meshes.setdefault(key, []).append((own, kept))
+                while len(meshes) > self.RELIEF_KEPT:
+                    meshes.popitem(last=False)
+            held = kept
             if look.texture:
                 material, colour = _picture_material(look), _col(
                     (1.0, 1.0, 1.0))
             else:
                 material, colour, _a = self._look_material(look)
-            return texturing.lay(self.context, shape, held, pair, material,
-                                 colour, images)
+            ais = texturing.lay(self.context, own, held, pair, material,
+                                colour, images)
+            if own is not shape:
+                self.context.SetLocation(ais, where)
+            return ais
         except Exception:                               # noqa: BLE001
             return None
 
@@ -6305,6 +6332,15 @@ def _picture_material(look=None):
         white.SetShininess(0.1 + 0.6 * (1.0 - look.roughness))
     white.SetSpecularColor(_col((gloss, gloss, gloss)))
     return white
+
+
+def _movable(where) -> bool:
+    """Whether a place is only a move and a turn, which something drawn
+    can be given; a mirrored one is drawn where it stands."""
+    if where.IsIdentity():
+        return True
+    move = where.Transformation()
+    return not move.IsNegative() and abs(move.ScaleFactor() - 1.0) < 1e-9
 
 
 def _same_body(a, b) -> bool:

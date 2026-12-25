@@ -127,9 +127,14 @@ for line in p.stdout:
 check("the window was at work", any("READY" in s for s in said),
       "".join(said)[-1500:])
 check("its folder is not taken while it runs", recovery.left_behind() == [])
+check("and it is seen to be running", recovery.others_running())
 p.kill()
 p.wait()
-time.sleep(0.3)
+# python here is a starter with the real one under it, which ends a moment
+# later, and a good moment on a busy computer
+until = time.time() + 30
+while recovery.others_running() and time.time() < until:
+    time.sleep(0.1)
 left = recovery.left_behind()
 check("four documents were left", len(left) == 4,
       [(i.title, i.path) for i in left])

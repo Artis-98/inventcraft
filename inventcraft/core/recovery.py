@@ -173,6 +173,20 @@ class Left:
             shutil.rmtree(folder, ignore_errors=True)
 
 
+def others_running() -> bool:
+    """Whether another run holds unsaved work, or one is still ending."""
+    try:
+        folders = [e.path for e in os.scandir(home()) if e.is_dir()]
+    except OSError:
+        return False
+    for folder in folders:
+        lock = _hold(os.path.join(folder, LOCK))
+        if lock is None:
+            return True
+        lock.close()
+    return False
+
+
 def left_behind() -> List[Left]:
     """What runs that are no longer there had not saved, newest first."""
     out: List[Left] = []

@@ -149,15 +149,28 @@ if OUT:
     vp.grab_image(os.path.join(OUT, "brick_house.png"))
 
 
-def at():
-    """Where each of the wall's two pictures has been moved to."""
+def corners():
+    """The low corner of each of the wall's two pictures as drawn."""
     out = []
     for a in vp._texture_by_id.get(oid, []):
-        p = a.LocalTransformation().TranslationPart()
-        out.append((round(p.X(), 3), round(p.Y(), 3), round(p.Z(), 3)))
+        drawn = next(iter(a.Presentations()))
+        low = drawn.MinMaxValues(True).CornerMin()
+        out.append((low.X(), low.Y(), low.Z()))
     return sorted(out)
 
 
+def at():
+    """How far each of the two is from where it was drawn at first."""
+    return [tuple(round(n - w) + 0.0 for n, w in zip(now, first))
+            for now, first in zip(corners(), FIRST)]
+
+
+FIRST = corners()
+bodies = sorted(tuple(kernel.bounding_box(e[0])[:3])
+                for e in vp._texture_wanted["components"] if e[2] == oid)
+check("each picture is drawn on its own block", len(FIRST) == 2 and all(
+    abs(a - b) < 1.0 for f, w in zip(FIRST, bodies) for a, b in zip(f, w)),
+      (FIRST, bodies))
 vp.move_component(oid, t)
 check("they go along with the sub-assembly",
       at() == [(0.0, 0.0, 500.0)] * 2, at())

@@ -9,6 +9,7 @@ render all show the same thing.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import math
 import os
@@ -108,13 +109,25 @@ def normals(h: np.ndarray, strength: float) -> np.ndarray:
 def folder() -> str:
     from ..core import prefs
     path = os.path.join(prefs.config_dir(), "textures")
-    os.makedirs(path, exist_ok=True)
+    if path != _FOLDER[0] or not os.path.isdir(path):
+        os.makedirs(path, exist_ok=True)
+        _FOLDER[0] = path
     return path
+
+
+_FOLDER = [""]
 
 
 def tiles(look, base: str = "") -> Optional[Tuple[str, str, float]]:
     """(picture, normal map or "", millimetres across the pair) for an
     appearance; None when there is nothing to lay on."""
+    from ..core import fileformat
+    return fileformat.looked_up(
+        ("tiles", dataclasses.astuple(look), base),
+        lambda: _tiles(look, base))
+
+
+def _tiles(look, base: str) -> Optional[Tuple[str, str, float]]:
     from ..core import materials
     colour = materials.texture_file(look, base)
     bump = materials.bump_file(look, base) if is_bumped(look) else ""
@@ -303,7 +316,9 @@ def lay(context, shape, triangles, pair, material, colour, cache: dict):
     from OCP.Aspect import Aspect_PolygonOffsetMode
     from OCP.Graphic3d import Graphic3d_TextureSet
     picture, flat, _size = pair
-    ais = AIS_Shape(shape)
+    # displaying it draws the plain body, only to be cleared below: a
+    # corner of it is as good, and costs nothing
+    ais = AIS_Shape(_corner(shape))
     drawer = ais.Attributes()
     drawer.SetupOwnShadingAspect()
     drawer.SetFaceBoundaryDraw(False)
@@ -333,7 +348,17 @@ def lay(context, shape, triangles, pair, material, colour, cache: dict):
     # the engine draw the bare face again in its place
     drawn.SetUpdateStatus(False)
     context.Deactivate(ais)
+    # and it is the body from here on, for whoever has it drawn again
+    ais.SetShape(shape)
+    drawn.SetUpdateStatus(False)
     return ais
+
+
+def _corner(shape):
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    first = TopExp_Explorer(shape, TopAbs_FACE)
+    return first.Current() if first.More() else shape
 
 
 def use_shaders() -> None:

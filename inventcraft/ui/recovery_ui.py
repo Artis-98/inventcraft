@@ -110,10 +110,17 @@ class RecoveryController(QtCore.QObject):
 
     # ------------------------------------------------------ bringing back
 
-    def on_start(self) -> None:
+    # started again at once after a crash, the one before may not be quite
+    # gone yet, and what it left looks as if it were still in use
+    LOOK_AGAIN = 15000
+
+    def on_start(self, again: bool = True) -> None:
         left = recovery.left_behind()
         if left:
             RecoveryDialog(self.window, self, left).exec()
+        elif again and recovery.others_running():
+            QtCore.QTimer.singleShot(
+                self.LOOK_AGAIN, lambda: self.on_start(False))
 
     def bring_back(self, item: recovery.Left) -> bool:
         """The saved file opened with the unsaved state on top of it, as
