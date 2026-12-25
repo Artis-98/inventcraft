@@ -248,6 +248,49 @@ def _auto_hv() -> bool:
     from ..core import prefs as user_prefs
     return user_prefs.prefs().auto("hv")
 
+def dimension_cursor() -> QtGui.QCursor:
+    """The pointer with a small dimension beside it, so it is plain that
+    the next click measures, as it is in Inventor."""
+    app = QtWidgets.QApplication.instance()
+    screen = app.primaryScreen() if app is not None else None
+    ratio = max(1.0, screen.devicePixelRatio() if screen else 1.0)
+    picture = QtGui.QPixmap(int(32 * ratio), int(32 * ratio))
+    picture.setDevicePixelRatio(ratio)
+    picture.fill(QtCore.Qt.transparent)
+    painter = QtGui.QPainter(picture)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+
+    def run(*points):
+        path = QtGui.QPainterPath(QtCore.QPointF(*points[0]))
+        for p in points[1:]:
+            path.lineTo(*p)
+        return path
+
+    arrow = run((1.0, 1.0), (1.0, 17.0), (4.8, 13.4), (7.4, 19.4),
+                (9.9, 18.3), (7.3, 12.5), (12.4, 12.2))
+    arrow.closeSubpath()
+    painter.setPen(QtGui.QPen(QtGui.QColor("#202020"), 1.0))
+    painter.setBrush(QtGui.QColor("#ffffff"))
+    painter.drawPath(arrow)
+
+    sign = QtGui.QPainterPath()
+    for part in (run((13.5, 18.5), (13.5, 27.5)),
+                 run((29.5, 18.5), (29.5, 27.5)),
+                 run((14.5, 23.0), (28.5, 23.0)),
+                 run((18.0, 20.5), (14.5, 23.0), (18.0, 25.5)),
+                 run((25.0, 20.5), (28.5, 23.0), (25.0, 25.5))):
+        sign.addPath(part)
+    # dark on a light edge, to be seen on any background
+    painter.setBrush(QtCore.Qt.NoBrush)
+    for colour, width in (("#ffffff", 3.2), ("#202020", 1.2)):
+        painter.setPen(QtGui.QPen(QtGui.QColor(colour), width,
+                                  QtCore.Qt.SolidLine, QtCore.Qt.RoundCap,
+                                  QtCore.Qt.RoundJoin))
+        painter.drawPath(sign)
+    painter.end()
+    return QtGui.QCursor(picture, 1, 1)
+
+
 class SketchEditor(QtCore.QObject):
     """Drives sketch creation and editing in the viewport."""
 
@@ -502,6 +545,9 @@ class SketchEditor(QtCore.QObject):
         # it runs.  Hanging it off set_tool means every existing way out -
         # Escape, another tool, finishing the sketch - already ends it.
         self.viewport.set_edge_picking(tool == "project")
+        if hasattr(self.viewport, "set_tool_cursor"):
+            self.viewport.set_tool_cursor(
+                dimension_cursor() if tool == "dimension" else None)
         self._pending = []
         self._chain_from = None
         self._offset_chain = None

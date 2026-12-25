@@ -4520,7 +4520,23 @@ class Viewport(QtWidgets.QWidget):
         self.set_grid(show_grid, plane, grid_step)
         self.set_selection_mode("none")
 
+    _tool_cursor: Optional[QtGui.QCursor] = None
+
+    def set_tool_cursor(self, cursor: Optional[QtGui.QCursor]) -> None:
+        """The pointer while a sketch tool runs, None for the plain one.
+        A hand or a cross put on for a drag gives way to it again."""
+        was, self._tool_cursor = self._tool_cursor, cursor
+        if self.nav_mode is None and (cursor is not None or was is not None):
+            self.unsetCursor()
+
+    def unsetCursor(self) -> None:                       # noqa: N802
+        if self._tool_cursor is not None:
+            self.setCursor(self._tool_cursor)
+        else:
+            super().unsetCursor()
+
     def leave_plane_mode(self) -> None:
+        self.set_tool_cursor(None)
         self.plane_mode = False
         self.edge_picking = False
         self.sketch_plane = None
