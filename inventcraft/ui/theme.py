@@ -89,6 +89,9 @@ LIGHT = {
     "cube_line": _screen("#7a8693"),
     "cube_hover": _screen("#a9d1f5"),
     "cube_button": "#000000",
+    # the house, the menu's arrow and the turning arrows round the cube
+    "cube_icon": _screen("#cbd6e2"),
+    "cube_icon_line": _screen("#7f8fa3"),
     "cube_axis_label": _screen("#2b333d"),
     "wordmark": "#20242a",
     "origin_mark": _screen("#2b333d"),
@@ -152,6 +155,8 @@ DARK = {
     "cube_line": _screen("#5b6570"),
     "cube_hover": _screen("#a9d1f5"),
     "cube_button": "#ffffff",
+    "cube_icon": _screen("#8f98a3"),
+    "cube_icon_line": _screen("#b4bcc6"),
     "cube_axis_label": "#ffff00",
     "wordmark": "#d5dee8",
     "origin_mark": "#e8ecef",

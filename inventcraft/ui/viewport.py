@@ -2058,36 +2058,45 @@ class Viewport(QtWidgets.QWidget):
 
     @staticmethod
     def _roll_arrow(start: float, end: float):
-        """A curved arrow round the cube from ``start`` to ``end`` degrees,
-        its head at ``end``: where its middle goes, and its strokes."""
+        """A broad curved arrow round the cube from ``start`` to ``end``
+        degrees, its head past ``end``: where its middle goes, and its
+        outline."""
         cx, cy = Viewport.CUBE_CENTRE
         r = Viewport.ROLL_RADIUS
         mid = math.radians((start + end) / 2.0)
         at = (int(round(cx - r * math.cos(mid))),
               int(round(cy - r * math.sin(mid))))
         ox, oy = r * math.cos(mid), r * math.sin(mid)
-        arc = []
-        for i in range(9):
-            a = math.radians(start + (end - start) * i / 8.0)
-            arc.append((r * math.cos(a) - ox, r * math.sin(a) - oy))
-        a = math.radians(end)
         turn = 1.0 if end > start else -1.0
-        tx, ty = -math.sin(a) * turn, math.cos(a) * turn
-        nx, ny = math.cos(a), math.sin(a)
-        ex, ey = arc[-1]
-        head = ((ex + tx * 6.0, ey + ty * 6.0),
-                (ex + nx * 4.5, ey + ny * 4.5),
-                (ex - nx * 4.5, ey - ny * 4.5))
-        return at, ((tuple(arc), False), (head, True))
+
+        def spot(degrees: float, radius: float):
+            a = math.radians(degrees)
+            return radius * math.cos(a) - ox, radius * math.sin(a) - oy
+
+        # out along one side, a little wider as it goes, round the head and
+        # back along the other
+        way = [(start + (end - start) * i / 8.0, 2.5 + 1.0 * i / 8.0)
+               for i in range(9)]
+        outer = [spot(a, r + half) for a, half in way]
+        inner = [spot(a, r - half) for a, half in reversed(way)]
+        head = [spot(end, r + 6.5), spot(end + turn * 7.5, r - 0.5),
+                spot(end, r - 6.5)]
+        return at, ((tuple(outer + head + inner), True),)
 
     # name: (middle, in points from the top right; strokes, each a list of
     # points about the middle and whether it closes)
     CUBE_BUTTONS = {
-        "home": ((150, 26), ((((0.0, 9.0), (9.0, 0.5), (6.0, 0.5),
-                               (6.0, -7.5), (-6.0, -7.5), (-6.0, 0.5),
-                               (-9.0, 0.5)), True),)),
-        "menu": ((24, 146), ((((-6.0, 3.5), (6.0, 3.5), (0.0, -3.5)),
+        # with its chimney and its door
+        "home": ((150, 26), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
+                               (6.0, 8.0), (6.0, 3.3), (9.5, 0.0),
+                               (7.0, 0.0), (7.0, -8.0), (2.2, -8.0),
+                               (2.2, -2.5), (-2.2, -2.5), (-2.2, -8.0),
+                               (-7.0, -8.0), (-7.0, 0.0), (-9.5, 0.0)),
                               True),)),
+        "menu": ((24, 146), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
+                              True),
+                             (((-5.5, 4.5), (5.5, 4.5), (5.5, 3.0),
+                               (-5.5, 3.0)), True))),
         "face_up": ((85, 33), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
                                 True),)),
         "face_down": ((85, 137), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
@@ -2152,16 +2161,34 @@ class Viewport(QtWidgets.QWidget):
                         outline.Add(gp_Pnt(x * size, y * size, 0.0))
                     if closed:
                         outline.Close()
-                    builder.Add(shape, outline.Wire())
+                    builder.Add(shape, outline.Wire()
+                                if name in self.NAV_BUTTONS else
+                                BRepBuilderAPI_MakeFace(
+                                    outline.Wire(), True).Face())
                 drawn = AIS_Shape(shape)
-                drawn.SetColor(self._button_qcolour(name))
-                drawn.SetWidth(2.0 * size)
+                if name in self.NAV_BUTTONS:
+                    drawn.SetWidth(2.0 * size)
+                else:
+                    # filled in its own colour, whatever the lights are,
+                    # with a thin line round it
+                    look = drawn.Attributes()
+                    look.SetupOwnShadingAspect()
+                    look.ShadingAspect().Aspect().SetShadingModel(
+                        Graphic3d_TypeOfShadingModel.
+                        Graphic3d_TypeOfShadingModel_Unlit)
+                    look.SetFaceBoundaryDraw(True)
+                    look.SetFaceBoundaryAspect(Prs3d_LineAspect(
+                        self._button_qcolour(name, line=True),
+                        Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.0 * size))
+                    drawn.SetDisplayMode(1)
+                self._colour_button(name, drawn)
                 drawn.SetTransformPersistence(Graphic3d_TransformPers(
                     Graphic3d_TransModeFlags.Graphic3d_TMF_2d,
                     Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_UPPER,
                     Graphic3d_Vec2i(int(at[0] * dpr), int(at[1] * dpr))))
                 drawn.SetZLayer(Graphic3d_ZLayerId_TopOSD)
-                drawn.SetInfiniteState(True)
+                # OCCT draws what is infinite as lines whatever it is asked
+                drawn.SetInfiniteState(name in self.NAV_BUTTONS)
                 self.context.Display(drawn, False)
                 self.context.Deactivate(drawn)
                 if name in self.SQUARE_ONLY and self._arrow_fade <= 0.0:
@@ -2180,10 +2207,18 @@ class Viewport(QtWidgets.QWidget):
     _arrows_shown = False
     _fade_timer = None
 
-    def _button_qcolour(self, name: str) -> Quantity_Color:
-        """A button's colour as drawn: a turning arrow's part way between
-        the background and its own while it fades."""
-        colour = _col(self._button_colour(name))
+    def _colour_button(self, name: str, drawn) -> None:
+        """Give a button the colour it has now, and the line round it."""
+        drawn.SetColor(self._button_qcolour(name))
+        if name not in self.NAV_BUTTONS:
+            drawn.Attributes().FaceBoundaryAspect().SetColor(
+                self._button_qcolour(name, line=True))
+
+    def _button_qcolour(self, name: str, line: bool = False
+                        ) -> Quantity_Color:
+        """A button's colour as drawn, or its outline's: a turning arrow's
+        part way between the background and its own while it fades."""
+        colour = _col(self._button_colour(name, line))
         if name not in self.SQUARE_ONLY or self._arrow_fade >= 1.0:
             return colour
         back = _col(C.bg_top)
@@ -2248,7 +2283,7 @@ class Viewport(QtWidgets.QWidget):
                 if not self._arrows_shown:
                     self.context.Display(drawn, False)
                     self.context.Deactivate(drawn)
-                drawn.SetColor(self._button_qcolour(name))
+                self._colour_button(name, drawn)
                 self.context.Redisplay(drawn, False)
             except Exception:
                 pass
@@ -2258,12 +2293,14 @@ class Viewport(QtWidgets.QWidget):
         except Exception:
             pass
 
-    def _button_colour(self, name: str) -> str:
+    def _button_colour(self, name: str, line: bool = False) -> str:
         if name == self._button_hot:
             return C.accent
         if self.nav_mode and name == "nav_" + {
                 "look_at": "look"}.get(self.nav_mode, self.nav_mode):
             return C.accent
+        if name not in self.NAV_BUTTONS:
+            return C.cube_icon_line if line else C.cube_icon
         return C.cube_button
 
     def set_nav_mode(self, mode: Optional[str]) -> None:
@@ -2420,7 +2457,7 @@ class Viewport(QtWidgets.QWidget):
         self._button_hot = hot
         for name in self._shown_buttons():
             drawn = self._cube_buttons[name]
-            drawn.SetColor(self._button_qcolour(name))
+            self._colour_button(name, drawn)
             self.context.Redisplay(drawn, False)
         self.redraw()
         if hot:
@@ -6523,8 +6560,8 @@ class Viewport(QtWidgets.QWidget):
 
 # the two curved arrows top right of the cube: anticlockwise above,
 # its head pointing left, clockwise below, its head pointing down
-Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(51.0, 73.0)
-Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(35.0, 13.0)
+Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(52.0, 69.0)
+Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(38.0, 21.0)
 
 # the navigation bar under the cube's menu arrow, top to bottom
 def _circle(cx: float, cy: float, r: float, start: float = 0.0,
