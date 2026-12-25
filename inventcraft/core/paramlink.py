@@ -57,7 +57,8 @@ def links_in(path: str) -> List[str]:
         return []
     key = _key(path)
     try:
-        at = os.path.getmtime(path)
+        at = fileformat.looked_up(("time", path),
+                                  lambda: os.path.getmtime(path))
         hit = _LINKS.get(key)
         if hit is not None and hit[0] == at:
             return hit[1]

@@ -739,8 +739,21 @@ class AssemblyDocument:
         return [o.ref for o in self.occurrences]
 
     def occurrence(self, occurrence_id: int) -> Optional[Occurrence]:
-        return next((o for o in self.occurrences if o.id == occurrence_id),
-                    None)
+        # where it was last time, looked at first: asked once for each of
+        # five thousand components, a search each time took seconds
+        held = self.occurrences
+        where = getattr(self, "_where", None) or {}
+        i = where.get(occurrence_id, -1)
+        if 0 <= i < len(held) and held[i].id == occurrence_id:
+            return held[i]
+        found = None
+        self._where = where = {}
+        for i, o in enumerate(held):
+            if o.id not in where:
+                where[o.id] = i
+                if o.id == occurrence_id:
+                    found = o
+        return found
 
     def constraint(self, constraint_id: int) -> Optional[AssemblyConstraint]:
         return next((c for c in self.constraints if c.id == constraint_id),

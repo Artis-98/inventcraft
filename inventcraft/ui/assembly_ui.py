@@ -1339,7 +1339,7 @@ class AssemblyController(QtCore.QObject):
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
             self.show_planes()
-        return self._reported(report)
+        return self._reported(report, moved=True)
 
     def follow(self) -> AssemblyReport:
         """Catch the picture up with a rule that moved components.
@@ -1382,7 +1382,8 @@ class AssemblyController(QtCore.QObject):
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
             self.show_planes()
-        return self._reported(getattr(doc, "last_report", None) or AssemblyReport())
+        return self._reported(getattr(doc, "last_report", None) or AssemblyReport(),
+                              moved=True)
 
     def _showable(self):
         """The components that should be on screen, by id."""
@@ -1410,13 +1411,17 @@ class AssemblyController(QtCore.QObject):
                 occurrence.shape, occurrence.error = kept[2], kept[3]
         return self.resolve()
 
-    def _reported(self, report: AssemblyReport) -> AssemblyReport:
+    def _reported(self, report: AssemblyReport,
+                  moved: bool = False) -> AssemblyReport:
         """Say what the solve came to, in the tree and the status bar."""
         doc = self.document
         studio = getattr(self.host, "studio", None)
         if studio is not None:
             studio.redrawn()
-        self.browser.refresh()
+        if moved:
+            self.browser.follow_moves()
+        else:
+            self.browser.refresh()
         self.host.properties.update_from(doc)
         self.host.update_title()
 
@@ -1431,6 +1436,10 @@ class AssemblyController(QtCore.QObject):
         return report
 
     def show_components(self, keep_camera: bool = True) -> None:
+        with fileformat.one_look(), self.viewport.one_frame():
+            self._show_components(keep_camera)
+
+    def _show_components(self, keep_camera: bool) -> None:
         doc = self.document
         if doc is None:
             return

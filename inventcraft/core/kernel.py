@@ -908,9 +908,43 @@ def _hole_groups(face: TopoDS_Face) -> Optional[List[TopoDS_Shape]]:
     return out
 
 
+def _bodies_once(shape: TopoDS_Shape) -> List[TopoDS_Shape]:
+    """The different bodies of an assembly that holds some of them several
+    times, or [] when it holds none twice. A body is as sound wherever it
+    stands, and bodies beside each other are not checked against each
+    other: forty bolts are one check."""
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS_Iterator
+    if shape is None or shape.IsNull() \
+            or shape.ShapeType() != TopAbs_COMPOUND:
+        return []
+    alike: Dict[int, List[TopoDS_Shape]] = {}
+    out, todo, again = [], [shape], False
+    while todo:
+        walk = TopoDS_Iterator(todo.pop())
+        while walk.More():
+            one = walk.Value()
+            walk.Next()
+            if one.ShapeType() == TopAbs_COMPOUND:
+                todo.append(one)
+                continue
+            body = one.Located(TopLoc_Location())
+            same = alike.setdefault(hash(body), [])
+            if any(body.IsSame(b) for b in same):
+                again = True
+                continue
+            same.append(body)
+            out.append(body)
+    return out if again else []
+
+
 def sound(shape: TopoDS_Shape) -> bool:
     """Whether a shape passes OpenCASCADE's validity check, worked out on
     every core: its faces and edges are checked side by side."""
+    alone = _bodies_once(shape)
+    if alone:
+        return all(sound(body) for body in alone)
+
     def check(what) -> bool:
         try:
             quick = _sound_in_groups(what)

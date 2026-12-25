@@ -26,7 +26,9 @@ import datetime
 import io
 import json
 import os
+import threading
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -511,6 +513,10 @@ class ComponentRef:
         """Absolute path of the referenced file, or None when it is gone."""
         if not self.path:
             return None
+        return looked_up(("resolve", base_dir, self.path, self.name),
+                         lambda: self._resolve(base_dir))
+
+    def _resolve(self, base_dir: str) -> Optional[str]:
         candidate = os.path.normpath(os.path.join(base_dir, self.path))
         if os.path.exists(candidate):
             return candidate
@@ -521,6 +527,35 @@ class ComponentRef:
                 return nearby
         # or moved as a whole: a path written where it was (GitHub #36)
         return rebase_path(self.path, base_dir)
+
+
+_LOOK = threading.local()
+
+
+@contextmanager
+def one_look():
+    """The files on the disk looked at once each while this lasts. Drawing
+    two thousand components of forty files asked thirty thousand times
+    whether a file was there. Only round something that reads, quickly:
+    what changes on the disk meanwhile is seen the next time."""
+    if getattr(_LOOK, "seen", None) is not None:
+        yield
+        return
+    _LOOK.seen = {}
+    try:
+        yield
+    finally:
+        _LOOK.seen = None
+
+
+def looked_up(key: Any, find: Any) -> Any:
+    """``find()``, or what it answered before within ``one_look``."""
+    seen = getattr(_LOOK, "seen", None)
+    if seen is None:
+        return find()
+    if key not in seen:
+        seen[key] = find()
+    return seen[key]
 
 
 def rebase_path(stored: str, base_dir: str, levels: int = 4) -> Optional[str]:

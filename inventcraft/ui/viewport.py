@@ -1094,14 +1094,24 @@ class Viewport(QtWidgets.QWidget):
         # viewport meshes each copy on one core, wiping the copy before.
         mesh.mesh_all(item.get("shape") for item in items
                       if not item.get("wire"))
+        # each body looked over once, however many times it is placed
+        bodies: Dict[int, List[Tuple[TopoDS_Shape, bool]]] = {}
 
         for item in items:
             shape = item.get("shape")
             if shape is None or shape.IsNull():
                 continue
             looks = item.get("looks")
+            meshed = False
             if not item.get("wire"):
-                kernel.mark_seams(shape)
+                body = shape.Located(TopLoc_Location())
+                alike = bodies.setdefault(hash(body), [])
+                known = next((m for b, m in alike if b.IsSame(body)), None)
+                if known is None:
+                    kernel.mark_seams(shape)
+                    known = mesh.is_meshed(shape)
+                    alike.append((body, known))
+                meshed = known
             ais = AIS_ColoredShape(shape) if looks else AIS_Shape(shape)
             colour = item.get("colour") or C.material
 
@@ -1148,7 +1158,7 @@ class Viewport(QtWidgets.QWidget):
             drawer.SetIsoOnTriangulation(False)
             drawer.SetDeviationCoefficient(mesh.DEVIATION)
             drawer.SetDeviationAngle(mesh.ANGLE)
-            if mesh.is_meshed(shape):
+            if meshed:
                 drawer.SetAutoTriangulation(False)
 
             self._show(ais)

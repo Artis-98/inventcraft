@@ -9,11 +9,11 @@ appears twice - once under each of the two parts it relates.
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import asm_work
+from ..core import asm_work, fileformat
 from ..core.assembly import AssemblyDocument
 from .browser import InlineRenameMixin, show_tree_menu  # noqa: E402
 from . import i18n, icons
@@ -302,6 +302,72 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        with fileformat.one_look():
+            self._refresh()
+
+    def follow_moves(self) -> None:
+        """Catch up after a solve. Moving a part changes nothing listed
+        here but where it says the part is, and making a tree of thousands
+        of rows again for that took longer than the solve; when anything
+        else did change, it is made again."""
+        doc = self._doc
+        shown = getattr(self, "_shown", None)
+        if doc is None or shown is None:
+            self.refresh()
+            return
+        freedom = self._freedom(doc)
+        if self._listed(doc, freedom) != shown:
+            self.refresh()
+            return
+        for occurrence in doc.occurrences:
+            row, tip = self._rows[occurrence.id]
+            now = self._tip_of(doc, occurrence, freedom.get(occurrence.id))
+            if now != tip:
+                row.setToolTip(0, now)
+                self._rows[occurrence.id] = (row, now)
+
+    def _listed(self, doc, freedom) -> Any:
+        """All that the tree shows but where the components stand, to tell
+        whether it is out of date; None when it is not worth telling."""
+        if self.mode == "modeling" or getattr(doc, "cuts", None) \
+                or getattr(doc, "sketches", None):
+            return None
+        return (
+            id(doc), doc.title, self.mode, self.active,
+            sorted(self.hidden_planes), sorted(self.shown_origins),
+            [(o.id, o.label, o.grounded, o.suppressed, o.visible,
+              o.transparent, o.error, o.ref.name, o.ref.path)
+             for o in doc.occurrences],
+            dict(freedom),
+            [(c.id, c.name, c.icon, c.error, c.suppressed, c.summary(),
+              c.a.occurrence, c.b.occurrence, c.a.text, c.b.text)
+             for c in doc.constraints],
+            [(w.id, w.name, w.kind, w.mode, w.visible, w.error, w.describe(),
+              relation_text(w), asm_work.followed(w))
+             for w in getattr(doc, "work", None) or []],
+            [(link.adaptive, link.target)
+             for link in getattr(doc, "adaptive", None) or []],
+            list(getattr(doc, "representations", None) or []),
+            getattr(doc, "representation", None))
+
+    @staticmethod
+    def _tip_of(doc, occurrence, left) -> str:
+        """What pointing at a component says."""
+        if occurrence.error:
+            return occurrence.error
+        tip = occurrence.summary()
+        if any(link.adaptive and link.target == occurrence.id
+               for link in getattr(doc, "adaptive", None) or []):
+            tip += "\nAdaptive: it follows the parts it was drawn from"
+        if occurrence.grounded:
+            tip += "\nGrounded: it never moves"
+        elif left == 0:
+            tip += "\nFully constrained: nothing left free"
+        elif left is not None:
+            tip += "\n%d of 6 motions still free" % left
+        return tip
+
+    def _refresh(self) -> None:
         doc = self._doc
         if doc is None:
             return
@@ -385,6 +451,12 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             empty.setFont(0, f)
 
         freedom = self._freedom(doc)
+        self._shown = self._listed(doc, freedom)
+        self._rows: Dict[int, Tuple[Any, str]] = {}
+        holding: Dict[int, List[Any]] = {}
+        for constraint in doc.constraints:
+            for oid in {constraint.a.occurrence, constraint.b.occurrence}:
+                holding.setdefault(oid, []).append(constraint)
         pending = sorted(work, key=lambda w: w.id)
         for occurrence in doc.occurrences:
             while pending and pending[0].id < occurrence.id:
@@ -401,18 +473,12 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 item.setData(0, ROLE_FREEDOM, "full" if left == 0 else "free")
             item.setData(0, ROLE_ID, occurrence.id)
             item.setData(0, ROLE_KIND, "occurrence")
-            tip = occurrence.summary()
             if any(link.adaptive and link.target == occurrence.id
                    for link in getattr(doc, "adaptive", None) or []):
                 item.setData(0, ROLE_ADAPTIVE, True)
-                tip += "\nAdaptive: it follows the parts it was drawn from"
-            if occurrence.grounded:
-                tip += "\nGrounded: it never moves"
-            elif left == 0:
-                tip += "\nFully constrained: nothing left free"
-            elif left is not None:
-                tip += "\n%d of 6 motions still free" % left
+            tip = self._tip_of(doc, occurrence, left)
             item.setToolTip(0, tip)
+            self._rows[occurrence.id] = (item, tip)
 
             tags = []
             if occurrence.suppressed:
@@ -426,7 +492,6 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             if occurrence.error:
                 item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.error)))
                 item.setText(0, occurrence.label + "   !")
-                item.setToolTip(0, occurrence.error)
             elif occurrence.suppressed:
                 f = item.font(0)
                 f.setItalic(True)
@@ -447,7 +512,7 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             self._add_members(item, occurrence)
             self._add_origin(item, occurrence)
 
-            for constraint in doc.constraints_on(occurrence.id):
+            for constraint in holding.get(occurrence.id, ()):
                 child = QtWidgets.QTreeWidgetItem(item, [constraint.name])
                 child.setIcon(0, icons.icon(constraint.icon, 16))
                 child.setData(0, ROLE_ID, constraint.id)

@@ -326,8 +326,9 @@ class Session:
         return out
 
     def is_stale(self, entry: OpenDocument) -> bool:
-        return bool(self.stale_sources(entry)) \
-            or bool(self.changed_on_disk(entry))
+        with fileformat.one_look():
+            return bool(self.stale_sources(entry)) \
+                or bool(self.changed_on_disk(entry))
 
     def dependents_of(self, entry: OpenDocument) -> List[OpenDocument]:
         """Open assemblies and sheets that place this document."""
