@@ -275,6 +275,22 @@ class PreferencesDialog(QtWidgets.QDialog):
             "files open the same, and Search commands finds everything.")
         form.addRow("Show tools for", self.level_combo)
 
+        self.scale_combo = QtWidgets.QComboBox()
+        for percent in self._scales_that_fit():
+            self.scale_combo.addItem("%d%%" % percent, percent)
+        self.scale_combo.setCurrentIndex(
+            max(0, self.scale_combo.findData(self.prefs.ui_scale)))
+        self.scale_combo.setToolTip(
+            "Makes everything in the window bigger, for eyes that would "
+            "rather not squint. Sizes too big for this screen are not "
+            "offered.")
+        form.addRow("Size of text and buttons", self.scale_combo)
+        self.scale_note = self._restart_note(
+            "The new size shows once InventCraft restarts.")
+        form.addRow("", self.scale_note)
+        self.scale_combo.currentIndexChanged.connect(
+            lambda _i: self._show_restart_notes())
+
         from . import i18n
         self.language_combo = QtWidgets.QComboBox()
         for code, name in i18n.languages().items():
@@ -422,6 +438,33 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.orbit_combo.setCurrentIndex(
             max(0, self.orbit_combo.findData(self.prefs.orbit)))
         form.addRow("Orbit", self.orbit_combo)
+        self.about_combo = QtWidgets.QComboBox()
+        self.about_combo.addItem("The middle of the model",
+                                 core_prefs.ABOUT_MODEL)
+        self.about_combo.addItem("The point under the cursor",
+                                 core_prefs.ABOUT_CURSOR)
+        self.about_combo.setToolTip(
+            "What stays in place while the mouse turns the view. Away from "
+            "the model it is always its middle.")
+        self.about_combo.setCurrentIndex(
+            max(0, self.about_combo.findData(self.prefs.orbit_about)))
+        form.addRow("Turn about", self.about_combo)
+        self.cube_spin = QtWidgets.QSpinBox()
+        self.cube_spin.setRange(*core_prefs.CUBE_PERCENT)
+        self.cube_spin.setSingleStep(5)
+        self.cube_spin.setSuffix(" %")
+        self.cube_spin.setValue(self.prefs.cube_percent)
+        self.cube_auto_box = QtWidgets.QCheckBox("Automatic")
+        self.cube_auto_box.setToolTip(
+            "Automatic makes the view cube bigger in a big view and smaller "
+            "in a small one.")
+        self.cube_auto_box.toggled.connect(self.cube_spin.setDisabled)
+        self.cube_auto_box.setChecked(self.prefs.cube_automatic)
+        cube = QtWidgets.QHBoxLayout()
+        cube.addWidget(self.cube_spin)
+        cube.addWidget(self.cube_auto_box)
+        cube.addStretch(1)
+        form.addRow("View cube scale", cube)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -439,6 +482,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         labels = {
             core_prefs.MOUSE_RIGHT: "Right button",
             core_prefs.MOUSE_SHIFT_MIDDLE: "Wheel button with Shift",
+            core_prefs.MOUSE_CTRL_MIDDLE: "Wheel button with Ctrl",
             core_prefs.MOUSE_MIDDLE: "Wheel button",
             core_prefs.MOUSE_LEFT: "Left button",
         }
@@ -733,7 +777,9 @@ class PreferencesDialog(QtWidgets.QDialog):
             max(0, self.mouse_orbit_combo.findData(orbit)))
         self.mouse_pan_combo.setCurrentIndex(
             max(0, self.mouse_pan_combo.findData(pan)))
-        scheme = self.scheme_combo.findData((orbit, pan))
+        # not findData: Qt does not find a pair again
+        scheme = next((i for i, (_name, o, p) in enumerate(
+            core_prefs.MOUSE_SCHEMES) if (o, p) == (orbit, pan)), -1)
         self.scheme_combo.setCurrentIndex(
             scheme if scheme >= 0 else self.scheme_combo.count() - 1)
         for combo in (self.scheme_combo, self.mouse_orbit_combo,
@@ -778,8 +824,31 @@ class PreferencesDialog(QtWidgets.QDialog):
         holder.setVisible(False)
         return holder
 
+    @staticmethod
+    def _started_scale() -> int:
+        """The size the window was started at, in percent."""
+        app = QtWidgets.QApplication.instance()
+        return int(app.property("ui_scale") or 100)
+
+    # the least room, in points, the window and its dialogs still work in
+    LEAST_ROOM = (1000, 600)
+
+    def _scales_that_fit(self) -> List[int]:
+        """The sizes this screen has room for: with one too big, the button
+        to choose another could be off the screen."""
+        now = self._started_scale()
+        room = QtWidgets.QApplication.primaryScreen().availableGeometry()
+        most = now * min(room.width() / self.LEAST_ROOM[0],
+                         room.height() / self.LEAST_ROOM[1])
+        return [s for s in core_prefs.UI_SCALES
+                if s <= max(100, now, most) or s == self.prefs.ui_scale]
+
     def _show_restart_notes(self) -> None:
         from . import i18n
+        scale_note = getattr(self, "scale_note", None)
+        if scale_note is not None:
+            scale_note.setVisible(
+                self.scale_combo.currentData() != self._started_scale())
         theme_note = getattr(self, "theme_note", None)
         if theme_note is not None:
             theme_note.setVisible(
@@ -875,6 +944,10 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.units = self.units_combo.currentData() or "mm"
         self.prefs.orbit = (self.orbit_combo.currentData()
                             or core_prefs.ORBIT_FREE)
+        self.prefs.orbit_about = (self.about_combo.currentData()
+                                  or core_prefs.ABOUT_MODEL)
+        self.prefs.cube_percent = self.cube_spin.value()
+        self.prefs.cube_automatic = self.cube_auto_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()
                                   or core_prefs.MOUSE_RIGHT)
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()
@@ -882,6 +955,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.zoom_reversed = self.zoom_reversed_box.isChecked()
         self.prefs.old_versions = self.versions_spin.value()
         self.prefs.recovery_minutes = self.recovery_spin.value()
+        self.prefs.ui_scale = self.scale_combo.currentData() or 100
         self.prefs.templates_folder = self.templates_edit.text().strip()
         self.prefs.language = self.language_combo.currentData() or "en"
         self.prefs.level = self.level_combo.currentData()

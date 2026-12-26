@@ -34,6 +34,20 @@ check("nothing runs from an empty folder", found == [], found)
 here = swap.others(os.path.dirname(sys.executable))
 check("this process is never among the others",
       all(pid != os.getpid() for pid, _c in here))
+import subprocess  # noqa: E402
+real = subprocess.run
+subprocess.run = lambda *a, **k: real(
+    [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'7 \x84\x81')"],
+    **k)
+try:
+    swap.others(os.getcwd())
+    read = True
+except Exception as exc:                                # noqa: BLE001
+    read = exc
+finally:
+    subprocess.run = real
+check("a program with odd letters in its name is no trouble", read is True,
+      read)
 check("the swap tries a held file for ten seconds", "/R:10 /W:1" in
       swap.script_for("C:\I", "C:\I\.staging", "C:\I\I.exe", 1))
 print()

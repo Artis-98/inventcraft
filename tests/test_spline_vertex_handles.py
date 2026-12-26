@@ -9,6 +9,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets
 from inventcraft.ui.main_window import MainWindow

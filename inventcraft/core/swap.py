@@ -233,12 +233,13 @@ def others(target: Optional[str] = None) -> list:
         found = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
              script], capture_output=True, text=True, timeout=20,
+            errors="replace",
             creationflags=CREATE_NO_WINDOW)
     except Exception:
         return []
     mine = os.getpid()
     out = []
-    for line in found.stdout.splitlines():
+    for line in (found.stdout or "").splitlines():
         parts = line.split("|", 2)       # no path can hold a bar
         if len(parts) < 2 or not parts[0].strip().isdigit():
             continue

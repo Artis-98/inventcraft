@@ -211,8 +211,9 @@ if not devices:
 if devices:
     print("       device: %s" % devices[0].get("product_string"))
 
-check("the app opened the device", win.spacemouse.is_connected,
-      "product=%r" % win.spacemouse.product)
+if devices:
+    check("the app opened the device", win.spacemouse.is_connected,
+          "product=%r" % win.spacemouse.product)
 
 # A wireless receiver publishes one multi-axis collection per pairing slot
 # and only the paired one ever sends, so opening just the first is how the

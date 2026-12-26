@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from typing import Callable, Dict, Optional, Tuple
 
 from PySide6 import QtCore, QtGui
@@ -312,6 +313,16 @@ def _i_trim(p):
     _pen(p, C.error, 1.8)
     p.drawLine(QtCore.QPointF(14.5, 14), QtCore.QPointF(19.5, 19))
     p.drawLine(QtCore.QPointF(19.5, 14), QtCore.QPointF(14.5, 19))
+
+
+def _i_sk_check(p):
+    # an outline with an end left open, and the tick over it
+    _pen(p, _LINE, 1.6)
+    p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*q) for q in (
+        (12.0, 19.5), (4.5, 19.5), (4.5, 5.0), (19.0, 5.0), (19.0, 9.0))]))
+    _pen(p, _ACCENT, 2.0)
+    p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*q) for q in (
+        (12.0, 15.0), (15.0, 18.5), (21.0, 11.5))]))
 
 
 def _i_offset(p):
@@ -1535,6 +1546,7 @@ PAINTERS: Dict[str, Callable[[QtGui.QPainter], None]] = {
     "wireframe": _i_wireframe, "section": _i_section, "ortho": _i_ortho,
     "grid": _i_grid, "finish": _i_finish, "cancel": _i_cancel,
     "select": _i_select, "material": _i_material,
+    "sk_check": _i_sk_check,
     "c_coincident": _i_c_coincident, "c_horizontal": _i_c_horizontal,
     "c_vertical": _i_c_vertical, "c_parallel": _i_c_parallel,
     "c_collinear": _i_c_collinear,
@@ -1718,6 +1730,29 @@ def _tint_render(path: str) -> QtGui.QImage:
     return tinted
 
 
+# up to this size an icon's lines are as its drawing has them
+LINES_AS_DRAWN = 16.0
+_STROKE = re.compile(rb'stroke-width="([0-9.]+)"')
+
+
+def _finer(data: bytes, size: float) -> bytes:
+    """The drawing with its lines fined down for a big picture.
+
+    Drawn on a grid of 24 for 16 pixels, a line of 1.6 is right there; the
+    same drawing at 36 had lines over two pixels thick, where Inventor's
+    are little more than one at any size.  They still grow, but slower
+    than the picture, and none is brought under a pixel."""
+    if size <= LINES_AS_DRAWN:
+        return data
+    slower = (LINES_AS_DRAWN / size) ** 0.75
+    pixel = GRID / size
+
+    def fine(m):
+        wide = float(m.group(1))
+        return b'stroke-width="%.3f"' % max(min(wide, pixel), wide * slower)
+    return _STROKE.sub(fine, data)
+
+
 def pixmap(name: str, size: int = 24, ratio: float = 1.0) -> QtGui.QPixmap:
     px = QtGui.QPixmap(int(size * ratio), int(size * ratio))
     px.setDevicePixelRatio(ratio)
@@ -1740,7 +1775,7 @@ def pixmap(name: str, size: int = 24, ratio: float = 1.0) -> QtGui.QPixmap:
     data = _drop_in(name)
     if data is not None:
         from PySide6 import QtSvg
-        renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(data))
+        renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(_finer(data, size)))
         if renderer.isValid():
             renderer.render(painter, QtCore.QRectF(0, 0, size, size))
             painter.end()

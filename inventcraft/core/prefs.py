@@ -44,6 +44,14 @@ ORBIT_FREE = "free"
 ORBIT_TURNTABLE = "turntable"
 ORBITS = (ORBIT_FREE, ORBIT_TURNTABLE)
 
+# what the mouse turns the view about: the middle of the model, or the
+# point of it that was under the cursor
+ABOUT_MODEL = "model"
+ABOUT_CURSOR = "cursor"
+
+# the smallest and the biggest view cube to be had, in per cent of the usual
+CUBE_PERCENT = (60, 200)
+
 # the colour schemes, by the names ui.theme knows them by: the logo's four,
 # Midnight Navy the default
 THEME_MIDNIGHT = "midnight"
@@ -78,13 +86,15 @@ THEMES_VERSION = 2
 MOUSE_LEFT = "left"
 MOUSE_MIDDLE = "middle"
 MOUSE_SHIFT_MIDDLE = "shift_middle"
+MOUSE_CTRL_MIDDLE = "ctrl_middle"
 MOUSE_RIGHT = "right"
 ORBIT_BUTTONS = (MOUSE_RIGHT, MOUSE_SHIFT_MIDDLE, MOUSE_MIDDLE, MOUSE_LEFT)
-PAN_BUTTONS = (MOUSE_MIDDLE, MOUSE_LEFT, MOUSE_RIGHT)
+PAN_BUTTONS = (MOUSE_MIDDLE, MOUSE_LEFT, MOUSE_RIGHT, MOUSE_CTRL_MIDDLE)
 # the ready-made sets: (name, orbit, pan)
 MOUSE_SCHEMES = (
     ("InventCraft", MOUSE_RIGHT, MOUSE_MIDDLE),
     ("Inventor", MOUSE_SHIFT_MIDDLE, MOUSE_MIDDLE),
+    ("SolidWorks", MOUSE_MIDDLE, MOUSE_CTRL_MIDDLE),
     ("Pan with the left button", MOUSE_RIGHT, MOUSE_LEFT),
 )
 
@@ -108,6 +118,10 @@ def config_path(name: str = FILE_NAME) -> str:
     return os.path.join(config_dir(), name)
 
 
+# what "Size of text and buttons" offers, in percent
+UI_SCALES = (100, 110, 125, 150, 175, 200)
+
+
 @dataclass
 class Preferences:
     """Everything the application remembers about its user."""
@@ -128,6 +142,11 @@ class Preferences:
     # here, on this machine, because a file must never vouch for itself.
     trusted_folders: List[str] = field(default_factory=list)
     orbit: str = ORBIT_FREE
+    orbit_about: str = ABOUT_MODEL
+    # the view cube, in per cent of its usual size, or as big as suits the
+    # size of the view
+    cube_percent: int = 100
+    cube_automatic: bool = False
     # what a new part or assembly is drawn in
     units: str = "mm"
     # the SpaceMouse's speeds, deadzone and axis directions, as its
@@ -143,6 +162,9 @@ class Preferences:
     old_versions: int = 1
     # minutes between copies of unsaved work, for after a crash; 0 none
     recovery_minutes: int = 1
+    # how big the whole window is drawn, in percent, on top of what the
+    # system's own display scale says
+    ui_scale: int = 100
     # keyboard shortcuts somebody changed: command -> keys ("" for none);
     # see ui.shortcuts for the commands and their defaults
     shortcuts: Dict[str, str] = field(default_factory=dict)
@@ -204,13 +226,17 @@ class Preferences:
                                   self.theme_colours.items()},
                 "themes_version": THEMES_VERSION,
                 "trusted_folders": list(self.trusted_folders),
-                "orbit": self.orbit, "units": self.units,
+                "orbit": self.orbit, "orbit_about": self.orbit_about,
+                "cube_percent": self.cube_percent,
+                "cube_automatic": self.cube_automatic,
+                "units": self.units,
                 "spacemouse": dict(self.spacemouse),
                 "mouse_orbit": self.mouse_orbit,
                 "mouse_pan": self.mouse_pan,
                 "zoom_reversed": self.zoom_reversed,
                 "old_versions": self.old_versions,
                 "recovery_minutes": self.recovery_minutes,
+                "ui_scale": self.ui_scale,
                 "shortcuts": dict(self.shortcuts),
                 "templates_folder": self.templates_folder,
                 "language": self.language,
@@ -256,8 +282,13 @@ class Preferences:
                            if k in COLOUR_KEYS and _is_colour(v)},
             trusted_folders=[str(f) for f in
                              data.get("trusted_folders", []) or [] if f],
+            cube_percent=_percent(data.get("cube_percent")),
+            cube_automatic=bool(data.get("cube_automatic", False)),
             orbit=(str(data.get("orbit")) if data.get("orbit") in ORBITS
                    else ORBIT_FREE),
+            orbit_about=(ABOUT_CURSOR
+                         if data.get("orbit_about") == ABOUT_CURSOR
+                         else ABOUT_MODEL),
             units=_units(data.get("units")),
             spacemouse=(dict(data.get("spacemouse"))
                         if isinstance(data.get("spacemouse"), dict) else {}),
@@ -300,6 +331,8 @@ class Preferences:
             if isinstance(data.get("workspace_changes"), dict) else {},
             old_versions=_count(data.get("old_versions"), 1),
             recovery_minutes=max(0, _count(data.get("recovery_minutes"), 1)),
+            ui_scale=min(UI_SCALES, key=lambda s: abs(
+                s - _count(data.get("ui_scale"), 100))),
             shortcuts={str(k): str(v) for k, v in
                        (data.get("shortcuts") or {}).items()
                        if isinstance(v, str)}
@@ -345,6 +378,15 @@ class Preferences:
             json.dump(data, handle, indent=2)
             handle.write("\n")
         return target
+
+
+def _percent(value) -> int:
+    """The view cube's size as written, kept within what can be had."""
+    low, high = CUBE_PERCENT
+    try:
+        return min(high, max(low, int(value)))
+    except (TypeError, ValueError):
+        return 100
 
 
 def _units(value: Any) -> str:
@@ -427,6 +469,11 @@ def _keep_older_copy(shared: str) -> None:
             shutil.copyfile(shared, copy)
         except OSError:
             pass
+
+
+def kept() -> bool:
+    """Whether this person has preferences yet: not on a first start."""
+    return os.path.exists(config_path()) or os.path.exists(_writable_path())
 
 
 def load(path: str = "") -> Preferences:

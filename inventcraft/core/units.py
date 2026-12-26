@@ -187,7 +187,8 @@ def for_storage(text: str, unit: str, kind: str = LENGTH) -> str:
     already given a unit, and expressions that say one anywhere, are kept
     exactly as typed.
     """
-    text = str(text).strip()
+    from .params import decimal_points
+    text = decimal_points(str(text).strip())
     unit = known(unit)
     if kind != LENGTH or unit == "mm" or not text:
         return text
@@ -234,7 +235,9 @@ def plain_value(text: str, unit: str, kind: str = LENGTH
     A sketch keeps a typed number as the dimension's value, not as an
     expression, so this is how the value box tells the two apart.
     """
-    plain = _plain(str(text).strip())
+    from .params import decimal_points
+    text = decimal_points(str(text).strip())
+    plain = _plain(text)
     if plain is None:
         match = _NUMBER_WITH_UNIT.match(str(text))
         if not match or (kind == LENGTH and match.group(2) not in LENGTHS):

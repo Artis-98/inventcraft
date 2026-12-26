@@ -147,10 +147,10 @@ print("the Workspace button")
 from inventcraft.ui import workspace_ui                          # noqa: E402
 
 view, fab = win._workspace_buttons[1], win._workspace_buttons[0]
-check("on Fabricate and on View", {view.parent().title,
-                                   fab.parent().title} == {"Workspace"}
-      and {b.parent().parent().title for b in (view, fab)}
-      == {"Fabricate", "View"})
+check("on Fabricate and on View", {
+    (t.title, p.title) for t in ribbon._tabs.values() for p in t.panels
+    for b in (view, fab) if p.isAncestorOf(b)}
+    == {("Fabricate", "Workspace"), ("View", "Workspace")})
 
 
 def tiles():

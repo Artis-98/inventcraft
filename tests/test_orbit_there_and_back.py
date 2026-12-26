@@ -149,6 +149,21 @@ check("what it turns about stays where it was on the screen",
       (was, on_screen()))
 check("and nothing zooms", abs(view.camera_state()[3] - scale) < 1e-9)
 
+print("about the point under the cursor, for who asks for it")
+home()
+began, was = frame(), on_screen()
+view._point_to_turn_about = lambda _pos: tuple(pivot)
+drag((0, 0), (200, 200))
+turned = apart(began, frame())
+check("the point stays where it was on the screen",
+      np.linalg.norm(on_screen() - was) < 1e-6 * max(1.0, scale),
+      (was, on_screen()))
+drag((200, 200), (0, 0))
+check("and the same drag back is where it began",
+      turned > 15.0 and apart(began, frame()) < 0.05,
+      (turned, apart(began, frame())))
+del view._point_to_turn_about
+
 print("%d FAILED: %s" % (len(failures), failures) if failures
       else "all passed")
 sys.stdout.flush()
