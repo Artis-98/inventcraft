@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__
 from ..core import swap, update
@@ -30,6 +30,9 @@ SETTINGS_LAST = "update/last_check"
 # thread); a copy left open for days asks again this often.
 CHECK_INTERVAL = 6 * 60 * 60
 
+# where a copy that cannot replace itself gets the new version by hand
+RELEASE_PAGE = "https://github.com/Artis-98/inventcraft/releases/tag/v%s"
+
 
 class Worker(QtCore.QThread):
     """One job, off the main thread, reporting back by signal."""
@@ -41,12 +44,13 @@ class Worker(QtCore.QThread):
     failed = QtCore.Signal(str)
 
     def __init__(self, parent, job: str, feed: str = "",
-                 release=None, plan=None) -> None:
+                 release=None, plan=None, platform: str = "") -> None:
         super().__init__(parent)
         self.job = job
         self.feed = feed or update.DEFAULT_FEED
         self.release = release
         self.plan = plan
+        self.platform = platform
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -66,7 +70,7 @@ class Worker(QtCore.QThread):
             self.failed.emit("the update check failed: %s" % exc)
 
     def _check(self) -> None:
-        release = update.check(self.feed)
+        release = update.check(self.feed, platform=self.platform)
         if not release.newer:
             self.found.emit(None)
             return
@@ -105,6 +109,7 @@ class UpdateBanner(QtWidgets.QFrame):
 
     apply_requested = QtCore.Signal()
     download_requested = QtCore.Signal()
+    page_requested = QtCore.Signal()
     dismissed = QtCore.Signal()
     skip_requested = QtCore.Signal()
 
@@ -165,11 +170,15 @@ class UpdateBanner(QtWidgets.QFrame):
 
     # ----------------------------------------------------------- appearance
 
-    def offer(self, version: str, notes: str = "") -> None:
-        self._mode = "offer"
+    def offer(self, version: str, notes: str = "", why: str = "") -> None:
+        """``why`` this copy cannot put the version in by itself: then the
+        button opens the page it is downloaded from."""
+        self._mode = "page" if why else "offer"
         self.message.setText(
             "InventCraft %s is available.  You are on %s." % (version, __version__))
-        self.action.setText("Update")
+        self.action.setText("Download" if why else "Update")
+        self.action.setToolTip("Opens the page of this version" if why
+                               else "")
         self.action.setEnabled(True)
         self.action.setVisible(True)
         self.skip.setVisible(True)
@@ -193,6 +202,7 @@ class UpdateBanner(QtWidgets.QFrame):
         self.message.setText(
             "InventCraft %s is ready.  Restart to finish." % version)
         self.action.setText("Restart Now")
+        self.action.setToolTip("")
         self.action.setEnabled(True)
         self.action.setVisible(True)
         self.skip.setVisible(False)
@@ -214,6 +224,8 @@ class UpdateBanner(QtWidgets.QFrame):
     def _acted(self) -> None:
         if self._mode == "ready":
             self.apply_requested.emit()
+        elif self._mode == "page":
+            self.page_requested.emit()
         else:
             self.download_requested.emit()
 
@@ -240,6 +252,7 @@ class UpdateController(QtCore.QObject):
 
         self.banner.download_requested.connect(self.start_download)
         self.banner.apply_requested.connect(self.restart_now)
+        self.banner.page_requested.connect(self.open_page)
         self.banner.skip_requested.connect(self.skip_this)
         self.banner.notes_button.clicked.connect(self.show_notes)
 
@@ -274,9 +287,6 @@ class UpdateController(QtCore.QObject):
             return
         if not self.enabled:
             return
-        allowed, _why = update.can_update()
-        if not allowed:
-            return
         self.timer.start()
         self.check(quiet=True)
 
@@ -308,14 +318,11 @@ class UpdateController(QtCore.QObject):
         there is nothing to say.  Asked for from the menu it reports either
         way, because silence in answer to a direct question reads as a
         failure.
+
+        A copy that cannot replace itself (run from source, on a Mac, in a
+        folder it may not write to) is told of a new version all the same,
+        with the page to get it from.
         """
-        allowed, why = update.can_update()
-        if not allowed:
-            if not quiet:
-                QtWidgets.QMessageBox.information(
-                    self.host, "Check for Updates",
-                    "Updates are not available here: %s." % why)
-            return
         if self.worker is not None and self.worker.isRunning():
             return
 
@@ -324,7 +331,11 @@ class UpdateController(QtCore.QObject):
         if not quiet:
             self.banner.working("Checking for updates...")
 
-        self.worker = Worker(self, "check", self.feed)
+        # such a copy goes by the version the feed is about, whatever there
+        # is of it to download for this system
+        allowed, _why = update.can_update()
+        self.worker = Worker(self, "check", self.feed,
+                             platform="" if allowed else "files")
         self.worker.found.connect(lambda r: self._found(r, quiet))
         self.worker.failed.connect(lambda m: self._failed(m, quiet))
         self.worker.start()
@@ -344,6 +355,10 @@ class UpdateController(QtCore.QObject):
             self.banner.setVisible(False)
             return
         self.release = release
+        allowed, why = update.can_update()
+        if not allowed:
+            self.banner.offer(release.version, release.notes, why)
+            return
         if release.needs_reinstall:
             self.banner.problem(
                 "InventCraft %s is available, but it is too big a jump to patch.  "
@@ -359,6 +374,11 @@ class UpdateController(QtCore.QObject):
                                              % message)
             return
         self.banner.problem(message)
+
+    def open_page(self) -> None:
+        if self.release is not None:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(
+                RELEASE_PAGE % self.release.version))
 
     # ------------------------------------------------------------- download
 

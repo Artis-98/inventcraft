@@ -2720,6 +2720,11 @@ class MainWindow(QtWidgets.QMainWindow):
              self.document_settings)
         item("check_updates", "Check for Updates...", "",
              lambda: self.updater.check(quiet=False))
+        asks = menu.addAction("Check for Updates at Start")
+        asks.setProperty("command", "Check for Updates at Start")
+        asks.setCheckable(True)
+        asks.setChecked(self.updater.enabled)
+        asks.toggled.connect(self.updater.set_enabled)
         from .news_ui import news_enabled, set_news_enabled
         shown = menu.addAction("Show News from InventCraft")
         shown.setProperty("command", "Show News from InventCraft")
@@ -2799,6 +2804,9 @@ class MainWindow(QtWidgets.QMainWindow):
             Command("help_round", "Help", "", (
                 Entry("check_updates", "Check for Updates", "Whether there "
                       "is a newer version", "Check for Updates..."),
+                Entry("check_updates", "Check at Start", "Look for a newer "
+                      "version each time InventCraft starts",
+                      "Check for Updates at Start"),
                 Entry("help_round", "News", "Show or hide the news on the "
                       "home page", "Show News from InventCraft"),
                 Entry("ai_chat", "AI Chat", "Ask about the model or have "

@@ -123,13 +123,82 @@ check("the menu offers a manual check",
 
 
 # ==========================================================================
-print("a source checkout never offers to update itself")
+print("a copy that cannot replace itself hears of a new version too")
 
-win.updater.on_start()
+from PySide6 import QtGui                                     # noqa: E402
+
+
+def wait(until, ms=5000):
+    clock = QtCore.QElapsedTimer()
+    clock.start()
+    while not until() and clock.elapsed() < ms:
+        QtWidgets.QApplication.processEvents()
+
+
+up, seen, opened = win.updater, [], []
+# settings of its own, on file: with no name set they are not kept at all
+up.settings = QtCore.QSettings(
+    os.path.join(tempfile.mkdtemp(prefix="ic_ui_update_"), "s.ini"),
+    QtCore.QSettings.IniFormat)
+held_feed, held_open = update.check, QtGui.QDesktopServices.openUrl
+
+
+def feed(version):
+    def answer(_feed, fetcher=None, platform=""):
+        seen.append(platform)
+        return update.Release.from_dict({
+            "version": version, "notes": "News.",
+            "linux": {}, "linux_aarch64": {}}, "", platform)
+    return answer
+
+
+QtGui.QDesktopServices.openUrl = lambda url: opened.append(url.toString())
+up.settings.setValue("update/skipped_version", "")
+update.check = feed("99.1.2")
+up.on_start()
+wait(up.banner.isVisible)
+check("the banner names it", "99.1.2" in up.banner.message.text(),
+      up.banner.message.text())
+check("going by the version itself, not by what this system can take",
+      seen == ["files"], seen)
+check("the button says Download, not Update",
+      up.banner.action.text() == "Download", up.banner.action.text())
+up.banner.action.click()
+check("and opens the page of that version",
+      opened and opened[0].endswith("/releases/tag/v99.1.2"), opened)
+check("with nothing downloaded or staged", up.plan is None)
+up.skip_this()
+up.release = None
+up.check(quiet=True)
+wait(lambda: len(seen) == 2 and not up.worker.isRunning())
 QtWidgets.QApplication.processEvents()
-check("nothing appeared", not win.updater.banner.isVisible())
+check("Skip holds here too", not up.banner.isVisible())
+up.settings.setValue("update/skipped_version", "")
 
-print("and asking directly gets an honest answer rather than silence")
+update.check = feed(__version__)
+up.check(quiet=False)
+wait(lambda: "newest" in up.banner.message.text())
+check("asked for with nothing new, it says so",
+      "newest" in up.banner.message.text(), up.banner.message.text())
+up.banner.setVisible(False)
+
+print("and the check at the start can be switched off")
+switch = next(a for a in win.file_menu.actions()
+              if a.property("command") == "Check for Updates at Start")
+check("the switch is on until told otherwise", switch.isChecked())
+seen.clear()
+up.timer.stop()
+switch.setChecked(False)
+up.on_start()
+QtWidgets.QApplication.processEvents()
+check("off, the start asks nobody", not seen and not up.timer.isActive(),
+      seen)
+switch.setChecked(True)
+check("on again, it is remembered", up.enabled)
+update.check, QtGui.QDesktopServices.openUrl = held_feed, held_open
+up.release = None
+
+print("it knows why it cannot replace itself")
 allowed, why = update.can_update()
 check("it knows it cannot", not allowed)
 check("and the reason mentions source", "source" in why, why)
