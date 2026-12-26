@@ -81,6 +81,7 @@
 "Whether there is a newer version": "Czy jest nowsza wersja",
 "View cube scale": "Skala kostki widoku",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automatyczny: w dużym widoku kostka jest większa, w małym mniejsza.",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Szyk tego używa, więc to zostaje. Aby usunąć szyk, kliknij prawym przyciskiem jedną z kopii.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Nie można zapisać ani zamknąć dokumentu podczas edycji szkicu. Zakończyć szkic i kontynuować?",
 "Always show this message": "Zawsze pokazuj ten komunikat",
 "Prompt only once per operation": "Pytaj tylko raz na operację",

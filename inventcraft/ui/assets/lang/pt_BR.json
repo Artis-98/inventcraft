@@ -255,6 +255,7 @@
 "Whether there is a newer version": "Se existe uma versão mais nova",
 "View cube scale": "Escala do cubo de vistas",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automático deixa o cubo de vistas maior em uma vista grande e menor em uma pequena.",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Um padrão usa isso, por isso não foi excluído. Para excluir o padrão, clique com o botão direito em uma das cópias.",
 "Add": "Adicionar",
 "All": "Tudo",
 "Arc": "Arco",

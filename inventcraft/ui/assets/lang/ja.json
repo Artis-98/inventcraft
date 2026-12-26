@@ -81,6 +81,7 @@
 "Whether there is a newer version": "新しいバージョンがあるかどうか",
 "View cube scale": "ビューキューブの倍率",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "自動: 大きなビューではキューブが大きく、小さなビューでは小さくなります。",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "パターンで使用されているため、削除されません。パターンを削除するには、コピーの1つを右クリックします。",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "スケッチの編集中はドキュメントを保存したり閉じたりできません。スケッチを終了して続行しますか?",
 "Always show this message": "このメッセージを常に表示",
 "Prompt only once per operation": "操作ごとに 1 回だけ確認",

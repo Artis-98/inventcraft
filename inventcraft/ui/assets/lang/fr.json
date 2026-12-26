@@ -81,6 +81,7 @@
 "Whether there is a newer version": "S'il existe une version plus récente",
 "View cube scale": "Échelle du cube de vues",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automatique : le cube est plus grand dans une grande vue et plus petit dans une petite.",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Un réseau l'utilise, il reste donc en place. Pour supprimer le réseau, cliquez avec le bouton droit sur une des copies.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Le document ne peut pas être enregistré ni fermé pendant la modification d'une esquisse. Terminer l'esquisse et continuer ?",
 "Always show this message": "Toujours afficher ce message",
 "Prompt only once per operation": "Demander une seule fois par opération",

@@ -81,6 +81,7 @@
 "Whether there is a newer version": "Si hay una versión más reciente",
 "View cube scale": "Escala del cubo de vistas",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automático hace el cubo de vistas más grande en una vista grande y más pequeño en una pequeña.",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Un patrón lo usa, así que se queda. Para eliminar el patrón, haga clic derecho en una de las copias.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "El documento no se puede guardar ni cerrar mientras se edita un boceto. ¿Terminar el boceto y continuar?",
 "Always show this message": "Mostrar siempre este mensaje",
 "Prompt only once per operation": "Preguntar solo una vez por operación",

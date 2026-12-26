@@ -620,6 +620,12 @@ class Sketch:
             if old != new:
                 self.add_constraint("symmetric", points=[old, new],
                                     entities=[line])
+        # the points say nothing of how big a circle is, or how wide an
+        # ellipse: that has to be the same on both sides of the line too
+        for old, new in zip([e for e in eids if e != line
+                             and e in self.entities], made):
+            if self.entities[old].kind in ("circle", "ellipse"):
+                self.add_constraint("equal", entities=[old, new])
         return made
 
     def add_line_ids(self, a: int, b: int, construction: bool = False) -> int:

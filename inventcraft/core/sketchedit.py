@@ -331,6 +331,27 @@ def remove_pattern(sketch, pid: int) -> None:
             sketch.remove_entity(eid)
 
 
+def held_by_patterns(sketch, going: Iterable[int]) -> Set[int]:
+    """Which of some entities about to be deleted a pattern cannot do
+    without: what it copies, its direction lines, its boundary or the last
+    thing with its axis on it.  Inventor keeps those while the pattern is
+    there; when all of its copies are going too, so may they."""
+    going = set(going)
+    left = {pid for e in sketch.entities.values() if e.id not in going
+            for pid in e.points}
+    held: Set[int] = set()
+    for p in sketch.patterns.values():
+        members = set(p.sources) | {c for _at, made in p.copies
+                                    for c in made.values()}
+        if members <= going:
+            continue
+        held |= going & ({p.line1, p.line2, *p.sources, *p.boundary})
+        if p.kind == "circ" and p.axis not in left:
+            held |= {e for e in going if e in sketch.entities
+                     and p.axis in sketch.entities[e].points}
+    return held
+
+
 def entity_gone(sketch, eid: int) -> None:
     """An entity was removed: patterns copying it stop copying it, and one
     whose direction it gave is let go."""
@@ -742,13 +763,13 @@ def extend(sketch, eid: int, click: Point) -> bool:
 
 def split(sketch, eid: int, click: Point) -> List[int]:
     """Inventor's Split: a line or an arc made two at the crossing nearest
-    the click, a circle two arcs.  The pieces; none when nothing crosses
-    it."""
+    the click, a circle two arcs.  With nothing crossing it, where a line
+    would if it ran on.  The pieces; none when there is no such place."""
     from . import trim
     ent = sketch.entities.get(eid)
     if ent is None or ent.kind not in ("line", "arc", "circle"):
         return []
-    found = trim.cuts(sketch, eid)
+    found = trim.limits(sketch, eid)
     if ent.kind == "circle":
         if len(found) < 2:
             return []

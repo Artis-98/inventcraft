@@ -81,6 +81,7 @@
 "Whether there is a newer version": "是否有更新的版本",
 "View cube scale": "视图立方体比例",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "自动：视图大时立方体变大，视图小时变小。",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "阵列正在使用它,因此予以保留。要删除阵列,请右键单击其中一个副本。",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "编辑草图时无法保存或关闭文档。是否完成草图并继续？",
 "Always show this message": "始终显示此消息",
 "Prompt only once per operation": "每次操作仅提示一次",

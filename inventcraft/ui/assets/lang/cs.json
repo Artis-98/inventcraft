@@ -81,6 +81,7 @@
 "Whether there is a newer version": "Zda existuje novější verze",
 "View cube scale": "Měřítko kostky",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automaticky: ve velkém pohledu je kostka větší, v malém menší.",
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Pole to používá, proto to zůstává. Chcete-li pole odstranit, klikněte pravým tlačítkem na jednu z kopií.",
     "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Dokument nelze uložit ani zavřít, dokud se upravuje náčrt. Dokončit náčrt a pokračovat?",
     "Always show this message": "Vždy zobrazit tuto zprávu",
     "Prompt only once per operation": "Zeptat se jen jednou za operaci",
