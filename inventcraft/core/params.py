@@ -80,13 +80,41 @@ class ExpressionError(ValueError):
 # --------------------------------------------------------------------------
 
 
+_COMMA_NUMBER = re.compile(r"(?<![\w.,])(\d*),(\d+)(?![\d.,])")
+
+
+def decimal_points(text: str) -> str:
+    """The same expression with ``2,5`` written ``2.5``, as half the world
+    types it.  Between a function's brackets a comma parts its values, so
+    max(2,5) is left as it is."""
+    text = str(text)
+    if "," not in text:
+        return text
+    out, held = [], ""
+    inside = []                         # for each open bracket, a function's?
+    for i, ch in enumerate(text + "\0"):
+        if ch not in "()\0":
+            held += ch
+            continue
+        out.append(held if any(inside) else _COMMA_NUMBER.sub(
+            lambda m: "%s.%s" % (m.group(1) or "0", m.group(2)), held))
+        if ch == "(":
+            before = text[:i].rstrip()[-1:]
+            inside.append(before.isalnum() or before == "_")
+        elif ch == ")" and inside:
+            inside.pop()
+        out.append(ch)
+        held = ""
+    return "".join(out)[:-1]
+
+
 def _strip_units(text: str) -> str:
     """Rewrite ``12mm`` / ``30 deg`` into plain numbers in document units."""
 
     def repl(m: "re.Match[str]") -> str:
         return " * %.12g" % ALL_UNITS[m.group(1)]
 
-    return _UNIT_RE.sub(repl, text)
+    return _UNIT_RE.sub(repl, decimal_points(text))
 
 
 _ALLOWED_NODES = (
