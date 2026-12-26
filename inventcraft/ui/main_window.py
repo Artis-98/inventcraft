@@ -482,7 +482,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self._commands, self._command_usable,
             lambda text: self.status_message.setText(text))
         self.command_search.setFixedHeight(24)
+        self.ribbon.add_title_right(self.command_search.arrow, 2)
         self.ribbon.add_title_right(self.command_search)
+        self.command_search.keep_open(prefs.prefs().search_open)
+        self.command_search.pinned.connect(self._search_pinned)
+        self.ribbon.quick_menu_requested.connect(self._quick_menu)
         # anything sent while offline goes now, quietly
         from . import feedback
         QtCore.QTimer.singleShot(8000, feedback.flush_queue)
@@ -654,6 +658,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.edit_parameters)
         r.add_quick_action("measure", "Measure").clicked.connect(
             self.open_measure)
+        r.set_quick_off(prefs.prefs().quick_off)
 
         # -------------------------------------------------- 3D Model: features
         # ------------------------------------------------------- Sheet Metal
@@ -3879,8 +3884,38 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def find_command(self) -> None:
         """Ctrl+F: the cursor in the search box."""
-        self.command_search.setFocus(QtCore.Qt.ShortcutFocusReason)
-        self.command_search.selectAll()
+        self.command_search.begin()
+
+    def _search_pinned(self, on: bool) -> None:
+        prefs.prefs().search_open = on
+        prefs.prefs().save()
+
+    def quick_menu(self) -> QtWidgets.QMenu:
+        """What the title row has, each ticked on or off, and what the
+        material pickers used to have beside them."""
+        menu = QtWidgets.QMenu(self)
+        for key, name, on in self.ribbon.quick_buttons():
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(on)
+            action.toggled.connect(
+                lambda show, k=key: self._quick_shown(k, show))
+        menu.addSeparator()
+        self.material_bar.add_actions(menu)
+        return menu
+
+    def _quick_menu(self) -> None:
+        menu = self.quick_menu()
+        menu.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        button = self.ribbon.quick_menu_button
+        menu.exec(button.mapToGlobal(QtCore.QPoint(0, button.height())))
+
+    def _quick_shown(self, key: str, show: bool) -> None:
+        mine = prefs.prefs()
+        mine.quick_off = [k for k in mine.quick_off if k != key] + (
+            [] if show else [key])
+        self.ribbon.set_quick_off(mine.quick_off)
+        mine.save()
 
     def _set_workspace(self, doc_type: str) -> None:
         """Point the ribbon, the browser and the viewport at one document kind."""

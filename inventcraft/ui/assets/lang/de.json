@@ -1,6 +1,11 @@
 {
 "name": "Deutsch",
 "strings": {
+"Local Update": "Lokale Aktualisierung",
+"Home view": "Ausgangsansicht",
+"Fit all": "Alles einpassen",
+"Customize Quick Access Toolbar": "Schnellzugriffsleiste anpassen",
+"Fold the search away": "Suche einklappen",
 "Turn about": "Drehen um",
 "The middle of the model": "Die Mitte des Modells",
 "The point under the cursor": "Den Punkt unter dem Cursor",

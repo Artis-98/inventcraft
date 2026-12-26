@@ -154,6 +154,13 @@ def swatch(appearance: Appearance, size: int = SWATCH,
         painter.drawPixmap(rect, picture, QtCore.QRectF(picture.rect()))
         painter.restore()
         painter.setBrush(QtCore.Qt.NoBrush)
+        if radius * 2 >= size:
+            # a whole ball: lit from above over its picture as well
+            light = QtGui.QRadialGradient(gradient.center(), size * 0.75)
+            light.setColorAt(0.0, QtGui.QColor(255, 255, 255, 150))
+            light.setColorAt(0.45, QtGui.QColor(255, 255, 255, 0))
+            light.setColorAt(1.0, QtGui.QColor(0, 0, 0, 150))
+            painter.setBrush(QtGui.QBrush(light))
     else:
         painter.setBrush(QtGui.QBrush(gradient))
     painter.setPen(QtGui.QPen(base.darker(220), 1))
@@ -186,15 +193,16 @@ def _texture_pixmap(appearance) -> Optional[QtGui.QPixmap]:
 
 
 class PickerCombo(QtWidgets.QComboBox):
-    """A combo that shows a swatch beside every entry."""
+    """What is chosen as a ball of it, and the names in the list: the row
+    it sits on is the window's title bar, and room there is to drag by."""
 
-    def __init__(self, parent=None, width: int = 168) -> None:
+    WIDTH, LIST = 44, 250
+
+    def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        # as wide as this with room for it, and narrower in a narrow
-        # window: at one width the boxes slid under their own buttons
-        self._width = width
-        self.setMinimumWidth(56)
-        self.setMaximumWidth(width)
+        self.setFixedWidth(self.WIDTH)
+        # drawn in place of the entry's own, for one that has none
+        self.ball = QtGui.QPixmap()
         # pinned, so the strip it lives on can be a known height and the
         # text cannot end up half outside it
         self.setFixedHeight(24)
@@ -205,14 +213,30 @@ class PickerCombo(QtWidgets.QComboBox):
         self.filler = None
 
     def sizeHint(self) -> QtCore.QSize:                  # noqa: N802
-        return QtCore.QSize(self._width, 24)
+        return QtCore.QSize(self.WIDTH, 24)
 
     def minimumSizeHint(self) -> QtCore.QSize:           # noqa: N802
-        return QtCore.QSize(56, 24)
+        return QtCore.QSize(self.WIDTH, 24)
+
+    def paintEvent(self, _event) -> None:                # noqa: N802
+        painter = QtWidgets.QStylePainter(self)
+        option = QtWidgets.QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.currentText = ""
+        option.currentIcon = QtGui.QIcon()
+        painter.drawComplexControl(QtWidgets.QStyle.CC_ComboBox, option)
+        ball = self.ball
+        if ball.isNull():
+            return
+        if not self.isEnabled():
+            painter.setOpacity(0.35)
+        tall = ball.height() / ball.devicePixelRatio()
+        painter.drawPixmap(QtCore.QPointF(6, (self.height() - tall) / 2),
+                           ball)
 
     def showPopup(self) -> None:
         # the list keeps its width whatever is left of the box
-        self.view().setMinimumWidth(self._width)
+        self.view().setMinimumWidth(self.LIST)
         if self.filler is not None:
             fill, self.filler = self.filler, None
             fill()
@@ -220,7 +244,13 @@ class PickerCombo(QtWidgets.QComboBox):
 
 
 class MaterialBar(QtWidgets.QWidget):
-    """The two pickers, for the strip along the top."""
+    """The two pickers, for the strip along the top: a ball each, of the
+    material and of how it looks. The browsers and Adjust are on their
+    right click, and in the menu at the end of the quick access row."""
+
+    MATERIAL_TIP = ("What this part is made of: its density, and what it "
+                    "would do under load")
+    LOOK_TIP = "How it looks. This changes nothing about what it weighs"
 
     material_changed = QtCore.Signal(str)
     appearance_changed = QtCore.Signal(str)
@@ -234,46 +264,56 @@ class MaterialBar(QtWidgets.QWidget):
         row.setSpacing(4)
 
         self.material = PickerCombo(self)
-        self.material.setToolTip("What this part is made of: its density, "
-                                 "and what it would do under load")
         row.addWidget(self.material)
-
-        browse_m = QtWidgets.QToolButton(self)
-        browse_m.setIcon(icons.icon("material", 15))
-        browse_m.setToolTip("Material Browser")
-        browse_m.setCursor(QtCore.Qt.PointingHandCursor)
-        browse_m.clicked.connect(lambda: self.browse_requested.emit(False))
-        row.addWidget(browse_m)
-
-        row.addSpacing(8)
-
         self.appearance = PickerCombo(self)
-        self.appearance.setToolTip("How it looks. This changes nothing "
-                                   "about what it weighs")
         row.addWidget(self.appearance)
-
-        browse_a = QtWidgets.QToolButton(self)
-        browse_a.setIcon(icons.icon("material", 15))
-        browse_a.setToolTip("Appearance Browser")
-        browse_a.setCursor(QtCore.Qt.PointingHandCursor)
-        browse_a.clicked.connect(lambda: self.browse_requested.emit(True))
-        row.addWidget(browse_a)
-
-        adjust = QtWidgets.QToolButton(self)
-        adjust.setText("Adjust")
-        adjust.setToolTip("Adjust the appearance: its colour, texture and "
-                          "bump, seen on the model as you change them")
-        adjust.setCursor(QtCore.Qt.PointingHandCursor)
-        adjust.clicked.connect(self.adjust_requested)
-        self.adjust_button = adjust
-        row.addWidget(adjust)
+        for picker in (self.material, self.appearance):
+            picker.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            picker.customContextMenuRequested.connect(
+                lambda at, w=picker: self._menu().exec(w.mapToGlobal(at)))
 
         self._quiet = False
         self.material.currentIndexChanged.connect(self._material_picked)
         self.appearance.currentIndexChanged.connect(self._appearance_picked)
         self.refresh()
 
+    def add_actions(self, menu: QtWidgets.QMenu) -> None:
+        """The two browsers and Adjust, for a menu."""
+        made = [menu.addAction(icons.icon("material", 15), "Material Browser"),
+                menu.addAction(icons.icon("material", 15),
+                               "Appearance Browser"),
+                menu.addAction("Adjust")]
+        made[0].triggered.connect(lambda: self.browse_requested.emit(False))
+        made[1].triggered.connect(lambda: self.browse_requested.emit(True))
+        made[2].triggered.connect(lambda: self.adjust_requested.emit())
+        for action in made:
+            action.setEnabled(self.isEnabled())
+
+    def _menu(self) -> QtWidgets.QMenu:
+        menu = QtWidgets.QMenu(self)
+        menu.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        self.add_actions(menu)
+        return menu
+
     # ---------------------------------------------------------------- fill
+
+    def _show_chosen(self) -> None:
+        """The two balls, and what they are of in the tips."""
+        library = materials.library()
+        name = self.material.currentData() or ""
+        item = library.materials.get(name)
+        own = library.appearance(item.appearance) if item else None
+        look = library.appearances.get(self.appearance.currentData() or "")
+        for picker, of, word, said, tip in (
+                (self.material, own, "Material", name, self.MATERIAL_TIP),
+                (self.appearance, look or own, "Appearance",
+                 look.name if look else i18n.tr("From the material"),
+                 self.LOOK_TIP)):
+            picker.ball = swatch(of, 16, 8) if of else QtGui.QPixmap()
+            picker.setToolTip("%s: %s\n%s" % (i18n.tr(word), said,
+                                              i18n.tr(tip)))
+            picker.setAccessibleName(i18n.tr(word))
+            picker.update()
 
     def refresh(self, material: str = "", appearance: str = "") -> None:
         """Rebuild both lists, keeping what is chosen."""
@@ -311,6 +351,7 @@ class MaterialBar(QtWidgets.QWidget):
             self.appearance.filler = lambda: self._fill_appearances(want_a)
         finally:
             self._quiet = False
+        self._show_chosen()
 
     def _fill_appearances(self, want: str) -> None:
         """Every appearance in the list, keeping the one chosen."""
@@ -342,10 +383,12 @@ class MaterialBar(QtWidgets.QWidget):
 
     def _material_picked(self, _index: int) -> None:
         if not self._quiet:
+            self._show_chosen()
             self.material_changed.emit(self.material.currentData() or "")
 
     def _appearance_picked(self, _index: int) -> None:
         if not self._quiet:
+            self._show_chosen()
             self.appearance_changed.emit(self.appearance.currentData() or "")
 
 

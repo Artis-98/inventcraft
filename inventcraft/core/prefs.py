@@ -99,6 +99,10 @@ MOUSE_SCHEMES = (
 )
 
 
+# the quick access buttons a title row starts without
+QUICK_OFF = ("iso", "fit", "params", "measure")
+
+
 def config_dir() -> str:
     """Where this machine keeps the user's own InventCraft files.
 
@@ -196,6 +200,10 @@ class Preferences:
     # Inventor's "Autoproject edges for sketch creation and edit"
     sketch_autoproject: bool = False
     sketch_minimum_rotation: bool = True
+    # the title row: whether the command search stays open there, and the
+    # quick access buttons left off it, which are all on the ribbon as well
+    search_open: bool = False
+    quick_off: List[str] = field(default_factory=lambda: list(QUICK_OFF))
     # View, Centre of Gravity: its mark shown on whatever is open, kept on
     # through edits and from one session to the next
     show_cog: bool = False
@@ -249,6 +257,8 @@ class Preferences:
                 "ask_leaving_sketch": self.ask_leaving_sketch,
                 "sketch_autoproject": self.sketch_autoproject,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
+                "search_open": self.search_open,
+                "quick_off": list(self.quick_off),
                 "show_cog": self.show_cog, "workspace": self.workspace,
                 "level": self.level,
                 "workspaces_own": copy.deepcopy(self.workspaces_own),
@@ -318,6 +328,9 @@ class Preferences:
             ask_leaving_sketch=data.get("ask_leaving_sketch") is not False,
             sketch_autoproject=data.get("sketch_autoproject") is True,
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
+            search_open=data.get("search_open") is True,
+            quick_off=[str(k) for k in data["quick_off"]]
+            if isinstance(data.get("quick_off"), list) else list(QUICK_OFF),
             show_cog=bool(data.get("show_cog", False)),
             workspace=str(data.get("workspace") or ""),
             level=levels.read(data.get("level")),

@@ -63,6 +63,7 @@ pump()
 screen = app.primaryScreen().availableGeometry()
 r = win.ribbon
 box = win.command_search
+box.keep_open(True)                 # at its widest
 
 
 def part():

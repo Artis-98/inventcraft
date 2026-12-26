@@ -1,6 +1,11 @@
 {
   "name": "Čeština",
   "strings": {
+"Local Update": "Místní aktualizace",
+"Home view": "Výchozí pohled",
+"Fit all": "Přizpůsobit vše",
+"Customize Quick Access Toolbar": "Přizpůsobit panel rychlého přístupu",
+"Fold the search away": "Sbalit hledání",
 "Turn about": "Otáčet kolem",
 "The middle of the model": "Střed modelu",
 "The point under the cursor": "Bod pod kurzorem",

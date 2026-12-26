@@ -1,6 +1,11 @@
 {
 "name": "日本語",
 "strings": {
+"Local Update": "ローカル更新",
+"Home view": "ホーム ビュー",
+"Fit all": "全体表示",
+"Customize Quick Access Toolbar": "クイック アクセス ツールバーをカスタマイズ",
+"Fold the search away": "検索を折りたたむ",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

@@ -1,6 +1,11 @@
 {
 "name": "Polski",
 "strings": {
+"Local Update": "Aktualizacja lokalna",
+"Home view": "Widok początkowy",
+"Fit all": "Dopasuj wszystko",
+"Customize Quick Access Toolbar": "Dostosuj pasek szybkiego dostępu",
+"Fold the search away": "Zwiń wyszukiwanie",
 "Turn about": "Obracaj wokół",
 "The middle of the model": "Środek modelu",
 "The point under the cursor": "Punkt pod kursorem",

@@ -73,6 +73,10 @@ for query, want in (("decal", "Decal"), ("dical", "Decal"),
 check("nonsense finds nothing", not cs.find("qqxzv", commands))
 
 box = win.command_search
+check("it starts folded, with its arrow there", box.isHidden()
+      and box.arrow.isVisible())
+box.arrow.click()
+pump()
 check("the box sits up on the title row", box.isVisible()
       and box.parent() is win.ribbon.qat_bar)
 win.find_command()

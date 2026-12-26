@@ -1,6 +1,11 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Local Update": "本地更新",
+"Home view": "主视图",
+"Fit all": "全部适应",
+"Customize Quick Access Toolbar": "自定义快速访问工具栏",
+"Fold the search away": "收起搜索",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

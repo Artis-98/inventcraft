@@ -247,7 +247,12 @@ class _Popup(QtWidgets.QListWidget):
 class CommandSearch(QtWidgets.QLineEdit):
     """The ribbon's search box.  ``commands`` gives what there is to find;
     ``usable(command)`` says why one cannot run here, or "" when it can;
-    ``said`` shows that."""
+    ``said`` shows that.
+
+    It folds away behind an arrow, as Inventor's does: ``arrow`` opens it
+    and folds it again, and Ctrl+F opens it for the one search."""
+
+    pinned = QtCore.Signal(bool)
 
     def __init__(self, commands: Callable[[], List[Command]],
                  usable: Optional[Callable[[Command], str]] = None,
@@ -271,6 +276,52 @@ class CommandSearch(QtWidgets.QLineEdit):
         self.textEdited.connect(self._refresh)
         self.returnPressed.connect(lambda: self.run(
             max(self.popup.currentRow(), 0)))
+        self.kept_open = True
+        self.arrow = QtWidgets.QToolButton()
+        self.arrow.setObjectName("QuickButton")
+        self.arrow.setAutoRaise(True)
+        self.arrow.setFixedHeight(22)
+        self.arrow.setCursor(QtCore.Qt.PointingHandCursor)
+        self.arrow.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.arrow.clicked.connect(self._arrow_clicked)
+        self._draw_arrow()
+
+    # -- folding --------------------------------------------------------
+    def keep_open(self, on: bool) -> None:
+        self.kept_open = on
+        self.setVisible(on)
+        self._draw_arrow()
+
+    def begin(self) -> None:
+        """Ready to type in, opened for now if it is folded."""
+        self.show()
+        self._draw_arrow()
+        self.setFocus(QtCore.Qt.ShortcutFocusReason)
+        self.selectAll()
+
+    def _arrow_clicked(self) -> None:
+        self.keep_open(self.isHidden())
+        if self.kept_open:
+            self.setFocus(QtCore.Qt.MouseFocusReason)
+        else:
+            self.popup.hide()
+            self.clear()
+        self.pinned.emit(self.kept_open)
+
+    def _fold(self) -> None:
+        if not self.kept_open and not self.hasFocus():
+            self.clear()
+            self.hide()
+            self._draw_arrow()
+
+    def _draw_arrow(self) -> None:
+        shut = self.isHidden()
+        icon = _fold_icon(shut)
+        self.arrow.setIcon(icon)
+        self.arrow.setIconSize(QtCore.QSize(26 if shut else 10, 16))
+        self.arrow.setFixedWidth(34 if shut else 16)
+        self.arrow.setToolTip("Search commands (Ctrl+F)" if shut
+                              else "Fold the search away")
 
     def sizeHint(self) -> QtCore.QSize:                   # noqa: N802
         hint = super().sizeHint()
@@ -370,7 +421,26 @@ class CommandSearch(QtWidgets.QLineEdit):
 
     def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:  # noqa: N802
         QtCore.QTimer.singleShot(150, self.popup.hide)
+        QtCore.QTimer.singleShot(200, self._fold)
         super().focusOutEvent(event)
+
+
+def _fold_icon(shut: bool) -> QtGui.QIcon:
+    """The arrow that opens the search, with its glass, or folds it."""
+    pm = QtGui.QPixmap(52 if shut else 20, 32)
+    pm.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QColor(C.text_dim))
+    x, tip = (14, 5) if shut else (5, 14)
+    p.drawPolygon(QtGui.QPolygonF([
+        QtCore.QPointF(x, 8), QtCore.QPointF(tip, 16),
+        QtCore.QPointF(x, 24)]))
+    if shut:
+        p.drawPixmap(20, 0, _search_icon().pixmap(32, 32))
+    p.end()
+    return QtGui.QIcon(pm)
 
 
 def _search_icon() -> QtGui.QIcon:

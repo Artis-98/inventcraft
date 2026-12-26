@@ -1,6 +1,11 @@
 {
 "name": "Русский",
 "strings": {
+"Local Update": "Локальное обновление",
+"Home view": "Исходный вид",
+"Fit all": "Показать всё",
+"Customize Quick Access Toolbar": "Настроить панель быстрого доступа",
+"Fold the search away": "Свернуть поиск",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",

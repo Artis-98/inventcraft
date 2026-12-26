@@ -86,7 +86,11 @@ check("the pickers fit inside it",
       win.material_bar.height() <= qat.height(),
       (win.material_bar.height(), qat.height()))
 check("and they sit clear of the quick access icons",
-      win.material_bar.x() > 200, win.material_bar.x())
+      win.material_bar.x() > max(
+          b.geometry().right() for b in win.ribbon.qat_bar.findChildren(
+              QtWidgets.QToolButton, "QuickButton")
+          if b.isVisible() and b.x() < win.material_bar.x()),
+      win.material_bar.x())
 
 
 # ==========================================================================
