@@ -1,6 +1,11 @@
 {
   "name": "Čeština",
   "strings": {
+"Turn about": "Otáčet kolem",
+"The middle of the model": "Střed modelu",
+"The point under the cursor": "Bod pod kurzorem",
+"Wheel button with Ctrl": "Tlačítko kolečka s Ctrl",
+"What stays in place while the mouse turns the view. Away from the model it is always its middle.": "Co zůstává na místě, když myš otáčí pohledem. Mimo model je to vždy jeho střed.",
 "The mouse, the text size and the look, tried out on a small part": "Myš, velikost textu a vzhled, vyzkoušené na malém dílu",
 "%d profile": "%d profil",
 "%d profiles": "Profily: %d",

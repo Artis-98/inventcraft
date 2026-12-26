@@ -438,6 +438,17 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.orbit_combo.setCurrentIndex(
             max(0, self.orbit_combo.findData(self.prefs.orbit)))
         form.addRow("Orbit", self.orbit_combo)
+        self.about_combo = QtWidgets.QComboBox()
+        self.about_combo.addItem("The middle of the model",
+                                 core_prefs.ABOUT_MODEL)
+        self.about_combo.addItem("The point under the cursor",
+                                 core_prefs.ABOUT_CURSOR)
+        self.about_combo.setToolTip(
+            "What stays in place while the mouse turns the view. Away from "
+            "the model it is always its middle.")
+        self.about_combo.setCurrentIndex(
+            max(0, self.about_combo.findData(self.prefs.orbit_about)))
+        form.addRow("Turn about", self.about_combo)
         self.cube_spin = QtWidgets.QSpinBox()
         self.cube_spin.setRange(*core_prefs.CUBE_PERCENT)
         self.cube_spin.setSingleStep(5)
@@ -471,6 +482,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         labels = {
             core_prefs.MOUSE_RIGHT: "Right button",
             core_prefs.MOUSE_SHIFT_MIDDLE: "Wheel button with Shift",
+            core_prefs.MOUSE_CTRL_MIDDLE: "Wheel button with Ctrl",
             core_prefs.MOUSE_MIDDLE: "Wheel button",
             core_prefs.MOUSE_LEFT: "Left button",
         }
@@ -932,6 +944,8 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.units = self.units_combo.currentData() or "mm"
         self.prefs.orbit = (self.orbit_combo.currentData()
                             or core_prefs.ORBIT_FREE)
+        self.prefs.orbit_about = (self.about_combo.currentData()
+                                  or core_prefs.ABOUT_MODEL)
         self.prefs.cube_percent = self.cube_spin.value()
         self.prefs.cube_automatic = self.cube_auto_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()

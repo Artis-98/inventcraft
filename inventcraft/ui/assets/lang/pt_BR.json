@@ -1,6 +1,11 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Turn about": "Girar em torno de",
+"The middle of the model": "O centro do modelo",
+"The point under the cursor": "O ponto sob o cursor",
+"Wheel button with Ctrl": "Botão da roda com Ctrl",
+"What stays in place while the mouse turns the view. Away from the model it is always its middle.": "O que fica no lugar enquanto o mouse gira a vista. Fora do modelo é sempre o centro dele.",
 "The mouse, the text size and the look, tried out on a small part": "O mouse, o tamanho do texto e a aparência, testados em uma peça pequena",
 "%d profile": "%d perfil",
 "%d profiles": "%d perfis",

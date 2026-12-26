@@ -1,6 +1,11 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Turn about": "旋转中心",
+"The middle of the model": "模型的中心",
+"The point under the cursor": "光标下的点",
+"Wheel button with Ctrl": "滚轮键加 Ctrl",
+"What stays in place while the mouse turns the view. Away from the model it is always its middle.": "鼠标旋转视图时保持不动的位置。光标不在模型上时始终是模型的中心。",
 "The mouse, the text size and the look, tried out on a small part": "在一个小零件上试用鼠标、文字大小和外观",
 "%d profile": "%d 个轮廓",
 "%d profiles": "%d 个轮廓",

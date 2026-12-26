@@ -1,6 +1,11 @@
 {
 "name": "日本語",
 "strings": {
+"Turn about": "回転の中心",
+"The middle of the model": "モデルの中心",
+"The point under the cursor": "カーソルの下の点",
+"Wheel button with Ctrl": "Ctrl とホイール ボタン",
+"What stays in place while the mouse turns the view. Away from the model it is always its middle.": "マウスでビューを回すときに動かない点です。モデルの外では常にモデルの中心になります。",
 "The mouse, the text size and the look, tried out on a small part": "マウス、文字の大きさ、外観を小さな部品で試します",
 "%d profile": "プロファイル %d 個",
 "%d profiles": "プロファイル %d 個",

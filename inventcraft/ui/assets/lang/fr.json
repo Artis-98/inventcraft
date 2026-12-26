@@ -1,6 +1,11 @@
 {
 "name": "Français",
 "strings": {
+"Turn about": "Tourner autour de",
+"The middle of the model": "Le milieu du modèle",
+"The point under the cursor": "Le point sous le curseur",
+"Wheel button with Ctrl": "Bouton de la molette avec Ctrl",
+"What stays in place while the mouse turns the view. Away from the model it is always its middle.": "Ce qui reste en place quand la souris tourne la vue. En dehors du modèle, c'est toujours son milieu.",
 "The mouse, the text size and the look, tried out on a small part": "La souris, la taille du texte et l'apparence, essayées sur une petite pièce",
 "%d profile": "%d profil",
 "%d profiles": "%d profils",

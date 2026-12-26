@@ -44,6 +44,11 @@ ORBIT_FREE = "free"
 ORBIT_TURNTABLE = "turntable"
 ORBITS = (ORBIT_FREE, ORBIT_TURNTABLE)
 
+# what the mouse turns the view about: the middle of the model, or the
+# point of it that was under the cursor
+ABOUT_MODEL = "model"
+ABOUT_CURSOR = "cursor"
+
 # the smallest and the biggest view cube to be had, in per cent of the usual
 CUBE_PERCENT = (60, 200)
 
@@ -81,13 +86,15 @@ THEMES_VERSION = 2
 MOUSE_LEFT = "left"
 MOUSE_MIDDLE = "middle"
 MOUSE_SHIFT_MIDDLE = "shift_middle"
+MOUSE_CTRL_MIDDLE = "ctrl_middle"
 MOUSE_RIGHT = "right"
 ORBIT_BUTTONS = (MOUSE_RIGHT, MOUSE_SHIFT_MIDDLE, MOUSE_MIDDLE, MOUSE_LEFT)
-PAN_BUTTONS = (MOUSE_MIDDLE, MOUSE_LEFT, MOUSE_RIGHT)
+PAN_BUTTONS = (MOUSE_MIDDLE, MOUSE_LEFT, MOUSE_RIGHT, MOUSE_CTRL_MIDDLE)
 # the ready-made sets: (name, orbit, pan)
 MOUSE_SCHEMES = (
     ("InventCraft", MOUSE_RIGHT, MOUSE_MIDDLE),
     ("Inventor", MOUSE_SHIFT_MIDDLE, MOUSE_MIDDLE),
+    ("SolidWorks", MOUSE_MIDDLE, MOUSE_CTRL_MIDDLE),
     ("Pan with the left button", MOUSE_RIGHT, MOUSE_LEFT),
 )
 
@@ -135,6 +142,7 @@ class Preferences:
     # here, on this machine, because a file must never vouch for itself.
     trusted_folders: List[str] = field(default_factory=list)
     orbit: str = ORBIT_FREE
+    orbit_about: str = ABOUT_MODEL
     # the view cube, in per cent of its usual size, or as big as suits the
     # size of the view
     cube_percent: int = 100
@@ -218,7 +226,8 @@ class Preferences:
                                   self.theme_colours.items()},
                 "themes_version": THEMES_VERSION,
                 "trusted_folders": list(self.trusted_folders),
-                "orbit": self.orbit, "cube_percent": self.cube_percent,
+                "orbit": self.orbit, "orbit_about": self.orbit_about,
+                "cube_percent": self.cube_percent,
                 "cube_automatic": self.cube_automatic,
                 "units": self.units,
                 "spacemouse": dict(self.spacemouse),
@@ -277,6 +286,9 @@ class Preferences:
             cube_automatic=bool(data.get("cube_automatic", False)),
             orbit=(str(data.get("orbit")) if data.get("orbit") in ORBITS
                    else ORBIT_FREE),
+            orbit_about=(ABOUT_CURSOR
+                         if data.get("orbit_about") == ABOUT_CURSOR
+                         else ABOUT_MODEL),
             units=_units(data.get("units")),
             spacemouse=(dict(data.get("spacemouse"))
                         if isinstance(data.get("spacemouse"), dict) else {}),

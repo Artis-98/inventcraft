@@ -3451,6 +3451,8 @@ class Viewport(QtWidgets.QWidget):
         if not getattr(self, "_moving", False):
             return
         self._moving = False
+        self._pivot = None
+        self._drop_pivot_mark()
         if self._msaa_before is not None:
             try:
                 self.view.ChangeRenderingParams().NbMsaaSamples = \
@@ -5831,7 +5833,7 @@ class Viewport(QtWidgets.QWidget):
         if state is None:
             return
         eye, centre, up, scale, _ortho = state
-        pivot = self._orbit_centre()
+        pivot = self._pivot or self._orbit_centre()
         rate = math.radians(self.TURNTABLE_RATE)
 
         # spin about Z through the pivot
@@ -5895,6 +5897,9 @@ class Viewport(QtWidgets.QWidget):
         elif button == QtCore.Qt.MiddleButton:
             key = (core_prefs.MOUSE_SHIFT_MIDDLE if shift
                    else core_prefs.MOUSE_MIDDLE)
+            if (modifiers & QtCore.Qt.ControlModifier
+                    and p.mouse_pan == core_prefs.MOUSE_CTRL_MIDDLE):
+                return "pan"
         elif button == QtCore.Qt.RightButton:
             key = core_prefs.MOUSE_RIGHT
         else:
@@ -5916,7 +5921,10 @@ class Viewport(QtWidgets.QWidget):
         self._nav_kind = kind
         self.begin_moving()
         if kind == "orbit":
+            self._pivot = self._point_to_turn_about(pos)
             self._start_orbit(pos)
+            if self._pivot is not None:
+                self._show_pivot(self._pivot)
 
     def _start_orbit(self, pos: QtCore.QPoint) -> None:
         """Begin a mouse orbit, free or turntable as the user prefers."""
@@ -5924,8 +5932,72 @@ class Viewport(QtWidgets.QWidget):
         if self._turntable_drag:
             self.level_camera()
             self.redraw()
+        elif self._pivot is not None:
+            self._pivot_from = QtCore.QPoint(pos)
+            self.view.Rotate(0.0, 0.0, 0.0, *self._pivot, True)
         else:
             self.view.StartRotation(*self._px(pos.x(), pos.y()))
+
+    # -- turning about the point under the cursor ----------------------------
+
+    _pivot: Optional[Tuple[float, float, float]] = None
+    _pivot_mark = None
+
+    def _point_to_turn_about(self, pos: QtCore.QPoint):
+        """The point of the model under the cursor, when the preferences
+        ask for it; None for the middle of the model."""
+        from ..core import prefs
+        if prefs.prefs().orbit_about != prefs.ABOUT_CURSOR:
+            return None
+        x, y = self._px(pos.x(), pos.y())
+        try:
+            selector = self.context.MainSelector()
+            selector.Pick(x, y, self.view)
+            if selector.NbPicked() > 0:
+                p = selector.PickedPoint(1)
+                return (p.X(), p.Y(), p.Z())
+        except Exception:                               # noqa: BLE001
+            pass
+        # nothing to be picked just now, in a sketch say: the model itself
+        if self._model_shape is None:
+            return None
+        try:
+            from OCP.gp import gp_Lin
+            from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+            at = self.view.ConvertWithProj(x, y)
+            probe = IntCurvesFace_ShapeIntersector()
+            probe.Load(self._model_shape, 1e-6)
+            probe.PerformNearest(gp_Lin(gp_Pnt(*at[:3]), gp_Dir(*at[3:])),
+                                 -1e9, 1e9)
+            if probe.NbPnt() > 0:
+                p = probe.Pnt(1)
+                return (p.X(), p.Y(), p.Z())
+        except Exception:                               # noqa: BLE001
+            pass
+        return None
+
+    def _turn_about_pivot(self, pos: QtCore.QPoint) -> None:
+        """The free orbit about the held point, as far as the cursor has
+        come since the press: back where it began, so is the view."""
+        self.view.Rotate(
+            (pos.x() - self._pivot_from.x()) * math.pi / max(1, self.width()),
+            (self._pivot_from.y() - pos.y()) * math.pi / max(1, self.height()),
+            0.0, *self._pivot, False)
+
+    def _show_pivot(self, point) -> None:
+        self._drop_pivot_mark()
+        mark = AIS_Point(Geom_CartesianPoint(gp_Pnt(*point)))
+        mark.Attributes().SetPointAspect(Prs3d_PointAspect(
+            Aspect_TypeOfMarker.Aspect_TOM_O_POINT, _col(C.accent), 4.0))
+        self.context.Display(mark, 0, -1, False)
+        self.context.SetZLayer(mark, Graphic3d_ZLayerId_Topmost)
+        self._pivot_mark = mark
+        self.request_frame()
+
+    def _drop_pivot_mark(self) -> None:
+        if self._pivot_mark is not None:
+            self.context.Remove(self._pivot_mark, False)
+            self._pivot_mark = None
 
     def _orbit_centre(self) -> Tuple[float, float, float]:
         """Rotate about the model, falling back to the view target.
@@ -6364,6 +6436,8 @@ class Viewport(QtWidgets.QWidget):
                 if getattr(self, "_nav_kind", "pan") == "orbit":
                     if self._turntable_drag:
                         self.turntable(dx, dy)
+                    elif self._pivot is not None:
+                        self._turn_about_pivot(pos)
                     else:
                         self.view.Rotation(*self._px(pos.x(), pos.y()))
                 elif self._nav_kind == "zoom":

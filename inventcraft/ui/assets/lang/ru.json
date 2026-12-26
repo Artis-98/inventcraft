@@ -1,6 +1,11 @@
 {
 "name": "Русский",
 "strings": {
+"Turn about": "Вращать вокруг",
+"The middle of the model": "Середина модели",
+"The point under the cursor": "Точка под курсором",
+"Wheel button with Ctrl": "Кнопка колеса с Ctrl",
+"What stays in place while the mouse turns the view. Away from the model it is always its middle.": "Что остаётся на месте, пока мышь вращает вид. Вне модели это всегда её середина.",
 "The mouse, the text size and the look, tried out on a small part": "Мышь, размер текста и внешний вид, на пробу на небольшой детали",
 "%d profile": "%d профиль",
 "%d profiles": "Профилей: %d",

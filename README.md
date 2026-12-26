@@ -724,6 +724,10 @@ the tilt stops at looking straight down or straight up instead of going
 over the top. The choice is the mouse's: a SpaceMouse turns the model freely
 and keeps its roll.
 
+**Turn about** beside it picks what the mouse turns the view about: the middle
+of the model, or the point under the cursor, marked while you turn. **Buttons
+like** has ready-made mouse buttons, Inventor's and SolidWorks' among them.
+
 A 3Dconnexion SpaceMouse is picked up automatically, either straight off its
 HID interface or through 3DxWare when that has the device — see
 [SpaceMouse](#spacemouse) below. Slide to pan, push or pull to zoom, tilt and
