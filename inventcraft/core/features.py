@@ -6661,3 +6661,8 @@ _space = _sys.modules.get(__package__ + ".sketch3d")
 if _space is None or hasattr(_space, "CURVE_FEATURES"):
     from .sketch3d import CURVE_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in CURVE_FEATURES})
+
+_derive = _sys.modules.get(__package__ + ".derive")
+if _derive is None or hasattr(_derive, "DERIVE_FEATURES"):
+    from .derive import DERIVE_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in DERIVE_FEATURES})

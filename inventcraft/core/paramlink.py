@@ -66,7 +66,7 @@ def links_in(path: str) -> List[str]:
         out = [fileformat.find_moved(r["path"], base)
                for r in fileformat.peek(path).references
                if isinstance(r, dict)
-               and r.get("kind") in ("parameters", "mirror")]
+               and r.get("kind") in ("parameters", "mirror", "derive")]
     except Exception:                                   # noqa: BLE001
         return []
     _LINKS[key] = (at, out)
@@ -341,6 +341,8 @@ def rebase(doc, new_path: str) -> None:
     if old and os.path.normcase(old) == os.path.normcase(new_base):
         return
 
+    from . import derive
+
     def seen_from_there(file: str) -> str:
         full = file if os.path.isabs(file) or not old else \
             os.path.normpath(os.path.join(old, file))
@@ -349,6 +351,8 @@ def rebase(doc, new_path: str) -> None:
         p.link_file = seen_from_there(p.link_file)
     for f in mirrored(doc):
         f.mirror_of = seen_from_there(f.mirror_of)
+    for f in derive.derived(doc):
+        f.source = seen_from_there(f.source)
 
 
 def mirrored(doc) -> List[Any]:
@@ -359,7 +363,10 @@ def mirrored(doc) -> List[Any]:
 
 def references(doc) -> List[Dict[str, str]]:
     """For the file's manifest: what it takes parameters from."""
+    from . import derive
     return [{"path": f, "name": os.path.basename(f), "kind": "parameters"}
             for f in files(doc)] + [
         {"path": f.mirror_of, "name": os.path.basename(f.mirror_of),
-         "kind": "mirror"} for f in mirrored(doc)]
+         "kind": "mirror"} for f in mirrored(doc)] + [
+        {"path": f.source, "name": os.path.basename(f.source),
+         "kind": "derive"} for f in derive.derived(doc)]

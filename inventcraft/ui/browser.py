@@ -217,6 +217,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     why_requested = QtCore.Signal(int)
     relationships_requested = QtCore.Signal(int)
     recognize_threads_requested = QtCore.Signal()
+    # a derived part's link: "open", "suppress" or "break", its feature id
+    derive_requested = QtCore.Signal(str, int)
     share_toggled = QtCore.Signal(int)
     plane_visibility_toggled = QtCore.Signal(str)
     planes_visibility_requested = QtCore.Signal(list, bool)
@@ -1221,6 +1223,24 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                                 "into Thread features")
                 read.triggered.connect(
                     self.recognize_threads_requested.emit)
+
+            if feature.type_name == "derive" and feature.source:
+                menu.addSeparator()
+                menu.addAction(
+                    icons.icon("open", 16), "Open Base Component"
+                ).triggered.connect(
+                    lambda: self.derive_requested.emit("open", fid))
+                held = menu.addAction(
+                    "Unsuppress Link with Base Component" if feature.held
+                    else "Suppress Link with Base Component")
+                held.setToolTip("Leave the body as it is while the part it "
+                                "comes from changes")
+                held.triggered.connect(
+                    lambda: self.derive_requested.emit("suppress", fid))
+                menu.addAction(
+                    "Break Link with Base Component").triggered.connect(
+                    lambda: self.derive_requested.emit("break", fid))
+                menu.addSeparator()
 
             related = menu.addAction(icons.icon("projects", 16),
                                      "Relationships...")

@@ -7,7 +7,7 @@ import copy
 import math
 import os
 import sys
-from typing import Any, Callable, Dict, List, Optional  # noqa: F401
+from typing import Any, Callable, Dict, List, Optional, Tuple  # noqa: F401
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -20,6 +20,7 @@ from ..core.cam import CamDocument
 from ..core.constraints3d import (
     ANGLE, FLUSH, INSERT, KIND_HINTS, KIND_LABELS, MATE, PARALLEL, TANGENT,
 )
+from ..core.derive import DeriveFeature
 from ..core.document import FILE_EXTENSION, Document, RebuildReport
 from ..core.features import (
     ChamferFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature,
@@ -785,6 +786,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "round a cylinder; seen, the solid left as it is"
                         ).clicked.connect(
             lambda: self.new_print_feature(_printjoints().DecalFeature))
+        panel.add_small("derive", "Derive",
+                        "Another part's body in this one, following it: a "
+                        "cavity out of a mould's block, with its shrinkage"
+                        ).clicked.connect(
+            lambda: self.new_feature(DeriveFeature))
         panel.add_small("import", "Import", "Bring in a STEP / IGES body"
                         ).clicked.connect(self.import_geometry)
         panel.add_small("shaft", "Shaft",
@@ -3512,6 +3518,7 @@ class MainWindow(QtWidgets.QMainWindow):
         b.why_requested.connect(self.edit_why)
         b.relationships_requested.connect(self.show_relationships)
         b.recognize_threads_requested.connect(self.recognize_threads)
+        b.derive_requested.connect(self.derive_action)
         b.share_toggled.connect(self.toggle_share)
         b.plane_visibility_toggled.connect(self.toggle_plane_visibility)
         b.planes_visibility_requested.connect(self.set_planes_visibility)
@@ -11475,6 +11482,102 @@ class MainWindow(QtWidgets.QMainWindow):
                                  if refs.refs else None)
         return source.label
 
+    def parts_beside(self) -> List[Tuple[int, str]]:
+        """Editing in place: the parts round this one Derive can bring in,
+        as (occurrence id, label)."""
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        target = parent.occurrence(level["occurrence"]) if parent else None
+        if target is None:
+            return []
+        own = os.path.normcase(parent.component_path(target) or "")
+        out = []
+        for o in parent.active():
+            path = parent.component_path(o)
+            if o.id != target.id and o.shape is not None and path \
+                    and path.lower().endswith(".icpart") \
+                    and os.path.normcase(path) != own:
+                out.append((o.id, o.label))
+        return out
+
+    def derive_from(self, feature, occurrence_id: int) -> str:
+        """The part beside this one, as it stands there, given to a Derive:
+        what is wrong when it cannot be, or ""."""
+        from ..core import derive
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        source = parent.occurrence(occurrence_id) if parent else None
+        target = parent.occurrence(level["occurrence"]) if parent else None
+        if occurrence_id not in [oid for oid, _l in self.parts_beside()]:
+            return "Only another part can be derived, not an assembly."
+        path = parent.component_path(source)
+        own = parent.component_path(target)
+        live = self._live_document(path)
+        back = live is not None and any(
+            derive.comes_from(f.source_path(os.path.dirname(path)), own)
+            for f in derive.derived(live))
+        if back or derive.comes_from(path, own):
+            return "%s is itself made from this part." % source.label
+        feature.held = False
+        try:
+            derive.from_occurrence(feature, self.document, source, target,
+                                   path)
+        except Exception as exc:                            # noqa: BLE001
+            return str(exc)
+        feature._derive_link = (parent, target.id, source.id)
+        return ""
+
+    def _link_derived(self, feature) -> None:
+        """After Derive's OK: tied to the part beside this one through the
+        assembly, or let go when it now comes from a file."""
+        if not hasattr(feature, "_derive_link"):
+            return
+        pending = feature._derive_link
+        del feature._derive_link
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        if parent is None:
+            return
+        if pending is not None and pending[0] is parent:
+            parent.add_adaptive(pending[1], feature.id, 0, pending[2], {},
+                                kind="derive")
+            return
+        kept = [link for link in parent.adaptive
+                if not (link.kind == "derive" and link.feature == feature.id
+                        and link.target == level["occurrence"])]
+        if len(kept) != len(parent.adaptive):
+            parent.adaptive = kept
+            parent.modified = True
+
+    def derive_action(self, action: str, feature_id: int) -> None:
+        """A derived part's link: its part opened, the link suppressed or
+        back on, or broken for good."""
+        feature = self.document.feature(feature_id) if self.in_part else None
+        if getattr(feature, "type_name", "") != "derive":
+            return
+        if action == "open":
+            base = os.path.dirname(self.document.path or "")
+            path = feature.source_path(base)
+            if not os.path.isfile(path):
+                QtWidgets.QMessageBox.warning(
+                    self, "Derive", "%s is not there." % path)
+                return
+            self.open_path(path)
+            return
+        if action == "break" and QtWidgets.QMessageBox.question(
+                self, "Break Link",
+                "%s will stay as it is and no longer follow %s."
+                % (feature.name, feature.source_name)) \
+                != QtWidgets.QMessageBox.Yes:
+            return
+        self.document.push_undo()
+        if action == "break":
+            feature.let_go()
+        else:
+            feature.held = not feature.held
+        self.document.modified = True
+        self.rebuild()
+
     def collect_next_obstacles(self, feature) -> None:
         """To Next stopping at the parts round the one edited in place:
         copies of those in its way kept on the feature, and the link the
@@ -11498,6 +11601,9 @@ class MainWindow(QtWidgets.QMainWindow):
         run to another part's face lets its link go."""
         feature = (self.document.feature(feature_id)
                    if feature_id is not None and self.in_part else None)
+        if getattr(feature, "type_name", "") == "derive":
+            self._link_derived(feature)
+            return
         if feature is None or not hasattr(feature, "to_outside"):
             return
         pending = getattr(feature, "_outside_link", None)

@@ -13,12 +13,14 @@ import re
 
 import json
 import math
+import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import fileformat, kernel
 from ..core import units as unitlib
+from ..core.derive import ABOUT, DeriveFeature
 from ..core.document import Document
 from ..core.features import (
     CUT, INTERSECT, JOIN, NEW_BODY, OPERATION_HINTS, OPERATION_LABELS,
@@ -60,7 +62,7 @@ SWEEPS = (ExtrudeFeature, RevolveFeature, SweepFeature, LoftFeature,
 SOLID_MAKERS = (ExtrudeFeature, RevolveFeature, SweepFeature, LoftFeature,
                 CoilFeature,
                 PrimitiveFeature, ImportFeature, CodeFeature,
-                FrameMemberFeature)
+                FrameMemberFeature, DeriveFeature)
 
 
 def signature(said: str) -> str:
@@ -4637,6 +4639,160 @@ class CombineDialog(FeatureDialog):
         self.feature.keep_tools = self.keep.isChecked()
 
 
+class DeriveDialog(FeatureDialog):
+    """Inventor's Derive: the part brought in, picked beside this one in
+    the assembly or from a file, how much bigger or smaller, and what it
+    does to the solid already here."""
+
+    LAYOUT = (
+        ("Input Geometry", (("Part", "part"), (None, "pick"))),
+        ("Behavior", (("Scale factor", "scale"), ("Scale about", "about"))),
+        ("Output", ((None, "body_name"), ("Boolean", "operation"),
+                    ("Solids", "solids"))),
+    )
+    FILE = "file"
+
+    def __init__(self, host, feature, is_new, snapshot=None):
+        super().__init__(host, feature, "Derive", "derive", is_new, snapshot)
+
+    def build(self):
+        self.part = QtWidgets.QComboBox()
+        self.part.setToolTip("The part whose body is brought in")
+        self._fill()
+        self.part.activated.connect(self._chosen)
+        self.form.add("Part", self.part)
+
+        self.pick = self.pick_field("Select", "part", "face", self._from_view)
+        # the part is drawn round this one, which the view does not offer
+        # as a pick: a click that hits nothing of this part is looked at
+        self.pick.takes_misses = True
+        self.pick.setToolTip("Click the part in the view, where it stands "
+                             "in the assembly")
+        self.pick.cleared.connect(self._drop)
+        self.form.add("", self.pick)
+
+        self.scale = self.expression(self.feature.scale, "")
+        self.scale.setToolTip("1.02 for a part that shrinks 2 percent as it "
+                              "cools. A parameter will do")
+        self.form.add("Scale factor", self.scale)
+        self.about = QtWidgets.QComboBox()
+        for key, label in ABOUT:
+            self.about.addItem(label, key)
+        self.about.setToolTip("The point the scale leaves where it is")
+        self.bind(self.about)
+        self.form.add("Scale about", self.about)
+        self.boolean_row()
+        self._show_part()
+        QtCore.QTimer.singleShot(0, self._arm_first)
+
+    def _beside(self):
+        finder = getattr(self.host, "parts_beside", None)
+        return finder() if finder is not None else []
+
+    def _fill(self) -> None:
+        """The parts round this one, and a file from anywhere."""
+        f = self.feature
+        self.part.clear()
+        if f.source or f.key:
+            self.part.addItem(icons.icon("derive", 15), f.source_name, None)
+        else:
+            self.part.addItem("Pick a part", None)
+        for occurrence, label in self._beside():
+            self.part.addItem(icons.icon("doc_part", 15), label, occurrence)
+        self.part.addItem(icons.icon("open", 15), "From a file...", self.FILE)
+
+    def _show_part(self) -> None:
+        f = self.feature
+        there = bool(f.source or f.key)
+        self.form.set_visible(self.pick, bool(self._beside()))
+        self.pick.set_count(1 if there else 0, "part")
+        if there:
+            self.pick.count.setText(f.source_name)
+
+    def _arm_first(self) -> None:
+        if not self._closed and self._beside() and not self.feature.key:
+            self.pick.set_picking(True)
+
+    def waiting(self) -> bool:
+        return self.is_new and not (self.feature.source or self.feature.key)
+
+    def _chosen(self, index: int) -> None:
+        what = self.part.itemData(index)
+        if what is None:
+            return
+        if what == self.FILE:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Derive", os.path.dirname(self.doc.path or ""),
+                "InventCraft part (*.icpart)")
+            done = bool(path) and self._take_file(path)
+        else:
+            done = self._take_occurrence(int(what))
+        if not done:
+            self.part.setCurrentIndex(0)
+
+    def _take_file(self, path: str) -> bool:
+        from ..core.derive import IDENTITY, comes_from
+        if self.doc.path and comes_from(path, self.doc.path):
+            QtWidgets.QMessageBox.warning(
+                self, "Derive", "%s is itself made from this part."
+                % os.path.basename(path))
+            return False
+        from ..core import fileformat
+        f = self.feature
+        f.source = fileformat.relative_path(
+            path, os.path.dirname(os.path.abspath(self.doc.path))) \
+            if self.doc.path else os.path.abspath(path)
+        f.source_name = os.path.splitext(os.path.basename(path))[0]
+        f.state, f.held, f.key = "", False, ""
+        f.transform = list(IDENTITY)
+        f._derive_link = None
+        self._taken()
+        return True
+
+    def _take_occurrence(self, occurrence: int) -> bool:
+        said = self.host.derive_from(self.feature, occurrence)
+        if said:
+            QtWidgets.QMessageBox.warning(self, "Derive", said)
+            return False
+        self._taken()
+        return True
+
+    def _taken(self) -> None:
+        f = self.feature
+        if self.is_new:
+            f.name = f.source_name
+        self._fill()
+        self._show_part()
+        self.pick.set_picking(False)
+        self.preview()
+
+    def _from_view(self, _shapes) -> None:
+        at = getattr(self.host.viewport, "_press_pos", None)
+        finder = getattr(self.host, "neighbour_face_at", None)
+        found = finder(at.x(), at.y()) if at is not None \
+            and finder is not None else None
+        if found is not None:
+            self._take_occurrence(found[1])
+
+    def _drop(self) -> None:
+        self.feature.let_go()
+        self.feature.key = self.feature.source_name = ""
+        self._fill()
+        self._show_part()
+        self.preview()
+
+    def load(self):
+        self.scale.set_text(self.feature.scale)
+        self.about.setCurrentIndex(
+            max(0, self.about.findData(self.feature.about)))
+        self.load_boolean()
+
+    def store(self):
+        self.feature.scale = self.scale.text()
+        self.feature.about = self.about.currentData() or "origin"
+        self.store_boolean()
+
+
 class SplitDialog(FeatureDialog):
     """Inventor's Split: the tool, the method, and what it splits."""
 
@@ -6950,6 +7106,7 @@ DIALOGS = {
     DeleteBodyFeature: DeleteBodyDialog,
     SplitFeature: SplitDialog,
     CombineFeature: CombineDialog,
+    DeriveFeature: DeriveDialog,
     EmbossFeature: EmbossDialog,
     SheetFaceFeature: SheetFaceDialog,
     FlangeFeature: FlangeDialog,
