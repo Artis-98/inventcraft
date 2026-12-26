@@ -520,6 +520,7 @@ def copy_with_relations(sketch, eids: Sequence[int], move: Move,
         new.driving, new.flip = c.driving, c.flip
         new.linear_diameter = c.linear_diameter
         new.label_offset = c.label_offset
+        new.label_along = c.label_along
     return made
 
 

@@ -252,6 +252,9 @@ class Constraint:
     name: str = ""
     driving: bool = True
     label_offset: Tuple[float, float] = (0.0, 0.0)
+    # how far the value of a linear dimension is slid along its line from
+    # the middle, towards the second point; past an end, it stands outside
+    label_along: float = 0.0
     # what the Parameters table says about it
     comment: str = ""
     # an angle between two lines measured to the second line turned end
@@ -275,6 +278,8 @@ class Constraint:
             "driving": self.driving,
             "label_offset": list(self.label_offset),
         }
+        if self.label_along:
+            out["label_along"] = self.label_along
         if self.comment:
             out["comment"] = self.comment
         if self.flip:
@@ -295,6 +300,7 @@ class Constraint:
             name=str(d.get("name", "")),
             driving=bool(d.get("driving", True)),
             label_offset=tuple(d.get("label_offset", (0.0, 0.0))),
+            label_along=float(d.get("label_along", 0.0)),
             comment=str(d.get("comment", "")),
             flip=bool(d.get("flip", False)),
             linear_diameter=bool(d.get("linear_diameter", False)),
