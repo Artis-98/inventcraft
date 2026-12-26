@@ -700,7 +700,7 @@ simulated controller; other machines use the exported file.
 - Hovering the model highlights the individual **face** under the cursor, not
   the whole body, so you can see what you are about to sketch on. Right-click
   a flat face for **New Sketch on this Face** or **Work Plane from this Face**
-- ViewCube, triedron, origin geometry, adaptive sketch grid
+- View cube, triedron, origin geometry, adaptive sketch grid
 - Orbit / pan / zoom-at-cursor, standard views, orthographic and perspective
 - Shaded, shaded-with-edges, wireframe and X-ray display
 - Section view

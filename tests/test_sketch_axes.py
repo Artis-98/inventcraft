@@ -64,7 +64,7 @@ def crossing():
     def column(x):
         return stands_out([image.pixel(x, y)
                            for y in range(int(h * .3), int(h * .7))])
-    return row(8) and row(h - 9), column(8) and column(w - 9)
+    return row(8) and row(h - 9), column(8) and column(w - 5)     # clear of the buttons
 
 
 pump()

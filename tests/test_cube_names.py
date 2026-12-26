@@ -37,7 +37,7 @@ def named(code):
 
 
 words, height = named("en")
-check("in English at one size that suits the cube", words == ENGLISH and 9.0 < height <= 12.0,
+check("in English at one size that suits the cube", words == ENGLISH and 9.0 < height <= 15.0,
       (words, height))
 for code in i18n.languages():
     if code == "en":

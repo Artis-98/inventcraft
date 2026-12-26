@@ -91,6 +91,7 @@ def from_the_cube(tag, points, least):
             camera.SetScale(camera.Scale() * zoom)
             check("%s: face %d takes the click" % (tag, i),
                   vp.cube_click(*spot))
+            vp.finish_animation()
             app.processEvents()
             inside, share = framed(points)
             check("%s: face %d fits it from zoom %g" % (tag, i, zoom),
