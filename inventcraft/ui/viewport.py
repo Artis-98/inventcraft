@@ -2276,6 +2276,10 @@ class Viewport(QtWidgets.QWidget):
     # being drawn, which is overlay rather than scenery to OCCT
     fit_extra: Optional[Callable[[], Sequence[Tuple[float, float, float]]]] = None
 
+    # the corners of the finished sketches on show, which are overlay too;
+    # they go when the overlay does (see clear_overlay)
+    fit_shown: Sequence[Tuple[float, float, float]] = ()
+
     # how long a fit asked for by hand takes to glide into place
     FIT_GLIDE_MS = 700
 
@@ -2297,12 +2301,7 @@ class Viewport(QtWidgets.QWidget):
 
     def _fit_camera(self) -> None:
         """Put the camera where a fit wants it, drawing nothing."""
-        extra = []
-        if self.fit_extra is not None:
-            try:
-                extra = list(self.fit_extra())
-            except Exception:
-                extra = []
+        extra = self._fit_points()
         if extra and self._fit_with(extra):
             pass
         else:
@@ -2311,6 +2310,16 @@ class Viewport(QtWidgets.QWidget):
             self.view.ZFitAll()
         except Exception:
             pass
+
+    def _fit_points(self) -> List[Tuple[float, float, float]]:
+        """What a fit takes in besides the scene: the sketch being drawn,
+        or with none open the finished ones on show."""
+        if self.fit_extra is None:
+            return list(self.fit_shown)
+        try:
+            return list(self.fit_extra())
+        except Exception:
+            return []
 
     def _fit_with(self, points) -> bool:
         """Fit the scene and some points besides it."""
@@ -3544,6 +3553,7 @@ class Viewport(QtWidgets.QWidget):
         for obj in self._overlay:
             self.context.Remove(obj, False)
         self._overlay = []
+        self.fit_shown = ()
 
     def show_images(self, owner: str, items) -> None:
         """Pictures on sketch planes, for ``owner`` (the sketch being
@@ -4449,7 +4459,12 @@ class Viewport(QtWidgets.QWidget):
                 if owner.HandleMouseClick(
                         Graphic3d_Vec2i(px, py), 0, 0, False):
                     self.context.ClearSelected(False)
-                    self.view.Redraw()
+                    if self._fit_points():
+                        # the cube's own fit looks at the scene alone, so
+                        # it leaves a sketch at whatever size it was
+                        self.fit_all()
+                    else:
+                        self.view.Redraw()
                     return True
         except Exception:
             pass

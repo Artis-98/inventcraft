@@ -56,7 +56,7 @@ from .panels import (
     SpaceMouseDialog,
 )
 from .ribbon import Ribbon
-from .sketcher import SketchEditor
+from .sketcher import SketchEditor, sketch_corners
 from .startpage import StartPage
 from .spacemouse import SpaceMouse, SpaceMouseSettings
 from . import frame as _frame
@@ -6419,6 +6419,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.clear_overlay()
         units = getattr(self.document, "units", "mm") or "mm"
         pictures = []
+        corners = []
         self.editor.image_store = self.document.images
         for feature in self.document.sketch_features():
             if feature.suppressed:
@@ -6429,8 +6430,10 @@ class MainWindow(QtWidgets.QMainWindow):
                                                construction_only=True)
                 continue
             self.editor.draw_reference(feature.sketch, units)
+            corners += sketch_corners(feature.sketch)
             pictures += self.editor._image_items(feature.sketch,
                                                  str(feature.id))
+        self.viewport.fit_shown = corners
         self.viewport.show_images("visible", pictures)
         self._draw_curves()
         self._draw_work_axes()
