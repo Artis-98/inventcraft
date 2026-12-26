@@ -1187,6 +1187,8 @@ class AssemblyController(QtCore.QObject):
         self._create_loose = False
         from .asm5_ui import AssemblyTools
         self.tools = AssemblyTools(self)
+        from .relations_ui import RelationSigns
+        self.relations = RelationSigns(self)
 
     def _wire(self) -> None:
         b = self.browser
@@ -1339,6 +1341,7 @@ class AssemblyController(QtCore.QObject):
         if getattr(self.browser, "shown_origins", None):
             # a part's origin shown in the view goes where the part went
             self.show_planes()
+        self.relations.draw()
         return self._reported(report, moved=True)
 
     def follow(self) -> AssemblyReport:
@@ -1424,6 +1427,7 @@ class AssemblyController(QtCore.QObject):
             self.browser.refresh()
         self.host.properties.update_from(doc)
         self.host.update_title()
+        self.relations.sync()
 
         host = self.host
         host.status_build.setText(report.message)
@@ -1527,6 +1531,7 @@ class AssemblyController(QtCore.QObject):
         # the components were just rebuilt underneath them, so the arrows
         # have to be put back where the faces now are
         self._draw_arrows()
+        self.relations.draw()
         self.draw_threads()
         self.host.comments.draw()
         explode_ui.draw_trails(self)
@@ -3380,6 +3385,8 @@ class AssemblyController(QtCore.QObject):
             return
         self._drag_snapshot = doc.snapshot()
         self._dragging = occurrence_id
+        # they come back where the parts have gone, once let go
+        self.relations.take_down()
         occurrence = doc.occurrence(occurrence_id)
         # where it was when the drag began, which is where its picture was
         # drawn, and the middle it turns about, worked out once rather than
@@ -3838,6 +3845,7 @@ class AssemblyController(QtCore.QObject):
                 return True
         picked = self.viewport.selected_components()
         if picked:
+            self.relations.picked(picked)
             self.browser.select_occurrences(picked[:1])
             self._occurrence_selected(picked[0])
         else:
@@ -3862,6 +3870,9 @@ class AssemblyController(QtCore.QObject):
             return self.cancel_pending()
         if self.dialog is not None:
             getattr(self.dialog, "cancel", self.dialog.close)()
+            return True
+        if self.relations.asking:
+            self.relations.stop_asking()
             return True
         if self.tool is not None:
             self.begin_tool(None)

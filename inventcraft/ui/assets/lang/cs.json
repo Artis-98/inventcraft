@@ -1,6 +1,13 @@
 {
   "name": "Čeština",
   "strings": {
+"Show Sick": "Zobrazit chybné",
+"Hide All": "Skrýt vše",
+"The signs of a component's constraints and joints, in the view: of those picked, or of each one clicked next": "Značky vazeb a spojů komponenty v pohledu: vybraných, nebo každé další kliknuté",
+"The signs of the constraints and joints that cannot be held": "Značky vazeb a spojů, které nelze dodržet",
+"Take the signs of constraints and joints out of the view": "Odebrat z pohledu značky vazeb a spojů",
+"Click the components whose constraints to show. Esc to stop.": "Klikněte na komponenty, jejichž vazby chcete zobrazit. Esc ukončí.",
+"Nothing holds that component yet.": "Tuto komponentu zatím nic nedrží.",
 "Turn about": "Otáčet kolem",
 "The middle of the model": "Střed modelu",
 "The point under the cursor": "Bod pod kurzorem",

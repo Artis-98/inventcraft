@@ -1,6 +1,13 @@
 {
 "name": "Polski",
 "strings": {
+"Show Sick": "Pokaż błędne",
+"Hide All": "Ukryj wszystkie",
+"The signs of a component's constraints and joints, in the view: of those picked, or of each one clicked next": "Symbole wiązań i połączeń komponentu w widoku: zaznaczonych lub każdego klikniętego",
+"The signs of the constraints and joints that cannot be held": "Symbole wiązań i połączeń, których nie da się spełnić",
+"Take the signs of constraints and joints out of the view": "Usuń z widoku symbole wiązań i połączeń",
+"Click the components whose constraints to show. Esc to stop.": "Klikaj komponenty, których wiązania pokazać. Esc kończy.",
+"Nothing holds that component yet.": "Nic jeszcze nie trzyma tego komponentu.",
 "Turn about": "Obracaj wokół",
 "The middle of the model": "Środek modelu",
 "The point under the cursor": "Punkt pod kursorem",

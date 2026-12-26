@@ -1,6 +1,13 @@
 {
 "name": "日本語",
 "strings": {
+"Show Sick": "エラーを表示",
+"Hide All": "すべて非表示",
+"The signs of a component's constraints and joints, in the view: of those picked, or of each one clicked next": "コンポーネントの拘束とジョイントの記号をビューに表示: 選択中のもの、または次にクリックしたもの",
+"The signs of the constraints and joints that cannot be held": "満たせない拘束とジョイントの記号",
+"Take the signs of constraints and joints out of the view": "拘束とジョイントの記号をビューから消す",
+"Click the components whose constraints to show. Esc to stop.": "拘束を表示するコンポーネントをクリックします。Esc で終了。",
+"Nothing holds that component yet.": "そのコンポーネントはまだ拘束されていません。",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

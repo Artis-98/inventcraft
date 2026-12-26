@@ -133,7 +133,8 @@ PANELS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
     "assemble/relationships": (
         "Assemble", "Relationships", (
             "assemble", "constrain", "joint", "flush", "insert", "angle",
-            "tangent", "parallel", "motion",)),
+            "tangent", "parallel", "motion", "show", "show-sick",
+            "hide-all",)),
     "assemble/pattern": (
         "Assemble", "Pattern", (
             "pattern", "copy", "mirror", "stack",)),
