@@ -81,12 +81,18 @@ def _spread(length: float, at: float, reach: Callable[[float], float],
     least = arrow + 2.0 * px
     front = least if first_arrow else 0.0
     gap = reach(at)
-    if front + gap <= at <= length - least - gap:
+    low, high = front + gap, length - least - gap
+    if low <= high and 0.0 <= at <= length:
+        # over an arrow it stops short of it, on the side it was put
+        at = min(max(at, low), high)
         arrows = [(length, 1)] + ([(0.0, -1)] if first_arrow else [])
         return ([(arrow if first_arrow else 0.0, at - gap),
                  (at + gap, length - arrow)], arrows, at)
 
     if 0.0 <= at <= length:
+        # out on the side it was put; from the middle, the way one reads
+        if abs(at - length / 2.0) > px / 2.0:
+            forward = at > length / 2.0
         at = length if forward else 0.0
     after = at >= length / 2.0
     inside = length >= front + least + 4.0 * px

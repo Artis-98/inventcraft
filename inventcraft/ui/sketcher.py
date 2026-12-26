@@ -299,6 +299,8 @@ class SketchEditor(QtCore.QObject):
         # reconsider what is being measured instead of placing the label
         self._dim_picks: List[Tuple[str, int]] = []
         self._dim_offset: Tuple[float, float] = (0.0, 0.0)
+        # and how far along its line the value is from the middle
+        self._dim_along = 0.0
         # whether a first dimension may scale the sketch, which the window
         # allows while there is no body yet
         self.autoscale = True
@@ -435,7 +437,7 @@ class SketchEditor(QtCore.QObject):
         for c in s.constraints.values():
             anchor = self._dimension_anchor(c) if c.is_dimension else None
             if anchor is not None:
-                off = self._square_offset(c)
+                off = self._value_step(c)
                 spots.append((anchor[0] + off[0], anchor[1] + off[1]))
         return [s.plane.to_3d(u, v) for u, v in spots]
 
@@ -1188,7 +1190,8 @@ class SketchEditor(QtCore.QObject):
             anchor = self._dimension_anchor(c)
             if anchor is None:
                 continue
-            pos = (anchor[0] + c.label_offset[0], anchor[1] + c.label_offset[1])
+            off = self._value_step(c)
+            pos = (anchor[0] + off[0], anchor[1] + off[1])
             if math.hypot(pos[0] - u, pos[1] - v) < tol:
                 return c.id
         return None
@@ -1277,7 +1280,7 @@ class SketchEditor(QtCore.QObject):
         anchor = self._dimension_anchor(c)
         if anchor is None:
             return None
-        off = self._square_offset(c)
+        off = self._value_step(c)
         return (anchor[0] + off[0], anchor[1] + off[1])
 
     def _dimension_text_box(self, text: str) -> dimlines.Text:
@@ -1492,8 +1495,7 @@ class SketchEditor(QtCore.QObject):
             self._retarget(self._dim_target, self._cursor)
             if self._dim_target.get("kind") == "angle":
                 self._retarget_angle(self._dim_target, self._cursor)
-            self._dim_offset = self._dimension_offset(self._dim_target,
-                                                      self._cursor)
+            self._place_value(self._dim_target, self._cursor)
         else:
             self._update_live()
         self._track_hover(u, v)
@@ -1746,10 +1748,12 @@ class SketchEditor(QtCore.QObject):
         if self._drag_dimension is not None:
             c = self.sketch.constraints.get(self._drag_dimension)
             if c is not None:
-                # slides perpendicular to what it measures, on the plane
+                # the line slides square to what it measures, and the
+                # value along the line, out past its ends too
                 target = {"kind": c.kind, "points": list(c.points),
                           "entities": list(c.entities), "current": c.value}
                 c.label_offset = self._dimension_offset(target, (u, v))
+                c.label_along = self._dimension_along(target, (u, v))
                 self.render()
             return
         if self._drag_point is not None and self.sketch is not None:
@@ -2373,7 +2377,7 @@ class SketchEditor(QtCore.QObject):
             return None
         return (
             {pid: (p.x, p.y) for pid, p in self.sketch.points.items()},
-            {cid: tuple(c.label_offset)
+            {cid: (*c.label_offset, c.label_along)
              for cid, c in self.sketch.constraints.items()},
         )
 
@@ -2387,10 +2391,11 @@ class SketchEditor(QtCore.QObject):
             p = self.sketch.points.get(pid)
             if p is None or abs(p.x - ox) > 1e-6 or abs(p.y - oy) > 1e-6:
                 return True
-        for cid, (lx, ly) in old_dims.items():
+        for cid, (lx, ly, along) in old_dims.items():
             c = self.sketch.constraints.get(cid)
             if (c is None or abs(c.label_offset[0] - lx) > 1e-6
-                    or abs(c.label_offset[1] - ly) > 1e-6):
+                    or abs(c.label_offset[1] - ly) > 1e-6
+                    or abs(c.label_along - along) > 1e-6):
                 return True
         return False
 
@@ -3579,7 +3584,7 @@ class SketchEditor(QtCore.QObject):
                     self._pending = []
                     self._dim_target = target
                     self._retarget(target, point)
-                    self._dim_offset = self._dimension_offset(target, point)
+                    self._place_value(target, point)
                     self.hint_changed.emit(self._dimension_hint(target))
                 else:
                     self._pending = []
@@ -3589,12 +3594,13 @@ class SketchEditor(QtCore.QObject):
                 return
 
             # a click clear of the geometry: put the label there
-            self._dim_offset = self._dimension_offset(self._dim_target, point)
+            self._place_value(self._dim_target, point)
             target = self._dim_target
             self._ask_value(
                 self._shown(target["kind"], target["current"]),
-                lambda text, t=target, off=self._dim_offset:
-                    self._apply_new_dimension(t, off, text),
+                lambda text, t=target, off=self._dim_offset,
+                along=self._dim_along:
+                    self._apply_new_dimension(t, off, text, along),
                 caption=self.DIMENSION_CAPTIONS.get(target["kind"],
                                                     "Distance"))
             self._dim_target = None
@@ -3623,7 +3629,7 @@ class SketchEditor(QtCore.QObject):
             self._pending = []
             self._dim_target = target
             self._retarget(target, point)
-            self._dim_offset = self._dimension_offset(target, point)
+            self._place_value(target, point)
             self.hint_changed.emit(self._dimension_hint(target))
 
     def _extra_dimension_pick(self, point):
@@ -3918,13 +3924,68 @@ class SketchEditor(QtCore.QObject):
                     "then click.")
         return "Move to place the dimension, then click to set it."
 
+    def _place_value(self, target: Dict[str, Any],
+                     cursor: Tuple[float, float]) -> None:
+        """The dimension being placed follows the cursor."""
+        self._dim_offset = self._dimension_offset(target, cursor)
+        self._dim_along = self._dimension_along(target, cursor)
+
+    def _measured_ends(self, kind: str, points):
+        """The two ends a linear dimension's line runs between, on what it
+        measures; None for the other kinds."""
+        s = self.sketch
+        if kind == "distance_pl":
+            return self._perpendicular_ends(points)
+        if kind not in ("distance", "distance_x", "distance_y"):
+            return None
+        a, b = (s.points[p] for p in points[:2])
+        if kind == "distance_x":
+            return (a.x, 0.0), (b.x, 0.0)
+        if kind == "distance_y":
+            return (0.0, a.y), (0.0, b.y)
+        return (a.x, a.y), (b.x, b.y)
+
+    def _dimension_along(self, target: Dict[str, Any],
+                         cursor: Tuple[float, float]) -> float:
+        """How far along its line the value goes from the middle, to stand
+        by the cursor.  Past an end it is drawn outside, as in Inventor."""
+        try:
+            ends = self._measured_ends(target["kind"], target["points"])
+        except (KeyError, IndexError):
+            return 0.0
+        if ends is None:
+            return 0.0
+        a, b = ends
+        way, length = dimlines._between(a, b)
+        if length < 1e-9:
+            return 0.0
+        return ((cursor[0] - (a[0] + b[0]) / 2.0) * way[0]
+                + (cursor[1] - (a[1] + b[1]) / 2.0) * way[1])
+
+    def _value_step(self, c: Constraint) -> Tuple[float, float]:
+        """From a dimension's anchor to its value: out to its line, and
+        along that."""
+        off = self._square_offset(c)
+        if not c.label_along:
+            return off
+        try:
+            ends = self._measured_ends(c.kind, c.points)
+        except (KeyError, IndexError):
+            return off
+        if ends is None:
+            return off
+        way = dimlines._between(*ends)[0]
+        return (off[0] + way[0] * c.label_along,
+                off[1] + way[1] * c.label_along)
+
     def _dimension_offset(self, target: Dict[str, Any],
                           cursor: Tuple[float, float]) -> Tuple[float, float]:
         """Where the label goes, constrained to the sketch plane.
 
-        A linear dimension only slides perpendicular to the line it measures,
-        which is what keeps the witness lines square; a diameter follows the
-        cursor radially out from the centre.
+        A linear dimension's line only slides perpendicular to what it
+        measures, which is what keeps the witness lines square (its value
+        goes along the line too: ``_dimension_along``); a diameter follows
+        the cursor radially out from the centre.
         """
         s = self.sketch
         try:
@@ -4008,16 +4069,18 @@ class SketchEditor(QtCore.QObject):
         return (dx / length, dy / length)
 
     def _apply_new_dimension(self, target: Dict[str, Any],
-                             offset: Tuple[float, float], text: str) -> None:
+                             offset: Tuple[float, float], text: str,
+                             along: float = 0.0) -> None:
         factor = self._autoscale_factor(target, text)
         if factor is not None:
-            self._apply_scaled_dimension(target, offset, text, factor)
+            self._apply_scaled_dimension(target, offset, text, factor, along)
             return
         cid = self._add_dimension(target["kind"], target["points"],
                                   target["entities"], target["current"], text,
                                   flip=bool(target.get("flip")))
         if cid is not None:
             self.sketch.constraints[cid].label_offset = offset
+            self.sketch.constraints[cid].label_along = along
             self._touch()
 
     # dimensions that are a length, the kind a first one can size a sketch by
@@ -4072,10 +4135,11 @@ class SketchEditor(QtCore.QObject):
         for c in s.constraints.values():
             c.label_offset = (c.label_offset[0] * factor,
                               c.label_offset[1] * factor)
+            c.label_along *= factor
 
     def _apply_scaled_dimension(self, target: Dict[str, Any],
                                 offset: Tuple[float, float], text: str,
-                                factor: float) -> None:
+                                factor: float, along: float = 0.0) -> None:
         """Scale the sketch to its first dimension, then put that on."""
         self.begin_change()              # one undo takes both back
         self._scale_sketch(factor)
@@ -4090,6 +4154,7 @@ class SketchEditor(QtCore.QObject):
         self.discard_change()            # the dimension's own step
         self.sketch.constraints[cid].label_offset = (offset[0] * factor,
                                                      offset[1] * factor)
+        self.sketch.constraints[cid].label_along = along * factor
         self._touch()
         self.viewport.fit_all()
         self.viewport.refresh_grid()
@@ -5438,6 +5503,10 @@ class SketchEditor(QtCore.QObject):
             reach = self.LABEL_CLEARANCE * px
             off = (out[0] * reach, out[1] * reach)
             wanted = (anchor[0] + off[0], anchor[1] + off[1])
+        if c.label_along:
+            way = dimlines._between(*self._measured_ends(c.kind, c.points))[0]
+            wanted = (wanted[0] + way[0] * c.label_along,
+                      wanted[1] + way[1] * c.label_along)
         # A horizontal or vertical dimension is not drawn along the line
         # between the two points - it is drawn along the axis it
         # measures, with the witness lines running out to meet it.
@@ -5802,7 +5871,8 @@ class SketchEditor(QtCore.QObject):
                            points=list(target["points"]),
                            entities=list(target["entities"]),
                            value=target["current"],
-                           flip=bool(target.get("flip")))
+                           flip=bool(target.get("flip")),
+                           label_along=self._dim_along)
         self._render_dimension(ghost, self._dim_offset, preview=True)
 
     def _preview_circle(self, centre, radius, colour) -> None:

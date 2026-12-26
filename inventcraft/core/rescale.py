@@ -58,6 +58,7 @@ def _scale_sketch(sketch: Any, old: str, new: str, f: float) -> None:
         entity.radius *= f
     for c in sketch.constraints.values():
         c.label_offset = (c.label_offset[0] * f, c.label_offset[1] * f)
+        c.label_along *= f
         if not c.is_dimension or c.kind == "angle":
             continue
         c.value *= f
