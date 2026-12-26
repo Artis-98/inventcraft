@@ -1,6 +1,13 @@
 {
   "name": "Čeština",
   "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Počáteční rovina, pracovní rovina nebo plocha, podle které se dělí, nebo ji či rovinnou plochu součásti vyberte tlačítkem vedle",
+"Select tool": "Vybrat nástroj",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Rozdělí plochy nebo těleso na dvě podle roviny, plochy nebo rovinné stěny",
+"%s: the surface %s is gone": "%s: plocha %s už neexistuje",
+"%s: the surface does not cross those faces": "%s: plocha tyto plochy neprotíná",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s: plocha nesahá přes celé těleso; prodlužte ji za strany",
+"the surface could not be crossed with the faces": "plochu se nepodařilo protnout s plochami",
 "Lean faces so a moulded part comes out: from a fixed plane, or about fixed edges": "Zkosí plochy, aby součást vyšla z formy: od pevné roviny nebo kolem pevných hran",
 "Fixed Plane - the faces turn where the plane crosses them, which stays as it is": "Pevná rovina - plochy se otáčejí tam, kde je rovina protíná, a tam se nic nemění",
 "Fixed Edge - the faces turn about the edges picked, which stay where they are": "Pevná hrana - plochy se otáčejí kolem vybraných hran, které zůstanou na místě",

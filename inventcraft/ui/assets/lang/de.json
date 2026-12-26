@@ -1,6 +1,13 @@
 {
 "name": "Deutsch",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Eine Ursprungsebene, eine Arbeitsebene oder eine Fläche zum Teilen, oder eine davon oder eine ebene Fläche des Teils mit der Schaltfläche daneben wählen",
+"Select tool": "Werkzeug wählen",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Teilt Flächen oder schneidet einen Körper entzwei, an einer Ebene, einer Fläche oder einer ebenen Seite",
+"%s: the surface %s is gone": "%s: die Fläche %s fehlt",
+"%s: the surface does not cross those faces": "%s: die Fläche schneidet diese Flächen nicht",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s: die Fläche reicht nicht ganz durch den Körper; über die Seiten hinaus verlängern",
+"the surface could not be crossed with the faces": "die Fläche ließ sich nicht mit den Flächen schneiden",
 "Lean faces so a moulded part comes out: from a fixed plane, or about fixed edges": "Flächen neigen, damit das Teil aus der Form kommt: von einer festen Ebene oder um feste Kanten",
 "Fixed Plane - the faces turn where the plane crosses them, which stays as it is": "Feste Ebene - die Flächen drehen sich, wo die Ebene sie schneidet; dort bleibt alles gleich",
 "Fixed Edge - the faces turn about the edges picked, which stay where they are": "Feste Kante - die Flächen drehen sich um die gewählten Kanten, die an Ort bleiben",

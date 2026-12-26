@@ -828,8 +828,8 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(
             lambda: self.new_feature(CombineFeature))
         panel.add_small("split", "Split",
-                        "Split faces, or cut a solid in two, along a plane "
-                        "or a flat face").clicked.connect(
+                        "Split faces, or cut a solid in two, along a plane, "
+                        "a surface or a flat face").clicked.connect(
             lambda: self.new_feature(SplitFeature))
         panel.add_small("direct_edit", "Direct",
                         "Move, rotate, size or delete faces of any solid, an "

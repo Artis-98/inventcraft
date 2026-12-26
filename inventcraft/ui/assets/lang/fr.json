@@ -1,6 +1,13 @@
 {
 "name": "Français",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Un plan d'origine, un plan de construction ou une surface suivant lesquels couper, ou choisissez-en un, ou une face plane de la pièce, avec le bouton à côté",
+"Select tool": "Sélectionner l'outil",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Divise des faces, ou coupe un solide en deux, suivant un plan, une surface ou une face plane",
+"%s: the surface %s is gone": "%s : la surface %s n'existe plus",
+"%s: the surface does not cross those faces": "%s : la surface ne coupe pas ces faces",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s : la surface ne traverse pas tout le solide ; prolongez-la au-delà des côtés",
+"the surface could not be crossed with the faces": "la surface n'a pas pu être croisée avec les faces",
 "Lean faces so a moulded part comes out: from a fixed plane, or about fixed edges": "Incline des faces pour démouler la pièce : depuis un plan fixe ou autour d'arêtes fixes",
 "Fixed Plane - the faces turn where the plane crosses them, which stays as it is": "Plan fixe - les faces tournent là où le plan les coupe, et rien n'y change",
 "Fixed Edge - the faces turn about the edges picked, which stay where they are": "Arête fixe - les faces tournent autour des arêtes choisies, qui restent en place",

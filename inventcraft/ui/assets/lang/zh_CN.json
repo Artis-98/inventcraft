@@ -1,6 +1,13 @@
 {
 "name": "中文（简体）",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "用于分割的原始平面、工作平面或曲面，也可用旁边的按钮选取它们或零件的平面",
+"Select tool": "选择工具",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "沿平面、曲面或平的面分割面，或将实体一分为二",
+"%s: the surface %s is gone": "%s：曲面 %s 已不存在",
+"%s: the surface does not cross those faces": "%s：曲面未与这些面相交",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s：曲面未完全穿过实体；请将其延伸到侧面之外",
+"the surface could not be crossed with the faces": "曲面无法与这些面求交",
 "Lean faces so a moulded part comes out: from a fixed plane, or about fixed edges": "倾斜面以便零件脱模：从固定平面开始，或绕固定边",
 "Fixed Plane - the faces turn where the plane crosses them, which stays as it is": "固定平面 - 面在与平面相交处转动，该处保持不变",
 "Fixed Edge - the faces turn about the edges picked, which stay where they are": "固定边 - 面绕所选边转动，边保持不动",

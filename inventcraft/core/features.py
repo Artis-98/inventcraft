@@ -4866,10 +4866,12 @@ class CombineFeature(Feature):
 
 @dataclass
 class SplitFeature(Feature):
-    """Inventor's Split: faces, or whole solids, cut along a plane.
+    """Inventor's Split: faces, or whole solids, cut along a plane or a
+    surface.
 
     The tool is an origin or work plane by name, or a flat face of the part
-    picked in the view, which wins when there is one.  Split Faces leaves
+    picked in the view, which wins when there is one, or a surface of the
+    part by name, which wins over both: a mould's parting surface.  Split Faces leaves
     the solid whole with the picked faces, or all of them, divided where
     the plane crosses them, ready to be coloured or drafted apart.  Split
     Solid cuts each chosen solid in two; the half on the side the plane
@@ -4882,6 +4884,7 @@ class SplitFeature(Feature):
     mode: str = "solid"              # solid / faces
     plane: str = "XY"
     tool: RefSet = field(default_factory=RefSet)      # a flat face
+    surface: str = ""                                 # a surface's name
     faces: RefSet = field(default_factory=RefSet)     # for Split Faces
     all_faces: bool = False
     solids: List[str] = field(default_factory=list)   # empty: every one
@@ -4907,16 +4910,24 @@ class SplitFeature(Feature):
 
     def build(self, ctx: BuildContext) -> None:
         ctx.require_shape(self.name)
-        origin, normal = self.tool_plane(ctx)
+        surface, origin, normal = None, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        if self.surface:
+            held = ctx.quilt(self.surface)
+            if held is None or not held.valid:
+                raise FeatureError("%s: the surface %s is gone"
+                                   % (self.name, self.surface))
+            surface = held.shape
+        else:
+            origin, normal = self.tool_plane(ctx)
         try:
             if self.mode == "faces":
-                self._split_faces(ctx, origin, normal)
+                self._split_faces(ctx, origin, normal, surface)
             else:
-                self._split_solids(ctx, origin, normal)
+                self._split_solids(ctx, origin, normal, surface)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
-    def _split_faces(self, ctx, origin, normal) -> None:
+    def _split_faces(self, ctx, origin, normal, surface) -> None:
         if self.all_faces:
             owners = list(ctx.live)
             chosen = {id(b): kernel.faces(b.shape) for b in owners}
@@ -4938,13 +4949,15 @@ class SplitFeature(Feature):
         cut = 0
         for body in owners:
             body.shape, lines = kernel.split_faces(
-                body.shape, chosen[id(body)], origin, normal)
+                body.shape, chosen[id(body)], origin, normal, surface)
             cut += lines
         if not cut:
-            raise FeatureError("%s: the plane does not cross those faces"
-                               % self.name)
+            raise FeatureError((
+                "%s: the surface does not cross those faces" if surface
+                is not None else "%s: the plane does not cross those faces")
+                % self.name)
 
-    def _split_solids(self, ctx, origin, normal) -> None:
+    def _split_solids(self, ctx, origin, normal, surface) -> None:
         wanted = set(self.solids)
         targets = [b for b in ctx.live if not wanted or b.name in wanted]
         if wanted and not targets:
@@ -4952,7 +4965,12 @@ class SplitFeature(Feature):
                                % self.name)
         split = 0
         for body in targets:
-            pieces = kernel.split_solid(body.shape, origin, normal)
+            if surface is not None:
+                from .surfaces import halves
+                front, back = halves(body.shape, surface)
+                pieces = front + back
+            else:
+                pieces = kernel.split_solid(body.shape, origin, normal)
             if len(pieces) < 2:
                 continue
             split += 1
@@ -4961,8 +4979,9 @@ class SplitFeature(Feature):
                     c = kernel.shape_centre(piece)
                     return sum((c[i] - origin[i]) * normal[i]
                                for i in range(3))
-                kept = [p for p in pieces
-                        if (side(p) > 0) == (self.keep == "front")]
+                kept = [p for p in pieces if (
+                    any(p is f for f in front) if surface is not None
+                    else side(p) > 0) == (self.keep == "front")]
                 if not kept:
                     continue
                 # what is left of it stays this body, all in one
@@ -4973,15 +4992,17 @@ class SplitFeature(Feature):
             for piece in pieces[1:]:
                 ctx.bodies.append(Body(ctx.next_name(), piece))
         if not split:
-            raise FeatureError("%s: the plane does not cross the solid"
-                               % self.name)
+            raise FeatureError((
+                "%s: the surface does not reach right across the solid; "
+                "extend it past the sides" if surface is not None else
+                "%s: the plane does not cross the solid") % self.name)
 
     def summary(self) -> str:
         what = ("all faces" if self.all_faces else
                 "%d face(s)" % len(self.faces)) if self.mode == "faces" \
             else ("solids %s" % ", ".join(self.solids) if self.solids
                   else "the solid")
-        tool = "a face" if len(self.tool) else self.plane
+        tool = self.surface or ("a face" if len(self.tool) else self.plane)
         kept = {"front": ", keeping the side it faces",
                 "back": ", keeping the other side"}.get(
             self.keep, "") if self.mode != "faces" else ""
@@ -4991,13 +5012,15 @@ class SplitFeature(Feature):
         return {"mode": self.mode, "plane": self.plane,
                 "tool": self.tool.to_list(), "faces": self.faces.to_list(),
                 "all_faces": self.all_faces, "solids": list(self.solids),
-                "keep": self.keep}
+                "keep": self.keep,
+                **({"surface": self.surface} if self.surface else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.mode = "faces" if data.get("mode") == "faces" else "solid"
         self.keep = data.get("keep") if data.get("keep") in (
             "front", "back") else "both"
         self.plane = str(data.get("plane", "XY"))
+        self.surface = str(data.get("surface") or "")
         self.tool = RefSet.from_list(data.get("tool", []))
         self.faces = RefSet.from_list(data.get("faces", []))
         self.all_faces = bool(data.get("all_faces", False))

@@ -4189,23 +4189,28 @@ def _solid_of(shape: TopoDS_Shape) -> TopoDS_Shape:
 
 
 def split_faces(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
-                origin: Sequence[float],
-                normal: Sequence[float]) -> Tuple[TopoDS_Shape, int]:
-    """The shape with these faces split where the plane crosses them, and
-    how many lines were cut.  The solid itself is one piece still."""
+                origin: Sequence[float], normal: Sequence[float],
+                surface: Optional[TopoDS_Shape] = None
+                ) -> Tuple[TopoDS_Shape, int]:
+    """The shape with these faces split where the plane crosses them, or
+    ``surface`` when there is one, and how many lines were cut.  The solid
+    itself is one piece still."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
     from OCP.BRepFeat import BRepFeat_SplitShape
     from OCP.TopTools import TopTools_SequenceOfShape
 
     if not faces:
         return shape, 0
-    plane = gp_Pln(pnt(origin), direction(normal))
+    plane = surface if surface is not None else gp_Pln(
+        pnt(origin), direction(normal))
     section = BRepAlgoAPI_Section(compound(list(faces)), plane, False)
     section.ComputePCurveOn1(True)
     section.Approximation(True)
     section.Build()
     if not section.IsDone():
-        raise KernelError("the plane could not be crossed with the faces")
+        raise KernelError("the surface could not be crossed with the faces"
+                          if surface is not None else
+                          "the plane could not be crossed with the faces")
     cuts = explore(section.Shape(), TopAbs_EDGE)
     if not cuts:
         return shape, 0
