@@ -510,6 +510,13 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.autoproject_box.setChecked(self.prefs.sketch_autoproject)
         outer.addWidget(self.autoproject_box)
         outer.addWidget(self.look_at_box)
+        self.ask_leaving_box = QtWidgets.QCheckBox(
+            "Ask before finishing a sketch to save or close")
+        self.ask_leaving_box.setToolTip(
+            "Off: the sketch is finished without asking, and the document "
+            "is saved or closed")
+        self.ask_leaving_box.setChecked(self.prefs.ask_leaving_sketch)
+        outer.addWidget(self.ask_leaving_box)
         self.look_behavior = QtWidgets.QComboBox()
         self.look_behavior.addItems(["Perform Minimum Rotation", "Align with Local Coordinate System"])
         self.look_behavior.setCurrentIndex(0 if self.prefs.sketch_minimum_rotation else 1)
@@ -882,6 +889,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_auto = {kind: box.isChecked()
                                   for kind, box in self.auto_boxes.items()}
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
+        self.prefs.ask_leaving_sketch = self.ask_leaving_box.isChecked()
         self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0
         from . import shortcuts

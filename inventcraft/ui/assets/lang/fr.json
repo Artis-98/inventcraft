@@ -1,6 +1,13 @@
 {
 "name": "Français",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Le document ne peut pas être enregistré ni fermé pendant la modification d'une esquisse. Terminer l'esquisse et continuer ?",
+"Always show this message": "Toujours afficher ce message",
+"Prompt only once per operation": "Demander une seule fois par opération",
+"Do not show this message again this session": "Ne plus afficher ce message pendant cette session",
+"Do not show this message again ever": "Ne plus jamais afficher ce message",
+"Ask before finishing a sketch to save or close": "Demander avant de terminer une esquisse pour enregistrer ou fermer",
+"Off: the sketch is finished without asking, and the document is saved or closed": "Désactivé : l'esquisse est terminée sans demander, et le document est enregistré ou fermé",
 "Add": "Ajouter",
 "All": "Tout",
 "Arc": "Arc",

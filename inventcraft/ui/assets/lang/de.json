@@ -1,6 +1,13 @@
 {
 "name": "Deutsch",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Das Dokument kann nicht gespeichert oder geschlossen werden, solange eine Skizze bearbeitet wird. Skizze fertigstellen und fortfahren?",
+"Always show this message": "Diese Meldung immer anzeigen",
+"Prompt only once per operation": "Nur einmal pro Vorgang fragen",
+"Do not show this message again this session": "In dieser Sitzung nicht mehr anzeigen",
+"Do not show this message again ever": "Nie mehr anzeigen",
+"Ask before finishing a sketch to save or close": "Vor dem Fertigstellen einer Skizze zum Speichern oder Schließen fragen",
+"Off: the sketch is finished without asking, and the document is saved or closed": "Aus: Die Skizze wird ohne Nachfrage fertiggestellt und das Dokument gespeichert oder geschlossen",
 "Add": "Hinzufügen",
 "All": "Alle",
 "Arc": "Bogen",

@@ -1,6 +1,13 @@
 {
 "name": "Polski",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Nie można zapisać ani zamknąć dokumentu podczas edycji szkicu. Zakończyć szkic i kontynuować?",
+"Always show this message": "Zawsze pokazuj ten komunikat",
+"Prompt only once per operation": "Pytaj tylko raz na operację",
+"Do not show this message again this session": "Nie pokazuj ponownie w tej sesji",
+"Do not show this message again ever": "Nigdy więcej nie pokazuj",
+"Ask before finishing a sketch to save or close": "Pytaj przed zakończeniem szkicu przy zapisie lub zamykaniu",
+"Off: the sketch is finished without asking, and the document is saved or closed": "Wyłączone: szkic jest kończony bez pytania, a dokument zapisywany lub zamykany",
 "Add": "Dodaj",
 "All": "Wszystko",
 "Arc": "Łuk",
