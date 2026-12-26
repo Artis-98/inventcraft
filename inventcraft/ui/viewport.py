@@ -5934,11 +5934,50 @@ class Viewport(QtWidgets.QWidget):
         self._turntable_drag = self.turntable_wanted()
         if self._turntable_drag:
             self.level_camera()
-        elif self._pivot is not None:
-            self._pivot_from = QtCore.QPoint(pos)
-            self.view.Rotate(0.0, 0.0, 0.0, *self._pivot, True)
         else:
-            self.view.StartRotation(*self._px(pos.x(), pos.y()))
+            # the view and the point it turns about, both as they are now:
+            # the whole drag is one turn from here
+            self._free_from = (pos, self.camera_state(),
+                               self._pivot or self._gravity_point())
+
+    def _gravity_point(self) -> Tuple[float, float, float]:
+        """The middle of what is shown, which the free orbit turns about."""
+        try:
+            point = self.view.GravityPoint()
+            return (point.X(), point.Y(), point.Z())
+        except Exception:
+            return self._orbit_centre()
+
+    def free_orbit(self, pos: QtCore.QPoint) -> None:
+        """Turn the view with the drag, about any axis.
+
+        One turn, about the line on the screen square to the drag, so the
+        same drag back undoes it whatever way it went.  Taken as a turn
+        across and then one up, as OCCT does, going back runs the two in
+        the wrong order, and a slanting drag there and back ends up leaning.
+        """
+        start, state, pivot = self._free_from or (None, None, None)
+        now = self.camera_state()
+        if state is None or now is None:
+            return
+        # a drag right across the window is half a turn
+        across = (pos.x() - start.x()) * math.pi / max(1, self.width())
+        down = (pos.y() - start.y()) * math.pi / max(1, self.height())
+        angle = math.hypot(across, down)
+        eye, centre, up = state[:3]
+        if angle > 1e-12:
+            forward = _unit3([centre[i] - eye[i] for i in range(3)])
+            right = _unit3(_cross3(forward, up))
+            top = _cross3(right, forward)
+            axis = _unit3([top[i] * across + right[i] * down
+                           for i in range(3)])
+            eye = _rotate_about(eye, pivot, axis, -angle)
+            centre = _rotate_about(centre, pivot, axis, -angle)
+            up = _rotate_about(up, (0.0, 0.0, 0.0), axis, -angle)
+        # the wheel may have zoomed since the drag began
+        self._set_camera(eye, centre, up, now[3])
+
+    _free_from: Optional[Tuple] = None
 
     # -- turning about the point under the cursor ----------------------------
 
@@ -5977,14 +6016,6 @@ class Viewport(QtWidgets.QWidget):
         except Exception:                               # noqa: BLE001
             pass
         return None
-
-    def _turn_about_pivot(self, pos: QtCore.QPoint) -> None:
-        """The free orbit about the held point, as far as the cursor has
-        come since the press: back where it began, so is the view."""
-        self.view.Rotate(
-            (pos.x() - self._pivot_from.x()) * math.pi / max(1, self.width()),
-            (self._pivot_from.y() - pos.y()) * math.pi / max(1, self.height()),
-            0.0, *self._pivot, False)
 
     def _show_pivot(self, point) -> None:
         self._drop_pivot_mark()
@@ -6438,10 +6469,8 @@ class Viewport(QtWidgets.QWidget):
                 if getattr(self, "_nav_kind", "pan") == "orbit":
                     if self._turntable_drag:
                         self.turntable(dx, dy)
-                    elif self._pivot is not None:
-                        self._turn_about_pivot(pos)
                     else:
-                        self.view.Rotation(*self._px(pos.x(), pos.y()))
+                        self.free_orbit(pos)
                 elif self._nav_kind == "zoom":
                     # up zooms in, down zooms out, about the view's middle
                     if dy:
