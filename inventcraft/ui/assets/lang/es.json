@@ -1,6 +1,13 @@
 {
 "name": "Español",
 "strings": {
+"%s: it removes nothing, there is no material where it goes; try the other direction": "%s: no elimina nada, no hay material por donde pasa; pruebe la otra dirección",
+"%s: the angle cannot be more than 360 degrees": "%s: el ángulo no puede superar los 360 grados",
+"%s: the counterbore has to be wider than the hole": "%s: el refrentado debe ser más ancho que el agujero",
+"%s: the countersink has to be wider than the hole": "%s: el avellanado debe ser más ancho que el agujero",
+"%s: with that taper its side runs alongside %s, so it never meets it": "%s: con ese ángulo de salida el lado es paralelo a %s, así que nunca se encuentran",
+"Right through everything, the way Direction points": "Atraviesa todo, en el sentido indicado en Dirección",
+"Symmetric - right through, both ways from the sketch": "Simétrico - pasante, en ambos sentidos desde el boceto",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "El documento no se puede guardar ni cerrar mientras se edita un boceto. ¿Terminar el boceto y continuar?",
 "Always show this message": "Mostrar siempre este mensaje",
 "Prompt only once per operation": "Preguntar solo una vez por operación",
@@ -921,7 +928,6 @@
 "Name this face, for rules and for constraints in an assembly": "Dar nombre a esta cara, para reglas y para restricciones en un ensamblaje",
 "New part. Start a sketch on a plane, or drop in a primitive.": "Pieza nueva. Cree un boceto en un plano, o inserte una primitiva.",
 "Run it (F5 or Ctrl+Enter) and whatever it logs appears here.": "Ejecútelo (F5 o Ctrl+Intro) y lo que registre aparecerá aquí.",
-"Through All runs both ways, so there is no direction to pick": "Por todo va en ambos sentidos, así que no hay dirección que elegir",
 "Pick what the plane is made from again: a face, lines, points": "Volver a elegir de qué se hace el plano: una cara, líneas, puntos",
 "Rectangle, two point centre: click the centre, then a corner.": "Rectángulo, dos puntos desde el centro: haga clic en el centro, y después en una esquina.",
 "Nothing opened yet. Start a new part, or open an existing one.": "Aún no hay nada abierto. Cree una pieza nueva, o abra una existente.",

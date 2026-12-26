@@ -1,6 +1,13 @@
 {
 "name": "Français",
 "strings": {
+"%s: it removes nothing, there is no material where it goes; try the other direction": "%s : rien n'est enlevé, il n'y a pas de matière à cet endroit ; essayez l'autre direction",
+"%s: the angle cannot be more than 360 degrees": "%s : l'angle ne peut pas dépasser 360 degrés",
+"%s: the counterbore has to be wider than the hole": "%s : le lamage doit être plus large que le perçage",
+"%s: the countersink has to be wider than the hole": "%s : le fraisage doit être plus large que le perçage",
+"%s: with that taper its side runs alongside %s, so it never meets it": "%s : avec cette dépouille, le côté est parallèle à %s et ne le rencontre jamais",
+"Right through everything, the way Direction points": "À travers tout, dans le sens indiqué par Direction",
+"Symmetric - right through, both ways from the sketch": "Symétrique - de part en part, dans les deux sens depuis l'esquisse",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Le document ne peut pas être enregistré ni fermé pendant la modification d'une esquisse. Terminer l'esquisse et continuer ?",
 "Always show this message": "Toujours afficher ce message",
 "Prompt only once per operation": "Demander une seule fois par opération",
@@ -921,7 +928,6 @@
 "Name this face, for rules and for constraints in an assembly": "Nommer cette face, pour les règles et les contraintes d'un ensemble",
 "New part. Start a sketch on a plane, or drop in a primitive.": "Nouvelle pièce. Créez une esquisse sur un plan, ou insérez une primitive.",
 "Run it (F5 or Ctrl+Enter) and whatever it logs appears here.": "Exécutez-le (F5 ou Ctrl+Entrée) et tout ce qu'il journalise apparaît ici.",
-"Through All runs both ways, so there is no direction to pick": "À travers tout va dans les deux sens, il n'y a donc pas de direction à choisir",
 "Pick what the plane is made from again: a face, lines, points": "Choisir à nouveau ce qui définit le plan : une face, des lignes, des points",
 "Rectangle, two point centre: click the centre, then a corner.": "Rectangle, deux points au centre : cliquez le centre, puis un coin.",
 "Nothing opened yet. Start a new part, or open an existing one.": "Rien d'ouvert pour l'instant. Créez une nouvelle pièce, ou ouvrez-en une existante.",

@@ -1,6 +1,13 @@
 {
 "name": "日本語",
 "strings": {
+"%s: it removes nothing, there is no material where it goes; try the other direction": "%s: 通る場所に材料がないため、何も削除されません。逆方向を試してください",
+"%s: the angle cannot be more than 360 degrees": "%s: 角度は 360 度を超えられません",
+"%s: the counterbore has to be wider than the hole": "%s: ザグリは穴より大きくする必要があります",
+"%s: the countersink has to be wider than the hole": "%s: 皿ザグリは穴より大きくする必要があります",
+"%s: with that taper its side runs alongside %s, so it never meets it": "%s: このテーパーでは側面が %s と平行になり、交わりません",
+"Right through everything, the way Direction points": "方向で選んだ向きにすべて貫通します",
+"Symmetric - right through, both ways from the sketch": "対称 - スケッチから両方向に貫通",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "スケッチの編集中はドキュメントを保存したり閉じたりできません。スケッチを終了して続行しますか?",
 "Always show this message": "このメッセージを常に表示",
 "Prompt only once per operation": "操作ごとに 1 回だけ確認",
@@ -921,7 +928,6 @@
 "Name this face, for rules and for constraints in an assembly": "ルールとアセンブリ拘束のためにこの面に名前を付ける",
 "New part. Start a sketch on a plane, or drop in a primitive.": "新しい部品です。平面でスケッチを開始するか、プリミティブを配置します。",
 "Run it (F5 or Ctrl+Enter) and whatever it logs appears here.": "実行 (F5 または Ctrl+Enter) すると、出力がここに表示されます。",
-"Through All runs both ways, so there is no direction to pick": "すべて貫通は両方向なので、方向の選択はありません",
 "Pick what the plane is made from again: a face, lines, points": "平面の作成元を選び直す: 面、線、点",
 "Rectangle, two point centre: click the centre, then a corner.": "長方形（中心と 2 点）: 中心をクリックし、次に角をクリックします。",
 "Nothing opened yet. Start a new part, or open an existing one.": "まだ何も開いていません。新しい部品を開始するか、既存の部品を開きます。",
