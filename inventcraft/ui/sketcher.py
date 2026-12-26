@@ -19,6 +19,7 @@ from OCP.Aspect import Aspect_TypeOfMarker
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
                                 BRepBuilderAPI_MakePolygon)
 
+from ..core import settle as settling
 from ..core import kernel
 from ..core import units as unitlib
 from ..core.params import ExpressionError, ParameterTable, evaluate
@@ -1376,6 +1377,12 @@ class SketchEditor(QtCore.QObject):
         self.sketch.solve(scope)
         self.status_changed.emit(self._status_text())
 
+    def settle(self, cid: int) -> None:
+        """Solve with one constraint new, or its value: what it was put on
+        first stays, and the rest comes to it."""
+        self.sketch.settle(cid, self.params.scope() if self.params else {})
+        self.status_changed.emit(self._status_text())
+
     def _status_text(self) -> str:
         if self.sketch is None:
             return ""
@@ -1980,7 +1987,7 @@ class SketchEditor(QtCore.QObject):
         except ExpressionError as exc:
             self._complain("That is not a valid value: %s" % exc)
             return
-        self.solve()
+        self.settle(cid)
         if self.sketch.solve_message.startswith("over"):
             c.value, c.expression = before
             self.solve()
@@ -3663,7 +3670,12 @@ class SketchEditor(QtCore.QObject):
 
         if kinds == ["entity"]:
             ent = s.entities[self._pending[0][1]]
-            if ent.kind in ("circle", "arc"):
+            if ent.kind == "arc":
+                # a fillet is known by its radius
+                return {"kind": "radius", "points": [],
+                        "entities": [ent.id], "axial": False,
+                        "current": ent.radius}
+            if ent.kind == "circle":
                 return {"kind": "diameter", "points": [],
                         "entities": [ent.id], "axial": False,
                         "current": ent.radius * 2.0}
@@ -3896,6 +3908,7 @@ class SketchEditor(QtCore.QObject):
 
     DIMENSION_CAPTIONS = {
         "diameter": "Diameter",
+        "radius": "Radius",
         "angle": "Angle",
         "distance_x": "Horizontal",
         "distance_y": "Vertical",
@@ -3928,7 +3941,7 @@ class SketchEditor(QtCore.QObject):
         """
         s = self.sketch
         try:
-            if target["kind"] == "diameter":
+            if target["kind"] in ("diameter", "radius"):
                 ent = s.entities[target["entities"][0]]
                 centre = s.points[ent.points[0]]
                 dx, dy = cursor[0] - centre.x, cursor[1] - centre.y
@@ -4108,11 +4121,15 @@ class SketchEditor(QtCore.QObject):
             self._complain("That is not a valid value: %s" % exc)
             return None
 
+        if settling.repeated(self.sketch, kind, points, entities):
+            self.discard_change()
+            self._complain("The sketch already has that dimension.")
+            return None
         cid = self.sketch.add_constraint(kind, points=list(points or []),
                                          entities=list(entities or []),
                                          value=value, expression=expression)
         self.sketch.constraints[cid].flip = flip
-        self.solve()
+        self.settle(cid)
         if self.sketch.solve_message.startswith("over"):
             self.sketch.remove_constraint(cid)
             self.solve()
@@ -4212,7 +4229,8 @@ class SketchEditor(QtCore.QObject):
         "coincident": ("two points, or a point and a line", 0, 2),
         "midpoint": ("a point and a line", 1, 1),
         "point_on": ("a point and an edge", 1, 1),
-        "symmetric": ("two points and a mirror line", 1, 2),
+        "symmetric": ("two points, or two lines or circles, and then the "
+                      "mirror line", 1, 2),
         "ground": ("geometry to ground", 0, 0),
     }
 
@@ -4261,6 +4279,8 @@ class SketchEditor(QtCore.QObject):
             # lands on it.  Taking only the first left the tool armed and
             # silent for half of what it was asked to do.
             return points >= 2 or (points >= 1 and entities >= 1)
+        if kind == "symmetric" and not points:
+            return entities >= 3
         if need_points and need_entities:
             return entities >= need_entities and points >= need_points
         if need_points:
@@ -4288,17 +4308,27 @@ class SketchEditor(QtCore.QObject):
         ents = list(self.selected_entities)
         pts = list(self.selected_points)
         before = s.to_dict()
+        had, was = set(s.constraints), settling.sizes(s)
+        again = 0
+
+        def put(what, points=(), entities=()) -> None:
+            nonlocal again
+            if settling.repeated(s, what, points, entities):
+                again += 1
+            else:
+                s.add_constraint(what, points=list(points),
+                                 entities=list(entities))
 
         try:
             if kind in ("horizontal", "vertical"):
                 lines = [e for e in ents if s.entities[e].kind == "line"]
                 if lines:
                     for e in lines:
-                        s.add_constraint(kind, entities=[e])
+                        put(kind, entities=[e])
                 elif len(pts) >= 2:
                     # every point levelled with the first one picked
                     for p in pts[1:]:
-                        s.add_constraint(kind, points=[pts[0], p])
+                        put(kind, points=[pts[0], p])
                 else:
                     self._complain("Select a line, or two points.")
                     return
@@ -4308,11 +4338,11 @@ class SketchEditor(QtCore.QObject):
                     self._complain("Select two pieces of geometry first.")
                     return
                 for e in ents[1:]:
-                    s.add_constraint(kind, entities=[ents[0], e])
+                    put(kind, entities=[ents[0], e])
             elif kind == "coincident":
                 if len(pts) >= 2:
                     for p in pts[1:]:
-                        s.add_constraint("coincident", points=[pts[0], p])
+                        put("coincident", points=[pts[0], p])
                 elif len(pts) == 1 and ents:
                     # A point against a curve is point_on, which is the same
                     # thing Inventor calls Coincident when one side is an
@@ -4321,11 +4351,9 @@ class SketchEditor(QtCore.QObject):
                     # reach for when centring a rib or a hole on a face.
                     for e in ents:
                         if e in self._midpoint_picks:
-                            s.add_constraint("midpoint", points=[pts[0]],
-                                             entities=[e])
+                            put("midpoint", points=[pts[0]], entities=[e])
                         else:
-                            s.add_constraint("point_on", points=[pts[0]],
-                                             entities=[e])
+                            put("point_on", points=[pts[0]], entities=[e])
                 else:
                     self._complain(
                         "Select two points, or a point and a line.")
@@ -4334,17 +4362,23 @@ class SketchEditor(QtCore.QObject):
                 if len(pts) != 1 or len(ents) != 1:
                     self._complain("Select one point and one line.")
                     return
-                s.add_constraint("midpoint", points=pts, entities=ents)
+                put("midpoint", points=pts, entities=ents)
             elif kind == "point_on":
                 if len(pts) != 1 or len(ents) != 1:
                     self._complain("Select one point and one edge.")
                     return
-                s.add_constraint("point_on", points=pts, entities=ents)
+                put("point_on", points=pts, entities=ents)
             elif kind == "symmetric":
-                if len(pts) != 2 or len(ents) != 1:
-                    self._complain("Select two points and the mirror line.")
+                shapes = [s.entities[e].kind for e in ents]
+                alike = len(shapes) == 3 and not pts and (
+                    shapes[0] == shapes[1] == "line"
+                    or set(shapes[:2]) <= {"circle", "arc"})
+                if not (alike or len(pts) == 2 and len(ents) == 1) \
+                        or shapes[-1] != "line":
+                    self._complain("Select two points, two lines or two "
+                                   "circles, and then the mirror line.")
                     return
-                s.add_constraint("symmetric", points=pts, entities=ents)
+                put("symmetric", points=pts, entities=ents)
             elif kind in ("fix", "ground"):
                 targets = pts or [p for e in ents for p in s.entities[e].points]
                 if not targets:
@@ -4361,8 +4395,17 @@ class SketchEditor(QtCore.QObject):
             self._complain(str(exc))
             return
 
-        self.solve()
-        if self.sketch.solve_message.startswith("over"):
+        made = [c for c in s.constraints if c not in had]
+        if again and not made:
+            self.discard_change()
+            self._complain("The sketch already has that constraint.")
+            return
+        for cid in made:
+            self.settle(cid)
+        if not made:
+            self.solve()
+        if self.sketch.solve_message.startswith("over") \
+                or settling.crushed(s, was):
             restored = Sketch.from_dict(before)
             self.sketch.points = restored.points
             self.sketch.entities = restored.entities

@@ -808,6 +808,15 @@ class Sketch:
             else:
                 a0, a1 = angle + math.pi, angle + 2.0 * math.pi
             ids.append(self.add_arc(cap, r, a0, a1))
+        # the arc down its middle, on the same centre and through the middles
+        # of its ends, and the ends rounding off the sides: it stays a slot
+        middle = self.add_arc(centre, radius, start_angle, end_angle,
+                              construction=True)
+        self.add_constraint("concentric", entities=[ids[0], ids[1]])
+        self.add_constraint("concentric", entities=[ids[0], middle])
+        for cap in ids[2:]:
+            for side in ids[:2]:
+                self.add_constraint("tangent", entities=[side, cap])
         return ids
 
     def add_polygon(self, center: Tuple[float, float], radius: float, sides: int,
@@ -1271,6 +1280,16 @@ class Sketch:
     # solver
     # ----------------------------------------------------------------------
 
+    # what is kept as it stands for one solve; see settle.py
+    _held = None
+
+    def settle(self, cid: int, scope: Optional[Dict[str, float]] = None
+               ) -> bool:
+        """Solve after constraint ``cid`` was added or given a new value,
+        moving what Inventor would rather than a little of everything."""
+        from .settle import settle
+        return settle(self, cid, scope)
+
     def _variable_map(self) -> Tuple[List[Tuple[str, int, int]], np.ndarray]:
         """Build the variable vector: point x/y plus one radius per circle/arc."""
         layout: List[Tuple[str, int, int]] = []
@@ -1364,8 +1383,28 @@ class Sketch:
                 return ((px - ax) * dy - (py - ay) * dx) / n
             return R(x, copy) - R(x, source)
 
+        kept = self._held
+        # two circles touch from outside, or one inside the other: whichever
+        # they are nearer to as they stand
+        within = set()
+        for kind, c, _val in specs:
+            if kind != "tangent" or len(c.entities) < 2:
+                continue
+            pair = [self.entities.get(e) for e in c.entities[:2]]
+            if any(e is None or e.kind not in ("circle", "arc")
+                   for e in pair):
+                continue
+            p, q = (self.points[e.points[0]] for e in pair)
+            if math.hypot(p.x - q.x, p.y - q.y) < max(
+                    abs(e.radius) for e in pair):
+                within.add(c.id)
+
         def residuals(x: np.ndarray) -> np.ndarray:
             out: List[float] = []
+
+            if kept is not None:
+                out.extend(kept.rows(lambda pid: P(x, pid),
+                                     lambda eid: R(x, eid)))
 
             for eid_ent in arcs:
                 cx, cy = P(x, eid_ent.points[0])
@@ -1536,7 +1575,10 @@ class Sketch:
                             (ax, ay) = P(x, e1.points[0])
                             (bx, by) = P(x, e2.points[0])
                             d = math.hypot(bx - ax, by - ay)
-                            out.append(d - abs(R(x, e1.id) + R(x, e2.id)))
+                            out.append(d - abs(
+                                R(x, e1.id) - R(x, e2.id)
+                                if c.id in within
+                                else R(x, e1.id) + R(x, e2.id)))
                     elif kind == "angle":
                         # one line alone is measured from the sketch's own
                         # horizontal, which is what typing an angle while
@@ -1555,6 +1597,31 @@ class Sketch:
                         target = val % 360.0
                         delta = (diff - target + 180.0) % 360.0 - 180.0
                         out.append(delta / 57.29577951308232)
+                    elif kind == "symmetric" and not c.points:
+                        # two lines or two circles, each the other's image
+                        e1, e2 = (self.entities[e] for e in c.entities[:2])
+                        (la, lb) = line_pts(x, c.entities[2])
+                        dx, dy = lb[0] - la[0], lb[1] - la[1]
+                        n = math.hypot(dx, dy) or 1.0
+                        dx, dy = dx / n, dy / n
+
+                        def seen(q):
+                            along = (q[0] - la[0]) * dx + (q[1] - la[1]) * dy
+                            return (2 * (la[0] + along * dx) - q[0],
+                                    2 * (la[1] + along * dy) - q[1])
+                        if e1.kind == "line":
+                            p, q = (seen(t) for t in line_pts(x, e1.id))
+                            (a, b) = line_pts(x, e2.id)
+                            wx, wy = q[0] - p[0], q[1] - p[1]
+                            m = math.hypot(wx, wy) or 1.0
+                            for t in (a, b):
+                                out.append(((t[0] - p[0]) * wy
+                                            - (t[1] - p[1]) * wx) / m)
+                        else:
+                            p = seen(P(x, e1.points[0]))
+                            (ax, ay) = P(x, e2.points[0])
+                            out += [ax - p[0], ay - p[1],
+                                    R(x, e1.id) - R(x, e2.id)]
                     elif kind == "symmetric":
                         (ax, ay), (bx, by) = P(x, c.points[0]), P(x, c.points[1])
                         (la, lb) = line_pts(x, c.entities[0])
