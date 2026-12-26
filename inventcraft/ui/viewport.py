@@ -2162,25 +2162,26 @@ class Viewport(QtWidgets.QWidget):
                     if closed:
                         outline.Close()
                     builder.Add(shape, outline.Wire()
-                                if name in self.NAV_BUTTONS else
+                                if name in self.NAV_BUTTONS
+                                and closed != "filled" else
                                 BRepBuilderAPI_MakeFace(
                                     outline.Wire(), True).Face())
                 drawn = AIS_Shape(shape)
+                # filled in its own colour, whatever the lights are
+                look = drawn.Attributes()
+                look.SetupOwnShadingAspect()
+                look.ShadingAspect().Aspect().SetShadingModel(
+                    Graphic3d_TypeOfShadingModel.
+                    Graphic3d_TypeOfShadingModel_Unlit)
                 if name in self.NAV_BUTTONS:
-                    drawn.SetWidth(2.0 * size)
+                    drawn.SetWidth(1.2 * size)
                 else:
-                    # filled in its own colour, whatever the lights are,
                     # with a thin line round it
-                    look = drawn.Attributes()
-                    look.SetupOwnShadingAspect()
-                    look.ShadingAspect().Aspect().SetShadingModel(
-                        Graphic3d_TypeOfShadingModel.
-                        Graphic3d_TypeOfShadingModel_Unlit)
                     look.SetFaceBoundaryDraw(True)
                     look.SetFaceBoundaryAspect(Prs3d_LineAspect(
                         self._button_qcolour(name, line=True),
                         Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.0 * size))
-                    drawn.SetDisplayMode(1)
+                drawn.SetDisplayMode(1)
                 self._colour_button(name, drawn)
                 drawn.SetTransformPersistence(Graphic3d_TransformPers(
                     Graphic3d_TransModeFlags.Graphic3d_TMF_2d,
@@ -2188,7 +2189,7 @@ class Viewport(QtWidgets.QWidget):
                     Graphic3d_Vec2i(int(at[0] * dpr), int(at[1] * dpr))))
                 drawn.SetZLayer(Graphic3d_ZLayerId_TopOSD)
                 # OCCT draws what is infinite as lines whatever it is asked
-                drawn.SetInfiniteState(name in self.NAV_BUTTONS)
+                drawn.SetInfiniteState(False)
                 self.context.Display(drawn, False)
                 self.context.Deactivate(drawn)
                 if name in self.SQUARE_ONLY and self._arrow_fade <= 0.0:
@@ -6574,26 +6575,53 @@ def _circle(cx: float, cy: float, r: float, start: float = 0.0,
 
 
 _NAV_X, _NAV_TOP, _NAV_STEP = 24, 186, 30
+
+
+def _ellipse_arrow(rx: float, ry: float, start: float, end: float):
+    """An arrow round an ellipse from ``start`` to ``end`` degrees: its
+    line, and its filled head."""
+    def spot(degrees: float):
+        a = math.radians(degrees)
+        return rx * math.cos(a), ry * math.sin(a)
+
+    a = math.radians(end)
+    tx, ty = -rx * math.sin(a), ry * math.cos(a)
+    size = math.hypot(tx, ty)
+    tx, ty = tx / size, ty / size
+    x, y = spot(end)
+    return ((tuple(spot(start + (end - start) * i / 24.0)
+                   for i in range(25)), False),
+            (((x + tx * 4.2, y + ty * 4.2), (x - ty * 2.6, y + tx * 2.6),
+              (x + ty * 2.6, y - tx * 2.6)), "filled"))
+
+
+# Thin lines, each its own shape at a glance.  A hand to pan; a glass to
+# zoom; a ball with an arrow round it to orbit; an arrow square to a face to
+# look at it; and what is there between four corners to see it all.
 Viewport.CUBE_BUTTONS["nav_pan"] = ((_NAV_X, _NAV_TOP), (
-    (((-8.0, 0.0), (8.0, 0.0)), False), (((0.0, -8.0), (0.0, 8.0)), False),
-    (((-8.0, 0.0), (-5.0, 2.5), (-5.0, -2.5)), True),
-    (((8.0, 0.0), (5.0, 2.5), (5.0, -2.5)), True),
-    (((0.0, 8.0), (2.5, 5.0), (-2.5, 5.0)), True),
-    (((0.0, -8.0), (2.5, -5.0), (-2.5, -5.0)), True)))
+    (((-3.0, -8.0), (-4.2, -5.0), (-7.6, -0.9), (-7.3, 0.6), (-5.9, 0.7),
+      (-4.0, -1.4), (-4.0, 5.0), (-3.4, 5.8), (-2.3, 5.8), (-1.7, 5.0),
+      (-1.7, 7.2), (-1.1, 8.0), (0.0, 8.0), (0.6, 7.2), (0.6, 6.4),
+      (1.2, 7.2), (2.3, 7.2), (2.9, 6.4), (2.9, 4.6), (3.5, 5.4),
+      (4.6, 5.4), (5.2, 4.6), (5.2, -3.0), (4.0, -5.6), (4.0, -8.0)), True),
+    (((-1.7, 5.0), (-1.7, 0.6)), False),
+    (((0.6, 6.4), (0.6, 0.6)), False),
+    (((2.9, 4.6), (2.9, 0.6)), False)))
 Viewport.CUBE_BUTTONS["nav_zoom"] = ((_NAV_X, _NAV_TOP + _NAV_STEP), (
-    (_circle(-1.5, 1.5, 5.5), True),
-    (((2.4, -2.4), (7.5, -7.5)), False)))
-Viewport.CUBE_BUTTONS["nav_orbit"] = ((_NAV_X, _NAV_TOP + 2 * _NAV_STEP), (
-    (_circle(0.0, 0.0, 7.0, 40.0, 320.0), False),
-    (((5.4, -4.5), (8.5, -1.5), (3.0, -1.0)), True),
-    (_circle(0.0, 0.0, 1.5, 0.0, 360.0, 8), True)))
+    (_circle(-1.8, 1.8, 5.4, steps=28), True),
+    (((1.6, -2.8), (2.8, -1.6), (8.0, -6.8), (6.8, -8.0)), "filled")))
+Viewport.CUBE_BUTTONS["nav_orbit"] = (
+    (_NAV_X, _NAV_TOP + 2 * _NAV_STEP),
+    ((_circle(0.0, 0.0, 5.0, steps=28), True),)
+    + _ellipse_arrow(8.3, 3.6, 158.0, 358.0))
 Viewport.CUBE_BUTTONS["nav_look"] = ((_NAV_X, _NAV_TOP + 3 * _NAV_STEP), (
-    (((-7.0, -7.0), (3.0, -7.0), (3.0, 3.0), (-7.0, 3.0)), True),
-    (((8.0, 8.0), (1.0, 1.0)), False),
-    (((1.0, 1.0), (1.5, 5.0), (5.0, 1.5)), True)))
+    (((-8.0, -4.0), (-2.5, -7.5), (-2.5, 4.0), (-8.0, 7.5)), True),
+    (((8.0, 0.0), (3.0, 0.0)), False),
+    (((-1.0, 0.0), (3.4, 2.8), (3.4, -2.8)), "filled")))
 Viewport.CUBE_BUTTONS["nav_fit"] = ((_NAV_X, _NAV_TOP + 4 * _NAV_STEP), (
-    (((-7.0, -7.0), (7.0, -7.0), (7.0, 7.0), (-7.0, 7.0)), True),
-    (((-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)), True)))
+    *(((((x * 7.5, y * 3.5), (x * 7.5, y * 7.5), (x * 3.5, y * 7.5)), False)
+       ) for x in (-1, 1) for y in (-1, 1)),
+    (((-3.5, -3.5), (3.5, -3.5), (3.5, 3.5), (-3.5, 3.5)), True)))
 
 
 def _image_file(data: bytes):
