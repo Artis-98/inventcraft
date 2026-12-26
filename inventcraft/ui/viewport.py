@@ -47,6 +47,9 @@ from OCP.Graphic3d import (
     Graphic3d_ZLayerId_Top, Graphic3d_ZLayerId_Topmost,
     Graphic3d_ZLayerId_TopOSD,
 )
+from OCP.Graphic3d import (
+    Graphic3d_HorizontalTextAlignment, Graphic3d_VerticalTextAlignment,
+)
 from OCP.OpenGl import OpenGl_GraphicDriver
 from OCP.GeomAbs import GeomAbs_Shape
 from OCP.Prs3d import (
@@ -377,6 +380,8 @@ class Viewport(QtWidgets.QWidget):
         self._plane_picker: Dict[str, AIS_Shape] = {}
         self._plane_picker_planes: Dict[str, SketchPlane] = {}
         self._plane_labels: List[AIS_InteractiveObject] = []
+        # [text, plane, half its side, the way it reads now], see _name_plane
+        self._plane_names: List[list] = []
         self._plane_display: Dict[str, AIS_Shape] = {}
         self._plane_display_labels: List[AIS_InteractiveObject] = []
         # axes shown beside the planes, picked the same way: a placed
@@ -3158,6 +3163,11 @@ class Viewport(QtWidgets.QWidget):
             # inside one_frame: drawn once, when it is done
             self._frame_dirty = True
             return
+        if self._plane_names:
+            try:
+                self._turn_plane_names()
+            except Exception:
+                pass
         if self._cube_buttons:
             try:
                 self._sync_square()
@@ -3501,13 +3511,10 @@ class Viewport(QtWidgets.QWidget):
             self.context.Activate(ais, SEL_SHAPE, True)
             self._plane_display[key] = ais
 
-            label = plane.to_3d(size * 0.66, size * 0.82)
             suffix = " Plane" if key in self.PLANE_COLOURS else ""
             words = (labels or {}).get(key) or "%s%s" % (key, suffix)
-            text = self.draw_text(words, label, colour, 13.0)
-            if text in self._overlay:
-                self._overlay.remove(text)
-            self._plane_display_labels.append(text)
+            self._plane_display_labels.append(
+                self._name_plane(plane, size, words, colour, 13.0))
 
         for key, (a, b) in (axes or {}).items():
             try:
@@ -3540,9 +3547,73 @@ class Viewport(QtWidgets.QWidget):
             self.context.Remove(ais, False)
         for label in self._plane_display_labels:
             self.context.Remove(label, False)
+        self._plane_names = [n for n in self._plane_names if not any(
+            n[0] is label for label in self._plane_display_labels)]
         self._plane_display = {}
         self._axis_display = {}
         self._plane_display_labels = []
+
+    # -- a plane's name, in its corner ---------------------------------------
+
+    def _name_plane(self, plane: SketchPlane, size: float, words: str,
+                    colour: str, height: float) -> AIS_InteractiveObject:
+        """A plane's name lying in it, in the corner that is top left as
+        the view has it, as Inventor writes it."""
+        from . import i18n
+        text = self.draw_text(i18n.tr(words), plane.to_3d(-size, size),
+                              colour, height)
+        if text in self._overlay:
+            self._overlay.remove(text)
+        text.SetHJustification(
+            Graphic3d_HorizontalTextAlignment.Graphic3d_HTA_LEFT)
+        text.SetVJustification(
+            Graphic3d_VerticalTextAlignment.Graphic3d_VTA_TOP)
+        self._plane_names.append([text, plane, size, None])
+        self._turn_plane_names()
+        return text
+
+    @staticmethod
+    def _reading_way(plane: SketchPlane, right: Sequence[float],
+                     up: Sequence[float], now=None):
+        """The two directions in the plane a text in it runs along and
+        stands up in, never mirrored nor upside down as the view is.
+
+        ``now`` is the pair in use: kept until another is clearly better,
+        or a name would hop between corners halfway from one to the next.
+        """
+        def dot(a, b):
+            return sum(p * q for p, q in zip(a, b))
+
+        x, y = plane.xdir, plane.ydir
+        toward = 1.0 if dot(plane.normal, _cross3(right, up)) >= 0 else -1.0
+        best, most = None, -9.0
+        for along in (x, y, tuple(-c for c in x), tuple(-c for c in y)):
+            stands = tuple(toward * c for c in _cross3(plane.normal, along))
+            score = dot(along, right) + dot(stands, up)
+            if now is not None and all(
+                    dot(a, b) > 0.99 for a, b in zip((along, stands), now)):
+                score += 0.15
+            if score > most + 1e-6:
+                best, most = (along, stands), score
+        return best
+
+    def _turn_plane_names(self) -> None:
+        """Put each plane's name in the corner this view wants it in."""
+        right, up, _forward = self.screen_basis()
+        for name in self._plane_names:
+            text, plane, size, now = name
+            way = self._reading_way(plane, right, up, now)
+            if way == now:
+                continue
+            name[3] = way
+            along, stands = way
+            inset = size * 0.96
+            middle = plane.to_3d(0.0, 0.0)
+            text.SetOrientation3D(gp_Ax2(
+                gp_Pnt(*(m + inset * (s - a) for m, a, s
+                         in zip(middle, along, stands))),
+                gp_Dir(*_cross3(along, stands)), gp_Dir(*along)))
+            self.context.Redisplay(text, False)
 
     def show_plane_picker(self, planes: Dict[str, SketchPlane],
                           size: float = 45.0) -> None:
@@ -3577,12 +3648,9 @@ class Viewport(QtWidgets.QWidget):
             self._plane_picker[key] = ais
             self._plane_picker_planes[key] = plane
 
-            label = plane.to_3d(size * 0.62, size * 0.78)
             suffix = " Plane" if key in colours else ""
-            text = self.draw_text("%s%s" % (key, suffix), label, colour, 15.0)
-            if text in self._overlay:
-                self._overlay.remove(text)
-            self._plane_labels.append(text)
+            self._plane_labels.append(self._name_plane(
+                plane, size, "%s%s" % (key, suffix), colour, 15.0))
 
         self.redraw()
 
@@ -3593,6 +3661,8 @@ class Viewport(QtWidgets.QWidget):
             self.context.Remove(ais, False)
         for label in self._plane_labels:
             self.context.Remove(label, False)
+        self._plane_names = [n for n in self._plane_names if not any(
+            n[0] is label for label in self._plane_labels)]
         self._plane_picker = {}
         self._plane_picker_planes = {}
         self._plane_labels = []
