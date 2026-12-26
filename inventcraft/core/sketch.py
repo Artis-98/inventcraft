@@ -252,6 +252,9 @@ class Constraint:
     name: str = ""
     driving: bool = True
     label_offset: Tuple[float, float] = (0.0, 0.0)
+    # how far the value of a linear dimension is slid along its line from
+    # the middle, towards the second point; past an end, it stands outside
+    label_along: float = 0.0
     # what the Parameters table says about it
     comment: str = ""
     # an angle between two lines measured to the second line turned end
@@ -275,6 +278,8 @@ class Constraint:
             "driving": self.driving,
             "label_offset": list(self.label_offset),
         }
+        if self.label_along:
+            out["label_along"] = self.label_along
         if self.comment:
             out["comment"] = self.comment
         if self.flip:
@@ -295,6 +300,7 @@ class Constraint:
             name=str(d.get("name", "")),
             driving=bool(d.get("driving", True)),
             label_offset=tuple(d.get("label_offset", (0.0, 0.0))),
+            label_along=float(d.get("label_along", 0.0)),
             comment=str(d.get("comment", "")),
             flip=bool(d.get("flip", False)),
             linear_diameter=bool(d.get("linear_diameter", False)),
@@ -808,6 +814,15 @@ class Sketch:
             else:
                 a0, a1 = angle + math.pi, angle + 2.0 * math.pi
             ids.append(self.add_arc(cap, r, a0, a1))
+        # the arc down its middle, on the same centre and through the middles
+        # of its ends, and the ends rounding off the sides: it stays a slot
+        middle = self.add_arc(centre, radius, start_angle, end_angle,
+                              construction=True)
+        self.add_constraint("concentric", entities=[ids[0], ids[1]])
+        self.add_constraint("concentric", entities=[ids[0], middle])
+        for cap in ids[2:]:
+            for side in ids[:2]:
+                self.add_constraint("tangent", entities=[side, cap])
         return ids
 
     def add_polygon(self, center: Tuple[float, float], radius: float, sides: int,
@@ -1271,6 +1286,16 @@ class Sketch:
     # solver
     # ----------------------------------------------------------------------
 
+    # what is kept as it stands for one solve; see settle.py
+    _held = None
+
+    def settle(self, cid: int, scope: Optional[Dict[str, float]] = None
+               ) -> bool:
+        """Solve after constraint ``cid`` was added or given a new value,
+        moving what Inventor would rather than a little of everything."""
+        from .settle import settle
+        return settle(self, cid, scope)
+
     def _variable_map(self) -> Tuple[List[Tuple[str, int, int]], np.ndarray]:
         """Build the variable vector: point x/y plus one radius per circle/arc."""
         layout: List[Tuple[str, int, int]] = []
@@ -1364,8 +1389,49 @@ class Sketch:
                 return ((px - ax) * dy - (py - ay) * dx) / n
             return R(x, copy) - R(x, source)
 
-        def residuals(x: np.ndarray) -> np.ndarray:
+        kept = self._held
+        # two circles touch from outside, or one inside the other: whichever
+        # they are nearer to as they stand
+        within = set()
+        for kind, c, _val in specs:
+            if kind != "tangent" or len(c.entities) < 2:
+                continue
+            pair = [self.entities.get(e) for e in c.entities[:2]]
+            if any(e is None or e.kind not in ("circle", "arc")
+                   for e in pair):
+                continue
+            p, q = (self.points[e.points[0]] for e in pair)
+            if math.hypot(p.x - q.x, p.y - q.y) < max(
+                    abs(e.radius) for e in pair):
+                within.add(c.id)
+
+        def looks_at(points=(), entities=()) -> List[int]:
+            """The unknowns a residual on these can look at."""
+            keys = [("r", e) for e in entities]
+            points = list(points)
+            for e in entities:
+                ent = self.entities.get(e)
+                points += ent.points if ent is not None else []
+            for p in points:
+                keys += [("px", p), ("py", p)]
+            return [idx[k] for k in keys if k in idx]
+
+        def residuals(x: np.ndarray, reach: Optional[List] = None
+                      ) -> np.ndarray:
+            """``reach``, when given, is filled with the unknowns each of
+            them looks at; what cannot say is left short, see _sparsity."""
             out: List[float] = []
+
+            def says(points=(), entities=()) -> None:
+                if reach is not None:
+                    reach.extend([looks_at(points, entities)]
+                                 * (len(out) - len(reach)))
+
+            if kept is not None:
+                out.extend(kept.rows(lambda pid: P(x, pid),
+                                     lambda eid: R(x, eid)))
+                if reach is not None:
+                    reach.extend(looks_at(*row) for row in kept.reach())
 
             for eid_ent in arcs:
                 cx, cy = P(x, eid_ent.points[0])
@@ -1373,6 +1439,7 @@ class Sketch:
                 for pid in eid_ent.points[1:]:
                     px, py = P(x, pid)
                     out.append(math.hypot(px - cx, py - cy) - r)
+                says(entities=[eid_ent.id])
 
             if follow and follow.solved:
                 out.extend(follow.residuals(lambda pid: P(x, pid),
@@ -1382,9 +1449,11 @@ class Sketch:
                 px, py = P(x, pid)
                 out.append(px - fx)
                 out.append(py - fy)
+                says([pid])
 
             for eid, radius in fixed_radii:
                 out.append(R(x, eid) - radius)
+                says(entities=[eid])
 
             for kind, c, val in specs:
                 try:
@@ -1536,7 +1605,10 @@ class Sketch:
                             (ax, ay) = P(x, e1.points[0])
                             (bx, by) = P(x, e2.points[0])
                             d = math.hypot(bx - ax, by - ay)
-                            out.append(d - abs(R(x, e1.id) + R(x, e2.id)))
+                            out.append(d - abs(
+                                R(x, e1.id) - R(x, e2.id)
+                                if c.id in within
+                                else R(x, e1.id) + R(x, e2.id)))
                     elif kind == "angle":
                         # one line alone is measured from the sketch's own
                         # horizontal, which is what typing an angle while
@@ -1555,6 +1627,31 @@ class Sketch:
                         target = val % 360.0
                         delta = (diff - target + 180.0) % 360.0 - 180.0
                         out.append(delta / 57.29577951308232)
+                    elif kind == "symmetric" and not c.points:
+                        # two lines or two circles, each the other's image
+                        e1, e2 = (self.entities[e] for e in c.entities[:2])
+                        (la, lb) = line_pts(x, c.entities[2])
+                        dx, dy = lb[0] - la[0], lb[1] - la[1]
+                        n = math.hypot(dx, dy) or 1.0
+                        dx, dy = dx / n, dy / n
+
+                        def seen(q):
+                            along = (q[0] - la[0]) * dx + (q[1] - la[1]) * dy
+                            return (2 * (la[0] + along * dx) - q[0],
+                                    2 * (la[1] + along * dy) - q[1])
+                        if e1.kind == "line":
+                            p, q = (seen(t) for t in line_pts(x, e1.id))
+                            (a, b) = line_pts(x, e2.id)
+                            wx, wy = q[0] - p[0], q[1] - p[1]
+                            m = math.hypot(wx, wy) or 1.0
+                            for t in (a, b):
+                                out.append(((t[0] - p[0]) * wy
+                                            - (t[1] - p[1]) * wx) / m)
+                        else:
+                            p = seen(P(x, e1.points[0]))
+                            (ax, ay) = P(x, e2.points[0])
+                            out += [ax - p[0], ay - p[1],
+                                    R(x, e1.id) - R(x, e2.id)]
                     elif kind == "symmetric":
                         (ax, ay), (bx, by) = P(x, c.points[0]), P(x, c.points[1])
                         (la, lb) = line_pts(x, c.entities[0])
@@ -1566,6 +1663,8 @@ class Sketch:
                     # "fix" is expressed through SketchPoint.fixed, handled above
                 except (KeyError, IndexError):
                     continue
+                finally:
+                    says(c.points, c.entities)
 
             return np.array(out, dtype=float) if out else np.zeros(0)
 
@@ -1641,6 +1740,16 @@ class Sketch:
             return np.concatenate([base, extra])
 
         n = len(x0)
+        # a sketch that follows a pattern ties copies to what they copy in
+        # ways only it knows, and a small one gains nothing
+        sparse = pulled = None
+        if self._follow is None and n > 24:
+            reach: List[List[int]] = []
+            if len(residuals(x0, reach)) == len(reach) and reach:
+                sparse = lstsq.Sparsity(reach, n)
+                pulled = lstsq.Sparsity(
+                    reach + [[i] for ix, iy, _x, _y in anchor_rows
+                             for i in (ix, iy)], n) if anchor_rows else sparse
         if full(x0).size == 0:
             self.dof = n
             self.solve_message = "unconstrained"
@@ -1652,9 +1761,9 @@ class Sketch:
         # to choose *which* solution inside the remaining DOF we head towards;
         # the second drops the anchor and re-solves the real constraints from
         # there, so dimensions stay exact no matter how hard the user pulls.
-        x = self._minimise(full, x0.copy(), max_iter)
+        x = self._minimise(full, x0.copy(), max_iter, pulled)
         if anchor_rows:
-            x = self._minimise(residuals, x, max_iter)
+            x = self._minimise(residuals, x, max_iter, sparse)
 
         hard = residuals(x)
         converged = hard.size == 0 or float(np.abs(hard).max()) < 1e-6
@@ -1666,7 +1775,8 @@ class Sketch:
 
         self._apply(layout, x)
 
-        J = self._jacobian(residuals, x, hard) if hard.size else np.zeros((0, n))
+        J = self._jacobian(residuals, x, hard, sparse) if hard.size \
+            else np.zeros((0, n))
         rank = int(np.linalg.matrix_rank(J, tol=1e-8)) if J.size else 0
         self.dof = max(0, n - rank)
         self._analyse_freedom(layout, J, rank)
@@ -1790,12 +1900,14 @@ class Sketch:
     # lstsq.py.  Both reduce to the same question in different variables.
 
     @classmethod
-    def _minimise(cls, fn, x: np.ndarray, max_iter: int) -> np.ndarray:
-        return lstsq.minimise(fn, x, max_iter)
+    def _minimise(cls, fn, x: np.ndarray, max_iter: int,
+                  sparsity=None) -> np.ndarray:
+        return lstsq.minimise(fn, x, max_iter, sparsity)
 
     @staticmethod
-    def _jacobian(fn, x: np.ndarray, r0: np.ndarray) -> np.ndarray:
-        return lstsq.jacobian(fn, x, r0)
+    def _jacobian(fn, x: np.ndarray, r0: np.ndarray,
+                  sparsity=None) -> np.ndarray:
+        return lstsq.jacobian(fn, x, r0, sparsity)
 
     def _find_conflicts(self, idx, scope, x: np.ndarray) -> List[int]:
         """Constraints whose residual is still large after a failed solve."""
@@ -2193,6 +2305,17 @@ class Sketch:
         pieces = [self._run_piece(eid, forward) for eid, forward in chain]
         if not pieces:
             return None
+        # a rounded corner taken in past its own radius is gone from the
+        # copy, and the two sides it joined meet there instead
+        gone = [p["kind"] == "arc" and p["r"]
+                - (d if p["ccw"] else -d) <= 1e-6 for p in pieces]
+        lost = set()
+        if any(gone) and len(pieces) - sum(gone) > 1 and (
+                closed or not (gone[0] or gone[-1])):
+            kept = [k for k in range(len(pieces)) if not gone[k]]
+            lost = {n for n, k in enumerate(kept) if gone[k - 1]}
+            chain = [chain[k] for k in kept]
+            pieces = [pieces[k] for k in kept]
         radii: List[Optional[float]] = []
         for piece in pieces:
             if piece["kind"] == "arc":
@@ -2203,7 +2326,8 @@ class Sketch:
             else:
                 radii.append(None)
         if len(pieces) == 1 and "t0" not in pieces[0]:
-            return {"joints": [], "radii": radii}       # a whole circle
+            return {"joints": [], "radii": radii,       # a whole circle
+                    "chain": chain}
 
         joints: List[Tuple[float, float]] = []
         count = len(pieces)
@@ -2219,10 +2343,12 @@ class Sketch:
             na = _left_normal(before, corner)
             nb = _left_normal(here, corner)
             plain = (corner[0] + d * na[0], corner[1] + d * na[1])
-            if na[0] * nb[0] + na[1] * nb[1] > 1.0 - 1e-9:
+            if k not in lost and na[0] * nb[0] + na[1] * nb[1] > 1.0 - 1e-9:
                 joints.append(plain)        # a smooth joint stays smooth
                 continue
             hit = _crossing(_moved(before, d), _moved(here, d), plain)
+            if hit is None and k in lost:
+                return None
             joints.append(hit if hit is not None else plain)
         if not closed:
             last = pieces[-1]
@@ -2243,7 +2369,7 @@ class Sketch:
                 after = _sweep(piece, a, b)
                 if after is None or abs(after - before) > math.pi * 0.999:
                     return None
-        return {"joints": joints, "radii": radii}
+        return {"joints": joints, "radii": radii, "chain": chain}
 
     def add_offset(self, chain: Sequence[Tuple[int, bool]], closed: bool,
                    d: float, both: bool = False) -> Optional[Dict[str, Any]]:
@@ -2274,6 +2400,7 @@ class Sketch:
         layout = self.offset_layout(chain, closed, d)
         if layout is None:
             return None
+        chain = layout["chain"]
         first = self.entities[chain[0][0]]
         construction = first.construction
         signs = [-1.0 if forward else 1.0 for _, forward in chain]

@@ -56,7 +56,7 @@ from .panels import (
     SpaceMouseDialog,
 )
 from .ribbon import Ribbon
-from .sketcher import SketchEditor
+from .sketcher import SketchEditor, sketch_corners
 from .startpage import StartPage
 from .spacemouse import SpaceMouse, SpaceMouseSettings
 from . import frame as _frame
@@ -492,6 +492,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.addWidget(self.sheet_canvas)
 
         self.doc_tabs = doctabs.DocumentTabs(self)
+        # and this document's own buttons, in the corner of its view
+        from .docbuttons import DocumentButtons
+        self.doc_buttons = DocumentButtons(self.stack)
+        self.doc_buttons.aside_requested.connect(
+            lambda: self._tab_selected(doctabs.HOME))
+        self.doc_buttons.close_requested.connect(
+            lambda: self.close_entry(self.session.active))
+        self.stack.currentChanged.connect(
+            lambda _=0: self.doc_buttons.show_over(not self.on_start_page))
 
         self._closing_for_update = False
         self.updater = updater.UpdateController(self)
@@ -3169,8 +3178,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_units.setToolTip(
             "Units of this document. Changing them changes how lengths are "
             "shown and what a bare number means; nothing in the model moves.")
-        self.status_units.setStyleSheet("color: %s; padding-right: 8px;"
-                                        % C.text_dim)
+        # a line before each of the two, as between Inventor's
+        apart = ("color: %s; border: none; border-left: 1px solid %s;"
+                 " padding: 1px 12px 1px 8px;" % (C.text_dim, C.border_light))
+        self.status_units.setStyleSheet(apart)
         menu = QtWidgets.QMenu(self.status_units)
         self._unit_actions = {}
         group = QtGui.QActionGroup(menu)
@@ -3187,8 +3198,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_trade = QtWidgets.QToolButton()
         self.status_trade.setAutoRaise(True)
         self.status_trade.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        self.status_trade.setStyleSheet("color: %s; padding-right: 8px;"
-                                        % C.text_dim)
+        self.status_trade.setStyleSheet(apart)
         self.status_trade.setToolTip(
             "Workspace: which tabs and panels the ribbon shows")
         trades = QtWidgets.QMenu(self.status_trade)
@@ -3515,6 +3525,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.view_command.connect(self.navigate_view)
         self.viewport.home_clicked.connect(lambda: self.navigate_view("home"))
         self.viewport.cube_menu_requested.connect(self._cube_menu)
+        self.viewport.orbit_menu_requested.connect(
+            lambda at: self.build_orbit_menu(QtWidgets.QMenu(self)).exec(at))
         self.viewport.component_activated.connect(self._component_activated)
         self.viewport.delete_pressed.connect(self._viewport_delete)
         self.viewport.plane_tool_pressed.connect(self._plane_tool_pressed)
@@ -5096,6 +5108,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         if entry is not self.session.active:
             self.activate(entry)
+        elif not self._out_of_sketch():
+            return False
 
         document = entry.document
         path = document.path
@@ -5190,10 +5204,26 @@ class MainWindow(QtWidgets.QMainWindow):
     def close_key(self, key: str) -> None:
         self.close_entry(self.session.by_key(key))
 
+    def _out_of_sketch(self) -> bool:
+        """Finish the sketch being edited, if there is one, before its
+        document is saved or closed.  False when told not to.
+
+        While it is edited the part is rolled back to it, and a file saved
+        then opened again with everything after the sketch left out."""
+        if not self.editor.active:
+            return True
+        from . import leave_sketch
+        if not leave_sketch.may_leave(self):
+            return False
+        self.finish_sketch()
+        return not self.editor.active
+
     def close_entry(self, entry: Optional[session.OpenDocument]) -> bool:
         """Close one tab, offering to save it first."""
         if entry is None:
             return True
+        if entry is self.session.active and not self._out_of_sketch():
+            return False
         if entry.modified:
             self.activate(entry)
             answer = QtWidgets.QMessageBox.question(
@@ -5999,6 +6029,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _confirm_discard(self) -> bool:
         """Offer to save every modified document. False means "stop"."""
+        if not self._out_of_sketch():
+            return False
         for entry in list(self.session.modified()):
             self.activate(entry)
             answer = QtWidgets.QMessageBox.question(
@@ -6502,6 +6534,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.clear_overlay()
         units = getattr(self.document, "units", "mm") or "mm"
         pictures = []
+        corners = []
         self.editor.image_store = self.document.images
         for feature in self.document.sketch_features():
             if feature.suppressed:
@@ -6512,8 +6545,10 @@ class MainWindow(QtWidgets.QMainWindow):
                                                construction_only=True)
                 continue
             self.editor.draw_reference(feature.sketch, units)
+            corners += sketch_corners(feature.sketch)
             pictures += self.editor._image_items(feature.sketch,
                                                  str(feature.id))
+        self.viewport.fit_shown = corners
         self.viewport.show_images("visible", pictures)
         self._draw_curves()
         self._draw_work_axes()
@@ -8110,6 +8145,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.editor.active:
             self.finish_sketch()
             return
+        if self._sketch_on_what_is_picked():
+            return
 
         self._pending_plane_pick = True
         self.set_pick_mode("face")
@@ -8134,6 +8171,19 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.document.shape is None else
             "Click a flat face of the model to sketch on, or a plane in the "
             "tree. Esc to cancel.")
+
+    def _sketch_on_what_is_picked(self) -> bool:
+        """A plane or one flat face picked before the button was pressed is
+        what to sketch on, as in Inventor: it is not asked for again."""
+        datum = self.viewport.picked_plane()
+        if datum is not None:
+            self.viewport.hide_plane_picker()
+            self.set_pick_mode(None)
+            self.start_sketch_on_plane(datum)
+            return self.editor.active
+        faces = self.viewport.selected_faces()
+        return (len(faces) == 1 and plane_from_face(faces[0]) is not None
+                and self.sketch_on_face(faces[0]))
 
     def start_sketch_on_plane(self, key: str) -> None:
         plane = STANDARD_PLANES.get(key) or self.document.planes.get(key)
@@ -10772,6 +10822,51 @@ class MainWindow(QtWidgets.QMainWindow):
         reset = menu.addAction("Reset Front")
         reset.triggered.connect(self.reset_front)
         return menu
+
+    def build_orbit_menu(self, menu: QtWidgets.QMenu) -> QtWidgets.QMenu:
+        """What the little arrow under Orbit offers, as in Inventor: turning
+        every way, turning with Z kept upright, and by an exact angle.  The
+        way picked is the one in Preferences, for every orbit there is."""
+        from ..core import prefs as core_prefs
+        ways = QtGui.QActionGroup(menu)
+        for text, way in (("Orbit", core_prefs.ORBIT_FREE),
+                          ("Constrained Orbit", core_prefs.ORBIT_TURNTABLE)):
+            action = menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(core_prefs.prefs().orbit == way)
+            ways.addAction(action)
+            action.triggered.connect(
+                lambda _=False, w=way: self.orbit_the_way(w))
+        menu.addAction("Rotate at Angle").triggered.connect(
+            lambda: self.rotate_at_angle())
+        return menu
+
+    def orbit_the_way(self, way: str) -> None:
+        """Orbit with the left button, from now on this way."""
+        from ..core import prefs as core_prefs
+        mine = core_prefs.prefs()
+        if mine.orbit != way:
+            mine.orbit = way
+            try:
+                mine.save()
+            except OSError:
+                pass                    # it still holds until the window goes
+        if self.viewport.nav_mode != "orbit":
+            self.viewport.set_nav_mode("orbit")
+
+    _rotate_window = None
+
+    def rotate_at_angle(self) -> None:
+        """The little window that turns the view by an exact angle."""
+        from .rotate_view import RotateAtAngle
+        self.viewport.set_nav_mode(None)
+        if self._rotate_window is not None:
+            self._rotate_window.raise_()
+            return
+        window = self._rotate_window = RotateAtAngle(self.viewport, self)
+        window.finished.connect(
+            lambda _=0: setattr(self, "_rotate_window", None))
+        window.show()
 
     def _cube_menu(self, global_pos: QtCore.QPoint) -> None:
         self.build_cube_menu(QtWidgets.QMenu(self)).exec(global_pos)

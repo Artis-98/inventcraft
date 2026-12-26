@@ -265,7 +265,10 @@ check("so they change together", all(abs(a.radius - 8) < 1e-3
 d.reject()
 d = sketch_tools.open_tool(win, "chamfer2d")
 d.one.edit.setText("4")
-click(80, 0)
+# where the corner is now: the solve above moved it a little, and how near
+# a click has to come depends on the zoom
+corner = s.points[s.entities[sides[0]].points[1]]
+click(corner.x, corner.y)
 cut = max((e for e in s.entities.values() if e.kind == "line"),
           key=lambda e: e.id)
 ends = [s.points[q] for q in cut.points]
