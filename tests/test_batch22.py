@@ -334,7 +334,7 @@ vp.set_view("iso")
 vp.fit_all()
 vp.redraw()
 pump()
-check("its five buttons are always there",
+check("its buttons are always there",
       all(vp.button_at(vp.width() - vp.CUBE_BUTTONS[n][0][0],
                        vp.CUBE_BUTTONS[n][0][1]) == n
           for n in vp.NAV_BUTTONS))

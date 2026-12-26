@@ -2110,8 +2110,8 @@ class Viewport(QtWidgets.QWidget):
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
     # At and Zoom All, each a tool for the left button until Esc, as the
     # bar under Inventor's cube is
-    NAV_BUTTONS = ("nav_pan", "nav_zoom", "nav_orbit", "nav_look",
-                   "nav_fit")
+    NAV_BUTTONS = ("nav_pan", "nav_zoom", "nav_orbit", "nav_orbit_more",
+                   "nav_look", "nav_fit")
     # only while the view is square to a face of the cube, as in Inventor
     SQUARE_ONLY = ("face_up", "face_down", "face_left", "face_right",
                    "roll_ccw", "roll_cw")
@@ -2129,6 +2129,7 @@ class Viewport(QtWidgets.QWidget):
         "nav_zoom": "Zoom: drag up to zoom in, down to zoom out "
                     "(Esc ends it)",
         "nav_orbit": "Orbit: drag with the left button (Esc ends it)",
+        "nav_orbit_more": "The ways to orbit",
         "nav_look": "Look At: click a face to look straight at it",
         "nav_fit": "Zoom All: everything in view",
     }
@@ -2520,7 +2521,9 @@ class Viewport(QtWidgets.QWidget):
             if name in self.NAV_BUTTONS:
                 # side by side on their panel: no gap between two of them
                 # for a click to go through to the model
-                wide, high = self.NAV_HALF, _NAV_STEP / 2.0
+                wide = self.NAV_HALF
+                high = (_NAV_MORE if name == "nav_orbit_more"
+                        else _NAV_STEP) / 2.0
             if abs(x - cx) <= wide and abs(y - cy) <= high:
                 return name
         return None
@@ -5542,6 +5545,28 @@ class Viewport(QtWidgets.QWidget):
             up = _rotate_about(up, (0.0, 0.0, 0.0), right, -pitch)
         self._set_camera(eye, centre, up, scale)
 
+    def turn_view(self, way: str, degrees: float) -> None:
+        """The model turned on the screen by an exact amount, about its
+        middle: "up", "down", "left", "right", "roll_ccw" or "roll_cw"."""
+        state = self.camera_state()
+        if state is None:
+            return
+        eye, centre, up, scale, _ortho = state
+        forward = _unit3([centre[i] - eye[i] for i in range(3)])
+        right = _unit3(_cross3(forward, up))
+        axis, turn = {"up": (right, -1.0), "down": (right, 1.0),
+                      "left": (up, -1.0), "right": (up, 1.0),
+                      "roll_ccw": (forward, -1.0),
+                      "roll_cw": (forward, 1.0)}[way]
+        # the camera goes the other way from what it looks at
+        angle = -turn * math.radians(degrees)
+        pivot = self._orbit_centre()
+        eye = _rotate_about(eye, pivot, axis, angle)
+        centre = _rotate_about(centre, pivot, axis, angle)
+        up = _rotate_about(up, (0.0, 0.0, 0.0), axis, angle)
+        self._set_camera(eye, centre, up, scale)
+        self.redraw()
+
     _turntable_drag = False
 
     @staticmethod
@@ -6181,6 +6206,8 @@ class Viewport(QtWidgets.QWidget):
                     self.home_clicked.emit()
                 elif pressed == "menu":
                     self.cube_menu_requested.emit(self.mapToGlobal(pos))
+                elif pressed == "nav_orbit_more":
+                    self.orbit_menu_requested.emit(self.mapToGlobal(pos))
                 elif pressed in self.NAV_BUTTONS:
                     self.nav_button(pressed)
                 else:
@@ -6439,6 +6466,7 @@ class Viewport(QtWidgets.QWidget):
     view_command = QtCore.Signal(str)
     home_clicked = QtCore.Signal()
     cube_menu_requested = QtCore.Signal(QtCore.QPoint)
+    orbit_menu_requested = QtCore.Signal(QtCore.QPoint)
 
     def _context_menu(self, pos: QtCore.QPoint) -> None:
         self.context_menu_requested.emit(self.mapToGlobal(pos))
@@ -6657,11 +6685,14 @@ def _circle(cx: float, cy: float, r: float, start: float = 0.0,
 
 
 _NAV_X, _NAV_TOP, _NAV_STEP = 24, 150, 30
+# how tall the little arrow under Orbit is, which the ones below make room for
+_NAV_MORE = 12
 
 
-def _ellipse_arrow(rx: float, ry: float, start: float, end: float):
+def _ellipse_arrow(rx: float, ry: float, start: float, end: float,
+                   big: float = 1.0):
     """An arrow round an ellipse from ``start`` to ``end`` degrees: its
-    line, and its filled head."""
+    line, and its filled head, ``big`` times the usual size."""
     def spot(degrees: float):
         a = math.radians(degrees)
         return rx * math.cos(a), ry * math.sin(a)
@@ -6671,15 +6702,33 @@ def _ellipse_arrow(rx: float, ry: float, start: float, end: float):
     size = math.hypot(tx, ty)
     tx, ty = tx / size, ty / size
     x, y = spot(end)
+    tx, ty = tx * big, ty * big
     return ((tuple(spot(start + (end - start) * i / 24.0)
                    for i in range(25)), False),
             (((x + tx * 4.2, y + ty * 4.2), (x - ty * 2.6, y + tx * 2.6),
               (x + ty * 2.6, y - tx * 2.6)), "filled"))
 
 
+def _orbit_sign():
+    """A ring lying down and one standing up, open where one goes behind
+    the other, and each with its arrow."""
+    def ring(rx, ry, start, end):
+        return tuple((rx * math.cos(math.radians(a)),
+                      ry * math.sin(math.radians(a)))
+                     for a in (start + (end - start) * i / 24.0
+                               for i in range(25)))
+
+    flat, tall = (9.0, 3.8), (3.8, 9.0)
+    return (((ring(*tall, -10.0, 190.0), False),)
+            + _ellipse_arrow(*flat, 128.0, 385.0, 0.8)
+            + _ellipse_arrow(*tall, 215.0, 290.0, 0.8))
+
+
+_ORBIT_SIGN = _orbit_sign()
+
 # Thin lines, each its own shape at a glance.  A hand to pan; a glass to
-# zoom; a ball with an arrow round it to orbit; an arrow square to a face to
-# look at it; and what is there between four corners to see it all.
+# zoom; two rings round each other, each an arrow, to orbit; an arrow square
+# to a face to look at it; and what is there between four corners to see it all.
 Viewport.CUBE_BUTTONS["nav_pan"] = ((_NAV_X, _NAV_TOP), (
     (((-3.0, -8.0), (-4.2, -5.0), (-7.6, -0.9), (-7.3, 0.6), (-5.9, 0.7),
       (-4.0, -1.4), (-4.0, 5.0), (-3.4, 5.8), (-2.3, 5.8), (-1.7, 5.0),
@@ -6694,13 +6743,17 @@ Viewport.CUBE_BUTTONS["nav_zoom"] = ((_NAV_X, _NAV_TOP + _NAV_STEP), (
     (((1.6, -2.8), (2.8, -1.6), (8.0, -6.8), (6.8, -8.0)), "filled")))
 Viewport.CUBE_BUTTONS["nav_orbit"] = (
     (_NAV_X, _NAV_TOP + 2 * _NAV_STEP),
-    ((_circle(0.0, 0.0, 5.0, steps=28), True),)
-    + _ellipse_arrow(8.3, 3.6, 158.0, 358.0))
-Viewport.CUBE_BUTTONS["nav_look"] = ((_NAV_X, _NAV_TOP + 3 * _NAV_STEP), (
+    _ORBIT_SIGN)
+Viewport.CUBE_BUTTONS["nav_orbit_more"] = (
+    (_NAV_X, _NAV_TOP + 5 * _NAV_STEP // 2 + _NAV_MORE // 2),
+    ((((-3.2, 2.6), (3.2, 2.6), (0.0, -0.8)), "filled"),))
+Viewport.CUBE_BUTTONS["nav_look"] = (
+    (_NAV_X, _NAV_TOP + 3 * _NAV_STEP + _NAV_MORE), (
     (((-8.0, -4.0), (-2.5, -7.5), (-2.5, 4.0), (-8.0, 7.5)), True),
     (((8.0, 0.0), (3.0, 0.0)), False),
     (((-1.0, 0.0), (3.4, 2.8), (3.4, -2.8)), "filled")))
-Viewport.CUBE_BUTTONS["nav_fit"] = ((_NAV_X, _NAV_TOP + 4 * _NAV_STEP), (
+Viewport.CUBE_BUTTONS["nav_fit"] = (
+    (_NAV_X, _NAV_TOP + 4 * _NAV_STEP + _NAV_MORE), (
     *(((((x * 7.5, y * 3.5), (x * 7.5, y * 7.5), (x * 3.5, y * 7.5)), False)
        ) for x in (-1, 1) for y in (-1, 1)),
     (((-3.5, -3.5), (3.5, -3.5), (3.5, 3.5), (-3.5, 3.5)), True)))

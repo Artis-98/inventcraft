@@ -1,6 +1,16 @@
 {
 "name": "Deutsch",
 "strings": {
+"The ways to orbit": "Arten des Orbits",
+"Constrained Orbit": "Abhängiger Orbit",
+"Rotate at Angle": "Um Winkel drehen",
+"Increment": "Inkrement",
+"Rotate up": "Nach oben drehen",
+"Rotate down": "Nach unten drehen",
+"Rotate left": "Nach links drehen",
+"Rotate right": "Nach rechts drehen",
+"Roll anticlockwise": "Gegen den Uhrzeigersinn rollen",
+"Roll clockwise": "Im Uhrzeigersinn rollen",
 "Add": "Hinzufügen",
 "All": "Alle",
 "Arc": "Bogen",

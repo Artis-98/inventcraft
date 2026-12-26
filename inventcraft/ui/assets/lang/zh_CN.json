@@ -1,6 +1,16 @@
 {
 "name": "中文（简体）",
 "strings": {
+"The ways to orbit": "旋转方式",
+"Constrained Orbit": "受约束的动态观察",
+"Rotate at Angle": "按角度旋转",
+"Increment": "增量",
+"Rotate up": "向上旋转",
+"Rotate down": "向下旋转",
+"Rotate left": "向左旋转",
+"Rotate right": "向右旋转",
+"Roll anticlockwise": "逆时针滚动",
+"Roll clockwise": "顺时针滚动",
 "Add": "添加",
 "All": "全部",
 "Arc": "圆弧",

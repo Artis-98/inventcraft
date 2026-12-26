@@ -1,6 +1,16 @@
 {
 "name": "日本語",
 "strings": {
+"The ways to orbit": "オービットの種類",
+"Constrained Orbit": "拘束付きオービット",
+"Rotate at Angle": "角度を指定して回転",
+"Increment": "増分",
+"Rotate up": "上へ回転",
+"Rotate down": "下へ回転",
+"Rotate left": "左へ回転",
+"Rotate right": "右へ回転",
+"Roll anticlockwise": "反時計回りにロール",
+"Roll clockwise": "時計回りにロール",
 "Add": "追加",
 "All": "すべて",
 "Arc": "円弧",

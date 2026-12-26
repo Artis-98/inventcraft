@@ -1,6 +1,16 @@
 {
 "name": "Русский",
 "strings": {
+"The ways to orbit": "Способы вращения",
+"Constrained Orbit": "Зависимая орбита",
+"Rotate at Angle": "Поворот на угол",
+"Increment": "Приращение",
+"Rotate up": "Повернуть вверх",
+"Rotate down": "Повернуть вниз",
+"Rotate left": "Повернуть влево",
+"Rotate right": "Повернуть вправо",
+"Roll anticlockwise": "Крен против часовой стрелки",
+"Roll clockwise": "Крен по часовой стрелке",
 "Add": "Добавить",
 "All": "Все",
 "Arc": "Дуга",

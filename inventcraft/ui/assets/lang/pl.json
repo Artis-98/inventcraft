@@ -1,6 +1,16 @@
 {
 "name": "Polski",
 "strings": {
+"The ways to orbit": "Sposoby orbitowania",
+"Constrained Orbit": "Orbita wiązana",
+"Rotate at Angle": "Obróć o kąt",
+"Increment": "Przyrost",
+"Rotate up": "Obróć w górę",
+"Rotate down": "Obróć w dół",
+"Rotate left": "Obróć w lewo",
+"Rotate right": "Obróć w prawo",
+"Roll anticlockwise": "Przechyl w lewo",
+"Roll clockwise": "Przechyl w prawo",
 "Add": "Dodaj",
 "All": "Wszystko",
 "Arc": "Łuk",

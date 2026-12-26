@@ -1,6 +1,16 @@
 {
 "name": "Français",
 "strings": {
+"The ways to orbit": "Les façons d'orbiter",
+"Constrained Orbit": "Orbite contrainte",
+"Rotate at Angle": "Rotation d'un angle",
+"Increment": "Incrément",
+"Rotate up": "Tourner vers le haut",
+"Rotate down": "Tourner vers le bas",
+"Rotate left": "Tourner vers la gauche",
+"Rotate right": "Tourner vers la droite",
+"Roll anticlockwise": "Rouler dans le sens antihoraire",
+"Roll clockwise": "Rouler dans le sens horaire",
 "Add": "Ajouter",
 "All": "Tout",
 "Arc": "Arc",

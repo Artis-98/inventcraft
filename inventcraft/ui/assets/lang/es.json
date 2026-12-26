@@ -1,6 +1,16 @@
 {
 "name": "Español",
 "strings": {
+"The ways to orbit": "Formas de orbitar",
+"Constrained Orbit": "Órbita restringida",
+"Rotate at Angle": "Girar en ángulo",
+"Increment": "Incremento",
+"Rotate up": "Girar hacia arriba",
+"Rotate down": "Girar hacia abajo",
+"Rotate left": "Girar a la izquierda",
+"Rotate right": "Girar a la derecha",
+"Roll anticlockwise": "Rodar en sentido antihorario",
+"Roll clockwise": "Rodar en sentido horario",
 "Add": "Añadir",
 "All": "Todo",
 "Arc": "Arco",

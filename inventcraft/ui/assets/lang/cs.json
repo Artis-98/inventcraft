@@ -1,6 +1,16 @@
 {
   "name": "Čeština",
   "strings": {
+"The ways to orbit": "Způsoby otáčení",
+"Constrained Orbit": "Omezená orbita",
+"Rotate at Angle": "Otočit o úhel",
+"Increment": "Přírůstek",
+"Rotate up": "Otočit nahoru",
+"Rotate down": "Otočit dolů",
+"Rotate left": "Otočit doleva",
+"Rotate right": "Otočit doprava",
+"Roll anticlockwise": "Naklonit proti směru hodinových ručiček",
+"Roll clockwise": "Naklonit po směru hodinových ručiček",
     "Add": "Přidat",
     "All": "Vše",
     "Arc": "Oblouk",
