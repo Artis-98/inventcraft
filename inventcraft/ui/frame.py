@@ -101,7 +101,8 @@ def handle(window, message) -> Optional[int]:
         top = params.rgrc[0].top
         _default(msg)
         params.rgrc[0].top = top
-        if window.isMaximized():
+        # asked of Windows: Qt hears of it only after this message
+        if _user32.IsZoomed(wintypes.HWND(int(msg.hWnd))):
             # maximised, the frame hangs off the top of the screen too
             params.rgrc[0].top += _frame_thickness(int(msg.hWnd))
         return 0
