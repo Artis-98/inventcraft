@@ -340,6 +340,8 @@ class SketchEditor(QtCore.QObject):
         # one constraint glyph can be picked at a time; dimensions any
         # number, with Ctrl or a box, the way lines are
         self._picked_badge: Optional[int] = None
+        # the shape just drawn: what holds it is shown without asking
+        self._just_made: List[int] = []
         self.selected_dimensions: List[int] = []
         self._magnet: Optional[int] = None
         self._drag_dimension: Optional[int] = None
@@ -385,6 +387,7 @@ class SketchEditor(QtCore.QObject):
         self._redo_stack = []
         # every sketch is anchored to its plane origin, however it was made
         sketch.ensure_origin_point()
+        self._just_made = []
         self.selected_entities = []
         self.selected_points = []
         self.selected_texts = []
@@ -493,6 +496,8 @@ class SketchEditor(QtCore.QObject):
             # another tool: what the open dialog was doing is dropped
             self.form.end()
         self.tool = tool
+        if tool != "select":
+            self._just_made = []
         # only the select tool drags anything - points, dimension labels, a
         # selection box.  With a drawing tool up, a press that travels is
         # still a click, so the viewport is told not to look for drags.
@@ -1619,6 +1624,7 @@ class SketchEditor(QtCore.QObject):
             entities_before = set(self.sketch.entities)
             self.begin_change()
             handler(point, modifiers)
+            self._made_since(entities_before)
             if self._change_signature() == before:
                 self.discard_change()     # the click did not alter anything
             elif self.tool in LIVE_STAGES and first is not None:
@@ -2200,6 +2206,7 @@ class SketchEditor(QtCore.QObject):
             self.render()
             return
 
+        self._made_since(before_entities)
         self._dimension_created(tool, created, start, point, locked)
         self.live.dismiss()
         self._touch()
@@ -2476,6 +2483,20 @@ class SketchEditor(QtCore.QObject):
 
     # -- constraint glyphs ---------------------------------------------------
 
+    def _made_since(self, before) -> None:
+        """Remember the shape a click finished, to show what holds it.
+
+        It stays shown until the next shape, another tool, or a click with
+        the select tool anywhere but on one of its glyphs."""
+        made = [e for e in self.sketch.entities if e not in before]
+        if self.tool in ("trim", "extend", "split", "project"):
+            made = []                   # pieces of what was there already
+        clicked_away = self.tool == "select" and self._picked_badge is None \
+            and self.selected_constraint is None
+        if (made or clicked_away) and made != self._just_made:
+            self._just_made = made
+            self.render()
+
     def _badge_layout(self) -> List[Tuple[int, Tuple[float, float], str]]:
         """Where to draw a glyph for every constraint on the selection.
 
@@ -2507,8 +2528,18 @@ class SketchEditor(QtCore.QObject):
             return out
 
         everything = getattr(self, "show_all_constraints", False)
+        # a shape just drawn shows its own, as Inventor does, so a parallel
+        # or a tangent it picked up on the way is seen and not found later.
+        # Its corners say for themselves that they are joined.
+        made = [e for e in self._just_made
+                if e in s.entities and e not in self.selected_entities]
+        if made and not everything:
+            joined = {cid for cid, c in s.constraints.items()
+                      if c.kind == "coincident"}
+        else:
+            joined = set()
         for eid in (list(s.entities) if everything
-                    else self.selected_entities):
+                    else list(self.selected_entities) + made):
             ent = s.entities.get(eid)
             if ent is None:
                 continue
@@ -2516,6 +2547,8 @@ class SketchEditor(QtCore.QObject):
             # at a corner is as much a reason the line will not move as the
             # horizontal on the line itself
             found = constraints_touching(entities=[eid], points=ent.points)
+            if eid in made:
+                found = [cid for cid in found if cid not in joined]
             if not found:
                 continue
             mid, direction, normal = self._entity_frame(eid)
@@ -5239,7 +5272,9 @@ class SketchEditor(QtCore.QObject):
             elif cid == self._hover_badge:
                 colour = C.sketch_hover
             else:
-                colour = C.sketch_dim
+                # as light on dark, or dark on light, as words are: they
+                # are to be read at a glance, and a dimension is not one
+                colour = C.text
             kind = self.sketch.constraints[cid].kind \
                 if cid in self.sketch.constraints else ""
             drawn = None
@@ -5247,7 +5282,7 @@ class SketchEditor(QtCore.QObject):
                 # a line glyph in one colour, as Inventor's, the same
                 # colours the letters had: dim, hovered or picked
                 drawn = vp.draw_icon(CONSTRAINT_ICONS[kind],
-                                     self._to3d(position), colour, 20.0)
+                                     self._to3d(position), colour, 24.0)
             if drawn is None:
                 vp.draw_text(symbol, self._to3d(position), colour, 14.0)
 
