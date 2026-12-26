@@ -50,16 +50,18 @@ THEME_MIDNIGHT = "midnight"
 THEME_COPPER = "copper"
 THEME_CHARCOAL = "charcoal"
 THEME_OLIVE = "olive"
+THEME_SLATE = "slate"
 # each also in a super light version, "<name>_light"
 THEMES = (THEME_MIDNIGHT + "_light", THEME_MIDNIGHT,
           THEME_COPPER + "_light", THEME_COPPER,
           THEME_CHARCOAL + "_light", THEME_CHARCOAL,
-          THEME_OLIVE + "_light", THEME_OLIVE)
+          THEME_OLIVE + "_light", THEME_OLIVE,
+          THEME_SLATE + "_light", THEME_SLATE)
 # each colour also following the system: its light version while Windows
 # (or the desktop) is light, its dark one while it is dark
 SYSTEM_SUFFIX = "_system"
 THEMES = THEMES + tuple(t + SYSTEM_SUFFIX for t in (
-    THEME_MIDNIGHT, THEME_COPPER, THEME_CHARCOAL, THEME_OLIVE))
+    THEME_MIDNIGHT, THEME_COPPER, THEME_CHARCOAL, THEME_OLIVE, THEME_SLATE))
 # Midnight Navy Light, for everybody who has not chosen otherwise
 DEFAULT_THEME = THEME_MIDNIGHT + "_light"
 # the two schemes before 0.3.8, and where a file that chose one goes now:
@@ -167,6 +169,8 @@ class Preferences:
     # sketch swings the view square onto it (FreeCAD #12895)
     sketch_auto: Dict[str, bool] = field(default_factory=dict)
     sketch_look_at: bool = True
+    # ask before finishing a sketch to save or close its document
+    ask_leaving_sketch: bool = True
     # Inventor's "Autoproject edges for sketch creation and edit"
     sketch_autoproject: bool = False
     sketch_minimum_rotation: bool = True
@@ -216,6 +220,7 @@ class Preferences:
                 "chat_model": self.chat_model,
                 "sketch_auto": dict(self.sketch_auto),
                 "sketch_look_at": self.sketch_look_at,
+                "ask_leaving_sketch": self.ask_leaving_sketch,
                 "sketch_autoproject": self.sketch_autoproject,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
                 "show_cog": self.show_cog, "workspace": self.workspace,
@@ -279,6 +284,7 @@ class Preferences:
                          if k in ("hv", "coincident", "midpoint",
                                   "on_curve")},
             sketch_look_at=data.get("sketch_look_at") is not False,
+            ask_leaving_sketch=data.get("ask_leaving_sketch") is not False,
             sketch_autoproject=data.get("sketch_autoproject") is True,
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             show_cog=bool(data.get("show_cog", False)),
