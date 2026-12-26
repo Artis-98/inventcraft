@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from typing import Callable, Dict, Optional, Tuple
 
 from PySide6 import QtCore, QtGui
@@ -1729,6 +1730,29 @@ def _tint_render(path: str) -> QtGui.QImage:
     return tinted
 
 
+# up to this size an icon's lines are as its drawing has them
+LINES_AS_DRAWN = 16.0
+_STROKE = re.compile(rb'stroke-width="([0-9.]+)"')
+
+
+def _finer(data: bytes, size: float) -> bytes:
+    """The drawing with its lines fined down for a big picture.
+
+    Drawn on a grid of 24 for 16 pixels, a line of 1.6 is right there; the
+    same drawing at 36 had lines over two pixels thick, where Inventor's
+    are little more than one at any size.  They still grow, but slower
+    than the picture, and none is brought under a pixel."""
+    if size <= LINES_AS_DRAWN:
+        return data
+    slower = (LINES_AS_DRAWN / size) ** 0.75
+    pixel = GRID / size
+
+    def fine(m):
+        wide = float(m.group(1))
+        return b'stroke-width="%.3f"' % max(min(wide, pixel), wide * slower)
+    return _STROKE.sub(fine, data)
+
+
 def pixmap(name: str, size: int = 24, ratio: float = 1.0) -> QtGui.QPixmap:
     px = QtGui.QPixmap(int(size * ratio), int(size * ratio))
     px.setDevicePixelRatio(ratio)
@@ -1751,7 +1775,7 @@ def pixmap(name: str, size: int = 24, ratio: float = 1.0) -> QtGui.QPixmap:
     data = _drop_in(name)
     if data is not None:
         from PySide6 import QtSvg
-        renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(data))
+        renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(_finer(data, size)))
         if renderer.isValid():
             renderer.render(painter, QtCore.QRectF(0, 0, size, size))
             painter.end()
