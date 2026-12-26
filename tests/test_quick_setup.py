@@ -84,6 +84,9 @@ v, o = dlg.view, dlg.options
 check("a part to try it on", v.has_model)
 check("nothing asks for a restart yet", not dlg.needs_restart()
       and dlg.done_button.text() == "Done")
+check("the buttons it comes with go by their name",
+      o.scheme_combo.currentText() == "InventCraft",
+      o.scheme_combo.currentText())
 if len(sys.argv) > 1:
     v.finish_animation()
     drag(v, Qt.RightButton)

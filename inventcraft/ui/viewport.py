@@ -15,6 +15,7 @@ from collections import OrderedDict
 import gc
 import math
 import os
+import re
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -142,6 +143,36 @@ _PyCapsule_New.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
 def _capsule(handle) -> Any:
     """Wrap a Win32 HWND from Qt into the PyCapsule that OCCT expects."""
     return _PyCapsule_New(ctypes.c_void_p(int(handle)), None, None)
+
+
+def _waits_for_screen() -> bool:
+    """Whether each frame waits for the screen's next refresh.
+
+    Not on Windows.  Its desktop puts every window on the screen whole, so
+    nothing tears without the wait, and with it the graphics built into a
+    processor took 41 ms for each move of the mouse in a sketch and 120 ms
+    for a click, where drawing them took 10 and 30.  INVENTCRAFT_VSYNC,
+    1 or 0, sets it outright.
+    """
+    forced = os.environ.get("INVENTCRAFT_VSYNC", "").strip()
+    if forced:
+        return forced != "0"
+    return sys.platform != "win32"
+
+
+def light_graphics(renderer: str) -> bool:
+    """Graphics built into the processor, by the name the driver gives:
+    they share the computer's memory, and eight samples a pixel is most
+    of what such a one draws."""
+    name = renderer.lower()
+    if "nvidia" in name or "geforce" in name or " arc" in name:
+        return False
+    if "intel" in name:
+        return True
+    # AMD names a card by its number, RX 6600, and one built in either
+    # not at all or by a short one with an M, 780M
+    return "radeon" in name and not re.search(
+        r"\b(rx|pro|r[579]|hd|vii)\b", name)
 
 
 def _msaa_samples() -> int:
@@ -575,6 +606,27 @@ class Viewport(QtWidgets.QWidget):
             pass
         self._make_cube_buttons()
 
+    def graphics(self) -> str:
+        """The graphics card or chip that draws this view, by name."""
+        try:
+            from OCP.Graphic3d import Graphic3d_DiagnosticInfo as Info
+            from OCP.TColStd import TColStd_IndexedDataMapOfStringString
+            told = TColStd_IndexedDataMapOfStringString()
+            self.view.DiagnosticInformation(
+                told, Info.Graphic3d_DiagnosticInfo_Device)
+            return " ".join(told.FindFromIndex(i).ToCString()
+                            for i in range(1, told.Extent() + 1))
+        except Exception:                               # noqa: BLE001
+            return ""
+
+    def _ease_light_graphics(self) -> None:
+        """Four samples a pixel in place of eight on built in graphics."""
+        if os.environ.get("INVENTCRAFT_MSAA") or not light_graphics(
+                self.graphics()):
+            return
+        params = self.view.ChangeRenderingParams()
+        params.NbMsaaSamples = min(4, params.NbMsaaSamples)
+
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         if self._ready and self.view is not None:
             self.view.Redraw()
@@ -589,6 +641,8 @@ class Viewport(QtWidgets.QWidget):
         self._display_connection = Aspect_DisplayConnection()
         texturing.use_shaders()
         self._driver = OpenGl_GraphicDriver(self._display_connection)
+        if not _waits_for_screen():
+            self._driver.ChangeOptions().swapInterval = 0
 
         self.viewer = V3d_Viewer(self._driver)
         self._setup_lights()
@@ -628,6 +682,8 @@ class Viewport(QtWidgets.QWidget):
             params.IsAntialiasingEnabled = True
         except Exception:
             pass
+
+        self._ease_light_graphics()
 
         self._show_triad()
 

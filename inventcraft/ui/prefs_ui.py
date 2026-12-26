@@ -749,7 +749,9 @@ class PreferencesDialog(QtWidgets.QDialog):
             max(0, self.mouse_orbit_combo.findData(orbit)))
         self.mouse_pan_combo.setCurrentIndex(
             max(0, self.mouse_pan_combo.findData(pan)))
-        scheme = self.scheme_combo.findData((orbit, pan))
+        # not findData: Qt does not find a pair again
+        scheme = next((i for i, (_name, o, p) in enumerate(
+            core_prefs.MOUSE_SCHEMES) if (o, p) == (orbit, pan)), -1)
         self.scheme_combo.setCurrentIndex(
             scheme if scheme >= 0 else self.scheme_combo.count() - 1)
         for combo in (self.scheme_combo, self.mouse_orbit_combo,

@@ -394,7 +394,8 @@ def glcheck(app, window_class, report_path: str = "") -> int:
              "platform %s, session %s" % (app.platformName(),
                                           os.environ.get("XDG_SESSION_TYPE",
                                                          "?")),
-             "3D view ready: %s" % drawn]
+             "3D view ready: %s" % drawn,
+             "drawn by %s" % (window.viewport.graphics() if drawn else "?")]
     lines += errors
     lines.append("PASS" if ok else "FAIL")
     text = "".join(line + chr(10) for line in lines)
