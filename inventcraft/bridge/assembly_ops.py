@@ -1344,8 +1344,10 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                     setattr(item, side, att)
             if "about" in params:
                 item.about = _about(res, params["about"], item.a, kind)
+                item.solution = ""      # its axis says which it is
             elif "a" in params or kind != c3.ANGLE:
                 item.about = None       # it was an axis of the old one
+                item.solution = ""
             if item.a.occurrence == item.b.occurrence:
                 raise BridgeError("SAME_OCCURRENCE",
                                   "a and b are on one component")

@@ -76,6 +76,14 @@ GAPPED = (RIGID, HINGE, PLANAR)
 
 KINDS = (MATE, FLUSH, ANGLE, TANGENT, INSERT, PARALLEL) + JOINTS
 
+# those that take more than two picks to say, so they are made in the window
+# (core/positions.py puts them together) and not by naming two faces
+PERPENDICULAR = "perpendicular"
+SYMMETRIC = "symmetric"
+SLOT = "slot"
+UNIVERSAL = "universal"
+COMPOSED = (PERPENDICULAR, SYMMETRIC, SLOT, UNIVERSAL)
+
 # Inventor does not offer Flush as a *type*: it is one of two Solutions to a
 # Mate, and which one you want is a property of the pair of faces rather than
 # a different relationship.  They stay two kinds here because the residual
@@ -101,6 +109,10 @@ KIND_LABELS = {
     CYLINDER: "Cylindrical",
     PLANAR: "Planar",
     BALL: "Ball",
+    PERPENDICULAR: "Perpendicular",
+    SYMMETRIC: "Symmetric",
+    SLOT: "Slot",
+    UNIVERSAL: "Universal Joint",
 }
 
 SOLUTION_HINTS = {
@@ -122,6 +134,10 @@ KIND_HINTS = {
     PLANAR: "Slides about on a flat face and turns on it, like a plate on "
             "a table.",
     BALL: "Turns every way round one point, like a ball in its socket.",
+    PERPENDICULAR: "Two faces or axes kept square to each other.",
+    SYMMETRIC: "Two faces kept the same distance either side of a plane.",
+    SLOT: "A pin kept in a slot, free to run along it.",
+    UNIVERSAL: "Two shafts at an angle that turn together.",
 }
 
 KIND_UNITS = {ANGLE: "deg", HINGE: "deg", RIGID: "deg"}
@@ -488,6 +504,12 @@ def compatible(a: Frame, b: Frame, kind: str) -> bool:
     # under flush, which has nothing to align
     if kind == FLUSH and (a.kind == POINT or b.kind == POINT):
         return False
+    if kind == PERPENDICULAR:
+        return a.kind != POINT and b.kind != POINT
+    if kind == SYMMETRIC:
+        return a.kind == b.kind or a.axial and b.axial
+    if kind in (SLOT, UNIVERSAL):
+        return a.axial and b.axial
     return True
 
 
@@ -497,7 +519,7 @@ def describe(kind: str, a: Frame, b: Frame) -> str:
         return "%s does not apply to a %s and a %s." % (
             KIND_LABELS.get(kind, kind), a.label if a else "?",
             b.label if b else "?")
-    if kind in JOINTS:
+    if kind in JOINTS or kind in COMPOSED:
         return KIND_HINTS[kind]
     if kind == INSERT:
         return "Axes collinear, circles held apart by the offset."
@@ -545,6 +567,9 @@ class ResolvedConstraint:
     high: Optional[float] = None
     across: Optional[Tuple[Tuple[float, float, float],
                            Tuple[float, float, float]]] = None
+    # the plane two things are symmetric about, in the assembly: it is on
+    # something that does not move
+    middle: Optional[Frame] = None
 
 
 def _turn(c: ResolvedConstraint, rotation: np.ndarray,
@@ -618,12 +643,66 @@ def _joint_rows(c: ResolvedConstraint, delta: np.ndarray, da: np.ndarray,
     return out
 
 
+def _held(value: float, c: ResolvedConstraint, turns: bool = False
+          ) -> List[float]:
+    """A distance held at the offset; or, for one that is free between its
+    limits, how far past them it is."""
+    if not c.loose:
+        return [value - c.offset]
+    if c.low is None and c.high is None:
+        return []
+    return [_past(value, c, turns)]
+
+
+def _composed_rows(c: ResolvedConstraint, delta: np.ndarray, da: np.ndarray,
+                   db: np.ndarray, across, oa: np.ndarray, ob: np.ndarray
+                   ) -> List[float]:
+    """Residuals of those in COMPOSED."""
+    ka, kb = c.frame_a.kind, c.frame_b.kind
+    if c.kind == PERPENDICULAR:
+        # a face is known by its normal: an axis square to the face runs
+        # along that
+        if (ka == PLANE) != (kb == PLANE):
+            return [float(v) for v in _cross(da, db)]
+        return [float(np.dot(da, db))]
+    if c.kind == UNIVERSAL:
+        # the cross in the middle: one arm on each shaft, always square
+        return [float(np.dot(*across))] if across is not None else []
+    if c.kind == SLOT:
+        out = [float(v) for v in _cross(da, db)]
+        side = delta - float(np.dot(delta, da)) * da
+        half = float(np.linalg.norm(across[0])) if across is not None else 0.0
+        if half > 1e-9:
+            along = across[0] / half
+            t = float(np.dot(side, along))
+            # its flip holds the pin at the middle of the slot
+            side = side - along * (0.0 if c.flip
+                                   else max(-half, min(half, t)))
+        return out + [float(v) for v in side]
+    if c.middle is None:
+        return []
+    n = np.asarray(c.middle.direction, dtype=float)
+    m = np.asarray(c.middle.origin, dtype=float)
+    seen = oa - 2.0 * float(np.dot(oa - m, n)) * n      # the first one's image
+    way = da - 2.0 * float(np.dot(da, n)) * n
+    if ka == POINT:
+        return [float(v) for v in ob - seen]
+    if ka == PLANE:
+        out = [float(v) for v in (db + way if c.flip else db - way)]
+        return out + [float(np.dot(ob - seen, way))]
+    off = ob - seen
+    return [float(v) for v in _cross(way, db)] + [
+        float(v) for v in off - float(np.dot(off, way)) * way]
+
+
 def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
           ob: np.ndarray, db: np.ndarray,
           about=None) -> List[float]:
     """Residuals for one constraint, given both frames in world space."""
     if c.kind in JOINTS:
         return _joint_rows(c, ob - oa, da, db, about)
+    if c.kind in COMPOSED:
+        return _composed_rows(c, ob - oa, da, db, about, oa, ob)
     ka, kb = c.frame_a.kind, c.frame_b.kind
     axis_a, axis_b = ka in AXIAL, kb in AXIAL
     ra, rb = c.frame_a.radius, c.frame_b.radius
@@ -635,6 +714,10 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
         # and not its cosine, which has no slope at 0 and 180 degrees: a
         # part starting there could not be turned off it
         cross, along = _cross(da, db), float(np.dot(da, db))
+        if c.loose:
+            turn = math.atan2(float(np.linalg.norm(cross)) if about is None
+                              else float(np.dot(cross, about)), along)
+            return _held(turn, c, True)
         want = math.radians(c.offset)
         if about is not None:
             # one way round, so 350 is not 10 and a full turn is a turn
@@ -692,7 +775,7 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
 
     if ka == PLANE and kb == PLANE:
         out.extend(float(v) for v in (da - db if aligned else da + db))
-        out.append(float(np.dot(delta, da)) - c.offset)
+        out.extend(_held(float(np.dot(delta, da)), c))
         return out
 
     if axis_a and axis_b:
@@ -706,12 +789,12 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
 
     if ka == PLANE and axis_b:
         out.append(float(np.dot(db, da)))              # axis parallel to face
-        out.append(float(np.dot(delta, da)) - c.offset)
+        out.extend(_held(float(np.dot(delta, da)), c))
         return out
 
     if axis_a and kb == PLANE:
         out.append(float(np.dot(da, db)))
-        out.append(float(np.dot(-delta, db)) - c.offset)
+        out.extend(_held(float(np.dot(-delta, db)), c))
         return out
 
     if ka == POINT and kb == POINT:
@@ -719,11 +802,11 @@ def _rows(c: ResolvedConstraint, oa: np.ndarray, da: np.ndarray,
         return out
 
     if ka == POINT and kb == PLANE:
-        out.append(float(np.dot(-delta, db)) - c.offset)
+        out.extend(_held(float(np.dot(-delta, db)), c))
         return out
 
     if ka == PLANE and kb == POINT:
-        out.append(float(np.dot(delta, da)) - c.offset)
+        out.extend(_held(float(np.dot(delta, da)), c))
         return out
 
     if ka == POINT and axis_b:
@@ -875,7 +958,8 @@ def _group_key(what: str, placements: Dict[int, Placement],
         for i in list(members) + sorted(used)), tuple(
         (c.id, c.kind, c.occ_a, c.occ_b, frame(c.frame_a), frame(c.frame_b),
          c.offset, c.flip, None if c.about is None else tuple(c.about),
-         c.gap, c.loose, c.low, c.high, c.across)
+         c.gap, c.loose, c.low, c.high, c.across,
+         None if c.middle is None else frame(c.middle))
         for c in constraints))
 
 

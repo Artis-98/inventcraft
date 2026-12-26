@@ -592,6 +592,46 @@ class RibbonSplitButton(RibbonButton):
             return
 
 
+class PanelTitle(QtWidgets.QLabel):
+    """A group's name, with an arrow when there is more under it: what is
+    wanted seldom, kept off the ribbon as Inventor keeps it."""
+
+    pressed_open = QtCore.Signal()
+
+    def __init__(self, text: str, parent=None) -> None:
+        super().__init__(text, parent)
+        self.setObjectName("RibbonPanelTitle")
+        self.setAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignBottom)
+        self.opens = False
+
+    def set_opens(self) -> None:
+        self.opens = True
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        # the same each side, so the name stays in the middle
+        self.setContentsMargins(14, 0, 14, 0)
+
+    def mousePressEvent(self, event) -> None:            # noqa: N802
+        if self.opens and event.button() == QtCore.Qt.LeftButton:
+            self.pressed_open.emit()
+        else:
+            super().mousePressEvent(event)
+
+    def paintEvent(self, event) -> None:                 # noqa: N802
+        super().paintEvent(event)
+        if not self.opens:
+            return
+        words = self.fontMetrics().horizontalAdvance(self.text())
+        x = (self.width() + words) / 2.0 + 8.0
+        y = self.height() - self.fontMetrics().height() / 2.0
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(self.palette().color(self.foregroundRole()))
+        painter.drawPolygon(QtGui.QPolygonF([
+            QtCore.QPointF(x - 3.5, y - 1.5), QtCore.QPointF(x + 3.5, y - 1.5),
+            QtCore.QPointF(x, y + 2.5)]))
+
+
 class FoldButton(_Squeezable, QtWidgets.QToolButton):
     """What a group is folded into when the ribbon has no room for it: one
     button, and a press on it opens the whole group underneath."""
@@ -659,10 +699,9 @@ class RibbonPanel(QtWidgets.QWidget):
         self.body.setSpacing(1)
         outer.addWidget(self.inside, 1)
 
-        label = QtWidgets.QLabel(title)
-        label.setObjectName("RibbonPanelTitle")
-        label.setAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignBottom)
+        label = PanelTitle(title)
         outer.addWidget(label)
+        self._more: Optional[QtWidgets.QFrame] = None
         self.label = label
         self.folded = False
         self._fold_button: Optional[FoldButton] = None
@@ -755,7 +794,11 @@ class RibbonPanel(QtWidgets.QWidget):
         else:
             self._outer.insertWidget(0, self.inside, 1)
         self.inside.show()
-        self.label.setVisible(not on)
+        if self._more is not None:
+            # its name goes along: it is the way to the rest
+            (self._popup.layout() if on else self._outer).addWidget(
+                self.label)
+        self.label.setVisible(not on or self._more is not None)
         button.setVisible(on)
         self._outer.invalidate()
         self.updateGeometry()
@@ -777,7 +820,33 @@ class RibbonPanel(QtWidgets.QWidget):
         popup.show()
 
     def small_buttons(self) -> List["RibbonSmallButton"]:
-        return self.findChildren(RibbonSmallButton)
+        return [b for b in self.findChildren(RibbonSmallButton)
+                if self._more is None or b.parentWidget() is not self._more]
+
+    def add_more(self, name: str, text: str,
+                 tip: str = "") -> RibbonSmallButton:
+        """A command under the group's name, behind its arrow."""
+        if self._more is None:
+            self._more = QtWidgets.QFrame(self, QtCore.Qt.Popup)
+            self._more.setObjectName("RibbonFold")
+            self._more.setStyleSheet(
+                "#RibbonFold { background: %s; border: 1px solid %s; }"
+                % (C.ribbon, C.border_light))
+            box = QtWidgets.QVBoxLayout(self._more)
+            box.setContentsMargins(6, 6, 6, 6)
+            box.setSpacing(1)
+            self.label.set_opens()
+            self.label.pressed_open.connect(self.open_more)
+        btn = RibbonSmallButton(name, text, tip, False, self._more)
+        btn.clicked.connect(self._more.hide)
+        self._more.layout().addWidget(btn)
+        return btn
+
+    def open_more(self) -> None:
+        self._more.adjustSize()
+        self._more.move(self.label.mapToGlobal(
+            QtCore.QPoint(0, self.label.height() + 2)))
+        self._more.show()
 
     def leave_out(self, shows) -> None:
         """Leave out the buttons ``shows`` says no to, by English name, and

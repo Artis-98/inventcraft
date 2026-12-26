@@ -313,6 +313,9 @@ def _mirrored(c, ends, made, S, doc):
     """A constraint said of the mirrored ends, and what its value is
     multiplied by there; None when it cannot be said."""
     (a, sa), (b, sb) = ends
+    if c.kind in c3.COMPOSED[1:] or c.style == "lock" or any(
+            end.faces for end in (c.a, c.b)):
+        return None                     # more than its two ends say it
     new = copy.deepcopy(c)
     new.id, new.a, new.b, new.error = 0, a, b, ""
     new.across, new.about, new._fresh = None, None, False

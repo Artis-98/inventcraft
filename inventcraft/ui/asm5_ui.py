@@ -260,7 +260,7 @@ def _driven_by(doc, data):
 
 class MotionDialog(_Form):
     def __init__(self, tools):
-        super().__init__(tools, "Motion", "c3d_angle")
+        super().__init__(tools, "Motion", "c3d_motion")
         self.kind = self.combo("Kind", [(asmtools.MOTION_LABELS[k], k)
                                          for k in asmtools.MOTION_KINDS])
         names = [(c.name, c.id) for c in self.doc.constraints
@@ -821,7 +821,9 @@ class ItemsDialog(QtWidgets.QDialog):
             if pattern in doc.patterns:
                 doc.patterns.remove(pattern)
         elif kind == "motion":
+            from ..core.linked import tidy
             doc.motions = [m for m in doc.motions if m.id != item_id]
+            tidy(doc)
         elif kind == "cut":
             doc.cuts = [c for c in doc.cuts if c.id != item_id]
         doc.modified = True

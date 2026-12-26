@@ -2281,7 +2281,8 @@ def guide_facts(ws: Workspace) -> Dict[str, Any]:
             # the ones that ship: a user's own are theirs, and would make
             # the skill differ per machine (frame_profiles() lists them)
             for f in frames.builtin_families()],
-        "assembly": {"kinds": dict(c3.KIND_HINTS)},
+        # those that two picks are enough to make
+        "assembly": {"kinds": {k: c3.KIND_HINTS[k] for k in c3.KINDS}},
         "drawing": drawing_ops.facts(),
         "errors": {k: {"means": v[0], "fix": v[1]}
                    for k, v in errors_mod.KINDS.items()},

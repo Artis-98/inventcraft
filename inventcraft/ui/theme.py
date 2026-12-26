@@ -995,6 +995,7 @@ QPushButton[slim="true"] {{
 #FormButton:disabled {{
     background: transparent;
     border-color: {border};
+    color: {text_disabled};
 }}
 
 QCheckBox, QRadioButton {{

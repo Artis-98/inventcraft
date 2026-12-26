@@ -248,7 +248,8 @@ check("the status says what happened",
       "DOF" in dialog.status.text() or "constrained" in dialog.status.text(),
       dialog.status.text())
 
-print("the offset drives the gap live")
+print("a distance drives the gap live")
+dialog.kind.buttons["distance"].click()
 dialog.offset.set_text("12")
 pump()
 seat = peg.placement.apply_point(dialog.constraint.b.frame.origin)
@@ -259,14 +260,13 @@ pump()
 
 
 # ==========================================================================
-print("Mate and Flush are one type with two solutions, as Inventor has it")
+print("facing and flush are one type with two ways round")
 
 check("Flush is not offered as its own type",
       "flush" not in constraints3d.TYPES, constraints3d.TYPES)
-check("the Type row says Mate", dialog.kind.value() == MATE,
-      dialog.kind.value())
-check("the Solution row is shown for a mate", dialog.solution.isVisible())
-check("and starts on Mate", dialog.solution.value() == MATE,
+check("the ways round are shown for two flat faces",
+      dialog.solution.isVisible())
+check("and it starts on the way they stood", dialog.solution.value() == MATE,
       dialog.solution.value())
 
 print("an arrow is drawn out of each picked face")
@@ -283,7 +283,7 @@ dialog._solution_changed(FLUSH)
 pump()
 check("the constraint became a flush", dialog.constraint.kind == FLUSH,
       dialog.constraint.kind)
-check("the Type row still says Mate", dialog.kind.value() == MATE,
+check("the type is what it was", dialog.kind.value() == "distance",
       dialog.kind.value())
 frames = [doc.world_frame(a) for a, _colour in win.assembly_ui._arrows]
 dot = sum(frames[0].direction[i] * frames[1].direction[i] for i in range(3))
@@ -299,14 +299,14 @@ check("5mm apart along the shared normal",
 
 dialog.solution.set_value(MATE)
 dialog._solution_changed(MATE)
-dialog.offset.set_text("0")
+dialog.kind.buttons["coincident"].click()
 pump()
 check("back to a mate", dialog.constraint.kind == MATE)
 dialog.commit()
 pump()
 check("the dialog closed", win.assembly_ui.dialog is None)
 check("the constraint stayed", len(doc.constraints) == 1)
-check("it is named Mate:1", doc.constraints[0].name == "Mate:1",
+check("it has a name of its own", doc.constraints[0].name.endswith(":1"),
       doc.constraints[0].name)
 # Closing a dialog used to drop the viewport to picking faces.  That left
 # components unpickable, so a right-click could not tell which one it was
@@ -335,11 +335,11 @@ check("the tree nests it under both parts",
       len(_parts_in_tree()) >= 2
       and all(_constraint_rows(item) == 1 for item in _parts_in_tree()[:2]))
 
-print("the ribbon's Flush button opens a mate on the flush solution")
+print("the ribbon's Flush button opens it already turned that way")
 win.assembly_ui.constrain(FLUSH)
 pump()
 flush_dialog = win.assembly_ui.dialog
-check("the Type row shows Mate", flush_dialog.kind.value() == MATE,
+check("the type is Coincident", flush_dialog.kind.value() == "coincident",
       flush_dialog.kind.value())
 check("with Flush already chosen", flush_dialog.solution.value() == FLUSH,
       flush_dialog.solution.value())

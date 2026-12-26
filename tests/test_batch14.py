@@ -284,7 +284,7 @@ before = len(vp._preview)
 block_occ = win.assembly.occurrences[0]
 top = max(kernel.faces(block_occ.shape),
           key=lambda f: kernel.shape_centre(f)[2])
-dialog.constraint.a = win.assembly.attach(block_occ, "face", top)
+dialog.raw["first"] = win.assembly.attach(block_occ, "face", top)
 dialog._show_arrows()
 pump(4)
 tinted = [ais for ais in vp._preview

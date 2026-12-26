@@ -263,6 +263,8 @@ class _Joint:
         off = c.offset
         if c.kind in c3.JOINTS:
             return self._joint(row)
+        if c.kind in c3.COMPOSED:
+            return self._composed(row, flat_a, flat_b)
         if c.kind == c3.ANGLE:
             return [row(ms.ANGLE, offset=math.radians(off),
                         about=None if self.about is None
@@ -304,6 +306,24 @@ class _Joint:
         if axis_a:
             return [row(ms.PERP)]
         return [row(ms.POINT)]
+
+    def _composed(self, row, flat_a, flat_b) -> List[Dict[str, Any]]:
+        """Those of constraints3d.COMPOSED, in the same rows."""
+        c = self.c
+        if c.kind == c3.PERPENDICULAR:
+            return [row(ms.DOT if flat_a == flat_b else ms.CROSS)]
+        if c.kind == c3.UNIVERSAL and self.across is not None:
+            return [dict(row(ms.DOT), da=self.across[0].tolist(),
+                         db=self.across[1].tolist())]
+        if c.kind == c3.SLOT and self.across is not None:
+            # run along the slot; its ends do not stop the pin here
+            along = self.across[0]
+            size = float(np.linalg.norm(along))
+            side = np.cross(self.da, along / max(size, 1e-9))
+            return [row(ms.CROSS), dict(row(ms.ALONG, offset=0.0),
+                                        da=side.tolist())]
+        raise StudyError("Motion cannot follow a Symmetric yet: suppress it "
+                         "for the study")
 
     def _joint(self, row) -> List[Dict[str, Any]]:
         """A joint, in the same rows (constraints3d._joint_rows)."""

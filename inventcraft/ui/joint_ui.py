@@ -77,7 +77,8 @@ class JointDialog(ConstraintDialog):
         form.setMinimumWidth(346)
 
         self.kind = SegmentedControl(
-            [(k, "joint_" + k, "%s: %s" % (KIND_LABELS[k], KIND_HINTS[k]))
+            [(k, "joint_" + k, "%s: %s" % (
+                i18n.tr(KIND_LABELS[k]), i18n.tr(KIND_HINTS[k])))
              for k in JOINTS], big=True)
         self.kind.changed.connect(self._kind_changed)
         root.addWidget(self.kind)

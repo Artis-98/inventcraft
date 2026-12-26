@@ -78,24 +78,17 @@ check("OK waits for both picks", not d.ok_button.isEnabled())
 check("each field says what it wants",
       d.first.button.text() == "First reference"
       and d.second.button.text() == "Second reference")
-for kind, shown in (("insert", True), ("tangent", True), ("angle", False)):
-    d.kind.set_value(kind)
-    d._kind_changed(kind)
+for kind, shown in (("insert", True), ("tangent", True), ("angle", True),
+                    ("coincident", True)):
+    d.kind.buttons[kind].click()
     pump()
     check("%s has %s solutions" % (kind, "its" if shown else "no"),
-          d.solution_box.isVisible() == shown and not d.solution.isVisible()
-          and (not shown or d.ways[kind].isVisible()))
-check("an angle takes a third pick", d.axis.isVisible())
-d.kind.set_value("insert")
-d._kind_changed("insert")
-d.ways["insert"]._buttons["1"].click()
-check("Aligned is the insert turned over", d.constraint.flip)
-d.ways["insert"]._buttons["0"].click()
-d.kind.set_value("mate")
-d._kind_changed("mate")
-d.solution.set_value("flush")
-d._solution_changed("flush")
-d.predict.setChecked(True)
+          d.solution_box.isVisible() == shown
+          and d.solution.isVisible() == (kind in ("insert", "coincident"))
+          and d.way.isVisible() == (kind == "tangent")
+          and d.turning.isVisible() == (kind == "angle"))
+d.kind.buttons["distance"].click()
+d.solution._buttons["flush"].click()
 doc.occurrence(ids[2]).placement.position = [180.0, 0.0, 7.0]
 d.arm(d.first)
 d.take_origin(ids[0], "XY")
@@ -103,7 +96,7 @@ check("the first arrow is filled, the second pressed",
       d.first.filled and d.second.picking)
 d.take_origin(ids[2], "XY")
 pump()
-check("Predict Offset starts from where it is",
+check("a Distance starts from where it is",
       abs(d.offset.value() - 7.0) < 1e-6
       and abs(doc.occurrence(ids[2]).placement.position[2] - 7.0) < 1e-6,
       d.offset.text())
@@ -111,8 +104,10 @@ d.fold.click()
 pump()
 check("the options open to its name", d.name.isVisible())
 d.name.setText("Lift")
+d.kind.buttons["limit_distance"].click()
 d.limits["high"][0].setChecked(True)
 d.limits["high"][1].set_text("20")
+d.limits["low"][0].setChecked(False)
 d.commit()
 pump()
 lift = doc.constraints[-1]
@@ -133,11 +128,8 @@ check("nothing moves before OK", len(doc.constraints) == n
       and d.ok_button.isEnabled())
 d.tabs.setCurrentIndex(1)
 pump()
-check("Motion asks for two constraints first", d.motion is None
-      and not d.ok_button.isEnabled())
-d.tabs.setCurrentIndex(0)
-pump()
-check("and back", d.ok_button.isEnabled() and d.motion is None)
+check("looking at another tab changes nothing", d.ok_button.isEnabled()
+      and d.kind.value() == "coincident")
 d.commit()
 pump()
 check("OK places it", len(doc.constraints) == n + 1

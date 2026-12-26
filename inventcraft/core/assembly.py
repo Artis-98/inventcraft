@@ -259,6 +259,9 @@ class Attachment:
     # ("Hole1.wall[0]", "origin.XY"); informational, the geometry is held
     # by ``ref`` and ``frame``
     text: str = ""
+    # held between two faces and not by one: the middle of a slot or of a
+    # tab.  ``frame`` is then worked out from these
+    faces: Optional[List["Attachment"]] = None
 
     @property
     def valid(self) -> bool:
@@ -278,6 +281,8 @@ class Attachment:
             out["named"] = self.named
         if self.text:
             out["text"] = self.text
+        if self.faces:
+            out["faces"] = [f.to_dict() for f in self.faces]
         return out
 
     @classmethod
@@ -288,7 +293,9 @@ class Attachment:
                    ref=ShapeRef.from_dict(raw) if raw else None,
                    frame=Frame.from_dict(data.get("frame", {})),
                    named=str(data.get("named", "")),
-                   text=str(data.get("text", "")))
+                   text=str(data.get("text", "")),
+                   faces=[cls.from_dict(f) for f in data["faces"]]
+                   if data.get("faces") else None)
 
 
 @dataclass
@@ -311,17 +318,29 @@ class AssemblyConstraint:
     # direction in the first component's own space; None measures the
     # plain angle between the two, 0 to 180
     about: Optional[List[float]] = None
+    # which of Inventor's angles it is: "directed" finds its own axis,
+    # "undirected" has none, and "vector" has the one that was picked; ""
+    # for one that does not say, which its axis does then
+    solution: str = ""
     # a joint's own: how far apart its two points are held, whether its
     # own motion is free (then the value is not used), and a direction
     # across the axis on each part, that a turn is measured between
     gap: str = "0"
     loose: bool = False
     across: Optional[List[List[float]]] = None
+    # the plane two things are symmetric about
+    middle: Optional[Attachment] = None
+    # what it was made as (core/positions.py): Concentric and Distance are
+    # both a mate to the solver, and not to whoever placed them
+    style: str = ""
     # filled in by a rebuild
     error: str = ""
 
     @property
     def icon(self) -> str:
+        from .positions import STYLES
+        if self.style in STYLES:
+            return STYLES[self.style].icon
         return {constraints3d.MATE: "c_coincident",
                 constraints3d.FLUSH: "c_parallel",
                 constraints3d.ANGLE: "dimension",
@@ -338,11 +357,17 @@ class AssemblyConstraint:
             return 0.0
 
     def uses(self, occurrence_id: int) -> bool:
-        return occurrence_id in (self.a.occurrence, self.b.occurrence)
+        return occurrence_id in (self.a.occurrence, self.b.occurrence) or (
+            self.middle is not None and occurrence_id > 0
+            and occurrence_id == self.middle.occurrence)
 
     def summary(self) -> str:
         if self.error:
             return self.error
+        from .positions import summary
+        said = summary(self)
+        if said:
+            return said
         unit = constraints3d.unit_of(self.kind)
         if self.kind in constraints3d.JOINTS:
             said = [KIND_LABELS[self.kind]]
@@ -376,10 +401,13 @@ class AssemblyConstraint:
                 **({"low": self.low} if self.low else {}),
                 **({"high": self.high} if self.high else {}),
                 **({"about": list(self.about)} if self.about else {}),
+                **({"solution": self.solution} if self.solution else {}),
                 **({"gap": self.gap} if self.gap not in ("", "0") else {}),
                 **({"loose": True} if self.loose else {}),
                 **({"across": [list(v) for v in self.across]}
-                   if self.across else {})}
+                   if self.across else {}),
+                **({"middle": self.middle.to_dict()} if self.middle else {}),
+                **({"style": self.style} if self.style else {})}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AssemblyConstraint":
@@ -395,10 +423,14 @@ class AssemblyConstraint:
                    high=str(data.get("high", "") or ""),
                    about=[float(v) for v in data["about"]]
                    if data.get("about") else None,
+                   solution=str(data.get("solution", "") or ""),
                    gap=str(data.get("gap", "0") or "0"),
                    loose=bool(data.get("loose", False)),
                    across=[[float(v) for v in way] for way in data["across"]]
-                   if data.get("across") else None)
+                   if data.get("across") else None,
+                   middle=Attachment.from_dict(data["middle"])
+                   if data.get("middle") else None,
+                   style=str(data.get("style", "") or ""))
 
 
 @dataclass
@@ -1378,18 +1410,24 @@ class AssemblyDocument:
                     constraint.error = "%s has no body" % occurrence.label
                     broken = True
                     break
-                if attachment.named and not self.follow_name(
-                        attachment, occurrence):
+                gone = next((held.named for held in
+                             attachment.faces or [attachment]
+                             if held.named and not self.follow_name(
+                                 held, occurrence)), None)
+                if gone is not None:
                     constraint.error = ("%s has nothing called %s"
-                                        % (occurrence.label,
-                                           attachment.named))
+                                        % (occurrence.label, gone))
                     broken = True
                     break
                 if attachment.kind == "port":
                     from .asmtools import port_frame
                     frames.append(port_frame(self, attachment, occurrence))
                     continue
-                frames.append(self._frame_for(attachment, occurrence.shape))
+                frame = self._frame_for(attachment, occurrence.shape)
+                if constraint.style == "profile":
+                    from .positions import profile_frame
+                    frame = profile_frame(attachment, occurrence.shape, frame)
+                frames.append(frame)
 
             if broken:
                 continue
@@ -1416,8 +1454,19 @@ class AssemblyDocument:
                                                    constraint.error))
             if self.motions:
                 offset = self._driven(constraint, offset, scope)
+            if constraint.kind == constraints3d.SLOT:
+                from .positions import measure_slot
+                measure_slot(self, constraint)
             extra = self._of_a_joint(constraint, scope, report) \
-                if constraint.kind in constraints3d.JOINTS else {}
+                if (constraint.kind in constraints3d.JOINTS
+                    or constraint.loose or constraint.across) else {}
+            if constraint.middle is not None:
+                from .positions import middle_of
+                extra["middle"], why = middle_of(self, constraint)
+                if why:
+                    constraint.error = why
+                    report.errors.append("%s: %s" % (constraint.name, why))
+                    continue
             if constraint.low or constraint.high:
                 from .asmtools import clamp
                 offset = clamp(self, constraint, offset)
@@ -1447,8 +1496,9 @@ class AssemblyDocument:
                 report.warnings.append("%s: %s" % (constraint.name,
                                                    constraint.error))
                 return None
-        if not constraint.across and constraint.kind not in (
-                constraints3d.BALL, constraints3d.PLANAR):
+        if not constraint.across and constraint.kind in (
+                set(constraints3d.JOINTS)
+                - {constraints3d.BALL, constraints3d.PLANAR}):
             across(self, constraint)
             constraint._fresh = True
         # one a link sets, or that sets another, stands at its value
@@ -1461,7 +1511,8 @@ class AssemblyDocument:
         return dict(
             gap=said(constraint.gap, "gap") or 0.0,
             loose=constraint.loose and not tied
-            and constraint.kind in constraints3d.VALUED,
+            and (constraint.kind in constraints3d.VALUED
+                 or constraint.kind not in constraints3d.JOINTS),
             low=low, high=high,
             across=tuple(tuple(v) for v in constraint.across)
             if constraint.across else None)
@@ -1590,6 +1641,13 @@ class AssemblyDocument:
         """
         cached = attachment.frame
         ref = attachment.ref
+        if attachment.faces:
+            ends = [AssemblyDocument._frame_for(f, shape)
+                    for f in attachment.faces]
+            if all(ends):
+                from .positions import between
+                attachment.frame = between(*ends) or cached
+            return attachment.frame
         if ref is None:
             return cached if cached else None
 
