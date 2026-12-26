@@ -2765,7 +2765,10 @@ class MainWindow(QtWidgets.QMainWindow):
                       "drive the model", "Parameters..."),
                 Entry("properties", "Document Settings", "Units and the "
                       "rest, for this document only",
-                      "Document Settings..."))),
+                      "Document Settings..."),
+                Entry("view_visible", "Quick Setup", "The mouse, the text "
+                      "size and the look, tried out on a small part",
+                      "Quick Setup..."))),
             Command("properties", "icProperties", "icProperties..."),
             None,
             Command("print", "Print", "Print..."),

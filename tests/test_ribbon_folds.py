@@ -124,6 +124,17 @@ check("a group is not a command to search for", before == (
     {c.name for c in ribbon_commands(win.ribbon)}
     if isinstance(before, set) else len(ribbon_commands(win.ribbon))))
 
+print("the boxes at the top")
+at(900)
+from inventcraft.ui.materials_ui import MaterialBar  # noqa: E402
+bar = win.findChild(MaterialBar)
+row = [w for w in bar.children() if isinstance(w, QtWidgets.QWidget)
+       and not w.isHidden()]
+row.sort(key=lambda w: w.x())
+check("none lies over the next", all(
+    a.geometry().right() < b.x() for a, b in zip(row, row[1:])),
+    [(w.x(), w.width()) for w in row])
+
 print("room again")
 check("everything comes back", not at(4000))
 check("  the buttons on the ribbon", all(

@@ -17,7 +17,7 @@ from ..core import fileformat
 from . import i18n, icons
 from .theme import C
 
-WIDTH, LEFT = 640, 215
+WIDTH, LEFT = 680, 255
 ROW, LEAST_ROW = 50, 36
 # a pointer on its way across to the page passes over other rows
 SETTLE = 160
@@ -63,6 +63,7 @@ class _Row(QtWidgets.QAbstractButton):
         self.setFocusPolicy(QtCore.Qt.NoFocus)
         self.setAttribute(QtCore.Qt.WA_Hover)
         self.more = self.hot = False
+        self.keys = ""                  # its shortcut, at the right end
         self.side = 12
 
     def enterEvent(self, event) -> None:
@@ -81,6 +82,13 @@ class _Row(QtWidgets.QAbstractButton):
         p.setOpacity(1.0)
         left = self.side + self.size_ + 13
         room = QtCore.QRect(left, 0, w - left - (28 if self.more else 8), h)
+        if self.keys:
+            p.setFont(_font(self, 11))
+            p.setPen(QtGui.QColor(C.text_dim if on else C.text_disabled))
+            p.drawText(room, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignRight,
+                       self.keys)
+            room.setRight(room.right() - 8
+                          - p.fontMetrics().horizontalAdvance(self.keys))
         ink = QtGui.QColor(C.text if on else C.text_disabled)
         p.setPen(ink)
         p.setFont(_font(self, 15))
@@ -181,6 +189,10 @@ class FileMenu(QtWidgets.QMenu):
         return action.property("command") or i18n.english(
             action.text()).split("\t")[0]
 
+    def _keys_of(self, does) -> str:
+        action = self.named(does) if does and isinstance(does, str) else None
+        return action.text().partition("\t")[2] if action else ""
+
     def _enabled(self, does) -> bool:
         if not isinstance(does, str):
             return True
@@ -236,10 +248,7 @@ class FileMenu(QtWidgets.QMenu):
             row.more = bool(command.page)
             row.setEnabled(self._enabled(command.does) if command.does
                            else True)
-            action = self.named(command.does) if command.does else None
-            keys = action.text().split("\t")[1:] if action else []
-            if keys:
-                row.setToolTip(keys[0])
+            row.keys = self._keys_of(command.does)
             row.setGeometry(0, y, LEFT, tall)
             index = len(self.rows)
             row.entered.connect(lambda i=index: self._over(i))
@@ -310,6 +319,7 @@ class FileMenu(QtWidgets.QMenu):
                        i18n.tr(entry.about))
             row.setFixedHeight(50)
             row.setEnabled(self._enabled(entry.does))
+            row.keys = self._keys_of(entry.does)
             row.entered.connect(self._settle.stop)
             row.clicked.connect(lambda _=False, d=entry.does: self.run(d))
             inside.addWidget(row)

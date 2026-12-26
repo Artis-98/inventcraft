@@ -145,6 +145,17 @@ menu.named("Close All").trigger()
 pump()
 check("Close All closes every one", not win.session.documents)
 
+print("nothing left behind")
+reached = {c.does for c in menu.commands if c} | {
+    e.does for c in menu.commands if c for e in c.page} | {
+    "Application Options...", "Exit"}
+lost = [menu.name_of(x) for x in menu.actions() if not x.isSeparator()
+        and menu.name_of(x) not in reached]
+check("every command of the menu is on it", not lost, lost)
+menu.build()
+check("shortcuts are shown", {r.keys for _c, r in menu.rows} >= {
+    "Ctrl+N", "Ctrl+O", "Ctrl+S"}, [r.keys for _c, r in menu.rows])
+
 print("pins")
 p = Project(path=os.path.join(folder, "P.icproj"), name="P")
 for i in range(MAX_RECENT):

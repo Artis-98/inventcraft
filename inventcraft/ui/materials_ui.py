@@ -190,7 +190,11 @@ class PickerCombo(QtWidgets.QComboBox):
 
     def __init__(self, parent=None, width: int = 168) -> None:
         super().__init__(parent)
-        self.setFixedWidth(width)
+        # as wide as this with room for it, and narrower in a narrow
+        # window: at one width the boxes slid under their own buttons
+        self._width = width
+        self.setMinimumWidth(56)
+        self.setMaximumWidth(width)
         # pinned, so the strip it lives on can be a known height and the
         # text cannot end up half outside it
         self.setFixedHeight(24)
@@ -200,7 +204,15 @@ class PickerCombo(QtWidgets.QComboBox):
         # textured swatches is too slow to build for every window
         self.filler = None
 
+    def sizeHint(self) -> QtCore.QSize:                  # noqa: N802
+        return QtCore.QSize(self._width, 24)
+
+    def minimumSizeHint(self) -> QtCore.QSize:           # noqa: N802
+        return QtCore.QSize(56, 24)
+
     def showPopup(self) -> None:
+        # the list keeps its width whatever is left of the box
+        self.view().setMinimumWidth(self._width)
         if self.filler is not None:
             fill, self.filler = self.filler, None
             fill()

@@ -1,6 +1,7 @@
 {
 "name": "日本語",
 "strings": {
+"The mouse, the text size and the look, tried out on a small part": "マウス、文字の大きさ、外観を小さな部品で試します",
 "%d profile": "プロファイル %d 個",
 "%d profiles": "プロファイル %d 個",
 "%d face": "面 %d 個",
