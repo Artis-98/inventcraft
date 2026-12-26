@@ -181,6 +181,13 @@ DESCRIPTIONS = {
     "chamfer": "Bevelled edges.",
     "shell": "The solid hollowed to a wall thickness, open where faces "
              "are picked.",
+    "face_draft": "Faces leaned by angle so a moulded part comes out: mode "
+                  "plane turns the faces where plane (or plane_ref, a flat "
+                  "face) crosses them, mode edge turns those beside the "
+                  "edges about them; pulled along the plane's normal, flip "
+                  "the other way, material taken away that way; both leans "
+                  "away from the plane on each side of it, angle2 the far "
+                  "side's own.",
     "mirror": "Features or the whole body mirrored about a plane.",
 }
 
@@ -291,6 +298,7 @@ CHOICES: Dict[str, Dict[str, Any]] = {
     "twist_lock": {"kind": ("spigot", "socket")},
     "coupon": {"kind": ("hole", "peg")},
     "thread": {"profile": ("iso", "printable")},
+    "face_draft": {"mode": ("plane", "edge")},
     "surface_patch": {"condition": ("contact", "tangent", "smooth")},
     "surface_ruled": {"kind": ("normal", "tangent", "vector")},
     "surface_extend": {"extent": ("distance", "to")},

@@ -6819,3 +6819,7 @@ _derive = _sys.modules.get(__package__ + ".derive")
 if _derive is None or hasattr(_derive, "DERIVE_FEATURES"):
     from .derive import DERIVE_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in DERIVE_FEATURES})
+_facedraft = _sys.modules.get(__package__ + ".facedraft")
+if _facedraft is None or hasattr(_facedraft, "DRAFT_FEATURES"):
+    from .facedraft import DRAFT_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in DRAFT_FEATURES})

@@ -36,6 +36,7 @@ from ..core.features import (
 from ..core.naming import RefSet, ShapeRef
 from ..core.sketch import STANDARD_PLANES, Sketch, SketchPlane
 from . import dialogs, icons, section_ui
+from ..core.facedraft import FaceDraftFeature
 from . import doctabs, i18n, session, updater
 from .assembly_browser import AssemblyBrowserPanel
 from ..core import rules as core_rules
@@ -813,6 +814,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(lambda: self.new_feature(ChamferFeature))
         panel.add_small("shell", "Shell", "Hollow the body out"
                         ).clicked.connect(lambda: self.new_feature(ShellFeature))
+        panel.add_small("face_draft", "Draft",
+                        "Lean faces so a moulded part comes out: from a "
+                        "fixed plane, or about fixed edges"
+                        ).clicked.connect(
+            lambda: self.new_feature(FaceDraftFeature))
         panel.add_small("thread", "Thread",
                         "A cosmetic thread on a shaft or in a hole: the size "
                         "follows the face, pitch and hand are yours"
@@ -7127,7 +7133,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     % ("two sketches" if wanted == 2 else "a sketch profile",
                        "them" if wanted == 2 else "one"))
                 return
-        if cls in (FilletFeature, ChamferFeature, ShellFeature, PatternFeature,
+        if cls in (FilletFeature, ChamferFeature, ShellFeature,
+                   FaceDraftFeature, PatternFeature,
                    MirrorFeature, MoveFeature, ThreadFeature) \
                 and self.document.shape is None:
             QtWidgets.QMessageBox.information(
