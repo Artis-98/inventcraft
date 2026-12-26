@@ -71,6 +71,18 @@ class Held:
         return out
 
 
+    def reach(self):
+        """What each of those rows looks at, in their order: (points,
+        entities)."""
+        out = [([p], []) for p, _x, _y in self.points for _ in range(2)]
+        out += [([p], []) for p, _x in self.xs]
+        out += [([p], []) for p, _y in self.ys]
+        out += [([], [e]) for e, _r in self.radii]
+        for a, b, _dx, _dy, _long, whole in self.lines:
+            out += [([a, b], [])] * (2 if whole else 1)
+        return out
+
+
 def _line_between(s, a: int, b: int) -> Optional[int]:
     return next((e.id for e in s.entities.values() if e.kind == "line"
                  and set(e.points) == {a, b}), None)

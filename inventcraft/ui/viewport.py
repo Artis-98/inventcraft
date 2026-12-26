@@ -98,8 +98,8 @@ EDGE_PICK_PIXELS = 8
 # the ViewCube's side in screen pixels, and how far in from an edge a click
 # still takes it, for the view between two faces, or three at a corner
 # (GitHub #45: 4.5 made them a sliver to hit)
-CUBE_SIDE = 51.0
-CUBE_EDGE = 11.0
+CUBE_SIDE = 66.0
+CUBE_EDGE = 13.0
 
 SELECTION_MODES = {
     "none": (),
@@ -800,7 +800,7 @@ class Viewport(QtWidgets.QWidget):
             cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, side),
                                  TCollection_AsciiString(shown))
             widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
-        return min(12.0, 0.84 * CUBE_SIDE / max(widest, 1.0))
+        return min(15.0, 0.84 * CUBE_SIDE / max(widest, 1.0))
 
     @staticmethod
     def _cube_material(value: str) -> Graphic3d_MaterialAspect:
@@ -2061,8 +2061,8 @@ class Viewport(QtWidgets.QWidget):
     # by picking.
 
     # low enough for the document's own buttons over it (docbuttons)
-    CUBE_CENTRE = (66, 82)     # in points from the top right, as the cube
-    ROLL_RADIUS = 56.0
+    CUBE_CENTRE = (76, 90)     # in points from the top right, as the cube
+    ROLL_RADIUS = 66.0
 
     @staticmethod
     def _roll_arrow(start: float, end: float):
@@ -2095,23 +2095,23 @@ class Viewport(QtWidgets.QWidget):
     # points about the middle and whether it closes)
     CUBE_BUTTONS = {
         # with its chimney and its door
-        "home": ((114, 38), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
+        "home": ((131, 40), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
                                (6.0, 8.0), (6.0, 3.3), (9.5, 0.0),
                                (7.0, 0.0), (7.0, -8.0), (2.2, -8.0),
                                (2.2, -2.5), (-2.2, -2.5), (-2.2, -8.0),
                                (-7.0, -8.0), (-7.0, 0.0), (-9.5, 0.0)),
                               True),)),
-        "menu": ((24, 126), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
+        "menu": ((24, 144), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
                               True),
                              (((-5.5, 4.5), (5.5, 4.5), (5.5, 3.0),
                                (-5.5, 3.0)), True))),
-        "face_up": ((66, 42), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
+        "face_up": ((76, 43), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
                                 True),)),
-        "face_down": ((66, 122), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
+        "face_down": ((76, 137), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
                                    True),)),
-        "face_left": ((106, 82), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
+        "face_left": ((123, 90), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
                                    True),)),
-        "face_right": ((26, 82), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
+        "face_right": ((29, 90), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
                                    True),)),
     }
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
@@ -6847,7 +6847,7 @@ def _circle(cx: float, cy: float, r: float, start: float = 0.0,
                  for i in range(steps + 1))
 
 
-_NAV_X, _NAV_TOP, _NAV_STEP = 24, 166, 30
+_NAV_X, _NAV_TOP, _NAV_STEP = 24, 184, 30
 # how tall the little arrow under Orbit is, which the ones below make room for
 _NAV_MORE = 12
 

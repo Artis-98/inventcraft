@@ -60,8 +60,8 @@ def side_at(dx, dy):
 
 def areas():
     found = collections.Counter()
-    for dx in range(-46, 47, 2):
-        for dy in range(-46, 47, 2):
+    for dx in range(-60, 61, 2):
+        for dy in range(-60, 61, 2):
             name = side_at(dx, dy)
             if name:
                 found[name] += 1
@@ -114,12 +114,12 @@ def near(a, b):
     return all(abs(x - y / size) < 1e-3 for x, y in zip(a, b))
 
 
-took, way = click(-24, 16)
+took, way = click(-31, 21)
 check("a face", took and near(way, (0, 1, 0)), (took, way))
-took, way = click(21, -21)
+took, way = click(27, -27)
 check("a corner", took and near(way, (-1, 1, -1)), (took, way))
 look_from("front")
-took, way = click(0, -21)
+took, way = click(0, -27)
 check("an edge", took and near(way, (0, 1, -1)), (took, way))
 check("and nothing of the cube is left selected",
       vp.selected_shapes() == [], vp.selected_shapes())
@@ -143,7 +143,7 @@ def corner(clean):
     vp.grab_image(path, clean=clean)
     image = QtGui.QImage(path)
     r = image.width() / float(vp.width())
-    return image.pixelColor(int(image.width() - 40 * r), int(84 * r))
+    return image.pixelColor(int(image.width() - 42 * r), int(92 * r))
 
 
 light, bare = corner(False), corner(True)

@@ -1405,12 +1405,33 @@ class Sketch:
                     abs(e.radius) for e in pair):
                 within.add(c.id)
 
-        def residuals(x: np.ndarray) -> np.ndarray:
+        def looks_at(points=(), entities=()) -> List[int]:
+            """The unknowns a residual on these can look at."""
+            keys = [("r", e) for e in entities]
+            points = list(points)
+            for e in entities:
+                ent = self.entities.get(e)
+                points += ent.points if ent is not None else []
+            for p in points:
+                keys += [("px", p), ("py", p)]
+            return [idx[k] for k in keys if k in idx]
+
+        def residuals(x: np.ndarray, reach: Optional[List] = None
+                      ) -> np.ndarray:
+            """``reach``, when given, is filled with the unknowns each of
+            them looks at; what cannot say is left short, see _sparsity."""
             out: List[float] = []
+
+            def says(points=(), entities=()) -> None:
+                if reach is not None:
+                    reach.extend([looks_at(points, entities)]
+                                 * (len(out) - len(reach)))
 
             if kept is not None:
                 out.extend(kept.rows(lambda pid: P(x, pid),
                                      lambda eid: R(x, eid)))
+                if reach is not None:
+                    reach.extend(looks_at(*row) for row in kept.reach())
 
             for eid_ent in arcs:
                 cx, cy = P(x, eid_ent.points[0])
@@ -1418,6 +1439,7 @@ class Sketch:
                 for pid in eid_ent.points[1:]:
                     px, py = P(x, pid)
                     out.append(math.hypot(px - cx, py - cy) - r)
+                says(entities=[eid_ent.id])
 
             if follow and follow.solved:
                 out.extend(follow.residuals(lambda pid: P(x, pid),
@@ -1427,9 +1449,11 @@ class Sketch:
                 px, py = P(x, pid)
                 out.append(px - fx)
                 out.append(py - fy)
+                says([pid])
 
             for eid, radius in fixed_radii:
                 out.append(R(x, eid) - radius)
+                says(entities=[eid])
 
             for kind, c, val in specs:
                 try:
@@ -1639,6 +1663,8 @@ class Sketch:
                     # "fix" is expressed through SketchPoint.fixed, handled above
                 except (KeyError, IndexError):
                     continue
+                finally:
+                    says(c.points, c.entities)
 
             return np.array(out, dtype=float) if out else np.zeros(0)
 
@@ -1714,6 +1740,16 @@ class Sketch:
             return np.concatenate([base, extra])
 
         n = len(x0)
+        # a sketch that follows a pattern ties copies to what they copy in
+        # ways only it knows, and a small one gains nothing
+        sparse = pulled = None
+        if self._follow is None and n > 24:
+            reach: List[List[int]] = []
+            if len(residuals(x0, reach)) == len(reach) and reach:
+                sparse = lstsq.Sparsity(reach, n)
+                pulled = lstsq.Sparsity(
+                    reach + [[i] for ix, iy, _x, _y in anchor_rows
+                             for i in (ix, iy)], n) if anchor_rows else sparse
         if full(x0).size == 0:
             self.dof = n
             self.solve_message = "unconstrained"
@@ -1725,9 +1761,9 @@ class Sketch:
         # to choose *which* solution inside the remaining DOF we head towards;
         # the second drops the anchor and re-solves the real constraints from
         # there, so dimensions stay exact no matter how hard the user pulls.
-        x = self._minimise(full, x0.copy(), max_iter)
+        x = self._minimise(full, x0.copy(), max_iter, pulled)
         if anchor_rows:
-            x = self._minimise(residuals, x, max_iter)
+            x = self._minimise(residuals, x, max_iter, sparse)
 
         hard = residuals(x)
         converged = hard.size == 0 or float(np.abs(hard).max()) < 1e-6
@@ -1739,7 +1775,8 @@ class Sketch:
 
         self._apply(layout, x)
 
-        J = self._jacobian(residuals, x, hard) if hard.size else np.zeros((0, n))
+        J = self._jacobian(residuals, x, hard, sparse) if hard.size \
+            else np.zeros((0, n))
         rank = int(np.linalg.matrix_rank(J, tol=1e-8)) if J.size else 0
         self.dof = max(0, n - rank)
         self._analyse_freedom(layout, J, rank)
@@ -1863,12 +1900,14 @@ class Sketch:
     # lstsq.py.  Both reduce to the same question in different variables.
 
     @classmethod
-    def _minimise(cls, fn, x: np.ndarray, max_iter: int) -> np.ndarray:
-        return lstsq.minimise(fn, x, max_iter)
+    def _minimise(cls, fn, x: np.ndarray, max_iter: int,
+                  sparsity=None) -> np.ndarray:
+        return lstsq.minimise(fn, x, max_iter, sparsity)
 
     @staticmethod
-    def _jacobian(fn, x: np.ndarray, r0: np.ndarray) -> np.ndarray:
-        return lstsq.jacobian(fn, x, r0)
+    def _jacobian(fn, x: np.ndarray, r0: np.ndarray,
+                  sparsity=None) -> np.ndarray:
+        return lstsq.jacobian(fn, x, r0, sparsity)
 
     def _find_conflicts(self, idx, scope, x: np.ndarray) -> List[int]:
         """Constraints whose residual is still large after a failed solve."""
