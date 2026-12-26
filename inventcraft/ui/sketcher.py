@@ -5711,11 +5711,11 @@ class SketchEditor(QtCore.QObject):
     def _dimension_label(self, c: Constraint) -> str:
         """What a dimension says, by how the sketch is set to show them."""
         value = self._dimension_value(c)
-        prefix = {"diameter": "ø", "radius": "R"}.get(c.kind, "")
-        if getattr(c, "linear_diameter", False):
-            prefix = "ø"            # the diameter about the axis it is to
-        shown = "%s%s%s" % (prefix, self._shown(c.kind, value),
-                            " deg" if c.kind == "angle" else "")
+        # it says only its size, as in Inventor: how it is drawn says it is
+        # a radius, a diameter or an angle.  Only the diameter about an
+        # axis, drawn as any distance is, is marked as one
+        prefix = "ø" if getattr(c, "linear_diameter", False) else ""
+        shown = prefix + self._shown(c.kind, value)
         written = (unitlib.for_display(
             c.expression, self.units,
             unitlib.ANGLE if c.kind == "angle" else unitlib.LENGTH)
@@ -5784,6 +5784,9 @@ class SketchEditor(QtCore.QObject):
 
         if c.kind == "distance_pl":
             a, b = self._perpendicular_ends(c.points)
+            if c.linear_diameter:
+                # right across, to as far the other side of the axis
+                b = (2.0 * b[0] - a[0], 2.0 * b[1] - a[1])
         else:
             a, b = at(c.points[0]), at(c.points[1])
         if math.hypot(off[0], off[1]) < 1e-9:

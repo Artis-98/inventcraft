@@ -15,10 +15,13 @@ UV = Tuple[float, float]
 
 ARROW = 12.0        # how long an arrowhead is, pixels
 ARROW_HALF = 3.0    # and how far it goes each side of the line
-PAST = 6.0          # how far a witness line runs past the arrow
-CLEAR = 3.0         # what it leaves between itself and the geometry
-PAD = 4.0           # round the value, in the break
-TAIL = 10.0         # the line behind an arrow drawn from outside
+PAST = 7.0          # how far a witness line runs past the arrow
+CLEAR = 9.0         # what an angle's leaves between itself and its line
+PAD = 1.0           # round the value, in the break
+TAIL = 10.0         # the least line behind an arrow drawn from outside
+LOOSE = 35.0        # and what it has with no value at the end of it
+ELBOW = 43.0        # from where a radius's line turns level to the middle
+SHOULDER = 8.0      # of its value; the level piece itself no less than this
 
 
 class Layout(NamedTuple):
@@ -52,6 +55,15 @@ class Text(NamedTuple):
         return (middle[0] + (x * self.v[1] - y * self.v[0]) / det,
                 middle[1] + (y * self.u[0] - x * self.u[1]) / det)
 
+    def level(self, pixels: float) -> Optional[UV]:
+        """So many pixels to the right on the screen, on the sketch; None
+        for a sketch seen edge on."""
+        det = self.u[0] * self.v[1] - self.v[0] * self.u[1]
+        size = (math.hypot(*self.u) * math.hypot(*self.v)) or 1.0
+        if abs(det) < 1e-3 * size:
+            return None
+        return pixels * self.v[1] / det, -pixels * self.u[1] / det
+
     def forward(self, way: UV) -> bool:
         """Is ``way`` to the right on the screen, or up if neither?"""
         right = way[0] * self.u[0] + way[1] * self.v[0]
@@ -73,49 +85,51 @@ def _spread(length: float, at: float, reach: Callable[[float], float],
     ``at`` so far along it: (the parts of it drawn, the arrows as (where,
     which way: 1 or -1), where the value goes).
 
-    With room for them the arrows and the value are between the ends.
-    Without, the value goes out past one, and the arrows, when even they do
-    not fit, point in from outside.
+    As Inventor does: the arrows are between the ends as long as the two of
+    them fit, the value over them if it has to be, and else point in from
+    outside.  The value stays where it was put, unless the ends are too
+    close together for even half of it.
     """
     arrow = ARROW * px
     least = arrow + 2.0 * px
     front = least if first_arrow else 0.0
     gap = reach(at)
-    low, high = front + gap, length - least - gap
-    if low <= high and 0.0 <= at <= length:
-        # over an arrow it stops short of it, on the side it was put
-        at = min(max(at, low), high)
-        arrows = [(length, 1)] + ([(0.0, -1)] if first_arrow else [])
-        return ([(arrow if first_arrow else 0.0, at - gap),
-                 (at + gap, length - arrow)], arrows, at)
-
+    inside = length >= (2.0 if first_arrow else 1.0) * arrow
     if 0.0 <= at <= length:
-        # out on the side it was put; from the middle, the way one reads
-        if abs(at - length / 2.0) > px / 2.0:
-            forward = at > length / 2.0
-        at = length if forward else 0.0
-    after = at >= length / 2.0
-    inside = length >= front + least + 4.0 * px
+        low, high = front + gap, length - least - gap
+        if low <= high:
+            # over an arrow it stops short of it, on the side it was put
+            at = min(max(at, low), high)
+        elif length < gap:
+            # out on the side it was put; from the middle, the way one reads
+            if abs(at - length / 2.0) > px / 2.0:
+                forward = at > length / 2.0
+            at = length if forward else 0.0
+            clear = (0.0 if inside else arrow) + TAIL * px
+            at = (length + clear + reach(length + clear) if forward
+                  else -clear - reach(-clear))
     if inside:
         arrows = [(length, 1)] + ([(0.0, -1)] if first_arrow else [])
-        parts = [(arrow if first_arrow else 0.0, length - arrow)]
-        out = 0.0
     else:
         arrows = [(length, -1)] + ([(0.0, 1)] if first_arrow else [])
-        parts = [(0.0, length), (length + arrow, length + arrow + TAIL * px)]
-        if first_arrow:
-            parts.append((-arrow - TAIL * px, -arrow))
-        out = arrow
-    start = out + TAIL * px
-    if after:
-        gap = reach(length + start)
-        at = max(at, length + start + gap)
-        parts.append((length + out, at - gap))
-    else:
-        gap = reach(-start)
-        at = min(at, -start - gap)
-        parts.append((at + gap, -out))
-    return parts, arrows, at
+    gap = reach(at)
+    parts = [(0.0, length)]
+    if at > length:
+        parts.append((length, at - gap))
+    elif not inside:
+        parts.append((length, length + arrow + LOOSE * px))
+    if at < 0.0:
+        parts.append((at + gap, 0.0))
+    elif not inside and first_arrow:
+        parts.append((-arrow - LOOSE * px, 0.0))
+    # broken for the value
+    out = []
+    for a, b in parts:
+        if a < at < b:
+            out += [(a, at - gap), (at + gap, b)]
+        else:
+            out.append((a, b))
+    return out, arrows, at
 
 
 def _between(a: UV, b: UV) -> Tuple[UV, float]:
@@ -128,9 +142,9 @@ def _between(a: UV, b: UV) -> Tuple[UV, float]:
 def _witness(point: UV, end: UV, px: float) -> List[List[UV]]:
     """From what is measured out to the dimension line, and a bit past."""
     way, length = _between(point, end)
-    if length <= CLEAR * px:
+    if length <= 1e-9:
         return []
-    return [[(point[0] + way[0] * CLEAR * px, point[1] + way[1] * CLEAR * px),
+    return [[point,
              (end[0] + way[0] * PAST * px, end[1] + way[1] * PAST * px)]]
 
 
@@ -143,7 +157,41 @@ def _straight(start: UV, way: UV, length: float, at: float, text: Text,
     strokes = [[spot(a), spot(b)] for a, b in parts if b - a > 1e-9]
     strokes += [head(spot(s), (way[0] * d, way[1] * d), px)
                 for s, d in arrows]
-    return Layout(strokes, spot(at))
+    return _broken(strokes, spot(at), text)
+
+
+def _broken(strokes: List[List[UV]], middle: UV, text: Text) -> Layout:
+    """The strokes with whatever runs behind the value left out, so on a
+    short dimension it can stand over the arrows."""
+    out = []
+    for stroke in strokes:
+        whole, pieces = True, []
+        for a, b in zip(stroke, stroke[1:]):
+            low, high = 0.0, 1.0
+            for k, half in ((0, text.half_width), (1, text.half_height)):
+                def side(p):
+                    return ((p[0] - middle[0]) * text.u[k]
+                            + (p[1] - middle[1]) * text.v[k])
+                p, q = side(a), side(b)
+                if abs(q - p) < 1e-9:
+                    if abs(p) >= half:
+                        high = -1.0
+                    continue
+                ends = sorted(((-half - p) / (q - p), (half - p) / (q - p)))
+                low, high = max(low, ends[0]), min(high, ends[1])
+            if high - low <= 1e-6:
+                pieces.append([a, b])
+                continue
+            whole = False
+
+            def spot(t):
+                return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            if low > 1e-6:
+                pieces.append([a, spot(low)])
+            if high < 1.0 - 1e-6:
+                pieces.append([spot(high), b])
+        out += [stroke] if whole else pieces
+    return Layout(out, middle)
 
 
 def linear(a: UV, b: UV, first: UV, second: UV, wanted: UV, text: Text,
@@ -160,8 +208,10 @@ def linear(a: UV, b: UV, first: UV, second: UV, wanted: UV, text: Text,
 def radial(centre: UV, radius: float, offset: UV, text: Text, px: float,
            across: bool) -> Layout:
     """A radius, or a diameter when ``across``.  With its value inside the
-    circle the line runs out from the centre, or right across, to the rim;
-    with it outside, an arrow comes in to the rim."""
+    circle the line runs out from the centre, or right across, to the rim.
+    With it outside, the line ends in a level piece the value stands at the
+    end of: a diameter still goes right across, an arrow at each side, and
+    a radius has an arrow come in to the rim."""
     reach = math.hypot(*offset)
     way = (offset[0] / reach, offset[1] / reach) if reach > 1e-12 \
         else (1.0, 0.0)
@@ -175,6 +225,9 @@ def radial(centre: UV, radius: float, offset: UV, text: Text, px: float,
                 (centre[0] + way[0] * start, centre[1] + way[1] * start),
                 way, radius - start,
                 min(max(reach, low), high) - start, text, px, across)
+    led = _led_out(centre, radius, offset, text, px, across)
+    if led is not None:
+        return led
     arrow = ARROW * px
     reach = max(reach, radius + arrow + TAIL * px + gap)
 
@@ -182,6 +235,48 @@ def radial(centre: UV, radius: float, offset: UV, text: Text, px: float,
         return (centre[0] + way[0] * s, centre[1] + way[1] * s)
     return Layout([[spot(radius + arrow), spot(reach - gap)],
                    head(spot(radius), (-way[0], -way[1]), px)], spot(reach))
+
+
+def _led_out(centre: UV, radius: float, offset: UV, text: Text,
+             px: float, across: bool) -> Optional[Layout]:
+    """With its value outside the circle, as Inventor draws it."""
+    right = offset[0] * text.u[0] + offset[1] * text.v[0]
+    side = 1.0 if right >= 0.0 else -1.0
+    half = text.half_width + PAD
+    beside = text.level(side * half)
+    level = text.level(side * max(ELBOW - half, SHOULDER))
+    if beside is None or level is None:
+        return None
+    # a circle too small for its arrows has them come in from outside
+    inside = across and 2.0 * radius >= 3.0 * ARROW * px
+    least = radius + (TAIL if inside else ARROW + TAIL) * px
+    # where the line turns level, from the centre
+    turn = (offset[0] - beside[0] - level[0], offset[1] - beside[1] - level[1])
+    if (math.hypot(*turn) < least
+            or turn[0] * offset[0] + turn[1] * offset[1] <= 0.0):
+        # too near for the level piece: straight towards the value, which
+        # moves out to leave room for it
+        turn = offset
+    reach = math.hypot(*turn)
+    if reach < 1e-12:
+        turn, reach = level, math.hypot(*level)
+    way = (turn[0] / reach, turn[1] / reach)
+    back = (-way[0], -way[1])
+    reach = max(reach, least)
+
+    def spot(s):
+        return (centre[0] + way[0] * s, centre[1] + way[1] * s)
+    turn = spot(reach)
+    end = (turn[0] + level[0], turn[1] + level[1])
+    near, far = spot(radius), spot(-radius)
+    if inside:
+        strokes = [[far, turn, end], head(near, way, px), head(far, back, px)]
+    else:
+        strokes = [[near, turn, end], head(near, back, px)]
+        if across:
+            strokes += [[spot(-radius - (ARROW + LOOSE) * px), far],
+                        head(far, way, px)]
+    return Layout(strokes, (end[0] + beside[0], end[1] + beside[1]))
 
 
 def ring(centre: UV, inner: float, outer: float, offset: UV, text: Text,
@@ -268,4 +363,4 @@ def angle(corner: UV, start: float, sweep: float,
             continue
         strokes.append([(corner[0] + ray[0] * r, corner[1] + ray[1] * r)
                         for r in ends])
-    return Layout(strokes, spot(at))
+    return _broken(strokes, spot(at), text)

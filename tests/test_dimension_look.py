@@ -63,8 +63,8 @@ check("an arrow at each end, pointing out at what it measures",
       sorted(heads(L)) == [((0, 40), (-1.0, 0.0)), ((200, 40), (1.0, 0.0))],
       heads(L))
 check("nothing runs through the value", not crosses(L, box))
-check("the witness lines stand off the geometry and run past the arrows",
-      any(near(s[0], (0, 3)) and near(s[1], (0, 46)) for s in L.strokes),
+check("the witness lines start on the geometry and run past the arrows",
+      any(near(s[0], (0, 0)) and near(s[1], (0, 47)) for s in L.strokes),
       L.strokes)
 L = dimlines.linear((0, 0), (10, 0), (0, 40), (10, 40), (5, 40), box, 1.0)
 check("too short for them, the arrows point in from outside",
@@ -73,24 +73,63 @@ check("too short for them, the arrows point in from outside",
 check("  and the value goes out past them", L.text[0] - 12 > 10 + 12
       and L.text[1] == 40 and not crosses(L, box), L.text)
 L = dimlines.linear((0, 0), (40, 0), (0, 40), (40, 40), (20, 40), box, 1.0)
-check("room for the arrows only: they stay and the value goes out",
-      ((40, 40), (1.0, 0.0)) in heads(L) and L.text[0] > 52
-      and not crosses(L, box), (heads(L), L.text))
+check("room for the arrows only: they stay, the value over the line",
+      near(L.text, (20, 40)) and not crosses(L, box)
+      and sum(near(s[0], (40, 40)) or near(s[-1], (40, 40))
+              for s in L.strokes) == 3
+      and max(p[0] for s in L.strokes for p in s) == 40, L)
+L = dimlines.linear((0, 0), (26, 0), (0, 40), (26, 40), (13, 40), box, 1.0)
+check("  over the arrows too, when they just fit",
+      near(L.text, (13, 40)) and not crosses(L, box)
+      and not any(s[0][0] < -1 or s[-1][0] > 27 for s in L.strokes), L)
+L = dimlines.linear((0, 0), (20, 0), (0, 40), (20, 40), (10, 40), box, 1.0)
+check("  and with no room for them they come in from outside, round it",
+      near(L.text, (10, 40))
+      and not crosses(dimlines.Layout(L.strokes[2:], L.text), box)
+      and min(p[0] for s in L.strokes for p in s) == -47
+      and max(p[0] for s in L.strokes for p in s) == 67, L)
 turned = dimlines.Text(12.0, 7.0, (0.0, 1.0), (-1.0, 0.0))
 check("a view rolled a quarter turn breaks the line by the text's height",
-      abs(turned.reach((1.0, 0.0)) - 11.0) < 1e-9, turned.reach((1.0, 0.0)))
+      abs(turned.reach((1.0, 0.0)) - 8.0) < 1e-9, turned.reach((1.0, 0.0)))
 
 L = dimlines.radial((0, 0), 50, (30, 0), box, 1.0, across=True)
 check("a diameter with its value inside goes right across",
       sorted(h[0] for h in heads(L)) == [(-50, 0), (50, 0)]
       and not crosses(L, box), heads(L))
 L = dimlines.radial((0, 0), 50, (120, 0), box, 1.0, across=True)
-check("with it outside, one arrow comes in to the rim",
-      heads(L) == [((50, 0), (-1.0, 0.0))] and near(L.text, (120, 0)),
-      heads(L))
+check("with it outside it still does, an arrow at each side",
+      sorted(heads(L)) == [((-50, 0), (-1.0, 0.0)), ((50, 0), (1.0, 0.0))]
+      and near(L.text, (120, 0)) and not crosses(L, box), (heads(L), L.text))
+for spot in ((90, 60), (-90, 60), (-80, -70), (100, -30)):
+    L = dimlines.radial((0, 0), 50, spot, box, 1.0, across=True)
+    far, turn, end = L.strokes[0]
+    check("placed at %d, %d: across, out, then level to the value" % spot,
+          near(L.text, spot) and not crosses(L, box)
+          and abs(turn[1] - spot[1]) < 1e-9 and abs(end[1] - spot[1]) < 1e-9
+          and abs(math.hypot(*far) - 50) < 1e-9
+          and abs(far[0] * turn[1] - far[1] * turn[0]) < 1e-6
+          and abs(turn[0]) < abs(end[0]) < abs(spot[0]), L)
+for spot in ((55, 0), (52, 20), (-56, -8)):
+    L = dimlines.radial((0, 0), 50, spot, box, 1.0, across=True)
+    check("too near at %d, %d, the value moves out past the rim" % spot,
+          len(heads(L)) == 2 and abs(L.text[0]) > 50 + 12
+          and L.text[0] * spot[0] > 0 and not crosses(L, box), L)
+L = dimlines.radial((0, 0), 2, (20, 5), box, 1.0, across=True)
+check("a circle smaller than its value has it on the side it was put",
+      sorted(h[1][0] > 0 for h in heads(L)) == [False, True]
+      and all(math.dist(h[0], (0, 0)) < 2.001
+              and h[0][0] * h[1][0] + h[0][1] * h[1][1] < 0 for h in heads(L))
+      and L.text[0] > 20 and not crosses(L, box), L)
 L = dimlines.radial((0, 0), 50, (25, 0), box, 1.0, across=False)
 check("a radius with its value inside runs from the centre",
       heads(L) == [((50, 0), (1.0, 0.0))], heads(L))
+L = dimlines.radial((0, 0), 50, (120, 60), box, 1.0, across=False)
+near_rim, turn, end = L.strokes[0]
+check("with it outside, one arrow comes in, from a level piece by the value",
+      len(heads(L)) == 1 and near(heads(L)[0][0], near_rim)
+      and abs(math.hypot(*near_rim) - 50) < 1e-9
+      and abs(turn[1] - 60) < 1e-9 and abs(end[1] - 60) < 1e-9
+      and near(L.text, (120, 60)) and not crosses(L, box), L)
 
 side_a, side_b = ((0, 0), (200, 0)), ((0, 0), (0, 60))
 L = dimlines.angle((0, 0), 0.0, math.pi / 2, (side_a, side_b), (70, 70),
@@ -101,7 +140,7 @@ check("an angle is an arc from one line to the other",
       and any(near(h[0], (0, r), 1e-6) for h in heads(L)), heads(L))
 check("  its value on it", near(L.text, (70, 70)) and not crosses(L, box))
 check("  and the line that stops short of it run on out to it",
-      any(near(s[0], (0, 63)) and near(s[-1], (0, r + 6))
+      any(near(s[0], (0, 69)) and near(s[-1], (0, r + 7))
           for s in L.strokes if len(s) == 2))
 L = dimlines.angle((0, 0), 0.0, math.pi / 2, (side_a, side_b), (-70, -70),
                    box, 1.0)
@@ -175,6 +214,26 @@ for name, cid, middle in (("horizontal", cid_h, (20.0, 12.0)),
     uv = vp.plane_point(x, y)
     check("  and a click on it picks the dimension",
           uv is not None and ed.pick_dimension(uv[0], uv[1]) == cid, uv)
+
+circle = s.add_circle((20.0, 60.0), 8.0)
+other = s.add_line((0.0, 0.0), (30.0, 30.0))
+for kind, entities, value, says in (
+        ("radius", [circle], 8.0, "8"), ("diameter", [circle], 16.0, "16"),
+        ("angle", [lid_h, other], 45.0, "45")):
+    cid = s.add_constraint(kind, entities=entities, value=value)
+    said = ed._dimension_label(s.constraints[cid])
+    check("the %s says only its size" % kind, said == says, said)
+    del s.constraints[cid]
+
+cid = s.add_constraint("distance_pl", points=[pb, pc, pd], value=40.0)
+c = s.constraints[cid]
+c.linear_diameter, c.label_offset = True, (0.0, 40.0)
+tips = sorted(h[0][0] for h in heads(
+    ed._lay_out_dimension(c, None, ed._dimension_label(c))))
+check("a diameter about an axis goes right across it",
+      ed._dimension_label(c) == "ø40" and len(tips) == 2
+      and abs(tips[0] - 40.0) < 0.01 and abs(tips[1] - 80.0) < 0.01, tips)
+del s.constraints[cid]
 
 before = arrow(cid_h)
 drawn = list(vp._overlay)
