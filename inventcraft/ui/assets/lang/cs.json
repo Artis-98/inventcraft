@@ -4385,6 +4385,13 @@
     "kept %s, InventCraft closed again while opening it": "uchováno %s, InventCraft při otevírání znovu spadl",
     "kept %s, the file was saved after this": "uchováno %s, soubor byl uložen později",
     "kept %s, never saved": "uchováno %s, nikdy neuloženo",
-    "ATV log trailer designed in InventCraft": "Přívěs na klády za čtyřkolku navržený v InventCraft"
+    "ATV log trailer designed in InventCraft": "Přívěs na klády za čtyřkolku navržený v InventCraft",
+    "Home view (F6)\nRight-click for the view cube's menu": "Výchozí pohled (F6)\nPravým tlačítkem nabídka kostky pohledů",
+    "View cube: set the current view as Home, Front or Top": "Kostka pohledů: nastavit aktuální pohled jako Domů, Zepředu nebo Shora",
+    "Pan: drag with the left button (Esc ends it)": "Posun: táhněte levým tlačítkem (Esc ukončí)",
+    "Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: tažením nahoru přiblížit, dolů oddálit (Esc ukončí)",
+    "Orbit: drag with the left button (Esc ends it)": "Obíhat: táhněte levým tlačítkem (Esc ukončí)",
+    "Look At: click a face to look straight at it": "Pohled na: klikněte na plochu a podívejte se na ni kolmo",
+    "Zoom All: everything in view": "Zobrazit vše: celý model v pohledu"
   }
 }

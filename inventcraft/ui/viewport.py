@@ -2553,8 +2553,11 @@ class Viewport(QtWidgets.QWidget):
             self.context.Redisplay(drawn, False)
         self.redraw()
         if hot:
+            # moving from one button to the next only changes the words of
+            # the tip already up, which nothing else translates
+            from . import i18n
             QtWidgets.QToolTip.showText(self.mapToGlobal(pos),
-                                        self.BUTTON_TIPS[hot], self)
+                                        i18n.tr(self.BUTTON_TIPS[hot]), self)
         else:
             QtWidgets.QToolTip.hideText()
 

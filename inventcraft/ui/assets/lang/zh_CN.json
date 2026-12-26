@@ -4385,6 +4385,13 @@
 "kept %s, InventCraft closed again while opening it": "备份于 %s，打开时 InventCraft 再次关闭",
 "kept %s, the file was saved after this": "备份于 %s，此后文件已保存",
 "kept %s, never saved": "备份于 %s，从未保存",
-"ATV log trailer designed in InventCraft": "用 InventCraft 设计的 ATV 原木拖车"
+"ATV log trailer designed in InventCraft": "用 InventCraft 设计的 ATV 原木拖车",
+"Home view (F6)\nRight-click for the view cube's menu": "主视图 (F6)\n右键单击打开视图立方体菜单",
+"View cube: set the current view as Home, Front or Top": "视图立方体：将当前视图设为主页、前或上",
+"Pan: drag with the left button (Esc ends it)": "平移：按住左键拖动（Esc 结束）",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "缩放：向上拖动放大，向下拖动缩小（Esc 结束）",
+"Orbit: drag with the left button (Esc ends it)": "环绕：按住左键拖动（Esc 结束）",
+"Look At: click a face to look straight at it": "正视：单击一个面以正对该面",
+"Zoom All: everything in view": "全部缩放：显示全部内容"
 }
 }
