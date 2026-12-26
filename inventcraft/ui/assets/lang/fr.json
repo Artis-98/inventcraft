@@ -1,6 +1,8 @@
 {
 "name": "Français",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "Cette courbe porte une cote. Supprimez la cote pour la prolonger.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "Cette courbe porte une cote. Supprimez la cote pour l'ajuster.",
 "Add": "Ajouter",
 "All": "Tout",
 "Arc": "Arc",

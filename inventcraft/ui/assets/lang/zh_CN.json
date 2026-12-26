@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "该曲线带有尺寸。请先删除尺寸再延伸。",
+"That curve has a dimension on it. Remove the dimension to trim it.": "该曲线带有尺寸。请先删除尺寸再修剪。",
 "Add": "添加",
 "All": "全部",
 "Arc": "圆弧",

@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "この曲線には寸法があります。延長するには寸法を削除してください。",
+"That curve has a dimension on it. Remove the dimension to trim it.": "この曲線には寸法があります。トリムするには寸法を削除してください。",
 "Add": "追加",
 "All": "すべて",
 "Arc": "円弧",

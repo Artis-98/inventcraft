@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "У этой кривой есть размер. Удалите размер, чтобы удлинить её.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "У этой кривой есть размер. Удалите размер, чтобы обрезать её.",
 "Add": "Добавить",
 "All": "Все",
 "Arc": "Дуга",

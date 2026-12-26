@@ -1,6 +1,8 @@
 {
   "name": "Čeština",
   "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "Tato křivka má kótu. Chcete-li ji prodloužit, odeberte kótu.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "Tato křivka má kótu. Chcete-li ji oříznout, odeberte kótu.",
     "Add": "Přidat",
     "All": "Vše",
     "Arc": "Oblouk",
