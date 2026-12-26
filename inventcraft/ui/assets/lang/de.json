@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+"View cube size": "Größe des Ansichtswürfels",
+"Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automatisch: Der Würfel ist in einer großen Ansicht größer und in einer kleinen kleiner.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Das Dokument kann nicht gespeichert oder geschlossen werden, solange eine Skizze bearbeitet wird. Skizze fertigstellen und fortfahren?",
 "Always show this message": "Diese Meldung immer anzeigen",
 "Prompt only once per operation": "Nur einmal pro Vorgang fragen",

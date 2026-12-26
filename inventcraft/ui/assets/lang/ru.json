@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"View cube size": "Размер видового куба",
+"Automatic makes the view cube bigger in a big view and smaller in a small one.": "Автоматически: в большом окне куб крупнее, в маленьком — мельче.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Документ нельзя сохранить или закрыть, пока редактируется эскиз. Завершить эскиз и продолжить?",
 "Always show this message": "Всегда показывать это сообщение",
 "Prompt only once per operation": "Спрашивать один раз за операцию",

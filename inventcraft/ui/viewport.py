@@ -100,6 +100,11 @@ EDGE_PICK_PIXELS = 8
 # (GitHub #45: 4.5 made them a sliver to hit)
 CUBE_SIDE = 66.0
 CUBE_EDGE = 13.0
+# what an automatic size goes by: this much of the view's shorter side, in
+# steps, and never out of these bounds; and the most of it that one made
+# bigger by hand may take
+CUBE_MOST = 0.25
+CUBE_SHARE, CUBE_STEP, CUBE_BOUNDS = 0.09, 3.0, (45.0, 96.0)
 
 SELECTION_MODES = {
     "none": (),
@@ -527,6 +532,7 @@ class Viewport(QtWidgets.QWidget):
             self.view.Invalidate()
         except Exception:
             pass
+        self.sync_cube_size()
         self._sync_cube_offset()
         self.redraw()
 
@@ -748,7 +754,8 @@ class Viewport(QtWidgets.QWidget):
             # and the clicks are taken by _make_cube_areas, since its own
             # edges and corners are flat strips laid across, not Inventor's
             # areas folded over the faces they join
-            cube.SetSize(CUBE_SIDE * ratio)
+            self._lay_out_cube(self._wanted_cube_side())
+            cube.SetSize(self._cube_side_now * ratio)
             cube.SetBoxFacetExtension(0.0)
             cube.SetBoxEdgeGap(0.0)
             cube.SetTextColor(_col(C.cube_text))
@@ -781,8 +788,60 @@ class Viewport(QtWidgets.QWidget):
         self._make_cube_buttons()
         self.orient_cube()
 
-    @staticmethod
-    def _name_cube_faces(cube: AIS_ViewCube) -> float:
+    # -- its size -----------------------------------------------------------
+
+    _cube_side_now = CUBE_SIDE
+
+    def _wanted_cube_side(self) -> float:
+        """The side Preferences asks for, in points."""
+        from ..core import prefs
+        mine, shorter = prefs.prefs(), min(self.width(), self.height())
+        if mine.cube_automatic:
+            low, high = CUBE_BOUNDS
+            return min(high, max(low, CUBE_STEP * round(
+                CUBE_SHARE * shorter / CUBE_STEP)))
+        side = CUBE_SIDE * mine.cube_percent / 100.0
+        if side > CUBE_SIDE:
+            side = max(CUBE_SIDE, min(side, CUBE_STEP * round(
+                CUBE_MOST * shorter / CUBE_STEP)))
+        return side
+
+    def _lay_out_cube(self, side: float) -> None:
+        """Put the cube and all that stands round it where they go for a
+        cube this big.  The places are given for the usual size; each says
+        how far it moves for a cube fifteen points smaller."""
+        cls = type(self)
+        t = (CUBE_SIDE - side) / 15.0
+        self._cube_side_now = side
+
+        def moved(at, by):
+            return (int(round(at[0] - t * by[0])),
+                    int(round(at[1] - t * by[1])))
+
+        self.CUBE_CENTRE = moved(cls.CUBE_CENTRE, (10, 8))
+        self.ARROWS_NEAR = cls.ARROWS_NEAR * side / CUBE_SIDE
+        buttons = dict(cls.CUBE_BUTTONS)
+        for name, by in self.CUBE_MOVES.items():
+            at, strokes = buttons[name]
+            buttons[name] = (moved(at, by), strokes)
+        for name, (start, end) in self.ROLL_ARROWS.items():
+            buttons[name] = self._roll_arrow(
+                start, end, self.CUBE_CENTRE, cls.ROLL_RADIUS - t * 10.0)
+        self.CUBE_BUTTONS = buttons
+
+    def sync_cube_size(self) -> None:
+        """Make the cube again if it should be another size: Preferences
+        changed, or the view did and the size is automatic."""
+        if self._cube is None or self.context is None \
+                or self._wanted_cube_side() == self._cube_side_now:
+            return
+        for part in self._cube_parts():
+            self.context.Remove(part, False)
+        self._cube = self._cube_box = None
+        self._cube_areas = []
+        self._make_view_cube()
+
+    def _name_cube_faces(self, cube: AIS_ViewCube) -> float:
         """The faces' names in the window's language, and the height that
         has the longest of them fit: one for all six, as on Inventor's."""
         from . import i18n
@@ -800,7 +859,8 @@ class Viewport(QtWidgets.QWidget):
             cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, side),
                                  TCollection_AsciiString(shown))
             widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
-        return min(15.0, 0.84 * CUBE_SIDE / max(widest, 1.0))
+        side = self._cube_side_now
+        return min(15.0 * side / CUBE_SIDE, 0.84 * side / max(widest, 1.0))
 
     @staticmethod
     def _cube_material(value: str) -> Graphic3d_MaterialAspect:
@@ -825,7 +885,7 @@ class Viewport(QtWidgets.QWidget):
         """The box that is seen, as Inventor draws it: light in every
         scheme, square, with a thin line along each edge."""
         # a hair inside the cube's own sides, for the lettering to be on it
-        side = CUBE_SIDE * ratio * 0.990
+        side = self._cube_side_now * ratio * 0.990
         half = side / 2.0
         box = AIS_Shape(BRepPrimAPI_MakeBox(
             gp_Pnt(-half, -half, -half), side, side, side).Shape())
@@ -855,8 +915,9 @@ class Viewport(QtWidgets.QWidget):
         from OCP.TopoDS import TopoDS_Compound
         from OCP.V3d import V3d
         # between the box and the lettering, so a name stays readable
-        half = CUBE_SIDE * ratio * 0.995 / 2.0
-        inner = half - CUBE_EDGE * ratio
+        half = self._cube_side_now * ratio * 0.995 / 2.0
+        inner = half - (CUBE_EDGE - (CUBE_SIDE - self._cube_side_now)
+                        * 2.0 / 15.0) * ratio
         spans = {-1: (-half, -inner), 0: (-inner, inner), 1: (inner, half)}
         sides = {}
         for name in dir(V3d_TypeOfOrientation):
@@ -2065,12 +2126,12 @@ class Viewport(QtWidgets.QWidget):
     ROLL_RADIUS = 66.0
 
     @staticmethod
-    def _roll_arrow(start: float, end: float):
+    def _roll_arrow(start: float, end: float, centre=None, r: float = 0.0):
         """A broad curved arrow round the cube from ``start`` to ``end``
         degrees, its head past ``end``: where its middle goes, and its
         outline."""
-        cx, cy = Viewport.CUBE_CENTRE
-        r = Viewport.ROLL_RADIUS
+        cx, cy = centre or Viewport.CUBE_CENTRE
+        r = r or Viewport.ROLL_RADIUS
         mid = math.radians((start + end) / 2.0)
         at = (int(round(cx - r * math.cos(mid))),
               int(round(cy - r * math.sin(mid))))
@@ -2114,6 +2175,14 @@ class Viewport(QtWidgets.QWidget):
         "face_right": ((29, 90), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
                                    True),)),
     }
+    # how much nearer the corner each is with a cube fifteen points smaller
+    CUBE_MOVES = {
+        "home": (17, 2), "menu": (0, 18), "face_up": (10, 1),
+        "face_down": (10, 15), "face_left": (17, 8), "face_right": (3, 8),
+        "nav_pan": (0, 18), "nav_zoom": (0, 18), "nav_orbit": (0, 18),
+        "nav_orbit_more": (0, 18), "nav_look": (0, 18), "nav_fit": (0, 18),
+    }
+    ROLL_ARROWS = {"roll_ccw": (54.0, 75.0), "roll_cw": (36.0, 15.0)}
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
     # At and Zoom All, each a tool for the left button until Esc, as the
     # bar under Inventor's cube is
@@ -6834,8 +6903,8 @@ class Viewport(QtWidgets.QWidget):
 
 # the two curved arrows top right of the cube: anticlockwise above,
 # its head pointing left, clockwise below, its head pointing down
-Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(54.0, 75.0)
-Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(36.0, 15.0)
+for _name, _ends in Viewport.ROLL_ARROWS.items():
+    Viewport.CUBE_BUTTONS[_name] = Viewport._roll_arrow(*_ends)
 
 # the navigation bar under the cube's menu arrow, top to bottom
 def _circle(cx: float, cy: float, r: float, start: float = 0.0,

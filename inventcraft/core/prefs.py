@@ -44,6 +44,9 @@ ORBIT_FREE = "free"
 ORBIT_TURNTABLE = "turntable"
 ORBITS = (ORBIT_FREE, ORBIT_TURNTABLE)
 
+# the smallest and the biggest view cube to be had, in per cent of the usual
+CUBE_PERCENT = (60, 200)
+
 # the colour schemes, by the names ui.theme knows them by: the logo's four,
 # Midnight Navy the default
 THEME_MIDNIGHT = "midnight"
@@ -128,6 +131,10 @@ class Preferences:
     # here, on this machine, because a file must never vouch for itself.
     trusted_folders: List[str] = field(default_factory=list)
     orbit: str = ORBIT_FREE
+    # the view cube, in per cent of its usual size, or as big as suits the
+    # size of the view
+    cube_percent: int = 100
+    cube_automatic: bool = False
     # what a new part or assembly is drawn in
     units: str = "mm"
     # the SpaceMouse's speeds, deadzone and axis directions, as its
@@ -204,7 +211,9 @@ class Preferences:
                                   self.theme_colours.items()},
                 "themes_version": THEMES_VERSION,
                 "trusted_folders": list(self.trusted_folders),
-                "orbit": self.orbit, "units": self.units,
+                "orbit": self.orbit, "cube_percent": self.cube_percent,
+                "cube_automatic": self.cube_automatic,
+                "units": self.units,
                 "spacemouse": dict(self.spacemouse),
                 "mouse_orbit": self.mouse_orbit,
                 "mouse_pan": self.mouse_pan,
@@ -256,6 +265,8 @@ class Preferences:
                            if k in COLOUR_KEYS and _is_colour(v)},
             trusted_folders=[str(f) for f in
                              data.get("trusted_folders", []) or [] if f],
+            cube_percent=_percent(data.get("cube_percent")),
+            cube_automatic=bool(data.get("cube_automatic", False)),
             orbit=(str(data.get("orbit")) if data.get("orbit") in ORBITS
                    else ORBIT_FREE),
             units=_units(data.get("units")),
@@ -345,6 +356,15 @@ class Preferences:
             json.dump(data, handle, indent=2)
             handle.write("\n")
         return target
+
+
+def _percent(value) -> int:
+    """The view cube's size as written, kept within what can be had."""
+    low, high = CUBE_PERCENT
+    try:
+        return min(high, max(low, int(value)))
+    except (TypeError, ValueError):
+        return 100
 
 
 def _units(value: Any) -> str:

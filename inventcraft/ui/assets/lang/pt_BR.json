@@ -1,6 +1,8 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"View cube size": "Tamanho do cubo de vistas",
+"Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automático deixa o cubo de vistas maior em uma vista grande e menor em uma pequena.",
 "Add": "Adicionar",
 "All": "Tudo",
 "Arc": "Arco",
