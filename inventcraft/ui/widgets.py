@@ -8,7 +8,9 @@ from typing import Callable, List, Optional
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import units as unitlib
-from ..core.params import ExpressionError, ParameterTable, evaluate
+from ..core.params import (
+    ExpressionError, ParameterTable, decimal_points, evaluate,
+)
 from . import i18n, icons
 from .theme import C
 
@@ -202,7 +204,7 @@ class ExpressionEdit(QtWidgets.QWidget):
         """A plain number in a compact box reads with its unit, 10 mm."""
         if self.unit not in ("mm", "deg") or not self.compact:
             return
-        text = self.edit.text().strip()
+        text = decimal_points(self.edit.text().strip())
         try:
             float(text)
         except ValueError:
@@ -297,7 +299,7 @@ class ExpressionEdit(QtWidgets.QWidget):
 
     def text(self) -> str:
         """What to store: in a length field, with the units written in."""
-        typed = self.edit.text().strip()
+        typed = decimal_points(self.edit.text().strip())
         # the unit the box writes after a plain number is only for show
         shown = "deg" if self.unit == "deg" else self.doc_unit
         if self.unit in ("mm", "deg") and typed.endswith(" " + shown):

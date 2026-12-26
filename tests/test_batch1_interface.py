@@ -51,6 +51,7 @@ check("it has a name in the list",
 # ==========================================================================
 print("166 number fields without trailing zeros")
 box = QtWidgets.QDoubleSpinBox()
+box.setLocale(QtCore.QLocale(QtCore.QLocale.English))   # wherever it runs
 box.setDecimals(3)
 box.setRange(-1e6, 1e6)
 shown = []

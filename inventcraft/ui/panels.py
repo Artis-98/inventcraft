@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..core import kernel
 from ..core import units as unitlib
 from ..core.document import Document
-from ..core.params import ExpressionError
+from ..core.params import ExpressionError, decimal_points
 from ..core.titleblocks import NO_COMPANY
 from . import icons
 from .theme import MONO_STACK, C
@@ -492,6 +492,8 @@ class ParametersDialog(QtWidgets.QDialog):
         if col == EXPRESSION and sort == unitlib.LENGTH:
             # typed in the unit shown, kept with that unit written in
             text = unitlib.for_storage(text, shown_unit)
+        elif col == EXPRESSION:
+            text = decimal_points(text)
         if kind == PART:
             self._part_changed(name, col, text)
             return
