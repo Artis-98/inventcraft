@@ -84,6 +84,63 @@ def _item_icon(item) -> QtGui.QIcon:
     return _icon(item.icon)
 
 
+def _place(host, place: str):
+    """(panel, button or None) of a place on our own ribbon that is on show
+    in this workspace and at this level; None for one that is not."""
+    from ..core import prefs as user_prefs, ribbon_places, workspaces
+    where = ribbon_places.read(place) if place else None
+    if where is None:
+        return None
+    title, name, wanted = where
+    tab = host.ribbon.tab(title)
+    panel = tab.panel(name) if tab is not None else None
+    if panel is None:
+        return None
+    mine = user_prefs.prefs()
+
+    def shown(at: str) -> bool:
+        return workspaces.shows(mine.workspace, at, mine.workspace_changes,
+                                mine.workspaces_own, mine.level)
+    here = "%s/%s" % (title, name)
+    if not (shown(title) and shown(here)):
+        return None
+    if not wanted:
+        return panel, None
+    from .ribbon import _LeftOut
+    for button in panel.findChildren(QtWidgets.QToolButton):
+        if isinstance(button, _LeftOut) and not button.from_plugin \
+                and ribbon_places.slug(button.english()) == wanted:
+            return (panel, button) if shown(
+                "%s/%s" % (here, button.english())) else None
+    return None
+
+
+def _placed(host) -> Dict[str, bool]:
+    from ..core import plugins
+    reg = plugins.registry()
+    return {item.id: _place(host, item.place) is not None
+            for item in list(reg.builders.values())
+            + list(reg.commands.values()) if item.place}
+
+
+def places_changed(host) -> None:
+    """Another workspace or level: a plugin's button goes to the Plugins
+    tab when its own place is no longer on show, and back when it is."""
+    before = getattr(host, "_plugin_places", None)
+    if before is not None and before != _placed(host):
+        build_tabs(host)
+
+
+def _take_back(host) -> None:
+    """Everything plugins put on our own panels taken off."""
+    for panel, button, ours in getattr(host, "_plugin_buttons", []):
+        if ours:
+            panel.take_off(button)
+        else:
+            button.drop_entries()
+    host._plugin_buttons = []
+
+
 def build_tabs(host) -> None:
     """The Plugins tab and every tab plugins ask for, filled; called at
     start and again on Reload."""
@@ -103,9 +160,32 @@ def build_tabs(host) -> None:
     for key in [TAB_PLUGINS] + [k for k in r._tabs
                                 if k.startswith(TAB_PREFIX)]:
         r._tabs[key].clear_panels()
+    _take_back(host)
+    host._plugin_places = _placed(host)
     panels: Dict[tuple, Any] = {}
+    touched = set()
     items = list(reg.builders.values()) + list(reg.commands.values())
     for item in items:
+        builds = item.id in reg.builders
+        run = (lambda _c=False, k=item.id, go=(
+            open_builder if builds else run_command): go(host, k))
+        at = _place(host, item.place)
+        if at is not None:
+            panel, under = at
+            if under is not None:
+                under.add_entry(item.id, _item_icon(item), item.title,
+                                item.description, run)
+                host._plugin_buttons.append((panel, under, False))
+            else:
+                button = panel.add_small("box", item.title,
+                                         item.description)
+                button.from_plugin = True
+                button.setIcon(_item_icon(item))
+                button.clicked.connect(run)
+                button.set_compact(panel.compact)
+                host._plugin_buttons.append((panel, button, True))
+            touched.add(panel.parentWidget())
+            continue
         tab = r._tabs[keys.get(item.tab, TAB_PLUGINS)]
         where = (tab.title, item.panel)
         if where not in panels:
@@ -114,12 +194,7 @@ def build_tabs(host) -> None:
             " ", "\n", 1)
         button = panels[where].add_big("box", title, item.description)
         button.setIcon(_item_icon(item))
-        if item in reg.builders.values():
-            button.clicked.connect(
-                lambda _c=False, k=item.id: open_builder(host, k))
-        else:
-            button.clicked.connect(
-                lambda _c=False, k=item.id: run_command(host, k))
+        button.clicked.connect(run)
     panel = r._tabs[TAB_PLUGINS].add_panel("Plugins")
     panel.add_big("library", "Manage\nPlugins",
                   "What is installed, New Plugin, Reload, trusting one of "
@@ -128,6 +203,8 @@ def build_tabs(host) -> None:
     for key in getattr(host, "_plugin_tabs", []):
         r._tabs[key].fit()
     r._tabs[TAB_PLUGINS].fit()
+    for tab in touched:
+        tab.fit()
     host._command_list = None           # Search commands finds them anew
     if hasattr(host, "status_trade"):   # user commands that are plugins'
         host._show_trade()

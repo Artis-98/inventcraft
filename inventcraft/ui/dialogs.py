@@ -1121,8 +1121,73 @@ class ExtrudeDialog(FeatureDialog):
         viewport.redraw()
 
     def preview(self) -> None:
+        if not (self._updating or self._closed):
+            self._aim_at_material()
         super().preview()
         self._draw_handle()
+
+    # -- which way a cut goes -------------------------------------------------
+
+    _aimed_for = None           # the operation the direction was last set for
+    _turned = None              # (direction before, direction put on) by a cut
+
+    def _aim_at_material(self) -> None:
+        """Cut or Intersect just chosen: turn it into the part, as Inventor
+        does.  A sketch on a face points out of it, so a cut left going the
+        way of the join before it removed nothing.  Join again turns it
+        back, unless the direction was picked by hand since."""
+        operation = (self.operation.value()
+                     if self.operation is not None else None)
+        was, self._aimed_for = self._aimed_for, operation
+        if was is None or operation == was:
+            return
+        now = self.direction.value()
+        if operation in (CUT, INTERSECT):
+            if was in (CUT, INTERSECT) or now not in ("default", "flipped"):
+                return
+            side = self._material_side()
+            wanted = {1: "default", -1: "flipped"}.get(side, now)
+            if wanted != now:
+                self._turned = (now, wanted)
+                self.direction.set_value(wanted)
+                self._sync_enabled()
+        elif self._turned is not None:
+            before, put = self._turned
+            self._turned = None
+            if now == put:
+                self.direction.set_value(before)
+                self._sync_enabled()
+
+    def _material_side(self) -> int:
+        """1 for the part's material ahead of the profiles, along their
+        sketch's normal, -1 for behind, 0 for both, neither or unknown."""
+        try:
+            solids = self.doc.solid_shapes(
+                self.picked_solids() or self.doc.bodies_before(
+                    self.feature.id), self.feature.id)
+        except Exception:
+            return 0
+        near, far = set(), set()
+        for sketch_id, u, v in self.feature.profiles:
+            sketch = getattr(self.doc.feature(sketch_id), "sketch", None)
+            if sketch is None:
+                continue
+            at, normal = sketch.plane.to_3d(u, v), sketch.plane.normal
+            for solid in solids:
+                for sign in (1, -1):
+                    if kernel.point_inside(solid, tuple(
+                            at[i] + sign * 0.01 * normal[i]
+                            for i in range(3))):
+                        near.add(sign)
+                    if kernel.ray_meets(solid, at, tuple(
+                            sign * n for n in normal)):
+                        far.add(sign)
+        # what the sketch lies on says it; a sketch clear of the part goes
+        # by where the part is
+        for sides in (near, far):
+            if sides:
+                return sides.pop() if len(sides) == 1 else 0
+        return 0
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self._closed:
@@ -1318,6 +1383,8 @@ class ExtrudeDialog(FeatureDialog):
         self.extent.currentIndexChanged.connect(
             lambda _=0: self._sync_enabled())
         self.direction.changed.connect(lambda _k: self._sync_enabled())
+        self.direction.changed.connect(
+            lambda _k: setattr(self, "_turned", None))
 
     def _find_open_sketch(self) -> int:
         """The sketch Match Shape would use: the picked profiles' own, if
@@ -1440,6 +1507,8 @@ class ExtrudeDialog(FeatureDialog):
         self.thin_side.setCurrentIndex(
             max(0, self.thin_side.findData(self.feature.thin_side)))
         self._sync_enabled()
+        self._aimed_for = (self.operation.value()
+                           if self.operation is not None else None)
 
     def store(self):
         self.store_boolean()

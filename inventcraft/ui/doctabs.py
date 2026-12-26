@@ -15,7 +15,7 @@ from typing import Dict, List, Optional
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import fileformat
-from . import icons
+from . import i18n, icons
 from .theme import C
 
 HOME = "__home__"
@@ -97,7 +97,9 @@ class DocumentTabs(QtWidgets.QTabBar):
             self.removeTab(0)
         self._keys = []
 
-        self.addTab(icons.icon("iso", 14), "Home")
+        # asked for here, as the strip is filled again once it is on screen,
+        # and for this tab: "Home" elsewhere is the view
+        self.addTab(icons.icon("iso", 14), i18n.placed("Home", " (start page)"))
         self.setTabToolTip(0, "The start page")
         self._keys.append(HOME)
         # Home is never closed, so it gets no close button

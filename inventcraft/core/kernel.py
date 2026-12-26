@@ -215,6 +215,20 @@ def point_inside(shape: TopoDS_Shape, p: Sequence[float]) -> bool:
         return False
 
 
+def ray_meets(shape: TopoDS_Shape, p: Sequence[float],
+              direction: Sequence[float]) -> bool:
+    """Whether a shape lies anywhere ahead of a point along a direction."""
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.gp import gp_Lin
+    try:
+        probe = IntCurvesFace_ShapeIntersector()
+        probe.Load(shape, 1e-6)
+        probe.Perform(gp_Lin(pnt(p), gp_Dir(*direction)), 1e-4, 1e9)
+        return probe.NbPnt() > 0
+    except Exception:
+        return False
+
+
 def touches(shape: TopoDS_Shape, p: Sequence[float],
             within: float = 1e-3) -> bool:
     """Whether a point lies on a face, an edge or a vertex."""
