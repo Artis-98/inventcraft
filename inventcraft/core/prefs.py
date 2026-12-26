@@ -50,16 +50,18 @@ THEME_MIDNIGHT = "midnight"
 THEME_COPPER = "copper"
 THEME_CHARCOAL = "charcoal"
 THEME_OLIVE = "olive"
+THEME_SLATE = "slate"
 # each also in a super light version, "<name>_light"
 THEMES = (THEME_MIDNIGHT + "_light", THEME_MIDNIGHT,
           THEME_COPPER + "_light", THEME_COPPER,
           THEME_CHARCOAL + "_light", THEME_CHARCOAL,
-          THEME_OLIVE + "_light", THEME_OLIVE)
+          THEME_OLIVE + "_light", THEME_OLIVE,
+          THEME_SLATE + "_light", THEME_SLATE)
 # each colour also following the system: its light version while Windows
 # (or the desktop) is light, its dark one while it is dark
 SYSTEM_SUFFIX = "_system"
 THEMES = THEMES + tuple(t + SYSTEM_SUFFIX for t in (
-    THEME_MIDNIGHT, THEME_COPPER, THEME_CHARCOAL, THEME_OLIVE))
+    THEME_MIDNIGHT, THEME_COPPER, THEME_CHARCOAL, THEME_OLIVE, THEME_SLATE))
 # Midnight Navy Light, for everybody who has not chosen otherwise
 DEFAULT_THEME = THEME_MIDNIGHT + "_light"
 # the two schemes before 0.3.8, and where a file that chose one goes now:
