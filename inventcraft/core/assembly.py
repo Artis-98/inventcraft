@@ -1220,12 +1220,19 @@ class AssemblyDocument:
         occurrence_id = holds(self).get(occurrence_id, (occurrence_id,))[0]
         self._drag_held = [c for c in resolved
                            if occurrence_id in (c.occ_a, c.occ_b)]
+        # one that a gear or a rack ties to another takes it along
+        from .linked import drag_of
+        self._drag_link = drag_of(self, occurrence_id, resolved)
+        if self._drag_link is not None:
+            self._drag_held = self._drag_link.held
 
-    def drag_to(self, occurrence_id: int, wanted) -> bool:
+    def drag_to(self, occurrence_id: int, wanted, carry: bool = True
+                ) -> bool:
         """Put a dragged component as near ``wanted`` as its constraints
         let it, everything else held where it is: a part mated to a face
         slides over the face, one on an axis turns and slides along it.
-        True when it could go there at all."""
+        True when it could go there at all.  What a link ties to it comes
+        along, unless ``carry`` is off, which only tries the part."""
         occurrence = self.occurrence(occurrence_id)
         if occurrence is None:
             return False
@@ -1247,12 +1254,14 @@ class AssemblyDocument:
         report = constraints3d.solve(placements, held, [occurrence_id])
         if not report.ok:
             return False
+        before = {o.id: o.placement.copy() for o in self.occurrences}
         occurrence.placement = placements[occurrence_id]
         rigid.place(self)
-        return True
+        link = getattr(self, "_drag_link", None)
+        return link.carry(before) if carry and link is not None else True
 
     def end_drag(self) -> None:
-        self._drag_held = None
+        self._drag_held = self._drag_link = None
 
     def freedom(self) -> constraints3d.Freedom:
         """How many motions each free component still has, and which

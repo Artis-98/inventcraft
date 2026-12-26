@@ -3416,9 +3416,13 @@ class AssemblyController(QtCore.QObject):
         if occurrence is None or not getattr(doc, "_drag_held", None):
             return None
         start = occurrence.placement.copy()
+        about = self._turn_track(occurrence_id, start)
+        if about is not None:
+            return about
         moves = []
         for axis in np.eye(3):
-            doc.drag_to(occurrence_id, start.translated(tuple(axis * 10.0)))
+            doc.drag_to(occurrence_id, start.translated(tuple(axis * 10.0)),
+                        carry=False)
             moves.append(np.array(occurrence.placement.position)
                          - np.array(start.position))
             occurrence.placement = start.copy()
@@ -3440,6 +3444,63 @@ class AssemblyController(QtCore.QObject):
             return ("axis", direction, centre, hit, start) if hit is not None \
                 else None
         return None
+
+    def _turn_track(self, occurrence_id: int, start):
+        """("turn", ...) for a part that can only turn: it follows the
+        cursor round its axis, wherever it was taken hold of."""
+        import numpy as np
+        from ..core.linked import struck, turns_about
+        doc = self.document
+        found = turns_about(doc, occurrence_id, doc._drag_held)
+        press = getattr(self.viewport, "_component_press", None)
+        if found is None or press is None:
+            return None
+        point, axis = found
+        centre = np.array(self._drag_centre if self._drag_centre is not None
+                          else start.position, float)
+        ray = self.viewport.ray_at(press.x(), press.y())
+        if ray is None:
+            return None
+        grabbed = struck(doc, occurrence_id, ray)
+        if grabbed is not None:
+            centre = grabbed
+        point = point + axis * float((centre - point) @ axis)
+        look = np.array(ray[1], float)
+        look = look / max(np.linalg.norm(look), 1e-12)
+        self._turned = 0.0
+        if abs(float(look @ axis)) > 0.25:
+            hit = self._ray_hit(press, "plane", axis, point)
+            return ("turn", axis, point, hit, start)
+        # looked at from the side: across the view is round the axis, the
+        # near side going with the cursor
+        across = np.cross(axis, look)
+        across = across / np.linalg.norm(across)
+        size = kernel.bounding_box(doc.occurrence(occurrence_id).placed())
+        reach = max(size[i + 3] - size[i] for i in range(3)) / 2.0
+        hit = self._ray_hit(press, "axis", across, point)
+        return ("roll", (axis, across, max(reach, 1e-3)), point, hit, start) \
+            if hit is not None else None
+
+    def _turned_to(self, pointer):
+        """Where the cursor has turned the part to."""
+        import numpy as np
+        kind, how, point, last, start = self._drag_track
+        if kind == "roll":
+            axis, across, reach = how
+            hit = self._ray_hit(pointer, "axis", across, point)
+            if hit is None:
+                return None
+            by = -float((hit - last) @ across) / reach
+        else:
+            axis = how
+            hit = self._ray_hit(pointer, "plane", axis, point)
+            if hit is None or last is None:
+                return None
+            a, b = last - point, hit - point
+            by = float(np.arctan2(np.cross(a, b) @ axis, a @ b))
+        self._turned += by
+        self._drag_track = (kind, how, point, hit, start)
+        return start.rotated(tuple(axis * self._turned), point)
 
     def _ray_hit(self, pos, kind, vector, centre):
         """Where the cursor's ray meets the plane through ``centre`` square
@@ -3501,7 +3562,12 @@ class AssemblyController(QtCore.QObject):
             wanted = occurrence.placement.translated(delta)
             track = getattr(self, "_drag_track", None)
             pointer = getattr(self, "_drag_pointer_at", None)
-            if track is not None and pointer is not None:
+            if track is not None and track[0] in ("turn", "roll"):
+                wanted = self._turned_to(pointer) \
+                    if pointer is not None else None
+                if wanted is None:
+                    return
+            elif track is not None and pointer is not None:
                 # under the cursor exactly, on the plane or axis it may
                 # move along, whatever angle it is looked at from
                 kind, vector, centre, hit0, start = track
@@ -3511,9 +3577,13 @@ class AssemblyController(QtCore.QObject):
                                                     hit - hit0))
         # as near the cursor as its constraints allow: along the face it is
         # mated to, round the axis it is inserted on (#29)
+        before = {o.id: o.placement.copy() for o in doc.occurrences}
         if not doc.drag_to(occurrence.id, wanted):
             return
         doc.modified = True
+        if getattr(doc, "_drag_link", None) is not None:
+            self._show_linked(before)
+            return
         # Move the body only; a full solve on every mouse move would fight
         # the drag, and the constraints are re-solved on release.  Only its
         # picture moves, too: rebuilding every component's on each mouse
@@ -3530,6 +3600,22 @@ class AssemblyController(QtCore.QObject):
             self.show_components(keep_camera=True)
         elif getattr(self, "_applied", None) is not None:
             self._applied.pop(occurrence.id, None)
+
+    def _show_linked(self, before) -> None:
+        """The pictures of everything a linked drag moved, moved too."""
+        drawn = getattr(self, "_drawn", None) or {}
+        for o in self.document.active():
+            was = before.get(o.id)
+            if was is not None and was.to_dict() == o.placement.to_dict():
+                continue
+            start = drawn.get(o.id)
+            if start is None or not self.viewport.move_component(
+                    o.id, o.placement.trsf().Multiplied(
+                        start.trsf().Inverted())):
+                self.show_components(keep_camera=True)
+                return
+            if getattr(self, "_applied", None) is not None:
+                self._applied.pop(o.id, None)
 
     def _drag_finished(self) -> None:
         if self.tool == "explode":
@@ -3569,7 +3655,10 @@ class AssemblyController(QtCore.QObject):
         if not held:
             return True
         try:
-            return doc.freedom().dof.get(occurrence_id, 6) > 0
+            if doc.freedom().dof.get(occurrence_id, 6) > 0:
+                return True
+            from ..core.linked import drag_of
+            return drag_of(doc, occurrence_id) is not None
         except Exception:
             return True
 
