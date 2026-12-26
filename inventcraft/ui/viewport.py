@@ -5696,16 +5696,10 @@ class Viewport(QtWidgets.QWidget):
                 moved = True
                 zoomed = True
 
-        # orbit - tilt and twist, about the middle of the model.  On the
-        # turntable the twist spins about Z and the tilt pitches, and the
-        # roll that would lay the model on its side is dropped
-        if self.turntable_wanted() and max(abs(rx), abs(rz)) > 1e-6:
-            self.level_camera()
-            self.turntable(rz * rotate_speed * 7.0,
-                           rx * rotate_speed * 7.0)
-            moved = True
-        elif (not self.turntable_wanted()
-              and max(abs(rx), abs(ry), abs(rz)) > 1e-6):
+        # orbit - tilt, twist and roll, about the middle of the model.  Free
+        # whatever the mouse does: the turntable is there because a mouse
+        # rolls the model without being asked, and a puck is asked
+        if max(abs(rx), abs(ry), abs(rz)) > 1e-6:
             centre = self._orbit_centre()
             self.view.Rotate(
                 -rx * rotate_speed * 0.055,
