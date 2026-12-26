@@ -324,21 +324,31 @@ def _open(path: str) -> zipfile.ZipFile:
     for wait in (0.02, 0.05, 0.1, 0.3) if os.name == "nt" else ():
         try:
             return zipfile.ZipFile(path, "r")
-        except PermissionError:
+        except (PermissionError, FileNotFoundError):
             time.sleep(wait)
     return zipfile.ZipFile(path, "r")
 
 
+def _is_archive(path: str) -> bool:
+    """Whether it is there and an archive.  On Windows one just being
+    replaced cannot be looked into, or is not there for a moment; one not
+    there twice running is not there."""
+    missing = 0
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.3) if os.name == "nt" else ():
+        if zipfile.is_zipfile(path):
+            return True
+        missing = 0 if os.path.exists(path) else missing + 1
+        if missing == 2:
+            return False
+        time.sleep(wait)
+    return zipfile.is_zipfile(path)
+
+
 def peek(path: str) -> Manifest:
     """Read just the manifest - enough to decide whether a file is openable."""
-    for wait in (0.02, 0.05, 0.1) if os.name == "nt" else ():
-        # one just being replaced cannot be looked into
-        if zipfile.is_zipfile(path) or not os.path.exists(path):
-            break
-        time.sleep(wait)
-    if not os.path.exists(path):
-        raise FileFormatError("file not found: %s" % path)
-    if not zipfile.is_zipfile(path):
+    if not _is_archive(path):
+        if not os.path.exists(path):
+            raise FileFormatError("file not found: %s" % path)
         raise FileFormatError(
             "%s is not an InventCraft document (expected an InventCraft "
             "archive)"
