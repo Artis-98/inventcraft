@@ -158,6 +158,24 @@ check("and it tips past looking straight down", frame()[0][2]
       > looking[2] + 1e-5, (looking, frame()[0]))
 
 print()
+print("taking hold of a view that stands straight already")
+vp.set_view("iso")
+vp.finish_animation()
+pump()
+drawn = []
+real = vp.redraw
+vp.redraw = lambda *a, **k: (drawn.append(1), real(*a, **k))[1]
+vp._start_orbit(middle)
+check("does not draw it again", not drawn, len(drawn))
+eye, centre, up, scale, _o = vp.camera_state()
+vp._set_camera(eye, centre, (0.3, 0.4, 0.2), scale)
+drawn.clear()
+vp._start_orbit(middle)
+check("one that leans is stood up and drawn", level() and drawn,
+      (frame(), len(drawn)))
+del vp.redraw
+
+print()
 print("free is unchanged")
 prefs.prefs().orbit = prefs.ORBIT_FREE
 check("the view sees free again", not vp.turntable_wanted())

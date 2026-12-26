@@ -5820,7 +5820,10 @@ class Viewport(QtWidgets.QWidget):
         if abs(along) > 0.999:
             return
         level = _unit3([-along * d[0], -along * d[1], 1.0 - along * d[2]])
+        if sum(a * b for a, b in zip(_unit3(up), level)) > 1.0 - 1e-9:
+            return                      # it stands straight already
         self._set_camera(eye, centre, level, scale)
+        self.redraw()
 
     def turntable(self, dx: float, dy: float) -> None:
         """Spin about the vertical, tilt about the screen's horizontal.
@@ -5931,7 +5934,6 @@ class Viewport(QtWidgets.QWidget):
         self._turntable_drag = self.turntable_wanted()
         if self._turntable_drag:
             self.level_camera()
-            self.redraw()
         elif self._pivot is not None:
             self._pivot_from = QtCore.QPoint(pos)
             self.view.Rotate(0.0, 0.0, 0.0, *self._pivot, True)
