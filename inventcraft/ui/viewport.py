@@ -2444,24 +2444,34 @@ class Viewport(QtWidgets.QWidget):
             apply()
             return
 
-        apply()
+        # Gone to and back from without a frame drawn: OCCT draws after each
+        # camera call, and the view flashed where it was going before it set
+        # off from where it was.
+        with self.one_frame():
+            apply()
 
-        try:
-            end = (_vec3(camera.Eye()), _vec3(camera.Center()),
-                   _vec3(camera.Up()), float(camera.Scale()))
-        except Exception:
-            return
+            try:
+                end = (_vec3(camera.Eye()), _vec3(camera.Center()),
+                       _vec3(camera.Up()), float(camera.Scale()))
+            except Exception:
+                return
 
-        if all(abs(a - b) < 1e-9
-               for pair in zip(start[:3], end[:3])
-               for a, b in zip(pair[0], pair[1])) \
-                and abs(start[3] - end[3]) < 1e-9:
-            return                       # nothing actually moved
+            if all(abs(a - b) < 1e-9
+                   for pair in zip(start[:3], end[:3])
+                   for a, b in zip(pair[0], pair[1])) \
+                    and abs(start[3] - end[3]) < 1e-9:
+                return                   # nothing actually moved
 
-        self.finish_animation()
+            self.finish_animation()
 
-        if not self.isVisible() or duration_ms <= 0:
-            return                       # nothing to animate against
+            if not self.isVisible() or duration_ms <= 0:
+                return                   # nothing to animate against
+
+            self._set_camera(*start)
+            try:
+                self.view.ZFitAll()      # and nothing clipped there
+            except Exception:
+                pass
 
         # by the clock, not by frames: on a slow machine (or a busy one)
         # each frame takes longer, and twenty frames of a 0.3 s turn took
@@ -2535,14 +2545,12 @@ class Viewport(QtWidgets.QWidget):
                           + math.dist(end[0], end[1]) * e)
                 eye = tuple(centre[j] + radius * frame.Value(3, j + 1) for j in range(3))
                 self._set_camera(eye, centre, up, scale)
-            try:
-                self.view.ZFitAll()      # nothing clipped on the way
-            except Exception:
-                pass
-            self.redraw()
-
-        self._set_camera(*start)
-        self.redraw()
+            with self.one_frame():
+                try:
+                    self.view.ZFitAll()  # nothing clipped on the way
+                except Exception:
+                    pass
+                self.redraw()
 
         self._animation = QtCore.QTimer(self)
         self._animation.setInterval(16)
