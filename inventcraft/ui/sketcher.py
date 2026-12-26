@@ -248,6 +248,90 @@ def _auto_hv() -> bool:
     from ..core import prefs as user_prefs
     return user_prefs.prefs().auto("hv")
 
+def dimension_cursor() -> QtGui.QCursor:
+    """The pointer with a small dimension beside it, so it is plain that
+    the next click measures, as it is in Inventor."""
+    app = QtWidgets.QApplication.instance()
+    screen = app.primaryScreen() if app is not None else None
+    ratio = max(1.0, screen.devicePixelRatio() if screen else 1.0)
+    picture = QtGui.QPixmap(int(32 * ratio), int(32 * ratio))
+    picture.setDevicePixelRatio(ratio)
+    picture.fill(QtCore.Qt.transparent)
+    painter = QtGui.QPainter(picture)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+
+    def run(*points):
+        path = QtGui.QPainterPath(QtCore.QPointF(*points[0]))
+        for p in points[1:]:
+            path.lineTo(*p)
+        return path
+
+    arrow = run((1.0, 1.0), (1.0, 17.0), (4.8, 13.4), (7.4, 19.4),
+                (9.9, 18.3), (7.3, 12.5), (12.4, 12.2))
+    arrow.closeSubpath()
+    painter.setPen(QtGui.QPen(QtGui.QColor("#202020"), 1.0))
+    painter.setBrush(QtGui.QColor("#ffffff"))
+    painter.drawPath(arrow)
+
+    sign = QtGui.QPainterPath()
+    for part in (run((13.5, 18.5), (13.5, 27.5)),
+                 run((29.5, 18.5), (29.5, 27.5)),
+                 run((14.5, 23.0), (28.5, 23.0)),
+                 run((18.0, 20.5), (14.5, 23.0), (18.0, 25.5)),
+                 run((25.0, 20.5), (28.5, 23.0), (25.0, 25.5))):
+        sign.addPath(part)
+    # dark on a light edge, to be seen on any background
+    painter.setBrush(QtCore.Qt.NoBrush)
+    for colour, width in (("#ffffff", 3.2), ("#202020", 1.2)):
+        painter.setPen(QtGui.QPen(QtGui.QColor(colour), width,
+                                  QtCore.Qt.SolidLine, QtCore.Qt.RoundCap,
+                                  QtCore.Qt.RoundJoin))
+        painter.drawPath(sign)
+    painter.end()
+    return QtGui.QCursor(picture, 1, 1)
+
+
+# what draws, as against what picks something already drawn
+PICKERS = ("select", "trim", "extend", "split", "offset", "dimension",
+           "project")
+# these begin on a line already there, so where the pointer is says nothing
+FROM_LINES = ("arc_tangent", "circle_tangent", "circle_ttr")
+
+
+# the point a drawing tool carries: by itself, and on what it will be tied to
+POINT_LOOSE, POINT_TIED = "#ffe600", "#3ecf4a"
+
+
+def drawing_cursor(carrying: bool = True) -> QtGui.QCursor:
+    """The pointer of a tool that draws: a small cross with the point it
+    puts down in its middle, right where the click goes.  Part of the
+    pointer itself, so it never trails behind.  Not ``carrying``, the cross
+    alone: the point has jumped onto what it snaps to, and is drawn there."""
+    app = QtWidgets.QApplication.instance()
+    screen = app.primaryScreen() if app is not None else None
+    ratio = max(1.0, screen.devicePixelRatio() if screen else 1.0)
+    picture = QtGui.QPixmap(int(32 * ratio), int(32 * ratio))
+    picture.setDevicePixelRatio(ratio)
+    picture.fill(QtCore.Qt.transparent)
+    painter = QtGui.QPainter(picture)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    # the middle of the very pixel a click counts from
+    middle = 16.0 + 0.5 / ratio
+    painter.translate(middle, middle)
+    # dark on a light edge, to be seen on any background
+    for colour, width in (("#ffffff", 3.4), ("#202020", 1.2)):
+        painter.setPen(QtGui.QPen(QtGui.QColor(colour), width))
+        for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            painter.drawLine(QtCore.QPointF(4.5 * x, 4.5 * y),
+                             QtCore.QPointF(10.5 * x, 10.5 * y))
+    if carrying:
+        painter.setPen(QtGui.QPen(QtGui.QColor("#202020"), 1.0))
+        painter.setBrush(QtGui.QColor(POINT_LOOSE))
+        painter.drawEllipse(QtCore.QPointF(0.0, 0.0), 3.2, 3.2)
+    painter.end()
+    return QtGui.QCursor(picture, 16, 16)
+
+
 class SketchEditor(QtCore.QObject):
     """Drives sketch creation and editing in the viewport."""
 
@@ -365,6 +449,8 @@ class SketchEditor(QtCore.QObject):
         viewport.delete_pressed.connect(self.delete_selected)
         viewport.plane_double_clicked.connect(self._on_double_click)
         viewport.plane_key_pressed.connect(self._on_key)
+        if isinstance(viewport, QtCore.QObject):
+            viewport.installEventFilter(self)
 
     # ------------------------------------------------------------- lifecycle
 
@@ -502,6 +588,11 @@ class SketchEditor(QtCore.QObject):
         # it runs.  Hanging it off set_tool means every existing way out -
         # Escape, another tool, finishing the sketch - already ends it.
         self.viewport.set_edge_picking(tool == "project")
+        if hasattr(self.viewport, "set_tool_cursor"):
+            self._point_on = False
+            self.viewport.set_tool_cursor(
+                dimension_cursor() if tool == "dimension"
+                else None if tool in PICKERS else drawing_cursor())
         self._pending = []
         self._chain_from = None
         self._offset_chain = None
@@ -1487,6 +1578,7 @@ class SketchEditor(QtCore.QObject):
         if not self.active:
             return
         self._cursor = self._snap(u, v, modifiers)
+        self._colour_point()
 
         if self._dim_target is not None:
             self._retarget(self._dim_target, self._cursor)
@@ -1549,6 +1641,57 @@ class SketchEditor(QtCore.QObject):
             self._hover_badge = badge
             self.render()
 
+    # whether the point has left the pointer for what it snaps to
+    _point_on = False
+
+    def _colour_point(self) -> None:
+        """The point leaves the pointer for the spot a click would take."""
+        if self.tool in PICKERS or not hasattr(self.viewport,
+                                               "set_tool_cursor"):
+            return
+        on = bool(self._snap_info)
+        if on != self._point_on:
+            self._point_on = on
+            self.viewport.set_tool_cursor(drawing_cursor(not on))
+
+    # where the pointer is, shown until the first click and typed instead
+    # of it, as Inventor's
+    POINTER_FIELDS = ("X", "Y")
+
+    def _before_first_click(self) -> bool:
+        return (self.active and not self._pending and self.form is None
+                and self.tool not in PICKERS and self.tool not in FROM_LINES)
+
+    def _pointer_shown(self) -> bool:
+        return (self._before_first_click() and self.live.isVisible()
+                and tuple(label.text() for label in self.live.labels)
+                == self.POINTER_FIELDS)
+
+    def _update_pointer(self) -> None:
+        if not self._pointer_shown():
+            self.live.configure(self.POINTER_FIELDS, width=92)
+        self.live.track([unitlib.to_unit(c, self.units)
+                         for c in self._cursor], QtGui.QCursor.pos(),
+                        self.units)
+
+    def _typed_point(self, point) -> Tuple[float, float]:
+        """The point, by whichever of X and Y were typed."""
+        out = list(point)
+        for i, text in enumerate(self.live.locked_values()):
+            if text:
+                try:
+                    out[i] = float(evaluate(unitlib.for_storage(
+                        text, self.units, unitlib.LENGTH), self.scope()))
+                except (ExpressionError, TypeError, ValueError):
+                    pass
+        return (out[0], out[1])
+
+    def eventFilter(self, watched, event) -> bool:       # noqa: N802
+        # gone from the view: what says where the pointer is goes too
+        if event.type() == QtCore.QEvent.Leave and self._pointer_shown():
+            self.live.dismiss()
+        return False
+
     def _live_captions(self) -> Optional[Sequence[str]]:
         """The heads-up fields this tool asks for at the click it is on."""
         stages = LIVE_STAGES.get(self.tool)
@@ -1559,6 +1702,9 @@ class SketchEditor(QtCore.QObject):
     def _update_live(self) -> None:
         """Show or refresh the heads-up dimension fields for the active tool."""
         captions = self._live_captions()
+        if self._before_first_click() and not self.value_popup.isVisible():
+            self._update_pointer()
+            return
         if captions is None or not self._pending:
             if self.live.isVisible():
                 self.live.dismiss()
@@ -1600,6 +1746,9 @@ class SketchEditor(QtCore.QObject):
             return
 
         point = self._snap(u, v, modifiers)
+        if self._pointer_shown() and self.live.any_locked():
+            point = self._typed_point(point)
+            self.live.dismiss()
         self._cursor = point
         if self.form is not None:
             eid, pid = self.pick(u, v)
@@ -1993,12 +2142,19 @@ class SketchEditor(QtCore.QObject):
             return
 
         if key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
-            if self.live.isVisible():
+            if self._pointer_shown():
+                if self.live.any_locked():
+                    self._on_click(*self._cursor, QtCore.Qt.NoModifier)
+            elif self.live.isVisible():
                 self._commit_live()
             elif self.tool == "spline":
                 self.finish_spline()
             return
 
+        if self._pointer_shown() and key not in (
+                QtCore.Qt.Key_Tab, QtCore.Qt.Key_Backspace) \
+                and not self.live.starts_a_value(text):
+            return
         if self.live.isVisible() and self.live.type_key(key, text):
             self._render_preview()
 
@@ -5699,6 +5855,8 @@ class SketchEditor(QtCore.QObject):
                 vp.draw_edge(self._to3d(pts[i]), self._to3d(pts[i + 1]),
                              colour, 1.4, preview=True, dashed=True)
 
+        self._preview_clicked()
+
         # A snap is shown by a small cross on the exact spot it took, which
         # matters most for what is not geometry you can see - a midpoint, a
         # point on a curve, a grid point.  Small, because a ring the size of
@@ -5727,12 +5885,17 @@ class SketchEditor(QtCore.QObject):
                     vp.draw_edge(self._to3d(tri[i]),
                                  self._to3d(tri[(i + 1) % 3]),
                                  C.sketch_hover, 2.0, preview=True)
-                vp.draw_point(self._to3d(cur), C.sketch_hover, 3.6,
-                              preview=True,
-                              marker=Aspect_TypeOfMarker.Aspect_TOM_BALL)
+                if self._point_on:
+                    self._draw_carried(cur)
+                else:
+                    vp.draw_point(self._to3d(cur), C.sketch_hover, 3.6,
+                                  preview=True,
+                                  marker=Aspect_TypeOfMarker.Aspect_TOM_BALL)
                 vp.draw_text("M", self._to3d((cur[0] + 10.0 * scale,
                                               cur[1] + 7.0 * scale)),
                              C.sketch_hover, 13.0, preview=True)
+            elif self._point_on:
+                self._draw_carried(cur)
             else:
                 discrete = (model or self._snap_info
                             in ("point", "centre", "origin"))
@@ -5742,6 +5905,43 @@ class SketchEditor(QtCore.QObject):
                                       if discrete
                                       else Aspect_TypeOfMarker.Aspect_TOM_X))
         vp.redraw()
+
+    def _preview_clicked(self) -> None:
+        """A point where each click so far went, the pointer's own yellow:
+        what the shape being drawn hangs from."""
+        if self.tool in PICKERS or self.tool in FROM_LINES:
+            return
+        for spot in self._pending:
+            if not (len(spot) == 2 and all(
+                    isinstance(c, (int, float)) for c in spot)):
+                continue
+            self._draw_dot(spot, POINT_LOOSE)
+
+    def _draw_carried(self, spot) -> None:
+        """The pointer's point, on what it has jumped to: green on
+        something it will be tied to, and as it was on the grid or in line
+        with the last point, which tie it to nothing."""
+        loose = self._snap_info in ("grid", "horizontal", "vertical")
+        self._draw_dot(spot, POINT_LOOSE if loose else POINT_TIED)
+
+    def _draw_dot(self, spot, colour) -> None:
+        ball = Aspect_TypeOfMarker.Aspect_TOM_BALL
+        at = self._to3d(spot)
+        # dark round it, to be seen on any background
+        self.viewport.draw_point(at, "#202020", 3.9, preview=True,
+                                 marker=ball)
+        dot = self.viewport.draw_point(at, colour, 3.0, preview=True,
+                                       marker=ball)
+        # and over the axes, which cross the origin
+        self.viewport.on_top([dot])
+
+    def _preview_diagonals(self, corners, colour) -> None:
+        """Corner to corner through the middle: the lines a rectangle made
+        from its centre is given to hold it there."""
+        for a, b in ((0, 2), (1, 3)):
+            self.viewport.draw_edge(self._to3d(corners[a]),
+                                    self._to3d(corners[b]), colour, 1.2,
+                                    preview=True, dashed=True)
 
     def _preview_box(self) -> None:
         """Draw the rubber band: filled, red for a window, green crossing.
@@ -5888,11 +6088,12 @@ class SketchEditor(QtCore.QObject):
         elif tool == "rect_centre":
             c = pending[0]
             half = (cur[0] - c[0], cur[1] - c[1])
-            self._preview_polygon(
-                [(c[0] - half[0], c[1] - half[1]),
-                 (c[0] + half[0], c[1] - half[1]),
-                 (c[0] + half[0], c[1] + half[1]),
-                 (c[0] - half[0], c[1] + half[1])], colour)
+            corners = [(c[0] - half[0], c[1] - half[1]),
+                       (c[0] + half[0], c[1] - half[1]),
+                       (c[0] + half[0], c[1] + half[1]),
+                       (c[0] - half[0], c[1] + half[1])]
+            self._preview_polygon(corners, colour)
+            self._preview_diagonals(corners, colour)
         elif tool == "rect3_centre":
             centre = pending[0]
             edge = pending[1] if len(pending) > 1 else cur
@@ -5910,7 +6111,7 @@ class SketchEditor(QtCore.QObject):
             if wide < 1e-7:
                 self._preview_guide(mirror, edge, colour)
                 return
-            self._preview_polygon([
+            corners = [
                 (centre[0] - ux * half - nx * wide,
                  centre[1] - uy * half - ny * wide),
                 (centre[0] + ux * half - nx * wide,
@@ -5918,7 +6119,9 @@ class SketchEditor(QtCore.QObject):
                 (centre[0] + ux * half + nx * wide,
                  centre[1] + uy * half + ny * wide),
                 (centre[0] - ux * half + nx * wide,
-                 centre[1] - uy * half + ny * wide)], colour)
+                 centre[1] - uy * half + ny * wide)]
+            self._preview_polygon(corners, colour)
+            self._preview_diagonals(corners, colour)
         elif tool == "slot_overall":
             if len(pending) == 1:
                 self._preview_guide(pending[0], cur, colour)
