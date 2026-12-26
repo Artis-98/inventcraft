@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from typing import Any, Dict, Optional
 
@@ -43,6 +44,19 @@ LIGHT = {
     "ribbon": "#fbfbfa",
     "ribbon_tab": "#ececea",
     "ribbon_tab_active": "#fbfbfa",
+    # the tab in front filled, the line round the ribbon and the File
+    # button, for a scheme that has them of their own; empty, the tab is the
+    # ribbon's colour over an accent line and File is the accent
+    "tab_fill": "",
+    "on_tab_fill": "",
+    "ribbon_line": "",
+    "file_button": "",
+    "file_hover": "",
+    "on_file": "",
+    # the lines between the groups of the ribbon and under it, and the
+    # status bar's ground; empty, the border's colour and the tab strip's
+    "divide": "",
+    "status_bar": "",
     "panel": "#f8f8f6",
     "panel_alt": "#ebebe8",
     "border": "#d6d6d1",
@@ -70,6 +84,8 @@ LIGHT = {
     # yellow (GitHub #48): a deep gold, to read on a light background
     "sketch_projected": _screen("#b8860b"),
     "sketch_ground": _screen("#23944f"),
+    # the two lines through the origin, from edge to edge of the view
+    "sketch_axis": _screen("#2b333d"),
     "sketch_dim": _screen("#157a53"),
     "sketch_selected": _screen("#d08a00"),
     "sketch_hover": _screen("#14a058"),
@@ -83,8 +99,14 @@ LIGHT = {
     # what the view draws to be read: an extrude's arrow, a measurement
     "annotation": _screen("#a96a00"),
     "axis_label": _screen("#3a434d"),
-    "cube_box": "#cfd5dc",
-    "cube_text": "#000000",
+    "cube_box": "#eef1f4",
+    "cube_text": _screen("#2b333d"),
+    "cube_line": _screen("#7a8693"),
+    "cube_hover": _screen("#a9d1f5"),
+    "cube_button": "#000000",
+    # the house, the menu's arrow and the turning arrows round the cube
+    "cube_icon": _screen("#cbd6e2"),
+    "cube_icon_line": _screen("#7f8fa3"),
     "cube_axis_label": _screen("#2b333d"),
     "wordmark": "#20242a",
     "origin_mark": _screen("#2b333d"),
@@ -106,6 +128,12 @@ DARK = {
     "ribbon": "#2a2e32",
     "ribbon_tab": "#212528",
     "ribbon_tab_active": "#2a2e32",
+    "tab_fill": "",
+    "on_tab_fill": "",
+    "ribbon_line": "",
+    "file_button": "",
+    "file_hover": "",
+    "on_file": "",
     "panel": "#24282c",
     "panel_alt": "#2e3338",
     "border": "#3a4046",
@@ -131,6 +159,7 @@ DARK = {
     "sketch_construction": "#8a93a0",
     "sketch_projected": "#e9c15a",
     "sketch_ground": "#67d08a",
+    "sketch_axis": "#aeb7c2",
     "sketch_dim": "#78c8a0",
     "sketch_selected": "#ffcf4d",
     "sketch_hover": "#4ee08a",
@@ -143,8 +172,13 @@ DARK = {
     "sketch_reference_dim": "#95a0ad",
     "annotation": "#ffcf4d",
     "axis_label": "#c8d0da",
-    "cube_box": "#3a434f",
-    "cube_text": "#ffffff",
+    "cube_box": "#e4e7eb",
+    "cube_text": _screen("#2b333d"),
+    "cube_line": _screen("#5b6570"),
+    "cube_hover": _screen("#a9d1f5"),
+    "cube_button": "#ffffff",
+    "cube_icon": _screen("#8f98a3"),
+    "cube_icon_line": _screen("#b4bcc6"),
     "cube_axis_label": "#ffff00",
     "wordmark": "#d5dee8",
     "origin_mark": "#e8ecef",
@@ -182,7 +216,6 @@ MIDNIGHT = dict(DARK, **{
     "accent_soft": "#2b4373",
     "on_accent": "#0d1426",
     "axis_label": "#c9d3e6",
-    "cube_box": "#2c3c60",
     "wordmark": "#dbe4f2",
     "bg_top": _linear("#33497a"),
     "bg_bottom": _linear("#0c1322"),
@@ -211,7 +244,6 @@ COPPER = dict(DARK, **{
     "accent_soft": "#5a3427",
     "on_accent": "#1c100b",
     "axis_label": "#e6d2c8",
-    "cube_box": "#4c3329",
     "wordmark": "#f0dcd2",
     "bg_top": _linear("#6a3b2c"),
     "bg_bottom": _linear("#140d0b"),
@@ -233,7 +265,6 @@ CHARCOAL = dict(DARK, **{
     "accent_dark": "#84949f",
     "accent_soft": "#3c454b",
     "on_accent": "#14181b",
-    "cube_box": "#3d464c",
     "bg_top": _linear("#4a5359"),
     "bg_bottom": _linear("#111315"),
 })
@@ -260,26 +291,57 @@ OLIVE = dict(DARK, **{
     "accent_soft": "#414a26",
     "on_accent": "#141708",
     "axis_label": "#d9dec8",
-    "cube_box": "#3e4628",
     "wordmark": "#e3e8d2",
     "bg_top": _linear("#4a532f"),
     "bg_bottom": _linear("#0e100a"),
     "paper_selected": "#6f7a48",
 })
 
-# Every scheme, by the name kept in the preferences. The four offered are
-# the logo's colours; "light" and "dark" are the two the earlier versions
+# Slate Blue, #3B4453: the blue-grey dark chrome Inventor users come from,
+# lighter than the others, with a flat backdrop and a sky blue accent.
+SLATE = dict(DARK, **{
+    "window": "#222933",
+    "ribbon": "#3b4453",
+    "ribbon_tab": "#222933",
+    "ribbon_tab_active": "#3b4453",
+    "panel": "#3b4453",
+    "panel_alt": "#475264",
+    "border": "#2b3340",
+    "divide": "#1e252e",
+    "status_bar": "#2e3540",
+    "border_light": "#5b677b",
+    "text": "#eceff4",
+    "text_dim": "#b3bccb",
+    "text_disabled": "#7b8698",
+    "field_disabled": "#343c4a",
+    "button_disabled": "#373f4e",
+    "tree_hidden": "#8390a4",
+    "tree_faint": "#8d99ac",
+    "accent": "#6bb3ee",
+    "accent_dark": "#4a93cf",
+    "accent_soft": "#35597a",
+    "on_accent": "#14202c",
+    "axis_label": "#d3dae5",
+    "wordmark": "#e6ebf3",
+    "bg_top": _linear("#3a4150"),
+    "bg_bottom": _linear("#303744"),
+    "paper_selected": "#5a7fa3",
+})
+
+# Every scheme, by the name kept in the preferences. Four of those offered
+# are the logo's colours; "light" and "dark" are the two the earlier versions
 # had, kept underneath as what the others are made from.
 THEMES = {"midnight": MIDNIGHT, "copper": COPPER, "charcoal": CHARCOAL,
-          "olive": OLIVE, "light": LIGHT, "dark": DARK}
+          "olive": OLIVE, "slate": SLATE, "light": LIGHT, "dark": DARK}
 # as the Preferences list shows them
 THEME_NAMES = {"midnight": "Midnight Navy", "copper": "Copper Rust",
                "charcoal": "Charcoal", "olive": "Olive Moss",
-               "light": "Light", "dark": "Dark"}
+               "slate": "Slate Blue", "light": "Light", "dark": "Dark"}
 # light or dark underneath: what the 3D view's sketch colours, the
 # selection colours and anything drawn on the chrome are tuned for
 THEME_BASE = {"midnight": "dark", "copper": "dark", "charcoal": "dark",
-              "olive": "dark", "light": "light", "dark": "dark"}
+              "olive": "dark", "slate": "dark", "light": "light",
+              "dark": "dark"}
 # Midnight Navy Light, made below with the other super light ones
 DEFAULT_THEME = "midnight_light"
 
@@ -292,6 +354,7 @@ ICON_TONES = {
     "copper": ("#efe0d9", "#e2916f", "#7d6a62"),
     "charcoal": ("#d5dde3", "#a3b3bf", "#69737a"),
     "olive": ("#e4e8d6", "#b9c77b", "#6f765c"),
+    "slate": ("#e8edf5", "#78bcf2", "#8995a9"),
 }
 
 
@@ -328,18 +391,20 @@ def _super_light(colour: str) -> Dict[str, Any]:
         "accent_soft": _mix(white, colour, 0.18),
         "on_accent": "#ffffff",
         "wordmark": _mix(ink, colour, 0.5),
-        "cube_box": _mix(white, colour, 0.22),
+        "cube_box": _mix(white, colour, 0.08),
         "bg_top": _linear(_mix(white, colour, 0.02)),
         "bg_bottom": _linear(_mix(white, colour, 0.24)),
         "paper_selected": _mix(white, colour, 0.6),
     })
 
 
-# The super light one of each: the same four colours, nearly white
+# The super light one of each: the same colours, nearly white; Slate Blue's
+# is replaced below by one of its own, and gives this its icons' colour
 for _key, _colour, _name in (("midnight", "#263a64", "Midnight Navy"),
                              ("copper", "#a8563c", "Copper Rust"),
                              ("charcoal", "#424a50", "Charcoal"),
-                             ("olive", "#6c773e", "Olive Moss")):
+                             ("olive", "#6c773e", "Olive Moss"),
+                             ("slate", "#0a6ebd", "Slate Blue")):
     _light_key = _key + "_light"
     THEMES[_light_key] = _super_light(_colour)
     THEME_NAMES[_light_key] = _name + " Light"
@@ -356,6 +421,7 @@ SELECTION = {
     "copper": ("#e2703a", "#f5b48d"),       # copper, light copper
     "charcoal": ("#4f8ec4", "#a3c8e6"),     # steel, light steel
     "olive": ("#8bb021", "#cbe07c"),        # moss, light moss
+    "slate": ("#3d9be9", "#9ad2fb"),        # sky blue, light sky
 }
 for _key, (_picked, _hover) in SELECTION.items():
     for _scheme in (_key, _key + "_light"):
@@ -364,10 +430,51 @@ for _key, (_picked, _hover) in SELECTION.items():
                                    highlight=_linear(_picked),
                                    preselect=_linear(_hover))
 
+# Slate Blue Light is the light chrome Inventor users come from, as Slate
+# Blue is the dark one: grey round a near white ribbon with a blue line, the
+# tab in front filled in blue, File alone in orange, and a blue sky behind
+# the part.  That sky is darker than the other light ones' backdrop, so what
+# is drawn faint in a sketch is drawn darker on it.
+THEMES["slate_light"].update({
+    "window": "#ececec",
+    "ribbon": "#f7f7f7",
+    "ribbon_tab": "#dcdcdc",
+    "ribbon_tab_active": "#f7f7f7",
+    "tab_fill": "#0a78c8",
+    "on_tab_fill": "#ffffff",
+    "ribbon_line": "#0a78c8",
+    "file_button": "#f39a14",
+    "file_hover": "#ffb13d",
+    "on_file": "#20160a",
+    "panel": "#f7f7f7",
+    "panel_alt": "#e3e8ee",
+    "border": "#cdd1d6",
+    "border_light": "#aab2bb",
+    "text": "#23272c",
+    "text_dim": "#565e67",
+    "text_disabled": "#a0a5ab",
+    "accent": "#0a6ebd",
+    "accent_dark": "#085a9c",
+    "accent_soft": "#c6dcf3",
+    "wordmark": "#23272c",
+    "bg_top": _linear("#a9b9cf"),
+    "bg_bottom": _linear("#d6e4f4"),
+    "sketch_free": _screen("#4b33bd"),
+    "sketch_construction": _screen("#4d5966"),
+    "sketch_projected": _screen("#805a00"),
+    "sketch_ground": _screen("#116b34"),
+    "sketch_dim": _screen("#0c5a3c"),
+    "sketch_preview": _screen("#4d5966"),
+    "sketch_reference": _screen("#566270"),
+    "sketch_reference_dim": _screen("#46515d"),
+    "annotation": _screen("#7d4c00"),
+})
+
 # which beaver goes on the window and the taskbar: the tile in the
 # scheme's own colour, from inventcraft/ui/brand/<folder> ("" is the navy one)
 THEME_BRAND = {"midnight": "", "copper": "copper", "charcoal": "charcoal",
-               "olive": "olive", "light": "", "dark": "charcoal"}
+               "olive": "olive", "slate": "charcoal", "light": "",
+               "dark": "charcoal"}
 for _key in list(THEME_BRAND):
     if _key + "_light" in THEMES:
         THEME_BRAND[_key + "_light"] = THEME_BRAND[_key]
@@ -394,7 +501,8 @@ for _name, _value in LIGHT.items():
 
 SYSTEM_SUFFIX = "_system"
 for _key, _name in (("midnight", "Midnight Navy"), ("copper", "Copper Rust"),
-                    ("charcoal", "Charcoal"), ("olive", "Olive Moss")):
+                    ("charcoal", "Charcoal"), ("olive", "Olive Moss"),
+                    ("slate", "Slate Blue")):
     THEME_NAMES[_key + SYSTEM_SUFFIX] = _name + ", following the system"
 
 
@@ -452,6 +560,19 @@ def set_theme(name: str) -> None:
 
 FONT_STACK = '"Segoe UI", "Inter", system-ui, sans-serif'
 MONO_STACK = '"Cascadia Mono", "Consolas", monospace'
+
+
+def view_font(heavier: bool = False) -> str:
+    """The window's font by its one name, for OpenCASCADE: it takes no list
+    to choose from, and lettering given none comes out in a serif.
+    ``heavier`` is its semibold, where there is one."""
+    there = set(QtGui.QFontDatabase.families())
+    for name in re.findall(r'"([^"]+)"', FONT_STACK):
+        if name in there:
+            semibold = name + " Semibold"
+            return semibold if heavier and semibold in there else name
+    return QtGui.QFontInfo(QtGui.QFont()).family()
+
 # The wordmark wants a heavy grotesque with flat sides, not the interface
 # font at a heavier weight - Segoe UI has no black cut, so it falls back to
 # whichever of these is installed before settling for bolding the UI face.
@@ -503,7 +624,7 @@ QMainWindow::separator:hover {{
 
 #RibbonBar {{
     background: {ribbon};
-    border-bottom: 1px solid {border};
+    border-bottom: 1px solid {ribbon_line};
 }}
 
 QToolButton#WindowButton, QToolButton#WindowClose {{
@@ -518,6 +639,18 @@ QToolButton#WindowClose:hover {{
     background: #c42b1c;
 }}
 
+/* what the tabs' pages lie in was painted as the window, over the ribbon's
+   own colour: next to nothing in most schemes, all of it in Slate Blue */
+#RibbonBar QStackedWidget, RibbonTab {{
+    background: {ribbon};
+}}
+#RibbonBar QStackedWidget {{
+    border-bottom: {ribbon_under};
+}}
+RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
+    background: transparent;
+}}
+
 #RibbonQat {{
     background: {window};
     border-bottom: 1px solid {border};
@@ -525,7 +658,7 @@ QToolButton#WindowClose:hover {{
 
 #RibbonTabStrip {{
     background: {ribbon_tab};
-    border-bottom: 1px solid {border};
+    border-bottom: 1px solid {ribbon_line};
 }}
 
 #RibbonTabButton {{
@@ -544,15 +677,15 @@ QToolButton#WindowClose:hover {{
     background: {panel_alt};
 }}
 #RibbonTabButton:checked {{
-    color: {text_bright};
-    background: {ribbon};
-    border-bottom: 2px solid {accent};
+    color: {on_tab_fill};
+    background: {tab_fill};
+    border-bottom: 2px solid {tab_line};
     font-weight: 600;
 }}
 
 #RibbonPanel {{
     background: transparent;
-    border-right: 1px solid {border};
+    border-right: 1px solid {divide};
 }}
 
 #QuickButton {{
@@ -948,11 +1081,13 @@ QToolTip {{
 }}
 
 QStatusBar {{
-    background: {ribbon_tab};
-    border-top: 1px solid {border};
+    background: {status_bar};
+    border-top: 1px solid {divide};
     color: {text_dim};
 }}
 QStatusBar::item {{ border: none; }}
+QStatusBar QLabel, QStatusBar .QWidget, QStatusBar QToolButton,
+QStatusBar QSizeGrip {{ background: transparent; }}
 
 QScrollBar:vertical {{
     background: transparent;
@@ -1018,6 +1153,13 @@ def stylesheet() -> str:
         window=C.window,
         ribbon=C.ribbon,
         ribbon_tab=C.ribbon_tab,
+        ribbon_line=C.ribbon_line or C.border,
+        ribbon_under="1px solid " + (C.ribbon_line or C.divide or C.border),
+        divide=C.divide or C.border,
+        status_bar=C.status_bar or C.ribbon_tab,
+        tab_fill=C.tab_fill or C.ribbon,
+        on_tab_fill=C.on_tab_fill or C.text_bright,
+        tab_line=C.tab_fill or C.accent,
         panel=C.panel,
         panel_alt=C.panel_alt,
         border=C.border,
@@ -1041,12 +1183,13 @@ def stylesheet() -> str:
 def browser_mode_css() -> str:
     return BROWSER_MODE_CSS % {
         "panel": C.panel, "border": C.border, "dim": C.text_dim,
-        "text": C.text, "accent": C.accent}
+        "text": C.text, "accent": C.accent, "line": C.border_light}
 
 
 BROWSER_MODE_CSS = """
 #BrowserModeBar { background: %(panel)s;
                   border-bottom: 1px solid %(border)s; }
+#BrowserModeLine { background: %(line)s; border: none; }
 #BrowserModeTab { color: %(dim)s; background: transparent; border: none;
                   border-bottom: 2px solid transparent;
                   padding: 3px 10px 4px 10px; font-size: 11px; }

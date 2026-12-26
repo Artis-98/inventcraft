@@ -111,7 +111,7 @@ def centre_lines(sketch):
 
 def radii(sketch):
     return sorted(round(e.radius, 2) for e in sketch.entities.values()
-                  if e.kind == "arc")
+                  if e.kind == "arc" and not e.construction)
 
 
 # ==========================================================================
