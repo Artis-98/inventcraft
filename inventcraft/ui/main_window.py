@@ -3087,8 +3087,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_units.setToolTip(
             "Units of this document. Changing them changes how lengths are "
             "shown and what a bare number means; nothing in the model moves.")
-        self.status_units.setStyleSheet("color: %s; padding-right: 8px;"
-                                        % C.text_dim)
+        # a line before each of the two, as between Inventor's
+        apart = ("color: %s; border: none; border-left: 1px solid %s;"
+                 " padding: 1px 12px 1px 8px;" % (C.text_dim, C.border_light))
+        self.status_units.setStyleSheet(apart)
         menu = QtWidgets.QMenu(self.status_units)
         self._unit_actions = {}
         group = QtGui.QActionGroup(menu)
@@ -3105,8 +3107,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_trade = QtWidgets.QToolButton()
         self.status_trade.setAutoRaise(True)
         self.status_trade.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        self.status_trade.setStyleSheet("color: %s; padding-right: 8px;"
-                                        % C.text_dim)
+        self.status_trade.setStyleSheet(apart)
         self.status_trade.setToolTip(
             "Workspace: which tabs and panels the ribbon shows")
         trades = QtWidgets.QMenu(self.status_trade)

@@ -53,6 +53,10 @@ LIGHT = {
     "file_button": "",
     "file_hover": "",
     "on_file": "",
+    # the lines between the groups of the ribbon and under it, and the
+    # status bar's ground; empty, the border's colour and the tab strip's
+    "divide": "",
+    "status_bar": "",
     "panel": "#f8f8f6",
     "panel_alt": "#ebebe8",
     "border": "#d6d6d1",
@@ -293,6 +297,8 @@ SLATE = dict(DARK, **{
     "panel": "#3b4453",
     "panel_alt": "#475264",
     "border": "#2b3340",
+    "divide": "#1e252e",
+    "status_bar": "#2e3540",
     "border_light": "#5b677b",
     "text": "#eceff4",
     "text_dim": "#b3bccb",
@@ -664,7 +670,7 @@ RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
 
 #RibbonPanel {{
     background: transparent;
-    border-right: 1px solid {border};
+    border-right: 1px solid {divide};
 }}
 
 #QuickButton {{
@@ -1060,11 +1066,13 @@ QToolTip {{
 }}
 
 QStatusBar {{
-    background: {ribbon_tab};
-    border-top: 1px solid {border};
+    background: {status_bar};
+    border-top: 1px solid {divide};
     color: {text_dim};
 }}
 QStatusBar::item {{ border: none; }}
+QStatusBar QLabel, QStatusBar .QWidget, QStatusBar QToolButton,
+QStatusBar QSizeGrip {{ background: transparent; }}
 
 QScrollBar:vertical {{
     background: transparent;
@@ -1131,8 +1139,9 @@ def stylesheet() -> str:
         ribbon=C.ribbon,
         ribbon_tab=C.ribbon_tab,
         ribbon_line=C.ribbon_line or C.border,
-        ribbon_under="1px solid " + C.ribbon_line if C.ribbon_line
-        else "none",
+        ribbon_under="1px solid " + (C.ribbon_line or C.divide or C.border),
+        divide=C.divide or C.border,
+        status_bar=C.status_bar or C.ribbon_tab,
         tab_fill=C.tab_fill or C.ribbon,
         on_tab_fill=C.on_tab_fill or C.text_bright,
         tab_line=C.tab_fill or C.accent,
@@ -1159,12 +1168,13 @@ def stylesheet() -> str:
 def browser_mode_css() -> str:
     return BROWSER_MODE_CSS % {
         "panel": C.panel, "border": C.border, "dim": C.text_dim,
-        "text": C.text, "accent": C.accent}
+        "text": C.text, "accent": C.accent, "line": C.border_light}
 
 
 BROWSER_MODE_CSS = """
 #BrowserModeBar { background: %(panel)s;
                   border-bottom: 1px solid %(border)s; }
+#BrowserModeLine { background: %(line)s; border: none; }
 #BrowserModeTab { color: %(dim)s; background: transparent; border: none;
                   border-bottom: 2px solid transparent;
                   padding: 3px 10px 4px 10px; font-size: 11px; }
