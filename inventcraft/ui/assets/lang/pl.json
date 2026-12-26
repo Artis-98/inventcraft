@@ -1,7 +1,7 @@
 {
 "name": "Polski",
 "strings": {
-"View cube size": "Rozmiar kostki widoku",
+"View cube scale": "Skala kostki widoku",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automatyczny: w dużym widoku kostka jest większa, w małym mniejsza.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Nie można zapisać ani zamknąć dokumentu podczas edycji szkicu. Zakończyć szkic i kontynuować?",
 "Always show this message": "Zawsze pokazuj ten komunikat",

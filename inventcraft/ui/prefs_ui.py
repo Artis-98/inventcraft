@@ -437,7 +437,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         cube.addWidget(self.cube_spin)
         cube.addWidget(self.cube_auto_box)
         cube.addStretch(1)
-        form.addRow("View cube size", cube)
+        form.addRow("View cube scale", cube)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")

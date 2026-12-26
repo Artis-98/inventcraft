@@ -760,7 +760,8 @@ class Viewport(QtWidgets.QWidget):
             cube.SetBoxEdgeGap(0.0)
             cube.SetTextColor(_col(C.cube_text))
             cube.SetFont(TCollection_AsciiString(view_font(heavier=True)))
-            cube.SetFontHeight(self._name_cube_faces(cube) * ratio)
+            cube.SetFontHeight(self._name_cube_faces(
+                cube, self._cube_side_now) * ratio)
             for style in (cube.BoxSideStyle(), cube.BoxEdgeStyle(),
                           cube.BoxCornerStyle()):
                 style.SetTransparency(1.0)
@@ -841,7 +842,9 @@ class Viewport(QtWidgets.QWidget):
         self._cube_areas = []
         self._make_view_cube()
 
-    def _name_cube_faces(self, cube: AIS_ViewCube) -> float:
+    @staticmethod
+    def _name_cube_faces(cube: AIS_ViewCube, side: float = CUBE_SIDE
+                         ) -> float:
         """The faces' names in the window's language, and the height that
         has the longest of them fit: one for all six, as on Inventor's."""
         from . import i18n
@@ -854,12 +857,11 @@ class Viewport(QtWidgets.QWidget):
         font.setPixelSize(100)
         metrics = QtGui.QFontMetricsF(font)
         widest = 0.0
-        for side, name in names.items():
+        for face, name in names.items():
             shown = i18n.tr(name).upper()
-            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, side),
+            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, face),
                                  TCollection_AsciiString(shown))
             widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
-        side = self._cube_side_now
         return min(15.0 * side / CUBE_SIDE, 0.84 * side / max(widest, 1.0))
 
     @staticmethod

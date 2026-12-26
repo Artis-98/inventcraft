@@ -1,7 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
-"View cube size": "Velikost kostky",
+"View cube scale": "Měřítko kostky",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automaticky: ve velkém pohledu je kostka větší, v malém menší.",
     "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Dokument nelze uložit ani zavřít, dokud se upravuje náčrt. Dokončit náčrt a pokračovat?",
     "Always show this message": "Vždy zobrazit tuto zprávu",

@@ -1,7 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
-"View cube size": "视图立方体大小",
+"View cube scale": "视图立方体比例",
 "Automatic makes the view cube bigger in a big view and smaller in a small one.": "自动：视图大时立方体变大，视图小时变小。",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "编辑草图时无法保存或关闭文档。是否完成草图并继续？",
 "Always show this message": "始终显示此消息",
