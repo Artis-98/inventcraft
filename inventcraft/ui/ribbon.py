@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -92,6 +92,51 @@ class _LeftOut:
 
     left_out = False
     _wanted = True
+    # a plugin's button on one of our panels: no level knows it by name
+    from_plugin = False
+    # what plugins put in the list under its arrow: id -> (title, tip, run)
+    added: Dict[str, Tuple] = {}
+
+    def add_entry(self, key: str, icon: QtGui.QIcon, title: str, tip: str,
+                  run) -> None:
+        """One more thing in the list under the arrow; a button without
+        an arrow gets one, and still does its own work when clicked."""
+        if not self.added:
+            self.added, self._added_actions = {}, []
+            self._own_menu = self.menu() is None
+            if self._own_menu:
+                self.setMenu(QtWidgets.QMenu(self))
+                self._own_width = self.maximumWidth()
+                self.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
+                self.setMaximumWidth(self._own_width + 14)
+                self.updateGeometry()
+            else:
+                self._added_actions.append(self.menu().addSeparator())
+        self.menu().setToolTipsVisible(True)
+        action = self.menu().addAction(icon, title.replace("&", "&&"))
+        action.setToolTip(tip or title)
+        action.triggered.connect(lambda _c=False: run())
+        self._added_actions.append(action)
+        self.added[key] = (title, tip, run)
+
+    def drop_entries(self) -> None:
+        """What plugins added taken off again, before a Reload."""
+        if not self.added:
+            return
+        menu = self.menu()
+        for action in self._added_actions:
+            menu.removeAction(action)
+        if self._own_menu:
+            self.setMenu(None)
+            menu.deleteLater()
+            self.setPopupMode(QtWidgets.QToolButton.DelayedPopup)
+            self.setMaximumWidth(self._own_width)
+            self.updateGeometry()
+        self.added = {}
+
+    def _pick(self, key: str) -> None:
+        if key in self.added:
+            self.added[key][2]()
 
     def setVisible(self, on: bool) -> None:              # noqa: N802
         self._wanted = bool(on)
@@ -265,6 +310,9 @@ class RibbonSplitButton(RibbonButton):
         return [option[0] for option in self.options]
 
     def _pick(self, key: str) -> None:
+        if key in self.added:
+            super()._pick(key)
+            return
         self.set_current(key)
         if self.toggles:
             self.setChecked(True)
@@ -339,7 +387,7 @@ class RibbonPanel(QtWidgets.QWidget):
         for b in self.findChildren(QtWidgets.QToolButton):
             if not isinstance(b, _LeftOut):
                 continue
-            b.leave_out(not shows(b.english()))
+            b.leave_out(not b.from_plugin and not shows(b.english()))
             if isinstance(b, RibbonSmallButton):
                 holder = b.parentWidget()
                 columns[holder] = columns.get(holder, False) \
@@ -404,6 +452,26 @@ class RibbonPanel(QtWidgets.QWidget):
         self._column.addWidget(btn)
         self._column_count += 1
         return btn
+
+    def take_off(self, button: QtWidgets.QToolButton) -> None:
+        """A button removed, and its column when that leaves it empty."""
+        holder = button.parentWidget()
+        layout = self.body if holder is self else holder.layout()
+        layout.removeWidget(button)
+        button.hide()
+        button.setParent(None)
+        button.deleteLater()
+        if holder is self:
+            return
+        if self._column is holder.layout():
+            self._column_count -= 1
+        if not holder.layout().count():
+            if self._column is holder.layout():
+                self._column = None
+            self.body.removeWidget(holder)
+            holder.hide()
+            holder.setParent(None)
+            holder.deleteLater()
 
     def add_widget(self, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
         self._column = None

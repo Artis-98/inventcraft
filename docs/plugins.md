@@ -237,6 +237,21 @@ Every builder and command takes:
 * `tab`: `"Plugins"` (the default) or a tab of your own, `"Woodwork"`:
   it is made for you, in parts and assemblies.
 * `panel`: the group on the tab; your plugin's name when not given.
+* `place`: a spot on InventCraft's own ribbon instead of the Plugins tab.
+  `"sheet-metal/create"` puts your button on that panel, and
+  `"sheet-metal/create/flange"` puts it in the list under the Flange
+  button's arrow. The names are the tab, the panel and the button in
+  English, in small letters with a hyphen for each space; they stay the
+  same between releases. When the place is not on show (another workspace,
+  or the Simple level), your button waits on the Plugins tab. A place that
+  does not exist is an error when the plugin loads. `ribbon_places()` in
+  `inventcraft.plugin_api` lists them all.
+
+  ```python
+  api.add_command(Command(
+      id="hem", title="Safety Hem", run=safety_hem,
+      place="sheet-metal/create/hem"))
+  ```
 
 ## Testing it, and the gallery
 

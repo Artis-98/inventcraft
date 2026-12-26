@@ -2667,6 +2667,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item("projects", "Projects...", "", self.choose_project)
         item("preferences", "Application Options...", "",
              self.edit_preferences)
+        item("view_visible", "Quick Setup...", "", self.quick_setup)
         item("properties", "Document Settings...", "",
              self.document_settings)
         item("check_updates", "Check for Updates...", "",
@@ -3489,9 +3490,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # other hand: tipping the model a few degrees to see what you are
         # drawing against is exactly what it is for.
         s = self.spacemouse.settings
-        self.viewport.apply_spacemouse(tx, ty, tz, rx, ry, rz,
-                                       s.pan_speed, s.zoom_speed,
-                                       s.rotate_speed)
+        view = getattr(self, "practice_view", None) or self.viewport
+        view.apply_spacemouse(tx, ty, tz, rx, ry, rz,
+                              s.pan_speed, s.zoom_speed, s.rotate_speed)
 
     def _spacemouse_connected(self, name: str) -> None:
         self.spacemouse_btn.setChecked(True)
@@ -3641,6 +3642,8 @@ class MainWindow(QtWidgets.QMainWindow):
         own = mine.workspaces_own
         from . import workspace_ui
         workspace_ui.fill_user_panels(self)
+        from . import plugins_ui
+        plugins_ui.places_changed(self)
         self.ribbon.withhold(lambda place: workspaces.shows(
             mine.workspace, place, mine.workspace_changes, own, mine.level))
         from ..core import levels
@@ -4675,6 +4678,11 @@ class MainWindow(QtWidgets.QMainWindow):
         from .prefs_ui import open_dialog
 
         open_dialog(self, self._preferences_applied)
+
+    def quick_setup(self) -> None:
+        """The mouse, the text size and the look, tried on a part."""
+        from .quicksetup import open_setup
+        open_setup(self)
 
     def _watch_system_theme(self) -> None:
         """A scheme that follows the system says so when the system turns

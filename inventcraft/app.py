@@ -502,6 +502,8 @@ def main(argv=None) -> int:
     # InventCraft, or InventCraft restarted, is not to be sized by it.
     from .core import prefs as user_prefs
     bigger = user_prefs.prefs().ui_scale
+    # asked before anything writes them
+    first_start = not user_prefs.kept()
     sized = bigger != 100 and not os.environ.get("QT_SCALE_FACTOR")
     if sized:
         os.environ["QT_SCALE_FACTOR"] = "%g" % (bigger / 100.0)
@@ -585,6 +587,10 @@ def main(argv=None) -> int:
     # registration (ui/winassoc.py)
     from .ui import winassoc
     QtCore.QTimer.singleShot(3500, winassoc.register_if_installed)
+
+    # the first start ever: the mouse and the look, tried on a part
+    if first_start and len(argv) < 2:
+        QtCore.QTimer.singleShot(400, window.quick_setup)
 
     # what a crash left unsaved, once the window has drawn itself
     QtCore.QTimer.singleShot(700, window.recovery.on_start)

@@ -439,6 +439,11 @@ def _keep_older_copy(shared: str) -> None:
             pass
 
 
+def kept() -> bool:
+    """Whether this person has preferences yet: not on a first start."""
+    return os.path.exists(config_path()) or os.path.exists(_writable_path())
+
+
 def load(path: str = "") -> Preferences:
     """Read the file, or hand back the defaults if there is not one yet."""
     target = path

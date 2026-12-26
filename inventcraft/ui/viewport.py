@@ -6587,6 +6587,12 @@ class Viewport(QtWidgets.QWidget):
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         key = event.key()
+        if key in self.HELD_KEYS:
+            if not event.isAutoRepeat() and self._ready:
+                self._held_key = key
+                if self.nav_mode != self.HELD_KEYS[key]:
+                    self.set_nav_mode(self.HELD_KEYS[key])
+            return
         # while sketching, keystrokes belong to the heads-up dimension input
         if self.plane_mode and key not in (QtCore.Qt.Key_Escape,
                                            QtCore.Qt.Key_Delete):
@@ -6619,6 +6625,27 @@ class Viewport(QtWidgets.QWidget):
             self.fit_all(animate=True)
         else:
             super().keyPressEvent(event)
+
+    # Inventor's: held down, the left button pans, zooms or orbits
+    HELD_KEYS = {QtCore.Qt.Key_F2: "pan", QtCore.Qt.Key_F3: "zoom",
+                 QtCore.Qt.Key_F4: "orbit"}
+    _held_key = None
+
+    def _let_go_of_key(self) -> None:
+        if self._held_key is not None:
+            mode, self._held_key = self.HELD_KEYS[self._held_key], None
+            if self.nav_mode == mode:
+                self.set_nav_mode(None)
+
+    def keyReleaseEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.key() == self._held_key and not event.isAutoRepeat():
+            self._let_go_of_key()
+            return
+        super().keyReleaseEvent(event)
+
+    def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+        self._let_go_of_key()           # let go of in another window
+        super().focusOutEvent(event)
 
     # ------------------------------------------------------------ context menu
 
