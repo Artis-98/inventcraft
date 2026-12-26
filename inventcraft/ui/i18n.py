@@ -23,6 +23,10 @@ go into the translation's own ``%d`` and ``%.0f`` in the same order. A
 value that is itself in the table, such as a feature type, is translated
 too.
 
+A line of several facts, "10 · 2 profiles · Join", is looked up fact by
+fact, so the code writes it in English and never puts a language together
+itself.
+
 Qt's own words (OK, Cancel, the file dialogs) come from Qt's translation
 for the language when Qt ships one.
 
@@ -57,6 +61,9 @@ _qt_translator = None
 
 # the end of a menu entry or a label that is not part of the words
 _TAIL = re.compile(r"(\s*(?:\.\.\.|…|:)?\s*)$")
+# a line of several facts: the tick it may start with, and what is between
+_TICK = "\u2713  "
+_BETWEEN = " \u00b7 "
 # a value in a format string: %s, %r, %d, %.2f, %04d, %g
 _SPEC = re.compile(r"%%|%[-+ 0#]*\d*(?:\.\d+)?([sdfgir])")
 _NUMBER = r"(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|-?inf|nan)"
@@ -197,6 +204,21 @@ def _word(text: str) -> Optional[str]:
     return lead + hit + tail
 
 
+def _facts(words: str) -> Optional[str]:
+    """A line of several facts, each looked up on its own; one that is not
+    in the table, a size or a name, stays as it is."""
+    lead = _TICK if words.startswith(_TICK) else ""
+    parts = words[len(lead):].split(_BETWEEN)
+    done = [_word(p) for p in parts]
+    for part, found in zip(parts, done):
+        if found is None:
+            _missed(part)
+    if all(d is None for d in done):
+        return None
+    return lead + _BETWEEN.join(p if d is None else d
+                                for p, d in zip(parts, done))
+
+
 def tr(text: str, record: bool = True) -> str:
     """The text in the language in use, or as it is when there is no
     translation for it.  ``record`` False leaves a miss off the record:
@@ -209,6 +231,11 @@ def tr(text: str, record: bool = True) -> str:
         hit = _word(text)
         return hit if hit is not None else text
     words, tab, keys = text.partition("\t")
+    if "\n" not in words and words not in _table \
+            and (words.startswith(_TICK) or _BETWEEN in words):
+        # before the format strings: a loose one could take the whole line
+        hit = _facts(words)
+        return (hit if hit is not None else words) + tab + keys
     hit = _word(words)
     if hit is None and "\n" in words:
         parts = words.split("\n")
