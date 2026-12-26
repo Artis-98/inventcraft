@@ -1,6 +1,10 @@
 {
 "name": "Polski",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Do wewnątrz - ścianka wchodzi w bryłę, która zachowuje rozmiar",
+"Outside - the wall goes round the body, which becomes the hollow": "Na zewnątrz - ścianka otacza bryłę, która staje się pustką",
+"Both - half the wall each way": "Obie - połowa ścianki w każdą stronę",
+"shell failed - this body will not take a wall on its outside; try Inside": "skorupa nie powiodła się - ta bryła nie przyjmie ścianki na zewnątrz; spróbuj Do wewnątrz",
 "Turn about": "Obracaj wokół",
 "The middle of the model": "Środek modelu",
 "The point under the cursor": "Punkt pod kursorem",

@@ -1,6 +1,10 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Por dentro - a parede entra no corpo, que mantém o tamanho",
+"Outside - the wall goes round the body, which becomes the hollow": "Por fora - a parede envolve o corpo, que vira o vazio",
+"Both - half the wall each way": "Dois lados - metade da parede para cada lado",
+"shell failed - this body will not take a wall on its outside; try Inside": "falha na casca - este corpo não aceita parede por fora; tente Por dentro",
 "Turn about": "Girar em torno de",
 "The middle of the model": "O centro do modelo",
 "The point under the cursor": "O ponto sob o cursor",

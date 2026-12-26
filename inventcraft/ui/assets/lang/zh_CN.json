@@ -1,6 +1,10 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "内侧 - 壁向实体内部，外形尺寸不变",
+"Outside - the wall goes round the body, which becomes the hollow": "外侧 - 壁包围实体，实体变为空腔",
+"Both - half the wall each way": "两侧 - 每侧各半壁厚",
+"shell failed - this body will not take a wall on its outside; try Inside": "抽壳失败 - 此实体无法在外侧加壁；请尝试内侧",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

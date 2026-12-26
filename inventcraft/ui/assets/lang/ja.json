@@ -1,6 +1,10 @@
 {
 "name": "日本語",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "内側 - 壁はボディの中に入り、外形は変わりません",
+"Outside - the wall goes round the body, which becomes the hollow": "外側 - 壁がボディを囲み、ボディが空洞になります",
+"Both - half the wall each way": "両側 - 壁の半分ずつ",
+"shell failed - this body will not take a wall on its outside; try Inside": "シェルに失敗 - このボディの外側に壁を付けられません。内側をお試しください",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

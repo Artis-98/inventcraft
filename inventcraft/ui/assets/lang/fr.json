@@ -1,6 +1,10 @@
 {
 "name": "Français",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Intérieur - la paroi entre dans le corps, qui garde sa taille",
+"Outside - the wall goes round the body, which becomes the hollow": "Extérieur - la paroi entoure le corps, qui devient le creux",
+"Both - half the wall each way": "Les deux - la moitié de la paroi de chaque côté",
+"shell failed - this body will not take a wall on its outside; try Inside": "échec de la coque - ce corps n'accepte pas de paroi extérieure ; essayez Intérieur",
 "Turn about": "Tourner autour de",
 "The middle of the model": "Le milieu du modèle",
 "The point under the cursor": "Le point sous le curseur",

@@ -291,6 +291,7 @@ CHOICES: Dict[str, Dict[str, Any]] = {
     "twist_lock": {"kind": ("spigot", "socket")},
     "coupon": {"kind": ("hole", "peg")},
     "thread": {"profile": ("iso", "printable")},
+    "shell": {"direction": ("inside", "outside", "both")},
     "surface_patch": {"condition": ("contact", "tangent", "smooth")},
     "surface_ruled": {"kind": ("normal", "tangent", "vector")},
     "surface_extend": {"extent": ("distance", "to")},

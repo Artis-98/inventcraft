@@ -1,6 +1,10 @@
 {
 "name": "Deutsch",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Innen - die Wand geht in den Körper, der seine Größe behält",
+"Outside - the wall goes round the body, which becomes the hollow": "Außen - die Wand umgibt den Körper, der zum Hohlraum wird",
+"Both - half the wall each way": "Beide - die halbe Wand in jede Richtung",
+"shell failed - this body will not take a wall on its outside; try Inside": "Wandung fehlgeschlagen - dieser Körper nimmt außen keine Wand an; Innen versuchen",
 "Turn about": "Drehen um",
 "The middle of the model": "Die Mitte des Modells",
 "The point under the cursor": "Den Punkt unter dem Cursor",

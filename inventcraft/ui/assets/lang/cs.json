@@ -1,6 +1,10 @@
 {
   "name": "Čeština",
   "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Dovnitř - stěna jde do tělesa, které si zachová velikost",
+"Outside - the wall goes round the body, which becomes the hollow": "Ven - stěna obklopí těleso, které se stane dutinou",
+"Both - half the wall each way": "Obě - polovina stěny na každou stranu",
+"shell failed - this body will not take a wall on its outside; try Inside": "skořepina selhala - toto těleso nepřijme stěnu zvenku; zkuste Dovnitř",
 "Turn about": "Otáčet kolem",
 "The middle of the model": "Střed modelu",
 "The point under the cursor": "Bod pod kurzorem",

@@ -3701,7 +3701,8 @@ class ChamferDialog(EdgeOpDialog):
 
 class ShellDialog(FeatureDialog):
     LAYOUT = (
-        ("Behavior", (("Thickness", "thickness"), ("Remove", "picker"))),
+        ("Behavior", (("Direction", "direction"), ("Remove", "picker"),
+                      ("Thickness", "thickness"))),
         ("Thickness Override Sets", (("Faces", "unique_picker"),
                                      ("Thickness", "unique_thickness"))),
     )
@@ -3725,6 +3726,14 @@ class ShellDialog(FeatureDialog):
 
         self.thickness = self.expression(self.feature.thickness)
         self.form.add("Wall", self.thickness)
+        self.direction = SegmentedControl([
+            ("inside", "dir_flipped", "Inside - the wall goes into the "
+                                      "body, which keeps its size"),
+            ("outside", "dir_default", "Outside - the wall goes round the "
+                                       "body, which becomes the hollow"),
+            ("both", "dir_symmetric", "Both - half the wall each way")])
+        self.bind(self.direction)
+        self.form.add("Direction", self.direction)
 
         self.form.add_separator()
         self.unique_picker = SelectionField("Select faces", needed=False)
@@ -3802,11 +3811,13 @@ class ShellDialog(FeatureDialog):
     def load(self):
         self.picker.set_count(len(self.feature.refs), "face")
         self.thickness.set_text(self.feature.thickness)
+        self.direction.set_value(self.feature.direction)
         self.unique_picker.set_count(len(self.feature.unique_refs), "face")
         self.unique_thickness.set_text(self.feature.unique_thickness)
 
     def store(self):
         self.feature.thickness = self.thickness.text()
+        self.feature.direction = self.direction.value() or "inside"
         self.feature.unique_thickness = self.unique_thickness.text()
 
 

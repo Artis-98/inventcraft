@@ -1,6 +1,10 @@
 {
 "name": "Русский",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Внутрь - стенка уходит в тело, размер которого сохраняется",
+"Outside - the wall goes round the body, which becomes the hollow": "Наружу - стенка окружает тело, которое становится полостью",
+"Both - half the wall each way": "Обе - половина стенки в каждую сторону",
+"shell failed - this body will not take a wall on its outside; try Inside": "ошибка оболочки - это тело не принимает стенку снаружи; попробуйте Внутрь",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",
