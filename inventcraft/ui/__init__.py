@@ -1,6 +1,11 @@
 """Qt user interface."""
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
+
+from ..core import params as _params
+
+
+_params.THOUSANDS_COMMA = QtCore.QLocale().decimalPoint() == "."
 
 
 class _TrimmedDoubleSpinBox(QtWidgets.QDoubleSpinBox):

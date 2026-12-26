@@ -83,6 +83,19 @@ class ExpressionError(ValueError):
 _COMMA_NUMBER = re.compile(r"(?<![\w.,])(\d*),(\d+)(?![\d.,])")
 
 
+# On a machine that writes a point, 1,500 is a thousand and a half to whoever
+# types it: refused rather than read as 1.5, a thousand times too small.  The
+# window says which machine this is; without one a comma is a decimal mark.
+THOUSANDS_COMMA = False
+
+
+def _pointed(m: "re.Match[str]") -> str:
+    whole, part = m.group(1), m.group(2)
+    if THOUSANDS_COMMA and len(part) == 3 and whole.strip("0"):
+        return m.group(0)
+    return "%s.%s" % (whole or "0", part)
+
+
 def decimal_points(text: str) -> str:
     """The same expression with ``2,5`` written ``2.5``, as half the world
     types it.  Between a function's brackets a comma parts its values, so
@@ -97,7 +110,7 @@ def decimal_points(text: str) -> str:
             held += ch
             continue
         out.append(held if any(inside) else _COMMA_NUMBER.sub(
-            lambda m: "%s.%s" % (m.group(1) or "0", m.group(2)), held))
+            _pointed, held))
         if ch == "(":
             before = text[:i].rstrip()[-1:]
             inside.append(before.isalnum() or before == "_")

@@ -14,7 +14,7 @@ import harness  # noqa: E402,F401
 from PySide6 import QtCore, QtWidgets                          # noqa: E402
 from PySide6.QtTest import QTest                               # noqa: E402
 
-from inventcraft.core import units                             # noqa: E402
+from inventcraft.core import params, units                     # noqa: E402
 from inventcraft.core.params import (                          # noqa: E402
     ExpressionError, ParameterTable, decimal_points, evaluate,
 )
@@ -43,6 +43,21 @@ for text in ("1,2,3", "1,500.25"):
     except ExpressionError:
         said = None
     check("%s is still refused" % text, said is None, said)
+was = params.THOUSANDS_COMMA
+for comma, value in ((True, None), (False, 1.5)):
+    params.THOUSANDS_COMMA = comma
+    params._compiled.cache_clear()
+    try:
+        said = evaluate("1,500")
+    except ExpressionError:
+        said = None
+    check("1,500 where %s" % ("it is a thousand is refused" if comma
+                              else "the comma is the decimal mark is 1.5"),
+          said == value, said)
+    check("  0,125 and 2,5 are plain either way",
+          evaluate("0,125") == 0.125 and evaluate("2,5") == 2.5)
+params.THOUSANDS_COMMA = was
+params._compiled.cache_clear()
 check("one without a comma is not touched", decimal_points("d1 * 2.5")
       == "d1 * 2.5")
 check("a dimension takes it as its plain value",
