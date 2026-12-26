@@ -4821,6 +4821,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.apply_shortcuts()
         self._show_trade()              # the level may have changed
         self.viewport.apply_background()
+        self.viewport.sync_cube_size()
         if self.editor.active:
             self.editor.render()
         self.viewport.redraw()

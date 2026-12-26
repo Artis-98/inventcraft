@@ -74,6 +74,8 @@
 "What uses what, and renaming it safely": "使用関係の確認と安全な名前変更",
 "Where documents are kept": "ドキュメントの保存場所",
 "Whether there is a newer version": "新しいバージョンがあるかどうか",
+"View cube scale": "ビューキューブの倍率",
+"Automatic makes the view cube bigger in a big view and smaller in a small one.": "自動: 大きなビューではキューブが大きく、小さなビューでは小さくなります。",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "スケッチの編集中はドキュメントを保存したり閉じたりできません。スケッチを終了して続行しますか?",
 "Always show this message": "このメッセージを常に表示",
 "Prompt only once per operation": "操作ごとに 1 回だけ確認",

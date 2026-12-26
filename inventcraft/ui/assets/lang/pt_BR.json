@@ -248,6 +248,8 @@
 "What uses what, and renaming it safely": "Quem usa o quê, e renomear com segurança",
 "Where documents are kept": "Onde os documentos ficam guardados",
 "Whether there is a newer version": "Se existe uma versão mais nova",
+"View cube scale": "Escala do cubo de vistas",
+"Automatic makes the view cube bigger in a big view and smaller in a small one.": "Automático deixa o cubo de vistas maior em uma vista grande e menor em uma pequena.",
 "Add": "Adicionar",
 "All": "Tudo",
 "Arc": "Arco",

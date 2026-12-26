@@ -438,6 +438,22 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.orbit_combo.setCurrentIndex(
             max(0, self.orbit_combo.findData(self.prefs.orbit)))
         form.addRow("Orbit", self.orbit_combo)
+        self.cube_spin = QtWidgets.QSpinBox()
+        self.cube_spin.setRange(*core_prefs.CUBE_PERCENT)
+        self.cube_spin.setSingleStep(5)
+        self.cube_spin.setSuffix(" %")
+        self.cube_spin.setValue(self.prefs.cube_percent)
+        self.cube_auto_box = QtWidgets.QCheckBox("Automatic")
+        self.cube_auto_box.setToolTip(
+            "Automatic makes the view cube bigger in a big view and smaller "
+            "in a small one.")
+        self.cube_auto_box.toggled.connect(self.cube_spin.setDisabled)
+        self.cube_auto_box.setChecked(self.prefs.cube_automatic)
+        cube = QtWidgets.QHBoxLayout()
+        cube.addWidget(self.cube_spin)
+        cube.addWidget(self.cube_auto_box)
+        cube.addStretch(1)
+        form.addRow("View cube scale", cube)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -916,6 +932,8 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.units = self.units_combo.currentData() or "mm"
         self.prefs.orbit = (self.orbit_combo.currentData()
                             or core_prefs.ORBIT_FREE)
+        self.prefs.cube_percent = self.cube_spin.value()
+        self.prefs.cube_automatic = self.cube_auto_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()
                                   or core_prefs.MOUSE_RIGHT)
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()
