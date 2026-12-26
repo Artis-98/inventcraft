@@ -1219,6 +1219,22 @@ class MainWindow(QtWidgets.QMainWindow):
             panel.add_small(icon_name, KIND_LABELS[kind], KIND_HINTS[kind]
                             ).clicked.connect(
                 lambda _=False, k=kind: self.assembly_ui.constrain(k))
+        # their signs in the view, as Inventor has them in this panel
+        relations = self.assembly_ui.relations
+        self.show_relations_button = panel.add_small(
+            "rel_show", "Show",
+            "The signs of a component's constraints and joints, in the view: "
+            "of those picked, or of each one clicked next", checkable=True)
+        self.show_relations_button.clicked.connect(
+            lambda: relations.ask())
+        self.show_sick_button = panel.add_small(
+            "rel_sick", "Show Sick",
+            "The signs of the constraints and joints that cannot be held")
+        self.show_sick_button.clicked.connect(lambda: relations.show_sick())
+        self.show_sick_button.setEnabled(False)
+        panel.add_small("rel_hide", "Hide All",
+                        "Take the signs of constraints and joints out of the "
+                        "view").clicked.connect(lambda: relations.hide())
 
         tools = lambda name: (lambda _c=False: getattr(  # noqa: E731
             self.assembly_ui.tools, name)())
@@ -6960,6 +6976,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tool = self.assembly_ui.tool
         self.move_button.setChecked(tool == "move")
         self.rotate_button.setChecked(tool == "rotate")
+        self.assembly_ui.relations.sync()
         if hasattr(self, "tweak_button"):
             self.tweak_button.setChecked(tool == "explode")
 

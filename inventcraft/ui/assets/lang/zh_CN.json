@@ -1,6 +1,13 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Show Sick": "显示有问题的",
+"Hide All": "全部隐藏",
+"The signs of a component's constraints and joints, in the view: of those picked, or of each one clicked next": "在视图中显示零部件的约束和联接符号：已选的，或接下来单击的",
+"The signs of the constraints and joints that cannot be held": "无法满足的约束和联接的符号",
+"Take the signs of constraints and joints out of the view": "从视图中移除约束和联接符号",
+"Click the components whose constraints to show. Esc to stop.": "单击要显示其约束的零部件。按 Esc 停止。",
+"Nothing holds that component yet.": "该零部件尚无任何约束。",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

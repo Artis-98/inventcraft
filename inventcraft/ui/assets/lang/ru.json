@@ -1,6 +1,13 @@
 {
 "name": "Русский",
 "strings": {
+"Show Sick": "Показать ошибочные",
+"Hide All": "Скрыть все",
+"The signs of a component's constraints and joints, in the view: of those picked, or of each one clicked next": "Значки зависимостей и соединений компонента в виде: выбранных или каждого, который будет щёлкнут",
+"The signs of the constraints and joints that cannot be held": "Значки зависимостей и соединений, которые нельзя выполнить",
+"Take the signs of constraints and joints out of the view": "Убрать из вида значки зависимостей и соединений",
+"Click the components whose constraints to show. Esc to stop.": "Щёлкайте компоненты, чьи зависимости показать. Esc — закончить.",
+"Nothing holds that component yet.": "Этот компонент пока ничем не закреплён.",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",

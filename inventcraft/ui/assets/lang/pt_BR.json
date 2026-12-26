@@ -1,6 +1,13 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Show Sick": "Mostrar com erro",
+"Hide All": "Ocultar tudo",
+"The signs of a component's constraints and joints, in the view: of those picked, or of each one clicked next": "Mostra na vista os símbolos das restrições e juntas de um componente: dos selecionados, ou de cada um que você clicar em seguida",
+"The signs of the constraints and joints that cannot be held": "Mostra os símbolos das restrições e juntas com erro",
+"Take the signs of constraints and joints out of the view": "Tira da vista os símbolos das restrições e juntas",
+"Click the components whose constraints to show. Esc to stop.": "Clique nos componentes para ver as restrições deles. Esc para terminar.",
+"Nothing holds that component yet.": "Nada prende esse componente ainda.",
 "Turn about": "Girar em torno de",
 "The middle of the model": "O centro do modelo",
 "The point under the cursor": "O ponto sob o cursor",

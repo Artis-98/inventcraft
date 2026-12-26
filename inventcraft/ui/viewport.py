@@ -4810,9 +4810,6 @@ class Viewport(QtWidgets.QWidget):
         held = self._ICON_MARKERS.get(key)
         if held is not None:
             return held
-        from OCP.Graphic3d import Graphic3d_AspectMarker3d
-        from OCP.Image import Image_Format_RGBA, Image_PixMap
-        from OCP.Quantity import Quantity_ColorRGBA
         from . import icons
 
         glyph = icons.pixmap(name, size, 1.0).toImage().convertToFormat(
@@ -4835,6 +4832,16 @@ class Viewport(QtWidgets.QWidget):
             glyph = tinted
         painter.drawImage(2, 2, glyph)
         painter.end()
+        aspect = self._marker_of(canvas)
+        self._ICON_MARKERS[key] = aspect
+        return aspect
+
+    @staticmethod
+    def _marker_of(canvas: QtGui.QImage):
+        """A picture as what a point is drawn with."""
+        from OCP.Graphic3d import Graphic3d_AspectMarker3d
+        from OCP.Image import Image_Format_RGBA, Image_PixMap
+        from OCP.Quantity import Quantity_ColorRGBA
         w, h = canvas.width(), canvas.height()
         pix = Image_PixMap()
         pix.InitZero(Image_Format_RGBA, w, h)
@@ -4846,9 +4853,46 @@ class Viewport(QtWidgets.QWidget):
                 c = QtGui.QColor.fromRgba(canvas.pixel(x, y))
                 pix.SetPixelColor(x, row, Quantity_ColorRGBA(
                     c.redF(), c.greenF(), c.blueF(), c.alphaF()))
-        aspect = Graphic3d_AspectMarker3d(pix)
-        self._ICON_MARKERS[key] = aspect
-        return aspect
+        return Graphic3d_AspectMarker3d(pix)
+
+    def draw_signs(self, signs: Sequence[Tuple[str, str]],
+                   position: Sequence[float],
+                   size: float = 20.0) -> Optional[AIS_InteractiveObject]:
+        """Icons in a row on one plate at a point, facing the screen: each
+        is (name, the colour of its frame or "").  One picture, so they
+        stay side by side however near or far it is looked at from."""
+        from . import icons
+        s = int(round(size * self.pixel_ratio()))
+        gap = max(2, s // 6)
+        key = (tuple(signs), C.panel, s)
+        aspect = self._ICON_MARKERS.get(key)
+        try:
+            if aspect is None:
+                step = s + 2 * gap
+                # square, whatever the row: a point's picture is
+                # stretched to one otherwise
+                side = step * len(signs) + 2
+                top = (side - step - 2) // 2
+                canvas = QtGui.QImage(side, side,
+                                      QtGui.QImage.Format_ARGB32)
+                canvas.fill(QtCore.Qt.transparent)
+                painter = QtGui.QPainter(canvas)
+                painter.setRenderHint(QtGui.QPainter.Antialiasing)
+                for i, (name, colour) in enumerate(signs):
+                    painter.setPen(QtGui.QPen(QtGui.QColor(
+                        colour or C.border_light), 2.0 if colour else 1.0))
+                    painter.setBrush(QtGui.QColor(C.panel))
+                    painter.drawRoundedRect(QtCore.QRectF(
+                        i * step + 1.5, top + 1.5, step - 1.0, step - 1.0), 3, 3)
+                    painter.drawImage(i * step + 1 + gap, top + 1 + gap,
+                                      icons.pixmap(name, s, 1.0).toImage())
+                painter.end()
+                aspect = self._ICON_MARKERS[key] = self._marker_of(canvas)
+            ais = AIS_Point(Geom_CartesianPoint(gp_Pnt(*position)))
+            ais.Attributes().SetPointAspect(Prs3d_PointAspect(aspect))
+        except Exception:                                   # noqa: BLE001
+            return None
+        return self._add(ais, False, Graphic3d_ZLayerId_TopOSD)
 
     def draw_icon(self, name: str, position: Sequence[float], colour: str,
                   size: float = 15.0,
