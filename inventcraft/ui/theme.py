@@ -582,7 +582,7 @@ QToolButton#WindowClose:hover {{
     background: transparent;
     border: 1px solid transparent;
     border-radius: 3px;
-    padding: 4px 6px;
+    padding: 4px 4px;
     color: {text};
     text-align: center;
 }}
@@ -602,7 +602,7 @@ QToolButton#WindowClose:hover {{
     background: transparent;
     border: 1px solid transparent;
     border-radius: 3px;
-    padding: 2px 8px 2px 4px;
+    padding: 2px 5px 2px 3px;
     color: {text};
     text-align: left;
 }}

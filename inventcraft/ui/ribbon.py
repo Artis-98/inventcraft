@@ -337,6 +337,15 @@ class _LeftOut:
         return " ".join(text.split())
 
 
+# How big the pictures are, near what Inventor's come to: a drawing here
+# leaves a margin in its frame, where Inventor's fill theirs of 32 and 16.
+BIG_ICON = 36
+SMALL_ICON = 20
+# a button of an icon over two lines of words, and one of three in a column
+BIG_HEIGHT = 80
+SMALL_HEIGHT = 24
+
+
 class RibbonButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
     """Large button: icon on top, caption underneath."""
 
@@ -346,17 +355,17 @@ class RibbonButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
         self.setObjectName("RibbonButton")
         # its English name, whatever language it reads or state it shows
         self.command = text
-        self.setIcon(icons.icon(name, 26))
-        self.setIconSize(QtCore.QSize(26, 26))
+        self.setIcon(icons.icon(name, BIG_ICON))
+        self.setIconSize(QtCore.QSize(BIG_ICON, BIG_ICON))
         self.setText(text)
         self.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
         self.setToolTip(tip or text)
         self.setCheckable(checkable)
         self.setAutoRaise(False)
-        self.setMinimumWidth(54)
+        self.setMinimumWidth(48)
         # room for the longest single word a translation puts on one line
         self.setMaximumWidth(96)
-        self.setFixedHeight(68)
+        self.setFixedHeight(BIG_HEIGHT)
         self.setStyleSheet("font-size: 11px;")
         if len(text.split()) == 1:
             self._make_room()
@@ -408,14 +417,14 @@ class RibbonSmallButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
         self.setObjectName("RibbonSmallButton")
         self.command = text
         self.textless = False           # a user command kept to its icon
-        self.setIcon(icons.icon(name, 17))
-        self.setIconSize(QtCore.QSize(17, 17))
+        self.setIcon(icons.icon(name, SMALL_ICON))
+        self.setIconSize(QtCore.QSize(SMALL_ICON, SMALL_ICON))
         # an ampersand in a name, GD&T, is not a mnemonic
         self.setText(" " + text.replace("&", "&&"))
         self.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
         self.setToolTip(tip or text)
         self.setCheckable(checkable)
-        self.setFixedHeight(20)
+        self.setFixedHeight(SMALL_HEIGHT)
         self.setCursor(QtCore.Qt.PointingHandCursor)
         self.setSizePolicy(QtWidgets.QSizePolicy.Minimum,
                            QtWidgets.QSizePolicy.Fixed)
@@ -426,7 +435,7 @@ class RibbonSmallButton(_LeftOut, _Squeezable, QtWidgets.QToolButton):
         self.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly
                                 if on or self.textless
                                 else QtCore.Qt.ToolButtonTextBesideIcon)
-        self.setMaximumWidth(26 if on or self.textless else 16777215)
+        self.setMaximumWidth(28 if on or self.textless else 16777215)
 
 
 class SplitMenuEntry(QtWidgets.QWidget):
@@ -523,7 +532,7 @@ class RibbonSplitButton(RibbonButton):
             if option_key != key:
                 continue
             self.current = key
-            self.setIcon(icons.icon(icon_name, 26))
+            self.setIcon(icons.icon(icon_name, BIG_ICON))
             # the caption is the variant, because "Rectangle" alone does not
             # say which of the four is armed
             self.setText(title if self.brief else title + chr(10) + subtitle)
@@ -544,11 +553,11 @@ class FoldButton(_Squeezable, QtWidgets.QToolButton):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("RibbonButton")
-        self.setIconSize(QtCore.QSize(26, 26))
+        self.setIconSize(QtCore.QSize(BIG_ICON, BIG_ICON))
         self.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
-        self.setMinimumWidth(54)
+        self.setMinimumWidth(48)
         self.setMaximumWidth(128)
-        self.setFixedHeight(68)
+        self.setFixedHeight(BIG_HEIGHT)
         self.setStyleSheet("font-size: 11px;")
         self.setCursor(QtCore.Qt.PointingHandCursor)
 
@@ -591,7 +600,7 @@ class RibbonPanel(QtWidgets.QWidget):
         self.title = title
 
         outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(6, 4, 6, 1)
+        outer.setContentsMargins(4, 4, 4, 1)
         outer.setSpacing(1)
 
         self._outer = outer
@@ -599,7 +608,7 @@ class RibbonPanel(QtWidgets.QWidget):
         self.inside = QtWidgets.QWidget(self)
         self.body = QtWidgets.QHBoxLayout(self.inside)
         self.body.setContentsMargins(0, 0, 0, 0)
-        self.body.setSpacing(2)
+        self.body.setSpacing(1)
         outer.addWidget(self.inside, 1)
 
         label = QtWidgets.QLabel(title)
@@ -677,7 +686,7 @@ class RibbonPanel(QtWidgets.QWidget):
         margins = self._outer.contentsMargins()
         button = self._fold_parts()
         button.ensurePolished()
-        return (min(128, max(54, button.sizeHint().width()))
+        return (min(128, max(48, button.sizeHint().width()))
                 + margins.left() + margins.right())
 
     def set_folded(self, on: bool) -> None:
@@ -787,7 +796,7 @@ class RibbonPanel(QtWidgets.QWidget):
             self._column.setAlignment(QtCore.Qt.AlignTop)
             holder = QtWidgets.QWidget(self)
             holder.setLayout(self._column)
-            holder.setFixedHeight(68)
+            holder.setFixedHeight(BIG_HEIGHT)
             self.body.addWidget(holder, 0, QtCore.Qt.AlignTop)
             self._column_count = 0
         btn = RibbonSmallButton(name, text, tip, checkable, self)
@@ -1173,7 +1182,7 @@ class Ribbon(QtWidgets.QWidget):
         root.addWidget(self.strip)
 
         self.stack = QtWidgets.QStackedWidget(self)
-        self.stack.setFixedHeight(90)
+        self.stack.setFixedHeight(BIG_HEIGHT + 22)
         root.addWidget(self.stack)
 
         for part in (self.strip, self.stack):
