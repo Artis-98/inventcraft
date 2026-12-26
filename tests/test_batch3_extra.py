@@ -14,7 +14,7 @@ import harness  # noqa: E402,F401
 from inventcraft.core import kernel  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.features import (MoveFeature, PrimitiveFeature,  # noqa: E402
-                                 RefSet)
+                                 Body, BuildContext, RefSet)
 
 FAILS = []
 
@@ -64,6 +64,23 @@ check("kept in the file", back.origin == "bottom")
 check("and said in the tree", "bottom centre" in m.summary())
 check("an old Move Body says nothing of it",
       "origin" not in MoveFeature().field_dict())
+
+print("Move Body selection")
+ctx = BuildContext({})
+ctx.bodies = [Body("Base", kernel.box(10, 10, 5)),
+              Body("Cap", kernel.box(10, 10, 4, (0, 0, 9)))]
+
+
+def heights():
+    return [round(kernel.bounding_box(b.shape)[2], 5) for b in ctx.live]
+
+
+MoveFeature(dz="2").build(ctx)
+check("no selection moves both", heights() == [2, 11], heights())
+MoveFeature(dz="30", solids=["Cap"]).build(ctx)
+check("only Cap moves", heights() == [2, 41], heights())
+MoveFeature(origin="bottom", solids=["Cap"]).build(ctx)
+check("reset origin uses just Cap", heights() == [2, 0], heights())
 
 print("41: a honeycomb lattice region")
 from inventcraft.core.printfeatures import LighteningFeature  # noqa: E402
