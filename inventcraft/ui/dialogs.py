@@ -1061,7 +1061,31 @@ class ExtrudeDialog(FeatureDialog):
         factor = self._handle_axis[2]
         self._grab_offset = along - self.distance.value() / factor
         self._grab_direction = self.direction.value()
+        self._grab_operation = (self.operation.value()
+                                if self.operation is not None else None)
+        # which way the part is does not change while it is pulled
+        self._grab_side = self._material_side() \
+            if self._grab_operation in (JOIN, CUT) else 0
         self._handle_dragging = True
+
+    def _operation_for(self, direction: str) -> None:
+        """The arrow pulled through the sketch: into the part it cuts, out
+        of it it joins, as Inventor does by itself.  Pulled back to the
+        side it was grabbed on, it is again what it was there."""
+        if not self._grab_side:
+            return                  # no part, or part on both sides
+        if direction == self._grab_direction:
+            wanted = self._grab_operation
+        else:
+            inward = "default" if self._grab_side > 0 else "flipped"
+            wanted = CUT if direction == inward else JOIN
+        if self.operation.value() == wanted:
+            return
+        self.operation.blockSignals(True)
+        self.operation.set_value(wanted)
+        self.operation.blockSignals(False)
+        # the direction is the hand's: nothing is to turn it for the change
+        self._aimed_for, self._turned = wanted, None
 
     def _handle_moved(self, along: float) -> None:
         if not self._handle_dragging or self._closed:
@@ -1078,6 +1102,7 @@ class ExtrudeDialog(FeatureDialog):
                 self.direction.blockSignals(True)
                 self.direction.set_value(wanted)
                 self.direction.blockSignals(False)
+                self._operation_for(wanted)
                 self._sync_enabled()
         value = max(0.01, abs(value))
         # the field shows it at once; the rebuild is batched below

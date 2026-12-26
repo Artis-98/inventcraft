@@ -103,6 +103,61 @@ choose(panel.operation, "cut")
 check("a cut goes down to it", panel.direction.value() == "flipped")
 panel.cancel()
 
+print("the arrow pulled through the sketch")
+
+
+def pull(panel, *spots):
+    """Grab the arrow where it is and take its end to these heights along
+    the way it pointed, one drag; the operation and direction at each."""
+    at = panel.distance.value()
+    panel._handle_started(at)
+    out = []
+    for spot in spots:
+        panel._handle_moved(float(spot))
+        app.processEvents()
+        out.append((panel.operation.value(), panel.direction.value()))
+    panel._handle_finished(float(spots[-1]))
+    app.processEvents()
+    return out
+
+
+panel = extrude_from(20.0)
+choose(panel.operation, "join")
+got = pull(panel, 15, -5, 8, -6)
+check("into the part it cuts, back out it joins",
+      got == [("join", "default"), ("cut", "flipped"), ("join", "default"),
+              ("cut", "flipped")], got)
+check("  as deep as it was pulled, and it takes material away",
+      abs(panel.distance.value() - 6) < 1e-6
+      and abs(FULL - volume() - 6 * 3.14159265 * 25) < 1.0,
+      (panel.distance.value(), FULL - volume()))
+got = pull(panel, 3, -9)
+check("another drag, from the cut, brings it out as a join",
+      got == [("cut", "flipped"), ("join", "default")], got)
+check("  and it adds material", volume() > FULL + 100.0, volume())
+panel.cancel()
+
+panel = extrude_from(0.0)
+choose(panel.operation, "join")
+got = pull(panel, -5, 4)
+check("a join into the part, picked by hand, is that again coming back",
+      got == [("join", "flipped"), ("join", "default")], got)
+panel.cancel()
+
+panel = extrude_from(20.0)
+choose(panel.operation, "intersect")
+got = pull(panel, 5, -5)
+check("Intersect stays Intersect", {o for o, _d in got} == {"intersect"},
+      got)
+panel.cancel()
+
+panel = extrude_from(10.0)
+choose(panel.operation, "join")
+got = pull(panel, 5, -5)
+check("with the part on both sides only the direction turns",
+      got == [("join", "default"), ("join", "flipped")], got)
+panel.cancel()
+
 print()
 print("all passed" if not FAILS else "FAILED: %s" % FAILS)
 sys.exit(1 if FAILS else 0)
