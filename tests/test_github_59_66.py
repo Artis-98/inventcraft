@@ -65,8 +65,10 @@ pump()
 check("Escape puts it out too", win.editor.tool == "select"
       and not button.isChecked())
 line_button = win.tool_buttons["line"]
-QTest.mouseClick(line_button, QtCore.Qt.LeftButton)
-QTest.mouseClick(line_button, QtCore.Qt.LeftButton)
+# on its icon: the words under it open the list
+icon = QtCore.QPoint(line_button.width() // 2, 12)
+QTest.mouseClick(line_button, QtCore.Qt.LeftButton, pos=icon)
+QTest.mouseClick(line_button, QtCore.Qt.LeftButton, pos=icon)
 pump()
 check("the same for Line", win.editor.tool == "select"
       and not line_button.isChecked())

@@ -206,6 +206,8 @@ def ribbon_commands(ribbon) -> List[Command]:
             if panel.title == "User Commands":
                 continue                # the same commands over again
             for b in panel.findChildren(QtWidgets.QToolButton):
+                if isinstance(b, rb.FoldButton):
+                    continue            # a group, not a command
                 for key, (head, tip, _run) in getattr(
                         b, "added", {}).items():
                     out.append(Command(head, title, label, panel.title,
