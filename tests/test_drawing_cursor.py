@@ -35,12 +35,13 @@ ed.snap_grid = False
 
 
 def look():
-    """The pointer's picture, and the colour of the point it carries."""
+    """The colour of the pointer right where a click counts from."""
     image = vp.cursor().pixmap().toImage()
     if image.isNull():
         return ""
     k = image.width() / 32.0
-    colour = image.pixelColor(int(8 * k), int(7 * k))
+    spot = vp.cursor().hotSpot()
+    colour = image.pixelColor(int(spot.x() * k), int(spot.y() * k))
     return ("yellow" if colour.red() > 200 and colour.green() > 200
             else "green" if colour.green() > 150 else "other")
 
@@ -56,7 +57,8 @@ def key(text):
 
 check("select has the plain pointer", look() == "")
 ed.set_tool("line")
-check("a line has the point with it", look() == "yellow", look())
+check("a line has the point under the click itself", look() == "yellow",
+      look())
 ed._on_move(-21.07, 13.677, NONE)
 check("X and Y are shown", boxes() == ["X", "Y"], boxes())
 shown = [f.text() for f in ed.live.fields]

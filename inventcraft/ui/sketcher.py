@@ -299,8 +299,10 @@ FROM_LINES = ("arc_tangent", "circle_tangent", "circle_ttr")
 
 
 def drawing_cursor(on_something: bool) -> QtGui.QCursor:
-    """The pointer of a tool that draws: a small cross, and by it the point
-    it carries, yellow, green once it is on something it will be tied to."""
+    """The pointer of a tool that draws: a small cross with the point it
+    puts down in its middle, right where the click goes; yellow, green once
+    it is on something it will be tied to.  Part of the pointer itself, so
+    it never trails behind."""
     app = QtWidgets.QApplication.instance()
     screen = app.primaryScreen() if app is not None else None
     ratio = max(1.0, screen.devicePixelRatio() if screen else 1.0)
@@ -309,16 +311,20 @@ def drawing_cursor(on_something: bool) -> QtGui.QCursor:
     picture.fill(QtCore.Qt.transparent)
     painter = QtGui.QPainter(picture)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    # the middle of the very pixel a click counts from
+    middle = 16.0 + 0.5 / ratio
+    painter.translate(middle, middle)
     # dark on a light edge, to be seen on any background
     for colour, width in (("#ffffff", 3.4), ("#202020", 1.2)):
         painter.setPen(QtGui.QPen(QtGui.QColor(colour), width))
-        painter.drawLine(QtCore.QPointF(10.5, 18.5), QtCore.QPointF(26.5, 18.5))
-        painter.drawLine(QtCore.QPointF(18.5, 10.5), QtCore.QPointF(18.5, 26.5))
+        for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            painter.drawLine(QtCore.QPointF(4.5 * x, 4.5 * y),
+                             QtCore.QPointF(10.5 * x, 10.5 * y))
     painter.setPen(QtGui.QPen(QtGui.QColor("#202020"), 1.0))
     painter.setBrush(QtGui.QColor("#3ecf4a" if on_something else "#ffe600"))
-    painter.drawEllipse(QtCore.QPointF(8.0, 7.0), 3.2, 3.2)
+    painter.drawEllipse(QtCore.QPointF(0.0, 0.0), 3.2, 3.2)
     painter.end()
-    return QtGui.QCursor(picture, 18, 18)
+    return QtGui.QCursor(picture, 16, 16)
 
 
 class SketchEditor(QtCore.QObject):
