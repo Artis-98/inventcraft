@@ -6,6 +6,7 @@ import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets
 

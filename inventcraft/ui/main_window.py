@@ -213,6 +213,21 @@ ARC_OPTIONS = [
 ]
 
 
+class _Pages(QtWidgets.QStackedWidget):
+    """Pages that need the room of the one in front, not of the widest: the
+    start page, out of sight, kept a drawing window from being narrowed."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _=0: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QtCore.QSize:           # noqa: N802
+        page = self.currentWidget()
+        if page is None:
+            return super().minimumSizeHint()
+        return page.minimumSizeHint().expandedTo(page.minimumSize())
+
+
 class _Relay(QtCore.QObject):
     """Carries "the worker is done" from its thread to the window's."""
 
@@ -486,7 +501,7 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda name: self.set_trade(name))
         self.start_page.level_picked.connect(
             lambda name: self.set_level(name))
-        self.stack = QtWidgets.QStackedWidget(self)
+        self.stack = _Pages(self)
         self.stack.addWidget(self.start_page)
         self.stack.addWidget(self.viewport)
         self.stack.addWidget(self.sheet_canvas)
@@ -858,12 +873,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
         panel = sketch.add_panel("Create")
         self.tool_buttons: Dict[str, QtWidgets.QToolButton] = {}
-        self.line_button = panel.add_split(LINE_OPTIONS, "Chained lines (L)")
+        self.line_button = panel.add_split(LINE_OPTIONS, "Chained lines (L)",
+                                          brief=True)
 
         # circle and arc each one button with their variants behind it, as
         # Inventor has them; the button keeps the one last used
-        self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)")
-        self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)")
+        self.circle_button = panel.add_split(CIRCLE_OPTIONS, "Circles (C)",
+                                             brief=True)
+        self.arc_button = panel.add_split(ARC_OPTIONS, "Arcs (A)", brief=True)
         for split in (self.line_button, self.circle_button, self.arc_button):
             split.chosen.connect(self._tool_button)
             for key in split.keys:
@@ -873,7 +890,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # way Inventor groups them.  The button remembers the variant last
         # used, so the common two-point rectangle stays a single click.
         self.rect_button = panel.add_split(RECT_OPTIONS,
-                                           "Rectangles, slots and polygons")
+                                           "Rectangles, slots and polygons",
+                                           brief=True)
         self.rect_button.chosen.connect(self.set_sketch_tool)
         for key in self.rect_button.keys:
             self.tool_buttons[key] = self.rect_button
@@ -926,7 +944,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "held symmetric to it").clicked.connect(
             lambda: open_pattern(self, "mirror"))
 
+        # a grid of icons, as Inventor's: the signs are the ones drawn on the
+        # sketch, and in words it was the widest group of all.  With only
+        # the few of the Simple level there is room for the words
         panel = sketch.add_panel("Constrain")
+        panel.icons_past = 6
         btn = panel.add_big("dimension", "Dimension",
                             "Add a driving dimension (D)", checkable=True)
         btn.clicked.connect(lambda _=False: self._tool_button("dimension"))
@@ -952,7 +974,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # works either way round: pick geometry first, or the constraint
             b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
 
-        panel.add_small("c_coincident", "Check Profile",
+        panel.add_small("sk_check", "Check Profile",
                         "Find open ends and preview joins before adding constraints"
                         ).clicked.connect(self.check_sketch_profile)
         panel = sketch.add_panel("Insert")
@@ -2634,14 +2656,15 @@ class MainWindow(QtWidgets.QMainWindow):
         label.setText("%.1f ms  %d fps" % (ms, 1000.0 / ms if ms > 0 else 0))
 
     def _build_file_menu(self) -> None:
-        menu = QtWidgets.QMenu(self)
-        menu.setMinimumWidth(230)
+        from .file_menu import Command, Entry, FileMenu
+        menu = FileMenu(self)
 
         def item(icon_name: str, text: str, shortcut: str, slot) -> None:
             # The key hint is drawn into the label rather than set as a real
             # shortcut, so it cannot clash with the application-wide ones.
             label = "%s\t%s" % (text, shortcut) if shortcut else text
             action = menu.addAction(icons.icon(icon_name, 16), label)
+            action.setProperty("command", text)
             action.triggered.connect(slot)
 
         item("new", "New...", "Ctrl+N", self.new_any)
@@ -2650,7 +2673,16 @@ class MainWindow(QtWidgets.QMainWindow):
         item("save", "Save", "Ctrl+S", lambda: self.save_document())
         item("save_as", "Save As...", "Ctrl+Shift+S",
              lambda: self.save_document(as_new=True))
+        item("save", "Save All", "", self.save_all)
         item("versions", "Versions...", "", self.show_versions)
+        menu.addSeparator()
+        item("print", "Print...", "",
+             lambda: self.drawing_ui.print_drawing())
+        item("doc_close", "Close", "",
+             lambda: self.close_entry(self.session.active))
+        item("doc_close", "Close All", "", self.close_all)
+        item("doc_close", "Close Others", "",
+             lambda: self.close_others(self.session.active.key))
         menu.addSeparator()
         item("import", "Import...", "", self.import_geometry)
         item("export", "Export...", "", self.export_geometry)
@@ -2667,12 +2699,14 @@ class MainWindow(QtWidgets.QMainWindow):
         item("projects", "Projects...", "", self.choose_project)
         item("preferences", "Application Options...", "",
              self.edit_preferences)
+        item("view_visible", "Quick Setup...", "", self.quick_setup)
         item("properties", "Document Settings...", "",
              self.document_settings)
         item("check_updates", "Check for Updates...", "",
              lambda: self.updater.check(quiet=False))
         from .news_ui import news_enabled, set_news_enabled
         shown = menu.addAction("Show News from InventCraft")
+        shown.setProperty("command", "Show News from InventCraft")
         shown.setCheckable(True)
         shown.setChecked(news_enabled())
         shown.toggled.connect(set_news_enabled)
@@ -2682,6 +2716,80 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         item("exit", "Exit", "", self.close)
 
+        # as Inventor has them: the everyday ones large, and the rest each
+        # behind the one it goes with
+        menu.commands = [
+            Command("new", "New", "New...", (
+                Entry("doc_part", "Part", "One piece, from sketches and "
+                      "features", self.new_document),
+                Entry("doc_assembly", "Assembly", "Parts put together",
+                      self.new_assembly),
+                Entry("doc_drawing", "Drawing", "Views and dimensions on a "
+                      "sheet", self.new_drawing),
+                Entry("doc_cam", "CAM", "Toolpaths for a machine",
+                      self.new_cam))),
+            Command("open", "Open", "Open...", (
+                Entry("open", "Open", "A document of InventCraft",
+                      "Open..."),
+                Entry("import", "Import", "STEP, STL and other programs' "
+                      "files, into this document", "Import..."))),
+            Command("save", "Save", "Save", (
+                Entry("save", "Save", "This document", "Save"),
+                Entry("save", "Save All", "Every open document that has "
+                      "changed", "Save All"))),
+            Command("save_as", "Save As", "Save As...", (
+                Entry("save_as", "Save As", "Under another name or in "
+                      "another folder", "Save As..."),
+                Entry("template", "Save as Template", "To start new "
+                      "documents from", "Save as Template..."))),
+            Command("export", "Export", "Export...", (
+                Entry("export", "Export", "STEP, STL, 3MF and other "
+                      "formats", "Export..."),
+                Entry("export_pdf", "Datasheet", "What there is to know "
+                      "about the part, on paper", "Datasheet..."),
+                Entry("doc_drawing", "Drawing Package", "All the drawings "
+                      "in one go", "Drawing Package..."),
+                Entry("projects", "Pack and Go", "The document with every "
+                      "file it uses", "Pack and Go..."),
+                Entry("doc_part", "Save Copy As Part", "A whole assembly "
+                      "as a single part", "Save Copy As Part..."))),
+            None,
+            Command("projects", "Manage", "", (
+                Entry("projects", "Projects", "Where documents are kept",
+                      "Projects..."),
+                Entry("projects", "Design Assistant", "What uses what, and "
+                      "renaming it safely", "Design Assistant..."),
+                Entry("versions", "Versions", "This document as it was "
+                      "before", "Versions..."),
+                Entry("params", "Parameters", "The names and values that "
+                      "drive the model", "Parameters..."),
+                Entry("properties", "Document Settings", "Units and the "
+                      "rest, for this document only",
+                      "Document Settings..."),
+                Entry("view_visible", "Quick Setup", "The mouse, the text "
+                      "size and the look, tried out on a small part",
+                      "Quick Setup..."))),
+            Command("properties", "icProperties", "icProperties..."),
+            None,
+            Command("print", "Print", "Print..."),
+            None,
+            Command("doc_close", "Close", "Close", (
+                Entry("doc_close", "Close", "This document", "Close"),
+                Entry("doc_close", "Close All", "Every open document",
+                      "Close All"),
+                Entry("doc_close", "Close Others", "All but this one",
+                      "Close Others"))),
+            None,
+            Command("help_round", "Help", "", (
+                Entry("check_updates", "Check for Updates", "Whether there "
+                      "is a newer version", "Check for Updates..."),
+                Entry("help_round", "News", "Show or hide the news on the "
+                      "home page", "Show News from InventCraft"),
+                Entry("ai_chat", "AI Chat", "Ask about the model or have "
+                      "it changed", "AI Chat..."),
+                Entry("file", "About", "The version, and who made it",
+                      "About %s..." % APP_NAME))),
+        ]
         self.file_menu = menu
         menu.aboutToShow.connect(self._sync_file_menu)
         self.ribbon.set_file_menu(menu)
@@ -3489,9 +3597,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # other hand: tipping the model a few degrees to see what you are
         # drawing against is exactly what it is for.
         s = self.spacemouse.settings
-        self.viewport.apply_spacemouse(tx, ty, tz, rx, ry, rz,
-                                       s.pan_speed, s.zoom_speed,
-                                       s.rotate_speed)
+        view = getattr(self, "practice_view", None) or self.viewport
+        view.apply_spacemouse(tx, ty, tz, rx, ry, rz,
+                              s.pan_speed, s.zoom_speed, s.rotate_speed)
 
     def _spacemouse_connected(self, name: str) -> None:
         self.spacemouse_btn.setChecked(True)
@@ -3641,6 +3749,8 @@ class MainWindow(QtWidgets.QMainWindow):
         own = mine.workspaces_own
         from . import workspace_ui
         workspace_ui.fill_user_panels(self)
+        from . import plugins_ui
+        plugins_ui.places_changed(self)
         self.ribbon.withhold(lambda place: workspaces.shows(
             mine.workspace, place, mine.workspace_changes, own, mine.level))
         from ..core import levels
@@ -4676,6 +4786,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
         open_dialog(self, self._preferences_applied)
 
+    def quick_setup(self) -> None:
+        """The mouse, the text size and the look, tried on a part."""
+        from .quicksetup import open_setup
+        open_setup(self)
+
     def _watch_system_theme(self) -> None:
         """A scheme that follows the system says so when the system turns
         light or dark while InventCraft is open (FreeCAD #29297)."""
@@ -4706,6 +4821,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.apply_shortcuts()
         self._show_trade()              # the level may have changed
         self.viewport.apply_background()
+        self.viewport.sync_cube_size()
         if self.editor.active:
             self.editor.render()
         self.viewport.redraw()
@@ -4713,15 +4829,19 @@ class MainWindow(QtWidgets.QMainWindow):
     def _sync_file_menu(self) -> None:
         """Grey the entries that need a document, when there is not one."""
         has = not self.on_start_page and self.session.active is not None
-        needs_document = ("Save", "Save As...", "Versions...", "Import...",
+        needs_document = ("Save", "Save As...", "Save All", "Close",
+                          "Close All", "Close Others",
+                          "Versions...", "Import...",
                           "Export...",
                           "Parameters...", "icProperties...",
                           "Save as Template...", "Document Settings...",
                           "Pack and Go...")
         for action in self.file_menu.actions():
-            label = i18n.english(action.text()).split("\t")[0]
+            label = self.file_menu.name_of(action)
             if label in needs_document:
                 action.setEnabled(has)
+            elif label == "Print...":
+                action.setEnabled(has and self.in_drawing)
             elif label == "Save Copy As Part...":
                 # an assembly into one part: only with an assembly open
                 action.setEnabled(has and self.in_assembly)
@@ -5203,6 +5323,23 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         index = entries.index(self.session.active)
         self.activate(entries[(index + step) % len(entries)])
+
+    def save_all(self) -> bool:
+        """Every document with something to save; back on the one that was
+        in front.  False when one was not saved after all."""
+        front, saved = self.session.active, True
+        for entry in list(self.session.modified()):
+            if not self.save_document(entry=entry):
+                saved = False
+                break
+        if front is not None and self.session.active is not front:
+            self.activate(front)
+        return saved
+
+    def close_all(self) -> None:
+        for entry in list(self.session.documents):
+            if not self.close_entry(entry):
+                return
 
     def close_others(self, key: str) -> None:
         keep = self.session.by_key(key)

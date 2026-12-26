@@ -121,7 +121,8 @@ for kind, path in (("part", part), ("assembly", asm)):
     # the disc, clear of the paper on its left
     top, low = at[:, 0].min(), at[:, 0].max()
     left = at[:, 1].max() + 20
-    disc = pic[top:low, left:left + 300]
+    # and of the navigation bar at the right
+    disc = pic[top:low, left:left + 240]
     check("soft edges are never darker than the paint",
           (disc.max(axis=2) < 150).mean() < 0.0005 and (
               disc.min(axis=2) > 245).sum() > 3000,

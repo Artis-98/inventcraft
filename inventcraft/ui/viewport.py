@@ -15,6 +15,7 @@ from collections import OrderedDict
 import gc
 import math
 import os
+import re
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -100,6 +101,11 @@ EDGE_PICK_PIXELS = 8
 # (GitHub #45: 4.5 made them a sliver to hit)
 CUBE_SIDE = 66.0
 CUBE_EDGE = 13.0
+# what an automatic size goes by: this much of the view's shorter side, in
+# steps, and never out of these bounds; and the most of it that one made
+# bigger by hand may take
+CUBE_MOST = 0.25
+CUBE_SHARE, CUBE_STEP, CUBE_BOUNDS = 0.09, 3.0, (45.0, 96.0)
 
 SELECTION_MODES = {
     "none": (),
@@ -142,6 +148,36 @@ _PyCapsule_New.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
 def _capsule(handle) -> Any:
     """Wrap a Win32 HWND from Qt into the PyCapsule that OCCT expects."""
     return _PyCapsule_New(ctypes.c_void_p(int(handle)), None, None)
+
+
+def _waits_for_screen() -> bool:
+    """Whether each frame waits for the screen's next refresh.
+
+    Not on Windows.  Its desktop puts every window on the screen whole, so
+    nothing tears without the wait, and with it the graphics built into a
+    processor took 41 ms for each move of the mouse in a sketch and 120 ms
+    for a click, where drawing them took 10 and 30.  INVENTCRAFT_VSYNC,
+    1 or 0, sets it outright.
+    """
+    forced = os.environ.get("INVENTCRAFT_VSYNC", "").strip()
+    if forced:
+        return forced != "0"
+    return sys.platform != "win32"
+
+
+def light_graphics(renderer: str) -> bool:
+    """Graphics built into the processor, by the name the driver gives:
+    they share the computer's memory, and eight samples a pixel is most
+    of what such a one draws."""
+    name = renderer.lower()
+    if "nvidia" in name or "geforce" in name or " arc" in name:
+        return False
+    if "intel" in name:
+        return True
+    # AMD names a card by its number, RX 6600, and one built in either
+    # not at all or by a short one with an M, 780M
+    return "radeon" in name and not re.search(
+        r"\b(rx|pro|r[579]|hd|vii)\b", name)
 
 
 def _msaa_samples() -> int:
@@ -374,6 +410,8 @@ class Viewport(QtWidgets.QWidget):
         self._faded: Dict[int, Tuple] = {}
         # components drawn as context only: seen, never picked
         self._component_locked: set = set()
+        # the picked ones, their edges in the accent colour
+        self._component_marked: set = set()
         self._origin_ais: List[AIS_InteractiveObject] = []
         self._sketch_axes: List[AIS_InteractiveObject] = []
         self._overlay: List[AIS_InteractiveObject] = []
@@ -527,6 +565,7 @@ class Viewport(QtWidgets.QWidget):
             self.view.Invalidate()
         except Exception:
             pass
+        self.sync_cube_size()
         self._sync_cube_offset()
         self.redraw()
 
@@ -575,6 +614,27 @@ class Viewport(QtWidgets.QWidget):
             pass
         self._make_cube_buttons()
 
+    def graphics(self) -> str:
+        """The graphics card or chip that draws this view, by name."""
+        try:
+            from OCP.Graphic3d import Graphic3d_DiagnosticInfo as Info
+            from OCP.TColStd import TColStd_IndexedDataMapOfStringString
+            told = TColStd_IndexedDataMapOfStringString()
+            self.view.DiagnosticInformation(
+                told, Info.Graphic3d_DiagnosticInfo_Device)
+            return " ".join(told.FindFromIndex(i).ToCString()
+                            for i in range(1, told.Extent() + 1))
+        except Exception:                               # noqa: BLE001
+            return ""
+
+    def _ease_light_graphics(self) -> None:
+        """Four samples a pixel in place of eight on built in graphics."""
+        if os.environ.get("INVENTCRAFT_MSAA") or not light_graphics(
+                self.graphics()):
+            return
+        params = self.view.ChangeRenderingParams()
+        params.NbMsaaSamples = min(4, params.NbMsaaSamples)
+
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         if self._ready and self.view is not None:
             self.view.Redraw()
@@ -589,6 +649,8 @@ class Viewport(QtWidgets.QWidget):
         self._display_connection = Aspect_DisplayConnection()
         texturing.use_shaders()
         self._driver = OpenGl_GraphicDriver(self._display_connection)
+        if not _waits_for_screen():
+            self._driver.ChangeOptions().swapInterval = 0
 
         self.viewer = V3d_Viewer(self._driver)
         self._setup_lights()
@@ -628,6 +690,8 @@ class Viewport(QtWidgets.QWidget):
             params.IsAntialiasingEnabled = True
         except Exception:
             pass
+
+        self._ease_light_graphics()
 
         self._show_triad()
 
@@ -748,12 +812,14 @@ class Viewport(QtWidgets.QWidget):
             # and the clicks are taken by _make_cube_areas, since its own
             # edges and corners are flat strips laid across, not Inventor's
             # areas folded over the faces they join
-            cube.SetSize(CUBE_SIDE * ratio)
+            self._lay_out_cube(self._wanted_cube_side())
+            cube.SetSize(self._cube_side_now * ratio)
             cube.SetBoxFacetExtension(0.0)
             cube.SetBoxEdgeGap(0.0)
             cube.SetTextColor(_col(C.cube_text))
             cube.SetFont(TCollection_AsciiString(view_font(heavier=True)))
-            cube.SetFontHeight(self._name_cube_faces(cube) * ratio)
+            cube.SetFontHeight(self._name_cube_faces(
+                cube, self._cube_side_now) * ratio)
             for style in (cube.BoxSideStyle(), cube.BoxEdgeStyle(),
                           cube.BoxCornerStyle()):
                 style.SetTransparency(1.0)
@@ -781,8 +847,62 @@ class Viewport(QtWidgets.QWidget):
         self._make_cube_buttons()
         self.orient_cube()
 
+    # -- its size -----------------------------------------------------------
+
+    _cube_side_now = CUBE_SIDE
+
+    def _wanted_cube_side(self) -> float:
+        """The side Preferences asks for, in points."""
+        from ..core import prefs
+        mine, shorter = prefs.prefs(), min(self.width(), self.height())
+        if mine.cube_automatic:
+            low, high = CUBE_BOUNDS
+            return min(high, max(low, CUBE_STEP * round(
+                CUBE_SHARE * shorter / CUBE_STEP)))
+        side = CUBE_SIDE * mine.cube_percent / 100.0
+        if side > CUBE_SIDE:
+            side = max(CUBE_SIDE, min(side, CUBE_STEP * round(
+                CUBE_MOST * shorter / CUBE_STEP)))
+        return side
+
+    def _lay_out_cube(self, side: float) -> None:
+        """Put the cube and all that stands round it where they go for a
+        cube this big.  The places are given for the usual size; each says
+        how far it moves for a cube fifteen points smaller."""
+        cls = type(self)
+        t = (CUBE_SIDE - side) / 15.0
+        self._cube_side_now = side
+
+        def moved(at, by):
+            return (int(round(at[0] - t * by[0])),
+                    int(round(at[1] - t * by[1])))
+
+        self.CUBE_CENTRE = moved(cls.CUBE_CENTRE, (10, 8))
+        self.ARROWS_NEAR = cls.ARROWS_NEAR * side / CUBE_SIDE
+        buttons = dict(cls.CUBE_BUTTONS)
+        for name, by in self.CUBE_MOVES.items():
+            at, strokes = buttons[name]
+            buttons[name] = (moved(at, by), strokes)
+        for name, (start, end) in self.ROLL_ARROWS.items():
+            buttons[name] = self._roll_arrow(
+                start, end, self.CUBE_CENTRE, cls.ROLL_RADIUS - t * 10.0)
+        self.CUBE_BUTTONS = buttons
+
+    def sync_cube_size(self) -> None:
+        """Make the cube again if it should be another size: Preferences
+        changed, or the view did and the size is automatic."""
+        if self._cube is None or self.context is None \
+                or self._wanted_cube_side() == self._cube_side_now:
+            return
+        for part in self._cube_parts():
+            self.context.Remove(part, False)
+        self._cube = self._cube_box = None
+        self._cube_areas = []
+        self._make_view_cube()
+
     @staticmethod
-    def _name_cube_faces(cube: AIS_ViewCube) -> float:
+    def _name_cube_faces(cube: AIS_ViewCube, side: float = CUBE_SIDE
+                         ) -> float:
         """The faces' names in the window's language, and the height that
         has the longest of them fit: one for all six, as on Inventor's."""
         from . import i18n
@@ -795,12 +915,12 @@ class Viewport(QtWidgets.QWidget):
         font.setPixelSize(100)
         metrics = QtGui.QFontMetricsF(font)
         widest = 0.0
-        for side, name in names.items():
+        for face, name in names.items():
             shown = i18n.tr(name).upper()
-            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, side),
+            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, face),
                                  TCollection_AsciiString(shown))
             widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
-        return min(15.0, 0.84 * CUBE_SIDE / max(widest, 1.0))
+        return min(15.0 * side / CUBE_SIDE, 0.84 * side / max(widest, 1.0))
 
     @staticmethod
     def _cube_material(value: str) -> Graphic3d_MaterialAspect:
@@ -825,7 +945,7 @@ class Viewport(QtWidgets.QWidget):
         """The box that is seen, as Inventor draws it: light in every
         scheme, square, with a thin line along each edge."""
         # a hair inside the cube's own sides, for the lettering to be on it
-        side = CUBE_SIDE * ratio * 0.990
+        side = self._cube_side_now * ratio * 0.990
         half = side / 2.0
         box = AIS_Shape(BRepPrimAPI_MakeBox(
             gp_Pnt(-half, -half, -half), side, side, side).Shape())
@@ -855,8 +975,9 @@ class Viewport(QtWidgets.QWidget):
         from OCP.TopoDS import TopoDS_Compound
         from OCP.V3d import V3d
         # between the box and the lettering, so a name stays readable
-        half = CUBE_SIDE * ratio * 0.995 / 2.0
-        inner = half - CUBE_EDGE * ratio
+        half = self._cube_side_now * ratio * 0.995 / 2.0
+        inner = half - (CUBE_EDGE - (CUBE_SIDE - self._cube_side_now)
+                        * 2.0 / 15.0) * ratio
         spans = {-1: (-half, -inner), 0: (-inner, inner), 1: (inner, half)}
         sides = {}
         for name in dir(V3d_TypeOfOrientation):
@@ -1360,6 +1481,8 @@ class Viewport(QtWidgets.QWidget):
                 # it straight back up.
                 self._component_locked.add(int(item["id"]))
             self._component_ais[int(item["id"])] = ais
+            if item.get("highlight"):
+                self._component_marked.add(int(item["id"]))
             if looks:
                 self._component_looks[int(item["id"])] = looks
 
@@ -1452,6 +1575,28 @@ class Viewport(QtWidgets.QWidget):
         self._part_cuts = {}
         self._component_wires = set()
         self._component_locked = set()
+        self._component_marked = set()
+
+    def mark_components(self, occurrence_ids) -> bool:
+        """The picked components' edges in the accent colour, the others'
+        back in their own, and nothing drawn anew.  Picking a part used to
+        show the whole assembly again for this: a second and a half on a
+        machine of seventy.  False with no components on screen."""
+        if not self._ready or not self._component_ais:
+            return False
+        wanted = {int(i) for i in occurrence_ids} & set(self._component_ais)
+        for oid in wanted ^ self._component_marked:
+            ais = self._component_ais.get(oid)
+            if ais is None or oid in self._component_wires:
+                continue
+            on = oid in wanted
+            aspect = ais.Attributes().FaceBoundaryAspect()
+            aspect.SetColor(_col(C.accent if on else C.material_edge))
+            aspect.SetWidth(2.4 if on else EDGE_WIDTH)
+            ais.SynchronizeAspects()
+        self._component_marked = wanted
+        self.request_frame()
+        return True
 
     @property
     def has_components(self) -> bool:
@@ -2065,12 +2210,12 @@ class Viewport(QtWidgets.QWidget):
     ROLL_RADIUS = 66.0
 
     @staticmethod
-    def _roll_arrow(start: float, end: float):
+    def _roll_arrow(start: float, end: float, centre=None, r: float = 0.0):
         """A broad curved arrow round the cube from ``start`` to ``end``
         degrees, its head past ``end``: where its middle goes, and its
         outline."""
-        cx, cy = Viewport.CUBE_CENTRE
-        r = Viewport.ROLL_RADIUS
+        cx, cy = centre or Viewport.CUBE_CENTRE
+        r = r or Viewport.ROLL_RADIUS
         mid = math.radians((start + end) / 2.0)
         at = (int(round(cx - r * math.cos(mid))),
               int(round(cy - r * math.sin(mid))))
@@ -2114,6 +2259,14 @@ class Viewport(QtWidgets.QWidget):
         "face_right": ((29, 90), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
                                    True),)),
     }
+    # how much nearer the corner each is with a cube fifteen points smaller
+    CUBE_MOVES = {
+        "home": (17, 2), "menu": (0, 18), "face_up": (10, 1),
+        "face_down": (10, 15), "face_left": (17, 8), "face_right": (3, 8),
+        "nav_pan": (0, 18), "nav_zoom": (0, 18), "nav_orbit": (0, 18),
+        "nav_orbit_more": (0, 18), "nav_look": (0, 18), "nav_fit": (0, 18),
+    }
+    ROLL_ARROWS = {"roll_ccw": (54.0, 75.0), "roll_cw": (36.0, 15.0)}
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
     # At and Zoom All, each a tool for the left button until Esc, as the
     # bar under Inventor's cube is
@@ -3298,6 +3451,8 @@ class Viewport(QtWidgets.QWidget):
         if not getattr(self, "_moving", False):
             return
         self._moving = False
+        self._pivot = None
+        self._drop_pivot_mark()
         if self._msaa_before is not None:
             try:
                 self.view.ChangeRenderingParams().NbMsaaSamples = \
@@ -5614,16 +5769,10 @@ class Viewport(QtWidgets.QWidget):
                 moved = True
                 zoomed = True
 
-        # orbit - tilt and twist, about the middle of the model.  On the
-        # turntable the twist spins about Z and the tilt pitches, and the
-        # roll that would lay the model on its side is dropped
-        if self.turntable_wanted() and max(abs(rx), abs(rz)) > 1e-6:
-            self.level_camera()
-            self.turntable(rz * rotate_speed * 7.0,
-                           rx * rotate_speed * 7.0)
-            moved = True
-        elif (not self.turntable_wanted()
-              and max(abs(rx), abs(ry), abs(rz)) > 1e-6):
+        # orbit - tilt, twist and roll, about the middle of the model.  Free
+        # whatever the mouse does: the turntable is there because a mouse
+        # rolls the model without being asked, and a puck is asked
+        if max(abs(rx), abs(ry), abs(rz)) > 1e-6:
             centre = self._orbit_centre()
             self.view.Rotate(
                 -rx * rotate_speed * 0.055,
@@ -5671,7 +5820,10 @@ class Viewport(QtWidgets.QWidget):
         if abs(along) > 0.999:
             return
         level = _unit3([-along * d[0], -along * d[1], 1.0 - along * d[2]])
+        if sum(a * b for a, b in zip(_unit3(up), level)) > 1.0 - 1e-9:
+            return                      # it stands straight already
         self._set_camera(eye, centre, level, scale)
+        self.redraw()
 
     def turntable(self, dx: float, dy: float) -> None:
         """Spin about the vertical, tilt about the screen's horizontal.
@@ -5684,7 +5836,7 @@ class Viewport(QtWidgets.QWidget):
         if state is None:
             return
         eye, centre, up, scale, _ortho = state
-        pivot = self._orbit_centre()
+        pivot = self._pivot or self._orbit_centre()
         rate = math.radians(self.TURNTABLE_RATE)
 
         # spin about Z through the pivot
@@ -5748,6 +5900,9 @@ class Viewport(QtWidgets.QWidget):
         elif button == QtCore.Qt.MiddleButton:
             key = (core_prefs.MOUSE_SHIFT_MIDDLE if shift
                    else core_prefs.MOUSE_MIDDLE)
+            if (modifiers & QtCore.Qt.ControlModifier
+                    and p.mouse_pan == core_prefs.MOUSE_CTRL_MIDDLE):
+                return "pan"
         elif button == QtCore.Qt.RightButton:
             key = core_prefs.MOUSE_RIGHT
         else:
@@ -5769,16 +5924,82 @@ class Viewport(QtWidgets.QWidget):
         self._nav_kind = kind
         self.begin_moving()
         if kind == "orbit":
+            self._pivot = self._point_to_turn_about(pos)
             self._start_orbit(pos)
+            if self._pivot is not None:
+                self._show_pivot(self._pivot)
 
     def _start_orbit(self, pos: QtCore.QPoint) -> None:
         """Begin a mouse orbit, free or turntable as the user prefers."""
         self._turntable_drag = self.turntable_wanted()
         if self._turntable_drag:
             self.level_camera()
-            self.redraw()
+        elif self._pivot is not None:
+            self._pivot_from = QtCore.QPoint(pos)
+            self.view.Rotate(0.0, 0.0, 0.0, *self._pivot, True)
         else:
             self.view.StartRotation(*self._px(pos.x(), pos.y()))
+
+    # -- turning about the point under the cursor ----------------------------
+
+    _pivot: Optional[Tuple[float, float, float]] = None
+    _pivot_mark = None
+
+    def _point_to_turn_about(self, pos: QtCore.QPoint):
+        """The point of the model under the cursor, when the preferences
+        ask for it; None for the middle of the model."""
+        from ..core import prefs
+        if prefs.prefs().orbit_about != prefs.ABOUT_CURSOR:
+            return None
+        x, y = self._px(pos.x(), pos.y())
+        try:
+            selector = self.context.MainSelector()
+            selector.Pick(x, y, self.view)
+            if selector.NbPicked() > 0:
+                p = selector.PickedPoint(1)
+                return (p.X(), p.Y(), p.Z())
+        except Exception:                               # noqa: BLE001
+            pass
+        # nothing to be picked just now, in a sketch say: the model itself
+        if self._model_shape is None:
+            return None
+        try:
+            from OCP.gp import gp_Lin
+            from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+            at = self.view.ConvertWithProj(x, y)
+            probe = IntCurvesFace_ShapeIntersector()
+            probe.Load(self._model_shape, 1e-6)
+            probe.PerformNearest(gp_Lin(gp_Pnt(*at[:3]), gp_Dir(*at[3:])),
+                                 -1e9, 1e9)
+            if probe.NbPnt() > 0:
+                p = probe.Pnt(1)
+                return (p.X(), p.Y(), p.Z())
+        except Exception:                               # noqa: BLE001
+            pass
+        return None
+
+    def _turn_about_pivot(self, pos: QtCore.QPoint) -> None:
+        """The free orbit about the held point, as far as the cursor has
+        come since the press: back where it began, so is the view."""
+        self.view.Rotate(
+            (pos.x() - self._pivot_from.x()) * math.pi / max(1, self.width()),
+            (self._pivot_from.y() - pos.y()) * math.pi / max(1, self.height()),
+            0.0, *self._pivot, False)
+
+    def _show_pivot(self, point) -> None:
+        self._drop_pivot_mark()
+        mark = AIS_Point(Geom_CartesianPoint(gp_Pnt(*point)))
+        mark.Attributes().SetPointAspect(Prs3d_PointAspect(
+            Aspect_TypeOfMarker.Aspect_TOM_O_POINT, _col(C.accent), 4.0))
+        self.context.Display(mark, 0, -1, False)
+        self.context.SetZLayer(mark, Graphic3d_ZLayerId_Topmost)
+        self._pivot_mark = mark
+        self.request_frame()
+
+    def _drop_pivot_mark(self) -> None:
+        if self._pivot_mark is not None:
+            self.context.Remove(self._pivot_mark, False)
+            self._pivot_mark = None
 
     def _orbit_centre(self) -> Tuple[float, float, float]:
         """Rotate about the model, falling back to the view target.
@@ -6217,6 +6438,8 @@ class Viewport(QtWidgets.QWidget):
                 if getattr(self, "_nav_kind", "pan") == "orbit":
                     if self._turntable_drag:
                         self.turntable(dx, dy)
+                    elif self._pivot is not None:
+                        self._turn_about_pivot(pos)
                     else:
                         self.view.Rotation(*self._px(pos.x(), pos.y()))
                 elif self._nav_kind == "zoom":
@@ -6587,6 +6810,12 @@ class Viewport(QtWidgets.QWidget):
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         key = event.key()
+        if key in self.HELD_KEYS:
+            if not event.isAutoRepeat() and self._ready:
+                self._held_key = key
+                if self.nav_mode != self.HELD_KEYS[key]:
+                    self.set_nav_mode(self.HELD_KEYS[key])
+            return
         # while sketching, keystrokes belong to the heads-up dimension input
         if self.plane_mode and key not in (QtCore.Qt.Key_Escape,
                                            QtCore.Qt.Key_Delete):
@@ -6619,6 +6848,27 @@ class Viewport(QtWidgets.QWidget):
             self.fit_all(animate=True)
         else:
             super().keyPressEvent(event)
+
+    # Inventor's: held down, the left button pans, zooms or orbits
+    HELD_KEYS = {QtCore.Qt.Key_F2: "pan", QtCore.Qt.Key_F3: "zoom",
+                 QtCore.Qt.Key_F4: "orbit"}
+    _held_key = None
+
+    def _let_go_of_key(self) -> None:
+        if self._held_key is not None:
+            mode, self._held_key = self.HELD_KEYS[self._held_key], None
+            if self.nav_mode == mode:
+                self.set_nav_mode(None)
+
+    def keyReleaseEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.key() == self._held_key and not event.isAutoRepeat():
+            self._let_go_of_key()
+            return
+        super().keyReleaseEvent(event)
+
+    def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+        self._let_go_of_key()           # let go of in another window
+        super().focusOutEvent(event)
 
     # ------------------------------------------------------------ context menu
 
@@ -6834,8 +7084,8 @@ class Viewport(QtWidgets.QWidget):
 
 # the two curved arrows top right of the cube: anticlockwise above,
 # its head pointing left, clockwise below, its head pointing down
-Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(54.0, 75.0)
-Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(36.0, 15.0)
+for _name, _ends in Viewport.ROLL_ARROWS.items():
+    Viewport.CUBE_BUTTONS[_name] = Viewport._roll_arrow(*_ends)
 
 # the navigation bar under the cube's menu arrow, top to bottom
 def _circle(cx: float, cy: float, r: float, start: float = 0.0,

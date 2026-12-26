@@ -128,6 +128,54 @@ pump()
 check("a right-drag orbit is a turntable", level(), frame())
 
 print()
+print("a SpaceMouse keeps its roll")
+vp.set_view("iso")
+vp.finish_animation()
+pump()
+looking = frame()[0]
+vp.apply_spacemouse(0, 0, 0, 0, 0.8, 0)
+pump()
+turned = frame()[0]
+check("rolled, with the turntable on", vp.turntable_wanted()
+      and not level(1e-3), frame())
+check("about the way it looks", max(abs(a - b) for a, b in
+                                    zip(looking, turned)) < 1e-6,
+      (looking, turned))
+QTest.mousePress(vp, QtCore.Qt.RightButton, QtCore.Qt.NoModifier, middle)
+QTest.mouseMove(vp, middle + QtCore.QPoint(20, 0))
+pump(1)
+QTest.mouseRelease(vp, QtCore.Qt.RightButton, QtCore.Qt.NoModifier,
+                   middle + QtCore.QPoint(20, 0))
+pump()
+check("the mouse stands it up again", level(), frame())
+vp.set_view("top")
+vp.finish_animation()
+pump()
+looking = frame()[0]
+vp.apply_spacemouse(0, 0, 0, 0.8, 0, 0)
+pump()
+check("and it tips past looking straight down", frame()[0][2]
+      > looking[2] + 1e-5, (looking, frame()[0]))
+
+print()
+print("taking hold of a view that stands straight already")
+vp.set_view("iso")
+vp.finish_animation()
+pump()
+drawn = []
+real = vp.redraw
+vp.redraw = lambda *a, **k: (drawn.append(1), real(*a, **k))[1]
+vp._start_orbit(middle)
+check("does not draw it again", not drawn, len(drawn))
+eye, centre, up, scale, _o = vp.camera_state()
+vp._set_camera(eye, centre, (0.3, 0.4, 0.2), scale)
+drawn.clear()
+vp._start_orbit(middle)
+check("one that leans is stood up and drawn", level() and drawn,
+      (frame(), len(drawn)))
+del vp.redraw
+
+print()
 print("free is unchanged")
 prefs.prefs().orbit = prefs.ORBIT_FREE
 check("the view sees free again", not vp.turntable_wanted())

@@ -669,6 +669,9 @@ RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
     color: {text_dim};
     font-size: 12px;
 }}
+#RibbonTabStrip[close="true"] #RibbonTabButton {{
+    padding: 6px 7px 5px 7px;
+}}
 #RibbonTabButton:hover {{
     color: {text};
     background: {panel_alt};
@@ -712,7 +715,7 @@ RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
     background: transparent;
     border: 1px solid transparent;
     border-radius: 3px;
-    padding: 4px 6px;
+    padding: 4px 4px;
     color: {text};
     text-align: center;
 }}
@@ -732,7 +735,7 @@ RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
     background: transparent;
     border: 1px solid transparent;
     border-radius: 3px;
-    padding: 2px 8px 2px 4px;
+    padding: 2px 5px 2px 3px;
     color: {text};
     text-align: left;
 }}

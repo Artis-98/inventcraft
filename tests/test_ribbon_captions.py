@@ -1,0 +1,68 @@
+"""The sketch's drawing tools are captioned as Inventor's are, Circle and
+not Circle Center Point, and its constraints are a grid of icons that still
+say their names; with only the few of the Simple level they are in words.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import harness  # noqa: E402,F401
+
+from PySide6 import QtWidgets                                       # noqa: E402
+
+from inventcraft.core import levels, prefs                          # noqa: E402
+from inventcraft.ui.main_window import MainWindow                   # noqa: E402
+
+FAILS = []
+
+
+def check(name, cond, extra=""):
+    print(("  PASS  " if cond else "  FAIL  ") + name
+          + (("  " + str(extra)) if extra and not cond else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+prefs.prefs().level = levels.EXPERT
+win = MainWindow()
+win.show()
+win.new_document(prompt=False)
+win.start_sketch_on_plane("XY")
+for _ in range(20):
+    app.processEvents()
+
+button = win.circle_button
+check("a drawing tool is one word", button.text() == "Circle", button.text())
+check("  its tip has the variant", button.toolTip() == "Circle - Center Point",
+      button.toolTip())
+button.set_current("circle_3pt")
+check("  the one picked last", button.text() == "Circle"
+      and button.toolTip() == "Circle - Three Point", button.toolTip())
+button.set_current("ellipse")
+check("  and no dash with nothing after it", button.toolTip() == "Ellipse",
+      button.toolTip())
+check("the start of a sketch still says which",
+      "\n" in win.sketch_button.text(), win.sketch_button.text())
+
+tab = win.ribbon.tab("Sketch")
+panel = tab.panel("Constrain")
+tab.resize(6000, tab.height())
+tab.fit()
+check("with all the room there is, the constraints are icons", panel.compact)
+check("  and the other groups are in words",
+      not tab.panel("Modify").compact)
+check("  each says its name on hover", all(
+    b.toolTip() for b in panel.small_buttons()))
+pictures = [b.icon().pixmap(17, 17).toImage() for b in panel.small_buttons()]
+check("  and no two look the same", all(
+    a != b for i, a in enumerate(pictures) for b in pictures[:i]))
+panel.leave_out(lambda name: levels.shows(
+    levels.SIMPLE, "Sketch/Constrain/" + name))
+tab.fit()
+check("with only the Simple level's they are in words", not panel.compact)
+
+print()
+print("all passed" if not FAILS else "FAILED: %s" % FAILS)
+sys.exit(1 if FAILS else 0)

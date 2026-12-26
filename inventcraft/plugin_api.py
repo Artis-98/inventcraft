@@ -166,6 +166,11 @@ class Builder:
     tab: str = PLUGINS_TAB
     panel: str = ""
     plugin: str = ""                    # filled in when it is added
+    # a place on InventCraft's own ribbon instead: "sheet-metal/create" for
+    # a button on that panel, "sheet-metal/create/flange" for the list
+    # under that button's arrow. See core/ribbon_places.py for them all.
+    # The Plugins tab has it when the place is not on show.
+    place: str = ""
 
     frame_plan: Optional[Callable] = None
     frame_apply: Optional[Callable] = None
@@ -214,15 +219,30 @@ class Command:
     title: str
     run: Callable[["Context"], Any]
     description: str = ""
-    icon: str = "settings"
+    icon: str = "document_settings"
     tab: str = PLUGINS_TAB
     panel: str = ""
     plugin: str = ""
+    # a place on InventCraft's own ribbon instead: "sheet-metal/create" for
+    # a button on that panel, "sheet-metal/create/flange" for the list
+    # under that button's arrow. See core/ribbon_places.py for them all.
+    # The Plugins tab has it when the place is not on show.
+    place: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "title": self.title,
                 "description": self.description, "plugin": self.plugin,
                 "tab": self.tab}
+
+
+def ribbon_places() -> List[str]:
+    """Every ``place`` a builder or command may ask for: the panels, and
+    the buttons that can carry a list under their arrow."""
+    from .core import ribbon_places as places
+    out = []
+    for panel, (_tab, _title, buttons) in places.PANELS.items():
+        out += [panel] + ["%s/%s" % (panel, b) for b in buttons]
+    return out
 
 
 def frame_profile(family: str, size: str) -> Dict[str, float]:
@@ -429,6 +449,12 @@ class PluginAPI:
             item.icon = os.path.join(self.folder, item.icon)
         if not item.panel:
             item.panel = self.name
+        if getattr(item, "place", ""):
+            from .core import ribbon_places
+            if ribbon_places.read(item.place) is None:
+                raise ValueError(
+                    "%s asks for the place %r, which InventCraft does not "
+                    "have; the guide lists them" % (item.title, item.place))
 
     def add_builder(self, builder: Builder) -> Builder:
         self._own(builder)
