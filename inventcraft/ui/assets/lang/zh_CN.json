@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Set the document aside: it stays open in its tab": "将文档放到一边：它仍在其选项卡中打开",
+"Close the document": "关闭文档",
 "The ways to orbit": "旋转方式",
 "Constrained Orbit": "受约束的动态观察",
 "Rotate at Angle": "按角度旋转",

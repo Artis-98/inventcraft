@@ -1,6 +1,8 @@
 {
   "name": "Čeština",
   "strings": {
+"Set the document aside: it stays open in its tab": "Odložit dokument: zůstane otevřený na své kartě",
+"Close the document": "Zavřít dokument",
 "The ways to orbit": "Způsoby otáčení",
 "Constrained Orbit": "Omezená orbita",
 "Rotate at Angle": "Otočit o úhel",

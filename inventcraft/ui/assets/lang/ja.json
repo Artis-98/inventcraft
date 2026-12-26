@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"Set the document aside: it stays open in its tab": "ドキュメントを脇に置く: タブで開いたままになります",
+"Close the document": "ドキュメントを閉じる",
 "The ways to orbit": "オービットの種類",
 "Constrained Orbit": "拘束付きオービット",
 "Rotate at Angle": "角度を指定して回転",

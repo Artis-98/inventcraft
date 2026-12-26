@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+"Set the document aside: it stays open in its tab": "Dokument beiseitelegen: Es bleibt in seiner Registerkarte geöffnet",
+"Close the document": "Dokument schließen",
 "The ways to orbit": "Arten des Orbits",
 "Constrained Orbit": "Abhängiger Orbit",
 "Rotate at Angle": "Um Winkel drehen",

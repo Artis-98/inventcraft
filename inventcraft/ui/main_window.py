@@ -492,6 +492,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.addWidget(self.sheet_canvas)
 
         self.doc_tabs = doctabs.DocumentTabs(self)
+        # and this document's own buttons, in the corner of its view
+        from .docbuttons import DocumentButtons
+        self.doc_buttons = DocumentButtons(self.stack)
+        self.doc_buttons.aside_requested.connect(
+            lambda: self._tab_selected(doctabs.HOME))
+        self.doc_buttons.close_requested.connect(
+            lambda: self.close_entry(self.session.active))
+        self.stack.currentChanged.connect(
+            lambda _=0: self.doc_buttons.show_over(not self.on_start_page))
 
         self._closing_for_update = False
         self.updater = updater.UpdateController(self)

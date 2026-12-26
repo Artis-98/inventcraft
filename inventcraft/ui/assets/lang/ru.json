@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"Set the document aside: it stays open in its tab": "Убрать документ: он останется открытым на своей вкладке",
+"Close the document": "Закрыть документ",
 "The ways to orbit": "Способы вращения",
 "Constrained Orbit": "Зависимая орбита",
 "Rotate at Angle": "Поворот на угол",

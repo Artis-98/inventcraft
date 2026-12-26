@@ -1,6 +1,8 @@
 {
 "name": "Polski",
 "strings": {
+"Set the document aside: it stays open in its tab": "Odłóż dokument: pozostanie otwarty na swojej karcie",
+"Close the document": "Zamknij dokument",
 "The ways to orbit": "Sposoby orbitowania",
 "Constrained Orbit": "Orbita wiązana",
 "Rotate at Angle": "Obróć o kąt",

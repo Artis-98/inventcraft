@@ -2054,7 +2054,8 @@ class Viewport(QtWidgets.QWidget):
     # shows over this window, and found by where they were put rather than
     # by picking.
 
-    CUBE_CENTRE = (66, 66)     # in points from the top right, as the cube
+    # low enough for the document's own buttons over it (docbuttons)
+    CUBE_CENTRE = (66, 82)     # in points from the top right, as the cube
     ROLL_RADIUS = 56.0
 
     @staticmethod
@@ -2088,23 +2089,23 @@ class Viewport(QtWidgets.QWidget):
     # points about the middle and whether it closes)
     CUBE_BUTTONS = {
         # with its chimney and its door
-        "home": ((114, 22), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
+        "home": ((114, 38), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
                                (6.0, 8.0), (6.0, 3.3), (9.5, 0.0),
                                (7.0, 0.0), (7.0, -8.0), (2.2, -8.0),
                                (2.2, -2.5), (-2.2, -2.5), (-2.2, -8.0),
                                (-7.0, -8.0), (-7.0, 0.0), (-9.5, 0.0)),
                               True),)),
-        "menu": ((24, 110), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
+        "menu": ((24, 126), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
                               True),
                              (((-5.5, 4.5), (5.5, 4.5), (5.5, 3.0),
                                (-5.5, 3.0)), True))),
-        "face_up": ((66, 26), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
+        "face_up": ((66, 42), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
                                 True),)),
-        "face_down": ((66, 106), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
+        "face_down": ((66, 122), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
                                    True),)),
-        "face_left": ((106, 66), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
+        "face_left": ((106, 82), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
                                    True),)),
-        "face_right": ((26, 66), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
+        "face_right": ((26, 82), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
                                    True),)),
     }
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
@@ -6684,7 +6685,7 @@ def _circle(cx: float, cy: float, r: float, start: float = 0.0,
                  for i in range(steps + 1))
 
 
-_NAV_X, _NAV_TOP, _NAV_STEP = 24, 150, 30
+_NAV_X, _NAV_TOP, _NAV_STEP = 24, 166, 30
 # how tall the little arrow under Orbit is, which the ones below make room for
 _NAV_MORE = 12
 
