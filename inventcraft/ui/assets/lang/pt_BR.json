@@ -4410,6 +4410,20 @@
 "Zoom All: everything in view": "Zoom tudo: tudo à vista",
 "Size of text and buttons": "Tamanho do texto e dos botões",
 "The new size shows once InventCraft restarts.": "O novo tamanho aparece quando o InventCraft for reiniciado.",
-"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Aumenta tudo na janela, para não forçar a vista. Tamanhos grandes demais para esta tela não são oferecidos."
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Aumenta tudo na janela, para não forçar a vista. Tamanhos grandes demais para esta tela não são oferecidos.",
+"Quick Setup": "Configuração rápida",
+"Quick Setup...": "Configuração rápida...",
+"Try the mouse on this part, and change whatever feels wrong. Everything here is in Application Options too, any time.": "Experimente o mouse nesta peça e mude o que não parecer certo. Tudo também está nas opções do aplicativo, a qualquer momento.",
+"Hold F4 to orbit, F2 to pan or F3 to zoom with the left button. F6 is the home view, Home fits everything.": "Segure F4 para orbitar, F2 para deslocar ou F3 para dar zoom com o botão esquerdo. F6 é a vista inicial, Home enquadra tudo.",
+"InventCraft restarts to show the new look.": "O InventCraft reinicia para mostrar a nova aparência.",
+"Leave everything as it was": "Deixar tudo como estava",
+"Done and Restart": "Concluir e reiniciar",
+"Turn it": "Gire",
+"Slide it": "Deslize",
+"CAD mouse": "Mouse CAD",
+"Turn the wheel": "Gire a roda",
+"Push, twist and tilt the cap": "Empurre, gire e incline o manípulo",
+"None found": "Nenhum encontrado",
+"Window": "Janela"
 }
 }

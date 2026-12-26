@@ -4410,6 +4410,20 @@
 "Zoom All: everything in view": "Zoom tout : tout dans la vue",
 "Size of text and buttons": "Taille du texte et des boutons",
 "The new size shows once InventCraft restarts.": "La nouvelle taille apparaît au redémarrage d'InventCraft.",
-"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Agrandit tout dans la fenêtre, pour ne pas se fatiguer les yeux. Les tailles trop grandes pour cet écran ne sont pas proposées."
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Agrandit tout dans la fenêtre, pour ne pas se fatiguer les yeux. Les tailles trop grandes pour cet écran ne sont pas proposées.",
+"Quick Setup": "Réglage rapide",
+"Quick Setup...": "Réglage rapide...",
+"Try the mouse on this part, and change whatever feels wrong. Everything here is in Application Options too, any time.": "Essayez la souris sur cette pièce et changez ce qui ne vous convient pas. Tout se retrouve aussi dans les options de l'application, à tout moment.",
+"Hold F4 to orbit, F2 to pan or F3 to zoom with the left button. F6 is the home view, Home fits everything.": "Maintenez F4 pour tourner, F2 pour déplacer ou F3 pour zoomer avec le bouton gauche. F6 est la vue de départ, Origine montre tout.",
+"InventCraft restarts to show the new look.": "InventCraft redémarre pour afficher la nouvelle apparence.",
+"Leave everything as it was": "Tout laisser comme avant",
+"Done and Restart": "Terminer et redémarrer",
+"Turn it": "Tournez-la",
+"Slide it": "Déplacez-la",
+"CAD mouse": "Souris CAO",
+"Turn the wheel": "Tournez la molette",
+"Push, twist and tilt the cap": "Poussez, tournez et inclinez le capuchon",
+"None found": "Aucune trouvée",
+"Window": "Fenêtre"
 }
 }

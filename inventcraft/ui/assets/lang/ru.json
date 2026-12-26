@@ -4410,6 +4410,20 @@
 "Zoom All: everything in view": "Показать всё: всё в поле зрения",
 "Size of text and buttons": "Размер текста и кнопок",
 "The new size shows once InventCraft restarts.": "Новый размер появится после перезапуска InventCraft.",
-"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Увеличивает всё в окне, чтобы не напрягать глаза. Размеры, слишком большие для этого экрана, не предлагаются."
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Увеличивает всё в окне, чтобы не напрягать глаза. Размеры, слишком большие для этого экрана, не предлагаются.",
+"Quick Setup": "Быстрая настройка",
+"Quick Setup...": "Быстрая настройка...",
+"Try the mouse on this part, and change whatever feels wrong. Everything here is in Application Options too, any time.": "Попробуйте мышь на этой детали и измените то, что неудобно. Всё это в любое время есть и в параметрах приложения.",
+"Hold F4 to orbit, F2 to pan or F3 to zoom with the left button. F6 is the home view, Home fits everything.": "Удерживайте F4 для вращения, F2 для сдвига или F3 для масштаба левой кнопкой. F6 возвращает исходный вид, Home показывает всё.",
+"InventCraft restarts to show the new look.": "InventCraft перезапустится, чтобы показать новый вид.",
+"Leave everything as it was": "Оставить всё как было",
+"Done and Restart": "Готово и перезапустить",
+"Turn it": "Поверните",
+"Slide it": "Сдвиньте",
+"CAD mouse": "CAD-мышь",
+"Turn the wheel": "Покрутите колесо",
+"Push, twist and tilt the cap": "Нажимайте, поворачивайте и наклоняйте колпачок",
+"None found": "Не найдена",
+"Window": "Окно"
 }
 }

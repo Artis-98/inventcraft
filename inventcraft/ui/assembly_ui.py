@@ -3322,7 +3322,9 @@ class AssemblyController(QtCore.QObject):
         self.host.status_message.setStyleSheet(
             "color: %s;" % C.error if occurrence.error else "")
         self.host.status_message.setText(occurrence.summary())
-        self.show_components(keep_camera=True)
+        if not self.viewport.mark_components(
+                self.browser.selected_occurrence_ids()):
+            self.show_components(keep_camera=True)
         # the material pickers aim at whatever component is selected, so
         # they have to be told when that changes
         self._sync_material_bar()

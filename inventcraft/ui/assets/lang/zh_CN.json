@@ -4410,6 +4410,20 @@
 "Zoom All: everything in view": "全部缩放：显示全部内容",
 "Size of text and buttons": "文字和按钮大小",
 "The new size shows once InventCraft restarts.": "重新启动 InventCraft 后显示新的大小。",
-"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "放大窗口中的所有内容，让眼睛更轻松。不提供对此屏幕过大的尺寸。"
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "放大窗口中的所有内容，让眼睛更轻松。不提供对此屏幕过大的尺寸。",
+"Quick Setup": "快速设置",
+"Quick Setup...": "快速设置...",
+"Try the mouse on this part, and change whatever feels wrong. Everything here is in Application Options too, any time.": "用这个零件试试鼠标，不顺手的地方都可以改。这里的所有内容随时也可以在应用程序选项中找到。",
+"Hold F4 to orbit, F2 to pan or F3 to zoom with the left button. F6 is the home view, Home fits everything.": "按住 F4 旋转、F2 平移或 F3 缩放，并使用左键。F6 是主视图，Home 显示全部。",
+"InventCraft restarts to show the new look.": "InventCraft 将重新启动以显示新的外观。",
+"Leave everything as it was": "保持原样",
+"Done and Restart": "完成并重新启动",
+"Turn it": "旋转",
+"Slide it": "平移",
+"CAD mouse": "CAD 鼠标",
+"Turn the wheel": "转动滚轮",
+"Push, twist and tilt the cap": "推、转动并倾斜控制帽",
+"None found": "未找到",
+"Window": "窗口"
 }
 }

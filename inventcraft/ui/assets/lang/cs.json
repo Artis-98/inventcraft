@@ -4410,6 +4410,20 @@
     "Zoom All: everything in view": "Zobrazit vše: celý model v pohledu",
     "Size of text and buttons": "Velikost textu a tlačítek",
     "The new size shows once InventCraft restarts.": "Nová velikost se projeví po restartu InventCraftu.",
-    "Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Zvětší vše v okně, aby se oči nemusely namáhat. Velikosti příliš velké pro tuto obrazovku se nenabízejí."
+    "Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Zvětší vše v okně, aby se oči nemusely namáhat. Velikosti příliš velké pro tuto obrazovku se nenabízejí.",
+    "Quick Setup": "Rychlé nastavení",
+    "Quick Setup...": "Rychlé nastavení...",
+    "Try the mouse on this part, and change whatever feels wrong. Everything here is in Application Options too, any time.": "Vyzkoušejte myš na tomto dílu a změňte, co vám nesedí. Vše najdete kdykoli také v možnostech aplikace.",
+    "Hold F4 to orbit, F2 to pan or F3 to zoom with the left button. F6 is the home view, Home fits everything.": "Podržte F4 pro otáčení, F2 pro posun nebo F3 pro přiblížení levým tlačítkem. F6 je výchozí pohled, Home ukáže vše.",
+    "InventCraft restarts to show the new look.": "InventCraft se restartuje, aby ukázal nový vzhled.",
+    "Leave everything as it was": "Nechat vše, jak bylo",
+    "Done and Restart": "Hotovo a restartovat",
+    "Turn it": "Otočte jím",
+    "Slide it": "Posuňte jej",
+    "CAD mouse": "CAD myš",
+    "Turn the wheel": "Otočte kolečkem",
+    "Push, twist and tilt the cap": "Tlačte, otáčejte a naklánějte hlavici",
+    "None found": "Nenalezena",
+    "Window": "Okno"
   }
 }

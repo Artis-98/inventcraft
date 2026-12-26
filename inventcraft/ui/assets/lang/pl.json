@@ -4410,6 +4410,20 @@
 "Zoom All: everything in view": "Pokaż wszystko: cały model w widoku",
 "Size of text and buttons": "Rozmiar tekstu i przycisków",
 "The new size shows once InventCraft restarts.": "Nowy rozmiar pojawi się po ponownym uruchomieniu InventCraft.",
-"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Powiększa wszystko w oknie, żeby nie męczyć oczu. Rozmiary za duże dla tego ekranu nie są dostępne."
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Powiększa wszystko w oknie, żeby nie męczyć oczu. Rozmiary za duże dla tego ekranu nie są dostępne.",
+"Quick Setup": "Szybka konfiguracja",
+"Quick Setup...": "Szybka konfiguracja...",
+"Try the mouse on this part, and change whatever feels wrong. Everything here is in Application Options too, any time.": "Wypróbuj mysz na tej części i zmień to, co jest niewygodne. Wszystko znajdziesz też w opcjach aplikacji, w każdej chwili.",
+"Hold F4 to orbit, F2 to pan or F3 to zoom with the left button. F6 is the home view, Home fits everything.": "Przytrzymaj F4, aby obracać, F2, aby przesuwać, lub F3, aby powiększać lewym przyciskiem. F6 to widok początkowy, Home pokazuje wszystko.",
+"InventCraft restarts to show the new look.": "InventCraft uruchomi się ponownie, aby pokazać nowy wygląd.",
+"Leave everything as it was": "Zostaw wszystko bez zmian",
+"Done and Restart": "Gotowe i uruchom ponownie",
+"Turn it": "Obróć",
+"Slide it": "Przesuń",
+"CAD mouse": "Mysz CAD",
+"Turn the wheel": "Obróć kółko",
+"Push, twist and tilt the cap": "Naciśnij, skręć i przechyl gałkę",
+"None found": "Nie znaleziono",
+"Window": "Okno"
 }
 }

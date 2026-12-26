@@ -405,6 +405,8 @@ class Viewport(QtWidgets.QWidget):
         self._faded: Dict[int, Tuple] = {}
         # components drawn as context only: seen, never picked
         self._component_locked: set = set()
+        # the picked ones, their edges in the accent colour
+        self._component_marked: set = set()
         self._origin_ais: List[AIS_InteractiveObject] = []
         self._sketch_axes: List[AIS_InteractiveObject] = []
         self._overlay: List[AIS_InteractiveObject] = []
@@ -1416,6 +1418,8 @@ class Viewport(QtWidgets.QWidget):
                 # it straight back up.
                 self._component_locked.add(int(item["id"]))
             self._component_ais[int(item["id"])] = ais
+            if item.get("highlight"):
+                self._component_marked.add(int(item["id"]))
             if looks:
                 self._component_looks[int(item["id"])] = looks
 
@@ -1508,6 +1512,28 @@ class Viewport(QtWidgets.QWidget):
         self._part_cuts = {}
         self._component_wires = set()
         self._component_locked = set()
+        self._component_marked = set()
+
+    def mark_components(self, occurrence_ids) -> bool:
+        """The picked components' edges in the accent colour, the others'
+        back in their own, and nothing drawn anew.  Picking a part used to
+        show the whole assembly again for this: a second and a half on a
+        machine of seventy.  False with no components on screen."""
+        if not self._ready or not self._component_ais:
+            return False
+        wanted = {int(i) for i in occurrence_ids} & set(self._component_ais)
+        for oid in wanted ^ self._component_marked:
+            ais = self._component_ais.get(oid)
+            if ais is None or oid in self._component_wires:
+                continue
+            on = oid in wanted
+            aspect = ais.Attributes().FaceBoundaryAspect()
+            aspect.SetColor(_col(C.accent if on else C.material_edge))
+            aspect.SetWidth(2.4 if on else EDGE_WIDTH)
+            ais.SynchronizeAspects()
+        self._component_marked = wanted
+        self.request_frame()
+        return True
 
     @property
     def has_components(self) -> bool:
