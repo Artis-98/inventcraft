@@ -196,6 +196,49 @@ def cuts(sketch, eid) -> List[Tuple[float, int]]:
     return found
 
 
+def limits(sketch, eid) -> List[Tuple[float, int]]:
+    """What a trim stops at: what cuts the entity, or with nothing cutting
+    it, the lines that would if they ran on, as Inventor has it."""
+    found = cuts(sketch, eid)
+    if found:
+        return found
+    ent = sketch.entities[eid]
+    length = _length(sketch, eid)
+    margin = EPS / max(length, EPS)
+    for other, it in sketch.entities.items():
+        if other == eid or it.kind != "line":
+            continue
+        ahead = run_on(sketch, _line(sketch, other))
+        if ent.kind == "line":
+            hits = _line_line(_line(sketch, eid), ahead)
+        else:
+            centre, r = _circle(sketch, eid)
+            hits = [p for p in _line_circle(ahead, centre, r)
+                    if _on_arc(sketch, eid, p)]
+        for p in hits:
+            t = _param(sketch, eid, p)
+            if ent.kind != "circle" and not margin < t < 1 - margin:
+                continue
+            if all(abs(t - s) > margin for s, _o in found):
+                found.append((t, other))
+    found.sort()
+    return found
+
+
+def run_on(sketch, line):
+    """A line lengthened both ways, past everything in the sketch."""
+    (ax, ay), (bx, by) = line
+    length = math.hypot(bx - ax, by - ay)
+    if length < 1e-12:
+        return line
+    reach = 1.0 + 2.0 * max((math.hypot(p.x - ax, p.y - ay)
+                             for p in sketch.points.values()), default=0.0)
+    reach += 4.0 * max((abs(e.radius) for e in sketch.entities.values()
+                        if e.kind in ("circle", "arc")), default=0.0)
+    ux, uy = (bx - ax) / length * reach, (by - ay) / length * reach
+    return (ax - ux, ay - uy), (bx + ux, by + uy)
+
+
 def _length(sketch, eid) -> float:
     ent = sketch.entities[eid]
     if ent.kind == "line":
@@ -256,7 +299,7 @@ def trim(sketch, eid: int, click: Point) -> bool:
     if ent.kind not in ("line", "arc", "circle"):
         sketch.remove_entity(eid)
         return True
-    found = cuts(sketch, eid)
+    found = limits(sketch, eid)
     if ent.kind == "circle":
         return _trim_circle(sketch, eid, click, found)
     if not found:
@@ -288,7 +331,8 @@ def trim(sketch, eid: int, click: Point) -> bool:
         # a piece out of the middle: the entity keeps its start and runs
         # to the first cut, and a new one from the second cut takes its end
         far = _at(sketch, eid, hi)
-        twin = _split_off(sketch, eid, far, b)
+        # the two pieces go their own ways, as Inventor leaves them
+        twin = _split_off(sketch, eid, far, b, tied=False)
         _hold(sketch, sketch.entities[twin].points[-2 if ent.kind == "arc"
                                                   else 0], twin, hi_by)
         _move_end(sketch, eid, 1, lo, lo_by)
@@ -301,7 +345,7 @@ def piece(sketch, eid: int, click: Point) -> List[Point]:
     ent = sketch.entities.get(eid)
     if ent is None or ent.kind not in ("line", "arc", "circle"):
         return sketch.entity_polyline(eid, 48) if ent is not None else []
-    found = cuts(sketch, eid)
+    found = limits(sketch, eid)
     if ent.kind == "circle":
         if len(found) < 2:
             return sketch.entity_polyline(eid, 64)
@@ -338,7 +382,8 @@ def _move_end(sketch, eid: int, end: int, t: float, cutter) -> None:
         _hold(sketch, pid, eid, cutter)
 
 
-def _split_off(sketch, eid: int, start: Point, end_pid: int) -> int:
+def _split_off(sketch, eid: int, start: Point, end_pid: int,
+               tied: bool = True) -> int:
     """A copy of a line or an arc from ``start`` to the point ``end_pid``,
     standing where the original did."""
     from .sketch import Entity
@@ -351,7 +396,8 @@ def _split_off(sketch, eid: int, start: Point, end_pid: int) -> int:
         for c in list(sketch.constraints.values()):
             if c.kind in ("horizontal", "vertical") and c.entities == [eid]:
                 sketch.add_constraint(c.kind, entities=[new_id])
-        sketch.add_constraint("collinear", entities=[eid, new_id])
+        if tied:
+            sketch.add_constraint("collinear", entities=[eid, new_id])
     else:
         centre = ent.points[0]
         sketch.entities[new_id] = Entity(new_id, "arc", [centre, pid, end_pid],

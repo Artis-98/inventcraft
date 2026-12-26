@@ -3433,7 +3433,12 @@ class SketchEditor(QtCore.QObject):
         eid, _pid = self._curve_at(point)
         if eid is None:
             return
-        if not sketchedit.extend(self.sketch, eid, point):
+        try:
+            reached = sketchedit.extend(self.sketch, eid, point)
+        except ValueError as exc:
+            self._complain(str(exc))
+            return
+        if not reached:
             self._complain("There is nothing for that end to reach.")
             return
         self._trim_piece = None
@@ -3544,6 +3549,7 @@ class SketchEditor(QtCore.QObject):
     def _preview_offset_copy(self, chain, closed, layout, colour) -> None:
         s = self.sketch
         joints, radii = layout["joints"], layout["radii"]
+        chain = layout["chain"]
         if not joints:
             centre = s.points[s.entities[chain[0][0]].points[0]].as_tuple()
             self._preview_circle(centre, radii[0], colour)

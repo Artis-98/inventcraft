@@ -2193,6 +2193,17 @@ class Sketch:
         pieces = [self._run_piece(eid, forward) for eid, forward in chain]
         if not pieces:
             return None
+        # a rounded corner taken in past its own radius is gone from the
+        # copy, and the two sides it joined meet there instead
+        gone = [p["kind"] == "arc" and p["r"]
+                - (d if p["ccw"] else -d) <= 1e-6 for p in pieces]
+        lost = set()
+        if any(gone) and len(pieces) - sum(gone) > 1 and (
+                closed or not (gone[0] or gone[-1])):
+            kept = [k for k in range(len(pieces)) if not gone[k]]
+            lost = {n for n, k in enumerate(kept) if gone[k - 1]}
+            chain = [chain[k] for k in kept]
+            pieces = [pieces[k] for k in kept]
         radii: List[Optional[float]] = []
         for piece in pieces:
             if piece["kind"] == "arc":
@@ -2203,7 +2214,8 @@ class Sketch:
             else:
                 radii.append(None)
         if len(pieces) == 1 and "t0" not in pieces[0]:
-            return {"joints": [], "radii": radii}       # a whole circle
+            return {"joints": [], "radii": radii,       # a whole circle
+                    "chain": chain}
 
         joints: List[Tuple[float, float]] = []
         count = len(pieces)
@@ -2219,10 +2231,12 @@ class Sketch:
             na = _left_normal(before, corner)
             nb = _left_normal(here, corner)
             plain = (corner[0] + d * na[0], corner[1] + d * na[1])
-            if na[0] * nb[0] + na[1] * nb[1] > 1.0 - 1e-9:
+            if k not in lost and na[0] * nb[0] + na[1] * nb[1] > 1.0 - 1e-9:
                 joints.append(plain)        # a smooth joint stays smooth
                 continue
             hit = _crossing(_moved(before, d), _moved(here, d), plain)
+            if hit is None and k in lost:
+                return None
             joints.append(hit if hit is not None else plain)
         if not closed:
             last = pieces[-1]
@@ -2243,7 +2257,7 @@ class Sketch:
                 after = _sweep(piece, a, b)
                 if after is None or abs(after - before) > math.pi * 0.999:
                     return None
-        return {"joints": joints, "radii": radii}
+        return {"joints": joints, "radii": radii, "chain": chain}
 
     def add_offset(self, chain: Sequence[Tuple[int, bool]], closed: bool,
                    d: float, both: bool = False) -> Optional[Dict[str, Any]]:
@@ -2274,6 +2288,7 @@ class Sketch:
         layout = self.offset_layout(chain, closed, d)
         if layout is None:
             return None
+        chain = layout["chain"]
         first = self.entities[chain[0][0]]
         construction = first.construction
         signs = [-1.0 if forward else 1.0 for _, forward in chain]
