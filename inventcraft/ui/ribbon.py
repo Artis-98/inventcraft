@@ -1147,6 +1147,9 @@ class Ribbon(QtWidgets.QWidget):
         # Row 1: the quick access toolbar, on its own line above the tabs,
         # which is where Inventor puts it.
         self.qat_bar = QtWidgets.QWidget(self)
+        # the row that is the window's title bar: this one, or the plain one
+        # over it (put_tools_below)
+        self.title_bar = self.qat_bar
         self.qat_bar.setObjectName("RibbonQat")
         # tall enough for the material pickers that sit on it; at 26 the
         # combo boxes were cut off half way up
@@ -1223,6 +1226,18 @@ class Ribbon(QtWidgets.QWidget):
         self._right_widgets: List[QtWidgets.QWidget] = []
         qat_layout.addWidget(self.window_buttons)
         self.window_buttons.setVisible(False)
+
+        # a title bar of its own, for who wants the buttons under it
+        self._plain_title = QtWidgets.QWidget(self)
+        self._plain_title.setObjectName("RibbonTitle")
+        self._plain_title.setFixedHeight(32)
+        plain = QtWidgets.QHBoxLayout(self._plain_title)
+        plain.setContentsMargins(7, 0, 0, 0)
+        plain.setSpacing(2)
+        plain.addStretch(1)
+        self._plain_title.setVisible(False)
+        self._plain_title.installEventFilter(self)
+        root.addWidget(self._plain_title)
 
         root.addWidget(self.qat_bar)
 
@@ -1545,10 +1560,27 @@ class Ribbon(QtWidgets.QWidget):
         """The title row's own minimise, maximise and close, when it is
         the window's title bar."""
         self.window_buttons.setVisible(on)
+        on = on and self.title_bar is self.qat_bar
         self.qat_bar.layout().setContentsMargins(7, 0 if on else 2,
                                                  0 if on else 8,
                                                  0 if on else 2)
         self._place_title()
+
+    def put_tools_below(self, below: bool) -> None:
+        """The mark, the title and the window buttons in a title bar of
+        their own, with everything else in the row under it; or all in one
+        row, as in Inventor."""
+        bar = self._plain_title if below else self.qat_bar
+        if bar is self.title_bar:
+            return
+        shown = not self.window_buttons.isHidden()
+        self.title_bar = bar
+        bar.layout().insertWidget(0, self.logo)
+        bar.layout().addWidget(self.window_buttons)
+        self.document_label.setParent(bar)
+        self.document_label.show()
+        self._plain_title.setVisible(below)
+        self.show_window_buttons(shown)
 
     def set_maximised(self, maximised: bool) -> None:
         self.maximise_button.setIcon(
@@ -1557,7 +1589,7 @@ class Ribbon(QtWidgets.QWidget):
             "Restore Down" if maximised else "Maximise")
 
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.qat_bar and event.type() in (
+        if obj is self.title_bar and event.type() in (
                 QtCore.QEvent.Resize, QtCore.QEvent.LayoutRequest):
             # after the row has laid itself out, so the pickers are where
             # they are going to be
@@ -1571,11 +1603,13 @@ class Ribbon(QtWidgets.QWidget):
         where the material pickers reach the middle, centred in the gap
         between them and the window buttons, shortened if it must be.
         """
-        bar = self.qat_bar
+        bar = self.title_bar
         label = self.document_label
         text = getattr(self, "_title_text", label.text())
         metrics = label.fontMetrics()
-        want = metrics.horizontalAdvance(text) + 12
+        # two more than the words and their margins: a width told in whole
+        # pixels can be a hair short of them on a scaled screen
+        want = metrics.horizontalAdvance(text) + 14
         left_end = 0
         for child in bar.findChildren(QtWidgets.QWidget,
                                       options=QtCore.Qt.FindDirectChildrenOnly):
@@ -1586,7 +1620,7 @@ class Ribbon(QtWidgets.QWidget):
         right_start = (self.window_buttons.x() if self.window_buttons.isVisible()
                        else bar.width())
         for child in self._right_widgets:
-            if child.isVisible():
+            if child.isVisible() and child.parentWidget() is bar:
                 right_start = min(right_start, child.x())
         gap_left, gap_right = left_end + 16, right_start - 16
         x = (bar.width() - want) // 2

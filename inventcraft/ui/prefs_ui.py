@@ -11,6 +11,7 @@ has no business travelling inside a file somebody else will open.
 from __future__ import annotations
 
 import os
+import sys
 
 from typing import Dict
 
@@ -465,6 +466,16 @@ class PreferencesDialog(QtWidgets.QDialog):
         cube.addWidget(self.cube_auto_box)
         cube.addStretch(1)
         form.addRow("View cube scale", cube)
+        self.tools_below_box = QtWidgets.QCheckBox(
+            "Buttons in a row under it")
+        self.tools_below_box.setToolTip(
+            "Leaves the title bar free to move the window by. The buttons, "
+            "the material and the search get a row of their own.")
+        self.tools_below_box.setChecked(self.prefs.tools_below)
+        form.addRow("Title bar", self.tools_below_box)
+        # elsewhere the system's own title bar is there, and they are
+        # under it already
+        form.setRowVisible(self.tools_below_box, sys.platform == "win32")
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -956,6 +967,7 @@ class PreferencesDialog(QtWidgets.QDialog):
                                   or core_prefs.ABOUT_MODEL)
         self.prefs.cube_percent = self.cube_spin.value()
         self.prefs.cube_automatic = self.cube_auto_box.isChecked()
+        self.prefs.tools_below = self.tools_below_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()
                                   or core_prefs.MOUSE_RIGHT)
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()

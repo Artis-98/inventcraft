@@ -656,6 +656,10 @@ RibbonPanel .QWidget, RibbonPanel QLabel, #RibbonTabStrip QLabel {{
     border-bottom: 1px solid {border};
 }}
 
+#RibbonTitle {{
+    background: {window};
+}}
+
 #RibbonTabStrip {{
     background: {ribbon_tab};
     border-bottom: 1px solid {ribbon_line};

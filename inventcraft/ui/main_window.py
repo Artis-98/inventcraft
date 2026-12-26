@@ -488,6 +488,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(8000, feedback.flush_queue)
         self.setMenuWidget(self.ribbon)
         self.ribbon.show_window_buttons(self._custom_frame)
+        self._place_tools()
         self.ribbon.minimise_requested.connect(self.showMinimized)
         self.ribbon.maximise_requested.connect(self.toggle_maximised)
         self.ribbon.close_requested.connect(self.close)
@@ -4848,6 +4849,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.recovery.apply_preferences()
         self.apply_shortcuts()
         self._show_trade()              # the level may have changed
+        self._place_tools()
         self.viewport.apply_background()
         self.viewport.sync_cube_size()
         if self.editor.active:
@@ -11855,6 +11857,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------- the title bar
 
+    def _place_tools(self) -> None:
+        """The title bar's buttons where the settings have them."""
+        from ..core import prefs as core_prefs
+        self.ribbon.put_tools_below(
+            self._custom_frame and core_prefs.prefs().tools_below)
+
     def toggle_maximised(self) -> None:
         if self.isMaximized():
             self.showNormal()
@@ -11903,7 +11911,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if x >= w - b:
                 return _frame.HT_TOPRIGHT
             return _frame.HT_TOP
-        bar = self.ribbon.qat_bar
+        bar = self.ribbon.title_bar
         inside = bar.mapFrom(self, pos)
         if bar.rect().contains(inside):
             child = bar.childAt(inside)
