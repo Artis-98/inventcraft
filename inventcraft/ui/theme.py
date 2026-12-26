@@ -70,6 +70,8 @@ LIGHT = {
     # yellow (GitHub #48): a deep gold, to read on a light background
     "sketch_projected": _screen("#b8860b"),
     "sketch_ground": _screen("#23944f"),
+    # the two lines through the origin, from edge to edge of the view
+    "sketch_axis": _screen("#2b333d"),
     "sketch_dim": _screen("#157a53"),
     "sketch_selected": _screen("#d08a00"),
     "sketch_hover": _screen("#14a058"),
@@ -131,6 +133,7 @@ DARK = {
     "sketch_construction": "#8a93a0",
     "sketch_projected": "#e9c15a",
     "sketch_ground": "#67d08a",
+    "sketch_axis": "#aeb7c2",
     "sketch_dim": "#78c8a0",
     "sketch_selected": "#ffcf4d",
     "sketch_hover": "#4ee08a",

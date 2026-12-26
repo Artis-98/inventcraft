@@ -631,10 +631,17 @@ class CamController(QtCore.QObject):
         self.viewport.set_selection_mode("face")
         self.viewport.redraw()
 
+    def _pick_at_rest(self) -> None:
+        """Whole parts on the bed.  This is tidied up on the way into any
+        document, and a part picks by its faces: left on bodies, a face
+        clicked in a part just made or opened could not be sketched on."""
+        self.viewport.set_selection_mode(
+            "face" if self.host.in_part else "solid")
+
     def set_face_picking(self, part_id: Optional[int]) -> None:
         self.face_picking = part_id
         if part_id is None:
-            self.viewport.set_selection_mode("solid")
+            self._pick_at_rest()
             self.draw(keep_camera=False)
             self.viewport.set_view("top")
         else:
@@ -831,7 +838,7 @@ class CamController(QtCore.QObject):
         self.close_dialogs()
         self.tool = mode
         self.viewport.begin_component_tool(mode)
-        self.viewport.set_selection_mode("solid")
+        self._pick_at_rest()
         self.host.sync_cam_tools()
         if mode is None:
             return
@@ -987,7 +994,7 @@ class CamController(QtCore.QObject):
         if self.dialog is dialog:
             self.dialog = None
         self.set_face_picking(None)
-        self.viewport.set_selection_mode("solid")
+        self._pick_at_rest()
         self.viewport.clear_selection()
 
     def close_dialogs(self) -> None:
