@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Symmetrisch - der halbe Winkel auf jeder Seite der Skizze",
+"Asymmetric - an angle each way, each its own": "Asymmetrisch - ein Winkel je Richtung, jeder für sich",
+"%s: both angles must be more than zero": "%s: beide Winkel müssen größer als null sein",
 "Turn about": "Drehen um",
 "The middle of the model": "Die Mitte des Modells",
 "The point under the cursor": "Den Punkt unter dem Cursor",

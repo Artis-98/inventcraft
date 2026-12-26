@@ -1,6 +1,9 @@
 {
   "name": "Čeština",
   "strings": {
+"Symmetric - half the angle each side of the sketch": "Symetricky - polovina úhlu na každou stranu náčrtu",
+"Asymmetric - an angle each way, each its own": "Asymetricky - úhel na každou stranu, každý svůj",
+"%s: both angles must be more than zero": "%s: oba úhly musí být větší než nula",
 "Turn about": "Otáčet kolem",
 "The middle of the model": "Střed modelu",
 "The point under the cursor": "Bod pod kurzorem",

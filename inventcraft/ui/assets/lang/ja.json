@@ -1,6 +1,9 @@
 {
 "name": "日本語",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "対称 - スケッチの両側に角度の半分ずつ",
+"Asymmetric - an angle each way, each its own": "非対称 - それぞれの側に別々の角度",
+"%s: both angles must be more than zero": "%s: 両方の角度は0より大きくなければなりません",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

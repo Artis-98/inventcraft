@@ -1,6 +1,9 @@
 {
 "name": "Français",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Symétrique - la moitié de l'angle de chaque côté de l'esquisse",
+"Asymmetric - an angle each way, each its own": "Asymétrique - un angle de chaque côté, chacun le sien",
+"%s: both angles must be more than zero": "%s : les deux angles doivent être supérieurs à zéro",
 "Turn about": "Tourner autour de",
 "The middle of the model": "Le milieu du modèle",
 "The point under the cursor": "Le point sous le curseur",

@@ -38,7 +38,9 @@ DESCRIPTIONS = {
               "constraints and dimensions, solved by the core solver.",
     "extrude": "A sketch's regions pushed along the sketch normal: join, "
                "cut, intersect or a new solid.",
-    "revolve": "A sketch's regions turned about an axis.",
+    "revolve": "A sketch's regions turned about an axis: extent angle "
+               "(one way), symmetric (half each way) or asymmetric (angle "
+               "one way, angle2 the other).",
     "ucs": "A coordinate system of its own (Inventor's UCS): refs are up to "
            "three picks, the origin, where X goes and the side of Y (each a "
            "sketch point \"$s1.p2\", a corner's @V handle, a work point "
@@ -266,6 +268,7 @@ SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
 # default without a word: "engraved" raised the text it was to cut
 CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
+    "revolve": {"extent": ("angle", "symmetric", "asymmetric")},
     "hole": {"hole_type": ("simple", "counterbore", "countersink", "bearing",
                            "clearance", "tapped", "forming", "insert", "nut"),
              "screw_fit": ("close", "normal", "loose"),

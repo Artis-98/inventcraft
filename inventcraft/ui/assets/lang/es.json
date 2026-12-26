@@ -1,6 +1,9 @@
 {
 "name": "Español",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Simétrico - la mitad del ángulo a cada lado del boceto",
+"Asymmetric - an angle each way, each its own": "Asimétrico - un ángulo a cada lado, cada uno el suyo",
+"%s: both angles must be more than zero": "%s: ambos ángulos deben ser mayores que cero",
 "Turn about": "Girar alrededor de",
 "The middle of the model": "El centro del modelo",
 "The point under the cursor": "El punto bajo el cursor",

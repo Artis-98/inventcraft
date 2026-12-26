@@ -1,6 +1,9 @@
 {
 "name": "Polski",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Symetrycznie - połowa kąta po każdej stronie szkicu",
+"Asymmetric - an angle each way, each its own": "Asymetrycznie - kąt w każdą stronę, każdy własny",
+"%s: both angles must be more than zero": "%s: oba kąty muszą być większe od zera",
 "Turn about": "Obracaj wokół",
 "The middle of the model": "Środek modelu",
 "The point under the cursor": "Punkt pod kursorem",

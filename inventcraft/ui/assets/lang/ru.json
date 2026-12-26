@@ -1,6 +1,9 @@
 {
 "name": "Русский",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Симметрично - половина угла в каждую сторону от эскиза",
+"Asymmetric - an angle each way, each its own": "Асимметрично - свой угол в каждую сторону",
+"%s: both angles must be more than zero": "%s: оба угла должны быть больше нуля",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",

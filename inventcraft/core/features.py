@@ -2915,6 +2915,10 @@ class RevolveFeature(Feature):
     reversed: bool = False
     # off in a file from before sizes that make no sense were refused
     strict: bool = True
+    # angle: one way from the sketch; symmetric: half of it each way;
+    # asymmetric: that much one way and ``angle2`` the other
+    extent: str = "angle"
+    angle2: str = "30"
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -2931,11 +2935,21 @@ class RevolveFeature(Feature):
             profile, plane = resolve_profile(ctx, self.profiles, self.name,
                                              self.sketch_id)
         angle = ctx.evaluate(self.angle, "%s angle" % self.name)
+        # how far behind the sketch it begins
+        behind = 0.0
+        if self.extent == "symmetric":
+            behind = angle / 2.0
+        elif self.extent == "asymmetric":
+            behind = ctx.evaluate(self.angle2, "%s angle B" % self.name)
+            if angle <= 0 or behind <= 0:
+                raise FeatureError("%s: both angles must be more than zero"
+                                   % self.name)
+            angle += behind
         if abs(angle) > 360.0 + 1e-9:
             # the kernel would quietly leave out the whole turns
             _refuse(ctx, self, "the angle cannot be more than 360 degrees")
         if self.reversed:
-            angle = -angle
+            angle, behind = -angle, -behind
 
         # the axis is expressed in the sketch the profile came from
         ids = self.profiles.sketch_ids() or ([self.sketch_id]
@@ -2956,6 +2970,8 @@ class RevolveFeature(Feature):
                 made = surfaces.turned_line(profile, origin, axis_dir, angle)
             except KernelError as exc:
                 raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            if behind:
+                made = kernel.rotate(made, origin, axis_dir, -behind)
             ctx.add_quilt(made, self.body_name)
             return
         try:
@@ -2970,6 +2986,16 @@ class RevolveFeature(Feature):
                                             sketch, plane)
             except Exception:
                 tags = None
+        if behind:
+            # turned back whole, so every face is still the one it was
+            tool = kernel.rotate(tool, origin, axis_dir, -behind)
+            if tags is not None:
+                turned = provenance.FaceTags(tool)
+                if turned.count == tags.count:
+                    turned.tags = {i: set(r) for i, r in tags.tags.items()}
+                    tags = turned
+                else:
+                    tags = None
         _apply_checked(ctx, self, tool, self.operation, name=self.body_name,
                        targets=self.solids, tool_tags=tags)
 
@@ -2992,8 +3018,11 @@ class RevolveFeature(Feature):
     def summary(self) -> str:
         about = (self.axis[len(AXIS_PREFIX):]
                  if self.axis.startswith(AXIS_PREFIX) else self.axis)
-        return "%s: %s deg about %s, %s" % (self.name, self.angle, about,
-                                            self.output_summary())
+        size = {"symmetric": "%s deg symmetric" % self.angle,
+                "asymmetric": "%s and %s deg" % (self.angle, self.angle2)
+                }.get(self.extent, "%s deg" % self.angle)
+        return "%s: %s about %s, %s" % (self.name, size, about,
+                                        self.output_summary())
 
     def field_dict(self) -> Dict[str, Any]:
         return {
@@ -3005,6 +3034,10 @@ class RevolveFeature(Feature):
             "axis_entity": self.axis_entity,
             "reversed": self.reversed,
             **({"strict": True} if self.strict else {}),
+            # not in the file when it is the one there always was
+            **({"extent": self.extent} if self.extent != "angle" else {}),
+            **({"angle2": self.angle2} if self.extent == "asymmetric"
+               else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3017,6 +3050,9 @@ class RevolveFeature(Feature):
         self.axis_entity = int(data.get("axis_entity", 0))
         self.reversed = bool(data.get("reversed", False))
         self.strict = bool(data.get("strict", False))
+        self.extent = data.get("extent") if data.get("extent") in (
+            "symmetric", "asymmetric") else "angle"
+        self.angle2 = str(data.get("angle2", "30"))
 
 
 # how a coil's size is given, as Inventor's Coil Size tab: two of pitch,
