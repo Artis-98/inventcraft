@@ -4383,6 +4383,9 @@
   "kept %s, never saved": "uchováno %s, nikdy neuloženo",
   "ATV log trailer designed in InventCraft": "Přívěs na klády za čtyřkolku navržený v InventCraft",
   "That curve has a dimension on it. Remove the dimension to extend it.": "Tato křivka má kótu. Chcete-li ji prodloužit, odeberte kótu.",
-  "That curve has a dimension on it. Remove the dimension to trim it.": "Tato křivka má kótu. Chcete-li ji oříznout, odeberte kótu."
+  "That curve has a dimension on it. Remove the dimension to trim it.": "Tato křivka má kótu. Chcete-li ji oříznout, odeberte kótu.",
+  "Select two points, two lines or two circles, and then the mirror line.": "Vyberte dva body, dvě čáry nebo dvě kružnice a potom osu zrcadlení.",
+  "The sketch already has that constraint.": "Náčrt již tuto vazbu má.",
+  "The sketch already has that dimension.": "Náčrt již tuto kótu má."
  }
 }

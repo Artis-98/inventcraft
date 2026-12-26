@@ -4383,6 +4383,9 @@
 "kept %s, never saved": "skopiowano %s, nigdy nie zapisano",
 "ATV log trailer designed in InventCraft": "Przyczepa do drewna za quad zaprojektowana w InventCraft",
 "That curve has a dimension on it. Remove the dimension to extend it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją wydłużyć.",
-"That curve has a dimension on it. Remove the dimension to trim it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją przyciąć."
+"That curve has a dimension on it. Remove the dimension to trim it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją przyciąć.",
+"Select two points, two lines or two circles, and then the mirror line.": "Wybierz dwa punkty, dwie linie lub dwa okręgi, a następnie linię symetrii.",
+"The sketch already has that constraint.": "Szkic ma już to wiązanie.",
+"The sketch already has that dimension.": "Szkic ma już ten wymiar."
 }
 }

@@ -4383,6 +4383,9 @@
 "kept %s, never saved": "copiado %s, nunca guardado",
 "ATV log trailer designed in InventCraft": "Remolque forestal para quad diseñado en InventCraft",
 "That curve has a dimension on it. Remove the dimension to extend it.": "Esa curva tiene una cota. Quite la cota para alargarla.",
-"That curve has a dimension on it. Remove the dimension to trim it.": "Esa curva tiene una cota. Quite la cota para recortarla."
+"That curve has a dimension on it. Remove the dimension to trim it.": "Esa curva tiene una cota. Quite la cota para recortarla.",
+"Select two points, two lines or two circles, and then the mirror line.": "Seleccione dos puntos, dos líneas o dos círculos y después la línea de simetría.",
+"The sketch already has that constraint.": "El boceto ya tiene esa restricción.",
+"The sketch already has that dimension.": "El boceto ya tiene esa cota."
 }
 }

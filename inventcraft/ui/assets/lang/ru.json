@@ -4383,6 +4383,9 @@
 "kept %s, never saved": "скопировано %s, никогда не сохранялось",
 "ATV log trailer designed in InventCraft": "Прицеп для брёвен к квадроциклу, спроектирован в InventCraft",
 "That curve has a dimension on it. Remove the dimension to extend it.": "У этой кривой есть размер. Удалите размер, чтобы удлинить её.",
-"That curve has a dimension on it. Remove the dimension to trim it.": "У этой кривой есть размер. Удалите размер, чтобы обрезать её."
+"That curve has a dimension on it. Remove the dimension to trim it.": "У этой кривой есть размер. Удалите размер, чтобы обрезать её.",
+"Select two points, two lines or two circles, and then the mirror line.": "Выберите две точки, две линии или две окружности, затем линию симметрии.",
+"The sketch already has that constraint.": "В эскизе уже есть эта зависимость.",
+"The sketch already has that dimension.": "В эскизе уже есть этот размер."
 }
 }

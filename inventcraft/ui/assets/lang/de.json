@@ -4383,6 +4383,9 @@
 "kept %s, never saved": "gesichert %s, nie gespeichert",
 "ATV log trailer designed in InventCraft": "ATV-Rückewagen, in InventCraft konstruiert",
 "That curve has a dimension on it. Remove the dimension to extend it.": "Diese Kurve hat eine Bemaßung. Entfernen Sie die Bemaßung, um sie zu dehnen.",
-"That curve has a dimension on it. Remove the dimension to trim it.": "Diese Kurve hat eine Bemaßung. Entfernen Sie die Bemaßung, um sie zu stutzen."
+"That curve has a dimension on it. Remove the dimension to trim it.": "Diese Kurve hat eine Bemaßung. Entfernen Sie die Bemaßung, um sie zu stutzen.",
+"Select two points, two lines or two circles, and then the mirror line.": "Wählen Sie zwei Punkte, zwei Linien oder zwei Kreise und dann die Spiegellinie.",
+"The sketch already has that constraint.": "Die Skizze hat diese Abhängigkeit bereits.",
+"The sketch already has that dimension.": "Die Skizze hat diese Bemaßung bereits."
 }
 }
