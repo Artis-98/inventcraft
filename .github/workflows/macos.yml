@@ -1,6 +1,8 @@
-# InventCraft for macOS, the preview build, for Apple Silicon Macs.
+# InventCraft for macOS, the preview build, for Apple Silicon and Intel Macs.
 #
-# Built on GitHub's own Apple Silicon machines, since IITEG has no Mac.
+# Built on GitHub's own Macs, one of each kind, since IITEG has none.  The
+# two run side by side and neither stops the other: a release still gets
+# the one that worked.
 # A tag v* builds it and attaches it to that tag's GitHub release, making
 # the release if there is none yet; run by hand, it builds and keeps the
 # zip as an artifact.  The macOS support itself came from @calumk (#5).
@@ -27,7 +29,19 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            cryptography: cryptography
+          # cryptography 49 and later has nothing built for Intel Macs
+          - arch: x86_64
+            runner: macos-15-intel
+            cryptography: "cryptography<49"
+    name: macos (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +54,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install cadquery-ocp==7.9.3.1.1 PySide6==6.11.2 numpy \
-            cryptography pyinstaller mcp==2.3.0 anthropic==2.25.0 keyring==25.7.0 netgen-mesher==6.2.2608 scipy==1.18.1 pyamg==5.4.1 pyfqmr==0.5.0
+            "${{ matrix.cryptography }}" pyinstaller mcp==2.3.0 anthropic==2.25.0 keyring==25.7.0 netgen-mesher==6.2.2608 scipy==1.18.1 pyamg==5.4.1 pyfqmr==0.5.0
           pip install hidapi || echo "no hidapi: SpaceMouse support left out"
 
       - name: Version
@@ -100,7 +114,7 @@ jobs:
       - name: Pack
         id: pack
         run: |
-          name="InventCraft-${{ steps.version.outputs.version }}-macos-arm64.zip"
+          name="InventCraft-${{ steps.version.outputs.version }}-macos-${{ matrix.arch }}.zip"
           mkdir -p pack
           cp -R dist/InventCraft.app pack/
           cp docs/MACOS.md pack/README-MACOS.md
@@ -121,8 +135,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "InventCraft ${tag#v}" \
-              --notes "See https://ic.iiteg.com/changelog.html"
-          fi
+          # the other Mac may be making it at the same moment
+          gh release view "$tag" >/dev/null 2>&1 \
+            || gh release create "$tag" --title "InventCraft ${tag#v}" \
+              --notes "See https://ic.iiteg.com/changelog.html" \
+            || gh release view "$tag" >/dev/null
           gh release upload "$tag" "${{ steps.pack.outputs.name }}" --clobber

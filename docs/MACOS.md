@@ -1,7 +1,8 @@
 # InventCraft on macOS (preview)
 
-This is a preview for Apple Silicon Macs (M1 and newer) running macOS 13
-or later. It is built and tested automatically on GitHub's Macs, but
+This is a preview for Macs running macOS 13 or later: the file ending in
+`arm64` is for Apple Silicon (M1 and newer), the one ending in `x86_64` for
+Intel Macs. It is built and tested automatically on GitHub's Macs, but
 nobody at IITEG uses a Mac every day, so please report anything that does
 not work at https://github.com/Artis-98/inventcraft/issues.
 
@@ -28,11 +29,11 @@ xattr -dr com.apple.quarantine /Applications/InventCraft.app
 
 ## What is different from Windows
 
-* **No automatic updates yet.** Download the new build from the GitHub
-  release when one is out and replace the app.
+* **No automatic updates yet.** InventCraft says when a new version is out
+  and opens its page: download it there and replace the app.
 * **Opening a file by double clicking it** in Finder is not wired up yet;
   use File, Open inside InventCraft.
 * Documents go in `~/Documents/InventCraft`, and settings stay in your
   home folder.
-* Intel Macs are not built yet. InventCraft runs on them from source:
-  see [CONTRIBUTING.md](../CONTRIBUTING.md).
+* **On an Intel Mac, Inventor and Fusion files cannot be opened yet.** The
+  reader for them has no Intel build. STEP files open as usual.
