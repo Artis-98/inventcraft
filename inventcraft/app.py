@@ -497,7 +497,19 @@ def main(argv=None) -> int:
         os.environ["QT_QPA_PLATFORM"] = (
             os.environ.get("INVENTCRAFT_QT_PLATFORM") or "xcb")
 
+    # The size of text and buttons.  Qt takes it only as it starts, and only
+    # from here, so it is taken away again after: a program started from
+    # InventCraft, or InventCraft restarted, is not to be sized by it.
+    from .core import prefs as user_prefs
+    bigger = user_prefs.prefs().ui_scale
+    sized = bigger != 100 and not os.environ.get("QT_SCALE_FACTOR")
+    if sized:
+        os.environ["QT_SCALE_FACTOR"] = "%g" % (bigger / 100.0)
     app = QtWidgets.QApplication(argv)
+    if sized:
+        os.environ.pop("QT_SCALE_FACTOR", None)
+    # what it was started with: Preferences asks for a restart by it
+    app.setProperty("ui_scale", bigger if sized else 100)
     # stored under the old name, shown under the new one: Qt keeps the
     # settings in a place named after the application name
     app.setApplicationName(APP_NAME)
@@ -520,7 +532,6 @@ def main(argv=None) -> int:
 
     # The colour scheme, and the user's own colours in it, go on before
     # anything is built with them: a few modules take a colour as they load.
-    from .core import prefs as user_prefs
     from .ui import icons, theme
     theme.set_theme(user_prefs.prefs().theme)
     icons.use_theme(theme.current_theme())

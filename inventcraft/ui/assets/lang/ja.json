@@ -4407,6 +4407,9 @@
 "Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "ズーム: 上へドラッグで拡大、下へドラッグで縮小 (Esc で終了)",
 "Orbit: drag with the left button (Esc ends it)": "オービット: 左ボタンでドラッグ (Esc で終了)",
 "Look At: click a face to look straight at it": "正面から見る: 面をクリックするとその面を正面から表示",
-"Zoom All: everything in view": "全体表示: すべてを画面に収める"
+"Zoom All: everything in view": "全体表示: すべてを画面に収める",
+"Size of text and buttons": "文字とボタンの大きさ",
+"The new size shows once InventCraft restarts.": "新しい大きさは InventCraft の再起動後に反映されます。",
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "ウィンドウ内のすべてを大きくして、目の負担を減らします。この画面には大きすぎるサイズは表示されません。"
 }
 }

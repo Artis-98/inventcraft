@@ -4407,6 +4407,9 @@
 "Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: arrastre hacia arriba para acercar, hacia abajo para alejar (Esc termina)",
 "Orbit: drag with the left button (Esc ends it)": "Órbita: arrastre con el botón izquierdo (Esc termina)",
 "Look At: click a face to look straight at it": "Mirar a: haga clic en una cara para verla de frente",
-"Zoom All: everything in view": "Zoom todo: todo a la vista"
+"Zoom All: everything in view": "Zoom todo: todo a la vista",
+"Size of text and buttons": "Tamaño del texto y los botones",
+"The new size shows once InventCraft restarts.": "El nuevo tamaño se verá al reiniciar InventCraft.",
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Hace más grande todo en la ventana, para no forzar la vista. No se ofrecen los tamaños demasiado grandes para esta pantalla."
 }
 }

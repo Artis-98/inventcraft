@@ -4407,6 +4407,9 @@
 "Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Зум: тяните вверх, чтобы приблизить, вниз — чтобы отдалить (Esc — закончить)",
 "Orbit: drag with the left button (Esc ends it)": "Орбита: тяните левой кнопкой (Esc — закончить)",
 "Look At: click a face to look straight at it": "Смотреть на: щёлкните грань, чтобы посмотреть на неё прямо",
-"Zoom All: everything in view": "Показать всё: всё в поле зрения"
+"Zoom All: everything in view": "Показать всё: всё в поле зрения",
+"Size of text and buttons": "Размер текста и кнопок",
+"The new size shows once InventCraft restarts.": "Новый размер появится после перезапуска InventCraft.",
+"Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Увеличивает всё в окне, чтобы не напрягать глаза. Размеры, слишком большие для этого экрана, не предлагаются."
 }
 }

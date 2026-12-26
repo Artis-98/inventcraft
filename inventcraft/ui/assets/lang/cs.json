@@ -4407,6 +4407,9 @@
     "Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: tažením nahoru přiblížit, dolů oddálit (Esc ukončí)",
     "Orbit: drag with the left button (Esc ends it)": "Obíhat: táhněte levým tlačítkem (Esc ukončí)",
     "Look At: click a face to look straight at it": "Pohled na: klikněte na plochu a podívejte se na ni kolmo",
-    "Zoom All: everything in view": "Zobrazit vše: celý model v pohledu"
+    "Zoom All: everything in view": "Zobrazit vše: celý model v pohledu",
+    "Size of text and buttons": "Velikost textu a tlačítek",
+    "The new size shows once InventCraft restarts.": "Nová velikost se projeví po restartu InventCraftu.",
+    "Makes everything in the window bigger, for eyes that would rather not squint. Sizes too big for this screen are not offered.": "Zvětší vše v okně, aby se oči nemusely namáhat. Velikosti příliš velké pro tuto obrazovku se nenabízejí."
   }
 }
