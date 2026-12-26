@@ -6661,3 +6661,8 @@ _space = _sys.modules.get(__package__ + ".sketch3d")
 if _space is None or hasattr(_space, "CURVE_FEATURES"):
     from .sketch3d import CURVE_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in CURVE_FEATURES})
+
+_facedraft = _sys.modules.get(__package__ + ".facedraft")
+if _facedraft is None or hasattr(_facedraft, "DRAFT_FEATURES"):
+    from .facedraft import DRAFT_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in DRAFT_FEATURES})

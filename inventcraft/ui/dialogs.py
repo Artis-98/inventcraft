@@ -78,7 +78,7 @@ class FeatureDialog(QtWidgets.QDialog):
     committed = QtCore.Signal(int)
     cancelled = QtCore.Signal()
     # titles that already say what is done
-    DOES = ("Extrude", "Revolve", "Sweep", "Loft", "Shell", "Combine",
+    DOES = ("Draft", "Extrude", "Revolve", "Sweep", "Loft", "Shell", "Combine",
             "Split", "Mirror", "Emboss", "Fold", "Twist", "Thicken",
             "Press/Pull", "Move Bodies", "Delete Face", "Replace Face")
 
@@ -6906,6 +6906,15 @@ def _space_dialogs():
     return {Sketch3DFeature: made}
 
 
+def _draft_dialogs():
+    from ..core.facedraft import FaceDraftFeature
+
+    def made(*args):
+        from .facedraft_ui import FaceDraftDialog
+        return FaceDraftDialog(*args)
+    return {FaceDraftFeature: made}
+
+
 DIALOGS = {
     ExtrudeFeature: ExtrudeDialog,
     RevolveFeature: RevolveDialog,
@@ -6959,6 +6968,7 @@ DIALOGS = {
     CornerSeamFeature: CornerSeamDialog,
     **_bend_dialogs(),
     **_surface_dialogs(),
+    **_draft_dialogs(),
     **_space_dialogs(),
 }
 

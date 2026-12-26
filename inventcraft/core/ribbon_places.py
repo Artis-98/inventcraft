@@ -62,7 +62,8 @@ PANELS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
             "box", "cylinder", "sphere",)),
     "3d-model/modify": (
         "3D Model", "Modify", (
-            "hole", "fillet", "chamfer", "shell", "thread", "combine",
+            "hole", "fillet", "chamfer", "shell", "draft", "thread",
+            "combine",
             "split", "direct", "press-pull", "move-body", "bend-part",
             "twist", "delete-body",)),
     "3d-model/surface": (

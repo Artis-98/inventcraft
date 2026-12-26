@@ -70,6 +70,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "fillet": ("radius",),
     "chamfer": ("distance",),
     "shell": ("thickness", "unique_thickness"),
+    "face_draft": ("angle", "angle2"),
     "pattern": ("count1", "spacing1", "count2", "spacing2", "angle"),
     "move": ("dx", "dy", "dz", "rx", "ry", "rz"),
     "ucs": ("rx", "ry", "rz"),
@@ -145,6 +146,11 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         return [("radius", "Radius", LENGTH)]
     if kind == "chamfer":
         return [("distance", "Distance", LENGTH)]
+    if kind == "face_draft":
+        out = [("angle", "Draft angle", ANGLE)]
+        if feature.both and str(feature.angle2).strip():
+            out.append(("angle2", "Other side", ANGLE))
+        return out
     if kind == "shell":
         out = [("thickness", "Thickness", LENGTH)]
         if len(feature.unique_refs):
