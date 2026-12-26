@@ -4386,6 +4386,27 @@
 "That curve has a dimension on it. Remove the dimension to trim it.": "Diese Kurve hat eine Bemaßung. Entfernen Sie die Bemaßung, um sie zu stutzen.",
 "Select two points, two lines or two circles, and then the mirror line.": "Wählen Sie zwei Punkte, zwei Linien oder zwei Kreise und dann die Spiegellinie.",
 "The sketch already has that constraint.": "Die Skizze hat diese Abhängigkeit bereits.",
-"The sketch already has that dimension.": "Die Skizze hat diese Bemaßung bereits."
+"The sketch already has that dimension.": "Die Skizze hat diese Bemaßung bereits.",
+"Set the document aside: it stays open in its tab": "Dokument beiseitelegen: Es bleibt in seiner Registerkarte geöffnet",
+"Close the document": "Dokument schließen",
+"The ways to orbit": "Arten des Orbits",
+"Constrained Orbit": "Abhängiger Orbit",
+"Rotate at Angle": "Um Winkel drehen",
+"Increment": "Inkrement",
+"Rotate up": "Nach oben drehen",
+"Rotate down": "Nach unten drehen",
+"Rotate left": "Nach links drehen",
+"Rotate right": "Nach rechts drehen",
+"Roll anticlockwise": "Gegen den Uhrzeigersinn rollen",
+"Roll clockwise": "Im Uhrzeigersinn rollen",
+"BACK": "Hinten",
+"BOTTOM": "Unten",
+"Home view (F6)\nRight-click for the view cube's menu": "Startansicht (F6)\nRechtsklick für das Menü des Ansichtswürfels",
+"View cube: set the current view as Home, Front or Top": "Ansichtswürfel: aktuelle Ansicht als Startansicht, Vorne oder Oben festlegen",
+"Pan: drag with the left button (Esc ends it)": "Verschieben: mit der linken Taste ziehen (Esc beendet)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: nach oben ziehen vergrößert, nach unten verkleinert (Esc beendet)",
+"Orbit: drag with the left button (Esc ends it)": "Orbit: mit der linken Taste ziehen (Esc beendet)",
+"Look At: click a face to look straight at it": "Ausrichten nach: auf eine Fläche klicken, um sie gerade anzusehen",
+"Zoom All: everything in view": "Alles zoomen: alles im Blick"
 }
 }

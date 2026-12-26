@@ -4386,6 +4386,27 @@
   "That curve has a dimension on it. Remove the dimension to trim it.": "Tato křivka má kótu. Chcete-li ji oříznout, odeberte kótu.",
   "Select two points, two lines or two circles, and then the mirror line.": "Vyberte dva body, dvě čáry nebo dvě kružnice a potom osu zrcadlení.",
   "The sketch already has that constraint.": "Náčrt již tuto vazbu má.",
-  "The sketch already has that dimension.": "Náčrt již tuto kótu má."
+  "The sketch already has that dimension.": "Náčrt již tuto kótu má.",
+  "Set the document aside: it stays open in its tab": "Odložit dokument: zůstane otevřený na své kartě",
+  "Close the document": "Zavřít dokument",
+  "The ways to orbit": "Způsoby otáčení",
+  "Constrained Orbit": "Omezená orbita",
+  "Rotate at Angle": "Otočit o úhel",
+  "Increment": "Přírůstek",
+  "Rotate up": "Otočit nahoru",
+  "Rotate down": "Otočit dolů",
+  "Rotate left": "Otočit doleva",
+  "Rotate right": "Otočit doprava",
+  "Roll anticlockwise": "Naklonit proti směru hodinových ručiček",
+  "Roll clockwise": "Naklonit po směru hodinových ručiček",
+  "BACK": "Zezadu",
+  "BOTTOM": "Zdola",
+  "Home view (F6)\nRight-click for the view cube's menu": "Výchozí pohled (F6)\nPravým tlačítkem nabídka kostky pohledů",
+  "View cube: set the current view as Home, Front or Top": "Kostka pohledů: nastavit aktuální pohled jako Domů, Zepředu nebo Shora",
+  "Pan: drag with the left button (Esc ends it)": "Posun: táhněte levým tlačítkem (Esc ukončí)",
+  "Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: tažením nahoru přiblížit, dolů oddálit (Esc ukončí)",
+  "Orbit: drag with the left button (Esc ends it)": "Obíhat: táhněte levým tlačítkem (Esc ukončí)",
+  "Look At: click a face to look straight at it": "Pohled na: klikněte na plochu a podívejte se na ni kolmo",
+  "Zoom All: everything in view": "Zobrazit vše: celý model v pohledu"
  }
 }

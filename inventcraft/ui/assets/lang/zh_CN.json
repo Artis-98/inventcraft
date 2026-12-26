@@ -4386,6 +4386,27 @@
 "That curve has a dimension on it. Remove the dimension to trim it.": "该曲线带有尺寸。请先删除尺寸再修剪。",
 "Select two points, two lines or two circles, and then the mirror line.": "选择两个点、两条线或两个圆，然后选择镜像线。",
 "The sketch already has that constraint.": "草图已有该约束。",
-"The sketch already has that dimension.": "草图已有该尺寸。"
+"The sketch already has that dimension.": "草图已有该尺寸。",
+"Set the document aside: it stays open in its tab": "将文档放到一边：它仍在其选项卡中打开",
+"Close the document": "关闭文档",
+"The ways to orbit": "旋转方式",
+"Constrained Orbit": "受约束的动态观察",
+"Rotate at Angle": "按角度旋转",
+"Increment": "增量",
+"Rotate up": "向上旋转",
+"Rotate down": "向下旋转",
+"Rotate left": "向左旋转",
+"Rotate right": "向右旋转",
+"Roll anticlockwise": "逆时针滚动",
+"Roll clockwise": "顺时针滚动",
+"BACK": "后",
+"BOTTOM": "下",
+"Home view (F6)\nRight-click for the view cube's menu": "主视图 (F6)\n右键单击打开视图立方体菜单",
+"View cube: set the current view as Home, Front or Top": "视图立方体：将当前视图设为主页、前或上",
+"Pan: drag with the left button (Esc ends it)": "平移：按住左键拖动（Esc 结束）",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "缩放：向上拖动放大，向下拖动缩小（Esc 结束）",
+"Orbit: drag with the left button (Esc ends it)": "环绕：按住左键拖动（Esc 结束）",
+"Look At: click a face to look straight at it": "正视：单击一个面以正对该面",
+"Zoom All: everything in view": "全部缩放：显示全部内容"
 }
 }

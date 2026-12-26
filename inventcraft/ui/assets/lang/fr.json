@@ -4386,6 +4386,27 @@
 "That curve has a dimension on it. Remove the dimension to trim it.": "Cette courbe porte une cote. Supprimez la cote pour l'ajuster.",
 "Select two points, two lines or two circles, and then the mirror line.": "Sélectionnez deux points, deux lignes ou deux cercles, puis la ligne de symétrie.",
 "The sketch already has that constraint.": "L'esquisse a déjà cette contrainte.",
-"The sketch already has that dimension.": "L'esquisse a déjà cette cote."
+"The sketch already has that dimension.": "L'esquisse a déjà cette cote.",
+"Set the document aside: it stays open in its tab": "Mettre le document de côté : il reste ouvert dans son onglet",
+"Close the document": "Fermer le document",
+"The ways to orbit": "Les façons d'orbiter",
+"Constrained Orbit": "Orbite contrainte",
+"Rotate at Angle": "Rotation d'un angle",
+"Increment": "Incrément",
+"Rotate up": "Tourner vers le haut",
+"Rotate down": "Tourner vers le bas",
+"Rotate left": "Tourner vers la gauche",
+"Rotate right": "Tourner vers la droite",
+"Roll anticlockwise": "Rouler dans le sens antihoraire",
+"Roll clockwise": "Rouler dans le sens horaire",
+"BACK": "Arrière",
+"BOTTOM": "Dessous",
+"Home view (F6)\nRight-click for the view cube's menu": "Vue initiale (F6)\nClic droit pour le menu du cube de vues",
+"View cube: set the current view as Home, Front or Top": "Cube de vues : définir la vue actuelle comme Vue initiale, Face ou Dessus",
+"Pan: drag with the left button (Esc ends it)": "Panoramique : faire glisser avec le bouton gauche (Échap pour finir)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom : glisser vers le haut pour agrandir, vers le bas pour réduire (Échap pour finir)",
+"Orbit: drag with the left button (Esc ends it)": "Orbite : faire glisser avec le bouton gauche (Échap pour finir)",
+"Look At: click a face to look straight at it": "Regarder : cliquer sur une face pour la voir de front",
+"Zoom All: everything in view": "Zoom tout : tout dans la vue"
 }
 }

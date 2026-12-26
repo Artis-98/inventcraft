@@ -4386,6 +4386,27 @@
 "That curve has a dimension on it. Remove the dimension to trim it.": "この曲線には寸法があります。トリムするには寸法を削除してください。",
 "Select two points, two lines or two circles, and then the mirror line.": "2 つの点、線、または円を選択し、次に対称線を選択してください。",
 "The sketch already has that constraint.": "スケッチには既にその拘束があります。",
-"The sketch already has that dimension.": "スケッチには既にその寸法があります。"
+"The sketch already has that dimension.": "スケッチには既にその寸法があります。",
+"Set the document aside: it stays open in its tab": "ドキュメントを脇に置く: タブで開いたままになります",
+"Close the document": "ドキュメントを閉じる",
+"The ways to orbit": "オービットの種類",
+"Constrained Orbit": "拘束付きオービット",
+"Rotate at Angle": "角度を指定して回転",
+"Increment": "増分",
+"Rotate up": "上へ回転",
+"Rotate down": "下へ回転",
+"Rotate left": "左へ回転",
+"Rotate right": "右へ回転",
+"Roll anticlockwise": "反時計回りにロール",
+"Roll clockwise": "時計回りにロール",
+"BACK": "後",
+"BOTTOM": "下",
+"Home view (F6)\nRight-click for the view cube's menu": "ホーム ビュー (F6)\n右クリックでビュー キューブのメニュー",
+"View cube: set the current view as Home, Front or Top": "ビュー キューブ: 現在のビューをホーム、前、上に設定",
+"Pan: drag with the left button (Esc ends it)": "画面移動: 左ボタンでドラッグ (Esc で終了)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "ズーム: 上へドラッグで拡大、下へドラッグで縮小 (Esc で終了)",
+"Orbit: drag with the left button (Esc ends it)": "オービット: 左ボタンでドラッグ (Esc で終了)",
+"Look At: click a face to look straight at it": "正面から見る: 面をクリックするとその面を正面から表示",
+"Zoom All: everything in view": "全体表示: すべてを画面に収める"
 }
 }

@@ -4386,6 +4386,27 @@
 "That curve has a dimension on it. Remove the dimension to trim it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją przyciąć.",
 "Select two points, two lines or two circles, and then the mirror line.": "Wybierz dwa punkty, dwie linie lub dwa okręgi, a następnie linię symetrii.",
 "The sketch already has that constraint.": "Szkic ma już to wiązanie.",
-"The sketch already has that dimension.": "Szkic ma już ten wymiar."
+"The sketch already has that dimension.": "Szkic ma już ten wymiar.",
+"Set the document aside: it stays open in its tab": "Odłóż dokument: pozostanie otwarty na swojej karcie",
+"Close the document": "Zamknij dokument",
+"The ways to orbit": "Sposoby orbitowania",
+"Constrained Orbit": "Orbita wiązana",
+"Rotate at Angle": "Obróć o kąt",
+"Increment": "Przyrost",
+"Rotate up": "Obróć w górę",
+"Rotate down": "Obróć w dół",
+"Rotate left": "Obróć w lewo",
+"Rotate right": "Obróć w prawo",
+"Roll anticlockwise": "Przechyl w lewo",
+"Roll clockwise": "Przechyl w prawo",
+"BACK": "Tył",
+"BOTTOM": "Dół",
+"Home view (F6)\nRight-click for the view cube's menu": "Widok główny (F6)\nPrawy przycisk otwiera menu kostki widoku",
+"View cube: set the current view as Home, Front or Top": "Kostka widoku: ustaw bieżący widok jako Widok główny, Przód lub Góra",
+"Pan: drag with the left button (Esc ends it)": "Przesuwanie: przeciągnij lewym przyciskiem (Esc kończy)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: przeciągnij w górę, aby przybliżyć, w dół, aby oddalić (Esc kończy)",
+"Orbit: drag with the left button (Esc ends it)": "Obrót widoku: przeciągnij lewym przyciskiem (Esc kończy)",
+"Look At: click a face to look straight at it": "Patrz na: kliknij ścianę, aby spojrzeć na nią na wprost",
+"Zoom All: everything in view": "Pokaż wszystko: cały model w widoku"
 }
 }

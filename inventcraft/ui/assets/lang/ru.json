@@ -4386,6 +4386,27 @@
 "That curve has a dimension on it. Remove the dimension to trim it.": "У этой кривой есть размер. Удалите размер, чтобы обрезать её.",
 "Select two points, two lines or two circles, and then the mirror line.": "Выберите две точки, две линии или две окружности, затем линию симметрии.",
 "The sketch already has that constraint.": "В эскизе уже есть эта зависимость.",
-"The sketch already has that dimension.": "В эскизе уже есть этот размер."
+"The sketch already has that dimension.": "В эскизе уже есть этот размер.",
+"Set the document aside: it stays open in its tab": "Убрать документ: он останется открытым на своей вкладке",
+"Close the document": "Закрыть документ",
+"The ways to orbit": "Способы вращения",
+"Constrained Orbit": "Зависимая орбита",
+"Rotate at Angle": "Поворот на угол",
+"Increment": "Приращение",
+"Rotate up": "Повернуть вверх",
+"Rotate down": "Повернуть вниз",
+"Rotate left": "Повернуть влево",
+"Rotate right": "Повернуть вправо",
+"Roll anticlockwise": "Крен против часовой стрелки",
+"Roll clockwise": "Крен по часовой стрелке",
+"BACK": "Сзади",
+"BOTTOM": "Снизу",
+"Home view (F6)\nRight-click for the view cube's menu": "Исходный вид (F6)\nПравая кнопка — меню видового куба",
+"View cube: set the current view as Home, Front or Top": "Видовой куб: сделать текущий вид видом Домой, Спереди или Сверху",
+"Pan: drag with the left button (Esc ends it)": "Панорама: тяните левой кнопкой (Esc — закончить)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Зум: тяните вверх, чтобы приблизить, вниз — чтобы отдалить (Esc — закончить)",
+"Orbit: drag with the left button (Esc ends it)": "Орбита: тяните левой кнопкой (Esc — закончить)",
+"Look At: click a face to look straight at it": "Смотреть на: щёлкните грань, чтобы посмотреть на неё прямо",
+"Zoom All: everything in view": "Показать всё: всё в поле зрения"
 }
 }
