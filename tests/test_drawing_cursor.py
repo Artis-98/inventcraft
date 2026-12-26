@@ -42,8 +42,26 @@ def look():
     k = image.width() / 32.0
     spot = vp.cursor().hotSpot()
     colour = image.pixelColor(int(spot.x() * k), int(spot.y() * k))
+    if colour.alpha() == 0:
+        return "empty"
     return ("yellow" if colour.red() > 200 and colour.green() > 200
             else "green" if colour.green() > 150 else "other")
+
+
+drawn = []
+real_point = vp.draw_point
+
+
+def seen_point(at, colour, *args, **kwargs):
+    drawn.append((colour, round(at[0], 3) + 0.0, round(at[1], 3) + 0.0))
+    return real_point(at, colour, *args, **kwargs)
+
+
+vp.draw_point = seen_point
+
+
+def dots(colour):
+    return {at for c, *at_ in drawn if c == colour for at in [tuple(at_)]}
 
 
 def boxes():
@@ -64,10 +82,25 @@ check("X and Y are shown", boxes() == ["X", "Y"], boxes())
 shown = [f.text() for f in ed.live.fields]
 check("in the part's units", shown[0].startswith("-21.07")
       and shown[0].endswith(" mm"), shown)
-ed._on_move(0.0, 0.0, NONE)
-check("green on the origin", look() == "green", look())
+near = 4.0 * vp.pixel_scale()
+drawn.clear()
+ed._on_move(near, near, NONE)
+check("near the origin the point leaves the pointer", look() == "empty",
+      look())
+check("and jumps onto it, green", dots("#3ecf4a") == {(0.0, 0.0)}, drawn)
+drawn.clear()
 ed._on_move(30.0, 17.0, NONE)
-check("yellow off it", look() == "yellow", look())
+check("away from it, back in the middle of the pointer",
+      look() == "yellow" and not dots("#3ecf4a"), (look(), drawn))
+ed.snap_grid = True
+step = ed.grid_step
+drawn.clear()
+ed._on_move(3 * step + near / 2, 5 * step, NONE)
+check("onto the grid as well, but yellow: nothing holds it there",
+      look() == "empty" and dots("#ffe600")
+      == {(round(3 * step, 3), round(5 * step, 3))}, (look(), drawn))
+ed.snap_grid = False
+ed._on_move(30.0, 17.0, NONE)
 
 key("c")
 check("a letter is still a shortcut, not a value",

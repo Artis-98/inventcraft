@@ -159,6 +159,7 @@ def dots(p, colour, size=3.0, **kwargs):
 
 
 vp.draw_edge, vp.draw_point = dashes, dots
+ed._draw_carried = lambda spot: None        # the pointer's own is not one
 ed.snap_grid = False
 for tool, clicks, corners in (
         ("rect_centre", [(200, 200)], [(170, 180), (230, 180), (230, 220),

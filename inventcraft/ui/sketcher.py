@@ -298,11 +298,15 @@ PICKERS = ("select", "trim", "extend", "split", "offset", "dimension",
 FROM_LINES = ("arc_tangent", "circle_tangent", "circle_ttr")
 
 
-def drawing_cursor(on_something: bool) -> QtGui.QCursor:
+# the point a drawing tool carries: by itself, and on what it will be tied to
+POINT_LOOSE, POINT_TIED = "#ffe600", "#3ecf4a"
+
+
+def drawing_cursor(carrying: bool = True) -> QtGui.QCursor:
     """The pointer of a tool that draws: a small cross with the point it
-    puts down in its middle, right where the click goes; yellow, green once
-    it is on something it will be tied to.  Part of the pointer itself, so
-    it never trails behind."""
+    puts down in its middle, right where the click goes.  Part of the
+    pointer itself, so it never trails behind.  Not ``carrying``, the cross
+    alone: the point has jumped onto what it snaps to, and is drawn there."""
     app = QtWidgets.QApplication.instance()
     screen = app.primaryScreen() if app is not None else None
     ratio = max(1.0, screen.devicePixelRatio() if screen else 1.0)
@@ -320,9 +324,10 @@ def drawing_cursor(on_something: bool) -> QtGui.QCursor:
         for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             painter.drawLine(QtCore.QPointF(4.5 * x, 4.5 * y),
                              QtCore.QPointF(10.5 * x, 10.5 * y))
-    painter.setPen(QtGui.QPen(QtGui.QColor("#202020"), 1.0))
-    painter.setBrush(QtGui.QColor("#3ecf4a" if on_something else "#ffe600"))
-    painter.drawEllipse(QtCore.QPointF(0.0, 0.0), 3.2, 3.2)
+    if carrying:
+        painter.setPen(QtGui.QPen(QtGui.QColor("#202020"), 1.0))
+        painter.setBrush(QtGui.QColor(POINT_LOOSE))
+        painter.drawEllipse(QtCore.QPointF(0.0, 0.0), 3.2, 3.2)
     painter.end()
     return QtGui.QCursor(picture, 16, 16)
 
@@ -587,7 +592,7 @@ class SketchEditor(QtCore.QObject):
             self._point_on = False
             self.viewport.set_tool_cursor(
                 dimension_cursor() if tool == "dimension"
-                else None if tool in PICKERS else drawing_cursor(False))
+                else None if tool in PICKERS else drawing_cursor())
         self._pending = []
         self._chain_from = None
         self._offset_chain = None
@@ -1636,17 +1641,18 @@ class SketchEditor(QtCore.QObject):
             self._hover_badge = badge
             self.render()
 
+    # whether the point has left the pointer for what it snaps to
     _point_on = False
 
     def _colour_point(self) -> None:
-        """The point the pointer carries goes green on what it snaps to."""
+        """The point leaves the pointer for the spot a click would take."""
         if self.tool in PICKERS or not hasattr(self.viewport,
                                                "set_tool_cursor"):
             return
-        on = self._snap_info not in ("", "grid", "horizontal", "vertical")
+        on = bool(self._snap_info)
         if on != self._point_on:
             self._point_on = on
-            self.viewport.set_tool_cursor(drawing_cursor(on))
+            self.viewport.set_tool_cursor(drawing_cursor(not on))
 
     # where the pointer is, shown until the first click and typed instead
     # of it, as Inventor's
@@ -5879,12 +5885,17 @@ class SketchEditor(QtCore.QObject):
                     vp.draw_edge(self._to3d(tri[i]),
                                  self._to3d(tri[(i + 1) % 3]),
                                  C.sketch_hover, 2.0, preview=True)
-                vp.draw_point(self._to3d(cur), C.sketch_hover, 3.6,
-                              preview=True,
-                              marker=Aspect_TypeOfMarker.Aspect_TOM_BALL)
+                if self._point_on:
+                    self._draw_carried(cur)
+                else:
+                    vp.draw_point(self._to3d(cur), C.sketch_hover, 3.6,
+                                  preview=True,
+                                  marker=Aspect_TypeOfMarker.Aspect_TOM_BALL)
                 vp.draw_text("M", self._to3d((cur[0] + 10.0 * scale,
                                               cur[1] + 7.0 * scale)),
                              C.sketch_hover, 13.0, preview=True)
+            elif self._point_on:
+                self._draw_carried(cur)
             else:
                 discrete = (model or self._snap_info
                             in ("point", "centre", "origin"))
@@ -5900,18 +5911,29 @@ class SketchEditor(QtCore.QObject):
         what the shape being drawn hangs from."""
         if self.tool in PICKERS or self.tool in FROM_LINES:
             return
-        ball = Aspect_TypeOfMarker.Aspect_TOM_BALL
         for spot in self._pending:
             if not (len(spot) == 2 and all(
                     isinstance(c, (int, float)) for c in spot)):
                 continue
-            at = self._to3d(spot)
-            # dark round it, to be seen on any background
-            self.viewport.draw_point(at, "#202020", 3.9, preview=True,
-                                     marker=ball)
-            # and over the axes, which cross the origin
-            self.viewport.on_top([self.viewport.draw_point(
-                at, "#ffe600", 3.0, preview=True, marker=ball)])
+            self._draw_dot(spot, POINT_LOOSE)
+
+    def _draw_carried(self, spot) -> None:
+        """The pointer's point, on what it has jumped to: green on
+        something it will be tied to, and as it was on the grid or in line
+        with the last point, which tie it to nothing."""
+        loose = self._snap_info in ("grid", "horizontal", "vertical")
+        self._draw_dot(spot, POINT_LOOSE if loose else POINT_TIED)
+
+    def _draw_dot(self, spot, colour) -> None:
+        ball = Aspect_TypeOfMarker.Aspect_TOM_BALL
+        at = self._to3d(spot)
+        # dark round it, to be seen on any background
+        self.viewport.draw_point(at, "#202020", 3.9, preview=True,
+                                 marker=ball)
+        dot = self.viewport.draw_point(at, colour, 3.0, preview=True,
+                                       marker=ball)
+        # and over the axes, which cross the origin
+        self.viewport.on_top([dot])
 
     def _preview_diagonals(self, corners, colour) -> None:
         """Corner to corner through the middle: the lines a rectangle made
