@@ -1,6 +1,8 @@
 {
 "name": "Polski",
 "strings": {
+"Midplane": "Płaszczyzna środkowa",
+"Copies on both sides of the original, which stays in the middle": "Kopie po obu stronach oryginału, który pozostaje w środku",
 "Turn about": "Obracaj wokół",
 "The middle of the model": "Środek modelu",
 "The point under the cursor": "Punkt pod kursorem",

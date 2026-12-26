@@ -1,6 +1,8 @@
 {
 "name": "Français",
 "strings": {
+"Midplane": "Plan médian",
+"Copies on both sides of the original, which stays in the middle": "Copies de part et d'autre de l'original, qui reste au milieu",
 "Turn about": "Tourner autour de",
 "The middle of the model": "Le milieu du modèle",
 "The point under the cursor": "Le point sous le curseur",

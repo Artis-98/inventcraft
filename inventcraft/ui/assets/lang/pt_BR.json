@@ -1,6 +1,8 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Midplane": "Plano médio",
+"Copies on both sides of the original, which stays in the middle": "Cópias dos dois lados do original, que fica no meio",
 "Turn about": "Girar em torno de",
 "The middle of the model": "O centro do modelo",
 "The point under the cursor": "O ponto sob o cursor",

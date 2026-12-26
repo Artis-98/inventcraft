@@ -1,6 +1,8 @@
 {
   "name": "Čeština",
   "strings": {
+"Midplane": "Střední rovina",
+"Copies on both sides of the original, which stays in the middle": "Kopie po obou stranách originálu, který zůstane uprostřed",
 "Turn about": "Otáčet kolem",
 "The middle of the model": "Střed modelu",
 "The point under the cursor": "Bod pod kurzorem",

@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Midplane": "中间平面",
+"Copies on both sides of the original, which stays in the middle": "在原特征两侧复制，原特征保持在中间",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"Midplane": "中立面",
+"Copies on both sides of the original, which stays in the middle": "元を中央に残し、両側にコピーします",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

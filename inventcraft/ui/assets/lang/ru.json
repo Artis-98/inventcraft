@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"Midplane": "Средняя плоскость",
+"Copies on both sides of the original, which stays in the middle": "Копии по обе стороны от оригинала, который остаётся в середине",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",

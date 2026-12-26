@@ -4384,9 +4384,10 @@ class PatternDialog(FeatureDialog):
         ("Input Geometry", (("Feature", "parents"), ("Solids", "bodies"))),
         ("Direction A", (("Direction", "dir1"), ("Axis", "axis"),
                          ("Number", "count1"), ("Distance", "spacing1"),
-                         (None, "full"), ("Angle", "angle"))),
+                         (None, "full"), ("Angle", "angle"),
+                         (None, "mid1"))),
         ("Direction B", (("Direction", "dir2"), ("Number", "count2"),
-                         ("Distance", "spacing2"))),
+                         ("Distance", "spacing2"), (None, "mid2"))),
         ("Output Geometry", (("Copies", "copies"),)),
     )
 
@@ -4425,6 +4426,8 @@ class PatternDialog(FeatureDialog):
         self.spacing1 = self.expression(self.feature.spacing1)
         self.form.add("Spacing", self.spacing1)
 
+        self.mid1 = self._midplane()
+
         self.dir2 = AxisField(self, ("X", "Y", "Z"), "axis", "axis")
         self.dir2.changed.connect(self.preview)
         self.form.add("Direction", self.dir2)
@@ -4432,6 +4435,7 @@ class PatternDialog(FeatureDialog):
         self.form.add("Count", self.count2)
         self.spacing2 = self.expression(self.feature.spacing2)
         self.form.add("Spacing", self.spacing2)
+        self.mid2 = self._midplane()
 
         self.axis = AxisField(self, ("X", "Y", "Z"), "axis", "axis")
         self.axis.changed.connect(self.preview)
@@ -4443,10 +4447,20 @@ class PatternDialog(FeatureDialog):
         self.form.add("Angle", self.angle)
         self.full.toggled.connect(lambda _on: self._sync_enabled())
 
+    def _midplane(self) -> QtWidgets.QCheckBox:
+        box = QtWidgets.QCheckBox("Midplane")
+        box.setToolTip("Copies on both sides of the original, which stays "
+                       "in the middle")
+        self.bind(box)
+        self.form.add("", box)
+        return box
+
     def _sync_enabled(self):
         rect = self.kind.value() == "rectangular"
+        # right round, both sides are the same as one
+        self.form.set_visible(self.mid1, rect or not self.full.isChecked())
         for w in (self.dir1, self.count1, self.spacing1, self.dir2,
-                  self.count2, self.spacing2):
+                  self.count2, self.spacing2, self.mid2):
             self.form.set_visible(w, rect)
         for w in (self.axis, self.full, self.angle):
             self.form.set_visible(w, not rect)
@@ -4476,6 +4490,8 @@ class PatternDialog(FeatureDialog):
         self.spacing2.set_text(self.feature.spacing2)
         self.angle.set_text(self.feature.angle)
         self.full.setChecked(self.feature.full_circle)
+        self.mid1.setChecked(self.feature.mid1)
+        self.mid2.setChecked(self.feature.mid2)
         self.dir1.set_value(self.feature.dir1, self.feature.dir1_ref,
                             self.feature.flip1)
         self.dir2.set_value(self.feature.dir2, self.feature.dir2_ref,
@@ -4498,6 +4514,8 @@ class PatternDialog(FeatureDialog):
         self.feature.spacing2 = self.spacing2.text()
         self.feature.angle = self.angle.text()
         self.feature.full_circle = self.full.isChecked()
+        self.feature.mid1 = self.mid1.isChecked()
+        self.feature.mid2 = self.mid2.isChecked()
         rect = self.feature.mode == "rectangular"
         self.feature.dir1, self.feature.dir1_ref = self.dir1.name, self.dir1.ref
         self.feature.dir2, self.feature.dir2_ref = self.dir2.name, self.dir2.ref

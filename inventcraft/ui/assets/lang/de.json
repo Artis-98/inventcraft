@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+"Midplane": "Mittelebene",
+"Copies on both sides of the original, which stays in the middle": "Kopien auf beiden Seiten des Originals, das in der Mitte bleibt",
 "Turn about": "Drehen um",
 "The middle of the model": "Die Mitte des Modells",
 "The point under the cursor": "Den Punkt unter dem Cursor",

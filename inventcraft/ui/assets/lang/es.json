@@ -1,6 +1,8 @@
 {
 "name": "Español",
 "strings": {
+"Midplane": "Plano medio",
+"Copies on both sides of the original, which stays in the middle": "Copias a ambos lados del original, que queda en el centro",
 "Turn about": "Girar alrededor de",
 "The middle of the model": "El centro del modelo",
 "The point under the cursor": "El punto bajo el cursor",
