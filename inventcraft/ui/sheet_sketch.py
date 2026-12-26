@@ -142,6 +142,9 @@ class SheetSketchSurface(QtCore.QObject):
         return self._keep(("point", (tuple(p[:2]),), colour, size, False),
                           preview)
 
+    def on_top(self, drawn) -> None:
+        """Nothing to do on paper: what is drawn last is on top."""
+
     def draw_sketch_text(self, record, position, colour, preview=False):
         """A sketch text as plain text at its size, Inventor's way while
         editing: quick to draw, where the letters it makes on the sheet

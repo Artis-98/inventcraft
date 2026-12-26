@@ -44,6 +44,20 @@ QLineEdit[locked="true"] {
 """
 
 
+# A value's name in a box joined to the box of the value, as Inventor's
+BAR_STYLE = """
+QLabel {
+    background: %s;
+    border: 1px solid %s;
+    border-right: none;
+    padding: 2px 5px;
+    color: %s;
+    font-size: 12px;
+}
+QLineEdit { border-radius: 0px; }
+"""
+
+
 def _styled_field(width: int = 78) -> QtWidgets.QLineEdit:
     field = QtWidgets.QLineEdit()
     field.setFixedWidth(width)
@@ -176,10 +190,8 @@ class LiveDimensionBar(QtWidgets.QWidget):
         self.setFocusPolicy(QtCore.Qt.NoFocus)
 
         self._layout = QtWidgets.QHBoxLayout(self)
-        self._layout.setContentsMargins(5, 4, 5, 4)
-        self._layout.setSpacing(4)
-        self.setStyleSheet("background: %s; border: 1px solid %s;"
-                           % (C.panel, C.border_light))
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
 
         self.fields: List[QtWidgets.QLineEdit] = []
         self.labels: List[QtWidgets.QLabel] = []
@@ -188,7 +200,7 @@ class LiveDimensionBar(QtWidgets.QWidget):
 
     # ------------------------------------------------------------- set-up
 
-    def configure(self, captions: Sequence[str]) -> None:
+    def configure(self, captions: Sequence[str], width: int = 78) -> None:
         while self._layout.count():
             item = self._layout.takeAt(0)
             if item.widget():
@@ -200,11 +212,13 @@ class LiveDimensionBar(QtWidgets.QWidget):
 
         for caption in captions:
             label = QtWidgets.QLabel(caption)
-            label.setStyleSheet("color: %s; font-size: 11px;" % C.text_dim)
+            label.setStyleSheet(BAR_STYLE % (C.panel, C.border_light, C.text))
             self._layout.addWidget(label)
             self.labels.append(label)
 
-            field = _styled_field()
+            field = _styled_field(width)
+            field.setStyleSheet(field.styleSheet()
+                                + "QLineEdit { border-radius: 0px; }")
             self._layout.addWidget(field)
             self.fields.append(field)
 
@@ -226,13 +240,15 @@ class LiveDimensionBar(QtWidgets.QWidget):
             self.show()
         self.raise_()
 
-    def track(self, values: Sequence[float], at: QtCore.QPoint) -> None:
+    def track(self, values: Sequence[float], at: QtCore.QPoint,
+              unit: str = "") -> None:
         """Update the fields the user has not taken over, and follow the cursor."""
         for i, value in enumerate(values):
             if i < len(self.fields) and not self.locked[i]:
                 # a count, a polygon's sides, reads as a whole number
                 self.fields[i].setText("%d" % value if isinstance(value, int)
-                                       else "%.3f" % value)
+                                       else ("%.3f %s" % (value, unit)
+                                             ).rstrip())
         self.show_at(at)
 
     def type_key(self, key: int, text: str) -> bool:
@@ -279,6 +295,13 @@ class LiveDimensionBar(QtWidgets.QWidget):
         self.locked[self.active] = True
         field.setText((held if ready else "") + name)
         self._refresh_styles()
+
+    def starts_a_value(self, text: str) -> bool:
+        """Whether this keystroke may begin or go on with a value.  Before
+        a shape is begun a letter is still a tool's shortcut, so a value
+        begins with a number."""
+        return bool(self.fields) and (self.locked[self.active] or (
+            bool(text) and (text.isdigit() or text in "-.,(")))
 
     def values(self) -> List[str]:
         return [f.text().strip() for f in self.fields]
