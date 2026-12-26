@@ -131,8 +131,10 @@ for code in ("de", "fr", "es", "pl", "cs", "pt_BR"):
     # but for the words only one place in the window needs
     sizes[code] = sum(not k.endswith(tuple(i18n._PLACES.values()))
                       for k in i18n._table)
+# Portuguese also has tips that the others still show in English
 check("each has as many entries as German",
-      len(set(sizes.values())) == 1, sizes)
+      len({n for c, n in sizes.items() if c != "pt_BR"}) == 1
+      and sizes["pt_BR"] >= sizes["de"], sizes)
 
 print("messages with numbers and names in them")
 i18n.load("de")
