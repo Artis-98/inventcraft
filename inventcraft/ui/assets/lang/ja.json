@@ -754,6 +754,8 @@
 "a flat face of the part": "部品の平らな面",
 "when the document opens": "ドキュメントを開いたとき",
 "Convert to Standard Part": "標準部品に変換",
+"Wheel zoom speed": "ホイールのズーム速度",
+"How far one notch of the wheel zooms. Smaller is slower.": "ホイール1目盛りでズームする量。小さいほど遅くなります。",
 "Reverse the wheel's zoom": "ホイールのズームを反転",
 "Round selected edges (F)": "選択したエッジを丸める (F)",
 "Set Current View as Home": "現在のビューをホームに設定",

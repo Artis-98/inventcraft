@@ -121,7 +121,8 @@ class QuickSetup(QtWidgets.QDialog):
                            ("Pan with", o.mouse_pan_combo),
                            ("Orbit", o.orbit_combo),
                            ("Turn about", o.about_combo),
-                           ("Zoom", o.zoom_reversed_box))),
+                           ("Zoom", o.zoom_reversed_box),
+                           ("Wheel zoom speed", o.zoom_speed_spin))),
                 ("Window", (("Size of text and buttons", o.scale_combo),
                             ("Colour scheme", o.theme_combo),
                             ("Language", o.language_combo),
@@ -158,6 +159,7 @@ class QuickSetup(QtWidgets.QDialog):
                       o.language_combo, o.units_combo, o.level_combo):
             combo.currentIndexChanged.connect(lambda _i: self._changed())
         o.zoom_reversed_box.toggled.connect(lambda _on: self._changed())
+        o.zoom_speed_spin.valueChanged.connect(lambda _v: self._changed())
         self._changed()
 
     # -- trying it ----------------------------------------------------------

@@ -96,6 +96,9 @@ SEL_SHAPE, SEL_VERTEX, SEL_EDGE, SEL_WIRE, SEL_FACE, SEL_SHELL, SEL_SOLID = rang
 # it: OCCT's own 2 pixels meant pointing exactly at a line to chamfer it
 EDGE_PICK_PIXELS = 8
 
+# how much one notch of the mouse wheel zooms
+WHEEL_ZOOM = 1.6
+
 # the ViewCube's side in screen pixels, and how far in from an edge a click
 # still takes it, for the view between two faces, or three at a corner
 # (GitHub #45: 4.5 made them a sliver to hit)
@@ -6815,6 +6818,8 @@ class Viewport(QtWidgets.QWidget):
                 self.selection_changed.emit()
         self._button = QtCore.Qt.NoButton
 
+    _wheel_left = 0.0           # turned, but too little to zoom yet
+
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
         if not self._ready:
             return
@@ -6826,15 +6831,29 @@ class Viewport(QtWidgets.QWidget):
         now = time.monotonic()
         if now - self._wheel_stamp > 0.35:
             self.before_navigation.emit()
+            self._wheel_left = 0.0
         self._wheel_stamp = now
         if core_prefs.prefs().zoom_reversed:
             delta = -delta
+        # a smooth or free spinning wheel sends many small turns where an
+        # ordinary one sends a notch of 120, and each counts for its size
+        turn = delta / 120.0 * core_prefs.prefs().zoom_speed / 100.0
+        if turn * self._wheel_left < 0.0:
+            self._wheel_left = 0.0          # turned back: at once
+        turn += self._wheel_left
+        way = 1 if turn > 0 else -1
+        # OCCT takes whole steps, a step of 60 zooming 1.6 times: what is
+        # too little for one waits for the next turn
+        step = int((WHEEL_ZOOM ** abs(turn) - 1.0) * 100.0 + 1e-6)
+        self._wheel_left = way * (
+            abs(turn) - math.log(1.0 + step / 100.0, WHEEL_ZOOM))
+        if not step:
+            return
         pos = event.position().toPoint()
-        step = 60
         self._realistic_hold()
         with self.camera_only():
             self.view.StartZoomAtPoint(*self._px(pos.x(), pos.y()))
-            self.view.ZoomAtPoint(0, 0, int(step if delta > 0 else -step), 0)
+            self.view.ZoomAtPoint(0, 0, way * step, 0)
             try:
                 self.view.ZFitAll()
             except Exception:

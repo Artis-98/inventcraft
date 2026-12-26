@@ -754,6 +754,8 @@
 "a flat face of the part": "плоская грань детали",
 "when the document opens": "при открытии документа",
 "Convert to Standard Part": "Преобразовать в стандартную деталь",
+"Wheel zoom speed": "Скорость масштабирования колесом",
+"How far one notch of the wheel zooms. Smaller is slower.": "Насколько меняет масштаб один щелчок колеса. Меньше значит медленнее.",
 "Reverse the wheel's zoom": "Обратить масштаб колесом",
 "Round selected edges (F)": "Скруглить выбранные рёбра (F)",
 "Set Current View as Home": "Сделать текущий вид домашним",

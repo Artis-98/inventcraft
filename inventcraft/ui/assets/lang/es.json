@@ -754,6 +754,8 @@
 "a flat face of the part": "una cara plana de la pieza",
 "when the document opens": "al abrir el documento",
 "Convert to Standard Part": "Convertir en pieza estándar",
+"Wheel zoom speed": "Velocidad de zoom de la rueda",
+"How far one notch of the wheel zooms. Smaller is slower.": "Cuánto acerca o aleja un paso de la rueda. Un valor menor es más lento.",
 "Reverse the wheel's zoom": "Invertir el zoom de la rueda",
 "Round selected edges (F)": "Redondear aristas seleccionadas (F)",
 "Set Current View as Home": "Definir vista actual como inicial",

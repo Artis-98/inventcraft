@@ -754,6 +754,8 @@
 "a flat face of the part": "płaska ściana części",
 "when the document opens": "przy otwarciu dokumentu",
 "Convert to Standard Part": "Konwertuj na część standardową",
+"Wheel zoom speed": "Szybkość powiększania kółkiem",
+"How far one notch of the wheel zooms. Smaller is slower.": "O ile powiększa jeden ząbek kółka. Mniejsza wartość to wolniej.",
 "Reverse the wheel's zoom": "Odwróć kierunek powiększania kółkiem",
 "Round selected edges (F)": "Zaokrąglij wybrane krawędzie (F)",
 "Set Current View as Home": "Ustaw bieżący widok jako główny",

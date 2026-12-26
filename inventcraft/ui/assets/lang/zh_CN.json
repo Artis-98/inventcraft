@@ -754,6 +754,8 @@
 "a flat face of the part": "零件的平面",
 "when the document opens": "打开文档时",
 "Convert to Standard Part": "转换为标准件",
+"Wheel zoom speed": "滚轮缩放速度",
+"How far one notch of the wheel zooms. Smaller is slower.": "滚轮每转一格缩放的幅度。数值越小越慢。",
 "Reverse the wheel's zoom": "反转滚轮缩放",
 "Round selected edges (F)": "对所选边倒圆角 (F)",
 "Set Current View as Home": "将当前视图设为主视图",

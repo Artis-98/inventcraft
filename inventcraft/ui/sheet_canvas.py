@@ -1014,7 +1014,9 @@ class SheetCanvas(QtWidgets.QWidget):
                 self.border_activated.emit()
 
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
-        steps = event.angleDelta().y() / 120.0
+        from ..core import prefs as core_prefs
+        steps = (event.angleDelta().y() / 120.0
+                 * core_prefs.prefs().zoom_speed / 100.0)
         if abs(steps) < 1e-6:
             return
         self.zoom(ZOOM_STEP ** steps, event.position().toPoint())

@@ -754,6 +754,8 @@
     "a flat face of the part": "rovinná plocha dílu",
     "when the document opens": "při otevření dokumentu",
     "Convert to Standard Part": "Převést na standardní díl",
+    "Wheel zoom speed": "Rychlost přiblížení kolečkem",
+    "How far one notch of the wheel zooms. Smaller is slower.": "O kolik přiblíží jeden krok kolečka. Menší hodnota je pomalejší.",
     "Reverse the wheel's zoom": "Obrátit přiblížení kolečkem",
     "Round selected edges (F)": "Zaoblit vybrané hrany (F)",
     "Set Current View as Home": "Nastavit pohled jako výchozí",

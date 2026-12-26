@@ -51,6 +51,8 @@ ABOUT_CURSOR = "cursor"
 
 # the smallest and the biggest view cube to be had, in per cent of the usual
 CUBE_PERCENT = (60, 200)
+# and how slow and fast the wheel may zoom, in percent of the usual
+ZOOM_SPEED = (10, 300)
 
 # the colour schemes, by the names ui.theme knows them by: the logo's four,
 # Midnight Navy the default
@@ -157,6 +159,8 @@ class Preferences:
     mouse_orbit: str = MOUSE_RIGHT
     mouse_pan: str = MOUSE_MIDDLE
     zoom_reversed: bool = False
+    # how far one notch of the wheel zooms, in percent of the usual
+    zoom_speed: int = 100
     # how many of the files a save replaces are kept in OldVersions beside
     # it, as Inventor's setting is: 0 none, a negative number every one
     old_versions: int = 1
@@ -234,6 +238,7 @@ class Preferences:
                 "mouse_orbit": self.mouse_orbit,
                 "mouse_pan": self.mouse_pan,
                 "zoom_reversed": self.zoom_reversed,
+                "zoom_speed": self.zoom_speed,
                 "old_versions": self.old_versions,
                 "recovery_minutes": self.recovery_minutes,
                 "ui_scale": self.ui_scale,
@@ -300,6 +305,7 @@ class Preferences:
                        and data.get("mouse_pan") != data.get("mouse_orbit")
                        else MOUSE_MIDDLE),
             zoom_reversed=bool(data.get("zoom_reversed", False)),
+            zoom_speed=_zoom_speed(data.get("zoom_speed")),
             templates_folder=str(data.get("templates_folder") or ""),
             language=str(data.get("language") or "en"),
             library_folders=[str(f) for f in
@@ -383,6 +389,14 @@ class Preferences:
 def _percent(value) -> int:
     """The view cube's size as written, kept within what can be had."""
     low, high = CUBE_PERCENT
+    try:
+        return min(high, max(low, int(value)))
+    except (TypeError, ValueError):
+        return 100
+
+
+def _zoom_speed(value) -> int:
+    low, high = ZOOM_SPEED
     try:
         return min(high, max(low, int(value)))
     except (TypeError, ValueError):

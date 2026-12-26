@@ -503,6 +503,14 @@ class PreferencesDialog(QtWidgets.QDialog):
             "Reverse the wheel's zoom")
         self.zoom_reversed_box.setChecked(self.prefs.zoom_reversed)
         mform.addRow("Zoom", self.zoom_reversed_box)
+        self.zoom_speed_spin = QtWidgets.QSpinBox()
+        self.zoom_speed_spin.setRange(*core_prefs.ZOOM_SPEED)
+        self.zoom_speed_spin.setSingleStep(10)
+        self.zoom_speed_spin.setSuffix(" %")
+        self.zoom_speed_spin.setValue(self.prefs.zoom_speed)
+        self.zoom_speed_spin.setToolTip(
+            "How far one notch of the wheel zooms. Smaller is slower.")
+        mform.addRow("Wheel zoom speed", self.zoom_speed_spin)
         outer.addWidget(mouse)
 
         self._set_mouse(self.prefs.mouse_orbit, self.prefs.mouse_pan)
@@ -953,6 +961,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()
                                 or core_prefs.MOUSE_MIDDLE)
         self.prefs.zoom_reversed = self.zoom_reversed_box.isChecked()
+        self.prefs.zoom_speed = self.zoom_speed_spin.value()
         self.prefs.old_versions = self.versions_spin.value()
         self.prefs.recovery_minutes = self.recovery_spin.value()
         self.prefs.ui_scale = self.scale_combo.currentData() or 100
