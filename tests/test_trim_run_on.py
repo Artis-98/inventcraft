@@ -57,6 +57,68 @@ trim.trim(s, a, (30, 0))
 check("the pieces either side of a gap are free of each other",
       not any(k.kind == "collinear" for k in s.constraints.values()))
 
+print("- trim, with a dimension on the length")
+
+
+def cut(before=None, dim="distance", at=(45, 0), value=60, text=""):
+    s, a, b = drawn(((0, 0), (60, 0)), ((20, -20), (20, 20)))
+    s.add_constraint(dim, points=list(s.entities[a].points), value=value,
+                     expression=text)
+    if before:
+        before(s, a, b)
+    try:
+        trim.trim(s, a, at, {"wide": 60.0})
+        said = ""
+    except ValueError as exc:
+        said = str(exc)
+    return s, a, b, said
+
+
+def hold(s, a, *_b):
+    s.points[s.entities[a].points[0]].fixed = True
+
+
+def hold_all(s, a, b):
+    for p in list(s.points.values()):
+        p.fixed = p.id != s.entities[a].points[1]
+
+
+for dim, text in (("distance", ""), ("distance_x", "wide")):
+    s, a, b, _said = cut(dim=dim, text=text)
+    check("it stays, and the other end moves out (%s)" % dim,
+          ends(s, a) == [(-40, 0), (20, 0)] and len(s.constraints) == 2
+          and ends(s, b) == [(20, -20), (20, 20)], (ends(s, a), ends(s, b)))
+s, a, b, _said = cut(at=(5, 0))
+check("from the start too", ends(s, a) == [(20, 0), (80, 0)], ends(s, a))
+s, a, b, _said = cut(hold)
+check("with that end held, what it was cut at moves",
+      ends(s, a) == [(0, 0), (60, 0)] and ends(s, b)[0][0] == 60,
+      (ends(s, a), ends(s, b)))
+s, a, b, said = cut(hold_all)
+check("with both held it is refused, and nothing is lost",
+      "dimension" in said and ends(s, a) == [(0, 0), (60, 0)]
+      and len(s.constraints) == 1, (said, ends(s, a)))
+s = Sketch(SketchPlane(), "s")
+sides = s.add_rectangle((0, 0), (60, 30))
+s.add_line((20, -10), (20, 40))
+bottom = next(e for e in sides if all(y == 0 for _x, y in ends(s, e)))
+s.add_constraint("distance", points=list(s.entities[bottom].points), value=60)
+count = len(s.constraints)
+trim.trim(s, bottom, (45, 0))
+s.solve()
+check("a side's stays on the corners and nothing moves",
+      sorted(ends(s, bottom)) == [(0, 0), (20, 0)]
+      and any(c.kind == "distance" for c in s.constraints.values())
+      and max(p.x for p in s.points.values()) == 60, ends(s, bottom))
+s, a, _b, _c = drawn(((0, 0), (60, 0)), ((20, -9), (20, 9)),
+                     ((40, -9), (40, 9)))
+s.add_constraint("distance", points=list(s.entities[a].points), value=60)
+trim.trim(s, a, (30, 0))
+s.solve()
+check("and so does one across a gap", ends(s, a) == [(0, 0), (20, 0)]
+      and any(c.kind == "distance" for c in s.constraints.values()),
+      ends(s, a))
+
 print("- extend")
 s, a, _b, _c = drawn(((0, 0), (30, 0)), ((40, 8), (40, 25)),
                      ((55, -20), (55, 20)))

@@ -4199,7 +4199,11 @@ class SketchEditor(QtCore.QObject):
         from ..core import trim
         from ..core import sketchedit
         sketchedit.release(self.sketch, eid)
-        trim.trim(self.sketch, eid, point)
+        try:
+            trim.trim(self.sketch, eid, point,
+                      self.params.scope() if self.params else {})
+        except ValueError as exc:
+            self._complain(str(exc))
         self._trim_piece = None
 
     # ------------------------------------------------------- constraints

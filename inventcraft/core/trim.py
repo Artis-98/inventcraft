@@ -10,8 +10,9 @@ What is kept is the same entity, shortened, so what holds it stays: a
 coincident on the end that is not trimmed, a tangent, a horizontal. The
 new end is held on the geometry it was cut at.
 """
+import copy
 import math
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 EPS = 1e-6
 # how near a line has to come to a circle to count as touching it: the
@@ -289,10 +290,71 @@ def _let_go(sketch, pid: int) -> None:
         sketch.points.pop(pid, None)
 
 
-def trim(sketch, eid: int, click: Point) -> bool:
+LENGTHS = ("distance", "distance_x", "distance_y")
+
+
+def _cut_end(sketch, eid: int, end: int, t: float, cutter,
+             scope: Optional[Dict[str, float]]) -> None:
+    """Cut a line or an arc back to ``t`` at one end.
+
+    A dimension on a line's length outlives the end it was on, as in
+    Inventor: it goes to the new end and the line keeps its length, its
+    other end moving out, or with that one held, what it was cut at.  An
+    end that is still a corner of something else keeps its dimension, and
+    then nothing moves.
+    """
+    ent = sketch.entities[eid]
+    gone, stays = ent.points[-2:] if end == 0 else ent.points[:-3:-1]
+    lengths = [c for c in sketch.constraints.values()
+               if ent.kind == "line" and c.kind in LENGTHS
+               and set(c.points) == {gone, stays}
+               and not any(gone in e.points for e in sketch.entities.values()
+                           if e.id != eid)]
+    before = copy.deepcopy((sketch.points, sketch.entities,
+                            sketch.constraints)) if lengths else None
+    _move_end(sketch, eid, end, t, cutter)
+    new = ent.points[end if ent.kind == "line" else end + 1]
+    for c in lengths:
+        c.points = [new if p == gone else p for p in c.points]
+    _let_go(sketch, gone)
+    if not any(c.driving for c in lengths):
+        return
+    point = sketch.points[new]
+    held = point.fixed
+    where = {p.id: (p.x, p.y) for p in sketch.points.values()}
+    sizes = {e.id: e.radius for e in sketch.entities.values()}
+    (ax, ay), (bx, by) = _line(sketch, eid)
+
+    def met() -> bool:
+        """Solved, and the line only longer: not swung round to fit."""
+        if not sketch.solve(scope):
+            return False
+        (px, py), (qx, qy) = _line(sketch, eid)
+        ux, uy, vx, vy = bx - ax, by - ay, qx - px, qy - py
+        size = math.hypot(ux, uy) * math.hypot(vx, vy)
+        return (abs(ux * vy - uy * vx) <= 1e-6 * size
+                and ux * vx + uy * vy > 0)
+
+    point.fixed = True
+    good = met()
+    point.fixed = held
+    if not good:
+        for pid, (x, y) in where.items():
+            sketch.points[pid].x, sketch.points[pid].y = x, y
+        for other, radius in sizes.items():
+            sketch.entities[other].radius = radius
+        good = met()
+    if not good:
+        sketch.points, sketch.entities, sketch.constraints = before
+        raise ValueError("That curve has a dimension on it. Remove the "
+                         "dimension to trim it.")
+
+
+def trim(sketch, eid: int, click: Point,
+         scope: Optional[Dict[str, float]] = None) -> bool:
     """Trim the piece of entity ``eid`` nearest ``click``. Removes the whole
     entity when nothing cuts it, as Inventor does. False when nothing
-    happened."""
+    happened; ValueError when a dimension stands in the way."""
     ent = sketch.entities.get(eid)
     if ent is None:
         return False
@@ -316,17 +378,12 @@ def trim(sketch, eid: int, click: Point) -> bool:
     if first and last:
         sketch.remove_entity(eid)
         return True
-    if ent.kind == "line":
-        a, b = ent.points
-    else:
-        _c, a, b = ent.points
+    b = ent.points[-1]
     if first:
         # the start goes: the entity now starts where it was cut
-        _move_end(sketch, eid, 0, hi, hi_by)
-        _let_go(sketch, a)
+        _cut_end(sketch, eid, 0, hi, hi_by, scope)
     elif last:
-        _move_end(sketch, eid, 1, lo, lo_by)
-        _let_go(sketch, b)
+        _cut_end(sketch, eid, 1, lo, lo_by, scope)
     else:
         # a piece out of the middle: the entity keeps its start and runs
         # to the first cut, and a new one from the second cut takes its end
