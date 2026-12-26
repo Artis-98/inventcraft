@@ -796,6 +796,20 @@ def face_area(face: TopoDS_Face) -> float:
     return props.Mass()
 
 
+def outline_centre(face: TopoDS_Shape) -> Tuple[float, float, float]:
+    """The middle of a flat face as its outline has it, whatever holes are
+    in it: one off to a side does not pull it over."""
+    from OCP.BRepTools import BRepTools
+    try:
+        filled = BRepBuilderAPI_MakeFace(
+            BRepTools.OuterWire_s(TopoDS.Face_s(face)), True)
+        if filled.IsDone():
+            return shape_centre(filled.Face())
+    except Exception:                                       # noqa: BLE001
+        pass
+    return shape_centre(face)
+
+
 def shape_centre(shape: TopoDS_Shape) -> Tuple[float, float, float]:
     """Geometric centre of a sub-shape, used for persistent naming."""
     props = GProp_GProps()

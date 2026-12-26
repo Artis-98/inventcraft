@@ -431,7 +431,10 @@ PANELS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
 }
 
 # a button whose caption changed: its id -> what the caption reads as now
-RENAMED: Dict[str, str] = {}
+RENAMED: Dict[str, str] = {
+    # types in the Place Constraint window now, not buttons of their own
+    "assemble/relationships/%s" % kind: "constrain"
+    for kind in ("flush", "insert", "angle", "tangent", "parallel")}
 
 
 def slug(text: str) -> str:

@@ -90,7 +90,13 @@ print("an angle's axis")
 ui.edit_constraint(turn.id) if hasattr(ui, "edit_constraint") else None
 pump()
 dlg = ui.dialog
-check("the dialog offers what it turns about", dlg.axis.isVisible())
+check("one with no axis is an Undirected Angle", dlg._turns() == "undirected"
+      and not dlg.axis.isVisible())
+dlg.turning.set_value("vector")
+dlg.turning.changed.emit("vector")
+pump()
+check("a reference vector asks what it turns about", dlg.axis.isVisible()
+      and dlg.axis.picking and not dlg.ok_button.isEnabled())
 dlg.arm(dlg.axis)
 dlg.take_origin(asm.occurrences[0].id, "Y")
 pump()
@@ -105,12 +111,14 @@ check("the hinge's own is taken", turn.about is not None
 was = asm.occurrences[1].placement.matrix().copy()
 check("and taking it moves nothing", abs(abs(math.degrees(math.atan2(
     was[1, 0], was[0, 0]))) - 40) < 0.01, was)
-dlg.offset.set_text("220")
+check("and it starts from the angle it is at", abs(abs(float(
+    dlg.offset.text())) - 40) < 0.01, dlg.offset.text())
+dlg.offset.set_text("%g" % (float(dlg.offset.text()) + 180))
 dlg._changed()
 pump()
 now = asm.occurrences[1].placement.matrix()
 rel = was.T @ now
-check("220 is half a turn on from 40, not 140", abs(rel[0, 0] + 1) < 1e-4,
+check("180 more is half a turn on, not the same angle again", abs(rel[0, 0] + 1) < 1e-4,
       (now, turn.offset, turn.about, dlg.status.text()))
 dlg._clear_axis()
 check("and it can be cleared", turn.about is None)

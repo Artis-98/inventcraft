@@ -17,9 +17,7 @@ from ..core import assembly as assembly_core
 from ..core.materials import Appearance
 from ..core.assembly import AssemblyDocument
 from ..core.cam import CamDocument
-from ..core.constraints3d import (
-    ANGLE, FLUSH, INSERT, KIND_HINTS, KIND_LABELS, MATE, PARALLEL, TANGENT,
-)
+from ..core.constraints3d import MATE
 from ..core.document import FILE_EXTENSION, Document, RebuildReport
 from ..core.features import (
     ChamferFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature,
@@ -1200,29 +1198,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self._work_menu(btn, "point", self._asm_work_option)
 
         panel = assemble.add_panel("Relationships")
-        panel.add_big("c3d_insert", "Assemble",
-                      "Pick a face on the part to move, then where it goes: "
-                      "the constraint is worked out and placed, pair after "
-                      "pair"
-                      ).clicked.connect(lambda: self.assembly_ui.assemble())
-        panel.add_big("c3d_mate", "Constrain",
-                      "Place a constraint between two components (C)"
-                      ).clicked.connect(lambda: self.assembly_ui.constrain(MATE))
-        panel.add_big("joint_hinge", "Joint",
+        panel.add_big("joint", "Joint",
                       "How two components move against each other, in one go: "
                       "a hinge, a slider, a ball in its socket (J)"
                       ).clicked.connect(lambda: self.assembly_ui.joint())
-        for kind, icon_name in ((FLUSH, "c3d_flush"), (INSERT, "c3d_insert"),
-                                (ANGLE, "c3d_angle"),
-                                (TANGENT, "c3d_tangent"),
-                                (PARALLEL, "c3d_parallel")):
-            panel.add_small(icon_name, KIND_LABELS[kind], KIND_HINTS[kind]
-                            ).clicked.connect(
-                lambda _=False, k=kind: self.assembly_ui.constrain(k))
+        panel.add_big("c3d_constrain", "Constrain",
+                      "Place a constraint between two components (C)"
+                      ).clicked.connect(lambda: self.assembly_ui.constrain(MATE))
+        panel.add_more("c3d_insert", "Assemble",
+                       "Pick a face on the part to move, then where it goes: "
+                       "the constraint is worked out and placed, pair after "
+                       "pair"
+                       ).clicked.connect(lambda: self.assembly_ui.assemble())
 
         tools = lambda name: (lambda _c=False: getattr(  # noqa: E731
             self.assembly_ui.tools, name)())
-        panel.add_small("c3d_angle", "Motion",
+        panel.add_more("c3d_motion", "Motion",
                         "Gear, belt, screw, rack or cam: one constraint's "
                         "value driven by another's").clicked.connect(
             tools("motion"))

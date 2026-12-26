@@ -90,9 +90,10 @@ class ComponentPattern:
                    [[int(i) for i in m] for m in d.get("members") or []])
 
 
-MOTION_KINDS = ("gear", "belt", "screw", "rack", "cam")
+MOTION_KINDS = ("gear", "belt", "screw", "rack", "cam", "linear")
 MOTION_LABELS = {"gear": "Gear", "belt": "Belt", "screw": "Screw",
-                 "rack": "Rack and Pinion", "cam": "Cam"}
+                 "rack": "Rack and Pinion", "cam": "Cam",
+                 "linear": "Linear Coupler"}
 
 
 @dataclass
@@ -105,6 +106,7 @@ class MotionLink:
     screw        driven distance = driver angle / 360 x lead (ratio)
     rack         driven distance = driver angle in radians x pitch radius
     cam          driven distance = lift x (1 - cos(driver angle)) / 2
+    linear       driven distance = ratio x driver distance
     """
 
     id: int = 0
@@ -120,7 +122,7 @@ class MotionLink:
 
     def value(self, driver_value: float, ratio: float, offset: float
               ) -> float:
-        if self.kind in ("gear", "belt"):
+        if self.kind in ("gear", "belt", "linear"):
             return ratio * driver_value + offset
         if self.kind == "screw":
             return driver_value / 360.0 * ratio + offset
@@ -1374,6 +1376,8 @@ def replace_component(doc, occurrence_id: int, path: str
 def _rebind(doc, attachment, occ) -> bool:
     if occ.shape is None:
         return False
+    if attachment.faces:
+        return all([_rebind(doc, f, occ) for f in attachment.faces])
     if attachment.kind == "port":
         found = ports_of(doc, occ)
         port = portlib.find(found, attachment.text)

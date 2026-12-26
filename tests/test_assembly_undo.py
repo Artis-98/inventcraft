@@ -105,7 +105,7 @@ dialog = ui.dialog
 for first, second, kind in ((plate, block, MATE), (plate, block, FLUSH),
                             (plate, bolt, MATE)):
     if dialog.constraint.kind != kind:
-        dialog.kind.set_value(kind)
+        dialog.solution._buttons[kind].click()
     stub_pick(first, face(first, max))
     dialog.on_selection()
     stub_pick(second, face(second, min) if kind == MATE

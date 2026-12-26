@@ -44,7 +44,9 @@ from .widgets import (
 # and Flush looks like parallel."  They were the concentric and parallel
 # icons.  These say what happens to two solids instead.
 KIND_ICONS = {
-    "mate": "c3d_mate",
+    # and Constrain's own, as the type it starts on; the solutions under it
+    # have a sign each
+    "mate": "c3d_constrain",
     "flush": "c3d_flush",
     "angle": "c3d_angle",
     "tangent": "c3d_tangent",
@@ -170,7 +172,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         if constraint is not None:
             self._live = True
 
-        self.setWindowTitle("Assemble" if assemble else "Constrain"
+        self.setWindowTitle("Assemble" if assemble else "Place Constraint"
                             if self.is_new else "Edit Constraint")
         self.setWindowIcon(icons.icon("c_coincident", 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
@@ -195,7 +197,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.show_it.setAccessibleName("Preview")
         self.show_it.setChecked(True)
         self.show_it.toggled.connect(lambda _on: self._changed())
-        root.addLayout(heading(self.windowTitle(), "c3d_mate", "",
+        root.addLayout(heading(self.windowTitle(), "c3d_constrain", "",
                                self.show_it))
         self.tabs = QtWidgets.QTabWidget()
         root.addWidget(self.tabs)
@@ -206,15 +208,16 @@ class ConstraintDialog(QtWidgets.QDialog):
         form.setMinimumWidth(330)
         around.addWidget(form)
         around.addStretch(1)
-        self.tabs.addTab(page, "Position")
+        self.tabs.addTab(page, "Assembly")
 
         self.kind = SegmentedControl(
-            [(k, KIND_ICONS[k], "%s - %s" % (KIND_LABELS[k], KIND_HINTS[k]))
+            [(k, KIND_ICONS[k], "%s - %s" % (
+                i18n.tr(KIND_LABELS[k]), i18n.tr(KIND_HINTS[k])))
              for k in TYPES])
         self.kind.changed.connect(self._kind_changed)
         # the signs, and in words the one chosen
         self.kind_said = QtWidgets.QLabel()
-        form.add("Relationship", _said(self.kind, self.kind_said))
+        form.add("Type", _said(self.kind, self.kind_said))
 
         self.first = NumberPick("First reference", 1)
         self.first.set_mark(PICK_COLOURS[0])
@@ -245,8 +248,8 @@ class ConstraintDialog(QtWidgets.QDialog):
         inside = QtWidgets.QVBoxLayout(self.solution_box)
         inside.setContentsMargins(0, 0, 0, 0)
         self.solution = SegmentedControl(
-            [(s, KIND_ICONS[s], "%s - %s" % (KIND_LABELS[s],
-                                             SOLUTION_HINTS[s]))
+            [(s, "c3d_" + s, "%s - %s" % (
+                i18n.tr(KIND_LABELS[s]), i18n.tr(SOLUTION_HINTS[s])))
              for s in SOLUTIONS], big=True)
         self.solution.changed.connect(self._solution_changed)
         inside.addWidget(self.solution)
@@ -262,7 +265,7 @@ class ConstraintDialog(QtWidgets.QDialog):
             inside.addWidget(way)
         self.way_said = QtWidgets.QLabel()
         self.alignment = _said(self.solution_box, self.way_said)
-        form.add("Alignment", self.alignment)
+        form.add("Solution", self.alignment)
 
         self.offset = ExpressionEdit("0", DocumentView(self.doc), "mm",
                                      compact=True)
@@ -542,13 +545,15 @@ class ConstraintDialog(QtWidgets.QDialog):
         """What the current solution will do, said in terms of the arrows."""
         kind = self.constraint.kind
         if kind not in SOLUTIONS:
-            return KIND_HINTS.get(kind, "")
+            return i18n.tr(KIND_HINTS.get(kind, ""))
         if self.constraint.a and self.constraint.a.valid:
-            return ("The blue arrow is which way the first face looks; "
-                    + ("the next face will be turned to meet it."
-                       if kind == MATE else
-                       "the next face will be turned the same way."))
-        return SOLUTION_HINTS[kind]
+            return i18n.tr(
+                "The blue arrow is which way the first face looks; "
+                "the next face will be turned to meet it."
+                if kind == MATE else
+                "The blue arrow is which way the first face looks; "
+                "the next face will be turned the same way.")
+        return i18n.tr(SOLUTION_HINTS[kind])
 
     def on_selection(self) -> bool:
         """A viewport pick while this dialog is open.  True if we used it."""
@@ -2905,7 +2910,8 @@ class AssemblyController(QtCore.QObject):
             return
         self.take_over()
         doc.push_undo()
-        self._open(ConstraintDialog(self, kind=kind))
+        from .place_ui import PlaceDialog
+        self._open(PlaceDialog(self, kind=kind))
 
     def joint(self, kind: str = "") -> None:
         """Say how two components move against each other."""
@@ -2938,7 +2944,8 @@ class AssemblyController(QtCore.QObject):
             return
         self.take_over()
         doc.push_undo()
-        self._open(ConstraintDialog(self, assemble=True))
+        from .place_ui import PlaceDialog
+        self._open(PlaceDialog(self, assemble=True))
 
     def edit_constraint(self, constraint_id: int) -> None:
         doc = self.document
@@ -2947,11 +2954,12 @@ class AssemblyController(QtCore.QObject):
             return
         self.close_dialogs()
         doc.push_undo()
-        if constraint.kind in constraints3d.JOINTS:
+        if constraint.kind in constraints3d.JOINTS and not constraint.style:
             from .joint_ui import JointDialog
             self._open(JointDialog(self, constraint))
             return
-        self._open(ConstraintDialog(self, constraint=constraint))
+        from .place_ui import PlaceDialog
+        self._open(PlaceDialog(self, constraint=constraint))
 
     def _edit_weld(self, oid: int) -> None:
         from . import weld_ui
@@ -3972,7 +3980,7 @@ class AssemblyController(QtCore.QObject):
         library = menu.addAction(icons.icon("library", 16),
                                  "Place from Library...")
         library.triggered.connect(self.host.place_from_library)
-        constrain = menu.addAction(icons.icon("c3d_mate", 16),
+        constrain = menu.addAction(icons.icon("c3d_constrain", 16),
                                    "Constrain...")
         constrain.setEnabled(doc is not None and len(doc.occurrences) >= 2)
         constrain.triggered.connect(lambda: self.constrain(MATE))

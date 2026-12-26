@@ -406,7 +406,7 @@ def remove(doc, item_id: int) -> List[str]:
     kept = []
     for c in doc.constraints:
         if any(end.occurrence == ASSEMBLY and end.text in tags
-               for end in (c.a, c.b)):
+               for end in (c.a, c.b, c.middle) if end is not None):
             names.append(c.name)
             continue
         kept.append(c)
