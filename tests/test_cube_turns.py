@@ -48,7 +48,7 @@ def send(kind, x, y, button, buttons):
 def click(dx, dy):
     """Press and let go on the cube, this far from its middle."""
     none, left = QtCore.Qt.NoButton, QtCore.Qt.LeftButton
-    x, y = vp.width() - 85 + dx, 85 + dy
+    x, y = vp.width() - vp.CUBE_CENTRE[0] + dx, vp.CUBE_CENTRE[1] + dy
     send(QtCore.QEvent.MouseMove, x - 2, y, none, none)
     send(QtCore.QEvent.MouseMove, x, y, none, none)
     pump(60)
@@ -73,7 +73,7 @@ for start in ("top", "bottom", "front"):
         pump(80)
         if roll:
             vp.cube_step("roll_cw", animate=False)
-        click(33, 33)
+        click(23, 23)
         name = start + (", rolled" if roll else "")
         check("a corner from %s: Top is up" % name, level(),
               vp.screen_basis())
@@ -88,7 +88,7 @@ click(0, -22)
 check("the top face from the corner view", vp.is_square()
       and vp.screen_basis()[2][2] < -0.99, vp.screen_basis())
 check("  has the arrows with it", arrows() == 1.0, arrows())
-click(33, 0)
+click(23, 0)
 check("an edge: Top is up, and the arrows gone", level() and arrows() == 0.0,
       (vp.screen_basis(), arrows()))
 

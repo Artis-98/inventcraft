@@ -95,8 +95,8 @@ EDGE_PICK_PIXELS = 8
 # the ViewCube's side in screen pixels, and how far in from an edge a click
 # still takes it, for the view between two faces, or three at a corner
 # (GitHub #45: 4.5 made them a sliver to hit)
-CUBE_SIDE = 72.0
-CUBE_EDGE = 15.0
+CUBE_SIDE = 51.0
+CUBE_EDGE = 11.0
 
 SELECTION_MODES = {
     "none": (),
@@ -524,13 +524,13 @@ class Viewport(QtWidgets.QWidget):
         self.redraw()
 
     def _cube_persistence(self, dpr: float):
-        """Where the orientation gizmo sits: 85 points from the top right.
+        """Where the orientation gizmo sits: CUBE_CENTRE from the top right.
 
         The size of the gizmo is counted the way OCCT counts mouse
         positions (see _occt_ratio), but its corner offset is counted in
         raw device pixels even where the size is not: on a Retina display
-        an offset of (85, 85) draws 42.5 points from the corner while
-        picking still expects it at 85, so clicks land down-left of what
+        an offset in points draws half as far from the corner while
+        picking still expects it at the whole, so clicks land down-left of what
         is drawn.  Scaling the offset by the backing-store ratio puts the
         drawing where the picking is.  Elsewhere the two ratios agree, so
         this changes nothing there.
@@ -542,7 +542,7 @@ class Viewport(QtWidgets.QWidget):
         return Graphic3d_TransformPers(
             Graphic3d_TransModeFlags.Graphic3d_TMF_TriedronPers,
             Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_UPPER,
-            Graphic3d_Vec2i(int(85 * dpr), int(85 * dpr)))
+            Graphic3d_Vec2i(*(int(c * dpr) for c in self.CUBE_CENTRE)))
 
     def _sync_cube_offset(self) -> None:
         """Re-seat the gizmo after a display-scale change.
@@ -2053,8 +2053,8 @@ class Viewport(QtWidgets.QWidget):
     # shows over this window, and found by where they were put rather than
     # by picking.
 
-    CUBE_CENTRE = (85, 85)     # in points from the top right, as the cube
-    ROLL_RADIUS = 72.0
+    CUBE_CENTRE = (66, 66)     # in points from the top right, as the cube
+    ROLL_RADIUS = 56.0
 
     @staticmethod
     def _roll_arrow(start: float, end: float):
@@ -2087,23 +2087,23 @@ class Viewport(QtWidgets.QWidget):
     # points about the middle and whether it closes)
     CUBE_BUTTONS = {
         # with its chimney and its door
-        "home": ((150, 26), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
+        "home": ((114, 22), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
                                (6.0, 8.0), (6.0, 3.3), (9.5, 0.0),
                                (7.0, 0.0), (7.0, -8.0), (2.2, -8.0),
                                (2.2, -2.5), (-2.2, -2.5), (-2.2, -8.0),
                                (-7.0, -8.0), (-7.0, 0.0), (-9.5, 0.0)),
                               True),)),
-        "menu": ((24, 146), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
+        "menu": ((24, 110), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
                               True),
                              (((-5.5, 4.5), (5.5, 4.5), (5.5, 3.0),
                                (-5.5, 3.0)), True))),
-        "face_up": ((85, 33), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
+        "face_up": ((66, 26), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
                                 True),)),
-        "face_down": ((85, 137), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
+        "face_down": ((66, 106), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
                                    True),)),
-        "face_left": ((137, 85), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
+        "face_left": ((106, 66), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
                                    True),)),
-        "face_right": ((33, 85), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
+        "face_right": ((26, 66), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
                                    True),)),
     }
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
@@ -2200,7 +2200,7 @@ class Viewport(QtWidgets.QWidget):
 
     # the turning arrows fade in when the pointer comes near the cube with
     # the view square to it, and out when it goes; this near its middle
-    ARROWS_NEAR = 110
+    ARROWS_NEAR = 86
     ARROW_FADE_STEP = 0.16          # of the way in or out, every 16 ms
 
     _arrow_fade = 0.0
@@ -2231,7 +2231,7 @@ class Viewport(QtWidgets.QWidget):
             Quantity_TOC_RGB)
 
     def _near_cube(self, pos: QtCore.QPoint) -> bool:
-        cx, cy = self.width() - 85, 85
+        cx, cy = self.width() - self.CUBE_CENTRE[0], self.CUBE_CENTRE[1]
         return (abs(pos.x() - cx) <= self.ARROWS_NEAR
                 and abs(pos.y() - cy) <= self.ARROWS_NEAR)
 
@@ -4608,7 +4608,7 @@ class Viewport(QtWidgets.QWidget):
         The gizmo's corner offset is counted in raw device pixels where
         its picking is counted in points (see _cube_persistence), so on a
         Retina display what is drawn sits up-right of where it is picked:
-        85 points away at a backing ratio of 2.  Shifting the probe
+        CUBE_CENTRE away at a backing ratio of 2.  Shifting the probe
         down-left by that gap lands the pick on the face being looked at.
         Elsewhere the two units agree and the click is used as it is.
         """
@@ -4617,7 +4617,7 @@ class Viewport(QtWidgets.QWidget):
                 dpr = self.devicePixelRatioF() or 1.0
             except Exception:
                 dpr = 1.0
-            gap = 85.0 * (dpr - 1.0)
+            gap = self.CUBE_CENTRE[0] * (dpr - 1.0)
             if gap > 0.5:
                 return (x - gap, y + gap)
         return (x, y)
@@ -6561,8 +6561,8 @@ class Viewport(QtWidgets.QWidget):
 
 # the two curved arrows top right of the cube: anticlockwise above,
 # its head pointing left, clockwise below, its head pointing down
-Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(52.0, 69.0)
-Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(38.0, 21.0)
+Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(54.0, 75.0)
+Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(36.0, 15.0)
 
 # the navigation bar under the cube's menu arrow, top to bottom
 def _circle(cx: float, cy: float, r: float, start: float = 0.0,
@@ -6574,7 +6574,7 @@ def _circle(cx: float, cy: float, r: float, start: float = 0.0,
                  for i in range(steps + 1))
 
 
-_NAV_X, _NAV_TOP, _NAV_STEP = 24, 186, 30
+_NAV_X, _NAV_TOP, _NAV_STEP = 24, 150, 30
 
 
 def _ellipse_arrow(rx: float, ry: float, start: float, end: float):

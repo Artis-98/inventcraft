@@ -67,7 +67,7 @@ BUTTONS = ("home", "menu") + vp.SQUARE_ONLY
 
 vp.set_view("front")
 pump()
-point(60, 160)
+point(60, 124)
 quiet = {}
 for name in BUTTONS:
     x, y = vp.CUBE_BUTTONS[name][0]

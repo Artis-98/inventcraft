@@ -52,15 +52,16 @@ def look_from(name):
 
 def side_at(dx, dy):
     """The name of what is lit ``dx, dy`` pixels from the cube's middle."""
-    if not vp.over_cube(vp.width() - 85 + dx, 85 + dy):
+    if not vp.over_cube(vp.width() - vp.CUBE_CENTRE[0] + dx,
+                        vp.CUBE_CENTRE[1] + dy):
         return None
     return str(vp._cube_side()).split("V3d_")[-1].split(":")[0].rstrip(">")
 
 
 def areas():
     found = collections.Counter()
-    for dx in range(-66, 67, 3):
-        for dy in range(-66, 67, 3):
+    for dx in range(-46, 47, 2):
+        for dy in range(-46, 47, 2):
             name = side_at(dx, dy)
             if name:
                 found[name] += 1
@@ -100,7 +101,8 @@ def view_direction():
 
 
 def click(dx, dy):
-    took = vp.cube_click(vp.width() - 85 + dx, 85 + dy)
+    took = vp.cube_click(vp.width() - vp.CUBE_CENTRE[0] + dx,
+                         vp.CUBE_CENTRE[1] + dy)
     for _ in range(40):
         app.processEvents()
         QtCore.QThread.msleep(20)
@@ -114,10 +116,10 @@ def near(a, b):
 
 took, way = click(-24, 16)
 check("a face", took and near(way, (0, 1, 0)), (took, way))
-took, way = click(30, 30 - 60)
+took, way = click(21, -21)
 check("a corner", took and near(way, (-1, 1, -1)), (took, way))
 look_from("front")
-took, way = click(0, -30)
+took, way = click(0, -21)
 check("an edge", took and near(way, (0, 1, -1)), (took, way))
 check("and nothing of the cube is left selected",
       vp.selected_shapes() == [], vp.selected_shapes())
@@ -141,7 +143,7 @@ def corner(clean):
     vp.grab_image(path, clean=clean)
     image = QtGui.QImage(path)
     r = image.width() / float(vp.width())
-    return image.pixelColor(int(image.width() - 60 * r), int(100 * r))
+    return image.pixelColor(int(image.width() - 40 * r), int(84 * r))
 
 
 light, bare = corner(False), corner(True)
