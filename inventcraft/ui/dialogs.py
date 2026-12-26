@@ -1218,7 +1218,7 @@ class ExtrudeDialog(FeatureDialog):
         ("Between", "from_to",
          "Between two faces or planes: From, and the one it runs to"),
         ("Through All", "through_all",
-         "Right through everything, both ways"),
+         "Right through everything, the way Direction points"),
     ]
 
     def build(self):
@@ -1427,20 +1427,20 @@ class ExtrudeDialog(FeatureDialog):
         self.form.set_visible(self.extend_face, ending)
         self.form.set_visible(self.next_others, mode == "to_next" and bool(
             getattr(self.host, "in_place", None)))
-        # Distance and To Next go one way or the other; Distance can go
-        # both, the same or each its own.  Through All already runs both
-        # ways, and a face or a plane decides the way for itself.
-        steerable = mode in ("distance", "to_next")
+        # Distance, To Next and Through All go one way or the other;
+        # Distance and Through All can go both, and Distance each its own.
+        # A face or a plane decides the way for itself.
+        steerable = mode in ("distance", "to_next", "through_all")
         self.direction.setEnabled(steerable)
+        ways = {"distance": ("symmetric", "asymmetric"),
+                "through_all": ("symmetric",)}.get(mode, ())
         for key in ("symmetric", "asymmetric"):
-            self.direction._buttons[key].setEnabled(mode == "distance")
-        if mode == "to_next" and direction in ("symmetric", "asymmetric"):
+            self.direction._buttons[key].setEnabled(key in ways)
+        if steerable and direction not in ("default", "flipped") + ways:
             self.direction.set_value("default")
             direction = "default"
         self.direction.setToolTip(
             "" if steerable else
-            "Through All runs both ways, so there is no direction to pick"
-            if mode == "through_all" else
             "The face or plane decides which way it runs")
         asymmetric = mode == "distance" and direction == "asymmetric"
         self.form.set_visible(self.distance2, asymmetric)
@@ -1451,9 +1451,8 @@ class ExtrudeDialog(FeatureDialog):
             mode == "distance" and direction in ("default", "flipped")))
         self.form.set_label(self.extent_row, "To" if ending else
                             "Distance A")
-        # a taper grows from the sketch, so it only makes sense one way
-        self.taper.setEnabled(
-            mode == "distance" and direction != "symmetric")
+        # what runs between two faces has no sketch for a taper to start on
+        self.taper.setEnabled(mode != "from_to")
         thin = self.thin.isChecked()
         self.form.set_visible(self.match_row,
                               bool(self._open_sketch) and not thin)
@@ -1470,6 +1469,10 @@ class ExtrudeDialog(FeatureDialog):
             # files keep these as extents; here they are directions
             self.direction.set_value(extent)
             extent = "distance"
+        elif (extent == "through_all" and not self.feature.one_way
+              and not self.is_new):
+            # from when it always ran both ways
+            self.direction.set_value("symmetric")
         else:
             self.direction.set_value(
                 "flipped" if self.feature.reversed else "default")
@@ -1477,7 +1480,15 @@ class ExtrudeDialog(FeatureDialog):
         self.extent.setCurrentIndex(max(0, pos))
         self.distance.set_text(self.feature.distance)
         self.distance2.set_text(self.feature.distance2)
-        self.taper.set_text(self.feature.taper)
+        # in an older file a taper these did not use may still be there
+        flat = not self.feature.tapers and (
+            self.feature.extent in ("through_all", "to_next")
+            or self.feature.extent == "to_plane" and (
+                bool(self.feature.to_plane) or self.feature.extend_face))
+        self.taper.set_text("0" if flat else self.feature.taper)
+        self._old_taper = (self.feature.taper
+                           if not self.feature.tapers
+                           and self.feature.extent == "symmetric" else None)
         self.taper2.set_text(self.feature.taper2)
         self.fit.set_text(self.feature.fit)
         self.to_end.set_value(self.feature.to_plane, self.feature.to_ref)
@@ -1511,6 +1522,8 @@ class ExtrudeDialog(FeatureDialog):
         else:
             self.feature.extent = mode
             self.feature.reversed = direction == "flipped"
+        self.feature.one_way = (mode == "through_all"
+                                and direction != "symmetric")
         self.feature.distance = self.distance.text()
         self.feature.distance2 = self.distance2.text()
         self.feature.to_plane = self.to_end.name
@@ -1530,6 +1543,12 @@ class ExtrudeDialog(FeatureDialog):
             self.feature.next_others = False
             self.feature.set_next_obstacles(None)
         self.feature.taper = self.taper.text()
+        # an older symmetric one leans one way all along: kept so until its
+        # taper is touched
+        self.feature.tapers = not (
+            self._old_taper is not None
+            and self.feature.extent == "symmetric"
+            and self.feature.taper == self._old_taper)
         self.feature.taper2 = self.taper2.text()
         self.feature.fit = self.fit.text()
         thin = self.thin.isChecked()
@@ -2301,7 +2320,9 @@ class HoleDialog(FeatureDialog):
 
         self.direction = SegmentedControl([
             ("default", "dir_default", "Default"),
-            ("flipped", "dir_flipped", "Flipped - drilled the other way")])
+            ("flipped", "dir_flipped", "Flipped - drilled the other way"),
+            ("symmetric", "dir_symmetric",
+             "Symmetric - right through, both ways from the sketch")])
         self.bind(self.direction)
         self.form.add("Direction", self.direction)
 
@@ -2322,8 +2343,13 @@ class HoleDialog(FeatureDialog):
         screw = kind in holes.SCREW_TYPES
         self.hole_row.set_value("simple" if kind in self.SEATS else kind)
         self.seat_row.set_value(kind if kind in self.SEATS else "none")
-        self.termination.set_value("through" if self.through.isChecked()
-                                   else "distance")
+        through = self.through.isChecked()
+        self.termination.set_value("through" if through else "distance")
+        # both ways is only for one that goes right through
+        self.direction._buttons["symmetric"].setEnabled(through)
+        if not through and self.direction.value() == "symmetric":
+            self.direction.set_value(
+                "flipped" if self.feature.flip else "default")
         for widget, on in (
                 (self.seat_row, not seat and not screw),
                 (self.bearing, seat), (self.bearing_count, seat),
@@ -2527,8 +2553,11 @@ class HoleDialog(FeatureDialog):
         self.cb_diameter.set_text(self.feature.cb_diameter)
         self.cb_depth.set_text(self.feature.cb_depth)
         self.cs_angle.set_text(self.feature.cs_angle)
+        # one from when they all went both ways says so
         self.direction.set_value(
-            "flipped" if self.feature.flip else "default")
+            "symmetric" if self.feature.through and not self.feature.one_way
+            and not self.is_new
+            else "flipped" if self.feature.flip else "default")
         pos = self.bearing.findData(self.feature.bearing)
         if pos >= 0:
             self.bearing.setCurrentIndex(pos)
@@ -2572,7 +2601,11 @@ class HoleDialog(FeatureDialog):
         self.feature.cb_diameter = self.cb_diameter.text()
         self.feature.cb_depth = self.cb_depth.text()
         self.feature.cs_angle = self.cs_angle.text()
-        self.feature.flip = self.direction.value() == "flipped"
+        way = self.direction.value()
+        self.feature.one_way = self.feature.through and way != "symmetric"
+        if way != "symmetric":
+            # both ways, the head still goes on the side it was on
+            self.feature.flip = way == "flipped"
         self.feature.size = self.size.currentText().strip() or "M3"
         self.feature.screw_fit = self.screw_fit.currentData() or "normal"
         self.feature.process = self.process.currentData() or "print"
