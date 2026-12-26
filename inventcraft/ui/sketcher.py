@@ -5849,6 +5849,8 @@ class SketchEditor(QtCore.QObject):
                 vp.draw_edge(self._to3d(pts[i]), self._to3d(pts[i + 1]),
                              colour, 1.4, preview=True, dashed=True)
 
+        self._preview_clicked()
+
         # A snap is shown by a small cross on the exact spot it took, which
         # matters most for what is not geometry you can see - a midpoint, a
         # point on a curve, a grid point.  Small, because a ring the size of
@@ -5892,6 +5894,32 @@ class SketchEditor(QtCore.QObject):
                                       if discrete
                                       else Aspect_TypeOfMarker.Aspect_TOM_X))
         vp.redraw()
+
+    def _preview_clicked(self) -> None:
+        """A point where each click so far went, the pointer's own yellow:
+        what the shape being drawn hangs from."""
+        if self.tool in PICKERS or self.tool in FROM_LINES:
+            return
+        ball = Aspect_TypeOfMarker.Aspect_TOM_BALL
+        for spot in self._pending:
+            if not (len(spot) == 2 and all(
+                    isinstance(c, (int, float)) for c in spot)):
+                continue
+            at = self._to3d(spot)
+            # dark round it, to be seen on any background
+            self.viewport.draw_point(at, "#202020", 3.9, preview=True,
+                                     marker=ball)
+            # and over the axes, which cross the origin
+            self.viewport.on_top([self.viewport.draw_point(
+                at, "#ffe600", 3.0, preview=True, marker=ball)])
+
+    def _preview_diagonals(self, corners, colour) -> None:
+        """Corner to corner through the middle: the lines a rectangle made
+        from its centre is given to hold it there."""
+        for a, b in ((0, 2), (1, 3)):
+            self.viewport.draw_edge(self._to3d(corners[a]),
+                                    self._to3d(corners[b]), colour, 1.2,
+                                    preview=True, dashed=True)
 
     def _preview_box(self) -> None:
         """Draw the rubber band: filled, red for a window, green crossing.
@@ -6038,11 +6066,12 @@ class SketchEditor(QtCore.QObject):
         elif tool == "rect_centre":
             c = pending[0]
             half = (cur[0] - c[0], cur[1] - c[1])
-            self._preview_polygon(
-                [(c[0] - half[0], c[1] - half[1]),
-                 (c[0] + half[0], c[1] - half[1]),
-                 (c[0] + half[0], c[1] + half[1]),
-                 (c[0] - half[0], c[1] + half[1])], colour)
+            corners = [(c[0] - half[0], c[1] - half[1]),
+                       (c[0] + half[0], c[1] - half[1]),
+                       (c[0] + half[0], c[1] + half[1]),
+                       (c[0] - half[0], c[1] + half[1])]
+            self._preview_polygon(corners, colour)
+            self._preview_diagonals(corners, colour)
         elif tool == "rect3_centre":
             centre = pending[0]
             edge = pending[1] if len(pending) > 1 else cur
@@ -6060,7 +6089,7 @@ class SketchEditor(QtCore.QObject):
             if wide < 1e-7:
                 self._preview_guide(mirror, edge, colour)
                 return
-            self._preview_polygon([
+            corners = [
                 (centre[0] - ux * half - nx * wide,
                  centre[1] - uy * half - ny * wide),
                 (centre[0] + ux * half - nx * wide,
@@ -6068,7 +6097,9 @@ class SketchEditor(QtCore.QObject):
                 (centre[0] + ux * half + nx * wide,
                  centre[1] + uy * half + ny * wide),
                 (centre[0] - ux * half + nx * wide,
-                 centre[1] - uy * half + ny * wide)], colour)
+                 centre[1] - uy * half + ny * wide)]
+            self._preview_polygon(corners, colour)
+            self._preview_diagonals(corners, colour)
         elif tool == "slot_overall":
             if len(pending) == 1:
                 self._preview_guide(pending[0], cur, colour)
