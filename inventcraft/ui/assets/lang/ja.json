@@ -1,6 +1,12 @@
 {
 "name": "日本語",
 "strings": {
+"Normal to the sketch plane": "スケッチ平面に垂直",
+"Parallel to the sketch plane": "スケッチ平面に平行",
+"Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "垂直: 上から見て線から下へ。平行: 横から見て線と部品の間を埋めます",
+"%s: there is no part for it to fill up to": "%s: 埋める先の部品がありません",
+"draw an open line for the rib, not a closed one": "リブには閉じていない線を描いてください",
+"the part does not close in what the rib would fill; try the other side, or give it a height": "リブが埋める空間が部品で閉じられていません。反対側を試すか、高さを指定してください",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

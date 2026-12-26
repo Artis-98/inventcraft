@@ -1,6 +1,12 @@
 {
 "name": "Français",
 "strings": {
+"Normal to the sketch plane": "Normale au plan d'esquisse",
+"Parallel to the sketch plane": "Parallèle au plan d'esquisse",
+"Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Normale : vue de dessus, descend depuis les lignes. Parallèle : vue de côté, remplit l'espace entre la ligne et la pièce",
+"%s: there is no part for it to fill up to": "%s : il n'y a pas de pièce à remplir",
+"draw an open line for the rib, not a closed one": "dessinez une ligne ouverte pour la nervure, pas fermée",
+"the part does not close in what the rib would fill; try the other side, or give it a height": "la pièce ne ferme pas l'espace que la nervure remplirait ; essayez l'autre côté ou donnez une hauteur",
 "Turn about": "Tourner autour de",
 "The middle of the model": "Le milieu du modèle",
 "The point under the cursor": "Le point sous le curseur",

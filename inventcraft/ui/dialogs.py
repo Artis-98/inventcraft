@@ -3361,6 +3361,11 @@ class RibDialog(FieldsDialog):
             "to the walls.")
     FIELDS = (
         ("sketch_id", "Sketch", "sketch", None, ""),
+        ("way", "Type", "choice", (
+            ("normal", "Normal to the sketch plane"),
+            ("parallel", "Parallel to the sketch plane")),
+         "Normal: seen from above, down from the lines. Parallel: seen from "
+         "the side, filling what is between the line and the part"),
         ("thickness", "Thickness", "expr", None, "About 0.6 of the wall"),
         ("height", "Height", "expr", None, "0: down to the next face"),
         ("extend", "Out to the walls", "bool", None, ""),

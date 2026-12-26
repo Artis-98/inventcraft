@@ -1,6 +1,12 @@
 {
 "name": "Español",
 "strings": {
+"Normal to the sketch plane": "Normal al plano del boceto",
+"Parallel to the sketch plane": "Paralelo al plano del boceto",
+"Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Normal: vista desde arriba, baja desde las líneas. Paralelo: vista de lado, rellena lo que hay entre la línea y la pieza",
+"%s: there is no part for it to fill up to": "%s: no hay pieza que rellenar",
+"draw an open line for the rib, not a closed one": "dibuje una línea abierta para el nervio, no cerrada",
+"the part does not close in what the rib would fill; try the other side, or give it a height": "la pieza no cierra el espacio que llenaría el nervio; pruebe el otro lado o dé una altura",
 "Turn about": "Girar alrededor de",
 "The middle of the model": "El centro del modelo",
 "The point under the cursor": "El punto bajo el cursor",

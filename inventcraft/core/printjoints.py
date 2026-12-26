@@ -676,7 +676,11 @@ class BodyJointFeature(Feature):
 class RibFeature(Feature):
     """A stiffening rib along sketch lines, ``thickness`` thick: from the
     sketch plane down to the next face (or ``height`` when not 0), and
-    its ends run on to the walls, so it ties into what is round it."""
+    its ends run on to the walls, so it ties into what is round it.
+
+    ``way`` parallel is Inventor's other rib: the sketch is drawn from the
+    side, its line is the rib's edge, and the rib fills what is between
+    that and the part, thickness half each side of the sketch."""
 
     type_name: str = "rib"
     icon: str = "extrude"
@@ -686,11 +690,36 @@ class RibFeature(Feature):
     height: str = "0"                # 0: down to the next face
     extend: bool = True
     flip: bool = False
+    way: str = "normal"              # normal / parallel, to the sketch
 
     def depends_on(self) -> List[int]:
         return [self.sketch_id]
 
+    def _beside(self, ctx: BuildContext) -> None:
+        """The rib in the sketch's own plane, between its line and the
+        part."""
+        sketch = ctx.sketches.get(self.sketch_id)
+        if sketch is None:
+            raise FeatureError("%s: its sketch is missing or suppressed"
+                               % self.name)
+        if not ctx.live:
+            raise FeatureError("%s: there is no part for it to fill up to"
+                               % self.name)
+        t, h = _evaluate(ctx, self, "thickness", "height")
+        if t <= 0:
+            raise FeatureError("%s: the thickness must be more than 0"
+                               % self.name)
+        try:
+            wire = kernel.sketch_path_wire(sketch)
+            made = _rib_beside(ctx.shape, wire, sketch.plane, t, max(h, 0.0),
+                               self.extend, self.flip)
+        except kernel.KernelError as exc:
+            raise FeatureError("%s: %s" % (self.name, exc)) from exc
+        ctx.apply(made, JOIN, self.id, targets=self.solids)
+
     def build(self, ctx: BuildContext) -> None:
+        if self.way == "parallel":
+            return self._beside(ctx)
         body = ctx.shape if ctx.live else None
         plane, lines = _sketch_lines(ctx, self.sketch_id, self.name)
         _x, _y, n = _plane_axes(plane, self.flip)
@@ -742,7 +771,8 @@ class RibFeature(Feature):
     def field_dict(self) -> Dict[str, Any]:
         return {"sketch_id": self.sketch_id, "thickness": self.thickness,
                 "height": self.height, "extend": self.extend,
-                "flip": self.flip}
+                "flip": self.flip,
+                **({"way": self.way} if self.way == "parallel" else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.sketch_id = int(data.get("sketch_id", 0))
@@ -750,6 +780,93 @@ class RibFeature(Feature):
         self.height = str(data.get("height", "0"))
         self.extend = bool(data.get("extend", True))
         self.flip = bool(data.get("flip", False))
+        self.way = "parallel" if data.get("way") == "parallel" else "normal"
+
+
+def _rib_beside(body, wire, plane, thickness: float, height: float,
+                extend: bool, flip: bool):
+    """What fills the space between an open line and the part, in the
+    line's own plane: the line run on to the walls it points at, the side
+    of it the part is on, and that much of a slab as the part leaves."""
+    from OCP.BRepAdaptor import BRepAdaptor_CompCurve
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
+                                    BRepBuilderAPI_MakeFace,
+                                    BRepBuilderAPI_MakeWire)
+    from OCP.gp import gp_Pnt, gp_Vec
+    curve = BRepAdaptor_CompCurve(wire)
+    first, last = curve.FirstParameter(), curve.LastParameter()
+
+    def at(u):
+        p, v = gp_Pnt(), gp_Vec()
+        curve.D1(u, p, v)
+        d = np.array([v.X(), v.Y(), v.Z()])
+        return (np.array([p.X(), p.Y(), p.Z()]),
+                d / max(float(np.linalg.norm(d)), 1e-12))
+
+    (p0, d0), (p1, d1) = at(first), at(last)
+    chord = p1 - p0
+    if float(np.linalg.norm(chord)) < 1e-6:
+        raise kernel.KernelError(
+            "draw an open line for the rib, not a closed one")
+    chord = chord / float(np.linalg.norm(chord))
+    n = _plane_axes(plane, False)[2]
+    down = np.cross(n, chord)
+    spots = [at(first + (last - first) * f)[0]
+             for f in np.linspace(0.04, 0.96, 13)]
+
+    def gap(way):
+        """How far the part is that way, on the average, and how much of
+        the line has any of it there."""
+        met = [hits[0] for hits in (kernel.ray_hits(
+            body, tuple(q + way * 1e-3), tuple(way)) for q in spots) if hits]
+        return -len(met), sum(met) / len(met) if met else 0.0
+    if gap(-down) < gap(down):
+        down = -down
+    if flip:
+        down = -down
+    box = kernel.bounding_box(kernel.compound([body, wire]))
+    far = 4.0 * float(np.linalg.norm(np.array(box[3:]) - np.array(box[:3])))
+    depth = height if height > 0 else far
+
+    def reach(end, way):
+        """How far the line runs on: through the wall it points at."""
+        hits = kernel.ray_hits(body, tuple(end - way * 1e-3), tuple(way)) \
+            if extend else []
+        return (far, hits[0] + _bite(hits, thickness)) if hits \
+            else (0.0, 0.0)
+
+    ends = list(zip(reach(p0, -d0), reach(p1, d1)))
+    for run0, run1 in ends:
+        a, b = p0 - d0 * run0, p1 + d1 * run1
+        made = BRepBuilderAPI_MakeWire(wire)
+        corners = [p1, b, b + down * depth, a + down * depth, a, p0]
+        for q, r in zip(corners, corners[1:]):
+            if float(np.linalg.norm(r - q)) > 1e-7:
+                made.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(*q),
+                                                 gp_Pnt(*r)).Edge())
+        if not made.IsDone():
+            continue
+        face = BRepBuilderAPI_MakeFace(made.Wire(), True)
+        if not face.IsDone() or not kernel.is_valid(face.Face()):
+            continue
+        slab = _along(kernel.translate(face.Face(),
+                                       tuple(n * -thickness / 2.0)),
+                      n, thickness)
+        left = kernel.boolean(slab, body, "cut")
+        kept, loose = [], False
+        for piece in kernel.explore(left, kernel.TopAbs_SOLID):
+            inside = kernel.inside_test(piece)
+            if not any(inside(tuple(q + down * 1e-3)) for q in spots):
+                continue
+            kept.append(piece)
+            if height <= 0 and kernel.depth_range(
+                    piece, tuple(p0), tuple(down))[1] > far * 0.9:
+                loose = True
+        if kept and not loose:
+            return _combine(kept)
+    raise kernel.KernelError(
+        "the part does not close in what the rib would fill; "
+        "try the other side, or give it a height")
 
 
 # ---------------------------------------------------------------- rest
