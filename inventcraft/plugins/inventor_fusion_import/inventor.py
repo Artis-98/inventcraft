@@ -1038,9 +1038,8 @@ class PartWriter:
             step.update(through=False, depth=str(prm["depth"]))
         else:
             step["through"] = True
-        if prm.get("tip_angle"):
-            self.notes.append("%s: its drill point is left flat" %
-                              prm["name"])
+        if prm.get("tip_angle") and prm.get("depth"):
+            step["tip"] = str(prm["tip_angle"])
         d = prm.get("direction")
         if d is not None:
             # InventCraft drills against the sketch's normal

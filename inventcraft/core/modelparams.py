@@ -65,7 +65,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "extrude": ("distance", "taper", "fit"),
     "revolve": ("angle",),
     "hole": ("diameter", "depth", "cb_diameter", "cb_depth", "cs_angle",
-             "fit", "lead_in", "bridge_layer"),
+             "tip", "fit", "lead_in", "bridge_layer"),
     "primitive": ("a", "b", "c"),
     "fillet": ("radius",),
     "chamfer": ("distance",),
@@ -121,6 +121,9 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         if feature.hole_type in ("clearance", "tapped", "forming",
                                  "insert", "nut"):
             out = [] if feature.through else [("depth", "Depth", LENGTH)]
+            if out and feature.tip.strip() and \
+                    feature.hole_type not in ("insert", "nut"):
+                out.append(("tip", "Drill point", ANGLE))
             if feature.hole_type == "tapped" and \
                     feature.thread_depth.strip():
                 out.append(("thread_depth", "Thread depth", LENGTH))
@@ -130,7 +133,12 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         out = [("diameter", "Diameter", LENGTH)]
         if not feature.through:
             out.append(("depth", "Depth", LENGTH))
-        if feature.hole_type == "counterbore":
+            if feature.tip.strip():
+                out.append(("tip", "Drill point", ANGLE))
+        if feature.hole_type == "spotface":
+            out += [("cb_diameter", "Spotface diameter", LENGTH),
+                    ("cb_depth", "Spotface depth", LENGTH)]
+        elif feature.hole_type == "counterbore":
             out += [("cb_diameter", "Counterbore diameter", LENGTH),
                     ("cb_depth", "Counterbore depth", LENGTH)]
         elif feature.hole_type == "countersink":

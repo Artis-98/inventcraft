@@ -1,6 +1,17 @@
 {
 "name": "Русский",
 "strings": {
+"%s: the spotface has to be wider than the hole": "%s: цековка должна быть шире отверстия",
+"Drill Point": "Вершина сверла",
+"Point Angle": "Угол при вершине",
+"Drill point": "Вершина сверла",
+"Flat floor": "Плоское дно",
+"Angle - a drill's point, below the depth": "Угол - вершина сверла, ниже глубины",
+"Spotface": "Цековка",
+"Spotface - the depth is measured from its floor": "Цековка - глубина отсчитывается от её дна",
+"Spotface diameter": "Диаметр цековки",
+"Spotface depth": "Глубина цековки",
+"%s: the drill point's angle must be more than 0 and no more than 180": "%s: угол при вершине должен быть больше 0 и не более 180",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",

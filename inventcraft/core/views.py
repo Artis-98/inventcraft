@@ -619,6 +619,23 @@ def fastener_callout(diameter: float, slack: float = 0.02) -> str:
     return ", %s clearance" % found[0] if len(found) == 1 else ""
 
 
+def _drill_point(surface):
+    """A cone that closes to its apex, as (the centre of its open end, the
+    apex, the radius there); None for a countersink or a taper."""
+    cone = surface.Cone()
+    slant, base = cone.SemiAngle(), cone.RefRadius()
+    ends = [(abs(base + v * math.sin(slant)), v * math.cos(slant))
+            for v in (surface.FirstVParameter(), surface.LastVParameter())]
+    ends.sort()
+    if ends[0][0] > 1e-6 or ends[1][0] <= 1e-6:
+        return None
+    axis = cone.Axis()
+    o, a = axis.Location(), axis.Direction()
+    apex, rim = ([o.X() + a.X() * h, o.Y() + a.Y() * h, o.Z() + a.Z() * h]
+                 for _r, h in ends)
+    return rim, apex, ends[1][0]
+
+
 def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
                centres_out=None, infer_fasteners=True, threads=()):
     """Inventor's Hole Notes for one view, read off the model: every hole
@@ -632,7 +649,7 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
     is: M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16).
     """
     from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
     from OCP.TopoDS import TopoDS
 
     if shape is None:
@@ -640,7 +657,14 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
     d = _unit(direction)
     frame = hlr.camera(direction, up)
     bores = []                  # (axis point, axis, radius, v0, v1)
+    points = []                 # a drill's: (rim centre, apex, radius)
     from .requirements import circular_faces
+    for face in kernel.faces(shape):
+        surface = BRepAdaptor_Surface(TopoDS.Face_s(face))
+        if surface.GetType() == GeomAbs_Cone:
+            found = _drill_point(surface)
+            if found is not None:
+                points.append(found)
     for face in circular_faces(shape):
         try:
             surface = BRepAdaptor_Surface(TopoDS.Face_s(face))
@@ -685,6 +709,13 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
         step = 0.05
         past = [[loc[i] + a[i] * (span[0] - step) for i in range(3)],
                 [loc[i] + a[i] * (span[1] + step) for i in range(3)]]
+        for end, sample, way in ((span[0], 0, -step), (span[1], 1, step)):
+            # a drill's point there is air as well: look past its apex, or a
+            # blind hole reads as THRU
+            rim = [loc[i] + a[i] * end for i in range(3)]
+            for at_rim, apex, wide in points:
+                if abs(wide - r) < 1e-4 and math.dist(at_rim, rim) < 1e-4:
+                    past[sample] = [apex[i] + a[i] * way for i in range(3)]
         through = not any(kernel.point_inside(shape, p) for p in past)
         text = "%s%s" % ("\u00d8", _mm(2 * r))
         run = " THRU" if through else " DEPTH %s" % _mm(v1 - v0)

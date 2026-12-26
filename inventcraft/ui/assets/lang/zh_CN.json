@@ -1,6 +1,17 @@
 {
 "name": "中文（简体）",
 "strings": {
+"%s: the spotface has to be wider than the hole": "%s：锪平必须比孔宽",
+"Drill Point": "钻尖",
+"Point Angle": "钻尖角度",
+"Drill point": "钻尖",
+"Flat floor": "平底",
+"Angle - a drill's point, below the depth": "角度 - 深度以下的钻尖",
+"Spotface": "锪平",
+"Spotface - the depth is measured from its floor": "锪平 - 深度从其底面算起",
+"Spotface diameter": "锪平直径",
+"Spotface depth": "锪平深度",
+"%s: the drill point's angle must be more than 0 and no more than 180": "%s：钻尖角度必须大于 0 且不超过 180",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

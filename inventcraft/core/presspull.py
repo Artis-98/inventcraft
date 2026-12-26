@@ -368,14 +368,17 @@ def _hole(feature, names, scope) -> Optional[Plan]:
     if len(kinds) != 1:
         return None
     kind = kinds.pop()
-    plain = feature.hole_type in ("simple", "counterbore", "countersink")
+    plain = feature.hole_type in ("simple", "counterbore", "countersink",
+                                  "spotface")
     if kind == "wall" and plain:
         return _field(feature, "diameter", "Diameter", -0.5, scope)
-    if kind == "cbore" and feature.hole_type == "counterbore":
-        return _field(feature, "cb_diameter", "Counterbore diameter", -0.5,
-                      scope)
-    if kind == "shoulder" and feature.hole_type == "counterbore":
-        return _field(feature, "cb_depth", "Counterbore depth", -1.0, scope)
+    spot = feature.hole_type == "spotface"
+    if kind == "cbore" and (spot or feature.hole_type == "counterbore"):
+        return _field(feature, "cb_diameter", "Spotface diameter" if spot
+                      else "Counterbore diameter", -0.5, scope)
+    if kind == "shoulder" and (spot or feature.hole_type == "counterbore"):
+        return _field(feature, "cb_depth", "Spotface depth" if spot
+                      else "Counterbore depth", -1.0, scope)
     if kind == "floor" and not feature.through:
         return _field(feature, "depth", "Depth", -1.0, scope)
     return None

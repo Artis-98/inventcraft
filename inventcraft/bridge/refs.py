@@ -550,7 +550,7 @@ class Resolver:
                                                                 len(pids)))
         dia = self.job.number(f.diameter, "diameter")
         if which == "cbore":
-            if f.hole_type != "counterbore":
+            if f.hole_type not in ("counterbore", "spotface"):
                 raise BridgeError("BAD_REF", "%s is not counterbored"
                                   % f.name)
             dia = self.job.number(f.cb_diameter, "cb_diameter")
