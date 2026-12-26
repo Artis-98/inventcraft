@@ -1,6 +1,8 @@
 {
 "name": "Polski",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją wydłużyć.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją przyciąć.",
 "Add": "Dodaj",
 "All": "Wszystko",
 "Arc": "Łuk",

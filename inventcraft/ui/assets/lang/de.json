@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "Diese Kurve hat eine Bemaßung. Entfernen Sie die Bemaßung, um sie zu dehnen.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "Diese Kurve hat eine Bemaßung. Entfernen Sie die Bemaßung, um sie zu stutzen.",
 "Add": "Hinzufügen",
 "All": "Alle",
 "Arc": "Bogen",

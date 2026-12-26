@@ -1,6 +1,8 @@
 {
 "name": "Español",
 "strings": {
+"That curve has a dimension on it. Remove the dimension to extend it.": "Esa curva tiene una cota. Quite la cota para alargarla.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "Esa curva tiene una cota. Quite la cota para recortarla.",
 "Add": "Añadir",
 "All": "Todo",
 "Arc": "Arco",
