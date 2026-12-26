@@ -1899,6 +1899,11 @@ class AssemblyBrowserPanel(QtWidgets.QWidget):
             button.setCursor(QtCore.Qt.PointingHandCursor)
             button.clicked.connect(
                 lambda _=False, k=key: self.set_mode(k))
+            if self.buttons:
+                line = QtWidgets.QFrame(bar)
+                line.setObjectName("BrowserModeLine")
+                line.setFixedSize(1, 13)
+                row.addWidget(line, 0, QtCore.Qt.AlignVCenter)
             row.addWidget(button)
             self.buttons[key] = button
         row.addStretch(1)

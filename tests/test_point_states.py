@@ -20,6 +20,7 @@ os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 from PySide6 import QtCore, QtWidgets                              # noqa: E402
 
 from inventcraft.ui.main_window import MainWindow                        # noqa: E402
+from inventcraft.ui.sketcher import POINT_TIED                      # noqa: E402
 from inventcraft.ui.theme import C, stylesheet                           # noqa: E402
 
 FAILS = []
@@ -382,7 +383,7 @@ BALLS.clear()
 ed._on_move(30.0, 0.0, QtCore.Qt.NoModifier)      # on the line: a real snap
 pump()
 check("but a snap onto the line still shows itself",
-      any(colour == C.sketch_hover for _pos, colour in BALLS) or not BALLS,
+      any(colour == POINT_TIED for _pos, colour in BALLS) or not BALLS,
       BALLS)
 vp.draw_point = _prev_spy
 vp.draw_shape = _real_draw_shape

@@ -7,14 +7,16 @@ right tool for both, so it lives here once rather than in each solver.
 
 The Jacobian is numeric on purpose.  Hand-written derivatives for every
 constraint type would be faster, but they are also the classic place for a
-solver to go quietly wrong, and these systems are small enough that the
-finite-difference cost never shows.
+solver to go quietly wrong.  Its cost, one evaluation for every unknown, does
+show in a big sketch; there the caller says which unknowns each residual looks
+at, and unknowns no residual shares are nudged together (see ``Sparsity``).
+The numbers that come out are the very same.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Callable
+from typing import Callable, Iterable, List, Optional, Sequence
 
 import numpy as np
 
@@ -24,12 +26,64 @@ import numpy as np
 STEP_LIMIT_FLOOR = 10.0
 
 
+class Sparsity:
+    """Which unknowns each residual looks at, and the unknowns sorted into
+    bunches where no two are looked at by the same one.
+
+    Nudging a whole bunch at once then changes each residual by one unknown
+    only, so one evaluation gives as many columns as the bunch has.
+    """
+
+    def __init__(self, rows: Sequence[Iterable[int]], n: int) -> None:
+        self.rows, self.n = len(rows), n
+        looked = [[] for _ in range(n)]
+        for row, unknowns in enumerate(rows):
+            for i in set(unknowns):
+                looked[i].append(row)
+        # the most looked at first, which leaves the fewest bunches
+        order = sorted((i for i in range(n) if looked[i]),
+                       key=lambda i: -len(looked[i]))
+        taken: List[np.ndarray] = []
+        members: List[List[int]] = []
+        for i in order:
+            mine = looked[i]
+            for used, bunch in zip(taken, members):
+                if not used[mine].any():
+                    break
+            else:
+                used, bunch = np.zeros(self.rows, dtype=bool), []
+                taken.append(used)
+                members.append(bunch)
+            used[mine] = True
+            bunch.append(i)
+        # for each bunch: its unknowns, and every (residual, unknown) it fills
+        self.bunches = [
+            (np.array(bunch),
+             np.array([row for i in bunch for row in looked[i]]),
+             np.array([i for i in bunch for _ in looked[i]]))
+            for bunch in members]
+
+
 def jacobian(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
-             r0: np.ndarray) -> np.ndarray:
+             r0: np.ndarray, sparsity: Optional[Sparsity] = None
+             ) -> np.ndarray:
     """Forward-difference Jacobian of ``fn`` at ``x``, given ``fn(x) == r0``."""
     n = len(x)
     m = len(r0)
     J = np.zeros((m, n))
+    if sparsity is not None and sparsity.rows == m and sparsity.n == n \
+            and len(sparsity.bunches) < n:
+        steps = 1e-6 * np.maximum(1.0, np.abs(x))
+        for bunch, rows, columns in sparsity.bunches:
+            xp = x.copy()
+            xp[bunch] += steps[bunch]
+            rp = fn(xp)
+            if len(rp) != m:
+                break               # a residual came or went: one at a time
+            J[rows, columns] = (rp - r0)[rows] / steps[columns]
+        else:
+            return J
+        J[:] = 0.0
     for i in range(n):
         h = 1e-6 * max(1.0, abs(float(x[i])))
         xp = x.copy()
@@ -42,7 +96,8 @@ def jacobian(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
 
 
 def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
-             max_iter: int = 60) -> np.ndarray:
+             max_iter: int = 60, sparsity: Optional[Sparsity] = None
+             ) -> np.ndarray:
     """Levenberg-Marquardt least squares on the residual function ``fn``."""
     r = fn(x)
     if r.size == 0:
@@ -68,7 +123,7 @@ def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
             if math.sqrt(err / r.size) < 1e-12:
                 return x
 
-            J = jacobian(fn, x, r)
+            J = jacobian(fn, x, r, sparsity)
             JtJ = J.T @ J
             Jtr = J.T @ r
 

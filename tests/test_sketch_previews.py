@@ -141,5 +141,47 @@ vp.draw_edge = _real_edge
 ed.escape()
 
 print()
+print("what a rectangle from its centre is held by, while it is drawn")
+DASHED, DOTS = [], []
+_real_point = vp.draw_point
+
+
+def dashes(a, b, colour, width=1.0, preview=False, **kwargs):
+    if preview and kwargs.get("dashed"):
+        DASHED.append({tuple(round(c, 3) for c in p[:2]) for p in (a, b)})
+    return _real_edge(a, b, colour, width, preview=preview, **kwargs)
+
+
+def dots(p, colour, size=3.0, **kwargs):
+    if colour == "#ffe600":
+        DOTS.append(tuple(round(c, 3) for c in p[:2]))
+    return _real_point(p, colour, size, **kwargs)
+
+
+vp.draw_edge, vp.draw_point = dashes, dots
+ed._draw_carried = lambda spot: None        # the pointer's own is not one
+ed.snap_grid = False
+for tool, clicks, corners in (
+        ("rect_centre", [(200, 200)], [(170, 180), (230, 180), (230, 220),
+                                       (170, 220)]),
+        ("rect3_centre", [(200, 200), (230, 200)],
+         [(170, 180), (230, 180), (230, 220), (170, 220)])):
+    ed.set_tool(tool)
+    for spot in clicks:
+        ed._on_click(float(spot[0]), float(spot[1]), QtCore.Qt.NoModifier)
+    del DASHED[:], DOTS[:]
+    ed._on_move(230.0, 220.0, QtCore.Qt.NoModifier)
+    a, b, c, d = corners
+    check("%s: both diagonals" % tool, {a, c} in DASHED and {b, d} in DASHED,
+          DASHED)
+    check("%s: a point on each click, and no other" % tool,
+          DOTS == [tuple(map(float, s)) for s in clicks], DOTS)
+    ed.escape()
+del DOTS[:]
+ed.set_tool("line")
+ed._on_move(240.0, 240.0, QtCore.Qt.NoModifier)
+check("nothing clicked, no points", not DOTS, DOTS)
+
+print()
 print("FAILED: " + ", ".join(FAILS) if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
