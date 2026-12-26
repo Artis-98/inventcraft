@@ -4371,6 +4371,13 @@
 "kept %s, InventCraft closed again while opening it": "copié %s, InventCraft s'est encore fermé en l'ouvrant",
 "kept %s, the file was saved after this": "copié %s, le fichier a été enregistré après",
 "kept %s, never saved": "copié %s, jamais enregistré",
-"ATV log trailer designed in InventCraft": "Remorque forestière pour quad conçue dans InventCraft"
+"ATV log trailer designed in InventCraft": "Remorque forestière pour quad conçue dans InventCraft",
+"Home view (F6)\nRight-click for the view cube's menu": "Vue initiale (F6)\nClic droit pour le menu du cube de vues",
+"View cube: set the current view as Home, Front or Top": "Cube de vues : définir la vue actuelle comme Vue initiale, Face ou Dessus",
+"Pan: drag with the left button (Esc ends it)": "Panoramique : faire glisser avec le bouton gauche (Échap pour finir)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom : glisser vers le haut pour agrandir, vers le bas pour réduire (Échap pour finir)",
+"Orbit: drag with the left button (Esc ends it)": "Orbite : faire glisser avec le bouton gauche (Échap pour finir)",
+"Look At: click a face to look straight at it": "Regarder : cliquer sur une face pour la voir de front",
+"Zoom All: everything in view": "Zoom tout : tout dans la vue"
 }
 }

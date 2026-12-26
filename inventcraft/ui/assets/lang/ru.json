@@ -4371,6 +4371,13 @@
 "kept %s, InventCraft closed again while opening it": "скопировано %s, при открытии InventCraft снова закрылся",
 "kept %s, the file was saved after this": "скопировано %s, файл был сохранён позже",
 "kept %s, never saved": "скопировано %s, никогда не сохранялось",
-"ATV log trailer designed in InventCraft": "Прицеп для брёвен к квадроциклу, спроектирован в InventCraft"
+"ATV log trailer designed in InventCraft": "Прицеп для брёвен к квадроциклу, спроектирован в InventCraft",
+"Home view (F6)\nRight-click for the view cube's menu": "Исходный вид (F6)\nПравая кнопка — меню видового куба",
+"View cube: set the current view as Home, Front or Top": "Видовой куб: сделать текущий вид видом Домой, Спереди или Сверху",
+"Pan: drag with the left button (Esc ends it)": "Панорама: тяните левой кнопкой (Esc — закончить)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Зум: тяните вверх, чтобы приблизить, вниз — чтобы отдалить (Esc — закончить)",
+"Orbit: drag with the left button (Esc ends it)": "Орбита: тяните левой кнопкой (Esc — закончить)",
+"Look At: click a face to look straight at it": "Смотреть на: щёлкните грань, чтобы посмотреть на неё прямо",
+"Zoom All: everything in view": "Показать всё: всё в поле зрения"
 }
 }
