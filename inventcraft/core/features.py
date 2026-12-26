@@ -627,6 +627,15 @@ def _apply_checked(ctx: "BuildContext", feature: "Feature",
     return False
 
 
+def _refuse(ctx: "BuildContext", feature: "Feature", why: str) -> None:
+    """Refuses a size that makes no sense, as Inventor does.  A file from
+    before that was looked at built with it all the same, and what stands on
+    the feature needs it: there it only says so."""
+    if feature.strict:
+        raise FeatureError("%s: %s" % (feature.name, why))
+    ctx.log.append("%s: %s" % (feature.name, why))
+
+
 def _leaning(face: TopoDS_Shape, n: Sequence[float], run: float,
              taper: float):
     """(solid, how long, why it stopped) for a face run out ``run`` past
@@ -2904,6 +2913,8 @@ class RevolveFeature(Feature):
     axis: str = "X"
     axis_entity: int = 0     # sketch entity id when axis == "entity"
     reversed: bool = False
+    # off in a file from before sizes that make no sense were refused
+    strict: bool = True
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -2922,8 +2933,7 @@ class RevolveFeature(Feature):
         angle = ctx.evaluate(self.angle, "%s angle" % self.name)
         if abs(angle) > 360.0 + 1e-9:
             # the kernel would quietly leave out the whole turns
-            raise FeatureError("%s: the angle cannot be more than 360 "
-                               "degrees" % self.name)
+            _refuse(ctx, self, "the angle cannot be more than 360 degrees")
         if self.reversed:
             angle = -angle
 
@@ -2994,6 +3004,7 @@ class RevolveFeature(Feature):
             "axis": self.axis,
             "axis_entity": self.axis_entity,
             "reversed": self.reversed,
+            **({"strict": True} if self.strict else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3005,6 +3016,7 @@ class RevolveFeature(Feature):
         self.axis = data.get("axis", "X")
         self.axis_entity = int(data.get("axis_entity", 0))
         self.reversed = bool(data.get("reversed", False))
+        self.strict = bool(data.get("strict", False))
 
 
 # how a coil's size is given, as Inventor's Coil Size tab: two of pitch,
@@ -3355,6 +3367,8 @@ class HoleFeature(Feature):
     # a through hole drilled only the way it points, from the sketch, as
     # Inventor's is; off, it goes both ways, as it always did before
     one_way: bool = False
+    # off in a file from before sizes that make no sense were refused
+    strict: bool = True
     # the sketch points drilled, by id; none picked: every one it offers
     # unasked, its circles' centres and the points placed on their own
     points: List[int] = field(default_factory=list)
@@ -3450,16 +3464,16 @@ class HoleFeature(Feature):
             elif self.hole_type == "counterbore":
                 cbd = ctx.evaluate(self.cb_diameter, "%s c'bore diameter" % self.name)
                 if cbd <= dia:
-                    raise FeatureError("%s: the counterbore has to be wider "
-                                       "than the hole" % self.name)
+                    _refuse(ctx, self, "the counterbore has to be wider "
+                                       "than the hole")
                 cbz = ctx.evaluate(self.cb_depth, "%s c'bore depth" % self.name)
                 if cbd > dia and cbz > 0:
                     head = kernel.cylinder(cbd / 2.0, cbz, base, drill)
             elif self.hole_type == "countersink":
                 cbd = ctx.evaluate(self.cb_diameter, "%s c'sink diameter" % self.name)
                 if cbd <= dia:
-                    raise FeatureError("%s: the countersink has to be wider "
-                                       "than the hole" % self.name)
+                    _refuse(ctx, self, "the countersink has to be wider "
+                                       "than the hole")
                 ang = ctx.evaluate(self.cs_angle, "%s c'sink angle" % self.name)
                 if cbd > dia and 0 < ang < 180:
                     h = (cbd - dia) / 2.0 / math.tan(math.radians(ang / 2.0))
@@ -3662,6 +3676,7 @@ class HoleFeature(Feature):
             # not written for an older hole: it saves as it was
             **({"aims": self.aims} if self.aims != "box" else {}),
             **({"one_way": True} if self.one_way else {}),
+            **({"strict": True} if self.strict else {}),
             **({"marks": [list(m) for m in self.marks]}
                if self.marks else {}),
         }
@@ -3688,6 +3703,7 @@ class HoleFeature(Feature):
         self.thread_depth = str(data.get("thread_depth") or "")
         self.aims = str(data.get("aims") or "box")
         self.one_way = bool(data.get("one_way", False))
+        self.strict = bool(data.get("strict", False))
         self.marks = [[float(c) for c in m] for m in data.get("marks") or []]
 
 

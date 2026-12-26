@@ -183,6 +183,29 @@ for angle, fine in (("360", True), ("400", False), ("-400", False)):
           report.ok == fine and (fine or "360" in report.message),
           report.message)
 
+print("a file from before those were refused")
+
+
+def older(doc, feature):
+    """The same feature as an older file has it, built."""
+    data = {k: v for k, v in feature.to_dict().items() if k != "strict"}
+    feature.load_fields(data)
+    report = doc.rebuild()
+    return report, any("wider" in w or "360" in w for w in report.warnings)
+
+
+doc, f, report = drilled(20, hole_type="counterbore", cb_diameter="8")
+report, said = older(doc, f)
+check("still builds with a small counterbore, and says so",
+      report.ok and said, (report.message, report.warnings))
+check("  and stays so when it is saved again", "strict" not in f.to_dict())
+doc = Document()
+f = add(doc, RevolveFeature, sketch(doc, 0, ((10, 0), (20, 10))), axis="Y",
+        angle="400")
+report, said = older(doc, f)
+check("still builds past 360 degrees, and says so",
+      report.ok and said, (report.message, report.warnings))
+
 print("the windows")
 from inventcraft.ui.dialogs import ExtrudeDialog, HoleDialog   # noqa: E402
 from inventcraft.ui.main_window import MainWindow              # noqa: E402
