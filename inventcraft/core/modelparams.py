@@ -80,6 +80,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "surface_extend": ("distance",),
     "surface_thicken": ("distance",),
     "repair_body": ("tolerance",),
+    "derive": ("scale",),
 }
 
 
@@ -115,6 +116,8 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         return out
     if kind == "revolve":
         return [("angle", "Angle", ANGLE)]
+    if kind == "derive":
+        return [("scale", "Scale factor", COUNT)]
     if kind == "hole":
         if feature.hole_type == "bearing":
             return [("fit", "Fit", LENGTH), ("lead_in", "Lead-in", LENGTH)]

@@ -23,7 +23,7 @@ from .modelstates import PRIMARY
 
 # feature fields that are not lengths; every other expression field is one
 ANGLE_ATTRS = {"angle", "taper", "cs_angle", "rx", "ry", "rz"}
-COUNT_ATTRS = {"count1", "count2"}
+COUNT_ATTRS = {"count1", "count2", "scale"}
 
 
 def length_attrs(type_name: str) -> List[str]:
@@ -87,6 +87,8 @@ def _scale_feature(feature: Any, old: str, new: str, f: float) -> None:
                                for o in feature.origin)
     if kind == "import":
         feature.scale *= f
+    if kind == "derive":
+        feature.resize *= f
     if kind == "sketch3d":
         feature.each_text(lambda text, length: units.rescaled(
             text, old, new) if length else text)

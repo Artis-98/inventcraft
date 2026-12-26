@@ -187,7 +187,8 @@ def independent_body_branches(
             continue
         if getattr(f, "suppress_if", ""):
             break
-        if isinstance(f, (CodeFeature, ImportFeature)):
+        if isinstance(f, (CodeFeature, ImportFeature)) \
+                or f.type_name == "derive":
             break
         if isinstance(f, WorkPlaneFeature):
             if getattr(f, "face_ref", None) is not None:

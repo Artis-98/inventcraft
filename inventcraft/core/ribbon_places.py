@@ -56,7 +56,7 @@ PANELS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
     "3d-model/create": (
         "3D Model", "Create", (
             "extrude", "revolve", "sweep", "loft", "coil", "emboss", "rib",
-            "decal", "import", "shaft",)),
+            "decal", "derive", "import", "shaft",)),
     "3d-model/primitives": (
         "3D Model", "Primitives", (
             "box", "cylinder", "sphere",)),

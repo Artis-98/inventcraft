@@ -878,11 +878,12 @@ class AssemblyDocument:
     def add_adaptive(self, target: int, feature: int, record: int,
                      source: int, ref: Dict[str, Any], kind: str = "sketch"):
         """Tie a projection in one part's sketch to an edge of another, or
-        (kind "extent") an extrusion's To to a face of another.  An
-        extrusion has one To, so a new one takes the old one's place."""
+        (kind "extent") an extrusion's To to a face of another, or (kind
+        "derive") a derived part to the part it comes from.  A feature has
+        one of these, so a new one takes the old one's place."""
         from .adaptive import AdaptiveLink
 
-        if kind in ("extent", "next"):
+        if kind in ("extent", "next", "derive"):
             self.adaptive = [link for link in self.adaptive
                              if not (link.kind == kind
                                      and link.target == target

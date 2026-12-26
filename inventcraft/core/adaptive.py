@@ -42,7 +42,8 @@ class AdaptiveLink:
     # "sketch": a projection follows an edge; "extent": an extrusion's To
     # follows a face (GitHub #49), and ``record`` is unused; "next": its
     # To Next stops at the parts round it, and ``source`` and ``ref`` are
-    # unused
+    # unused; "derive": a derived part is the source as it stands there,
+    # ``record`` and ``ref`` unused
     kind: str = "sketch"
     # filled in by an update
     error: str = ""
@@ -138,6 +139,15 @@ def update(assembly, open_part: Callable[[str], Any]) -> List[Any]:
                 document.modified = True
                 changed.append(document)
             continue
+        if link.kind == "derive":
+            outcome = _update_derive(link, assembly, feature, document,
+                                     source, target)
+            if outcome == "gone":
+                gone.append(link)
+            elif outcome == "changed" and document not in changed:
+                document.modified = True
+                changed.append(document)
+            continue
         if link.kind == "extent":
             outcome = _update_extent(link, feature, source, target)
             if outcome == "gone":
@@ -219,6 +229,28 @@ def _update_extent(link: AdaptiveLink, feature, source, target) -> str:
         return ""
     feature.set_outside_face(there, source.label)
     return "changed"
+
+
+def _update_derive(link: AdaptiveLink, assembly, feature, document, source,
+                   target) -> str:
+    """A derived part brought up to date with the part it comes from, as
+    that is now and where it stands: "gone" when the feature went or its
+    link was broken, "changed" when anything moved, "" otherwise."""
+    from . import derive
+
+    if getattr(feature, "type_name", "") != "derive" or not feature.source:
+        return "gone"
+    if feature.held or feature.suppressed:
+        return ""
+    path = assembly.component_path(source)
+    if not path:
+        return ""
+    try:
+        return "changed" if derive.from_occurrence(
+            feature, document, source, target, path) else ""
+    except Exception as exc:                                # noqa: BLE001
+        link.error = "%s; left as it was" % exc
+        return ""
 
 
 def next_obstacles(assembly, target, document, feature):

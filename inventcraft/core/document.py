@@ -192,6 +192,12 @@ def _definition(feature: Feature, scope: Dict[str, float],
             extra = (stat.st_size, stat.st_mtime_ns)
         except OSError:
             extra = "missing"
+    if feature.type_name == "derive" and feature.source and not feature.held:
+        from .parts import stamp_of
+        try:
+            extra = stamp_of(feature.source_path(base_dir))
+        except OSError:
+            extra = "missing"
     if isinstance(feature, CodeFeature):
         # allowed on its own or not: trusting it later must build it again
         from .rules import code_trusted
@@ -2670,10 +2676,11 @@ class Document:
 
     def file_blobs(self) -> Dict[str, bytes]:
         """Everything kept in the file beside its JSON: the pictures still
-        shown, and the geometry of the Stored Body features still there."""
+        shown, and the geometry of the Stored Body and Derived Part
+        features still there."""
         out = self.image_blobs()
         used = {getattr(f, "key", "") for f in self.features
-                if getattr(f, "type_name", "") == "stored_body"}
+                if getattr(f, "type_name", "") in ("stored_body", "derive")}
         out.update({key + ".bbrep": data for key, data in self.stored.items()
                     if key in used})
         return out
