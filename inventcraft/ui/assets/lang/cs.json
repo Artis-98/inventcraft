@@ -1,6 +1,13 @@
 {
   "name": "Čeština",
   "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Dokument nelze uložit ani zavřít, dokud se upravuje náčrt. Dokončit náčrt a pokračovat?",
+"Always show this message": "Vždy zobrazit tuto zprávu",
+"Prompt only once per operation": "Zeptat se jen jednou za operaci",
+"Do not show this message again this session": "V této relaci již nezobrazovat",
+"Do not show this message again ever": "Již nikdy nezobrazovat",
+"Ask before finishing a sketch to save or close": "Zeptat se před dokončením náčrtu při uložení nebo zavření",
+"Off: the sketch is finished without asking, and the document is saved or closed": "Vypnuto: náčrt se dokončí bez dotazu a dokument se uloží nebo zavře",
     "Add": "Přidat",
     "All": "Vše",
     "Arc": "Oblouk",

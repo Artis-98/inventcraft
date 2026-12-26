@@ -5010,6 +5010,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         if entry is not self.session.active:
             self.activate(entry)
+        elif not self._out_of_sketch():
+            return False
 
         document = entry.document
         path = document.path
@@ -5104,10 +5106,26 @@ class MainWindow(QtWidgets.QMainWindow):
     def close_key(self, key: str) -> None:
         self.close_entry(self.session.by_key(key))
 
+    def _out_of_sketch(self) -> bool:
+        """Finish the sketch being edited, if there is one, before its
+        document is saved or closed.  False when told not to.
+
+        While it is edited the part is rolled back to it, and a file saved
+        then opened again with everything after the sketch left out."""
+        if not self.editor.active:
+            return True
+        from . import leave_sketch
+        if not leave_sketch.may_leave(self):
+            return False
+        self.finish_sketch()
+        return not self.editor.active
+
     def close_entry(self, entry: Optional[session.OpenDocument]) -> bool:
         """Close one tab, offering to save it first."""
         if entry is None:
             return True
+        if entry is self.session.active and not self._out_of_sketch():
+            return False
         if entry.modified:
             self.activate(entry)
             answer = QtWidgets.QMessageBox.question(
@@ -5896,6 +5914,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _confirm_discard(self) -> bool:
         """Offer to save every modified document. False means "stop"."""
+        if not self._out_of_sketch():
+            return False
         for entry in list(self.session.modified()):
             self.activate(entry)
             answer = QtWidgets.QMessageBox.question(

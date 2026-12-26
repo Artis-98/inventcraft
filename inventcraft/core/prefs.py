@@ -167,6 +167,8 @@ class Preferences:
     # sketch swings the view square onto it (FreeCAD #12895)
     sketch_auto: Dict[str, bool] = field(default_factory=dict)
     sketch_look_at: bool = True
+    # ask before finishing a sketch to save or close its document
+    ask_leaving_sketch: bool = True
     # Inventor's "Autoproject edges for sketch creation and edit"
     sketch_autoproject: bool = False
     sketch_minimum_rotation: bool = True
@@ -216,6 +218,7 @@ class Preferences:
                 "chat_model": self.chat_model,
                 "sketch_auto": dict(self.sketch_auto),
                 "sketch_look_at": self.sketch_look_at,
+                "ask_leaving_sketch": self.ask_leaving_sketch,
                 "sketch_autoproject": self.sketch_autoproject,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
                 "show_cog": self.show_cog, "workspace": self.workspace,
@@ -279,6 +282,7 @@ class Preferences:
                          if k in ("hv", "coincident", "midpoint",
                                   "on_curve")},
             sketch_look_at=data.get("sketch_look_at") is not False,
+            ask_leaving_sketch=data.get("ask_leaving_sketch") is not False,
             sketch_autoproject=data.get("sketch_autoproject") is True,
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             show_cog=bool(data.get("show_cog", False)),

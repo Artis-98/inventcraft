@@ -1,6 +1,13 @@
 {
 "name": "中文（简体）",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "编辑草图时无法保存或关闭文档。是否完成草图并继续？",
+"Always show this message": "始终显示此消息",
+"Prompt only once per operation": "每次操作仅提示一次",
+"Do not show this message again this session": "本次会话中不再显示此消息",
+"Do not show this message again ever": "不再显示此消息",
+"Ask before finishing a sketch to save or close": "为保存或关闭而完成草图前询问",
+"Off: the sketch is finished without asking, and the document is saved or closed": "关闭：不询问即完成草图，并保存或关闭文档",
 "Add": "添加",
 "All": "全部",
 "Arc": "圆弧",

@@ -1,6 +1,13 @@
 {
 "name": "日本語",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "スケッチの編集中はドキュメントを保存したり閉じたりできません。スケッチを終了して続行しますか?",
+"Always show this message": "このメッセージを常に表示",
+"Prompt only once per operation": "操作ごとに 1 回だけ確認",
+"Do not show this message again this session": "このセッションでは今後表示しない",
+"Do not show this message again ever": "今後表示しない",
+"Ask before finishing a sketch to save or close": "保存または閉じるためにスケッチを終了する前に確認する",
+"Off: the sketch is finished without asking, and the document is saved or closed": "オフ: 確認せずにスケッチを終了し、ドキュメントを保存または閉じます",
 "Add": "追加",
 "All": "すべて",
 "Arc": "円弧",
