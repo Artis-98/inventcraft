@@ -629,8 +629,22 @@ def _come_apart(sketch, eids: Sequence[int]) -> None:
 
 def extension(sketch, eid: int, click: Point) -> Optional[Dict[str, Any]]:
     """Where Extend would take the end of a line or an arc nearest a click:
-    to the first thing in its way.  None when it meets nothing."""
+    to the first thing in its way, or with nothing there, to where the
+    first line or arc would be if it ran on.  None when it meets nothing."""
+    return (_extension(sketch, eid, click, False)
+            or _extension(sketch, eid, click, True))
+
+
+def _extension(sketch, eid: int, click: Point, run_on: bool
+               ) -> Optional[Dict[str, Any]]:
     from . import trim
+
+    def across(o):
+        line = trim._line(sketch, o)
+        return trim.run_on(sketch, line) if run_on else line
+
+    def reaches(o, p):
+        return run_on or trim._on_arc(sketch, o, p)
     ent = sketch.entities.get(eid)
     if ent is None or ent.kind not in ("line", "arc"):
         return None
@@ -653,11 +667,11 @@ def extension(sketch, eid: int, click: Point) -> Optional[Dict[str, Any]]:
                      tip[1] + uy * (2 * reach + 1)))
         for o in others:
             if o.kind == "line":
-                hits = trim._line_line(ray, trim._line(sketch, o.id))
+                hits = trim._line_line(ray, across(o.id))
             elif o.kind in ("circle", "arc"):
                 centre, r = trim._circle(sketch, o.id)
                 hits = [p for p in trim._line_circle(ray, centre, r)
-                        if trim._on_arc(sketch, o.id, p)]
+                        if reaches(o.id, p)]
             else:
                 poly = sketch.entity_polyline(o.id, 64)
                 hits = [p for s in zip(poly, poly[1:])
@@ -677,11 +691,11 @@ def extension(sketch, eid: int, click: Point) -> Optional[Dict[str, Any]]:
     room = 2 * math.pi - abs(a1 - a0)
     for o in others:
         if o.kind == "line":
-            hits = trim._line_circle(trim._line(sketch, o.id), centre, r)
+            hits = trim._line_circle(across(o.id), centre, r)
         elif o.kind in ("circle", "arc"):
             c2, r2 = trim._circle(sketch, o.id)
             hits = [p for p in trim._circle_circle(centre, r, c2, r2)
-                    if trim._on_arc(sketch, o.id, p)]
+                    if reaches(o.id, p)]
         else:
             poly = sketch.entity_polyline(o.id, 64)
             hits = [p for s in zip(poly, poly[1:])
@@ -702,14 +716,21 @@ def extension(sketch, eid: int, click: Point) -> Optional[Dict[str, Any]]:
 
 def extend(sketch, eid: int, click: Point) -> bool:
     """Inventor's Extend: the end nearest the click run on to the first
-    thing in its way, and held on it."""
+    thing in its way, and held on it.  Refused, as there, with a dimension
+    on that end: it would have to go."""
     from . import trim
     found = extension(sketch, eid, click)
     if found is None:
         return False
-    release(sketch, eid)
     ent = sketch.entities[eid]
     slot = found["end"] + (0 if ent.kind == "line" else 1)
+    old = ent.points[slot]
+    if any(c.is_dimension and c.driving and old in c.points
+           for c in sketch.constraints.values()):
+        raise ValueError("That curve has a dimension on it. Remove the "
+                         "dimension to extend it.")
+    release(sketch, eid)
+    ent = sketch.entities[eid]
     old = ent.points[slot]
     pid = sketch.add_point(*found["to"])
     ent.points[slot] = pid

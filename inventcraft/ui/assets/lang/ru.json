@@ -4381,6 +4381,8 @@
 "kept %s, InventCraft closed again while opening it": "скопировано %s, при открытии InventCraft снова закрылся",
 "kept %s, the file was saved after this": "скопировано %s, файл был сохранён позже",
 "kept %s, never saved": "скопировано %s, никогда не сохранялось",
-"ATV log trailer designed in InventCraft": "Прицеп для брёвен к квадроциклу, спроектирован в InventCraft"
+"ATV log trailer designed in InventCraft": "Прицеп для брёвен к квадроциклу, спроектирован в InventCraft",
+"That curve has a dimension on it. Remove the dimension to extend it.": "У этой кривой есть размер. Удалите размер, чтобы удлинить её.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "У этой кривой есть размер. Удалите размер, чтобы обрезать её."
 }
 }

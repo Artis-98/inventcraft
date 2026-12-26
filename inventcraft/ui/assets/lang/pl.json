@@ -4381,6 +4381,8 @@
 "kept %s, InventCraft closed again while opening it": "skopiowano %s, InventCraft znów się zamknął przy otwieraniu",
 "kept %s, the file was saved after this": "skopiowano %s, plik zapisano później",
 "kept %s, never saved": "skopiowano %s, nigdy nie zapisano",
-"ATV log trailer designed in InventCraft": "Przyczepa do drewna za quad zaprojektowana w InventCraft"
+"ATV log trailer designed in InventCraft": "Przyczepa do drewna za quad zaprojektowana w InventCraft",
+"That curve has a dimension on it. Remove the dimension to extend it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją wydłużyć.",
+"That curve has a dimension on it. Remove the dimension to trim it.": "Ta krzywa ma wymiar. Usuń wymiar, aby ją przyciąć."
 }
 }
