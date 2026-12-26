@@ -2110,7 +2110,7 @@ def resolve(fd: "FrameDefinition", geos: Dict[int, MemberGeometry],
 
 def _notch(a: MemberGeometry, b: MemberGeometry, out, gap: float) -> None:
     """``b``'s outline cut out of ``a``; when ``b`` crosses ``a`` at its
-    end, ``a``'s end run on to ``b``'s far side first."""
+    end, run it to the far side or the axial plane of a round post."""
     _pa, _pb, s, _t = _closest(a.start, a.dir, b.start, b.dir)
     near_end = None
     if s < b.reach + 1.0:
@@ -2120,6 +2120,12 @@ def _notch(a: MemberGeometry, b: MemberGeometry, out, gap: float) -> None:
     if near_end is not None:
         into = _mul(a.outward(near_end), -1.0)
         far, far_out = b.face_plane(into, far=True)
+        if a.fam.kind == b.fam.kind == "round_tube":
+            # A post spanning the arm's width cuts it completely in two.
+            # Stop at the axial plane, before the far-side crescents.
+            pa, pb, _, _ = _closest(a.pos, a.dir, b.pos, b.dir)
+            if math.dist(pa, pb) + a.dims["d"] / 2 <= b.dims["d"] / 2 + 1e-6:
+                far = pb
         ext = _reach_to(a, near_end, far, far_out)
         key = "extend_a" if near_end == "a" else "extend_b"
         out[a.member.id][key] = round(max(out[a.member.id][key], ext), 6)
