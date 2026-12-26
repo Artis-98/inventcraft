@@ -389,7 +389,7 @@ def trim(sketch, eid: int, click: Point,
         # to the first cut, and a new one from the second cut takes its end
         far = _at(sketch, eid, hi)
         # the two pieces go their own ways, as Inventor leaves them
-        twin = _split_off(sketch, eid, far, b, tied=False)
+        twin = _split_off(sketch, eid, far, b)
         _hold(sketch, sketch.entities[twin].points[-2 if ent.kind == "arc"
                                                   else 0], twin, hi_by)
         _move_end(sketch, eid, 1, lo, lo_by)
@@ -439,10 +439,10 @@ def _move_end(sketch, eid: int, end: int, t: float, cutter) -> None:
         _hold(sketch, pid, eid, cutter)
 
 
-def _split_off(sketch, eid: int, start: Point, end_pid: int,
-               tied: bool = True) -> int:
+def _split_off(sketch, eid: int, start: Point, end_pid: int) -> int:
     """A copy of a line or an arc from ``start`` to the point ``end_pid``,
-    standing where the original did."""
+    standing where the original did.  Two lines go their own ways from
+    there, as Inventor leaves them."""
     from .sketch import Entity
     ent = sketch.entities[eid]
     pid = sketch.add_point(*start)
@@ -453,8 +453,6 @@ def _split_off(sketch, eid: int, start: Point, end_pid: int,
         for c in list(sketch.constraints.values()):
             if c.kind in ("horizontal", "vertical") and c.entities == [eid]:
                 sketch.add_constraint(c.kind, entities=[new_id])
-        if tied:
-            sketch.add_constraint("collinear", entities=[eid, new_id])
     else:
         centre = ent.points[0]
         sketch.entities[new_id] = Entity(new_id, "arc", [centre, pid, end_pid],

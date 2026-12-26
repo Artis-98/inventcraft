@@ -1,6 +1,7 @@
 {
 "name": "Deutsch",
 "strings": {
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Eine Anordnung verwendet das, daher bleibt es. Um die Anordnung zu löschen, klicken Sie mit der rechten Maustaste auf eine der Kopien.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Das Dokument kann nicht gespeichert oder geschlossen werden, solange eine Skizze bearbeitet wird. Skizze fertigstellen und fortfahren?",
 "Always show this message": "Diese Meldung immer anzeigen",
 "Prompt only once per operation": "Nur einmal pro Vorgang fragen",

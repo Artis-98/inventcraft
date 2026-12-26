@@ -1,6 +1,7 @@
 {
 "name": "Español",
 "strings": {
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Un patrón lo usa, así que se queda. Para eliminar el patrón, haga clic derecho en una de las copias.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "El documento no se puede guardar ni cerrar mientras se edita un boceto. ¿Terminar el boceto y continuar?",
 "Always show this message": "Mostrar siempre este mensaje",
 "Prompt only once per operation": "Preguntar solo una vez por operación",

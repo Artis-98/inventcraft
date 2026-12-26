@@ -105,6 +105,8 @@ BADGE_PICK_PIXELS = 11.0     # how near the cursor has to be to grab one
 
 SNAP_PIXELS = 10.0
 PICK_PIXELS = 8.0
+PATTERN_KEEPS = ("A pattern uses that, so it stays. To delete the pattern, "
+                 "right-click one of its copies.")
 AXIS_SNAP_DEG = 2.5
 
 # other sketches left visible: drawn faintly, and their dimensions with them
@@ -5211,18 +5213,25 @@ class SketchEditor(QtCore.QObject):
             if dims:
                 self.delete_dimensions(dims)
             return
+        from ..core import sketchedit
+        picked = set(self.selected_points)
+        going = [e.id for e in self.sketch.entities.values()
+                 if e.id in self.selected_entities
+                 or picked.intersection(e.points)]
+        held = sketchedit.held_by_patterns(self.sketch, going)
+        if held and not dims and held == set(going):
+            self._complain(PATTERN_KEEPS)
+            return
         self.begin_change()
         for cid in dims:
             self.sketch.remove_constraint(cid)
-        for eid in list(self.selected_entities):
-            self.sketch.remove_entity(eid)
-        for pid in list(self.selected_points):
-            attached = [e for e in self.sketch.entities.values()
-                        if pid in e.points]
-            for e in attached:
-                self.sketch.remove_entity(e.id)
+        for eid in going:
+            if eid not in held:
+                self.sketch.remove_entity(eid)
         self.clear_selection()
         self._touch()
+        if held:
+            self._complain(PATTERN_KEEPS)
 
     def project_one(self, sub_shape, construction: bool = False,
                     body=None, source=None) -> int:

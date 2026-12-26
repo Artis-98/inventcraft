@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"A pattern uses that, so it stays. To delete the pattern, right-click one of its copies.": "Это используется в массиве, поэтому остаётся. Чтобы удалить массив, щёлкните правой кнопкой одну из копий.",
 "The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Документ нельзя сохранить или закрыть, пока редактируется эскиз. Завершить эскиз и продолжить?",
 "Always show this message": "Всегда показывать это сообщение",
 "Prompt only once per operation": "Спрашивать один раз за операцию",
