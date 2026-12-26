@@ -8007,6 +8007,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.editor.active:
             self.finish_sketch()
             return
+        if self._sketch_on_what_is_picked():
+            return
 
         self._pending_plane_pick = True
         self.set_pick_mode("face")
@@ -8031,6 +8033,19 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.document.shape is None else
             "Click a flat face of the model to sketch on, or a plane in the "
             "tree. Esc to cancel.")
+
+    def _sketch_on_what_is_picked(self) -> bool:
+        """A plane or one flat face picked before the button was pressed is
+        what to sketch on, as in Inventor: it is not asked for again."""
+        datum = self.viewport.picked_plane()
+        if datum is not None:
+            self.viewport.hide_plane_picker()
+            self.set_pick_mode(None)
+            self.start_sketch_on_plane(datum)
+            return self.editor.active
+        faces = self.viewport.selected_faces()
+        return (len(faces) == 1 and plane_from_face(faces[0]) is not None
+                and self.sketch_on_face(faces[0]))
 
     def start_sketch_on_plane(self, key: str) -> None:
         plane = STANDARD_PLANES.get(key) or self.document.planes.get(key)
