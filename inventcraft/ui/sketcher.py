@@ -8,6 +8,7 @@ the constraint/dimension commands.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -5111,6 +5112,15 @@ class SketchEditor(QtCore.QObject):
         return self.sketch.plane.to_3d(uv[0], uv[1])
 
     def render(self) -> None:
+        """Draw the sketch again, in one frame.  It is taken down before it
+        is drawn, and a picture put up half way asked for a frame of its
+        own: an empty one, so the sketch blinked while anything in it was
+        dragged."""
+        frame = getattr(self.viewport, "one_frame", contextlib.nullcontext)
+        with frame():
+            self._render()
+
+    def _render(self) -> None:
         vp = self.viewport
         vp.clear_overlay()
         self._dim_labels = {}
