@@ -690,7 +690,8 @@ class Ribbon(QtWidgets.QWidget):
             " padding: 6px 15px 5px 15px; border: none; }"
             "#FileButton:hover { background: %s; }"
             "#FileButton::menu-indicator { image: none; width: 0; }"
-            % (C.accent_dark, C.on_accent, C.accent))
+            % (C.file_button or C.accent_dark, C.on_file or C.on_accent,
+               C.file_hover or C.accent))
         strip_layout.addWidget(self.file_button)
         strip_layout.addSpacing(4)
         strip_layout.addStretch(1)
@@ -787,9 +788,11 @@ class Ribbon(QtWidgets.QWidget):
         btn.setCheckable(True)
         btn.setCursor(QtCore.Qt.PointingHandCursor)
         if contextual:
-            btn.setStyleSheet("#RibbonTabButton:checked { border-bottom: 2px "
-                              "solid %s; } #RibbonTabButton { color: %s; }"
-                              % (C.warn, C.warn))
+            # a filled tab says by itself that it is in front
+            if not C.tab_fill:
+                btn.setStyleSheet(
+                    "#RibbonTabButton:checked { border-bottom: 2px solid %s; }"
+                    " #RibbonTabButton { color: %s; }" % (C.warn, C.warn))
             btn.setVisible(False)
         btn.clicked.connect(lambda _=False, t=title: self.show_tab(t))
         self._group.addButton(btn)
