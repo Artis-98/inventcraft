@@ -27,6 +27,7 @@ import io
 import json
 import os
 import threading
+import time
 import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -234,6 +235,27 @@ class DocumentArchive:
 BLOB_FOLDER = "images/"
 
 
+def saving_name(path: str) -> str:
+    """What a save writes to first, its own: two copies of the program
+    opening one frame both bring it up to its skeleton, and through one
+    shared name each took the file from under the other."""
+    return "%s.%d-%d.saving" % (path, os.getpid(), threading.get_ident())
+
+
+def swap_in(temporary: str, path: str) -> None:
+    """The finished file put in place of the old one.  Windows refuses
+    while somebody reads the old one, which is over in a moment."""
+    for wait in (0.02, 0.05, 0.1, 0.3):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            time.sleep(wait)
+    os.replace(temporary, path)
+
+
 def write(path: str, doc_type: str, geometry: Dict[str, Any],
           units: str = "mm", thumbnail: Optional[bytes] = None,
           created: str = "", application: str = "",
@@ -256,7 +278,7 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
     from . import gittree
     mirror = mirror and gittree.before_save(path)
     # write beside the target then swap, so a failure never eats the old file
-    temporary = path + ".saving"
+    temporary = saving_name(path)
     try:
         with zipfile.ZipFile(temporary, "w") as archive:
             archive.writestr(
@@ -283,7 +305,7 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
         # the file this replaces, kept in OldVersions beside it first
         from . import oldversions
         oldversions.stash(path, oldversions.keep_setting())
-        os.replace(temporary, path)
+        swap_in(temporary, path)
     except Exception:
         if os.path.exists(temporary):
             try:
@@ -296,8 +318,24 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
     return path
 
 
+def _open(path: str) -> zipfile.ZipFile:
+    """The archive, opened.  Windows refuses at the moment another
+    copy of the program puts a new one in its place: that is waited out."""
+    for wait in (0.02, 0.05, 0.1, 0.3) if os.name == "nt" else ():
+        try:
+            return zipfile.ZipFile(path, "r")
+        except PermissionError:
+            time.sleep(wait)
+    return zipfile.ZipFile(path, "r")
+
+
 def peek(path: str) -> Manifest:
     """Read just the manifest - enough to decide whether a file is openable."""
+    for wait in (0.02, 0.05, 0.1) if os.name == "nt" else ():
+        # one just being replaced cannot be looked into
+        if zipfile.is_zipfile(path) or not os.path.exists(path):
+            break
+        time.sleep(wait)
     if not os.path.exists(path):
         raise FileFormatError("file not found: %s" % path)
     if not zipfile.is_zipfile(path):
@@ -306,7 +344,7 @@ def peek(path: str) -> Manifest:
             "archive)"
             % os.path.basename(path))
     try:
-        with zipfile.ZipFile(path, "r") as archive:
+        with _open(path) as archive:
             raw = archive.read(MANIFEST_NAME)
     except KeyError:
         raise FileFormatError(
@@ -356,7 +394,7 @@ def read(path: str, expected_type: Optional[str] = None) -> DocumentArchive:
                TYPE_LABELS.get(manifest.type, manifest.type),
                TYPE_LABELS.get(expected_type, expected_type)))
 
-    with zipfile.ZipFile(path, "r") as archive:
+    with _open(path) as archive:
         try:
             geometry_raw = archive.read(GEOMETRY_NAME)
         except KeyError:

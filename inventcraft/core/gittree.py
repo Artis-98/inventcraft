@@ -280,7 +280,7 @@ def pack(folder: str, path: str = "") -> str:
     path = path or folder[:-len(SUFFIX)]
     manifest, geometry, extra, binaries, thumbnail = load(folder)
     manifest.setdefault("modified", fileformat.now())
-    temporary = path + ".saving"
+    temporary = fileformat.saving_name(path)
     try:
         with zipfile.ZipFile(temporary, "w") as z:
             def put(name, data, how=fileformat.JSON_COMPRESSION):
@@ -296,7 +296,7 @@ def pack(folder: str, path: str = "") -> str:
                 put(name, data, fileformat.BLOB_COMPRESSION)
         from . import oldversions
         oldversions.stash(path, oldversions.keep_setting())
-        os.replace(temporary, path)
+        fileformat.swap_in(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.remove(temporary)

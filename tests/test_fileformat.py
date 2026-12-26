@@ -1,6 +1,7 @@
 """The InventCraft container: archives, manifests, versions, migration, links."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -328,8 +329,28 @@ except Exception:
 check("the old file is untouched", os.path.getsize(guarded) == before,
       os.path.getsize(guarded))
 check("no half-written temp file is left",
-      not os.path.exists(guarded + ".saving"))
+      not [f for f in os.listdir(WORK) if f.endswith(".saving")])
 check("and it still opens", Document.load(guarded).shape is not None)
+
+print("two copies of the program saving one file at the same moment")
+together = os.path.join(WORK, "together.icpart")
+make_part().save(together)
+code = ("import sys; sys.path.insert(0, %r)\n"
+        "from inventcraft.core import fileformat\n"
+        "for i in range(60):\n"
+        "    fileformat.write(%r, 'part', {'n': i, 'pad': 'x' * 200000})\n"
+        "    fileformat.read(%r)\n"
+        % (os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+           together, together))
+both = [subprocess.Popen([sys.executable, "-c", code],
+                         stderr=subprocess.PIPE, text=True) for _ in range(3)]
+said = [p.communicate(timeout=120)[1] for p in both]
+check("neither takes it from under the other",
+      all(p.returncode == 0 for p in both),
+      [t.strip().splitlines()[-1:] for t in said])
+check("what is there is whole", "n" in fileformat.read(together).geometry)
+check("nothing is left beside it",
+      not [f for f in os.listdir(WORK) if f.endswith(".saving")])
 
 print()
 if FAILS:
