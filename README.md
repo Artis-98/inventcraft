@@ -721,7 +721,8 @@ simulated controller; other machines use the exported file.
 **Preferences → Display → Orbit** picks between the free orbit and a
 **turntable**: it spins about Z and tilts, Z always stays up the screen, and
 the tilt stops at looking straight down or straight up instead of going
-over the top. A SpaceMouse follows the same choice and drops its roll.
+over the top. The choice is the mouse's: a SpaceMouse turns the model freely
+and keeps its roll.
 
 A 3Dconnexion SpaceMouse is picked up automatically, either straight off its
 HID interface or through 3DxWare when that has the device — see
