@@ -1,6 +1,13 @@
 {
 "name": "Русский",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "Документ нельзя сохранить или закрыть, пока редактируется эскиз. Завершить эскиз и продолжить?",
+"Always show this message": "Всегда показывать это сообщение",
+"Prompt only once per operation": "Спрашивать один раз за операцию",
+"Do not show this message again this session": "Больше не показывать в этом сеансе",
+"Do not show this message again ever": "Больше никогда не показывать",
+"Ask before finishing a sketch to save or close": "Спрашивать перед завершением эскиза для сохранения или закрытия",
+"Off: the sketch is finished without asking, and the document is saved or closed": "Выкл.: эскиз завершается без вопроса, а документ сохраняется или закрывается",
 "Add": "Добавить",
 "All": "Все",
 "Arc": "Дуга",

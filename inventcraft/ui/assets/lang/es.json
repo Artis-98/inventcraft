@@ -1,6 +1,13 @@
 {
 "name": "Español",
 "strings": {
+"The document cannot be saved or closed while a sketch is being edited. Finish the sketch and continue?": "El documento no se puede guardar ni cerrar mientras se edita un boceto. ¿Terminar el boceto y continuar?",
+"Always show this message": "Mostrar siempre este mensaje",
+"Prompt only once per operation": "Preguntar solo una vez por operación",
+"Do not show this message again this session": "No volver a mostrar este mensaje en esta sesión",
+"Do not show this message again ever": "No volver a mostrar nunca este mensaje",
+"Ask before finishing a sketch to save or close": "Preguntar antes de terminar un boceto para guardar o cerrar",
+"Off: the sketch is finished without asking, and the document is saved or closed": "Desactivado: el boceto se termina sin preguntar y el documento se guarda o se cierra",
 "Add": "Añadir",
 "All": "Todo",
 "Arc": "Arco",
