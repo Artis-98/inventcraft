@@ -1,6 +1,9 @@
 {
 "name": "Русский",
 "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "Выберите две точки, две линии или две окружности, затем линию симметрии.",
+"The sketch already has that constraint.": "В эскизе уже есть эта зависимость.",
+"The sketch already has that dimension.": "В эскизе уже есть этот размер.",
 "Add": "Добавить",
 "All": "Все",
 "Arc": "Дуга",

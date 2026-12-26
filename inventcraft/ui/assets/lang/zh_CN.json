@@ -1,6 +1,9 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "选择两个点、两条线或两个圆，然后选择镜像线。",
+"The sketch already has that constraint.": "草图已有该约束。",
+"The sketch already has that dimension.": "草图已有该尺寸。",
 "Add": "添加",
 "All": "全部",
 "Arc": "圆弧",

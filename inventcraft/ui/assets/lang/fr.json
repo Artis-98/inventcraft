@@ -1,6 +1,9 @@
 {
 "name": "Français",
 "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "Sélectionnez deux points, deux lignes ou deux cercles, puis la ligne de symétrie.",
+"The sketch already has that constraint.": "L'esquisse a déjà cette contrainte.",
+"The sketch already has that dimension.": "L'esquisse a déjà cette cote.",
 "Add": "Ajouter",
 "All": "Tout",
 "Arc": "Arc",

@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "Wählen Sie zwei Punkte, zwei Linien oder zwei Kreise und dann die Spiegellinie.",
+"The sketch already has that constraint.": "Die Skizze hat diese Abhängigkeit bereits.",
+"The sketch already has that dimension.": "Die Skizze hat diese Bemaßung bereits.",
 "Add": "Hinzufügen",
 "All": "Alle",
 "Arc": "Bogen",

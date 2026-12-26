@@ -1,6 +1,9 @@
 {
 "name": "日本語",
 "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "2 つの点、線、または円を選択し、次に対称線を選択してください。",
+"The sketch already has that constraint.": "スケッチには既にその拘束があります。",
+"The sketch already has that dimension.": "スケッチには既にその寸法があります。",
 "Add": "追加",
 "All": "すべて",
 "Arc": "円弧",

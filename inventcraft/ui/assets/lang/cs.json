@@ -1,6 +1,9 @@
 {
   "name": "Čeština",
   "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "Vyberte dva body, dvě čáry nebo dvě kružnice a potom osu zrcadlení.",
+"The sketch already has that constraint.": "Náčrt již tuto vazbu má.",
+"The sketch already has that dimension.": "Náčrt již tuto kótu má.",
     "Add": "Přidat",
     "All": "Vše",
     "Arc": "Oblouk",

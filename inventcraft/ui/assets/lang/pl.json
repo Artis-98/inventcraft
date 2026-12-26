@@ -1,6 +1,9 @@
 {
 "name": "Polski",
 "strings": {
+"Select two points, two lines or two circles, and then the mirror line.": "Wybierz dwa punkty, dwie linie lub dwa okręgi, a następnie linię symetrii.",
+"The sketch already has that constraint.": "Szkic ma już to wiązanie.",
+"The sketch already has that dimension.": "Szkic ma już ten wymiar.",
 "Add": "Dodaj",
 "All": "Wszystko",
 "Arc": "Łuk",
