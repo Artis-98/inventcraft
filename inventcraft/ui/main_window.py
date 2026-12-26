@@ -492,6 +492,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.addWidget(self.sheet_canvas)
 
         self.doc_tabs = doctabs.DocumentTabs(self)
+        # and this document's own buttons, in the corner of its view
+        from .docbuttons import DocumentButtons
+        self.doc_buttons = DocumentButtons(self.stack)
+        self.doc_buttons.aside_requested.connect(
+            lambda: self._tab_selected(doctabs.HOME))
+        self.doc_buttons.close_requested.connect(
+            lambda: self.close_entry(self.session.active))
+        self.stack.currentChanged.connect(
+            lambda _=0: self.doc_buttons.show_over(not self.on_start_page))
 
         self._closing_for_update = False
         self.updater = updater.UpdateController(self)
@@ -3433,6 +3442,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.view_command.connect(self.navigate_view)
         self.viewport.home_clicked.connect(lambda: self.navigate_view("home"))
         self.viewport.cube_menu_requested.connect(self._cube_menu)
+        self.viewport.orbit_menu_requested.connect(
+            lambda at: self.build_orbit_menu(QtWidgets.QMenu(self)).exec(at))
         self.viewport.component_activated.connect(self._component_activated)
         self.viewport.delete_pressed.connect(self._viewport_delete)
         self.viewport.plane_tool_pressed.connect(self._plane_tool_pressed)
@@ -10669,6 +10680,51 @@ class MainWindow(QtWidgets.QMainWindow):
         reset = menu.addAction("Reset Front")
         reset.triggered.connect(self.reset_front)
         return menu
+
+    def build_orbit_menu(self, menu: QtWidgets.QMenu) -> QtWidgets.QMenu:
+        """What the little arrow under Orbit offers, as in Inventor: turning
+        every way, turning with Z kept upright, and by an exact angle.  The
+        way picked is the one in Preferences, for every orbit there is."""
+        from ..core import prefs as core_prefs
+        ways = QtGui.QActionGroup(menu)
+        for text, way in (("Orbit", core_prefs.ORBIT_FREE),
+                          ("Constrained Orbit", core_prefs.ORBIT_TURNTABLE)):
+            action = menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(core_prefs.prefs().orbit == way)
+            ways.addAction(action)
+            action.triggered.connect(
+                lambda _=False, w=way: self.orbit_the_way(w))
+        menu.addAction("Rotate at Angle").triggered.connect(
+            lambda: self.rotate_at_angle())
+        return menu
+
+    def orbit_the_way(self, way: str) -> None:
+        """Orbit with the left button, from now on this way."""
+        from ..core import prefs as core_prefs
+        mine = core_prefs.prefs()
+        if mine.orbit != way:
+            mine.orbit = way
+            try:
+                mine.save()
+            except OSError:
+                pass                    # it still holds until the window goes
+        if self.viewport.nav_mode != "orbit":
+            self.viewport.set_nav_mode("orbit")
+
+    _rotate_window = None
+
+    def rotate_at_angle(self) -> None:
+        """The little window that turns the view by an exact angle."""
+        from .rotate_view import RotateAtAngle
+        self.viewport.set_nav_mode(None)
+        if self._rotate_window is not None:
+            self._rotate_window.raise_()
+            return
+        window = self._rotate_window = RotateAtAngle(self.viewport, self)
+        window.finished.connect(
+            lambda _=0: setattr(self, "_rotate_window", None))
+        window.show()
 
     def _cube_menu(self, global_pos: QtCore.QPoint) -> None:
         self.build_cube_menu(QtWidgets.QMenu(self)).exec(global_pos)

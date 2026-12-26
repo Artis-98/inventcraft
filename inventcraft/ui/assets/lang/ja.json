@@ -1,6 +1,18 @@
 {
 "name": "日本語",
 "strings": {
+"Set the document aside: it stays open in its tab": "ドキュメントを脇に置く: タブで開いたままになります",
+"Close the document": "ドキュメントを閉じる",
+"The ways to orbit": "オービットの種類",
+"Constrained Orbit": "拘束付きオービット",
+"Rotate at Angle": "角度を指定して回転",
+"Increment": "増分",
+"Rotate up": "上へ回転",
+"Rotate down": "下へ回転",
+"Rotate left": "左へ回転",
+"Rotate right": "右へ回転",
+"Roll anticlockwise": "反時計回りにロール",
+"Roll clockwise": "時計回りにロール",
 "Add": "追加",
 "All": "すべて",
 "Arc": "円弧",
@@ -70,6 +82,8 @@
 "Flush": "同一面",
 "Frame": "フレーム",
 "Front": "前",
+"BACK": "後",
+"BOTTOM": "下",
 "Go to": "移動",
 "Label": "ラベル",
 "Light": "ライト",
@@ -4371,6 +4385,13 @@
 "kept %s, InventCraft closed again while opening it": "コピー: %s、開く途中で InventCraft が再び終了しました",
 "kept %s, the file was saved after this": "コピー: %s、ファイルはその後に保存されています",
 "kept %s, never saved": "コピー: %s、未保存",
-"ATV log trailer designed in InventCraft": "InventCraft で設計した ATV 用丸太トレーラー"
+"ATV log trailer designed in InventCraft": "InventCraft で設計した ATV 用丸太トレーラー",
+"Home view (F6)\nRight-click for the view cube's menu": "ホーム ビュー (F6)\n右クリックでビュー キューブのメニュー",
+"View cube: set the current view as Home, Front or Top": "ビュー キューブ: 現在のビューをホーム、前、上に設定",
+"Pan: drag with the left button (Esc ends it)": "画面移動: 左ボタンでドラッグ (Esc で終了)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "ズーム: 上へドラッグで拡大、下へドラッグで縮小 (Esc で終了)",
+"Orbit: drag with the left button (Esc ends it)": "オービット: 左ボタンでドラッグ (Esc で終了)",
+"Look At: click a face to look straight at it": "正面から見る: 面をクリックするとその面を正面から表示",
+"Zoom All: everything in view": "全体表示: すべてを画面に収める"
 }
 }

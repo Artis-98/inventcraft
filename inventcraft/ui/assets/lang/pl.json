@@ -1,6 +1,18 @@
 {
 "name": "Polski",
 "strings": {
+"Set the document aside: it stays open in its tab": "Odłóż dokument: pozostanie otwarty na swojej karcie",
+"Close the document": "Zamknij dokument",
+"The ways to orbit": "Sposoby orbitowania",
+"Constrained Orbit": "Orbita wiązana",
+"Rotate at Angle": "Obróć o kąt",
+"Increment": "Przyrost",
+"Rotate up": "Obróć w górę",
+"Rotate down": "Obróć w dół",
+"Rotate left": "Obróć w lewo",
+"Rotate right": "Obróć w prawo",
+"Roll anticlockwise": "Przechyl w lewo",
+"Roll clockwise": "Przechyl w prawo",
 "Add": "Dodaj",
 "All": "Wszystko",
 "Arc": "Łuk",
@@ -70,6 +82,8 @@
 "Flush": "Równo",
 "Frame": "Rama",
 "Front": "Przód",
+"BACK": "Tył",
+"BOTTOM": "Dół",
 "Go to": "Przejdź do",
 "Label": "Etykieta",
 "Light": "Jasny",
@@ -4371,6 +4385,13 @@
 "kept %s, InventCraft closed again while opening it": "skopiowano %s, InventCraft znów się zamknął przy otwieraniu",
 "kept %s, the file was saved after this": "skopiowano %s, plik zapisano później",
 "kept %s, never saved": "skopiowano %s, nigdy nie zapisano",
-"ATV log trailer designed in InventCraft": "Przyczepa do drewna za quad zaprojektowana w InventCraft"
+"ATV log trailer designed in InventCraft": "Przyczepa do drewna za quad zaprojektowana w InventCraft",
+"Home view (F6)\nRight-click for the view cube's menu": "Widok główny (F6)\nPrawy przycisk otwiera menu kostki widoku",
+"View cube: set the current view as Home, Front or Top": "Kostka widoku: ustaw bieżący widok jako Widok główny, Przód lub Góra",
+"Pan: drag with the left button (Esc ends it)": "Przesuwanie: przeciągnij lewym przyciskiem (Esc kończy)",
+"Zoom: drag up to zoom in, down to zoom out (Esc ends it)": "Zoom: przeciągnij w górę, aby przybliżyć, w dół, aby oddalić (Esc kończy)",
+"Orbit: drag with the left button (Esc ends it)": "Obrót widoku: przeciągnij lewym przyciskiem (Esc kończy)",
+"Look At: click a face to look straight at it": "Patrz na: kliknij ścianę, aby spojrzeć na nią na wprost",
+"Zoom All: everything in view": "Pokaż wszystko: cały model w widoku"
 }
 }

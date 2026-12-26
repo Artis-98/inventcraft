@@ -909,10 +909,12 @@ from OCP.V3d import V3d_TypeOfOrientation as Side            # noqa: E402
 
 vp.set_view("top")
 vp._turned_cube_click(Face(Side.V3d_Yneg))
+vp.finish_animation()
 look, up = looking()
 check("a click on the turned cube's FRONT is the new Front",
       along(look, (-1, 0, 0)) and along(up, (0, 0, 1)), (look, up))
 vp._turned_cube_click(Face(Side.V3d_XposYnegZpos))
+vp.finish_animation()
 look, up = looking()
 check("and a corner looks from that corner of it, its Top up",
       along(look, (-1, -1, -1)) and up[2] > 0.5, (look, up))

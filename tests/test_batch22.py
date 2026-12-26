@@ -103,14 +103,21 @@ def press(name):
 # ==========================================================================
 print("#14: the arrows round the cube")
 
+
+def at_middle(name):
+    """The button that answers where this one is drawn."""
+    x, y = vp.CUBE_BUTTONS[name][0]
+    return vp.button_at(vp.width() - x, y)
+
+
 win.new_document(prompt=False)
 pump()
 vp.set_view("iso")
 vp.redraw()
 check("at an angle, the view is not square", not vp.is_square())
 check("and the arrows are not there to click",
-      vp.button_at(vp.width() - 85, 33) is None)
-check("the house still is", vp.button_at(vp.width() - 150, 26) == "home")
+      at_middle("face_up") is None)
+check("the house still is", at_middle("home") == "home")
 shot("cube_iso")
 
 vp.set_view("front")
@@ -118,8 +125,8 @@ vp.redraw()
 check("looking at Front, the view is square", vp.is_square())
 hover(vp.width() / 2, vp.height() / 2)
 check("but the arrows wait for the pointer to come near the cube",
-      vp.button_at(vp.width() - 85, 33) is None and vp._arrow_fade == 0.0)
-hover(vp.width() - 85, 85)
+      at_middle("face_up") is None and vp._arrow_fade == 0.0)
+hover(vp.width() - vp.CUBE_CENTRE[0], vp.CUBE_CENTRE[1])
 check("near it, they fade in", vp._arrow_fade == 1.0)
 check("and the arrows are there",
       all(vp.button_at(vp.width() - vp.CUBE_BUTTONS[n][0][0],
@@ -164,7 +171,7 @@ check("clicked one after another, they stayed on the whole time",
       vp._arrow_fade == 1.0)
 hover(vp.width() / 2, vp.height() / 2)
 check("the pointer gone from the cube, they fade out again",
-      vp._arrow_fade == 0.0 and vp.button_at(vp.width() - 85, 33) is None)
+      vp._arrow_fade == 0.0 and at_middle("face_up") is None)
 
 print("a quarter turn ends square even from a little off")
 vp.view.Rotate(0.0, 0.0, 0.0004)
@@ -327,7 +334,7 @@ vp.set_view("iso")
 vp.fit_all()
 vp.redraw()
 pump()
-check("its five buttons are always there",
+check("its buttons are always there",
       all(vp.button_at(vp.width() - vp.CUBE_BUTTONS[n][0][0],
                        vp.CUBE_BUTTONS[n][0][1]) == n
           for n in vp.NAV_BUTTONS))

@@ -37,7 +37,7 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
 )
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone
 from OCP.Geom import Geom_CartesianPoint, Geom_Line, Geom_Plane
 from OCP.Graphic3d import (
     Graphic3d_Camera, Graphic3d_ClipPlane, Graphic3d_MaterialAspect,
@@ -47,6 +47,9 @@ from OCP.Graphic3d import (
     Graphic3d_ZLayerId_Top, Graphic3d_ZLayerId_Topmost,
     Graphic3d_ZLayerId_TopOSD,
 )
+from OCP.Graphic3d import (
+    Graphic3d_HorizontalTextAlignment, Graphic3d_VerticalTextAlignment,
+)
 from OCP.OpenGl import OpenGl_GraphicDriver
 from OCP.GeomAbs import GeomAbs_Shape
 from OCP.Prs3d import (
@@ -55,13 +58,16 @@ from OCP.Prs3d import (
     Prs3d_TypeOfHighlight,
 )
 from OCP.Quantity import Quantity_Color, Quantity_NOC_BLACK, Quantity_TOC_RGB
-from OCP.TCollection import TCollection_ExtendedString
+from OCP.TCollection import (
+    TCollection_AsciiString, TCollection_ExtendedString,
+)
 from OCP.TopAbs import (TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE,
                         TopAbs_SHAPE, TopAbs_VERTEX)
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 from OCP.V3d import (
-    V3d_AmbientLight, V3d_DirectionalLight, V3d_TypeOfOrientation, V3d_View,
+    V3d_AmbientLight, V3d_DirectionalLight, V3d_TypeOfAxe,
+    V3d_TypeOfOrientation, V3d_View,
     V3d_Viewer,
 )
 # the window OpenCASCADE draws into is a different class on each system
@@ -80,7 +86,7 @@ from . import texturing
 from ..core import mesh
 from ..core import kernel
 from ..core.sketch import Sketch, SketchPlane
-from .theme import C
+from .theme import C, view_font
 
 # OCCT selection mode indices for AIS_Shape
 SEL_SHAPE, SEL_VERTEX, SEL_EDGE, SEL_WIRE, SEL_FACE, SEL_SHELL, SEL_SOLID = range(7)
@@ -88,6 +94,12 @@ SEL_SHAPE, SEL_VERTEX, SEL_EDGE, SEL_WIRE, SEL_FACE, SEL_SHELL, SEL_SOLID = rang
 # how far from an edge or a corner, in screen pixels, a click still takes
 # it: OCCT's own 2 pixels meant pointing exactly at a line to chamfer it
 EDGE_PICK_PIXELS = 8
+
+# the ViewCube's side in screen pixels, and how far in from an edge a click
+# still takes it, for the view between two faces, or three at a corner
+# (GitHub #45: 4.5 made them a sliver to hit)
+CUBE_SIDE = 51.0
+CUBE_EDGE = 11.0
 
 SELECTION_MODES = {
     "none": (),
@@ -318,6 +330,8 @@ class Viewport(QtWidgets.QWidget):
         self.view: Optional[V3d_View] = None
         self._window = None
         self._cube: Optional[AIS_ViewCube] = None
+        self._cube_box: Optional[AIS_Shape] = None
+        self._cube_areas: List[Tuple[AIS_Shape, Any]] = []
 
         self._model_ais: Optional[AIS_Shape] = None
         # or, for a body of many pieces, one per piece
@@ -366,6 +380,8 @@ class Viewport(QtWidgets.QWidget):
         self._plane_picker: Dict[str, AIS_Shape] = {}
         self._plane_picker_planes: Dict[str, SketchPlane] = {}
         self._plane_labels: List[AIS_InteractiveObject] = []
+        # [text, plane, half its side, the way it reads now], see _name_plane
+        self._plane_names: List[list] = []
         self._plane_display: Dict[str, AIS_Shape] = {}
         self._plane_display_labels: List[AIS_InteractiveObject] = []
         # axes shown beside the planes, picked the same way: a placed
@@ -426,6 +442,7 @@ class Viewport(QtWidgets.QWidget):
         # the house and the menu arrow beside the cube, and what says which
         # way the document's Front is
         self._cube_buttons: Dict[str, Any] = {}
+        self._nav_panel: List[Any] = []
         self._button_hot: Optional[str] = None
         self._button_pressed: Optional[str] = None
         # whether the view is square to a face of the cube, which is when
@@ -513,13 +530,13 @@ class Viewport(QtWidgets.QWidget):
         self.redraw()
 
     def _cube_persistence(self, dpr: float):
-        """Where the orientation gizmo sits: 85 points from the top right.
+        """Where the orientation gizmo sits: CUBE_CENTRE from the top right.
 
         The size of the gizmo is counted the way OCCT counts mouse
         positions (see _occt_ratio), but its corner offset is counted in
         raw device pixels even where the size is not: on a Retina display
-        an offset of (85, 85) draws 42.5 points from the corner while
-        picking still expects it at 85, so clicks land down-left of what
+        an offset in points draws half as far from the corner while
+        picking still expects it at the whole, so clicks land down-left of what
         is drawn.  Scaling the offset by the backing-store ratio puts the
         drawing where the picking is.  Elsewhere the two ratios agree, so
         this changes nothing there.
@@ -531,7 +548,7 @@ class Viewport(QtWidgets.QWidget):
         return Graphic3d_TransformPers(
             Graphic3d_TransModeFlags.Graphic3d_TMF_TriedronPers,
             Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_UPPER,
-            Graphic3d_Vec2i(int(85 * dpr), int(85 * dpr)))
+            Graphic3d_Vec2i(*(int(c * dpr) for c in self.CUBE_CENTRE)))
 
     def _sync_cube_offset(self) -> None:
         """Re-seat the gizmo after a display-scale change.
@@ -550,8 +567,9 @@ class Viewport(QtWidgets.QWidget):
             return
         try:
             self._cube_dpr = dpr
-            self._cube.SetTransformPersistence(self._cube_persistence(dpr))
-            self.context.Redisplay(self._cube, False)
+            for part in self._cube_parts():
+                part.SetTransformPersistence(self._cube_persistence(dpr))
+                self.context.Redisplay(part, False)
         except Exception:
             pass
         self._make_cube_buttons()
@@ -610,9 +628,7 @@ class Viewport(QtWidgets.QWidget):
         except Exception:
             pass
 
-        self.view.TriedronDisplay(
-            Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
-            _col(C.axis_label), 0.09)
+        self._show_triad()
 
         self._make_view_cube()
         self.set_projection(orthographic=True)
@@ -707,6 +723,19 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 pass
 
+    def _show_triad(self) -> None:
+        """The world's axes, bottom left, lettered in the window's font."""
+        self.view.TriedronDisplay(
+            Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
+            _col(C.axis_label), 0.09)
+        try:
+            triad = self.view.Trihedron(True)
+            for axis in (V3d_TypeOfAxe.V3d_X, V3d_TypeOfAxe.V3d_Y,
+                         V3d_TypeOfAxe.V3d_Z):
+                triad.LabelAspect(axis).SetFont(view_font())
+        except Exception:
+            pass
+
     def _make_view_cube(self) -> None:
         try:
             cube = AIS_ViewCube()
@@ -714,24 +743,19 @@ class Viewport(QtWidgets.QWidget):
             # rest of the window around it (on macOS OCCT already counts
             # in points, so _occt_ratio is 1 there - see _occt_ratio)
             ratio = self._occt_ratio()
-            # bigger, with a dark box behind near-white lettering - the stock
-            # mid-grey cube makes FRONT / BACK / RIGHT almost unreadable
-            cube.SetSize(64.0 * ratio)
-            # small chamfers, so it reads as a cube rather than a rounded
-            # lump (OCCT's own are 15 % of the size); still wide enough to
-            # click an edge or a corner for the view between two faces
-            # GitHub #45: 4.5 made the edges and corners a sliver to hit;
-            # 8 keeps the faces a cube's and gives them room to be clicked
-            cube.SetBoxFacetExtension(8.0 * ratio)
-            try:
-                cube.SetBoxEdgeMinSize(6.0 * ratio)
-                cube.SetBoxCornerMinSize(6.0 * ratio)
-            except Exception:
-                pass
-            cube.SetBoxColor(_col(C.cube_box))
+            # only its lettering is seen: the box is drawn by _make_cube_box
+            # and the clicks are taken by _make_cube_areas, since its own
+            # edges and corners are flat strips laid across, not Inventor's
+            # areas folded over the faces they join
+            cube.SetSize(CUBE_SIDE * ratio)
+            cube.SetBoxFacetExtension(0.0)
+            cube.SetBoxEdgeGap(0.0)
             cube.SetTextColor(_col(C.cube_text))
-            cube.SetFontHeight(12.0 * ratio)
-            cube.SetTransparency(0.0)
+            cube.SetFont(TCollection_AsciiString(view_font(heavier=True)))
+            cube.SetFontHeight(self._name_cube_faces(cube) * ratio)
+            for style in (cube.BoxSideStyle(), cube.BoxEdgeStyle(),
+                          cube.BoxCornerStyle()):
+                style.SetTransparency(1.0)
             # no axes of its own: the cube turns with the part's Front and
             # Top (Set Current View as Front), where world axes would only
             # mislead; the triad bottom left says where the world's are
@@ -743,12 +767,163 @@ class Viewport(QtWidgets.QWidget):
                 cube.SetTransformPersistence(self._cube_persistence(dpr))
             except Exception:
                 pass
-            self.context.Display(cube, False)
             self._cube = cube
+            self._make_cube_box(ratio)
+            self._make_cube_areas(ratio)
+            # last, for the lettering's soft edges to blend with the box
+            # and not with what is behind it
+            self.context.Display(cube, False)
+            self.context.Deactivate(cube)
         except Exception:
-            self._cube = None
+            self._cube = self._cube_box = None
+            self._cube_areas = []
         self._make_cube_buttons()
         self.orient_cube()
+
+    @staticmethod
+    def _name_cube_faces(cube: AIS_ViewCube) -> float:
+        """The faces' names in the window's language, and the height that
+        has the longest of them fit: one for all six, as on Inventor's."""
+        from . import i18n
+        # "Back" alone is also the button that goes back, so the two that
+        # the window has no other use for have entries of their own
+        names = {"V3d_Yneg": "Front", "V3d_Ypos": "BACK",
+                 "V3d_Zpos": "Top", "V3d_Zneg": "BOTTOM",
+                 "V3d_Xneg": "Left", "V3d_Xpos": "Right"}
+        font = QtGui.QFont(view_font(heavier=True))
+        font.setPixelSize(100)
+        metrics = QtGui.QFontMetricsF(font)
+        widest = 0.0
+        for side, name in names.items():
+            shown = i18n.tr(name).upper()
+            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, side),
+                                 TCollection_AsciiString(shown))
+            widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
+        return min(12.0, 0.84 * CUBE_SIDE / max(widest, 1.0))
+
+    @staticmethod
+    def _cube_material(value: str) -> Graphic3d_MaterialAspect:
+        """Most of a face's light is its own, so the sides away from the
+        lamp stay light too and only a shade tells them apart.  It is
+        multiplied by the shape's own colour, which has to be white."""
+        colour = _col(value)
+
+        def part(t: float) -> Quantity_Color:
+            return Quantity_Color(colour.Red() * t, colour.Green() * t,
+                                  colour.Blue() * t, Quantity_TOC_RGB)
+
+        look = Graphic3d_MaterialAspect(
+            Graphic3d_NameOfMaterial.Graphic3d_NOM_PLASTER)
+        look.SetEmissiveColor(part(0.62))
+        look.SetAmbientColor(part(0.0))
+        look.SetDiffuseColor(part(0.38))
+        look.SetSpecularColor(part(0.0))
+        return look
+
+    def _make_cube_box(self, ratio: float) -> None:
+        """The box that is seen, as Inventor draws it: light in every
+        scheme, square, with a thin line along each edge."""
+        # a hair inside the cube's own sides, for the lettering to be on it
+        side = CUBE_SIDE * ratio * 0.990
+        half = side / 2.0
+        box = AIS_Shape(BRepPrimAPI_MakeBox(
+            gp_Pnt(-half, -half, -half), side, side, side).Shape())
+        box.SetMaterial(self._cube_material(C.cube_box))
+        box.SetColor(_col("#ffffff"))
+        drawer = box.Attributes()
+        drawer.SetFaceBoundaryDraw(True)
+        drawer.SetFaceBoundaryAspect(Prs3d_LineAspect(
+            _col(C.cube_line), Aspect_TypeOfLine.Aspect_TOL_SOLID,
+            1.0 * ratio))
+        box.SetDisplayMode(1)
+        box.SetTransformPersistence(self._cube.TransformPersistence())
+        box.SetZLayer(Graphic3d_ZLayerId_Topmost)
+        # not infinite, as OpenCASCADE then draws its lines alone; being on
+        # the screen's corner already keeps it out of a fit
+        self.context.Display(box, False)
+        self.context.Deactivate(box)
+        self._cube_box = box
+
+    def _make_cube_areas(self, ratio: float) -> None:
+        """The 26 places to click, clear until the pointer is on one: the
+        middle of each face, a strip along each edge folded over its two
+        faces, and at each corner a small cube's three sides."""
+        from OCP.BRep import BRep_Builder
+        from OCP.Aspect import Aspect_InteriorStyle
+        from OCP.Graphic3d import Graphic3d_AspectFillArea3d
+        from OCP.TopoDS import TopoDS_Compound
+        from OCP.V3d import V3d
+        # between the box and the lettering, so a name stays readable
+        half = CUBE_SIDE * ratio * 0.995 / 2.0
+        inner = half - CUBE_EDGE * ratio
+        spans = {-1: (-half, -inner), 0: (-inner, inner), 1: (inner, half)}
+        sides = {}
+        for name in dir(V3d_TypeOfOrientation):
+            if name.startswith(("V3d_X", "V3d_Y", "V3d_Z")):
+                side = getattr(V3d_TypeOfOrientation, name)
+                way = V3d.GetProjAxis_s(side)
+                sides[tuple((v > 0.1) - (v < -0.1) for v in
+                            (way.X(), way.Y(), way.Z()))] = side
+        self._cube_areas = []
+        for way, side in sides.items():
+            builder, shape = BRep_Builder(), TopoDS_Compound()
+            builder.MakeCompound(shape)
+            for axis in range(3):
+                if not way[axis]:
+                    continue
+                # counter-clockwise seen from outside
+                u, v = (axis + 1) % 3, (axis + 2) % 3
+                (u0, u1), (v0, v1) = spans[way[u]], spans[way[v]]
+                ring = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+                if way[axis] < 0:
+                    ring.reverse()
+                outline = BRepBuilderAPI_MakePolygon()
+                for a, b in ring:
+                    at = [0.0, 0.0, 0.0]
+                    at[axis], at[u], at[v] = way[axis] * half, a, b
+                    outline.Add(gp_Pnt(*at))
+                outline.Close()
+                builder.Add(shape, BRepBuilderAPI_MakeFace(
+                    outline.Wire()).Face())
+            area = AIS_Shape(shape)
+            area.SetTransparency(1.0)
+            area.SetDisplayMode(1)
+            # Inventor's light blue
+            lit = Prs3d_Drawer()
+            lit.SetLink(area.Attributes())
+            lit.SetColor(_col(C.cube_hover))
+            lit.SetDisplayMode(1)
+            # given whole: a highlight takes only the colour of the rest,
+            # and the sides away from the lamp came out nearly navy
+            fill = Graphic3d_AspectFillArea3d()
+            fill.SetInteriorStyle(Aspect_InteriorStyle.Aspect_IS_SOLID)
+            fill.SetInteriorColor(_col("#ffffff"))
+            fill.SetFrontMaterial(self._cube_material(C.cube_hover))
+            fill.SetBackMaterial(self._cube_material(C.cube_hover))
+            lit.SetBasicFillAreaAspect(fill)
+            lit.SetZLayer(Graphic3d_ZLayerId_Topmost)
+            area.SetDynamicHilightAttributes(lit)
+            area.SetTransformPersistence(self._cube.TransformPersistence())
+            area.SetZLayer(Graphic3d_ZLayerId_Topmost)
+            self.context.Display(area, False)
+            # exactly what is under the pointer: seen square on, the sides
+            # that are edge-on were taken along the whole outline
+            self.context.SetSelectionSensitivity(area, SEL_SHAPE, 0)
+            self._cube_areas.append((area, side))
+
+    def _cube_parts(self) -> list:
+        """Everything the cube is made of, the parts only drawn first."""
+        parts = [self._cube, self._cube_box]
+        parts += [area for area, _side in self._cube_areas]
+        return [part for part in parts if part is not None]
+
+    def _cube_side(self):
+        """The side, edge or corner of the cube that is lit up, or None."""
+        found = self.context.DetectedInteractive()
+        for area, side in self._cube_areas:
+            if found is area or found == area:
+                return side
+        return None
 
     # --------------------------------------------------------- model display
 
@@ -1458,6 +1633,9 @@ class Viewport(QtWidgets.QWidget):
             selector.AllowOverlapDetection(bool(crossing))
         except Exception:
             pass
+        # a box drawn over the cube is after the model behind it
+        for area, _side in self._cube_areas:
+            self.context.Deactivate(area)
         try:
             self.context.SelectRectangle(
                 Graphic3d_Vec2i(*self._px(min(start.x(), end.x()),
@@ -1470,6 +1648,8 @@ class Viewport(QtWidgets.QWidget):
                 selector.AllowOverlapDetection(False)
             except Exception:
                 pass
+            for area, _side in self._cube_areas:
+                self.context.Activate(area, SEL_SHAPE)
         self.view.Redraw()
         self.selection_changed.emit()
 
@@ -1855,7 +2035,8 @@ class Viewport(QtWidgets.QWidget):
                        r[1], -f[1], t[1], 0.0,
                        r[2], -f[2], t[2], 0.0)
         try:
-            self.context.SetLocation(self._cube, TopLoc_Location(turn))
+            for part in self._cube_parts():
+                self.context.SetLocation(part, TopLoc_Location(turn))
             self.redraw()
         except Exception:
             pass
@@ -1878,55 +2059,65 @@ class Viewport(QtWidgets.QWidget):
     # shows over this window, and found by where they were put rather than
     # by picking.
 
-    CUBE_CENTRE = (85, 85)     # in points from the top right, as the cube
-    ROLL_RADIUS = 72.0
+    # low enough for the document's own buttons over it (docbuttons)
+    CUBE_CENTRE = (66, 82)     # in points from the top right, as the cube
+    ROLL_RADIUS = 56.0
 
     @staticmethod
     def _roll_arrow(start: float, end: float):
-        """A curved arrow round the cube from ``start`` to ``end`` degrees,
-        its head at ``end``: where its middle goes, and its strokes."""
+        """A broad curved arrow round the cube from ``start`` to ``end``
+        degrees, its head past ``end``: where its middle goes, and its
+        outline."""
         cx, cy = Viewport.CUBE_CENTRE
         r = Viewport.ROLL_RADIUS
         mid = math.radians((start + end) / 2.0)
         at = (int(round(cx - r * math.cos(mid))),
               int(round(cy - r * math.sin(mid))))
         ox, oy = r * math.cos(mid), r * math.sin(mid)
-        arc = []
-        for i in range(9):
-            a = math.radians(start + (end - start) * i / 8.0)
-            arc.append((r * math.cos(a) - ox, r * math.sin(a) - oy))
-        a = math.radians(end)
         turn = 1.0 if end > start else -1.0
-        tx, ty = -math.sin(a) * turn, math.cos(a) * turn
-        nx, ny = math.cos(a), math.sin(a)
-        ex, ey = arc[-1]
-        head = ((ex + tx * 6.0, ey + ty * 6.0),
-                (ex + nx * 4.5, ey + ny * 4.5),
-                (ex - nx * 4.5, ey - ny * 4.5))
-        return at, ((tuple(arc), False), (head, True))
+
+        def spot(degrees: float, radius: float):
+            a = math.radians(degrees)
+            return radius * math.cos(a) - ox, radius * math.sin(a) - oy
+
+        # out along one side, a little wider as it goes, round the head and
+        # back along the other
+        way = [(start + (end - start) * i / 8.0, 2.5 + 1.0 * i / 8.0)
+               for i in range(9)]
+        outer = [spot(a, r + half) for a, half in way]
+        inner = [spot(a, r - half) for a, half in reversed(way)]
+        head = [spot(end, r + 6.5), spot(end + turn * 7.5, r - 0.5),
+                spot(end, r - 6.5)]
+        return at, ((tuple(outer + head + inner), True),)
 
     # name: (middle, in points from the top right; strokes, each a list of
     # points about the middle and whether it closes)
     CUBE_BUTTONS = {
-        "home": ((150, 26), ((((0.0, 9.0), (9.0, 0.5), (6.0, 0.5),
-                               (6.0, -7.5), (-6.0, -7.5), (-6.0, 0.5),
-                               (-9.0, 0.5)), True),)),
-        "menu": ((24, 146), ((((-6.0, 3.5), (6.0, 3.5), (0.0, -3.5)),
+        # with its chimney and its door
+        "home": ((114, 38), ((((0.0, 9.0), (3.5, 5.7), (3.5, 8.0),
+                               (6.0, 8.0), (6.0, 3.3), (9.5, 0.0),
+                               (7.0, 0.0), (7.0, -8.0), (2.2, -8.0),
+                               (2.2, -2.5), (-2.2, -2.5), (-2.2, -8.0),
+                               (-7.0, -8.0), (-7.0, 0.0), (-9.5, 0.0)),
                               True),)),
-        "face_up": ((85, 33), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
+        "menu": ((24, 126), ((((-5.5, 1.0), (5.5, 1.0), (0.0, -4.5)),
+                              True),
+                             (((-5.5, 4.5), (5.5, 4.5), (5.5, 3.0),
+                               (-5.5, 3.0)), True))),
+        "face_up": ((66, 42), ((((-7.0, 3.5), (7.0, 3.5), (0.0, -3.5)),
                                 True),)),
-        "face_down": ((85, 137), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
+        "face_down": ((66, 122), ((((-7.0, -3.5), (7.0, -3.5), (0.0, 3.5)),
                                    True),)),
-        "face_left": ((137, 85), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
+        "face_left": ((106, 82), ((((-3.5, 7.0), (-3.5, -7.0), (3.5, 0.0)),
                                    True),)),
-        "face_right": ((33, 85), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
+        "face_right": ((26, 82), ((((3.5, 7.0), (3.5, -7.0), (-3.5, 0.0)),
                                    True),)),
     }
     # the navigation bar under the cube (GitHub #14): Pan, Zoom, Orbit, Look
     # At and Zoom All, each a tool for the left button until Esc, as the
     # bar under Inventor's cube is
-    NAV_BUTTONS = ("nav_pan", "nav_zoom", "nav_orbit", "nav_look",
-                   "nav_fit")
+    NAV_BUTTONS = ("nav_pan", "nav_zoom", "nav_orbit", "nav_orbit_more",
+                   "nav_look", "nav_fit")
     # only while the view is square to a face of the cube, as in Inventor
     SQUARE_ONLY = ("face_up", "face_down", "face_left", "face_right",
                    "roll_ccw", "roll_cw")
@@ -1944,6 +2135,7 @@ class Viewport(QtWidgets.QWidget):
         "nav_zoom": "Zoom: drag up to zoom in, down to zoom out "
                     "(Esc ends it)",
         "nav_orbit": "Orbit: drag with the left button (Esc ends it)",
+        "nav_orbit_more": "The ways to orbit",
         "nav_look": "Look At: click a face to look straight at it",
         "nav_fit": "Zoom All: everything in view",
     }
@@ -1966,6 +2158,7 @@ class Viewport(QtWidgets.QWidget):
         from OCP.BRep import BRep_Builder
         from OCP.TopoDS import TopoDS_Compound
         size = self._occt_ratio()
+        self._make_nav_panel(size, dpr)
         for name, (at, strokes) in self.CUBE_BUTTONS.items():
             try:
                 builder = BRep_Builder()
@@ -1977,16 +2170,35 @@ class Viewport(QtWidgets.QWidget):
                         outline.Add(gp_Pnt(x * size, y * size, 0.0))
                     if closed:
                         outline.Close()
-                    builder.Add(shape, outline.Wire())
+                    builder.Add(shape, outline.Wire()
+                                if name in self.NAV_BUTTONS
+                                and closed != "filled" else
+                                BRepBuilderAPI_MakeFace(
+                                    outline.Wire(), True).Face())
                 drawn = AIS_Shape(shape)
-                drawn.SetColor(self._button_qcolour(name))
-                drawn.SetWidth(2.0 * size)
+                # filled in its own colour, whatever the lights are
+                look = drawn.Attributes()
+                look.SetupOwnShadingAspect()
+                look.ShadingAspect().Aspect().SetShadingModel(
+                    Graphic3d_TypeOfShadingModel.
+                    Graphic3d_TypeOfShadingModel_Unlit)
+                if name in self.NAV_BUTTONS:
+                    drawn.SetWidth(1.2 * size)
+                else:
+                    # with a thin line round it
+                    look.SetFaceBoundaryDraw(True)
+                    look.SetFaceBoundaryAspect(Prs3d_LineAspect(
+                        self._button_qcolour(name, line=True),
+                        Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.0 * size))
+                drawn.SetDisplayMode(1)
+                self._colour_button(name, drawn)
                 drawn.SetTransformPersistence(Graphic3d_TransformPers(
                     Graphic3d_TransModeFlags.Graphic3d_TMF_2d,
                     Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_UPPER,
                     Graphic3d_Vec2i(int(at[0] * dpr), int(at[1] * dpr))))
                 drawn.SetZLayer(Graphic3d_ZLayerId_TopOSD)
-                drawn.SetInfiniteState(True)
+                # OCCT draws what is infinite as lines whatever it is asked
+                drawn.SetInfiniteState(False)
                 self.context.Display(drawn, False)
                 self.context.Deactivate(drawn)
                 if name in self.SQUARE_ONLY and self._arrow_fade <= 0.0:
@@ -1995,9 +2207,85 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 continue
 
+    # half as wide as the navigation bar's panel, how far it goes past the
+    # middles of the first button and the last, and how round its corners are
+    NAV_HALF = 15.0
+    NAV_END = 17.0
+    NAV_ROUND = 5.0
+
+    def _nav_panel_box(self) -> Tuple[float, float, float, float]:
+        """Left, top, right and bottom of the navigation bar's panel, in
+        points from the top right of the view."""
+        middles = [self.CUBE_BUTTONS[n][0] for n in self.NAV_BUTTONS]
+        x = middles[0][0]
+        return (x + self.NAV_HALF, middles[0][1] - self.NAV_END,
+                x - self.NAV_HALF, middles[-1][1] + self.NAV_END)
+
+    def _make_nav_panel(self, size: float, dpr: float) -> None:
+        """The panel behind the navigation bar: see-through, with a thin
+        edge, so the buttons are held together and not left floating over
+        the model, as Inventor's are."""
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        from OCP.Graphic3d import (Graphic3d_TransformPers,
+                                   Graphic3d_TransModeFlags,
+                                   Graphic3d_TypeOfShadingModel)
+        for ais in self._nav_panel:
+            try:
+                self.context.Remove(ais, False)
+            except Exception:
+                pass
+        self._nav_panel = []
+        # see-through things are drawn last of all, after the layers above
+        # them, until a layer clears the depth: without that the panel came
+        # out over its own buttons
+        viewer = self.context.CurrentViewer()
+        layer = viewer.ZLayerSettings(Graphic3d_ZLayerId_TopOSD)
+        layer.SetClearDepth(True)
+        viewer.SetZLayerSettings(Graphic3d_ZLayerId_TopOSD, layer)
+        left, top, right, bottom = self._nav_panel_box()
+        middle = ((left + right) / 2.0, (top + bottom) / 2.0)
+        # on whole pixels, or the thin edge is a blur two pixels wide
+        w, h = round((left - right) / 2.0 * size), round(
+            (bottom - top) / 2.0 * size)
+        r = self.NAV_ROUND * size
+        ring = BRepBuilderAPI_MakePolygon()
+        for cx, cy, start in ((w - r, h - r, 0), (r - w, h - r, 90),
+                              (r - w, r - h, 180), (w - r, r - h, 270)):
+            for step in range(0, 91, 15):
+                a = math.radians(start + step)
+                ring.Add(gp_Pnt(cx + r * math.cos(a), cy + r * math.sin(a),
+                                0.0))
+        ring.Close()
+        where = Graphic3d_TransformPers(
+            Graphic3d_TransModeFlags.Graphic3d_TMF_2d,
+            Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_UPPER,
+            Graphic3d_Vec2i(int(middle[0] * dpr), int(middle[1] * dpr)))
+        light = sum(C.bg_top) / 3.0 > 0.4         # the view behind it
+        try:
+            fill = AIS_Shape(BRepBuilderAPI_MakeFace(ring.Wire(), True).Face())
+            fill.SetColor(_col("#ffffff"))
+            fill.Attributes().ShadingAspect().Aspect().SetShadingModel(
+                Graphic3d_TypeOfShadingModel.Graphic3d_TypeOfShadingModel_Unlit)
+            fill.SetTransparency(0.45 if light else 0.88)
+            fill.SetDisplayMode(1)
+            edge = AIS_Shape(ring.Wire())
+            edge.SetColor(_col(C.border_light))
+            edge.SetWidth(1.0)
+            for ais in (fill, edge):
+                ais.SetTransformPersistence(where)
+                # under the buttons, which are on the layer above, and over
+                # the model; the edge with the buttons, clear of the fill
+                ais.SetZLayer(Graphic3d_ZLayerId_Topmost if ais is fill
+                              else Graphic3d_ZLayerId_TopOSD)
+                self.context.Display(ais, False)
+                self.context.Deactivate(ais)
+                self._nav_panel.append(ais)
+        except Exception:
+            pass
+
     # the turning arrows fade in when the pointer comes near the cube with
     # the view square to it, and out when it goes; this near its middle
-    ARROWS_NEAR = 110
+    ARROWS_NEAR = 86
     ARROW_FADE_STEP = 0.16          # of the way in or out, every 16 ms
 
     _arrow_fade = 0.0
@@ -2005,10 +2293,18 @@ class Viewport(QtWidgets.QWidget):
     _arrows_shown = False
     _fade_timer = None
 
-    def _button_qcolour(self, name: str) -> Quantity_Color:
-        """A button's colour as drawn: a turning arrow's part way between
-        the background and its own while it fades."""
-        colour = _col(self._button_colour(name))
+    def _colour_button(self, name: str, drawn) -> None:
+        """Give a button the colour it has now, and the line round it."""
+        drawn.SetColor(self._button_qcolour(name))
+        if name not in self.NAV_BUTTONS:
+            drawn.Attributes().FaceBoundaryAspect().SetColor(
+                self._button_qcolour(name, line=True))
+
+    def _button_qcolour(self, name: str, line: bool = False
+                        ) -> Quantity_Color:
+        """A button's colour as drawn, or its outline's: a turning arrow's
+        part way between the background and its own while it fades."""
+        colour = _col(self._button_colour(name, line))
         if name not in self.SQUARE_ONLY or self._arrow_fade >= 1.0:
             return colour
         back = _col(C.bg_top)
@@ -2020,7 +2316,7 @@ class Viewport(QtWidgets.QWidget):
             Quantity_TOC_RGB)
 
     def _near_cube(self, pos: QtCore.QPoint) -> bool:
-        cx, cy = self.width() - 85, 85
+        cx, cy = self.width() - self.CUBE_CENTRE[0], self.CUBE_CENTRE[1]
         return (abs(pos.x() - cx) <= self.ARROWS_NEAR
                 and abs(pos.y() - cy) <= self.ARROWS_NEAR)
 
@@ -2073,7 +2369,7 @@ class Viewport(QtWidgets.QWidget):
                 if not self._arrows_shown:
                     self.context.Display(drawn, False)
                     self.context.Deactivate(drawn)
-                drawn.SetColor(self._button_qcolour(name))
+                self._colour_button(name, drawn)
                 self.context.Redisplay(drawn, False)
             except Exception:
                 pass
@@ -2083,13 +2379,15 @@ class Viewport(QtWidgets.QWidget):
         except Exception:
             pass
 
-    def _button_colour(self, name: str) -> str:
+    def _button_colour(self, name: str, line: bool = False) -> str:
         if name == self._button_hot:
             return C.accent
         if self.nav_mode and name == "nav_" + {
                 "look_at": "look"}.get(self.nav_mode, self.nav_mode):
             return C.accent
-        return C.cube_text
+        if name not in self.NAV_BUTTONS:
+            return C.cube_icon_line if line else C.cube_icon
+        return C.cube_button
 
     def set_nav_mode(self, mode: Optional[str]) -> None:
         """Start or end one of the navigation bar's tools."""
@@ -2155,10 +2453,17 @@ class Viewport(QtWidgets.QWidget):
 
     def is_square(self) -> bool:
         """Is the view looking straight at a face of the cube, the right
-        way up or turned a quarter?"""
+        way up or turned a quarter?  While it is on its way somewhere, will
+        it be?"""
         if not self._ready:
             return False
-        right, up, forward = self.screen_basis()
+        end = self._animation_end if self._animation is not None else None
+        if end is not None:
+            eye, centre, up = end[:3]
+            forward = _unit3(tuple(centre[i] - eye[i] for i in range(3)))
+            up = _unit3(up)
+        else:
+            _right, up, forward = self.screen_basis()
         axes = self._cube_axes()
 
         def on_axis(v) -> bool:
@@ -2184,10 +2489,9 @@ class Viewport(QtWidgets.QWidget):
         """Show the turning arrows when square to a face, hide them when
         not.  Cheap enough to ask on every frame, and only changes what is
         drawn when the answer changes."""
-        if getattr(self, "_animation", None) is not None:
-            # swinging from one face to the next: the arrows stay as they
-            # are rather than fading out and in on every click of one
-            return
+        # swinging from one face to the next is square all the way, so the
+        # arrows do not fade out and in on every click of one; to a corner
+        # it is not, and they go before the cube turns under them
         square = self.is_square()
         if square == self._square:
             return
@@ -2219,8 +2523,14 @@ class Viewport(QtWidgets.QWidget):
         for name in self._shown_buttons():
             at = self.CUBE_BUTTONS[name][0]
             cx, cy = self.width() - at[0], at[1]
-            if (abs(x - cx) <= self.BUTTON_REACH
-                    and abs(y - cy) <= self.BUTTON_REACH):
+            wide = high = self.BUTTON_REACH
+            if name in self.NAV_BUTTONS:
+                # side by side on their panel: no gap between two of them
+                # for a click to go through to the model
+                wide = self.NAV_HALF
+                high = (_NAV_MORE if name == "nav_orbit_more"
+                        else _NAV_STEP) / 2.0
+            if abs(x - cx) <= wide and abs(y - cy) <= high:
                 return name
         return None
 
@@ -2239,12 +2549,15 @@ class Viewport(QtWidgets.QWidget):
         self._button_hot = hot
         for name in self._shown_buttons():
             drawn = self._cube_buttons[name]
-            drawn.SetColor(self._button_qcolour(name))
+            self._colour_button(name, drawn)
             self.context.Redisplay(drawn, False)
         self.redraw()
         if hot:
+            # moving from one button to the next only changes the words of
+            # the tip already up, which nothing else translates
+            from . import i18n
             QtWidgets.QToolTip.showText(self.mapToGlobal(pos),
-                                        self.BUTTON_TIPS[hot], self)
+                                        i18n.tr(self.BUTTON_TIPS[hot]), self)
         else:
             QtWidgets.QToolTip.hideText()
 
@@ -2853,6 +3166,11 @@ class Viewport(QtWidgets.QWidget):
             # inside one_frame: drawn once, when it is done
             self._frame_dirty = True
             return
+        if self._plane_names:
+            try:
+                self._turn_plane_names()
+            except Exception:
+                pass
         if self._cube_buttons:
             try:
                 self._sync_square()
@@ -3196,13 +3514,10 @@ class Viewport(QtWidgets.QWidget):
             self.context.Activate(ais, SEL_SHAPE, True)
             self._plane_display[key] = ais
 
-            label = plane.to_3d(size * 0.66, size * 0.82)
             suffix = " Plane" if key in self.PLANE_COLOURS else ""
             words = (labels or {}).get(key) or "%s%s" % (key, suffix)
-            text = self.draw_text(words, label, colour, 13.0)
-            if text in self._overlay:
-                self._overlay.remove(text)
-            self._plane_display_labels.append(text)
+            self._plane_display_labels.append(
+                self._name_plane(plane, size, words, colour, 13.0))
 
         for key, (a, b) in (axes or {}).items():
             try:
@@ -3235,9 +3550,73 @@ class Viewport(QtWidgets.QWidget):
             self.context.Remove(ais, False)
         for label in self._plane_display_labels:
             self.context.Remove(label, False)
+        self._plane_names = [n for n in self._plane_names if not any(
+            n[0] is label for label in self._plane_display_labels)]
         self._plane_display = {}
         self._axis_display = {}
         self._plane_display_labels = []
+
+    # -- a plane's name, in its corner ---------------------------------------
+
+    def _name_plane(self, plane: SketchPlane, size: float, words: str,
+                    colour: str, height: float) -> AIS_InteractiveObject:
+        """A plane's name lying in it, in the corner that is top left as
+        the view has it, as Inventor writes it."""
+        from . import i18n
+        text = self.draw_text(i18n.tr(words), plane.to_3d(-size, size),
+                              colour, height)
+        if text in self._overlay:
+            self._overlay.remove(text)
+        text.SetHJustification(
+            Graphic3d_HorizontalTextAlignment.Graphic3d_HTA_LEFT)
+        text.SetVJustification(
+            Graphic3d_VerticalTextAlignment.Graphic3d_VTA_TOP)
+        self._plane_names.append([text, plane, size, None])
+        self._turn_plane_names()
+        return text
+
+    @staticmethod
+    def _reading_way(plane: SketchPlane, right: Sequence[float],
+                     up: Sequence[float], now=None):
+        """The two directions in the plane a text in it runs along and
+        stands up in, never mirrored nor upside down as the view is.
+
+        ``now`` is the pair in use: kept until another is clearly better,
+        or a name would hop between corners halfway from one to the next.
+        """
+        def dot(a, b):
+            return sum(p * q for p, q in zip(a, b))
+
+        x, y = plane.xdir, plane.ydir
+        toward = 1.0 if dot(plane.normal, _cross3(right, up)) >= 0 else -1.0
+        best, most = None, -9.0
+        for along in (x, y, tuple(-c for c in x), tuple(-c for c in y)):
+            stands = tuple(toward * c for c in _cross3(plane.normal, along))
+            score = dot(along, right) + dot(stands, up)
+            if now is not None and all(
+                    dot(a, b) > 0.99 for a, b in zip((along, stands), now)):
+                score += 0.15
+            if score > most + 1e-6:
+                best, most = (along, stands), score
+        return best
+
+    def _turn_plane_names(self) -> None:
+        """Put each plane's name in the corner this view wants it in."""
+        right, up, _forward = self.screen_basis()
+        for name in self._plane_names:
+            text, plane, size, now = name
+            way = self._reading_way(plane, right, up, now)
+            if way == now:
+                continue
+            name[3] = way
+            along, stands = way
+            inset = size * 0.96
+            middle = plane.to_3d(0.0, 0.0)
+            text.SetOrientation3D(gp_Ax2(
+                gp_Pnt(*(m + inset * (s - a) for m, a, s
+                         in zip(middle, along, stands))),
+                gp_Dir(*_cross3(along, stands)), gp_Dir(*along)))
+            self.context.Redisplay(text, False)
 
     def show_plane_picker(self, planes: Dict[str, SketchPlane],
                           size: float = 45.0) -> None:
@@ -3272,12 +3651,9 @@ class Viewport(QtWidgets.QWidget):
             self._plane_picker[key] = ais
             self._plane_picker_planes[key] = plane
 
-            label = plane.to_3d(size * 0.62, size * 0.78)
             suffix = " Plane" if key in colours else ""
-            text = self.draw_text("%s%s" % (key, suffix), label, colour, 15.0)
-            if text in self._overlay:
-                self._overlay.remove(text)
-            self._plane_labels.append(text)
+            self._plane_labels.append(self._name_plane(
+                plane, size, "%s%s" % (key, suffix), colour, 15.0))
 
         self.redraw()
 
@@ -3288,6 +3664,8 @@ class Viewport(QtWidgets.QWidget):
             self.context.Remove(ais, False)
         for label in self._plane_labels:
             self.context.Remove(label, False)
+        self._plane_names = [n for n in self._plane_names if not any(
+            n[0] is label for label in self._plane_labels)]
         self._plane_picker = {}
         self._plane_picker_planes = {}
         self._plane_labels = []
@@ -3347,6 +3725,7 @@ class Viewport(QtWidgets.QWidget):
         helpers += list(getattr(self, "_axis_display", {}).values())
         helpers += [ais for _i, ais in self._profile_display]
         helpers += [ais for _i, ais in self._curve_display]
+        helpers += self._cube_parts()
         for ais in helpers:
             if obj is ais:
                 return True
@@ -4362,6 +4741,7 @@ class Viewport(QtWidgets.QWidget):
         label = AIS_TextLabel()
         # isMultiByte=True so the UTF-8 bytes of characters like "ø" survive
         label.SetText(TCollection_ExtendedString(str(text), True))
+        label.SetFont(view_font())
         label.SetPosition(gp_Pnt(*position))
         label.SetColor(_col(colour))
         # ``height`` is in the window's logical pixels, as Qt's fonts are;
@@ -4387,7 +4767,7 @@ class Viewport(QtWidgets.QWidget):
         The gizmo's corner offset is counted in raw device pixels where
         its picking is counted in points (see _cube_persistence), so on a
         Retina display what is drawn sits up-right of where it is picked:
-        85 points away at a backing ratio of 2.  Shifting the probe
+        CUBE_CENTRE away at a backing ratio of 2.  Shifting the probe
         down-left by that gap lands the pick on the face being looked at.
         Elsewhere the two units agree and the click is used as it is.
         """
@@ -4396,7 +4776,7 @@ class Viewport(QtWidgets.QWidget):
                 dpr = self.devicePixelRatioF() or 1.0
             except Exception:
                 dpr = 1.0
-            gap = 85.0 * (dpr - 1.0)
+            gap = self.CUBE_CENTRE[0] * (dpr - 1.0)
             if gap > 0.5:
                 return (x - gap, y + gap)
         return (x, y)
@@ -4425,7 +4805,7 @@ class Viewport(QtWidgets.QWidget):
             self._detect(px, py)
             if not self.context.HasDetected():
                 return False
-            return isinstance(self.context.DetectedInteractive(), AIS_ViewCube)
+            return self._cube_side() is not None
         except Exception:
             return False
 
@@ -4434,22 +4814,10 @@ class Viewport(QtWidgets.QWidget):
         if not self.over_cube(x, y):
             return False
         try:
-            owner = self.context.DetectedOwner()
-            if isinstance(owner, AIS_ViewCubeOwner) \
-                    and self._turned_cube_click(owner):
-                return True
-            if isinstance(owner, AIS_ViewCubeOwner):
-                # the owner knows which face it is and snaps the camera to
-                # it; SelectDetected on its own only highlights the gizmo.
-                # 0 is the left button - OCCT's Aspect_VKeyMouse is not
-                # exposed by the bindings, and the cube ignores it anyway.
-                # The point is the probed one, in the units the picker
-                # counts (see _cube_probe).
-                px, py = self._px(*self._cube_probe(x, y))
-                if owner.HandleMouseClick(
-                        Graphic3d_Vec2i(px, py), 0, 0, False):
-                    self.context.ClearSelected(False)
-                    self.view.Redraw()
+            side = self._cube_side()
+            if side is not None:
+                owner = AIS_ViewCubeOwner(self._cube, side)
+                if self._turned_cube_click(owner):
                     return True
         except Exception:
             pass
@@ -4465,14 +4833,15 @@ class Viewport(QtWidgets.QWidget):
         return True
 
     def _turned_cube_click(self, owner) -> bool:
-        """A click on the cube while it is turned to the document's Front:
-        OCCT would snap to the face as the world has it, so the view is
-        worked out here, in the document's frame.  A face is that named
-        view, the right way up; an edge or a corner looks from there with
-        the document's Top up."""
+        """A click on the cube.  A face is that named view, the right way
+        up; an edge or a corner looks from there with the document's Top
+        up, as Inventor's does.
+
+        OCCT's own answer is not used: it keeps whatever roll the view had,
+        so a corner clicked from the top view left the part on its side, it
+        knows nothing of the document's Front, and it moves the camera
+        behind our back, with the arrows for the last view still up."""
         setup = self.view_setup()
-        if setup.is_default():
-            return False
         from OCP.V3d import V3d
         try:
             toward = V3d.GetProjAxis_s(owner.MainOrientation())
@@ -4484,8 +4853,14 @@ class Viewport(QtWidgets.QWidget):
         except Exception:
             pass
         name = setup.face_at(setup.turn(stock))
+        self.before_navigation.emit()
         if sum(abs(c) > 1e-9 for c in stock) == 1 and name is not None:
-            self.set_view(name)
+            look, up = setup.orientation(name)
+            if name == "bottom":
+                # as its name reads on the cube, and as turning down from
+                # Front comes to it
+                up = setup.front
+            self.aim(look, up, animate=True)
             return True
         eye = setup.turn(stock)
         look = (-eye[0], -eye[1], -eye[2])
@@ -4494,7 +4869,7 @@ class Viewport(QtWidgets.QWidget):
         up = [top[i] - along * look[i] for i in range(3)]
         if sum(c * c for c in up) < 1e-12:
             up = list(setup.front)
-        self.aim(look, up)
+        self.aim(look, up, animate=True)
         return True
 
     def apply_background(self) -> None:
@@ -5244,6 +5619,28 @@ class Viewport(QtWidgets.QWidget):
             up = _rotate_about(up, (0.0, 0.0, 0.0), right, -pitch)
         self._set_camera(eye, centre, up, scale)
 
+    def turn_view(self, way: str, degrees: float) -> None:
+        """The model turned on the screen by an exact amount, about its
+        middle: "up", "down", "left", "right", "roll_ccw" or "roll_cw"."""
+        state = self.camera_state()
+        if state is None:
+            return
+        eye, centre, up, scale, _ortho = state
+        forward = _unit3([centre[i] - eye[i] for i in range(3)])
+        right = _unit3(_cross3(forward, up))
+        axis, turn = {"up": (right, -1.0), "down": (right, 1.0),
+                      "left": (up, -1.0), "right": (up, 1.0),
+                      "roll_ccw": (forward, -1.0),
+                      "roll_cw": (forward, 1.0)}[way]
+        # the camera goes the other way from what it looks at
+        angle = -turn * math.radians(degrees)
+        pivot = self._orbit_centre()
+        eye = _rotate_about(eye, pivot, axis, angle)
+        centre = _rotate_about(centre, pivot, axis, angle)
+        up = _rotate_about(up, (0.0, 0.0, 0.0), axis, angle)
+        self._set_camera(eye, centre, up, scale)
+        self.redraw()
+
     _turntable_drag = False
 
     @staticmethod
@@ -5883,6 +6280,8 @@ class Viewport(QtWidgets.QWidget):
                     self.home_clicked.emit()
                 elif pressed == "menu":
                     self.cube_menu_requested.emit(self.mapToGlobal(pos))
+                elif pressed == "nav_orbit_more":
+                    self.orbit_menu_requested.emit(self.mapToGlobal(pos))
                 elif pressed in self.NAV_BUTTONS:
                     self.nav_button(pressed)
                 else:
@@ -6141,6 +6540,7 @@ class Viewport(QtWidgets.QWidget):
     view_command = QtCore.Signal(str)
     home_clicked = QtCore.Signal()
     cube_menu_requested = QtCore.Signal(QtCore.QPoint)
+    orbit_menu_requested = QtCore.Signal(QtCore.QPoint)
 
     def _context_menu(self, pos: QtCore.QPoint) -> None:
         self.context_menu_requested.emit(self.mapToGlobal(pos))
@@ -6168,7 +6568,7 @@ class Viewport(QtWidgets.QWidget):
                         or obj in self._origin_ais:
                     hidden.append(obj)
         except Exception:
-            hidden = [o for o in [self._cube] + list(self._origin_ais)
+            hidden = [o for o in self._cube_parts() + list(self._origin_ais)
                       if o is not None]
         try:
             for obj in hidden:
@@ -6179,11 +6579,10 @@ class Viewport(QtWidgets.QWidget):
         finally:
             for obj in hidden:
                 ctx.Display(obj, False)
-            for obj in self._origin_ais:
-                ctx.Deactivate(obj)
-            view.TriedronDisplay(
-                Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
-                _col(C.axis_label), 0.09)
+            for obj in self._origin_ais + [self._cube, self._cube_box]:
+                if obj is not None:
+                    ctx.Deactivate(obj)
+            self._show_triad()
             self.redraw()
 
     def render_image(self, path: str, width: int = 0, height: int = 0,
@@ -6270,7 +6669,7 @@ class Viewport(QtWidgets.QWidget):
                         or obj in self._origin_ais:
                     hidden.append(obj)
         except Exception:
-            hidden = [o for o in [self._cube] + list(self._origin_ais)
+            hidden = [o for o in self._cube_parts() + list(self._origin_ais)
                       if o is not None]
         mode = self.display_mode
 
@@ -6323,11 +6722,10 @@ class Viewport(QtWidgets.QWidget):
                 self.apply_background()
             for obj in hidden:
                 ctx.Display(obj, False)
-            for obj in self._origin_ais:
-                ctx.Deactivate(obj)
-            view.TriedronDisplay(
-                Aspect_TypeOfTriedronPosition.Aspect_TOTP_LEFT_LOWER,
-                _col(C.axis_label), 0.09)
+            for obj in self._origin_ais + [self._cube, self._cube_box]:
+                if obj is not None:
+                    ctx.Deactivate(obj)
+            self._show_triad()
             self.redraw()
 
     def shutdown(self) -> None:
@@ -6347,8 +6745,8 @@ class Viewport(QtWidgets.QWidget):
 
 # the two curved arrows top right of the cube: anticlockwise above,
 # its head pointing left, clockwise below, its head pointing down
-Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(51.0, 73.0)
-Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(35.0, 13.0)
+Viewport.CUBE_BUTTONS["roll_ccw"] = Viewport._roll_arrow(54.0, 75.0)
+Viewport.CUBE_BUTTONS["roll_cw"] = Viewport._roll_arrow(36.0, 15.0)
 
 # the navigation bar under the cube's menu arrow, top to bottom
 def _circle(cx: float, cy: float, r: float, start: float = 0.0,
@@ -6360,27 +6758,79 @@ def _circle(cx: float, cy: float, r: float, start: float = 0.0,
                  for i in range(steps + 1))
 
 
-_NAV_X, _NAV_TOP, _NAV_STEP = 24, 186, 30
+_NAV_X, _NAV_TOP, _NAV_STEP = 24, 166, 30
+# how tall the little arrow under Orbit is, which the ones below make room for
+_NAV_MORE = 12
+
+
+def _ellipse_arrow(rx: float, ry: float, start: float, end: float,
+                   big: float = 1.0):
+    """An arrow round an ellipse from ``start`` to ``end`` degrees: its
+    line, and its filled head, ``big`` times the usual size."""
+    def spot(degrees: float):
+        a = math.radians(degrees)
+        return rx * math.cos(a), ry * math.sin(a)
+
+    a = math.radians(end)
+    tx, ty = -rx * math.sin(a), ry * math.cos(a)
+    size = math.hypot(tx, ty)
+    tx, ty = tx / size, ty / size
+    x, y = spot(end)
+    tx, ty = tx * big, ty * big
+    return ((tuple(spot(start + (end - start) * i / 24.0)
+                   for i in range(25)), False),
+            (((x + tx * 4.2, y + ty * 4.2), (x - ty * 2.6, y + tx * 2.6),
+              (x + ty * 2.6, y - tx * 2.6)), "filled"))
+
+
+def _orbit_sign():
+    """A ring lying down and one standing up, open where one goes behind
+    the other, and each with its arrow."""
+    def ring(rx, ry, start, end):
+        return tuple((rx * math.cos(math.radians(a)),
+                      ry * math.sin(math.radians(a)))
+                     for a in (start + (end - start) * i / 24.0
+                               for i in range(25)))
+
+    flat, tall = (9.0, 3.8), (3.8, 9.0)
+    return (((ring(*tall, -10.0, 190.0), False),)
+            + _ellipse_arrow(*flat, 128.0, 385.0, 0.8)
+            + _ellipse_arrow(*tall, 215.0, 290.0, 0.8))
+
+
+_ORBIT_SIGN = _orbit_sign()
+
+# Thin lines, each its own shape at a glance.  A hand to pan; a glass to
+# zoom; two rings round each other, each an arrow, to orbit; an arrow square
+# to a face to look at it; and what is there between four corners to see it all.
 Viewport.CUBE_BUTTONS["nav_pan"] = ((_NAV_X, _NAV_TOP), (
-    (((-8.0, 0.0), (8.0, 0.0)), False), (((0.0, -8.0), (0.0, 8.0)), False),
-    (((-8.0, 0.0), (-5.0, 2.5), (-5.0, -2.5)), True),
-    (((8.0, 0.0), (5.0, 2.5), (5.0, -2.5)), True),
-    (((0.0, 8.0), (2.5, 5.0), (-2.5, 5.0)), True),
-    (((0.0, -8.0), (2.5, -5.0), (-2.5, -5.0)), True)))
+    (((-3.0, -8.0), (-4.2, -5.0), (-7.6, -0.9), (-7.3, 0.6), (-5.9, 0.7),
+      (-4.0, -1.4), (-4.0, 5.0), (-3.4, 5.8), (-2.3, 5.8), (-1.7, 5.0),
+      (-1.7, 7.2), (-1.1, 8.0), (0.0, 8.0), (0.6, 7.2), (0.6, 6.4),
+      (1.2, 7.2), (2.3, 7.2), (2.9, 6.4), (2.9, 4.6), (3.5, 5.4),
+      (4.6, 5.4), (5.2, 4.6), (5.2, -3.0), (4.0, -5.6), (4.0, -8.0)), True),
+    (((-1.7, 5.0), (-1.7, 0.6)), False),
+    (((0.6, 6.4), (0.6, 0.6)), False),
+    (((2.9, 4.6), (2.9, 0.6)), False)))
 Viewport.CUBE_BUTTONS["nav_zoom"] = ((_NAV_X, _NAV_TOP + _NAV_STEP), (
-    (_circle(-1.5, 1.5, 5.5), True),
-    (((2.4, -2.4), (7.5, -7.5)), False)))
-Viewport.CUBE_BUTTONS["nav_orbit"] = ((_NAV_X, _NAV_TOP + 2 * _NAV_STEP), (
-    (_circle(0.0, 0.0, 7.0, 40.0, 320.0), False),
-    (((5.4, -4.5), (8.5, -1.5), (3.0, -1.0)), True),
-    (_circle(0.0, 0.0, 1.5, 0.0, 360.0, 8), True)))
-Viewport.CUBE_BUTTONS["nav_look"] = ((_NAV_X, _NAV_TOP + 3 * _NAV_STEP), (
-    (((-7.0, -7.0), (3.0, -7.0), (3.0, 3.0), (-7.0, 3.0)), True),
-    (((8.0, 8.0), (1.0, 1.0)), False),
-    (((1.0, 1.0), (1.5, 5.0), (5.0, 1.5)), True)))
-Viewport.CUBE_BUTTONS["nav_fit"] = ((_NAV_X, _NAV_TOP + 4 * _NAV_STEP), (
-    (((-7.0, -7.0), (7.0, -7.0), (7.0, 7.0), (-7.0, 7.0)), True),
-    (((-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)), True)))
+    (_circle(-1.8, 1.8, 5.4, steps=28), True),
+    (((1.6, -2.8), (2.8, -1.6), (8.0, -6.8), (6.8, -8.0)), "filled")))
+Viewport.CUBE_BUTTONS["nav_orbit"] = (
+    (_NAV_X, _NAV_TOP + 2 * _NAV_STEP),
+    _ORBIT_SIGN)
+Viewport.CUBE_BUTTONS["nav_orbit_more"] = (
+    (_NAV_X, _NAV_TOP + 5 * _NAV_STEP // 2 + _NAV_MORE // 2),
+    ((((-3.2, 2.6), (3.2, 2.6), (0.0, -0.8)), "filled"),))
+Viewport.CUBE_BUTTONS["nav_look"] = (
+    (_NAV_X, _NAV_TOP + 3 * _NAV_STEP + _NAV_MORE), (
+    (((-8.0, -4.0), (-2.5, -7.5), (-2.5, 4.0), (-8.0, 7.5)), True),
+    (((8.0, 0.0), (3.0, 0.0)), False),
+    (((-1.0, 0.0), (3.4, 2.8), (3.4, -2.8)), "filled")))
+Viewport.CUBE_BUTTONS["nav_fit"] = (
+    (_NAV_X, _NAV_TOP + 4 * _NAV_STEP + _NAV_MORE), (
+    *(((((x * 7.5, y * 3.5), (x * 7.5, y * 7.5), (x * 3.5, y * 7.5)), False)
+       ) for x in (-1, 1) for y in (-1, 1)),
+    (((-3.5, -3.5), (3.5, -3.5), (3.5, 3.5), (-3.5, 3.5)), True)))
 
 
 def _image_file(data: bytes):
