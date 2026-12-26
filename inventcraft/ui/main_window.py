@@ -2634,14 +2634,15 @@ class MainWindow(QtWidgets.QMainWindow):
         label.setText("%.1f ms  %d fps" % (ms, 1000.0 / ms if ms > 0 else 0))
 
     def _build_file_menu(self) -> None:
-        menu = QtWidgets.QMenu(self)
-        menu.setMinimumWidth(230)
+        from .file_menu import Command, Entry, FileMenu
+        menu = FileMenu(self)
 
         def item(icon_name: str, text: str, shortcut: str, slot) -> None:
             # The key hint is drawn into the label rather than set as a real
             # shortcut, so it cannot clash with the application-wide ones.
             label = "%s\t%s" % (text, shortcut) if shortcut else text
             action = menu.addAction(icons.icon(icon_name, 16), label)
+            action.setProperty("command", text)
             action.triggered.connect(slot)
 
         item("new", "New...", "Ctrl+N", self.new_any)
@@ -2650,7 +2651,16 @@ class MainWindow(QtWidgets.QMainWindow):
         item("save", "Save", "Ctrl+S", lambda: self.save_document())
         item("save_as", "Save As...", "Ctrl+Shift+S",
              lambda: self.save_document(as_new=True))
+        item("save", "Save All", "", self.save_all)
         item("versions", "Versions...", "", self.show_versions)
+        menu.addSeparator()
+        item("print", "Print...", "",
+             lambda: self.drawing_ui.print_drawing())
+        item("doc_close", "Close", "",
+             lambda: self.close_entry(self.session.active))
+        item("doc_close", "Close All", "", self.close_all)
+        item("doc_close", "Close Others", "",
+             lambda: self.close_others(self.session.active.key))
         menu.addSeparator()
         item("import", "Import...", "", self.import_geometry)
         item("export", "Export...", "", self.export_geometry)
@@ -2674,6 +2684,7 @@ class MainWindow(QtWidgets.QMainWindow):
              lambda: self.updater.check(quiet=False))
         from .news_ui import news_enabled, set_news_enabled
         shown = menu.addAction("Show News from InventCraft")
+        shown.setProperty("command", "Show News from InventCraft")
         shown.setCheckable(True)
         shown.setChecked(news_enabled())
         shown.toggled.connect(set_news_enabled)
@@ -2683,6 +2694,77 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         item("exit", "Exit", "", self.close)
 
+        # as Inventor has them: the everyday ones large, and the rest each
+        # behind the one it goes with
+        menu.commands = [
+            Command("new", "New", "New...", (
+                Entry("doc_part", "Part", "One piece, from sketches and "
+                      "features", self.new_document),
+                Entry("doc_assembly", "Assembly", "Parts put together",
+                      self.new_assembly),
+                Entry("doc_drawing", "Drawing", "Views and dimensions on a "
+                      "sheet", self.new_drawing),
+                Entry("doc_cam", "CAM", "Toolpaths for a machine",
+                      self.new_cam))),
+            Command("open", "Open", "Open...", (
+                Entry("open", "Open", "A document of InventCraft",
+                      "Open..."),
+                Entry("import", "Import", "STEP, STL and other programs' "
+                      "files, into this document", "Import..."))),
+            Command("save", "Save", "Save", (
+                Entry("save", "Save", "This document", "Save"),
+                Entry("save", "Save All", "Every open document that has "
+                      "changed", "Save All"))),
+            Command("save_as", "Save As", "Save As...", (
+                Entry("save_as", "Save As", "Under another name or in "
+                      "another folder", "Save As..."),
+                Entry("template", "Save as Template", "To start new "
+                      "documents from", "Save as Template..."))),
+            Command("export", "Export", "Export...", (
+                Entry("export", "Export", "STEP, STL, 3MF and other "
+                      "formats", "Export..."),
+                Entry("export_pdf", "Datasheet", "What there is to know "
+                      "about the part, on paper", "Datasheet..."),
+                Entry("doc_drawing", "Drawing Package", "All the drawings "
+                      "in one go", "Drawing Package..."),
+                Entry("projects", "Pack and Go", "The document with every "
+                      "file it uses", "Pack and Go..."),
+                Entry("doc_part", "Save Copy As Part", "A whole assembly "
+                      "as a single part", "Save Copy As Part..."))),
+            None,
+            Command("projects", "Manage", "", (
+                Entry("projects", "Projects", "Where documents are kept",
+                      "Projects..."),
+                Entry("projects", "Design Assistant", "What uses what, and "
+                      "renaming it safely", "Design Assistant..."),
+                Entry("versions", "Versions", "This document as it was "
+                      "before", "Versions..."),
+                Entry("params", "Parameters", "The names and values that "
+                      "drive the model", "Parameters..."),
+                Entry("properties", "Document Settings", "Units and the "
+                      "rest, for this document only",
+                      "Document Settings..."))),
+            Command("properties", "icProperties", "icProperties..."),
+            None,
+            Command("print", "Print", "Print..."),
+            None,
+            Command("doc_close", "Close", "Close", (
+                Entry("doc_close", "Close", "This document", "Close"),
+                Entry("doc_close", "Close All", "Every open document",
+                      "Close All"),
+                Entry("doc_close", "Close Others", "All but this one",
+                      "Close Others"))),
+            None,
+            Command("help_round", "Help", "", (
+                Entry("check_updates", "Check for Updates", "Whether there "
+                      "is a newer version", "Check for Updates..."),
+                Entry("help_round", "News", "Show or hide the news on the "
+                      "home page", "Show News from InventCraft"),
+                Entry("ai_chat", "AI Chat", "Ask about the model or have "
+                      "it changed", "AI Chat..."),
+                Entry("file", "About", "The version, and who made it",
+                      "About %s..." % APP_NAME))),
+        ]
         self.file_menu = menu
         menu.aboutToShow.connect(self._sync_file_menu)
         self.ribbon.set_file_menu(menu)
@@ -4721,15 +4803,19 @@ class MainWindow(QtWidgets.QMainWindow):
     def _sync_file_menu(self) -> None:
         """Grey the entries that need a document, when there is not one."""
         has = not self.on_start_page and self.session.active is not None
-        needs_document = ("Save", "Save As...", "Versions...", "Import...",
+        needs_document = ("Save", "Save As...", "Save All", "Close",
+                          "Close All", "Close Others",
+                          "Versions...", "Import...",
                           "Export...",
                           "Parameters...", "icProperties...",
                           "Save as Template...", "Document Settings...",
                           "Pack and Go...")
         for action in self.file_menu.actions():
-            label = i18n.english(action.text()).split("\t")[0]
+            label = self.file_menu.name_of(action)
             if label in needs_document:
                 action.setEnabled(has)
+            elif label == "Print...":
+                action.setEnabled(has and self.in_drawing)
             elif label == "Save Copy As Part...":
                 # an assembly into one part: only with an assembly open
                 action.setEnabled(has and self.in_assembly)
@@ -5211,6 +5297,23 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         index = entries.index(self.session.active)
         self.activate(entries[(index + step) % len(entries)])
+
+    def save_all(self) -> bool:
+        """Every document with something to save; back on the one that was
+        in front.  False when one was not saved after all."""
+        front, saved = self.session.active, True
+        for entry in list(self.session.modified()):
+            if not self.save_document(entry=entry):
+                saved = False
+                break
+        if front is not None and self.session.active is not front:
+            self.activate(front)
+        return saved
+
+    def close_all(self) -> None:
+        for entry in list(self.session.documents):
+            if not self.close_entry(entry):
+                return
 
     def close_others(self, key: str) -> None:
         keep = self.session.by_key(key)

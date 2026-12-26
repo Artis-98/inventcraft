@@ -67,13 +67,36 @@ class Project:
 
     def remember(self, path: str, doc_type: str = fileformat.PART) -> None:
         path = os.path.abspath(path)
+        pinned = any(e.get("pinned") for e in self.recent
+                     if os.path.normcase(e.get("path", ""))
+                     == os.path.normcase(path))
         self.recent = [e for e in self.recent
                        if os.path.normcase(e.get("path", ""))
                        != os.path.normcase(path)]
         self.recent.insert(0, {"path": path, "type": doc_type,
-                               "opened": fileformat.now()})
-        del self.recent[MAX_RECENT:]
+                               "opened": fileformat.now(),
+                               **({"pinned": True} if pinned else {})})
+        # the oldest makes room, but not one that was pinned
+        for entry in self.recent[:0:-1]:
+            if len(self.recent) <= MAX_RECENT:
+                break
+            if not entry.get("pinned"):
+                self.recent.remove(entry)
         self.save()
+
+    def pin(self, path: str, on: bool = True) -> None:
+        """Keep a document at the head of the list, or let it go again."""
+        for entry in self.recent:
+            if os.path.normcase(entry.get("path", "")) \
+                    == os.path.normcase(path):
+                entry.pop("pinned", None)
+                if on:
+                    entry["pinned"] = True
+        self.save()
+
+    def recent_in_order(self) -> List[Dict[str, Any]]:
+        """The pinned ones first, and each lot latest first."""
+        return sorted(self.recent, key=lambda e: not e.get("pinned"))
 
     def forget(self, path: str) -> None:
         self.recent = [e for e in self.recent
