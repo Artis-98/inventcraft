@@ -4969,6 +4969,16 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         raise KernelError("chamfer distance must be positive")
     if not edge_list:
         raise KernelError("no edges selected for chamfer")
+    # a chamfer exactly half a wall wide, on both its edges, leaves nothing
+    # flat between them: as for a fillet, a hair less is tried before giving
+    # up, too thin a band to see or measure
+    if search and distance2 is None and angle is None:
+        for shrink in (0.0, 1e-5, 1e-4, 1e-3):
+            try:
+                return chamfer_h(shape, edge_list, distance * (1.0 - shrink),
+                                 search=False, part=part)
+            except KernelError:
+                continue
     # which face a size is measured on is asked of the whole body
     if part and (beside or (distance2 is None and angle is None)):
         from . import islands
