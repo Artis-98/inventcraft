@@ -1,6 +1,13 @@
 {
 "name": "中文（简体）",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "用于分割的原始平面、工作平面或曲面，也可用旁边的按钮选取它们或零件的平面",
+"Select tool": "选择工具",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "沿平面、曲面或平的面分割面，或将实体一分为二",
+"%s: the surface %s is gone": "%s：曲面 %s 已不存在",
+"%s: the surface does not cross those faces": "%s：曲面未与这些面相交",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s：曲面未完全穿过实体；请将其延伸到侧面之外",
+"the surface could not be crossed with the faces": "曲面无法与这些面求交",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

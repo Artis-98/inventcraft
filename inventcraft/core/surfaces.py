@@ -654,6 +654,28 @@ def side_of(tool: TopoDS_Shape, point) -> int:
                       @ _normal_at(face, foot)) > 0 else -1
 
 
+def halves(shape: TopoDS_Shape, tool: TopoDS_Shape
+           ) -> Tuple[List[TopoDS_Shape], List[TopoDS_Shape]]:
+    """The solids a surface cuts a solid into: those on the side it faces,
+    and those behind it.  One in all means it does not reach right across."""
+    front: List[TopoDS_Shape] = []
+    back: List[TopoDS_Shape] = []
+    for piece in kernel.split_pieces(shape, [tool]):
+        side = 0.0
+        for face in kernel.faces(piece):
+            # one the cut made lies on the surface, and looks out of the
+            # piece: away from the side the piece is on
+            at = inside_point(face)
+            gap, foot, on = nearest(tool, at)
+            if gap > 1e-5:
+                continue
+            side = -float(_normal_at(face, at) @ _normal_at(on, foot))
+            if abs(side) > 0.5:
+                break
+        (front if side > 0 else back).append(piece)
+    return front, back
+
+
 def trim(shape: TopoDS_Shape, tool: TopoDS_Shape, flip: bool = False,
          at: Sequence[Sequence[float]] = ()) -> TopoDS_Shape:
     """Trim: cut by a surface or a plane, and the pieces

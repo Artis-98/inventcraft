@@ -1,6 +1,13 @@
 {
 "name": "日本語",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "分割に使う原点平面、作業平面またはサーフェス。横のボタンでそれらや部品の平らな面を選ぶこともできます",
+"Select tool": "ツールを選択",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "平面、サーフェス、平らな面に沿って面を分割、またはソリッドを二つに切ります",
+"%s: the surface %s is gone": "%s: サーフェス %s がありません",
+"%s: the surface does not cross those faces": "%s: サーフェスがそれらの面と交わりません",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s: サーフェスがソリッドを横切っていません。側面の外まで延長してください",
+"the surface could not be crossed with the faces": "サーフェスを面と交差させられませんでした",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

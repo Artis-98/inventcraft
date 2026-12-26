@@ -4640,6 +4640,8 @@ class CombineDialog(FeatureDialog):
 class SplitDialog(FeatureDialog):
     """Inventor's Split: the tool, the method, and what it splits."""
 
+    # a surface in the list of planes, told from a plane of the same name
+    SURFACE = "surface:"
     METHODS = [
         ("faces", "split_faces",
          "Split Faces - divide faces where the tool crosses them; the solid "
@@ -4661,9 +4663,12 @@ class SplitDialog(FeatureDialog):
         self.form.add_section("Input Geometry")
         self.plane = self.plane_combo(self.feature.plane)
         self.plane.setToolTip(
-            "An origin plane or a work plane to split along, or pick one, or "
-            "a flat face of the part, with the button beside it")
-        self.tool_pick = SelectionField("Select plane")
+            "An origin plane, a work plane or a surface to split along, or "
+            "pick one, or a flat face of the part, with the button beside it")
+        for name in self.doc.quilts_before(self.feature.id):
+            self.plane.addItem(icons.icon("surface_trim", 15), name,
+                               self.SURFACE + name)
+        self.tool_pick = SelectionField("Select tool")
         self.tool_pick.pick_toggled.connect(
             lambda on: self._arm(self.tool_pick if on else None))
         self.tool_pick.cleared.connect(self._clear_tool)
@@ -4736,6 +4741,9 @@ class SplitDialog(FeatureDialog):
         else:
             viewport.hide_plane_picker()
 
+    def _take_surface(self, name: str) -> bool:
+        return self._take_plane(self.SURFACE + str(name))
+
     def _take_plane(self, name: str) -> bool:
         """The tool set to an origin or work plane, by name."""
         index = self.plane.findData(name)
@@ -4758,6 +4766,8 @@ class SplitDialog(FeatureDialog):
             return super().on_tree_pick(kind, key)
         if kind == "plane":
             return self._take_plane(str(key))
+        if kind == "body":
+            return self._take_surface(str(key))
         if kind == "feature":
             try:
                 made = self.doc.feature(int(key))
@@ -4805,6 +4815,12 @@ class SplitDialog(FeatureDialog):
                 self.host.viewport.clear_selection()
                 return
         picked = self.host.viewport.selected_faces()
+        if self.tool_pick.picking:
+            for face in picked:
+                name = self.doc.quilt_of(face, self.feature.id)
+                if name and self._take_surface(name):
+                    self.host.viewport.clear_selection()
+                    return
         base = self.host.pick_shape()
         if not picked or base is None:
             return
@@ -4868,13 +4884,22 @@ class SplitDialog(FeatureDialog):
         self.keep.setCurrentIndex(max(0, self.keep.findData(
             self.feature.keep)))
         self.all_faces.setChecked(self.feature.all_faces)
+        if self.feature.surface:
+            data = self.SURFACE + self.feature.surface
+            if self.plane.findData(data) < 0:       # gone since
+                self.plane.addItem(self.feature.surface, data)
+            self.plane.setCurrentIndex(self.plane.findData(data))
         self.tool_pick.set_count(len(self.feature.tool), "face")
         self.faces_pick.set_count(len(self.feature.faces), "face")
         self._sync_enabled()
 
     def store(self):
         self.feature.mode = self.method.value()
-        self.feature.plane = self.plane.currentData() or "XY"
+        tool = str(self.plane.currentData() or "XY")
+        surface = tool.startswith(self.SURFACE) and not len(self.feature.tool)
+        self.feature.surface = tool[len(self.SURFACE):] if surface else ""
+        if not tool.startswith(self.SURFACE):
+            self.feature.plane = tool
         self.feature.all_faces = self.all_faces.isChecked()
         self.feature.keep = self.keep.currentData() or "both"
         self.feature.solids = (self.picked_solids()

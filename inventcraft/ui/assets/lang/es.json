@@ -1,6 +1,13 @@
 {
 "name": "Español",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Un plano de origen, un plano de trabajo o una superficie por donde dividir, o elija uno, o una cara plana de la pieza, con el botón de al lado",
+"Select tool": "Seleccionar herramienta",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Divide caras, o corta un sólido en dos, por un plano, una superficie o una cara plana",
+"%s: the surface %s is gone": "%s: la superficie %s ya no existe",
+"%s: the surface does not cross those faces": "%s: la superficie no cruza esas caras",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s: la superficie no atraviesa todo el sólido; extiéndala más allá de los lados",
+"the surface could not be crossed with the faces": "no se pudo cruzar la superficie con las caras",
 "Turn about": "Girar alrededor de",
 "The middle of the model": "El centro del modelo",
 "The point under the cursor": "El punto bajo el cursor",

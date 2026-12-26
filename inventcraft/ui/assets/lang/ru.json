@@ -1,6 +1,13 @@
 {
 "name": "Русский",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Исходная плоскость, рабочая плоскость или поверхность, по которой делить; либо укажите её или плоскую грань детали кнопкой рядом",
+"Select tool": "Выбрать инструмент",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Делит грани или рассекает тело надвое по плоскости, поверхности или плоской грани",
+"%s: the surface %s is gone": "%s: поверхность %s больше не существует",
+"%s: the surface does not cross those faces": "%s: поверхность не пересекает эти грани",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s: поверхность не проходит через всё тело; продлите её за стороны",
+"the surface could not be crossed with the faces": "не удалось пересечь поверхность с гранями",
 "Turn about": "Вращать вокруг",
 "The middle of the model": "Середина модели",
 "The point under the cursor": "Точка под курсором",

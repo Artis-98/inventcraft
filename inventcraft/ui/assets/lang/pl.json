@@ -1,6 +1,13 @@
 {
 "name": "Polski",
 "strings": {
+"An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Płaszczyzna początkowa, konstrukcyjna lub powierzchnia, wzdłuż której dzielić; można też wskazać ją lub płaską ścianę części przyciskiem obok",
+"Select tool": "Wybierz narzędzie",
+"Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Dzieli ściany lub bryłę na dwie wzdłuż płaszczyzny, powierzchni lub płaskiej ściany",
+"%s: the surface %s is gone": "%s: powierzchnia %s już nie istnieje",
+"%s: the surface does not cross those faces": "%s: powierzchnia nie przecina tych ścian",
+"%s: the surface does not reach right across the solid; extend it past the sides": "%s: powierzchnia nie przechodzi przez całą bryłę; wydłuż ją poza boki",
+"the surface could not be crossed with the faces": "nie udało się przeciąć powierzchni ze ścianami",
 "Turn about": "Obracaj wokół",
 "The middle of the model": "Środek modelu",
 "The point under the cursor": "Punkt pod kursorem",
