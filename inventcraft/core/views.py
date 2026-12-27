@@ -27,6 +27,12 @@ from .drawing import (
 from .naming import ShapeRef
 from .parts import PartLibrary
 
+# what says nothing about a view turned another way, unless it is tied to
+# the model: words, symbols and balloons are left alone
+TURNED_LOOSE = (drawing.LINEAR, drawing.ALIGNED, drawing.ANGULAR,
+                drawing.RADIUS, drawing.DIAMETER, drawing.ORDINATE,
+                drawing.CENTRE_MARK, drawing.CENTRELINE)
+
 
 def _shade_tones(colour: str):
     try:
@@ -347,6 +353,15 @@ def _circle_of(edge, whole: bool = False):
         return None
     centre = circle.Location()
     return (centre.X(), centre.Y(), centre.Z()), circle.Radius()
+
+
+def run_past(a, b, by: float) -> List[List[float]]:
+    """A line's two ends, each moved this much further out."""
+    length = math.hypot(b[0] - a[0], b[1] - a[1])
+    if length < 1e-6:
+        return [[a[0], a[1]], [b[0], b[1]]]
+    ux, uy = (b[0] - a[0]) / length * by, (b[1] - a[1]) / length * by
+    return [[a[0] - ux, a[1] - uy], [b[0] + ux, b[1] + uy]]
 
 
 def snap_centre(shape, direction, up, centre, middle=(0.0, 0.0),
@@ -1079,6 +1094,7 @@ class Generator:
             if view.projection is not None:
                 self._settle(doc, sheet, view, view.projection)
                 view.drawn_as = self._drawn_direction(doc, sheet, view)
+        self._reanchor(doc, sheet, models, report)
         report.ok = not report.missing and not report.errors
         return report
 
@@ -1184,6 +1200,9 @@ class Generator:
                 continue
             note.sick = False
             moved += [list(p) for p in note.points[len(moved):]]
+            if note.kind == drawing.CENTRELINE and len(moved) >= 2:
+                # tied where it starts and ends, drawn a little past
+                moved[:2] = run_past(moved[0], moved[1], note.value)
             note.points = self._followed(note, view, moved)
             if note.kind == drawing.LEADER and centre is not None \
                     and note.read and note.text == note.read:
@@ -1212,6 +1231,20 @@ class Generator:
                     out[index][0 if part[0] == "x" else 1] = edge[part]
         return out
 
+    @staticmethod
+    def _turned_under(sheet: Sheet, view: View) -> None:
+        """A view now looks another way.  What is tied to the model goes
+        with it (_reanchor), as in Inventor; a dimension or a centre line
+        that only lies on the paper is about a side no longer there, and
+        is shown so.  The automated centre marks are for the window to put
+        on again."""
+        view.looks_new = True
+        for note in sheet.annotations:
+            if note.view == view.id and not note.anchored \
+                    and note.kind in TURNED_LOOSE \
+                    and note.text != drawing.AUTO_CENTRES:
+                note.sick = True
+
     def _settle(self, doc: DrawingDocument, sheet: Sheet, view: View,
                 projection: hlr.Projection) -> bool:
         """Keep what is drawn on a view on the same place of the part.
@@ -1235,6 +1268,9 @@ class Generator:
             direction = tuple(direction) + (line[0], line[1])
         now = [float(c) for c in (*projection.centre, *direction, *up)]
         was, view.middle = view.middle, now
+        if len(was) >= 8 and any(abs(a - b) > 1e-6 for a, b in zip(
+                (*was[2:5], *was[-3:]), (*direction[:3], *up))):
+            self._turned_under(sheet, view)
         if len(was) != len(now) or any(
                 abs(a - b) > 1e-6 for a, b in zip(was[2:], now[2:])):
             return False

@@ -117,6 +117,7 @@ class DrawingController(QtCore.QObject):
             QtCore.QTimer.singleShot(0, self._properties_later)
         else:
             self._refresh_properties()
+        self._centres_turned()
         self.canvas.model_properties = self._sheet_properties
         self.canvas.set_document(doc, keep_view=keep_view)
         self.browser.set_document(doc)
@@ -551,6 +552,16 @@ class DrawingController(QtCore.QObject):
         doc, sheet, view = self._selected_view(view_id)
         if view is None:
             return
+        if view.kind == PROJECTED and self._turns_alone(sheet, view):
+            self.end_placement()
+            dialog = ViewDialog(self.host, doc, sheet, view, turns=True)
+            self._start_placer(TurnViewSession(self, sheet, dialog, view))
+            dialog.move(self.canvas.mapToGlobal(QtCore.QPoint(16, 16)))
+            dialog.show()
+            self.host.status_message.setStyleSheet("")
+            self.host.status_message.setText(
+                "Turn %s with the cube beside it, then OK." % view.label)
+            return
         if view.kind != BASE:
             self.view_properties(view.id)
             return
@@ -564,6 +575,29 @@ class DrawingController(QtCore.QObject):
         self.host.status_message.setText(
             "Change %s with the box and the cube, drag it or its "
             "projections, then OK." % view.name)
+
+    @staticmethod
+    def _turns_alone(sheet: Sheet, view: View) -> bool:
+        """Whether a projected view can look any way it likes: one off a
+        corner, an isometric.  One level or in line with its parent is the
+        parent turned over, as Inventor keeps it."""
+        parent = sheet.view(view.parent)
+        return bool(view.direction) or (
+            parent is not None and abs(view.x - parent.x) > 1e-6
+            and abs(view.y - parent.y) > 1e-6)
+
+    def turn_view(self, dialog, view: View, look) -> None:
+        """OK on an isometric being turned: ``look``, which way and its up,
+        or None to turn with its base view."""
+        doc, sheet = self.document, dialog.sheet
+        doc.push_undo()
+        dialog.apply()
+        view.direction = [float(c) for c in look[0]] if look else []
+        view.up = [float(c) for c in look[1]] if look else []
+        for again in [view] + _descendants(sheet, view.id):
+            again.projection = None
+        doc.modified = True
+        self.rebuild()
 
     def apply_view_edit(self, view: View, settings: Dict[str, Any],
                         direction, up, x: float, y: float,
@@ -667,7 +701,9 @@ class DrawingController(QtCore.QObject):
             # Esc in the middle of setting a base view up is Cancel
             placer.cancel()
             self.host.status_message.setStyleSheet("")
-            self.host.status_message.setText("Base view cancelled.")
+            self.host.status_message.setText(
+                "View left as it was." if placer.editing is not None
+                else "Base view cancelled.")
             return
         placed = len(placer.placed) if placer else 0
         self.end_placement()
@@ -1734,7 +1770,7 @@ class DrawingController(QtCore.QObject):
         """Inventor's Hole and Thread: click a hole, then place its note."""
         self._start_tool("HoleNoteTool")
 
-    AUTO = "auto"   # what Automated Centerlines put there, as its text
+    AUTO = dwg.AUTO_CENTRES     # what Automated Centerlines put there, as its text
 
     def automated_centrelines(self, view_id: Optional[int] = None) -> None:
         """Inventor's Automated Centerlines, on the view right-clicked: a
@@ -1799,6 +1835,7 @@ class DrawingController(QtCore.QObject):
             a for a in sheet.annotations
             if not (a.view == view.id and a.text == self.AUTO
                     and a.kind in (dwg.CENTRE_MARK, dwg.CENTRELINE))]
+        view.centres = True
         marks, lines = viewgen.centre_features(
             shape, direction, up, view.projection.centre,
             doc.view_scale(sheet, view), past, smallest, largest)
@@ -1819,12 +1856,53 @@ class DrawingController(QtCore.QObject):
                 text=self.AUTO))
         return len(marks), len(lines)
 
-    def _centres_when_drawn(self, views) -> None:
+    def tie_centre(self, sheet: Sheet, note: Annotation,
+                   radius: Optional[float] = None) -> None:
+        """A centre mark tied to its circle, a centre line to the points
+        it runs between: both follow the part, and the view turned."""
+        doc = self.document
+        view = sheet.view(note.view)
+        if doc is None or view is None or view.projection is None:
+            return
+        try:
+            if note.kind == dwg.CENTRE_MARK:
+                direction, up = self.generator.orientation(doc, sheet, view)
+                ref = viewgen.snap_circle(
+                    self.generator.model_of(doc, sheet, view), direction, up,
+                    note.points[0], radius, view.projection.centre,
+                    doc.view_scale(sheet, view))
+                note.anchors = [ref] if ref is not None else []
+                return
+            self._anchor_exact(doc, sheet, view, note)
+        except Exception:
+            note.anchors = []
+        if len(note.anchors) != len(note.points) or None in note.anchors:
+            note.anchors = []       # half tied, it would only be bent
+
+    def _centres_turned(self) -> None:
+        """The automated centre marks and lines of the views that look
+        another way than they did, put on again for the side they show."""
+        doc = self.document
+        for sheet in doc.live_sheets() if doc else ():
+            turned = [v for v in sheet.views
+                      if getattr(v, "looks_new", False)]
+            if not turned:
+                continue
+            for view in turned:
+                view.looks_new = False
+            # drawings from before a view said so itself
+            auto = {a.view for a in sheet.annotations
+                    if a.text == self.AUTO and a.kind in (
+                        dwg.CENTRE_MARK, dwg.CENTRELINE)}
+            self._centres_when_drawn(
+                [v for v in turned if v.centres or v.id in auto], sheet)
+
+    def _centres_when_drawn(self, views, sheet=None) -> None:
         """Centre marks and lines on new views of a part: now on a view
         drawn exactly, or once its real lines are in on a draft, since
         they are placed against where the lines are centred."""
         doc = self.document
-        sheet = doc.active() if doc else None
+        sheet = sheet or (doc.active() if doc else None)
         if sheet is None:
             return
         for view in views:
@@ -1835,7 +1913,10 @@ class DrawingController(QtCore.QObject):
                 continue
             view._want_centres = False
             try:
-                self._place_centres(doc, sheet, view)
+                ringed = any(a.view == view.id and a.text == self.AUTO
+                             and a.shape == dwg.RING
+                             for a in sheet.annotations)
+                self._place_centres(doc, sheet, view, rings=ringed)
             except Exception:
                 pass
         self.canvas.update()
@@ -2840,6 +2921,7 @@ class DrawingController(QtCore.QObject):
         turned = self.generator.turned(doc, sheet)
         if turned:
             self.generator.redraw(doc, sheet, turned)
+            self._centres_turned()
         self.canvas.update()
         self.host.update_title()
 
@@ -3963,8 +4045,11 @@ class BaseViewSession(QtCore.QObject):
                                               self.y + reach_mm)
         canvas = self.controller.canvas
         reach = OrientationCube.SIZE + 40.0
+        # near the top of the window it cannot go up out of the way: beside
+        # the view then, not over it
+        aside = 0.6 if corner_y - reach * 0.6 >= reach else 1.0
         centre = QtCore.QPointF(
-            max(reach, min(canvas.width() - reach, corner_x + reach * 0.6)),
+            max(reach, min(canvas.width() - reach, corner_x + reach * aside)),
             max(reach, min(canvas.height() - reach, corner_y - reach * 0.6)))
         self.cube.draw(painter, centre)
 
@@ -4094,6 +4179,80 @@ class BaseViewSession(QtCore.QObject):
         self.projections.close()
         if dialog is not None:
             dialog.close()
+
+
+class TurnViewSession(BaseViewSession):
+    """An isometric being turned: the view cube beside it, as a base view
+    has, and its own small box.  Nothing round it can be placed or moved,
+    and OK there turns it."""
+
+    def __init__(self, controller: DrawingController, sheet: Sheet,
+                 dialog: ViewDialog, view: View) -> None:
+        QtCore.QObject.__init__(self, controller)
+        doc = controller.document
+        self.controller, self.sheet = controller, sheet
+        self.dialog, self.editing = dialog, view
+        model = doc.view_model(sheet, view)
+        self._path = (model.ref.resolve(doc.base_dir) or ""
+                      if model is not None and model.ref.path else "")
+        self.setup = controller.setup_of(self._path)
+        self.x, self.y = view.x, view.y
+        self.children, self.child_ids, self.placed = [], [], []
+        self.hidden = {view.id}
+        self.cube = OrientationCube()
+        self.cube.set_setup(self.setup)
+        self.cursor = None
+        self.carried = self._dragged = False
+        self._press = None
+        self._paths = {}
+        self.projections = PreviewProjections(self)
+        self.projections.ready.connect(self._refresh)
+        direction, up = controller.generator.orientation(doc, sheet, view)
+        super().set_orientation(direction, up)
+        dialog.changed.connect(self._settings_changed)
+        dialog.finished.connect(self._dialog_closed)
+
+    def settings(self) -> Dict[str, Any]:
+        if self.dialog is None:
+            return {}
+        return {"path": self._path, "scale": self.dialog.shown_scale(),
+                "display": self.dialog.shown_style(),
+                "name": self.editing.label}
+
+    def set_orientation(self, direction, up) -> None:
+        self.dialog.follows.setChecked(False)
+        super().set_orientation(direction, up)
+
+    def _settings_changed(self) -> None:
+        if self.dialog.follows.isChecked():
+            parent = self.sheet.view(self.editing.parent)
+            pd, pu = self.controller.generator.orientation(
+                self.controller.document, self.sheet, parent)
+            super().set_orientation(*viewgen.iso_orientation(
+                pd, pu, self.x - parent.x, self.y - parent.y))
+        self._refresh()
+
+    def _spot(self, point):
+        return None
+
+    def _view_at(self, point):
+        return None
+
+    def cursor_shape(self, point, device: QtCore.QPointF):
+        return (QtCore.Qt.PointingHandCursor if self.cube.element_at(device)
+                else QtCore.Qt.ArrowCursor)
+
+    def _dialog_closed(self, result: int) -> None:
+        dialog = self.dialog
+        if dialog is None:
+            return
+        look = None if dialog.follows.isChecked() \
+            else (self.direction, self.up)
+        self.dialog = None
+        self.controller.end_placement()
+        if result == QtWidgets.QDialog.Accepted:
+            self.controller.turn_view(dialog, self.editing, look)
+        dialog.deleteLater()
 
 
 class ViewPlacer:
