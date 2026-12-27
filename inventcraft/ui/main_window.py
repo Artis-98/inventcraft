@@ -901,6 +901,7 @@ class MainWindow(QtWidgets.QMainWindow):
             split.chosen.connect(self._tool_button)
             for key in split.keys:
                 self.tool_buttons[key] = split
+            split.remember_as("sketch/last_%s" % split.keys[0])
 
         # Rectangle, slot and polygon share one button with a drop-down, the
         # way Inventor groups them.  The button remembers the variant last
@@ -909,6 +910,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                            "Rectangles, slots and polygons",
                                            brief=True)
         self.rect_button.chosen.connect(self.set_sketch_tool)
+        self.rect_button.remember_as("sketch/last_rect")
         for key in self.rect_button.keys:
             self.tool_buttons[key] = self.rect_button
 
@@ -3454,14 +3456,14 @@ class MainWindow(QtWidgets.QMainWindow):
             "hole": lambda: self.new_feature(HoleFeature),
             "fillet": lambda: self.new_feature(FilletFeature),
             "press_pull": self.press_pull,
-            "line": lambda: self.set_sketch_tool("line"),
+            "line": lambda: self._last_tool(self.line_button),
             # the same keys mean the assembly commands while an assembly is
             # open, which is how Inventor's contextual shortcuts read
             "circle": lambda: (self.assembly_ui.constrain(MATE)
                                if self.in_assembly
-                               else self.set_sketch_tool("circle")),
-            "arc": lambda: self.set_sketch_tool("arc"),
-            "rectangle": lambda: self.set_sketch_tool("rect"),
+                               else self._last_tool(self.circle_button)),
+            "arc": lambda: self._last_tool(self.arc_button),
+            "rectangle": lambda: self._last_tool(self.rect_button),
             "dimension": lambda: self.set_sketch_tool("dimension"),
             "place": self._place_shortcut,
             "joint": lambda: (self.assembly_ui.joint() if self.in_assembly
@@ -8766,6 +8768,15 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.editor.set_tool(tool)
         self._sync_tool_buttons()
+
+    def _last_tool(self, button) -> None:
+        """A tool's key: the variant its button shows, the one last used.
+        Slots, polygons and splines share a button and are not the key's:
+        with one of those in front it is the last rectangle or line."""
+        kind = button.keys[0]
+        self.set_sketch_tool(next(
+            (key for key in button.used if key.split("_")[0].rstrip("3")
+             == kind), kind))
 
     def _swap_driven(self) -> None:
         ed = self.editor

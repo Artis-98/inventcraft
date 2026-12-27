@@ -516,6 +516,11 @@ class SplitMenuEntry(QtWidgets.QWidget):
         layout.addLayout(text, 1)
 
 
+def _settings() -> QtCore.QSettings:
+    from .browser import _settings as store
+    return store()
+
+
 class RibbonSplitButton(RibbonButton):
     """A big button with a list of variants under an arrow.
 
@@ -541,6 +546,9 @@ class RibbonSplitButton(RibbonButton):
         super().__init__(first[1], first[2], tip, True, parent)
         self.options = list(options)
         self.current = first[0]
+        # the variants used, newest first, and where that is kept
+        self.used: list = []
+        self._kept_as = ""
 
         menu = QtWidgets.QMenu(self)
         menu.setStyleSheet(
@@ -575,10 +583,24 @@ class RibbonSplitButton(RibbonButton):
             self.setChecked(True)
         self.chosen.emit(key)
 
+    def remember_as(self, name: str) -> None:
+        """Keep the variant last used on this computer, under this name,
+        and start with the one kept."""
+        kept = str(_settings().value(name, "") or "").split(",")
+        used = [k for k in kept if k in self.keys]
+        if used:
+            self.set_current(used[0])
+        self.used = used or [self.current]
+        self._kept_as = name
+
     def set_current(self, key: str) -> None:
         for option_key, icon_name, title, subtitle, *_w in self.options:
             if option_key != key:
                 continue
+            if key != self.current:
+                self.used = [key] + [k for k in self.used if k != key]
+                if self._kept_as:
+                    _settings().setValue(self._kept_as, ",".join(self.used))
             self.current = key
             self.setIcon(icons.icon(icon_name, BIG_ICON))
             # the caption is the variant, because "Rectangle" alone does not
