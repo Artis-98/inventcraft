@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"Midplane": "Средняя плоскость",
+"Copies on both sides of the original, which stays in the middle": "Копии по обе стороны от оригинала, который остаётся в середине",
 "Symmetric - half the angle each side of the sketch": "Симметрично - половина угла в каждую сторону от эскиза",
 "Asymmetric - an angle each way, each its own": "Асимметрично - свой угол в каждую сторону",
 "%s: both angles must be more than zero": "%s: оба угла должны быть больше нуля",

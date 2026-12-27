@@ -1,6 +1,8 @@
 {
   "name": "Čeština",
   "strings": {
+"Midplane": "Střední rovina",
+"Copies on both sides of the original, which stays in the middle": "Kopie po obou stranách originálu, který zůstane uprostřed",
 "Symmetric - half the angle each side of the sketch": "Symetricky - polovina úhlu na každou stranu náčrtu",
 "Asymmetric - an angle each way, each its own": "Asymetricky - úhel na každou stranu, každý svůj",
 "%s: both angles must be more than zero": "%s: oba úhly musí být větší než nula",

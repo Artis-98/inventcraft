@@ -5148,6 +5148,20 @@ class PatternFeature(Feature):
     # second the other way
     flip1: bool = False
     flip2: bool = False
+    # Inventor's Midplane: the copies on both sides of the original, which
+    # stays in the middle, along the first direction (or the turn) and the
+    # second
+    mid1: bool = False
+    mid2: bool = False
+
+    @staticmethod
+    def _steps(count: int, middle: bool) -> List[int]:
+        """How many steps from the original each one stands, the original
+        first.  With an even count the one over goes the pattern's way."""
+        if not middle:
+            return list(range(count))
+        before = (count - 1) // 2
+        return [0] + [i for i in range(-before, count - before) if i]
 
     def depends_on(self) -> List[int]:
         return list(self.parents) if self.of == "features" else []
@@ -5259,8 +5273,8 @@ class PatternFeature(Feature):
                                self.flip2).direction) if n2 > 1 else d1)
 
         out = []
-        for i in range(n1):
-            for j in range(n2):
+        for i in self._steps(n1, self.mid1):
+            for j in self._steps(n2, self.mid2):
                 dx = tuple(d1[k] * s1 * i + d2[k] * s2 * j for k in range(3))
                 out.append(lambda shape, dx=dx: kernel.translate(shape, dx))
         return out
@@ -5275,7 +5289,8 @@ class PatternFeature(Feature):
         step = total / n if self.full_circle else (total / max(1, n - 1))
 
         out = []
-        for i in range(n):
+        # right round there is no middle to speak of: it comes out the same
+        for i in self._steps(n, self.mid1 and not self.full_circle):
             ang = step * i
             out.append(lambda shape, a=ang: kernel.rotate(shape, origin,
                                                           axis, a))
@@ -5291,6 +5306,14 @@ class PatternFeature(Feature):
                                                self.axis, what)
 
     def field_dict(self) -> Dict[str, Any]:
+        out = self._pattern_dict()
+        # written only when on, so an ordinary pattern reads as it did
+        for name in ("mid1", "mid2"):
+            if getattr(self, name):
+                out[name] = True
+        return out
+
+    def _pattern_dict(self) -> Dict[str, Any]:
         return {
             "mode": self.mode, "parents": list(self.parents),
             "count1": self.count1, "spacing1": self.spacing1, "dir1": self.dir1,
@@ -5320,6 +5343,8 @@ class PatternFeature(Feature):
         self.of = "bodies" if data.get("of") == "bodies" else "features"
         self.bodies = [str(n) for n in (data.get("bodies") or []) if n]
         self.copies = NEW_BODY if data.get("copies") == NEW_BODY else JOIN
+        self.mid1 = bool(data.get("mid1", False))
+        self.mid2 = bool(data.get("mid2", False))
         self.dir1_ref = RefSet.from_list(data.get("dir1_ref", []))
         self.dir2_ref = RefSet.from_list(data.get("dir2_ref", []))
         self.axis_ref = RefSet.from_list(data.get("axis_ref", []))

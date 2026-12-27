@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"Midplane": "中立面",
+"Copies on both sides of the original, which stays in the middle": "元を中央に残し、両側にコピーします",
 "Symmetric - half the angle each side of the sketch": "対称 - スケッチの両側に角度の半分ずつ",
 "Asymmetric - an angle each way, each its own": "非対称 - それぞれの側に別々の角度",
 "%s: both angles must be more than zero": "%s: 両方の角度は0より大きくなければなりません",

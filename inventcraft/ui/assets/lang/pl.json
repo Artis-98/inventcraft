@@ -1,6 +1,8 @@
 {
 "name": "Polski",
 "strings": {
+"Midplane": "Płaszczyzna środkowa",
+"Copies on both sides of the original, which stays in the middle": "Kopie po obu stronach oryginału, który pozostaje w środku",
 "Symmetric - half the angle each side of the sketch": "Symetrycznie - połowa kąta po każdej stronie szkicu",
 "Asymmetric - an angle each way, each its own": "Asymetrycznie - kąt w każdą stronę, każdy własny",
 "%s: both angles must be more than zero": "%s: oba kąty muszą być większe od zera",

@@ -1,6 +1,8 @@
 {
 "name": "Español",
 "strings": {
+"Midplane": "Plano medio",
+"Copies on both sides of the original, which stays in the middle": "Copias a ambos lados del original, que queda en el centro",
 "Symmetric - half the angle each side of the sketch": "Simétrico - la mitad del ángulo a cada lado del boceto",
 "Asymmetric - an angle each way, each its own": "Asimétrico - un ángulo a cada lado, cada uno el suyo",
 "%s: both angles must be more than zero": "%s: ambos ángulos deben ser mayores que cero",

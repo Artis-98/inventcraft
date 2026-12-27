@@ -1,6 +1,8 @@
 {
 "name": "Français",
 "strings": {
+"Midplane": "Plan médian",
+"Copies on both sides of the original, which stays in the middle": "Copies de part et d'autre de l'original, qui reste au milieu",
 "Symmetric - half the angle each side of the sketch": "Symétrique - la moitié de l'angle de chaque côté de l'esquisse",
 "Asymmetric - an angle each way, each its own": "Asymétrique - un angle de chaque côté, chacun le sien",
 "%s: both angles must be more than zero": "%s : les deux angles doivent être supérieurs à zéro",
