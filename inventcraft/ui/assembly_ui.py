@@ -14,6 +14,7 @@ import json
 import math
 import os
 import shutil
+import weakref
 from typing import Any, Dict, List, Optional, Sequence
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -1507,8 +1508,11 @@ class AssemblyController(QtCore.QObject):
         # rebuilds every AIS object and the selection lives on those
         idle = (self.tool is None and self.dialog is None
                 and getattr(self.host, "measure_dialog", None) is None)
-        # a command that is picking has taken its picks already
-        held = self.viewport.component_picks() if idle else []
+        # a command that is picking has taken its picks already, and those
+        # on another assembly, in view until now, are not this one's
+        shown = self.viewport.components_of
+        held = self.viewport.component_picks() \
+            if idle and shown is not None and shown() is doc else []
 
         self.viewport.box_select_enabled = True
         if idle:
@@ -1523,6 +1527,7 @@ class AssemblyController(QtCore.QObject):
         before = {item["id"]: item["shape"] for item in items}
         items = explode_ui.shown_items(self, items)
         self.viewport.set_components(items + ghosts, keep_camera=keep_camera)
+        self.viewport.components_of = weakref.ref(doc)
         self._show_decals(items, before)
         # where each was drawn, so a solve can shift the pictures into
         # line rather than draw them all again; see resolve()

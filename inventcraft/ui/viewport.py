@@ -1578,6 +1578,7 @@ class Viewport(QtWidgets.QWidget):
         for ais in self._component_ais.values():
             self.context.Remove(ais, False)
         self._component_ais = {}
+        self.components_of = None
         self._component_looks = {}
         self._faded = {}
         self._part_cuts = {}
@@ -1642,53 +1643,47 @@ class Viewport(QtWidgets.QWidget):
         """Select these components, each of them whole, and nothing else."""
         if self._ready:
             self.context.ClearSelected(False)
-            self.pick_again((int(i), None, 0, 0) for i in occurrence_ids)
+            self.pick_again((int(i), None, 0) for i in occurrence_ids)
 
-    # past this many faces and edges of one component, taken with a box,
-    # the component is as good as picked whole
-    PICKS_APART = 12
+    # the assembly whose components these are, a weak reference to it: the
+    # next one shown numbers its own from one too
+    components_of = None
 
-    def component_picks(self) -> List[Tuple[int, Any, int, int]]:
+    def component_picks(self) -> List[Tuple[int, Any, int]]:
         """What is picked on the components, said so that it can be found
-        again once they are drawn anew: (component, FACE or EDGE, which of
-        them, of how many), or (component, None, 0, 0) for all of it."""
+        again once they are drawn anew: (component, the face or edge, which
+        of them it is), or (component, None, 0) for one picked whole."""
         if not self._ready or not self._component_ais:
             return []
-        ctx, found = self.context, {}
+        ctx, picks, maps = self.context, [], {}
         ctx.InitSelected()
         while ctx.MoreSelected():
             try:
-                oid = self._occurrence_of(ctx.SelectedInteractive())
-                if oid is not None:
-                    found.setdefault(oid, []).append(
-                        ctx.SelectedOwner().Shape())
+                ais = ctx.SelectedInteractive()
+                oid = self._occurrence_of(ais)
+                shape = ctx.SelectedOwner().Shape()
+                if oid is not None and shape.IsSame(ais.Shape()):
+                    picks.append((oid, None, 0))
+                elif oid is not None \
+                        and shape.ShapeType() in (TopAbs_FACE, TopAbs_EDGE):
+                    at = self._pieces(maps, oid, ais,
+                                      shape.ShapeType()).FindIndex(shape)
+                    if at:
+                        picks.append((oid, shape, at))
             except Exception:
                 pass
             ctx.NextSelected()
-        out: List[Tuple[int, Any, int, int]] = []
-        for oid, shapes in found.items():
-            whole = [(oid, None, 0, 0)]
-            if len(shapes) > self.PICKS_APART:
-                out += whole
-                continue
-            of, some = {}, []
-            for shape in shapes:
-                kind = shape.ShapeType()
-                if kind not in (TopAbs_FACE, TopAbs_EDGE):
-                    some = whole
-                    break
-                if kind not in of:
-                    of[kind] = self._pieces(self._component_ais[oid], kind)
-                some += [(oid, kind, i, len(of[kind]))
-                         for i, each in enumerate(of[kind])
-                         if each.IsSame(shape)][:1]
-            out += some or whole
-        return out
+        return picks
 
     @staticmethod
-    def _pieces(ais, kind) -> list:
-        return (kernel.faces if kind == TopAbs_FACE
-                else kernel.edges)(ais.Shape())
+    def _pieces(maps, oid, ais, kind):
+        """The faces, or the edges, of one component's picture, by number."""
+        if (oid, kind) not in maps:
+            from OCP.TopExp import TopExp
+            from OCP.TopTools import TopTools_IndexedMapOfShape
+            maps[oid, kind] = TopTools_IndexedMapOfShape()
+            TopExp.MapShapes_s(ais.Shape(), kind, maps[oid, kind])
+        return maps[oid, kind]
 
     def pick_again(self, picks) -> None:
         """Select what component_picks() told of, on the components as they
@@ -1697,34 +1692,29 @@ class Viewport(QtWidgets.QWidget):
         Showing an assembly makes every picture anew, and the selection is
         kept on those.  A component as such cannot be handed to OpenCASCADE
         to select: only its faces and edges are there to be picked, and it
-        passes over the rest without a word.  One whose faces are no longer
-        as many is picked whole.
+        passes over the rest without a word.  A face or an edge comes back
+        only where it is the very same one, moved perhaps: a part changed
+        since has others, and one of those was never picked.
         """
         from OCP.StdSelect import StdSelect_BRepOwner
         if not self._ready:
             return
-        held = {}
-        for oid, kind, at, many in picks:
+        maps = {}
+        for oid, piece, at in picks:
             ais = self._component_ais.get(oid)
             if ais is None or oid in self._component_wires:
                 continue
             shape = ais.Shape()
-            if kind is not None:
-                if (oid, kind) not in held:
-                    held[oid, kind] = self._pieces(ais, kind)
-                if len(held[oid, kind]) == many:
-                    shape = held[oid, kind][at]
+            if piece is not None:
+                pieces = self._pieces(maps, oid, ais, piece.ShapeType())
+                if at > pieces.Extent():
+                    continue
+                shape = pieces.FindKey(at)
+                if not shape.IsPartner(piece):
+                    continue
             self.context.AddOrRemoveSelected(
                 StdSelect_BRepOwner(shape, ais, 0), False)
         self.request_frame()
-
-    def select_pressed(self) -> None:
-        """What the button went down on, selected as a click there selects
-        it, with no word of it: for a component picked up to be dragged."""
-        if self._ready:
-            self._detect(self._press_pos.x(), self._press_pos.y())
-            self.context.SelectDetected()
-            self.request_frame()
 
     def selected_component_shapes(self) -> List[Tuple[int, TopoDS_Shape]]:
         """(occurrence, picked sub-shape) for everything currently selected.

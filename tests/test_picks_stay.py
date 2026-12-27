@@ -10,6 +10,10 @@ from PySide6 import QtCore, QtWidgets                               # noqa: E402
 from PySide6.QtTest import QTest                                    # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+from OCP.StdSelect import StdSelect_BRepOwner                       # noqa: E402
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE                     # noqa: E402
+
+from inventcraft.core import kernel                                 # noqa: E402
 from inventcraft.core.document import Document                      # noqa: E402
 from inventcraft.core.features import PrimitiveFeature              # noqa: E402
 from inventcraft.ui.main_window import MainWindow                   # noqa: E402
@@ -89,6 +93,85 @@ one.visible = True
 vp.clear_selection()
 ui.rebuild()
 check("nothing picked, nothing comes back", vp.selected_components() == [])
+
+print("only the very same face or edge")
+
+
+def pick(oid, kind, *which):
+    """Pick these faces or edges of one component, by number."""
+    vp.clear_selection()
+    ais = vp._component_ais[oid]
+    pieces = kernel.faces if kind == TopAbs_FACE else kernel.edges
+    for n in which:
+        vp.context.AddOrRemoveSelected(StdSelect_BRepOwner(
+            pieces(ais.Shape())[n], ais, 0), False)
+
+
+def middles():
+    return sorted(tuple(round(v, 1) for v in kernel.bounding_box(s))
+                  for _o, s in vp.selected_component_shapes())
+
+
+def become(**new):
+    """The part is another one now, saved by somebody else."""
+    other = Document()
+    other.add_feature(PrimitiveFeature(**new))
+    other.rebuild()
+    other.save(path)
+    win.assembly.library.forget(path)
+    ui.rebuild()
+
+
+pick(one.id, TopAbs_FACE, 2, 4)
+at = middles()
+ui.rebuild()
+check("two faces come back where they were", middles() == at, middles())
+one.placement.position = (0.0, 40.0, 0.0)
+ui.rebuild()
+check("and go with a component that is moved",
+      len(middles()) == 2 and middles() != at, middles())
+pick(one.id, TopAbs_EDGE, *range(12))
+pick_more = vp._component_ais[one.id]
+for face in kernel.faces(pick_more.Shape())[:3]:
+    vp.context.AddOrRemoveSelected(StdSelect_BRepOwner(face, pick_more, 0),
+                                   False)
+ui.rebuild()
+check("many of them stay what they are, not the whole component",
+      len(picked()) == 15 and {k for _o, k in picked()}
+      == {TopAbs_EDGE, TopAbs_FACE}, picked())
+for kind, name in ((TopAbs_FACE, "face"), (TopAbs_EDGE, "edge")):
+    become(kind="box", a="20", b="20", c="20")
+    pick(one.id, kind, 0)
+    become(kind="box", a="35", b="12", c="9")
+    check("a part changed has no %s picked that nobody picked" % name,
+          picked() == [], picked())
+pick(one.id, TopAbs_FACE, 5)
+become(kind="cylinder", a="10", b="30")
+check("nor is it picked whole", picked() == [], picked())
+
+print("one assembly's picks are not another's")
+first = win.session.active
+win.assembly.save(os.path.join(folder, "First.icasm"))
+win.new_assembly(prompt=False)
+win.assembly_ui.place_library_file(path)
+QTest.qWait(150)
+second = win.session.active
+other = win.assembly.occurrences[0].id
+check("both number theirs alike", other == one.id, (other, one.id))
+vp.select_components([other])
+win.activate(first)
+QTest.qWait(150)
+check("back in the first, nothing is picked", picked() == [], picked())
+vp.select_components([one.id])
+win.activate(second)
+QTest.qWait(150)
+check("nor in the second", picked() == [], picked())
+vp.select_components([other])
+second.document.modified = False
+win.close_entry(second)
+QTest.qWait(150)
+check("nor when it is closed", win.session.active is first
+      and picked() == [], picked())
 
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")
