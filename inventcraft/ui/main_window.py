@@ -2935,11 +2935,15 @@ class MainWindow(QtWidgets.QMainWindow):
     def _component_document(self, occurrence_id: int):
         """The part document behind a component, opened for editing.
 
-        Loaded from disk rather than from the shape cache, because setting
-        a material has to be saved back into the part's own file: that is
-        where it belongs, and it is what makes every other assembly using
-        the part agree about what it is made of.
+        One open in a tab, or in place, is that document: a second copy,
+        saved, would leave the tab with the old material, and the tab's
+        next save would put it back.  Otherwise loaded from disk rather
+        than from the shape cache, because setting a material has to be
+        saved back into the part's own file: that is where it belongs, and
+        it is what makes every other assembly using the part agree about
+        what it is made of.
         """
+        self._component_docs.pop(occurrence_id, None)
         doc = self.assembly
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None:
@@ -2947,11 +2951,9 @@ class MainWindow(QtWidgets.QMainWindow):
         path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir else None
         if path is None or not os.path.exists(path):
             return None
-        # an open tab wins, so editing it in two places cannot disagree
-        entry = self.session.entry_for_path(path) \
-            if hasattr(self.session, "entry_for_path") else None
-        if entry is not None and getattr(entry, "document", None) is not None:
-            return entry.document
+        live = self._live_document(path)
+        if live is not None:
+            return live
         try:
             from ..core.assembly import open_any
 
@@ -3108,7 +3110,22 @@ class MainWindow(QtWidgets.QMainWindow):
         if targets is None:
             picked = self.assembly_ui.selected_occurrences()
             targets = [(picked[0], None)] if picked else []
-        saving = [oid for oid, _document in targets if oid is not None]
+        for _oid, document in targets:
+            # open in a tab: changed there, and saved with the rest of the
+            # work in it.  This assembly has it already, so it is behind on
+            # nothing it was not behind on before
+            entry = self.session.by_document(document) \
+                if document is not None else None
+            if entry is not None:
+                level = entry.published == entry.revision
+                if entry.note_change() and level:
+                    entry.publish()
+                    here = self.session.active
+                    if here is not None:
+                        here.sources[os.path.normcase(entry.path)] = \
+                            entry.published
+        saving = [oid for oid, _document in targets
+                  if oid in self._component_docs]
         for i, oid in enumerate(saving):
             # the assembly is rebuilt once, after the last of them
             self._save_component_material(oid, rebuild=i == len(saving) - 1)
@@ -4007,6 +4024,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # a part being edited in another tab is what this should place,
             # once Local Update has let it through
             document.library.provider = self._shape_provider
+            document.library.live = self._live_document
         if hasattr(document, "part_opener"):
             # adaptive sketches move lines in the parts edited in place
             document.part_opener = self._in_place_document
@@ -10209,6 +10227,7 @@ class MainWindow(QtWidgets.QMainWindow):
             document = assembly_core.open_any(path)
             if hasattr(document, "library"):
                 document.library.provider = self._shape_provider
+                document.library.live = self._live_document
             if hasattr(document, "part_opener"):
                 document.part_opener = self._in_place_document
         self._in_place_docs[key] = document
