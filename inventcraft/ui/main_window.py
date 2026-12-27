@@ -3586,6 +3586,7 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: self.open_file_location(self.document.path))
         b.create_drawing_requested.connect(self.create_drawing)
         b.open_drawing_requested.connect(self.open_paired_drawing)
+        b.move_file_requested.connect(self.move_file)
 
         self.viewport.selection_changed.connect(self._on_viewport_selection)
         self.viewport.selection_changed.connect(
@@ -9545,6 +9546,11 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.addWidget(buttons)
         self.about_dialog = dialog
         dialog.exec()
+
+    def move_file(self) -> None:
+        """Another name or folder for this part's file."""
+        from . import filemove_ui
+        filemove_ui.ask(self, self.document.path)
 
     def open_file_location(self, path: str) -> None:
         """Show a document's file in Explorer, selected."""

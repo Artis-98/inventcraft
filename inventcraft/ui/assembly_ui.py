@@ -1223,6 +1223,7 @@ class AssemblyController(QtCore.QObject):
         b.open_location_requested.connect(self.component_location)
         b.create_drawing_requested.connect(self.host.create_drawing)
         b.open_drawing_requested.connect(self.host.open_paired_drawing)
+        b.move_file_requested.connect(self.move_component_file)
         b.constraint_activated.connect(self.edit_constraint)
         b.constraint_selected.connect(self._constraint_selected)
         b.constraint_delete_requested.connect(self.delete_constraint)
@@ -3289,6 +3290,14 @@ class AssemblyController(QtCore.QObject):
         path = (getattr(doc, "path", "") if not occurrence_id
                 else self._component_file(occurrence_id))
         self.host.open_file_location(path)
+
+    def move_component_file(self, occurrence_id: int) -> None:
+        """Another name or folder for the assembly's own file (0) or a
+        component's, everything that uses it following."""
+        from . import filemove_ui
+        filemove_ui.ask(self.host, self._component_file(occurrence_id)
+                        if occurrence_id
+                        else getattr(self.document, "path", ""))
 
     def open_component(self, occurrence_id: int) -> None:
         """Edit the file a component places.

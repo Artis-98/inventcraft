@@ -152,6 +152,7 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     open_location_requested = QtCore.Signal(int)
     create_drawing_requested = QtCore.Signal()
     open_drawing_requested = QtCore.Signal()
+    move_file_requested = QtCore.Signal(int)
 
     constraint_selected = QtCore.Signal(int)
     constraint_activated = QtCore.Signal(int)        # double-click -> edit
@@ -1593,7 +1594,7 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                                               "Frame Generator"),
                                  oid, [m.id for m in fd.members])
 
-            from .browser import add_file_actions
+            from .browser import add_file_actions, add_move_action
 
             class _Placed:
                 path = self._doc.component_path(occurrence) or ""
@@ -1685,6 +1686,11 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             menu.addSeparator()
             self.add_rename_action(
                 menu, lambda: self._rename(oid, occurrence.label, item))
+            if not occurrence.weld:
+                # right under it: that one names the component in this
+                # tree and leaves its file alone, as Inventor's does
+                add_move_action(menu, _Placed.path,
+                                lambda: self.move_file_requested.emit(oid))
             delete = menu.addAction(icons.icon("delete", 16), "Delete")
             delete.triggered.connect(
                 lambda: self._delete_from_menu("occurrence", oid))
@@ -1763,7 +1769,8 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                     menu, self._doc,
                     lambda: self.properties_requested.emit(0),
                     lambda: self.open_location_requested.emit(0),
-                    lambda: self.copy_requested.emit(0))
+                    lambda: self.copy_requested.emit(0),
+                    lambda: self.move_file_requested.emit(0))
                 menu.addSeparator()
             place = menu.addAction(icons.icon("place", 16),
                                    "Place Component...")

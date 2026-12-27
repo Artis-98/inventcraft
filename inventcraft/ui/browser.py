@@ -44,7 +44,7 @@ def add_open_drawing(menu: QtWidgets.QMenu, path: str, show) -> None:
 
 
 def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
-                     copy=None) -> None:
+                     copy=None, move=None) -> None:
     """icProperties and Open File Location, for a document or a component.
 
     The same two entries wherever a file is right-clicked in a tree: the
@@ -67,6 +67,18 @@ def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
     where.setToolTip("Show the file in Explorer" if path
                      else "It has no file yet: save it first")
     where.triggered.connect(lambda: location())
+    if move is not None:
+        add_move_action(menu, path, move)
+
+
+def add_move_action(menu: QtWidgets.QMenu, path: str, move) -> None:
+    """The file's own name and folder, apart from the name in the tree."""
+    put = menu.addAction(icons.icon("rename", 16), "Rename or Move File...")
+    put.setEnabled(bool(path))
+    put.setToolTip("Give the file another name or folder; every file "
+                   "that uses it is kept working" if path
+                   else "It has no file yet: save it first")
+    put.triggered.connect(lambda: move())
 
 
 # Scroll the tree to the row the pointer lights in the view. Off for now
@@ -268,6 +280,7 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     open_location_requested = QtCore.Signal()
     create_drawing_requested = QtCore.Signal()
     open_drawing_requested = QtCore.Signal()
+    move_file_requested = QtCore.Signal()
     copy_requested = QtCore.Signal()
 
     def __init__(self, parent=None) -> None:
@@ -1309,7 +1322,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             add_file_actions(menu, self._doc,
                              self.properties_requested.emit,
                              self.open_location_requested.emit,
-                             self.copy_requested.emit)
+                             self.copy_requested.emit,
+                             self.move_file_requested.emit)
         else:
             return None
 
