@@ -1639,26 +1639,84 @@ class Viewport(QtWidgets.QWidget):
         return found
 
     def select_components(self, occurrence_ids) -> None:
-        """Put the selection back on these components.
+        """Select these components, each of them whole, and nothing else."""
+        if self._ready:
+            self.context.ClearSelected(False)
+            self.pick_again((int(i), None, 0, 0) for i in occurrence_ids)
 
-        Showing an assembly rebuilds every AIS object, which throws the
-        selection away.  Anything that reads the selection straight after
-        a redraw - a context menu, a box select, the Delete key - then
-        finds nothing.  Restoring it here means callers do not each have
-        to work around the same thing.
-        """
+    # past this many faces and edges of one component, taken with a box,
+    # the component is as good as picked whole
+    PICKS_APART = 12
+
+    def component_picks(self) -> List[Tuple[int, Any, int, int]]:
+        """What is picked on the components, said so that it can be found
+        again once they are drawn anew: (component, FACE or EDGE, which of
+        them, of how many), or (component, None, 0, 0) for all of it."""
         if not self._ready or not self._component_ais:
-            return
-        ctx = self.context
-        wanted = [self._component_ais.get(int(i)) for i in occurrence_ids]
-        wanted = [ais for ais in wanted if ais is not None]
-        if not wanted:
-            return
-        for ais in wanted:
+            return []
+        ctx, found = self.context, {}
+        ctx.InitSelected()
+        while ctx.MoreSelected():
             try:
-                ctx.AddOrRemoveSelected(ais, False)
+                oid = self._occurrence_of(ctx.SelectedInteractive())
+                if oid is not None:
+                    found.setdefault(oid, []).append(
+                        ctx.SelectedOwner().Shape())
             except Exception:
                 pass
+            ctx.NextSelected()
+        out: List[Tuple[int, Any, int, int]] = []
+        for oid, shapes in found.items():
+            whole = [(oid, None, 0, 0)]
+            if len(shapes) > self.PICKS_APART:
+                out += whole
+                continue
+            of, some = {}, []
+            for shape in shapes:
+                kind = shape.ShapeType()
+                if kind not in (TopAbs_FACE, TopAbs_EDGE):
+                    some = whole
+                    break
+                if kind not in of:
+                    of[kind] = self._pieces(self._component_ais[oid], kind)
+                some += [(oid, kind, i, len(of[kind]))
+                         for i, each in enumerate(of[kind])
+                         if each.IsSame(shape)][:1]
+            out += some or whole
+        return out
+
+    @staticmethod
+    def _pieces(ais, kind) -> list:
+        return (kernel.faces if kind == TopAbs_FACE
+                else kernel.edges)(ais.Shape())
+
+    def pick_again(self, picks) -> None:
+        """Select what component_picks() told of, on the components as they
+        are drawn now.
+
+        Showing an assembly makes every picture anew, and the selection is
+        kept on those.  A component as such cannot be handed to OpenCASCADE
+        to select: only its faces and edges are there to be picked, and it
+        passes over the rest without a word.  One whose faces are no longer
+        as many is picked whole.
+        """
+        from OCP.StdSelect import StdSelect_BRepOwner
+        if not self._ready:
+            return
+        held = {}
+        for oid, kind, at, many in picks:
+            ais = self._component_ais.get(oid)
+            if ais is None or oid in self._component_wires:
+                continue
+            shape = ais.Shape()
+            if kind is not None:
+                if (oid, kind) not in held:
+                    held[oid, kind] = self._pieces(ais, kind)
+                if len(held[oid, kind]) == many:
+                    shape = held[oid, kind][at]
+            self.context.AddOrRemoveSelected(
+                StdSelect_BRepOwner(shape, ais, 0), False)
+        self.request_frame()
 
     def select_pressed(self) -> None:
         """What the button went down on, selected as a click there selects

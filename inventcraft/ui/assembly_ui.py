@@ -1505,11 +1505,13 @@ class AssemblyController(QtCore.QObject):
         # after, because they live in the same overlay.
         # what was picked has to survive the redraw, because the redraw
         # rebuilds every AIS object and the selection lives on those
-        held = self.viewport.selected_components()
+        idle = (self.tool is None and self.dialog is None
+                and getattr(self.host, "measure_dialog", None) is None)
+        # a command that is picking has taken its picks already
+        held = self.viewport.component_picks() if idle else []
 
         self.viewport.box_select_enabled = True
-        if (self.tool is None and self.dialog is None
-                and getattr(self.host, "measure_dialog", None) is None):
+        if idle:
             # an assembly picks whole components unless something has
             # deliberately asked for faces; it used to rest in face mode
             # until a tool had been used once, which is not the state it
@@ -1533,7 +1535,7 @@ class AssemblyController(QtCore.QObject):
         self._drawn_shapes = {item["id"]: doc.occurrence(item["id"]).shape
                               for item in items}
         if held:
-            self.viewport.select_components(held)
+            self.viewport.pick_again(held)
         self.show_planes()
         self.draw_component_sketches()
         # the components were just rebuilt underneath them, so the arrows

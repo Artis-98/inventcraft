@@ -340,15 +340,16 @@ check("and the view rests on picking components",
 
 # the thing that used to break it: showing the assembly rebuilds every
 # AIS object, and the selection lives on those
-kept = []
-win.viewport.selected_components = lambda: list(kept)
-captured = []
-win.viewport.select_components = lambda ids: captured.extend(ids)
-kept[:] = [doc.occurrences[0].id]
+del win.viewport.selected_components         # the real one from here on
+picked = [doc.occurrences[0].id]
+win.viewport.select_components(picked)
+check("a component is picked", win.viewport.selected_components() == picked,
+      win.viewport.selected_components())
 ui.show_components()
 pump(3)
 check("what was picked is put back after the redraw",
-      captured == [doc.occurrences[0].id], captured)
+      win.viewport.selected_components() == picked,
+      win.viewport.selected_components())
 
 
 # ==========================================================================
