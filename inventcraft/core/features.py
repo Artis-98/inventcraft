@@ -5157,11 +5157,12 @@ class PatternFeature(Feature):
     @staticmethod
     def _steps(count: int, middle: bool) -> List[int]:
         """How many steps from the original each one stands, the original
-        first.  With an even count the one over goes the pattern's way."""
+        first.  With an even count the one over goes the pattern's way.
+        Outward from the middle, one side and then the other: a copy is
+        known by its number, and keeps it when there come to be more."""
         if not middle:
             return list(range(count))
-        before = (count - 1) // 2
-        return [0] + [i for i in range(-before, count - before) if i]
+        return [(i + 1) // 2 * (1 if i % 2 else -1) for i in range(count)]
 
     def depends_on(self) -> List[int]:
         return list(self.parents) if self.of == "features" else []

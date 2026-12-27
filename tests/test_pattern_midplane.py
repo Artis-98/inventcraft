@@ -72,6 +72,25 @@ doc, made = pattern(count1="2", spacing1="10", count2="3", spacing2="10",
 check("the second direction on its own", spots(doc) == [0, 10]
       and spots(doc, 1) == [-10, 0, 10], (spots(doc), spots(doc, 1)))
 
+# a copy goes by its number, and what is built on it finds it by that
+stood = {}
+for count in (2, 3, 4, 5, 8):
+    doc = Document()
+    pin(doc)
+    doc.rebuild()
+    made = PatternFeature()
+    made.of, made.bodies, made.copies = "bodies", [doc.bodies[0].name], "new"
+    made.count1, made.spacing1, made.count2 = str(count), "10", "1"
+    made.mid1 = True
+    doc.add_feature(made)
+    doc.rebuild()
+    now = {b.name: round(kernel.bounding_box(b.shape)[0], 3)
+           for b in doc.bodies}
+    check("%d are made" % count, len(now) == count, now)
+    check("  more of them leave the ones there were where they stood",
+          all(now[name] == at for name, at in stood.items()), (stood, now))
+    stood = now
+
 print("circular")
 
 
