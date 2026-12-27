@@ -60,9 +60,16 @@ app.sendEvent(small, QtGui.QHelpEvent(
     QtCore.QEvent.ToolTip, QtCore.QPoint(3, 3), QtCore.QPoint(3, 3)))
 QtWidgets.QToolTip.showText = shown
 check("  hovering shows it, the name in bold",
-      said == ["<b>Shell</b>: Hollows a body"], said)
+      len(said) == 1 and "<b>Shell</b>: Hollows a body" in said[0], said)
+long = ribbon.named_tip("Check Profile", "Check Profile: Find open ends "
+                        "and preview joins before adding constraints")
+label = QtWidgets.QLabel(long)
+label.setWordWrap(True)                 # as Qt's tips are with bold in them
+check("  on one line, however long",
+      label.heightForWidth(120) < 2 * label.fontMetrics().height(),
+      label.heightForWidth(120))
 check("  a sign in the words stays a sign", ribbon.named_tip(
-    "GD&T", "GD&T: <1 mm") == "<b>GD&amp;T</b>: &lt;1 mm")
+    "GD&T", "GD&T: <1 mm").count("<b>GD&amp;T</b>: &lt;1 mm") == 1)
 check("a name with nothing to add is not said twice",
       ribbon.RibbonSmallButton("box", "Box").tip_text() == "Box")
 check("nor one its words begin with", ribbon.RibbonSmallButton(

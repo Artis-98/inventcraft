@@ -318,12 +318,13 @@ def repeat_last() -> bool:
 
 def named_tip(name: str, text: str) -> str:
     """A tip as it is shown: the command's name, where the tip begins with
-    it, in bold."""
+    it, in bold, and as wide as it was without: Qt folds a tip with bold in
+    it into a narrow column."""
     if not name or text[:len(name)].lower() != name.lower():
         return text
     said, rest = text[:len(name)], text[len(name):]
-    return "<b>%s</b>%s" % (html.escape(said),
-                            html.escape(rest).replace("\n", "<br>"))
+    return '<div style="white-space:pre"><b>%s</b>%s</div>' % (
+        html.escape(said), html.escape(rest).replace("\n", "<br>"))
 
 
 class _LeftOut:
