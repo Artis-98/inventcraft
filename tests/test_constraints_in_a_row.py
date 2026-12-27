@@ -108,8 +108,13 @@ del said[:]
 for i in range(2):
     click(*rim(i), QtCore.Qt.ShiftModifier)
 ed.start_constraint("equal")
-check("is passed over, with nothing said", len(equals()) == 3
-      and not said, (len(equals()), said))
+THERE = "The sketch already has that constraint."
+check("is said to be there, and not put on twice", len(equals()) == 3
+      and said == [THERE], (len(equals()), said))
+check("and its glyph shows where", any(
+    c.id in [b[0] for b in ed._badges] for c in equals()
+    if set(c.entities) == set(rounds[:2])), ed._badges)
+del said[:]
 for i in (2, 3):
     click(*rim(i), QtCore.Qt.ShiftModifier)
 ed.start_constraint("equal")

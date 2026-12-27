@@ -4901,8 +4901,9 @@ class SketchEditor(QtCore.QObject):
 
         made = [c for c in s.constraints if c not in had]
         if again and not made:
-            # it is there already, which is what was asked for
+            # it is there already: said, and its glyph shown
             self.discard_change()
+            self._complain("The sketch already has that constraint.")
             self._shown_constraints = self._shown_constraints | {
                 c.id for c in s.constraints.values() if c.kind == kind
                 and set(c.entities) <= set(ents)
