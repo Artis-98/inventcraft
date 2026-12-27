@@ -640,8 +640,13 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
     d = _unit(direction)
     frame = hlr.camera(direction, up)
     bores = []                  # (axis point, axis, radius, v0, v1)
-    from .requirements import circular_faces
+    from .requirements import circular_faces, cylinder_facts
     for face in circular_faces(shape):
+        # A ring's outer cylinder also has an empty axis. Only inward
+        # facing walls can be bores, including the step of a counterbore.
+        facts = cylinder_facts(face)
+        if not facts or not facts["hole"]:
+            continue
         try:
             surface = BRepAdaptor_Surface(TopoDS.Face_s(face))
             if surface.GetType() != GeomAbs_Cylinder:
