@@ -51,9 +51,14 @@ def collect():
     except (metadata.PackageNotFoundError, AttributeError) as exc:
         raise SystemExit("the simulation is not in this environment (%s): "
                          "pip install netgen-mesher scipy pyamg" % exc)
-    # on a Mac PyInstaller follows the links itself, and rewrites them
-    binaries = [] if sys.platform == "darwin" else [
-        (str(p.locate().resolve()), "netgen") for p in files if _occ(p.name)]
+    # on a Mac PyInstaller follows the links itself, and rewrites them, to
+    # the top folder. Netgen for Intel Macs names no OpenCASCADE library it
+    # needs, so there they are handed over, to that same folder
+    folder = "netgen"
+    if sys.platform == "darwin":
+        folder = "." if platform.machine() == "x86_64" else None
+    binaries = [(str(p.locate().resolve()), folder)
+                for p in files if _occ(p.name) and folder]
     for p in netgen.iterdir():
         if (p.suffix in (".dll", ".dylib") or ".so" in p.name) \
                 and not any(n in p.name for n in NOT) \
