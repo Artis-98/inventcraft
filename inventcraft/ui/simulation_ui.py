@@ -1034,10 +1034,11 @@ class Simulation(QtCore.QObject):
 
     def open(self, name: str) -> None:
         for s in self._studies():
-            if s.name == name and name != self.study.name:
+            if s.name == name and s != self.study:
                 self.study = s
                 self.drop_result()
                 self.sync()
+                return
 
     def set_kind(self, kind: str) -> None:
         """Another question about the same supports and loads."""
