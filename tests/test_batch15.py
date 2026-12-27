@@ -659,11 +659,13 @@ dialog.direction.changed.emit("symmetric")
 pump()
 check("and Symmetric as the extent it always was",
       dialog.feature.extent == "symmetric" and not dialog.feature.reversed)
-check("a taper has no meaning both ways", not dialog.taper.isEnabled())
+check("a taper leans both ways from the sketch", dialog.taper.isEnabled())
 dialog.extent.setCurrentIndex(dialog.extent.findData("through_all"))
 pump()
-check("Through All runs both ways, so no direction to pick",
-      not dialog.direction.isEnabled())
+check("Through All goes the way picked, or both, but not each its own",
+      dialog.direction.isEnabled()
+      and dialog.direction._buttons["symmetric"].isEnabled()
+      and not dialog.direction._buttons["asymmetric"].isEnabled())
 dialog.extent.setCurrentIndex(dialog.extent.findData("to_plane"))
 pump()
 check("To swaps the distance for a plane",

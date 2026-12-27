@@ -549,7 +549,7 @@ def _rewrite(path: str, change) -> None:
     with zipfile.ZipFile(path, "r") as archive:
         members = [(info, archive.read(info.filename))
                    for info in archive.infolist()]
-    temporary = path + ".saving"
+    temporary = fileformat.saving_name(path)
     try:
         with zipfile.ZipFile(temporary, "w") as archive:
             for info, payload in members:
@@ -561,7 +561,7 @@ def _rewrite(path: str, change) -> None:
                                  compress_type=info.compress_type)
         from . import gittree
         mirror = gittree.before_save(path)
-        os.replace(temporary, path)
+        fileformat.swap_in(temporary, path)
         if mirror:
             gittree.after_save(path)
     except Exception:

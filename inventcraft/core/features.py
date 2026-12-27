@@ -601,6 +601,64 @@ def _overlaps(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
     return kernel.common_volume(a, b) > 1e-9
 
 
+def _apply_checked(ctx: "BuildContext", feature: "Feature",
+                   tool: TopoDS_Shape, op: str, **how) -> bool:
+    """``ctx.apply``, saying so when a cut met no material, as Inventor
+    does: the part looks right and the cut is simply not there.  Returns
+    whether it took anything away (or was not a cut at all)."""
+    before = [b.shape for b in ctx.live] if op == CUT else []
+    ctx.apply(tool, op, feature.id, **how)
+    if not before:
+        return True
+    after = [b.shape for b in ctx.live]
+    if len(after) != len(before):
+        return True
+    for old, new in zip(before, after):
+        if new is old:
+            continue
+        # a cut nearly always changes the faces, and counting them is quick
+        if len(kernel.faces(old)) != len(kernel.faces(new)):
+            return True
+        size = kernel.volume(old)
+        if abs(size - kernel.volume(new)) > max(1e-6, size * 1e-9):
+            return True
+    ctx.log.append("%s: it removes nothing, there is no material where it "
+                   "goes; try the other direction" % feature.name)
+    return False
+
+
+def _refuse(ctx: "BuildContext", feature: "Feature", why: str) -> None:
+    """Refuses a size that makes no sense, as Inventor does.  A file from
+    before that was looked at built with it all the same, and what stands on
+    the feature needs it: there it only says so."""
+    if feature.strict:
+        raise FeatureError("%s: %s" % (feature.name, why))
+    ctx.log.append("%s: %s" % (feature.name, why))
+
+
+def _leaning(face: TopoDS_Shape, n: Sequence[float], run: float,
+             taper: float):
+    """(solid, how long, why it stopped) for a face run out ``run`` past
+    what will stop it.  With a taper the sides may meet on the way: then it
+    is as long as it can be, and the reason why, for when that is short."""
+    try:
+        return kernel.extrude(face, n, run, taper), abs(run), None
+    except KernelError as exc:
+        if abs(taper) < 1e-9:
+            raise
+        why = exc
+    made, good, bad = None, 0.0, 1.0
+    for _ in range(10):
+        part = (good + bad) / 2.0
+        try:
+            made, good = kernel.extrude(face, n, run * part, taper), part
+        except KernelError:
+            bad = part
+    if made is None:
+        raise why
+    return made, abs(run) * good, why
+
+
 # ==========================================================================
 
 
@@ -1868,6 +1926,13 @@ class ExtrudeFeature(Feature):
     # so a tab drawn to the same sketch as its slot goes in (0.1 to 0.3
     # for a print, 0 for drawn size)
     fit: str = "0"
+    # Through All going only the way it points, as Inventor's does; off,
+    # it runs both ways, as it always did in files from before this
+    one_way: bool = False
+    # whether the taper counts for every extent, and leans each way from
+    # the sketch in a symmetric one.  Off in a file from before that, where
+    # one typed and then greyed out was kept and must stay without effect
+    tapers: bool = True
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -1901,9 +1966,9 @@ class ExtrudeFeature(Feature):
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
-        ctx.apply(tool, self.operation, self.id, name=self.body_name,
-                  targets=self.solids,
-                  tool_tags=self._roles(ctx, tool, plane, sign))
+        _apply_checked(ctx, self, tool, self.operation, name=self.body_name,
+                       targets=self.solids,
+                       tool_tags=self._roles(ctx, tool, plane, sign))
 
     def _pushed(self, ctx: BuildContext, wire, plane) -> None:
         """An open line pushed along the sketch's normal: a surface."""
@@ -1982,9 +2047,20 @@ class ExtrudeFeature(Feature):
         if self.extent == "to_plane":
             return self._to(ctx, profile, normal, taper)
         if self.extent == "to_next":
-            return self._to_next(ctx, profile, plane, normal, sign)
+            return self._to_next(ctx, profile, plane, normal, sign,
+                                 taper if self.tapers else 0.0)
         if self.extent == "from_to":
             return self._from_to(ctx, profile, plane, normal)
+        leans = self.tapers and abs(taper) > 1e-9
+        if self.extent == "through_all" and self.one_way:
+            return self._prism(ctx, profile, normal,
+                               sign * self._clear_of(ctx, plane, sign),
+                               taper if leans else 0.0)
+        if self.extent == "through_all" and leans:
+            return kernel.boolean(*[
+                kernel.extrude(profile, normal,
+                               way * self._clear_of(ctx, plane, way), taper)
+                for way in (1.0, -1.0)], "join")
         if self.extent == "through_all":
             # sweep from well behind the body to well in front of it, so the
             # cut clears the solid no matter which side the sketch sits on
@@ -1995,6 +2071,11 @@ class ExtrudeFeature(Feature):
         d = ctx.evaluate(self.distance, "%s distance" % self.name)
         if d <= 0:
             raise FeatureError("%s: distance must be positive" % self.name)
+        if self.extent == "symmetric" and leans:
+            # Inventor's: widest, or narrowest, at both ends alike
+            return kernel.boolean(
+                kernel.extrude(profile, normal, d / 2.0, taper),
+                kernel.extrude(profile, normal, -d / 2.0, taper), "join")
         if self.extent == "symmetric":
             profile = kernel.translate(
                 profile, [-normal[i] * d / 2.0 for i in range(3)])
@@ -2012,6 +2093,20 @@ class ExtrudeFeature(Feature):
         if self.from_ref or self.from_plane:
             return self._from_distance(ctx, profile, normal, d * sign, taper)
         return self._prism(ctx, profile, normal, d * sign, taper)
+
+    def _clear_of(self, ctx: BuildContext, plane: SketchPlane,
+                  way: float) -> float:
+        """How far from the sketch the part ends, that way: no further than
+        it has to be, for a taper closes the profile as it goes."""
+        if ctx.shape is None:
+            return 100.0
+        box = kernel.exact_bounding_box(ctx.shape)
+        far = max(way * plane.distance_to((x, y, z)) for x in box[::3]
+                  for y in box[1::3] for z in box[2::3])
+        if far < 1e-6:
+            return _through_all_reach(ctx.shape, plane)
+        # new material ends flush with the part, a cut comes out of it
+        return far if self.operation in (JOIN, NEW_BODY) else far + 0.01
 
     # -- what an end of it is ----------------------------------------------
 
@@ -2125,7 +2220,8 @@ class ExtrudeFeature(Feature):
         if kind == "plane" and (face is None or self.extend_face):
             return self._to_plane(ctx, profile, n, target,
                                   self.to_plane if face is None
-                                  else "the face")
+                                  else "the face",
+                                  taper if self.tapers else 0.0)
         return self._to_face(profile, n, face, taper)
 
     def _to_face(self, profile: TopoDS_Shape, n: Sequence[float],
@@ -2142,12 +2238,14 @@ class ExtrudeFeature(Feature):
         box = kernel.bounding_box(kernel.compound([profile, face]))
         run = 2.0 * math.dist(box[:3], box[3:]) + 10.0
         cutter = kernel.extended_face(face, run) if self.extend_face else face
-        far = kernel.extrude(profile, n, sign * run, taper)
+        far, run, short = _leaning(profile, n, sign * run, taper)
         pieces = kernel.split_pieces(far, [cutter])
         way = [sign * c for c in n]
         near = [p for p in pieces
                 if kernel.distance_between(p, profile) < 1e-6
                 and kernel.depth_range(p, centre, way)[1] < run - 1e-6]
+        if not near and short is not None:
+            raise short
         if not near:
             raise FeatureError(
                 "%s: the face does not cover the whole profile%s"
@@ -2157,7 +2255,7 @@ class ExtrudeFeature(Feature):
 
     def _to_next(self, ctx: BuildContext, profile: TopoDS_Shape,
                  plane: SketchPlane, normal: Sequence[float],
-                 sign: float) -> TopoDS_Shape:
+                 sign: float, taper: float = 0.0) -> TopoDS_Shape:
         """Up to the next face it meets: Inventor's To Next.  A join runs
         until it meets the part; a cut goes through the material it starts
         in, or the first it comes to, and stops where that ends."""
@@ -2177,15 +2275,16 @@ class ExtrudeFeature(Feature):
             centre = kernel.shape_centre(profile)
             kept: List[TopoDS_Shape] = []
             for face in kernel.faces(profile) or [profile]:
-                far = kernel.extrude(face, n, sign * reach, 0.0)
-                rest = far
+                rest, end, short = _leaning(face, n, sign * reach, taper)
                 for solid in ([ctx.shape] if ctx.shape is not None else []) \
                         + kernel.explore(others, kernel.TopAbs_SOLID):
                     rest = kernel.boolean(rest, solid, "cut")
                 for piece in kernel.explore(rest, kernel.TopAbs_SOLID):
                     lo, hi = kernel.depth_range(piece, centre, way)
-                    if lo < 1e-6 and hi < reach - 1e-6:
+                    if lo < 1e-6 and hi < end - 1e-6:
                         kept.append(piece)
+            if not kept and short is not None:
+                raise short
             if not kept:
                 raise FeatureError("%s: there is nothing that way for it to "
                                    "stop at; try the other direction"
@@ -2195,7 +2294,7 @@ class ExtrudeFeature(Feature):
         centre = kernel.shape_centre(profile)
         kept: List[TopoDS_Shape] = []
         for face in kernel.faces(profile) or [profile]:
-            far = kernel.extrude(face, n, sign * reach, 0.0)
+            far, end, short = _leaning(face, n, sign * reach, taper)
             if removing:
                 pieces = kernel.explore(
                     kernel.boolean(far, ctx.shape, "intersect"),
@@ -2206,13 +2305,20 @@ class ExtrudeFeature(Feature):
                     first = min(starts)
                     kept += [p for p, s in zip(pieces, starts)
                              if s < first + 1e-6]
+                    if short is not None and any(
+                            kernel.depth_range(p, centre, way)[1]
+                            > end - 1e-6 for p in kept):
+                        # its sides met before the material ended
+                        raise short
             else:
                 pieces = kernel.explore(kernel.boolean(far, ctx.shape, "cut"),
                                         kernel.TopAbs_SOLID)
                 for piece in pieces:
                     lo, hi = kernel.depth_range(piece, centre, way)
-                    if lo < 1e-6 and hi < reach - 1e-6:
+                    if lo < 1e-6 and hi < end - 1e-6:
                         kept.append(piece)
+        if not kept and short is not None:
+            raise short
         if not kept:
             raise FeatureError("%s: there is nothing that way for it to stop "
                                "at; try the other direction" % self.name)
@@ -2397,7 +2503,7 @@ class ExtrudeFeature(Feature):
 
     def _to_plane(self, ctx: BuildContext, profile: TopoDS_Shape,
                   normal: Sequence[float], target: SketchPlane,
-                  label: str) -> TopoDS_Shape:
+                  label: str, taper: float = 0.0) -> TopoDS_Shape:
         """Run the profile along its normal until it meets a plane.
 
         A plane square to the extrude is simply a distance.  A tilted one
@@ -2429,10 +2535,22 @@ class ExtrudeFeature(Feature):
             raise FeatureError("%s: the profile already lies on %s"
                                % (self.name, label))
         if abs(abs(facing) - 1.0) < 1e-9:
-            return kernel.extrude(profile, n, sign * far, 0.0)
+            return kernel.extrude(profile, n, sign * far, taper)
 
-        # tilted: run past the plane, then keep only the near side of it
-        tool = kernel.extrude(profile, n, sign * (far * 1.5 + 1.0), 0.0)
+        # tilted: run past the plane, then keep only the near side of it.
+        # One that widens meets the slope further out
+        if taper > 0:
+            lean = math.tan(math.radians(taper)) \
+                * math.sqrt(max(0.0, 1.0 - facing * facing)) / abs(facing)
+            if lean >= 0.99:
+                raise FeatureError("%s: with that taper its side runs "
+                                   "alongside %s, so it never meets it"
+                                   % (self.name, label))
+            far /= 1.0 - lean
+        tool, end, short = _leaning(profile, n, sign * (far * 1.5 + 1.0),
+                                    taper)
+        if short is not None and end < far:
+            raise short
         centre = kernel.shape_centre(profile)
         size = 4.0 * (far + max(xmax - xmin, ymax - ymin, zmax - zmin)) + 10.0
         keep = kernel.half_box(target.origin, nt, centre, size)
@@ -2457,7 +2575,7 @@ class ExtrudeFeature(Feature):
             what = "from %s to %s" % (end(self.from_ref, self.from_plane),
                                       end(self.to_ref, self.to_plane))
         elif self.extent == "through_all":
-            what = "through all"
+            what = "through all" if self.one_way else "through all both ways"
         elif self.extent == "symmetric":
             what = "%s symmetric" % self.distance
         elif self.extent == "asymmetric":
@@ -2494,6 +2612,9 @@ class ExtrudeFeature(Feature):
             **({"thin": True, "thickness": self.thickness,
                 "thin_side": self.thin_side} if self.thin else {}),
             **({"fit": self.fit} if self.fit not in ("0", "") else {}),
+            **({"one_way": True} if self.one_way else {}),
+            # not written for an older one: it saves as it was
+            **({"tapers": True} if self.tapers else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -2522,6 +2643,8 @@ class ExtrudeFeature(Feature):
         self.thickness = str(data.get("thickness", "2"))
         self.thin_side = str(data.get("thin_side", "one"))
         self.fit = str(data.get("fit", "0"))
+        self.one_way = bool(data.get("one_way", False))
+        self.tapers = bool(data.get("tapers", False))
 
 
 def _through_all_reach(shape: Optional[TopoDS_Shape], plane: SketchPlane) -> float:
@@ -2790,6 +2913,8 @@ class RevolveFeature(Feature):
     axis: str = "X"
     axis_entity: int = 0     # sketch entity id when axis == "entity"
     reversed: bool = False
+    # off in a file from before sizes that make no sense were refused
+    strict: bool = True
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -2806,6 +2931,9 @@ class RevolveFeature(Feature):
             profile, plane = resolve_profile(ctx, self.profiles, self.name,
                                              self.sketch_id)
         angle = ctx.evaluate(self.angle, "%s angle" % self.name)
+        if abs(angle) > 360.0 + 1e-9:
+            # the kernel would quietly leave out the whole turns
+            _refuse(ctx, self, "the angle cannot be more than 360 degrees")
         if self.reversed:
             angle = -angle
 
@@ -2842,8 +2970,8 @@ class RevolveFeature(Feature):
                                             sketch, plane)
             except Exception:
                 tags = None
-        ctx.apply(tool, self.operation, self.id, name=self.body_name,
-                  targets=self.solids, tool_tags=tags)
+        _apply_checked(ctx, self, tool, self.operation, name=self.body_name,
+                       targets=self.solids, tool_tags=tags)
 
     def _axis(self, sketch: Sketch) -> Tuple[Sequence[float], Sequence[float]]:
         plane = sketch.plane
@@ -2876,6 +3004,7 @@ class RevolveFeature(Feature):
             "axis": self.axis,
             "axis_entity": self.axis_entity,
             "reversed": self.reversed,
+            **({"strict": True} if self.strict else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -2887,6 +3016,7 @@ class RevolveFeature(Feature):
         self.axis = data.get("axis", "X")
         self.axis_entity = int(data.get("axis_entity", 0))
         self.reversed = bool(data.get("reversed", False))
+        self.strict = bool(data.get("strict", False))
 
 
 # how a coil's size is given, as Inventor's Coil Size tab: two of pitch,
@@ -3234,6 +3364,11 @@ class HoleFeature(Feature):
     # the "box" of the body, as holes saved before 0.6.6 have it (turned
     # round by hand where that was wrong, so they keep it)
     aims: str = "material"
+    # a through hole drilled only the way it points, from the sketch, as
+    # Inventor's is; off, it goes both ways, as it always did before
+    one_way: bool = False
+    # off in a file from before sizes that make no sense were refused
+    strict: bool = True
     # the sketch points drilled, by id; none picked: every one it offers
     # unasked, its circles' centres and the points placed on their own
     points: List[int] = field(default_factory=list)
@@ -3282,8 +3417,16 @@ class HoleFeature(Feature):
         reach = _through_all_reach(body, plane)
 
         if self.through:
-            depth = reach * 2.0
             back = reach
+            if self.one_way and not (self.flip and not any(
+                    _overlaps(body, kernel.cylinder(
+                        dia / 2.0, reach, plane.to_3d(c.x, c.y), drill))
+                    for c in centres)):
+                # turned round on a face there is only air that way, and
+                # it means drilled from the part's other side: right
+                # through, with its head over there
+                back = 0.0
+            depth = reach + back
         else:
             depth = seat[1] if seat is not None else                 ctx.evaluate(self.depth, "%s depth" % self.name)
             if depth <= 0:
@@ -3320,11 +3463,17 @@ class HoleFeature(Feature):
                                            base, drill)
             elif self.hole_type == "counterbore":
                 cbd = ctx.evaluate(self.cb_diameter, "%s c'bore diameter" % self.name)
+                if cbd <= dia:
+                    _refuse(ctx, self, "the counterbore has to be wider "
+                                       "than the hole")
                 cbz = ctx.evaluate(self.cb_depth, "%s c'bore depth" % self.name)
                 if cbd > dia and cbz > 0:
                     head = kernel.cylinder(cbd / 2.0, cbz, base, drill)
             elif self.hole_type == "countersink":
                 cbd = ctx.evaluate(self.cb_diameter, "%s c'sink diameter" % self.name)
+                if cbd <= dia:
+                    _refuse(ctx, self, "the countersink has to be wider "
+                                       "than the hole")
                 ang = ctx.evaluate(self.cs_angle, "%s c'sink angle" % self.name)
                 if cbd > dia and 0 < ang < 180:
                     h = (cbd - dia) / 2.0 / math.tan(math.radians(ang / 2.0))
@@ -3364,15 +3513,6 @@ class HoleFeature(Feature):
                 except Exception:
                     pass
 
-        if in_air:
-            what = {"counterbore": "counterbore", "countersink":
-                    "countersink"}.get(self.hole_type, "recess")
-            ctx.log.append(
-                "%s: the %s%s cut%s nothing, there is no material where it "
-                "goes; flip drills from the other side" % (
-                    self.name, what, "" if in_air == 1 else
-                    "s of %d holes" % in_air, "s" if in_air == 1 else ""))
-
         # holes that run into each other are fine too: the cut takes each
         # as a tool of its own
         combined = kernel.compound(tools) if len(tools) > 1 else tools[0]
@@ -3397,7 +3537,16 @@ class HoleFeature(Feature):
             if not self.through and thread > depth + 1e-6:
                 raise FeatureError("%s: the thread is deeper than its hole"
                                    % self.name)
-        ctx.apply(combined, "cut", self.id, targets=targets, tool_tags=tags)
+        cuts = _apply_checked(ctx, self, combined, CUT, targets=targets,
+                              tool_tags=tags)
+        if in_air and cuts:
+            what = {"counterbore": "counterbore", "countersink":
+                    "countersink"}.get(self.hole_type, "recess")
+            ctx.log.append(
+                "%s: the %s%s cut%s nothing, there is no material where it "
+                "goes; flip drills from the other side" % (
+                    self.name, what, "" if in_air == 1 else
+                    "s of %d holes" % in_air, "s" if in_air == 1 else ""))
         self.marks = []
         if self.hole_type == "tapped":
             from . import threads
@@ -3526,6 +3675,8 @@ class HoleFeature(Feature):
                if self.thread_depth.strip() else {}),
             # not written for an older hole: it saves as it was
             **({"aims": self.aims} if self.aims != "box" else {}),
+            **({"one_way": True} if self.one_way else {}),
+            **({"strict": True} if self.strict else {}),
             **({"marks": [list(m) for m in self.marks]}
                if self.marks else {}),
         }
@@ -3551,6 +3702,8 @@ class HoleFeature(Feature):
         self.bridge_layer = str(data.get("bridge_layer", "0"))
         self.thread_depth = str(data.get("thread_depth") or "")
         self.aims = str(data.get("aims") or "box")
+        self.one_way = bool(data.get("one_way", False))
+        self.strict = bool(data.get("strict", False))
         self.marks = [[float(c) for c in m] for m in data.get("marks") or []]
 
 
