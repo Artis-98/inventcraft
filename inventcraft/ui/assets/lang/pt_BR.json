@@ -1,6 +1,18 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"a face cannot be turned that far": "uma face não pode girar tanto",
+"a fillet runs into those faces: take it off first": "um arredondamento encosta nessas faces: retire-o primeiro",
+"faces that start from a round one can only be moved along it": "faces que nascem de uma face curva só podem ser movidas ao longo dela",
+"only flat faces can go there one by one": "só faces planas podem ir para lá uma a uma",
+"the faces round it do not meet it there": "as faces em volta não a encontram nessa posição",
+"the fillet beside them cannot be made again: pick it too, or take it off first": "o arredondamento ao lado não pode ser refeito: selecione-o também ou retire-o primeiro",
+"the fillet beside them cannot be taken off: pick it too": "o arredondamento ao lado não pode ser retirado: selecione-o também",
+"the fillet beside them has no edge to go back on": "o arredondamento ao lado não tem mais aresta onde ficar",
+"nothing would be left of the solid": "não sobraria nada do sólido",
+"those faces cannot be moved that far": "essas faces não podem ser movidas tão longe",
+"those faces cannot be taken away: the faces round them do not close the gap": "essas faces não podem ser apagadas: as faces em volta não fecham o vão",
+"those faces make nothing that can be moved": "essas faces não formam nada que possa ser movido",
 "Click the component to change.": "Clique no componente que vai mudar.",
 "Click the components to combine with it; click one again to leave it out.": "Clique nos componentes a combinar com ele; clique de novo em um para tirá-lo.",
 "The component that takes the result": "O componente que recebe o resultado",

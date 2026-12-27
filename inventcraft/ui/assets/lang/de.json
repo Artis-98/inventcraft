@@ -1,6 +1,18 @@
 {
 "name": "Deutsch",
 "strings": {
+"a face cannot be turned that far": "so weit lässt sich eine Fläche nicht drehen",
+"a fillet runs into those faces: take it off first": "eine Rundung läuft in diese Flächen: zuerst entfernen",
+"faces that start from a round one can only be moved along it": "Flächen, die von einer runden ausgehen, lassen sich nur an ihr entlang verschieben",
+"only flat faces can go there one by one": "nur ebene Flächen können einzeln dorthin",
+"the faces round it do not meet it there": "die umliegenden Flächen treffen sie dort nicht",
+"the fillet beside them cannot be made again: pick it too, or take it off first": "die Rundung daneben lässt sich nicht neu erzeugen: mit auswählen oder zuerst entfernen",
+"the fillet beside them cannot be taken off: pick it too": "die Rundung daneben lässt sich nicht entfernen: mit auswählen",
+"the fillet beside them has no edge to go back on": "die Rundung daneben hat keine Kante mehr, auf die sie zurückkann",
+"nothing would be left of the solid": "vom Volumenkörper bliebe nichts übrig",
+"those faces cannot be moved that far": "so weit lassen sich diese Flächen nicht verschieben",
+"those faces cannot be taken away: the faces round them do not close the gap": "diese Flächen lassen sich nicht entfernen: die umliegenden schließen die Lücke nicht",
+"those faces make nothing that can be moved": "diese Flächen bilden nichts, das sich verschieben lässt",
 "Click the component to change.": "Die zu ändernde Komponente anklicken.",
 "Click the components to combine with it; click one again to leave it out.": "Die damit zu kombinierenden Komponenten anklicken; erneut anklicken, um eine wegzulassen.",
 "The component that takes the result": "Die Komponente, die das Ergebnis erhält",

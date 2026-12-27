@@ -1,6 +1,18 @@
 {
 "name": "Español",
 "strings": {
+"a face cannot be turned that far": "una cara no puede girar tanto",
+"a fillet runs into those faces: take it off first": "un empalme llega a esas caras: quítelo primero",
+"faces that start from a round one can only be moved along it": "las caras que parten de una curva solo se pueden mover a lo largo de ella",
+"only flat faces can go there one by one": "solo las caras planas pueden ir allí una a una",
+"the faces round it do not meet it there": "las caras de alrededor no la encuentran allí",
+"the fillet beside them cannot be made again: pick it too, or take it off first": "el empalme contiguo no se puede rehacer: selecciónelo también o quítelo primero",
+"the fillet beside them cannot be taken off: pick it too": "el empalme contiguo no se puede quitar: selecciónelo también",
+"the fillet beside them has no edge to go back on": "el empalme contiguo ya no tiene arista donde ir",
+"nothing would be left of the solid": "no quedaría nada del sólido",
+"those faces cannot be moved that far": "esas caras no se pueden mover tan lejos",
+"those faces cannot be taken away: the faces round them do not close the gap": "esas caras no se pueden quitar: las de alrededor no cierran el hueco",
+"those faces make nothing that can be moved": "esas caras no forman nada que se pueda mover",
 "Click the component to change.": "Haga clic en el componente que se modificará.",
 "Click the components to combine with it; click one again to leave it out.": "Haga clic en los componentes que se combinarán con él; haga clic otra vez en uno para quitarlo.",
 "The component that takes the result": "El componente que recibe el resultado",

@@ -1,6 +1,18 @@
 {
 "name": "日本語",
 "strings": {
+"a face cannot be turned that far": "面をそこまで回すことはできません",
+"a fillet runs into those faces: take it off first": "その面にフィレットがつながっています。先に取り除いてください",
+"faces that start from a round one can only be moved along it": "曲面から立ち上がる面は、その曲面に沿ってしか動かせません",
+"only flat faces can go there one by one": "一つずつ移せるのは平らな面だけです",
+"the faces round it do not meet it there": "周りの面がその位置で出会いません",
+"the fillet beside them cannot be made again: pick it too, or take it off first": "隣のフィレットを作り直せません。一緒に選ぶか、先に取り除いてください",
+"the fillet beside them cannot be taken off: pick it too": "隣のフィレットを取り除けません。一緒に選んでください",
+"the fillet beside them has no edge to go back on": "隣のフィレットを戻すエッジがありません",
+"nothing would be left of the solid": "ソリッドが何も残りません",
+"those faces cannot be moved that far": "その面をそこまで動かすことはできません",
+"those faces cannot be taken away: the faces round them do not close the gap": "その面は取り除けません。周りの面が隙間をふさげません",
+"those faces make nothing that can be moved": "その面は動かせる形を作っていません",
 "Click the component to change.": "変更するコンポーネントをクリックします。",
 "Click the components to combine with it; click one again to leave it out.": "組み合わせるコンポーネントをクリックします。もう一度クリックすると外れます。",
 "The component that takes the result": "結果を受け取るコンポーネント",

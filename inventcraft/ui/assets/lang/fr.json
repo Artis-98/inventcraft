@@ -1,6 +1,18 @@
 {
 "name": "Français",
 "strings": {
+"a face cannot be turned that far": "une face ne peut pas tourner autant",
+"a fillet runs into those faces: take it off first": "un congé rejoint ces faces : retirez-le d'abord",
+"faces that start from a round one can only be moved along it": "des faces qui partent d'une face courbe ne peuvent être déplacées que le long de celle-ci",
+"only flat faces can go there one by one": "seules des faces planes peuvent y aller une à une",
+"the faces round it do not meet it there": "les faces autour ne la rejoignent pas là",
+"the fillet beside them cannot be made again: pick it too, or take it off first": "le congé voisin ne peut pas être refait : sélectionnez-le aussi, ou retirez-le d'abord",
+"the fillet beside them cannot be taken off: pick it too": "le congé voisin ne peut pas être retiré : sélectionnez-le aussi",
+"the fillet beside them has no edge to go back on": "le congé voisin n'a plus d'arête où revenir",
+"nothing would be left of the solid": "il ne resterait rien du solide",
+"those faces cannot be moved that far": "ces faces ne peuvent pas être déplacées aussi loin",
+"those faces cannot be taken away: the faces round them do not close the gap": "ces faces ne peuvent pas être retirées : les faces autour ne ferment pas le vide",
+"those faces make nothing that can be moved": "ces faces ne forment rien qui puisse être déplacé",
 "Click the component to change.": "Cliquez sur le composant à modifier.",
 "Click the components to combine with it; click one again to leave it out.": "Cliquez sur les composants à combiner avec lui ; cliquez à nouveau pour en retirer un.",
 "The component that takes the result": "Le composant qui reçoit le résultat",

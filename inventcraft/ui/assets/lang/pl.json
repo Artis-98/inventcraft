@@ -1,6 +1,18 @@
 {
 "name": "Polski",
 "strings": {
+"a face cannot be turned that far": "ściany nie da się tak bardzo obrócić",
+"a fillet runs into those faces: take it off first": "do tych ścian dochodzi zaokrąglenie: najpierw je usuń",
+"faces that start from a round one can only be moved along it": "ściany wychodzące z zaokrąglonej można przesuwać tylko wzdłuż niej",
+"only flat faces can go there one by one": "pojedynczo można tam przenieść tylko płaskie ściany",
+"the faces round it do not meet it there": "sąsiednie ściany nie spotykają się z nią w tym miejscu",
+"the fillet beside them cannot be made again: pick it too, or take it off first": "sąsiedniego zaokrąglenia nie da się odtworzyć: wybierz je także albo najpierw usuń",
+"the fillet beside them cannot be taken off: pick it too": "sąsiedniego zaokrąglenia nie da się usunąć: wybierz je także",
+"the fillet beside them has no edge to go back on": "sąsiednie zaokrąglenie nie ma już krawędzi, na którą mogłoby wrócić",
+"nothing would be left of the solid": "z bryły nic by nie zostało",
+"those faces cannot be moved that far": "tych ścian nie da się tak daleko przesunąć",
+"those faces cannot be taken away: the faces round them do not close the gap": "tych ścian nie da się usunąć: sąsiednie nie zamykają luki",
+"those faces make nothing that can be moved": "te ściany nie tworzą niczego, co dałoby się przesunąć",
 "Click the component to change.": "Kliknij komponent do zmiany.",
 "Click the components to combine with it; click one again to leave it out.": "Kliknij komponenty do połączenia z nim; kliknij ponownie, aby pominąć.",
 "The component that takes the result": "Komponent, który przyjmuje wynik",
