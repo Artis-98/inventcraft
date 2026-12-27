@@ -351,7 +351,8 @@ def o_ring(doc: Document, d: Dict[str, float], length: float) -> None:
                       inner)]
 
 
-def spring(doc: Document, d: Dict[str, float], length: float) -> None:
+def spring(doc: Document, d: Dict[str, float], length: float, *,
+           parametric: bool = False) -> None:
     """A compression spring standing on the XY plane: its wire wound up
     +Z, ``length`` the free length."""
     wire, outside = d["wire"], d["od"]
@@ -369,6 +370,12 @@ def spring(doc: Document, d: Dict[str, float], length: float) -> None:
     coil.method = "pitch_turns"
     coil.pitch = "%g" % pitch
     coil.turns = "%g" % round(turns, 3)
+    if parametric:
+        # The generator supplies named dimensions. Catalogue parts can
+        # instead have a fixed length override and no such parameters.
+        coil.method = "turns_height"
+        coil.height = "free - wire"
+        coil.turns = "max(free / max(pitch, wire * 1.05), 1)"
     doc.add_feature(coil)
     doc.material = "Steel, Mild"
     doc.ports = [

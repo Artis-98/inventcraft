@@ -998,7 +998,7 @@ class Spring:
                 "free": self.free_length, "pitch": pitch}
         for k, v in dims.items():
             doc.params.add(k, "%g" % v)
-        content.spring(doc, dims, self.free_length)
+        content.spring(doc, dims, self.free_length, parametric=True)
         doc.properties["Description"] = "Compression spring %g x %g x %g" % (
             self.wire, self.outside, self.free_length)
         doc.properties["Spring Rate"] = "%.3f N/mm" % self.rate
