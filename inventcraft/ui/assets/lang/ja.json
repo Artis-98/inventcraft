@@ -1,6 +1,9 @@
 {
 "name": "日本語",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "対称 - スケッチの両側に角度の半分ずつ",
+"Asymmetric - an angle each way, each its own": "非対称 - それぞれの側に別々の角度",
+"%s: both angles must be more than zero": "%s: 両方の角度は0より大きくなければなりません",
 "%s: the spotface has to be wider than the hole": "%s: 座ぐりは穴より大きくなければなりません",
 "Drill Point": "ドリル先端",
 "Point Angle": "先端角度",

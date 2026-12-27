@@ -1,6 +1,9 @@
 {
 "name": "Polski",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Symetrycznie - połowa kąta po każdej stronie szkicu",
+"Asymmetric - an angle each way, each its own": "Asymetrycznie - kąt w każdą stronę, każdy własny",
+"%s: both angles must be more than zero": "%s: oba kąty muszą być większe od zera",
 "%s: the spotface has to be wider than the hole": "%s: planowanie musi być szersze niż otwór",
 "Drill Point": "Wierzchołek wiertła",
 "Point Angle": "Kąt wierzchołka",

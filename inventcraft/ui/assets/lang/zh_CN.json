@@ -1,6 +1,9 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "对称 - 草图两侧各一半角度",
+"Asymmetric - an angle each way, each its own": "不对称 - 每侧各自的角度",
+"%s: both angles must be more than zero": "%s：两个角度都必须大于零",
 "%s: the spotface has to be wider than the hole": "%s：锪平必须比孔宽",
 "Drill Point": "钻尖",
 "Point Angle": "钻尖角度",

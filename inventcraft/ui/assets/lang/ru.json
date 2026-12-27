@@ -1,6 +1,9 @@
 {
 "name": "Русский",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Симметрично - половина угла в каждую сторону от эскиза",
+"Asymmetric - an angle each way, each its own": "Асимметрично - свой угол в каждую сторону",
+"%s: both angles must be more than zero": "%s: оба угла должны быть больше нуля",
 "%s: the spotface has to be wider than the hole": "%s: цековка должна быть шире отверстия",
 "Drill Point": "Вершина сверла",
 "Point Angle": "Угол при вершине",

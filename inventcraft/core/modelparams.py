@@ -63,7 +63,7 @@ PRIMITIVE_LABELS = {
 EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "workplane": ("offset", "angle"),
     "extrude": ("distance", "taper", "fit"),
-    "revolve": ("angle",),
+    "revolve": ("angle", "angle2"),
     "hole": ("diameter", "depth", "cb_diameter", "cb_depth", "cs_angle",
              "tip", "fit", "lead_in", "bridge_layer"),
     "primitive": ("a", "b", "c"),
@@ -116,7 +116,9 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
             out.append(("fit", "Fit", LENGTH))
         return out
     if kind == "revolve":
-        return [("angle", "Angle", ANGLE)]
+        return [("angle", "Angle", ANGLE)] + (
+            [("angle2", "Angle B", ANGLE)]
+            if feature.extent == "asymmetric" else [])
     if kind == "derive":
         return [("scale", "Scale factor", COUNT)]
     if kind == "hole":

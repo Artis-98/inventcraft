@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Symmetrisch - der halbe Winkel auf jeder Seite der Skizze",
+"Asymmetric - an angle each way, each its own": "Asymmetrisch - ein Winkel je Richtung, jeder für sich",
+"%s: both angles must be more than zero": "%s: beide Winkel müssen größer als null sein",
 "%s: the spotface has to be wider than the hole": "%s: die Planansenkung muss breiter als die Bohrung sein",
 "Drill Point": "Bohrerspitze",
 "Point Angle": "Spitzenwinkel",

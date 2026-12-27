@@ -1599,8 +1599,16 @@ class RevolveDialog(FeatureDialog):
         ("Output", (("Boolean", "operation"), ("Body Name", "body_name"),
                     ("Solids", "solids"))),
         ("Behavior", (("Direction", "direction"),
-                      ("Angle A", "angle_row"))),
+                      ("Angle A", "angle_row"), ("Angle B", "angle2"))),
     )
+    DIRECTIONS = [
+        ("default", "dir_default", "Default"),
+        ("flipped", "dir_flipped", "Flipped - the other way round")]
+    BOTH_WAYS = [
+        ("symmetric", "dir_symmetric",
+         "Symmetric - half the angle each side of the sketch"),
+        ("asymmetric", "dir_asymmetric",
+         "Asymmetric - an angle each way, each its own")]
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Revolve", "revolve", is_new, snapshot)
@@ -1648,15 +1656,25 @@ class RevolveDialog(FeatureDialog):
         line.addWidget(self.full)
         self.form.add("Angle A", self.angle_row)
 
-        self.direction = SegmentedControl([
-            ("default", "dir_default", "Default"),
-            ("flipped", "dir_flipped", "Flipped - the other way round")])
+        self.angle2 = self.expression(self.feature.angle2, "deg")
+        self.form.add("Angle B", self.angle2)
+        self.direction = SegmentedControl(self.DIRECTIONS + self.BOTH_WAYS)
         self.bind(self.direction)
+        self.direction.changed.connect(self._way_changed)
         self.form.add("Direction", self.direction)
+
+    def _way_changed(self, way: str) -> None:
+        # all the way round there is no other side to go to
+        if way in ("symmetric", "asymmetric") and self.full.isChecked():
+            self.full.setChecked(False)
+        self.form.set_visible(self.angle2, way == "asymmetric")
 
     def _full_toggled(self, on: bool) -> None:
         self.angle.setEnabled(not on)
         if on:
+            if self.direction.value() in ("symmetric", "asymmetric"):
+                self.direction.set_value("default")
+                self.form.set_visible(self.angle2, False)
             self._angle_kept = self.angle.text()
             self.angle.set_text("360")
         elif not self._updating:
@@ -1784,9 +1802,14 @@ class RevolveDialog(FeatureDialog):
         pos = self.axis.findData(data)
         self.axis.setCurrentIndex(max(0, pos))
         self.angle.set_text(self.feature.angle)
-        self.full.setChecked(self.angle.text().strip() == "360")
+        both = self.feature.extent in ("symmetric", "asymmetric")
+        self.full.setChecked(self.angle.text().strip() == "360" and not both)
         self.direction.set_value(
+            self.feature.extent if both else
             "flipped" if self.feature.reversed else "default")
+        self.angle2.set_text(self.feature.angle2)
+        self.form.set_visible(self.angle2,
+                              self.feature.extent == "asymmetric")
         self._name_axis()
         self.axis.activated.connect(
             lambda _i: setattr(self, "_axis_chosen", True))
@@ -1800,12 +1823,19 @@ class RevolveDialog(FeatureDialog):
         else:
             self.feature.axis = data
         self.feature.angle = self.angle.text()
-        self.feature.reversed = self.direction.value() == "flipped"
+        way = self.direction.value()
+        both = way in ("symmetric", "asymmetric")
+        if not both:
+            self.feature.reversed = way == "flipped"
+        self.feature.extent = way if both else "angle"
+        self.feature.angle2 = self.angle2.text()
 
 
 class CoilDialog(RevolveDialog):
     """Inventor's Coil: a profile and an axis, as Revolve takes them, and
     the coil's size: two of pitch, revolutions and height, or a spiral."""
+
+    BOTH_WAYS: list = []
 
     LAYOUT = (
         RevolveDialog.LAYOUT[0],

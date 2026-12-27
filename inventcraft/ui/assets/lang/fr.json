@@ -1,6 +1,9 @@
 {
 "name": "Français",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Symétrique - la moitié de l'angle de chaque côté de l'esquisse",
+"Asymmetric - an angle each way, each its own": "Asymétrique - un angle de chaque côté, chacun le sien",
+"%s: both angles must be more than zero": "%s : les deux angles doivent être supérieurs à zéro",
 "%s: the spotface has to be wider than the hole": "%s : le lamage de surface doit être plus large que le perçage",
 "Drill Point": "Pointe de perçage",
 "Point Angle": "Angle de la pointe",

@@ -1,6 +1,9 @@
 {
 "name": "Español",
 "strings": {
+"Symmetric - half the angle each side of the sketch": "Simétrico - la mitad del ángulo a cada lado del boceto",
+"Asymmetric - an angle each way, each its own": "Asimétrico - un ángulo a cada lado, cada uno el suyo",
+"%s: both angles must be more than zero": "%s: ambos ángulos deben ser mayores que cero",
 "%s: the spotface has to be wider than the hole": "%s: el refrentado plano debe ser más ancho que el agujero",
 "Drill Point": "Punta de broca",
 "Point Angle": "Ángulo de la punta",
