@@ -13,7 +13,7 @@ from ..core.document import Document
 from ..core.params import ExpressionError, decimal_points
 from ..core.titleblocks import NO_COMPANY
 from . import icons
-from .theme import MONO_STACK, C
+from .theme import MONO_STACK, C, shown
 
 COLUMNS = ("Name", "Used by", "Unit", "Expression", "Value", "Comment",
            "Tolerance")
@@ -281,7 +281,7 @@ class ParametersDialog(QtWidgets.QDialog):
                         item = self.table.item(r, col)
                         if item is not None:
                             item.setForeground(QtGui.QBrush(QtGui.QColor(
-                                C.error if error else C.sketch_free)))
+                                C.error if error else shown(C.sketch_free))))
                 if error:
                     errors.append("%s: %s" % (row.qualified, error))
         return errors
