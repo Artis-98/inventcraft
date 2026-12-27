@@ -1869,7 +1869,11 @@ class AssemblyController(QtCore.QObject):
         the window turns to something else."""
         from OCP.BRep import BRep_Builder
         from OCP.TopoDS import TopoDS_Compound
+        from . import explode_ui
+        apart = explode_ui.places(self)
         for occurrence, _sid, sketch in self._component_sketches():
+            if apart is not None and occurrence.id not in apart:
+                continue                # the exploded view leaves it out
             builder = BRep_Builder()
             compound = TopoDS_Compound()
             builder.MakeCompound(compound)
@@ -1885,9 +1889,11 @@ class AssemblyController(QtCore.QObject):
                     builder.Add(compound, edge)
                     count += 1
             if count:
-                self.viewport.draw_shape(
-                    compound.Moved(occurrence.placement.location()),
-                    C.sketch_line, 1.6, fittable=True)
+                placed = compound.Moved(occurrence.placement.location())
+                if apart is not None and apart[occurrence.id] is not None:
+                    placed = placed.Moved(apart[occurrence.id])
+                self.viewport.draw_component_sketch(
+                    occurrence.id, placed, C.sketch_line, 1.6)
         # the assembly's own sketches, where they are (GitHub #56)
         sketching = getattr(self.host, "asm_sketch", None)
         for compound in (sketching.lines() if sketching is not None else []):
