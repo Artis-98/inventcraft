@@ -8471,6 +8471,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # the part as it stands under the sketch: its corners and edge
         # middles are places to snap to
         self.editor.set_model_shape(self.document.shape)
+        self.editor.edge_dimensions = True
         # the part keeps the pictures a sketch traces over
         self.editor.image_store = self.document.images
         self.editor.image_adder = self.document.add_image

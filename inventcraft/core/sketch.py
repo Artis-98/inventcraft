@@ -209,11 +209,17 @@ class Projection:
     # set when the source can no longer be found, so it can be shown as
     # out of date rather than silently freezing at its last position
     stale: bool = False
+    # only there for a dimension to run to an edge of the model: never
+    # drawn, picked or snapped to, and gone with its last dimension
+    unseen: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"id": self.id, "source": dict(self.source),
-                "entities": list(self.entities),
-                "construction": self.construction, "stale": self.stale}
+        out = {"id": self.id, "source": dict(self.source),
+               "entities": list(self.entities),
+               "construction": self.construction, "stale": self.stale}
+        if self.unseen:
+            out["unseen"] = True
+        return out
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Projection":
@@ -221,7 +227,8 @@ class Projection:
                    source=dict(d.get("source") or {}),
                    entities=[int(e) for e in d.get("entities", [])],
                    construction=bool(d.get("construction", False)),
-                   stale=bool(d.get("stale", False)))
+                   stale=bool(d.get("stale", False)),
+                   unseen=bool(d.get("unseen", False)))
 
 
 # Constraint kinds and how many entities/points/values they take.
@@ -497,7 +504,10 @@ class Sketch:
     def point_at(self, x: float, y: float, tol: float = POINT_MERGE_TOL) -> Optional[int]:
         """Existing point within ``tol``, if any - used to auto-weld chains."""
         best, best_d = None, tol
+        unseen = self.unseen()[1]
         for p in self.points.values():
+            if p.id in unseen:
+                continue
             d = math.hypot(p.x - x, p.y - y)
             if d <= best_d:
                 best, best_d = p.id, d
@@ -2071,6 +2081,36 @@ class Sketch:
         for record in self.projections:
             out.update(record.entities)
         return out
+
+    def unseen(self) -> Tuple[set, set]:
+        """The entities and the points that are only a dimension's hold on
+        an edge of the model: not part of the drawing."""
+        entities: set = set()
+        for record in self.projections:
+            if record.unseen:
+                entities.update(record.entities)
+        points = {p for e in entities if e in self.entities
+                  for p in self.entities[e].points}
+        return entities, points
+
+    def sweep_unseen(self, keep: Sequence[int] = ()) -> None:
+        """Let go of the edges of the model no dimension runs to any more;
+        ``keep`` are ids of what is being dimensioned just now."""
+        if not any(r.unseen for r in self.projections):
+            return
+        held = set(keep)
+        for c in self.constraints.values():
+            held.update(c.points)
+            held.update(c.entities)
+        for record in [r for r in self.projections if r.unseen]:
+            ids = set(record.entities)
+            for e in record.entities:
+                if e in self.entities:
+                    ids.update(self.entities[e].points)
+            if not ids & held:
+                self.projections.remove(record)
+                for e in record.entities:
+                    self.remove_entity(e)
 
     def drop_projection(self, entity_id: int) -> None:
         """Forget a projection once its geometry has been deleted."""

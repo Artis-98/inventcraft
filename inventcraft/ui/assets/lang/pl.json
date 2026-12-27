@@ -3,6 +3,7 @@
 "strings": {
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s zapisano gdzie indziej po zmianie w zespole, a te zmiany nie są zapisane. Otworzyć plik w obecnym stanie i je odrzucić?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s zapisano gdzie indziej po zmianie w zespole. Nadpisać?",
+"That edge is not a line or a circle seen from this sketch. Pick another.": "Widziana z tego szkicu krawędź nie jest linią ani okręgiem. Wybierz inną.",
 "Click the component to change.": "Kliknij komponent do zmiany.",
 "Click the components to combine with it; click one again to leave it out.": "Kliknij komponenty do połączenia z nim; kliknij ponownie, aby pominąć.",
 "The component that takes the result": "Komponent, który przyjmuje wynik",
