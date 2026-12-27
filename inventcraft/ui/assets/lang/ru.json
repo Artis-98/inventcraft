@@ -1,6 +1,12 @@
 {
 "name": "Русский",
 "strings": {
+"Follow Path": "Следовать пути",
+"Fixed, parallel to the profile": "Фиксированная, параллельно профилю",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Поворачивается ли профиль вместе с путём или остаётся направленным так, как начерчен",
+"How much the sides open along the path; below 0 they close": "Насколько стороны расходятся вдоль пути; меньше 0 — сходятся",
+"Twist Angle": "Угол скручивания",
+"How far the profile turns about the path from its start to its end": "Насколько профиль поворачивается вокруг пути от начала до конца",
 "Midplane": "Средняя плоскость",
 "Copies on both sides of the original, which stays in the middle": "Копии по обе стороны от оригинала, который остаётся в середине",
 "Symmetric - half the angle each side of the sketch": "Симметрично - половина угла в каждую сторону от эскиза",

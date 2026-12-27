@@ -283,6 +283,7 @@ CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
     "rib": {"way": ("normal", "parallel")},
     "revolve": {"extent": ("angle", "symmetric", "asymmetric")},
+    "sweep": {"orientation": ("follow", "parallel")},
     "hole": {"hole_type": ("simple", "counterbore", "countersink",
                            "spotface", "bearing",
                            "clearance", "tapped", "forming", "insert", "nut"),

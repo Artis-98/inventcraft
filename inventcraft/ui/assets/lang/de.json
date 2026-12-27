@@ -1,6 +1,12 @@
 {
 "name": "Deutsch",
 "strings": {
+"Follow Path": "Pfad folgen",
+"Fixed, parallel to the profile": "Fest, parallel zum Profil",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Ob sich das Profil mit dem Pfad dreht oder so ausgerichtet bleibt, wie es gezeichnet wurde",
+"How much the sides open along the path; below 0 they close": "Wie stark sich die Seiten entlang des Pfads öffnen; unter 0 schließen sie sich",
+"Twist Angle": "Verdrehwinkel",
+"How far the profile turns about the path from its start to its end": "Wie weit sich das Profil von Anfang bis Ende um den Pfad dreht",
 "Midplane": "Mittelebene",
 "Copies on both sides of the original, which stays in the middle": "Kopien auf beiden Seiten des Originals, das in der Mitte bleibt",
 "Symmetric - half the angle each side of the sketch": "Symmetrisch - der halbe Winkel auf jeder Seite der Skizze",

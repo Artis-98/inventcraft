@@ -64,6 +64,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "workplane": ("offset", "angle"),
     "extrude": ("distance", "taper", "fit"),
     "revolve": ("angle", "angle2"),
+    "sweep": ("taper", "twist"),
     "hole": ("diameter", "depth", "cb_diameter", "cb_depth", "cs_angle",
              "tip", "fit", "lead_in", "bridge_layer"),
     "primitive": ("a", "b", "c"),
@@ -121,6 +122,12 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
             if feature.extent == "asymmetric" else [])
     if kind == "derive":
         return [("scale", "Scale factor", COUNT)]
+    if kind == "sweep":
+        if feature.orientation == "parallel":
+            return []
+        return [(attr, label, ANGLE) for attr, label in (
+            ("taper", "Taper"), ("twist", "Twist Angle"))
+            if str(getattr(feature, attr)).strip() not in ("", "0")]
     if kind == "hole":
         if feature.hole_type == "bearing":
             return [("fit", "Fit", LENGTH), ("lead_in", "Lead-in", LENGTH)]

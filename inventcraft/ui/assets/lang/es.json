@@ -1,6 +1,12 @@
 {
 "name": "Español",
 "strings": {
+"Follow Path": "Seguir la ruta",
+"Fixed, parallel to the profile": "Fija, paralela al perfil",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Si el perfil gira con la ruta o sigue orientado como se dibujó",
+"How much the sides open along the path; below 0 they close": "Cuánto se abren los lados a lo largo de la ruta; por debajo de 0 se cierran",
+"Twist Angle": "Ángulo de torsión",
+"How far the profile turns about the path from its start to its end": "Cuánto gira el perfil alrededor de la ruta de principio a fin",
 "Midplane": "Plano medio",
 "Copies on both sides of the original, which stays in the middle": "Copias a ambos lados del original, que queda en el centro",
 "Symmetric - half the angle each side of the sketch": "Simétrico - la mitad del ángulo a cada lado del boceto",

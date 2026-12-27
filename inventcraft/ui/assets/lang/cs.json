@@ -1,6 +1,12 @@
 {
   "name": "Čeština",
   "strings": {
+"Follow Path": "Sledovat dráhu",
+"Fixed, parallel to the profile": "Pevná, rovnoběžná s profilem",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Zda se profil otáčí s dráhou, nebo zůstává natočený tak, jak byl nakreslen",
+"How much the sides open along the path; below 0 they close": "O kolik se boky podél dráhy rozevírají; pod 0 se svírají",
+"Twist Angle": "Úhel zkroucení",
+"How far the profile turns about the path from its start to its end": "O kolik se profil otočí kolem dráhy od začátku do konce",
 "Midplane": "Střední rovina",
 "Copies on both sides of the original, which stays in the middle": "Kopie po obou stranách originálu, který zůstane uprostřed",
 "Symmetric - half the angle each side of the sketch": "Symetricky - polovina úhlu na každou stranu náčrtu",

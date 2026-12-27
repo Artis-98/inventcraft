@@ -1,6 +1,12 @@
 {
 "name": "Polski",
 "strings": {
+"Follow Path": "Podążaj za ścieżką",
+"Fixed, parallel to the profile": "Stała, równoległa do profilu",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Czy profil obraca się ze ścieżką, czy pozostaje zwrócony tak, jak go narysowano",
+"How much the sides open along the path; below 0 they close": "O ile boki rozchylają się wzdłuż ścieżki; poniżej 0 zbiegają się",
+"Twist Angle": "Kąt skręcenia",
+"How far the profile turns about the path from its start to its end": "O ile profil obraca się wokół ścieżki od początku do końca",
 "Midplane": "Płaszczyzna środkowa",
 "Copies on both sides of the original, which stays in the middle": "Kopie po obu stronach oryginału, który pozostaje w środku",
 "Symmetric - half the angle each side of the sketch": "Symetrycznie - połowa kąta po każdej stronie szkicu",

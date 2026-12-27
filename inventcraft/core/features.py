@@ -3189,6 +3189,13 @@ class SweepFeature(Feature):
     path: List[List[int]] = field(default_factory=list)
     operation: str = JOIN
     body_name: str = ""
+    # follow: the profile turns with the path; parallel: it keeps facing the
+    # way it was drawn, Inventor's Fixed
+    orientation: str = "follow"
+    # how much the sides open along the path (closing, below 0), and how far
+    # the profile turns about it from one end to the other
+    taper: str = "0"
+    twist: str = "0"
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -3230,7 +3237,17 @@ class SweepFeature(Feature):
                                           self.sketch_id)
         try:
             path = self.path_wire(ctx)
-            tool, hist = kernel.sweep_h(profile, path)
+            fixed = self.orientation == "parallel"
+            taper = twist = 0.0
+            if not fixed:
+                taper = ctx.evaluate(self.taper, "%s taper" % self.name)
+                twist = ctx.evaluate(self.twist, "%s twist" % self.name)
+            if fixed or abs(taper) > 1e-9 or abs(twist) > 1e-9:
+                # the faces are matched by where they are, as round corners
+                tool = kernel.sweep_shaped(profile, path, taper, twist, fixed)
+                hist = kernel.History()
+            else:
+                tool, hist = kernel.sweep_h(profile, path)
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
         if kernel.path_crosses(path):
@@ -3257,7 +3274,14 @@ class SweepFeature(Feature):
         return {"sketch_id": self.sketch_id, "path_id": self.path_id,
                 "path": [list(p) for p in self.path],
                 "profiles": self.profiles.to_list(),
-                "operation": self.operation, "body_name": self.body_name}
+                "operation": self.operation, "body_name": self.body_name,
+                # not in the file of one that has none of them
+                **({"orientation": self.orientation}
+                   if self.orientation != "follow" else {}),
+                **({"taper": self.taper}
+                   if self.taper.strip() not in ("", "0") else {}),
+                **({"twist": self.twist}
+                   if self.twist.strip() not in ("", "0") else {})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.sketch_id = int(data.get("sketch_id", 0))
@@ -3267,6 +3291,10 @@ class SweepFeature(Feature):
                      if isinstance(p, (list, tuple)) and len(p) >= 2]
         self.operation = data.get("operation", JOIN)
         self.body_name = str(data.get("body_name", ""))
+        self.orientation = "parallel" \
+            if data.get("orientation") == "parallel" else "follow"
+        self.taper = str(data.get("taper") or "0")
+        self.twist = str(data.get("twist") or "0")
 
 
 @dataclass

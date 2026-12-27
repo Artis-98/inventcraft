@@ -3279,6 +3279,234 @@ def path_crosses(path_wire: Any) -> bool:
     return False
 
 
+def sweep_shaped(profile: TopoDS_Shape, path_wire: Any, taper: float = 0.0,
+                 twist: float = 0.0, parallel: bool = False) -> TopoDS_Shape:
+    """A sweep that changes on its way, as Inventor's Taper, Twist and
+    Parallel make it.  ``taper`` grows the profile by its tangent times the
+    way along the path, ``twist`` turns it that many degrees in all, and
+    ``parallel`` keeps it facing the way it was drawn."""
+    if _has_corners(path_wire):
+        raise KernelError("a taper, a twist or a parallel profile needs a "
+                          "path without sharp corners: round them")
+    if abs(taper) >= 89.0:
+        raise KernelError("a taper must be under 89 degrees")
+    if parallel and (abs(taper) > 1e-9 or abs(twist) > 1e-9):
+        raise KernelError("a parallel profile takes no taper and no twist")
+    beside = _folds_beside(profile, path_wire)
+    if beside and not parallel:
+        raise KernelError(
+            "the profile sits %.4g mm beside its path, which turns tighter "
+            "than that, so the sweep would fold through itself: draw the "
+            "profile where the path starts" % beside)
+    out = None
+    for face in explore(profile, TopAbs_FACE):
+        solid = _carried(face, path_wire) if parallel else \
+            _through_stations(face, path_wire, taper, twist)
+        out = solid if out is None else boolean(out, solid, "join")
+    if out is None:
+        raise KernelError("a taper, a twist or a parallel profile needs a "
+                          "closed profile")
+    return _swept(check(out, "Sweep"))
+
+
+def _ring_solid(face: TopoDS_Shape, make) -> TopoDS_Shape:
+    """A solid from ``make`` of a face's outline, less one for each of its
+    holes; ``make`` is given the ring's place among the face's own."""
+    from OCP.BRepTools import BRepTools
+    outer = BRepTools.OuterWire_s(TopoDS.Face_s(face))
+    rings = [outer] + [w for w in explore(face, TopAbs_WIRE)
+                       if not w.IsSame(outer)]
+    solid = make(0)
+    for i in range(1, len(rings)):
+        solid = boolean(solid, make(i), "cut")
+    return solid
+
+
+def _rings(face: TopoDS_Shape) -> List[TopoDS_Shape]:
+    """A flat face's outline and then its holes, by where they are, so the
+    same holes of the face grown or shrunk come in the same order."""
+    from OCP.BRepTools import BRepTools
+    outer = BRepTools.OuterWire_s(TopoDS.Face_s(face))
+    holes = [w for w in explore(face, TopAbs_WIRE) if not w.IsSame(outer)]
+
+    def spot(wire):
+        box = bounding_box(wire)
+        return tuple(round((box[i] + box[i + 3]) / 2.0, 3) for i in range(3))
+    return [outer] + sorted(holes, key=spot)
+
+
+def _carried(face: TopoDS_Shape, path_wire: Any) -> TopoDS_Shape:
+    """A face carried along a path without turning."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+    from OCP.gp import gp_Ax2, gp_Dir
+    n = face_normal(face)
+    walk = _path_stations(path_wire, 60)
+    rises = [sum(t[i] * n[i] for i in range(3)) for _p, t, _s in walk]
+    if min(rises) * max(rises) < 0 and min(abs(min(rises)),
+                                           abs(max(rises))) > 1e-6:
+        raise KernelError("the path turns back past the profile's plane, "
+                          "so a parallel profile would fold")
+    rings = _rings(face)
+
+    def make(i):
+        shell = BRepOffsetAPI_MakePipeShell(TopoDS.Wire_s(path_wire))
+        shell.SetMode(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*n)))
+        shell.Add(TopoDS.Wire_s(rings[i]))
+        shell.Build()
+        if not shell.IsDone() or not shell.MakeSolid():
+            raise KernelError("sweep failed")
+        return shell.Shape()
+    return _ring_solid(face, make)
+
+
+def _path_stations(path_wire: Any, least: int):
+    """(point, direction, way along) down a smooth path, evenly spread over
+    each of its curves, whose ends are all among them."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepTools import BRepTools_WireExplorer
+    from OCP.GCPnts import GCPnts_AbscissaPoint
+    from OCP.TopAbs import TopAbs_REVERSED
+    out, gone = [], 0.0
+    walker = BRepTools_WireExplorer(TopoDS.Wire_s(path_wire))
+    runs = []
+    while walker.More():
+        edge = walker.Current()
+        curve = BRepAdaptor_Curve(edge)
+        runs.append((curve, edge.Orientation() == TopAbs_REVERSED,
+                     GCPnts_AbscissaPoint.Length_s(curve)))
+        walker.Next()
+    whole = sum(r[2] for r in runs)
+    for curve, back, size in runs:
+        n = max(4, int(math.ceil(least * size / whole)))
+        for i in range(n + 1):
+            if out and i == 0:
+                continue
+            s = size * i / n
+            at = GCPnts_AbscissaPoint(curve, size - s if back else s,
+                                      curve.FirstParameter()).Parameter()
+            p, v = gp_Pnt(), gp_Vec()
+            curve.D1(at, p, v)
+            sign = (-1.0 if back else 1.0) / max(v.Magnitude(), 1e-12)
+            out.append(((p.X(), p.Y(), p.Z()),
+                        (v.X() * sign, v.Y() * sign, v.Z() * sign),
+                        gone + s))
+        gone += size
+    return out
+
+
+def _through_stations(face: TopoDS_Shape, path_wire: Any, taper: float,
+                      twist: float) -> TopoDS_Shape:
+    """A face swept as sections set square along the path, each grown by
+    the taper and turned by its share of the twist, a skin over them."""
+    import numpy as np
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    from OCP.gp import gp_Trsf
+
+    turning = 0.0
+    walk = _path_stations(path_wire, 8)
+    for (_p, a, _s), (_q, b, _r) in zip(walk, walk[1:]):
+        turning += math.degrees(math.acos(max(-1.0, min(1.0, sum(
+            a[i] * b[i] for i in range(3))))))
+    count = int(min(240, max(8, turning / 5.0, abs(twist) / 6.0)))
+    walk = _path_stations(path_wire, count)
+    if turning < 1e-6 and abs(twist) < 1e-9:
+        walk = [walk[0], walk[-1]]          # straight: two ends say it all
+    whole, lean = walk[-1][2], math.tan(math.radians(taper))
+    area = abs(face_area(face))
+
+    # each section is the first one moved: turned with the path by as
+    # little as takes it from one station to the next
+    turn = np.eye(3)
+    start = np.array(walk[0][0])
+    was = np.array(walk[0][1])
+    sections = []
+    for point, along, gone in walk:
+        now = np.array(along)
+        axis = np.cross(was, now)
+        size = float(np.linalg.norm(axis))
+        if size > 1e-12:
+            turn = _turned(axis / size, math.atan2(size, float(was @ now))
+                           ) @ turn
+        was = now
+        full = _turned(now, math.radians(twist) * gone / whole) @ turn
+        shift = np.array(point) - full @ start
+        move = gp_Trsf()
+        move.SetValues(*[float(c) for r in range(3)
+                         for c in (*full[r], shift[r])])
+        grown = _offset_face(face, lean * gone)
+        if grown is not None and gone * abs(lean) > 1e-6 and (
+                abs(face_area(grown)) > area) != (lean > 0):
+            grown = _offset_face(face, -lean * gone)
+        if grown is None:
+            raise KernelError("the taper closes the profile before the end "
+                              "of the path")
+        rings = _rings(grown)
+        if sections and len(rings) == len(first):
+            rings = [_in_step(w, f) for w, f in zip(rings, first)]
+        elif not sections:
+            first = rings
+        sections.append([BRepBuilderAPI_Transform(w, move, True).Shape()
+                         for w in rings])
+    if len({tuple(len(edges(w)) for w in rings)
+            for rings in sections}) != 1:
+        raise KernelError("the taper folds the profile's sides into each "
+                          "other before the end of the path")
+
+    def make(i):
+        skin = BRepOffsetAPI_ThruSections(True, len(sections) == 2, 1e-5)
+        for rings in sections:
+            skin.AddWire(TopoDS.Wire_s(rings[i]))
+        skin.CheckCompatibility(False)
+        skin.Build()
+        if not skin.IsDone():
+            raise KernelError("sweep failed")
+        made = skin.Shape()
+        return made.Reversed() if _quick_size(made) < 0 else made
+    return _ring_solid(face, make)
+
+
+def _in_step(ring: TopoDS_Shape, first: TopoDS_Shape) -> TopoDS_Shape:
+    """A ring started at the corner that was the first one's start, and run
+    the same way round: grown, it may begin anywhere, and a skin from one
+    to the other would wring the solid."""
+    from OCP.BRepTools import BRepTools_WireExplorer
+
+    def walked(wire):
+        walk, out = BRepTools_WireExplorer(TopoDS.Wire_s(wire)), []
+        while walk.More():
+            p = BRep_Tool.Pnt_s(walk.CurrentVertex())
+            out.append((walk.Current(), (p.X(), p.Y(), p.Z())))
+            walk.Next()
+        return out
+    mine, given = walked(ring), walked(first)
+    n = len(mine)
+    if n < 2 or n != len(given):
+        return ring
+    best = None
+    for back in (False, True):
+        for k in range(n):
+            order = [(k - i) % n if back else (k + i) % n for i in range(n)]
+            far = sum(math.dist(mine[j][1], given[i][1])
+                      for i, j in enumerate(order))
+            if best is None or far < best[0] - 1e-9:
+                best = (far, back, order)
+    _far, back, order = best
+    maker = BRepBuilderAPI_MakeWire()
+    for j in order:
+        # run backwards, the edge that leaves a corner is the one before it
+        edge = mine[(j - 1) % n][0] if back else mine[j][0]
+        maker.Add(TopoDS.Edge_s(edge.Reversed() if back else edge))
+    return maker.Wire() if maker.IsDone() else ring
+
+
+def _turned(axis, angle: float):
+    """The turn about an axis of length one, as a matrix."""
+    import numpy as np
+    x, y, z = (float(c) for c in axis)
+    k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + math.sin(angle) * k + (1 - math.cos(angle)) * k @ k
+
+
 def _swept(shape: TopoDS_Shape) -> TopoDS_Shape:
     """A swept region has to be a solid with something in it."""
     if not explore(shape, TopAbs_SOLID) or abs(_quick_size(shape)) < 1e-9:
