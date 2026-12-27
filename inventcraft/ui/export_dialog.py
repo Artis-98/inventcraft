@@ -1,5 +1,5 @@
-"""Saving a copy in another format, Inventor's way: the usual file dialog,
-with an Options button in it that says what goes into the file.
+"""Saving a copy in another format: the system's own file dialog, then an
+Options window that says what goes into the file.
 
 One dialog for every route out of a document: File > Export, Save As, and
 the Export PDF, DXF and SVG buttons.  For a drawing the options are which
@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 DRAWING_FORMATS = (("pdf", "PDF document (*.pdf)"),
                    ("dxf", "AutoCAD DXF (*.dxf)"),
@@ -47,36 +47,6 @@ class ExportOptions:
     frame: str = ""              # the UCS its zero and axes are, "" the part's
     said: str = ""               # what a STEP took along, once written
     schema: str = ""             # a STEP's AP214 or AP242, "" as it needs
-
-    def describe(self, kind: str) -> str:
-        text = self._describe(kind)
-        if self.frame and kind in FRAMED:
-            text += " In %s." % self.frame
-        return text
-
-    def _describe(self, kind: str) -> str:
-        if kind == "step" and self.schema:
-            return "The whole model, exactly, as %s." % self.schema
-        if kind in ("step", "iges", "brep"):
-            return "The whole model, exactly."
-        if kind == "icpart":
-            return ("One part file, each component a body in its own "
-                    "colours and textures: a copy, to send as one file.")
-        if kind == "stl":
-            return "Triangles: %s." % self.stl_quality
-        if kind == "glb":
-            return ("Each part in its look, for a web page, a phone or "
-                    "PowerPoint. Triangles: %s." % self.stl_quality)
-        which = {"all": "All sheets", "current": "The sheet in front"}.get(
-            self.sheets, "Sheets %s" % (self.sheet_range or "?"))
-        bits = [which]
-        if self.black:
-            bits.append("black lines")
-        if kind == "png":
-            bits.append("%d dpi" % self.dpi)
-        if kind in ("dxf", "dwg", "svg", "png") and self.sheets != "current":
-            bits.append("one file a sheet")
-        return ", ".join(bits) + "."
 
     def pick(self, sheets: Sequence, current) -> List:
         """The sheets these options ask for, in order."""
@@ -240,121 +210,94 @@ class OptionsDialog(QtWidgets.QDialog):
         self.accept()
 
 
-class ExportFileDialog(QtWidgets.QFileDialog):
-    """The file dialog with Options in it."""
+def has_choices(kind: str, frames: Sequence[str] = ()) -> bool:
+    """Whether there is anything to choose for this format."""
+    return kind in ("pdf", "dxf", "dwg", "svg", "png", "stl", "glb", "step") \
+        or bool(frames and kind in FRAMED)
+
+
+class ExportFileDialog:
+    """The system's own save dialog, then the Options of the format chosen.
+
+    The options used to be a button inside the file dialog, which the
+    system's own one cannot hold, so Save As was a dialog unlike every
+    other one in the program.  They now come after it, for the formats
+    that have any; a document's own type is saved without them."""
 
     def __init__(self, parent, title: str, suggested: str,
                  formats: Sequence[Tuple[str, str]], native: str = "",
                  sheet_count: int = 1, default: str = "",
                  frames: Sequence[str] = ()) -> None:
-        super().__init__(parent, title)
-        self.setAcceptMode(QtWidgets.QFileDialog.AcceptSave)
-        # the Options button lives in the dialog, which Windows' own one
-        # cannot hold
-        self.setOption(QtWidgets.QFileDialog.DontUseNativeDialog, True)
+        self.parent = parent
+        self.title = title
+        self.suggested = suggested
         self.formats = list(formats)
         self.native = native
-        filters = ([native] if native else []) + [f for _k, f in formats]
-        self.setNameFilters(filters)
+        self.filters = ([native] if native else []) + [
+            f for _k, f in self.formats]
+        self.start = dict(self.formats).get(default, self.filters[0])
         self.sheet_count = sheet_count
         self.options = ExportOptions(**_LAST.__dict__)
         # the UCS chosen last was another part's unless this one has it too
         self.frames = list(frames)
         if self.options.frame not in self.frames:
             self.options.frame = ""
-        if default:
-            for k, f in formats:
-                if k == default:
-                    self.selectNameFilter(f)
-        # the usual places down the side, as Windows' own dialog has
-        places = [os.path.expanduser("~")] + [
-            os.path.join(os.path.expanduser("~"), name)
-            for name in ("Desktop", "Documents", "Downloads")]
-        folder = os.path.dirname(suggested)
-        if folder:
-            places.insert(0, folder)
-        urls = [QtCore.QUrl.fromLocalFile(p) for p in dict.fromkeys(places)
-                if os.path.isdir(p)]
-        urls += [QtCore.QUrl.fromLocalFile(d.absolutePath())
-                 for d in QtCore.QDir.drives()]
-        self.setSidebarUrls(urls)
-        self.setDirectory(os.path.dirname(suggested) or os.getcwd())
-        self.selectFile(os.path.basename(suggested))
-        self.filterSelected.connect(self._filter_changed)
-        layout = self.layout()
-        self.summary = QtWidgets.QLabel()
-        self.summary.setProperty("hint", True)
-        self.options_button = QtWidgets.QPushButton("Options...")
-        self.options_button.setToolTip("What goes into the file: which "
-                                       "sheets, black lines, resolution")
-        self.options_button.clicked.connect(self._options)
-        if isinstance(layout, QtWidgets.QGridLayout):
-            row = layout.rowCount()
-            layout.addWidget(self.summary, row, 0, 1, 2)
-            layout.addWidget(self.options_button, row, 2)
-        self._filter_changed(self.selectedNameFilter())
 
-    def kind(self) -> str:
-        chosen = self.selectedNameFilter()
-        for k, f in self.formats:
-            if f == chosen:
-                return k
-        return ""
+    def _kind(self, chosen: str) -> str:
+        """The format of a line of the type list, "" the document's own."""
+        return next((k for k, f in self.formats if f == chosen), "")
 
-    def _filter_changed(self, chosen: str) -> None:
-        kind = self.kind()
-        self.options_button.setEnabled(bool(kind) and kind != "icpart")
-        self.summary.setText(self.options.describe(kind) if kind
-                             else "Saved as it is, every sheet and view.")
-        # the file name follows the type chosen
-        names = self.selectedFiles()
-        if names and kind:
-            stem = os.path.splitext(os.path.basename(names[0]))[0]
-            ext = {"iges": "igs", "brep": "brep"}.get(kind, kind)
-            self.selectFile("%s.%s" % (stem, "step" if kind == "step"
-                                       else ext))
-        elif names and self.native:
-            m = re.search(r"\*(\.\w+)", self.native)
-            if m:
-                stem = os.path.splitext(os.path.basename(names[0]))[0]
-                self.selectFile(stem + m.group(1))
+    def _extensions(self, kind: str) -> List[str]:
+        return re.findall(r"\*\.(\w+)",
+                          dict(self.formats)[kind] if kind else self.native)
 
-    def _options(self) -> None:
-        kind = self.kind()
-        dialog = OptionsDialog(self, kind, self.options, self.sheet_count,
-                               self.frames)
-        if dialog.exec() == QtWidgets.QDialog.Accepted:
-            self.options = dialog.options
-            self._filter_changed(self.selectedNameFilter())
+    def settle(self, path: str, chosen: str) -> Tuple[str, str]:
+        """(path, kind) of what the dialog gave back.  A type picked in the
+        list decides, and the name follows it; with the list left alone, a
+        type typed into the name does.  The two must never disagree: a
+        STEP under the part's own name would be written over the part."""
+        stem, dot = os.path.splitext(path)
+        typed = dot.lower().lstrip(".")
+        offered = ([""] if self.native else []) + [k for k, _f in self.formats]
+        of_name = next((k for k in offered
+                        if typed and typed in self._extensions(k)), None)
+        if chosen in self.filters and chosen != self.start:
+            kind = self._kind(chosen)
+        elif of_name is not None:
+            kind = of_name
+        else:
+            kind = self._kind(self.start)
+        extensions = self._extensions(kind)
+        if extensions and typed not in extensions:
+            # another format's ending is replaced; a dot in the name,
+            # Bracket 1.5, is no ending
+            path = "%s.%s" % (stem if of_name is not None else path,
+                              extensions[0])
+        return path, kind
 
     def run(self) -> Tuple[str, str, ExportOptions]:
         """(path, kind, options): kind "" is the document's own format;
         path "" is cancelled."""
         global _LAST
-        if self.exec() != QtWidgets.QDialog.Accepted:
+        given, chosen = QtWidgets.QFileDialog.getSaveFileName(
+            self.parent, self.title, self.suggested,
+            ";;".join(self.filters), self.start)
+        if not given:
             return "", "", self.options
-        files = self.selectedFiles()
-        if not files:
-            return "", "", self.options
-        path = files[0]
-        kind = self.kind()
-        # a type typed into the name wins over the list
-        typed = os.path.splitext(path)[1].lower().lstrip(".")
-        if typed:
-            for k, f in self.formats:
-                if typed in re.findall(r"\*\.(\w+)", f):
-                    kind = k
-            if self.native and typed in re.findall(r"\*\.(\w+)",
-                                                   self.native):
-                kind = ""
-        if kind:
-            exts = re.findall(r"\*\.(\w+)", dict(self.formats)[kind])
-            if os.path.splitext(path)[1].lower().lstrip(".") not in exts:
-                path += "." + exts[0]
-        elif self.native:
-            m = re.search(r"\*(\.\w+)", self.native)
-            if m and not path.lower().endswith(m.group(1)):
-                path += m.group(1)
+        path, kind = self.settle(given, chosen)
+        if path != given and os.path.exists(path):
+            # the dialog asked about the name it gave back, not this one
+            if QtWidgets.QMessageBox.question(
+                    self.parent, self.title,
+                    "%s already exists. Replace it?"
+                    % os.path.basename(path)) != QtWidgets.QMessageBox.Yes:
+                return "", "", self.options
+        if has_choices(kind, self.frames):
+            dialog = OptionsDialog(self.parent, kind, self.options,
+                                   self.sheet_count, self.frames)
+            if dialog.exec() != QtWidgets.QDialog.Accepted:
+                return "", "", self.options
+            self.options = dialog.options
         _LAST = ExportOptions(**self.options.__dict__)
         return path, kind, self.options
 

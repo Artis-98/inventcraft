@@ -1,6 +1,18 @@
 {
 "name": "Polski",
 "strings": {
+"InventCraft Part": "Część InventCraft",
+"InventCraft Assembly": "Zespół InventCraft",
+"InventCraft Drawing": "Rysunek InventCraft",
+"InventCraft documents": "Dokumenty InventCraft",
+"Everything InventCraft opens": "Wszystko, co otwiera InventCraft",
+"STEP and IGES, from other CAD systems": "STEP i IGES, z innych programów CAD",
+"Meshes: STL, OBJ, 3MF": "Siatki: STL, OBJ, 3MF",
+"All files": "Wszystkie pliki",
+"PDF document": "Dokument PDF",
+"SVG drawing": "Rysunek SVG",
+"PNG picture": "Obraz PNG",
+"%s already exists. Replace it?": "%s już istnieje. Zastąpić?",
 "Click the component to change.": "Kliknij komponent do zmiany.",
 "Click the components to combine with it; click one again to leave it out.": "Kliknij komponenty do połączenia z nim; kliknij ponownie, aby pominąć.",
 "The component that takes the result": "Komponent, który przyjmuje wynik",

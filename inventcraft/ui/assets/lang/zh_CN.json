@@ -1,6 +1,18 @@
 {
 "name": "中文（简体）",
 "strings": {
+"InventCraft Part": "InventCraft 零件",
+"InventCraft Assembly": "InventCraft 装配",
+"InventCraft Drawing": "InventCraft 工程图",
+"InventCraft documents": "InventCraft 文档",
+"Everything InventCraft opens": "InventCraft 可打开的所有文件",
+"STEP and IGES, from other CAD systems": "STEP 和 IGES，来自其他 CAD 软件",
+"Meshes: STL, OBJ, 3MF": "网格：STL、OBJ、3MF",
+"All files": "所有文件",
+"PDF document": "PDF 文档",
+"SVG drawing": "SVG 图形",
+"PNG picture": "PNG 图片",
+"%s already exists. Replace it?": "%s 已存在。是否替换？",
 "Click the component to change.": "单击要更改的零部件。",
 "Click the components to combine with it; click one again to leave it out.": "单击要与其合并的零部件；再次单击可排除。",
 "The component that takes the result": "接收结果的零部件",

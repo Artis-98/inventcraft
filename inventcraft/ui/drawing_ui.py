@@ -2673,7 +2673,7 @@ class DrawingController(QtCore.QObject):
     def export_as(self, kind: str = "pdf", title: str = "",
                   native: str = "") -> bool:
         """Save a copy of the drawing as PDF, DXF, SVG or PNG, through
-        the file dialog with Options in it (which sheets, black lines,
+        the file dialog and its Options (which sheets, black lines,
         resolution).  With ``native``, the drawing's own type is offered
         first too, for Save As; choosing it returns False to say "save
         the drawing itself"."""

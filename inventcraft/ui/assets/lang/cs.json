@@ -1,6 +1,18 @@
 {
   "name": "Čeština",
   "strings": {
+"InventCraft Part": "Součást InventCraft",
+"InventCraft Assembly": "Sestava InventCraft",
+"InventCraft Drawing": "Výkres InventCraft",
+"InventCraft documents": "Dokumenty InventCraft",
+"Everything InventCraft opens": "Vše, co InventCraft otevře",
+"STEP and IGES, from other CAD systems": "STEP a IGES, z jiných CAD programů",
+"Meshes: STL, OBJ, 3MF": "Sítě: STL, OBJ, 3MF",
+"All files": "Všechny soubory",
+"PDF document": "Dokument PDF",
+"SVG drawing": "Výkres SVG",
+"PNG picture": "Obrázek PNG",
+"%s already exists. Replace it?": "%s už existuje. Nahradit?",
 "Click the component to change.": "Klepněte na komponentu, která se změní.",
 "Click the components to combine with it; click one again to leave it out.": "Klepněte na komponenty, které se s ní zkombinují; dalším klepnutím komponentu vynecháte.",
 "The component that takes the result": "Komponenta, která převezme výsledek",
