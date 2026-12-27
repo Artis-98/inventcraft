@@ -320,6 +320,8 @@ class Viewport(QtWidgets.QWidget):
     """Interactive 3D view."""
 
     selection_changed = QtCore.Signal()
+    # a plain click with nothing under it
+    empty_clicked = QtCore.Signal()
     # what the pointer has lit up on the model: (the sub-shape or None, the
     # occurrence it is on or -1), so the tree can light up its row too
     hover_changed = QtCore.Signal(object, int)
@@ -344,6 +346,8 @@ class Viewport(QtWidgets.QWidget):
     axis_drag_finished = QtCore.Signal(float)
     # dragging a component about in an assembly
     component_drag_started = QtCore.Signal(int)             # occurrence id
+    # the same one, once the mouse has really moved: a drag and no click
+    component_drag_begun = QtCore.Signal(int)
     component_drag_moved = QtCore.Signal(object)            # 3 world floats
     # where the cursor is during a drag, for a constrained part to follow
     # it exactly on the plane or axis it may move along (#29)
@@ -507,6 +511,7 @@ class Viewport(QtWidgets.QWidget):
         # plane of the screen, "rotate" spins it about the screen axes
         self.component_tool: Optional[str] = None
         self._component_drag: Optional[int] = None
+        self._component_pulled: Optional[int] = None
         # where the last right-click landed, so the menu can ask what is
         # there after the selection has been rebuilt out from under it
         self._menu_pos: Optional[QtCore.QPoint] = None
@@ -1654,6 +1659,14 @@ class Viewport(QtWidgets.QWidget):
                 ctx.AddOrRemoveSelected(ais, False)
             except Exception:
                 pass
+
+    def select_pressed(self) -> None:
+        """What the button went down on, selected as a click there selects
+        it, with no word of it: for a component picked up to be dragged."""
+        if self._ready:
+            self._detect(self._press_pos.x(), self._press_pos.y())
+            self.context.SelectDetected()
+            self.request_frame()
 
     def selected_component_shapes(self) -> List[Tuple[int, TopoDS_Shape]]:
         """(occurrence, picked sub-shape) for everything currently selected.
@@ -6561,6 +6574,9 @@ class Viewport(QtWidgets.QWidget):
                 # a click that has not really moved is still a click, so
                 # selecting a loose part does not nudge it
                 return
+            if self._component_pulled != self._component_drag:
+                self._component_pulled = self._component_drag
+                self.component_drag_begun.emit(self._component_drag)
             # the hover highlight is drawn where the part was, and would
             # stay hanging there while the part itself follows the cursor
             if self.context.HasDetected():
@@ -6749,15 +6765,19 @@ class Viewport(QtWidgets.QWidget):
             else:
                 # a click, not a drag: treat it as one
                 self._detect(pos.x(), pos.y())
+                empty = not self.context.HasDetected()
                 self.context.SelectDetected()
                 self.view.Redraw()
                 self.selection_changed.emit()
+                if empty and event.modifiers() == QtCore.Qt.NoModifier:
+                    self.empty_clicked.emit()
             self._button = QtCore.Qt.NoButton
             return
 
         if (event.button() == QtCore.Qt.LeftButton
                 and self._component_drag is not None):
             self._component_drag = None
+            self._component_pulled = None
             if self._free_drag and not moved:
                 # it never actually moved, so treat it as the selection
                 # click it was
@@ -6825,9 +6845,12 @@ class Viewport(QtWidgets.QWidget):
                           if event.modifiers() & QtCore.Qt.ControlModifier
                           else AIS_SelectionScheme.AIS_SelectionScheme_Replace)
                 self._detect(pos.x(), pos.y())
+                empty = not self.context.HasDetected()
                 self.context.SelectDetected(scheme)
                 self.view.Redraw()
                 self.selection_changed.emit()
+                if empty and event.modifiers() == QtCore.Qt.NoModifier:
+                    self.empty_clicked.emit()
         self._button = QtCore.Qt.NoButton
 
     _wheel_left = 0.0           # turned, but too little to zoom yet
