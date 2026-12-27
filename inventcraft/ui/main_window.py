@@ -548,6 +548,7 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.addWidget(self.stack, 1)
         layout.addWidget(self.doc_tabs, 0)
         self.setCentralWidget(centre)
+        self.setAcceptDrops(True)       # parts, from the Explorer
 
         self.doc_tabs.document_selected.connect(self._tab_selected)
         self.doc_tabs.close_requested.connect(self.close_key)
@@ -12043,6 +12044,43 @@ class MainWindow(QtWidgets.QMainWindow):
                                           self.ribbon.logo):
                 return _frame.HT_CAPTION
         return _frame.HT_CLIENT
+
+    # -- files dropped from the Explorer
+
+    def _files_to_place(self, mime) -> List[str]:
+        """The parts and assemblies among the files being dragged, where
+        an assembly is open to take them."""
+        if not mime.hasUrls() or self.in_part \
+                or self.assembly_ui.document is None:
+            return []
+        return [path for path in (u.toLocalFile() for u in mime.urls()
+                                  if u.isLocalFile())
+                if fileformat.type_for_path(path) in (
+                    fileformat.PART, fileformat.ASSEMBLY)]
+
+    def dragEnterEvent(self, event) -> None:            # noqa: N802
+        if self._files_to_place(event.mimeData()):
+            event.setDropAction(QtCore.Qt.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event) -> None:                 # noqa: N802
+        paths = self._files_to_place(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        event.setDropAction(QtCore.Qt.CopyAction)
+        event.accept()
+        view = self.viewport
+        at = view.mapFrom(self, event.position().toPoint())
+        spot = (at.x(), at.y()) if view.rect().contains(at) else None
+        self.activateWindow()
+        # once the Explorer has its answer: it waits for this to return
+        QtCore.QTimer.singleShot(
+            0, lambda: self.assembly_ui.place_files(paths, at=spot))
 
     def nativeEvent(self, event_type, message):
         if self._custom_frame:
