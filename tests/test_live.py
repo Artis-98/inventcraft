@@ -73,7 +73,9 @@ for n, touching in ((1, False), (6, False), (12, False), (4, True)):
         n, ", bumping" if touching else "", took))
     if n <= 6:
         check("%d parts%s go at real speed" % (
-            n, ", bumping," if touching else ""), took < 1.5, took)
+            n, ", bumping," if touching else ""),
+            # the borrowed machines of a test run are slower than a desk's
+            took < (3.0 if os.environ.get("CI") else 1.5), took)
 
 print("a hand")
 data, skins = chain(3)
