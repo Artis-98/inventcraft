@@ -46,6 +46,29 @@ check("  and no dash with nothing after it", button.toolTip() == "Ellipse",
 check("the start of a sketch still says which",
       "\n" in win.sketch_button.text(), win.sketch_button.text())
 
+print("the tip of a small button")
+from PySide6 import QtCore, QtGui                                   # noqa: E402
+from inventcraft.ui import ribbon                                    # noqa: E402
+
+small = ribbon.RibbonSmallButton("shell", "Shell", "Hollows a body")
+check("its name, a colon and what it does",
+      small.tip_text() == "Shell: Hollows a body", small.tip_text())
+said = []
+shown = QtWidgets.QToolTip.showText
+QtWidgets.QToolTip.showText = staticmethod(lambda *a: said.append(a[1]))
+app.sendEvent(small, QtGui.QHelpEvent(
+    QtCore.QEvent.ToolTip, QtCore.QPoint(3, 3), QtCore.QPoint(3, 3)))
+QtWidgets.QToolTip.showText = shown
+check("  that is what hovering shows", said == ["Shell: Hollows a body"],
+      said)
+check("a name with nothing to add is not said twice",
+      ribbon.RibbonSmallButton("box", "Box").tip_text() == "Box")
+check("nor one its words begin with", ribbon.RibbonSmallButton(
+    "box", "GD&T", "GD&T frames on a face").tip_text()
+    == "GD&T frames on a face")
+check("a list of variants says its own", button.tip_text() == "Ellipse",
+      button.tip_text())
+
 tab = win.ribbon.tab("Sketch")
 panel = tab.panel("Constrain")
 tab.resize(6000, tab.height())

@@ -374,6 +374,25 @@ class _LeftOut:
             self.left_out = on
             super().setVisible(self._wanted and not on)
 
+    def tip_text(self) -> str:
+        """What hovering says: the command's name, a colon and what it
+        does, as the words beside a small icon go when there is no room."""
+        name = " ".join(self.text().replace("&&", "&").split())
+        tip = self.toolTip()
+        if not name or not tip or getattr(self, "options", None) \
+                or tip.lower().startswith(name.lower()):
+            return tip
+        return "%s: %s" % (name, tip)
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        # put together here and not kept: name and words are translated
+        # each by itself, as they are about to be shown
+        if event.type() == QtCore.QEvent.ToolTip and self.toolTip():
+            QtWidgets.QToolTip.showText(event.globalPos(), self.tip_text(),
+                                        self)
+            return True
+        return super().event(event)
+
     def english(self) -> str:
         """The name it goes by in any language: its own, or for one with a
         list of variants the first of them."""
