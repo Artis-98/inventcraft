@@ -11,7 +11,7 @@ import harness  # noqa: E402,F401
 from PySide6 import QtWidgets  # noqa: E402
 
 from inventcraft.core import features as F  # noqa: E402
-from inventcraft.core import kernel, modelparams, sketch  # noqa: E402
+from inventcraft.core import kernel, modelparams, rescale, sketch  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
@@ -94,6 +94,8 @@ check("and keeps both angles of one that goes both",
       (again.extent, again.angle, again.angle2) == ("asymmetric", "90", "30"))
 check("both are parameters of the model", [row[0] for row in
       modelparams.feature_fields(made)] == ["angle", "angle2"])
+check("neither is a length, to grow when the part's units change",
+      not rescale.length_attrs("revolve"), rescale.length_attrs("revolve"))
 made.extent = "angle"
 check("the second only where it counts", [row[0] for row in
       modelparams.feature_fields(made)] == ["angle"])
