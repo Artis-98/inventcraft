@@ -453,7 +453,11 @@ class ReplaceFaceFeature(SurfaceStep):
     name: str = "Replace Face"
     faces: RefSet = _refs()
     tool_name: str = ""
+    # a fillet beside them is in the way, as in Inventor; False in a file
+    # from before it was, which keeps the shape it was saved with
+    fillets_stop: bool = True
 
+    FLAGS = (("fillets_stop", False),)
     PICKS = ("faces",)
     WORDS = ("tool_name",)
 
@@ -463,7 +467,7 @@ class ReplaceFaceFeature(SurfaceStep):
             if held in ctx.quilts:
                 raise self.fail("only the faces of a solid are replaced")
             tool = self.tool(ctx, held.shape)
-            if faceedit.rounded(held.shape, mine):
+            if self.fillets_stop and faceedit.rounded(held.shape, mine):
                 raise self.fail("a fillet runs into those faces: take it "
                                 "off first")
             try:

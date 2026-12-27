@@ -209,6 +209,18 @@ doc, step = on_plane("side rounded", (5, 5, 20), 30)
 check("a fillet beside it is refused, as in Inventor", bool(step.error),
       kernel.volume(doc.shape))
 
+print("a file from before, with a fillet beside the face replaced")
+doc, step = on_plane("side rounded", (5, 5, 20), 12)
+check("a new one is refused", bool(step.error), kernel.volume(doc.shape))
+saved = {k: v for k, v in step.field_dict().items() if k != "fillets_stop"}
+step.load_fields(saved)
+doc.rebuild()
+check("the old one keeps its shape", not step.error
+      and abs(kernel.volume(doc.shape) - 28800) < 0.01,
+      (step.error, kernel.volume(doc.shape)))
+step.load_fields(step.field_dict())
+check("and stays an old one when saved again", not step.fillets_stop)
+
 print("files, and a face pulled")
 doc, step = edited("pocket", WALL, dx="5")
 again = F.FEATURE_TYPES["direct"]()
