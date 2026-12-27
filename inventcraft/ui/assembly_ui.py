@@ -2577,9 +2577,17 @@ class AssemblyController(QtCore.QObject):
                 fileformat.patterns(fileformat.PART, fileformat.ASSEMBLY),
                 fileformat.type_filter(fileformat.PART),
                 fileformat.type_filter(fileformat.ASSEMBLY)))
-        if not paths:
-            return
+        self.place_files(paths, at_origin)
 
+    def place_files(self, paths: List[str], at_origin: bool = False,
+                    at=None) -> None:
+        """These files into the assembly: chosen in Place Component, or
+        dropped on the window, ``at`` the pixel of the view under them."""
+        doc = self.document
+        if doc is None or not paths:
+            return
+        self.take_over()
+        first = not doc.occurrences
         target = os.path.normcase(os.path.abspath(doc.path)) if doc.path else ""
         doc.push_undo()
         arrivals: List[Occurrence] = []
@@ -2608,7 +2616,9 @@ class AssemblyController(QtCore.QObject):
                 occurrence.grounded = True
         else:
             self._spread(arrivals)
-        report = self.rebuild(keep_camera=False)
+            if at is not None and not first:
+                self._bring_under(arrivals, at)
+        report = self.rebuild(keep_camera=at is not None and not first)
 
         self.host.status_message.setStyleSheet("")
         if at_origin:
@@ -2655,6 +2665,29 @@ class AssemblyController(QtCore.QObject):
         shift = theirs[3] + PLACE_GAP - ours[0]
         for occurrence in arrivals:
             occurrence.placement.position[0] += shift
+
+    def _bring_under(self, arrivals: List[Occurrence], at) -> None:
+        """Move new components, as they lie, so that the first of them has
+        its middle under a pixel of the view.  They slide along the pair of
+        axes the view looks at most squarely, and keep the third."""
+        ray = self.viewport.ray_at(*at)
+        lead = next((o for o in arrivals if o.shape is not None), None)
+        if ray is None or lead is None:
+            return
+        try:
+            b = kernel.bounding_box(lead.placed())
+        except Exception:                               # noqa: BLE001
+            return
+        middle = [(b[i] + b[i + 3]) / 2.0 for i in range(3)]
+        eye, way = ray
+        # from a corner all three are as square: the ground, then
+        across = max((2, 1, 0), key=lambda i: round(abs(way[i]), 3))
+        far = (middle[across] - eye[across]) / way[across]
+        shift = [0.0 if i == across else eye[i] + way[i] * far - middle[i]
+                 for i in range(3)]
+        for occurrence in arrivals:
+            for i in range(3):
+                occurrence.placement.position[i] += shift[i]
 
     def _spread(self, arrivals: List[Occurrence]) -> None:
         """Set new components down in a row rather than inside each other.
