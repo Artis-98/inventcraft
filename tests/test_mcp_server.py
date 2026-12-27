@@ -413,6 +413,15 @@ async def main():
                   and again.get("host_restarts") == 1, again)
             r = await session.call_tool("new_document", {})
             check("and works", not r.is_error)
+            # gone for a while when the next call comes, not just now
+            os.kill(again["pid"], 9)
+            await asyncio.sleep(1.5)
+            r = await session.call_tool("model_tree", {})
+            check("one that died between two calls is reported too",
+                  r.is_error and payload(r).get("kind") == "HOST_LOST",
+                  texts(r)[:1])
+            r = await session.call_tool("new_document", {})
+            check("and works again after it", not r.is_error)
 
 
 async def replays():
