@@ -22,7 +22,8 @@ from . import modelparams, units
 from .modelstates import PRIMARY
 
 # feature fields that are not lengths; every other expression field is one
-ANGLE_ATTRS = {"angle", "taper", "cs_angle", "tip", "rx", "ry", "rz"}
+ANGLE_ATTRS = {"angle", "angle2", "taper", "cs_angle", "tip",
+               "rx", "ry", "rz"}
 COUNT_ATTRS = {"count1", "count2"}
 
 
