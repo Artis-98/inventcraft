@@ -675,16 +675,33 @@ class FeatureDialog(QtWidgets.QDialog):
                          key=lambda r: self.doc.index_of(r["sketch_id"]))
             own = [r for r in regions
                    if r["sketch_id"] == newest["sketch_id"]]
-        best = max(own, key=lambda r: r.get("area", 0.0))
-        if not all(r is best or _in_hole_of(r, best) for r in own):
-            # Regions side by side: nothing is taken for you, as in
-            # Inventor.  Taking the biggest meant that clicking both halves
-            # of a rectangle split by a line dropped the half already taken,
-            # and only the other was extruded - whichever half happened to
-            # be the bigger, which is why it came and went (GitHub #55).
-            # A plate and the holes in it still get the plate.
+        # Every closed outline, less the holes in it.  Regions side by side,
+        # parted by a line: nothing is taken for you, as in Inventor.
+        # Taking the biggest meant that clicking both halves of a rectangle
+        # split by a line dropped the half already taken, and only the other
+        # was extruded - whichever half happened to be the bigger, which is
+        # why it came and went (GitHub #55).
+        try:
+            wanted = kernel.outline_regions(own, own[0]["sketch"])
+        except Exception:                               # noqa: BLE001
             return
-        self.on_profile_clicked(best["sketch_id"], best["centre"])
+        profiles = self.feature.profiles
+        for region in wanted:
+            profiles.add(region["sketch_id"], region["centre"])
+        # two so near that the click of one is the click of the other
+        if len(profiles) != len(wanted) or any(
+                profiles.contains(r["sketch_id"], r["centre"])
+                for r in own if not any(r is w for w in wanted)):
+            self._clear_profiles()
+            return
+        if wanted:
+            self.profiles.set_count(len(profiles), "profile")
+            self.host.refresh_profile_overlay()
+            self.preview()
+            self._profile_in()
+
+    def _profile_in(self) -> None:
+        """A profile was taken, by a click or for you: what comes next."""
 
     def _toggle_profile_pick(self, on: bool) -> None:
         if on:
@@ -2132,6 +2149,9 @@ class SweepDialog(FeatureDialog):
 
     def on_profile_clicked(self, sketch_id: int, centre) -> None:
         super().on_profile_clicked(sketch_id, centre)
+        self._profile_in()
+
+    def _profile_in(self) -> None:
         # the profile in, the path is what comes next, as in Inventor;
         # where only one sketch could be it, it is taken
         self._fill_path_sketches()
@@ -7735,22 +7755,3 @@ class SketchTextDialog(QtWidgets.QDialog):
                 "angle": float(self.angle.value()),
                 "bold": self.bold.isChecked(),
                 "italic": self.italic.isChecked()}
-
-
-def _in_hole_of(region, plate) -> bool:
-    """Whether a sketch region sits in a hole of another: inside its
-    outline but not part of it, as a circle drawn in a rectangle is."""
-    try:
-        from ..core import kernel
-        sketch = plate["sketch"]
-        box = kernel.bounding_box(plate["face"])
-        corners = [sketch.plane.to_2d((x, y, z))
-                   for x in (box[0], box[3]) for y in (box[1], box[4])
-                   for z in (box[2], box[5])]
-        us = [c[0] for c in corners]
-        vs = [c[1] for c in corners]
-        u, v = region["centre"]
-        return min(us) < u < max(us) and min(vs) < v < max(vs) \
-            and region.get("area", 0.0) < plate.get("area", 0.0)
-    except Exception:                                    # noqa: BLE001
-        return False
