@@ -46,6 +46,38 @@ check("  and no dash with nothing after it", button.toolTip() == "Ellipse",
 check("the start of a sketch still says which",
       "\n" in win.sketch_button.text(), win.sketch_button.text())
 
+print("the tip of a small button")
+from PySide6 import QtCore, QtGui                                   # noqa: E402
+from inventcraft.ui import ribbon                                    # noqa: E402
+
+small = ribbon.RibbonSmallButton("shell", "Shell", "Hollows a body")
+check("its name, a colon and what it does",
+      small.tip_text() == "Shell: Hollows a body", small.tip_text())
+said = []
+shown = QtWidgets.QToolTip.showText
+QtWidgets.QToolTip.showText = staticmethod(lambda *a: said.append(a[1]))
+app.sendEvent(small, QtGui.QHelpEvent(
+    QtCore.QEvent.ToolTip, QtCore.QPoint(3, 3), QtCore.QPoint(3, 3)))
+QtWidgets.QToolTip.showText = shown
+check("  hovering shows it, the name in bold",
+      len(said) == 1 and "<b>Shell</b>: Hollows a body" in said[0], said)
+long = ribbon.named_tip("Check Profile", "Check Profile: Find open ends "
+                        "and preview joins before adding constraints")
+label = QtWidgets.QLabel(long)
+label.setWordWrap(True)                 # as Qt's tips are with bold in them
+check("  on one line, however long",
+      label.heightForWidth(120) < 2 * label.fontMetrics().height(),
+      label.heightForWidth(120))
+check("  a sign in the words stays a sign", ribbon.named_tip(
+    "GD&T", "GD&T: <1 mm").count("<b>GD&amp;T</b>: &lt;1 mm") == 1)
+check("a name with nothing to add is not said twice",
+      ribbon.RibbonSmallButton("box", "Box").tip_text() == "Box")
+check("nor one its words begin with", ribbon.RibbonSmallButton(
+    "box", "GD&T", "GD&T frames on a face").tip_text()
+    == "GD&T frames on a face")
+check("a list of variants says its own", button.tip_text() == "Ellipse",
+      button.tip_text())
+
 tab = win.ribbon.tab("Sketch")
 panel = tab.panel("Constrain")
 tab.resize(6000, tab.height())

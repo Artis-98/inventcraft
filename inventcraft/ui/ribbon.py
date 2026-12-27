@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 import os
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -269,8 +270,9 @@ class _Squeezable:
             name = " ".join(self.text().split())
             tip = self.toolTip()
             text = name if not tip or tip == name else (
-                tip if name.lower() in tip.lower() else "%s - %s" % (name, tip))
-            QtWidgets.QToolTip.showText(event.globalPos(), text, self)
+                tip if name.lower() in tip.lower() else "%s: %s" % (name, tip))
+            QtWidgets.QToolTip.showText(event.globalPos(),
+                                        named_tip(name, text), self)
             return True
         return QtWidgets.QToolButton.event(self, event)
 
@@ -313,6 +315,17 @@ def repeat_last() -> bool:
         return False
     _LastCommand.button.click()
     return True
+
+
+def named_tip(name: str, text: str) -> str:
+    """A tip as it is shown: the command's name, where the tip begins with
+    it, in bold, and as wide as it was without: Qt folds a tip with bold in
+    it into a narrow column."""
+    if not name or text[:len(name)].lower() != name.lower():
+        return text
+    said, rest = text[:len(name)], text[len(name):]
+    return '<div style="white-space:pre"><b>%s</b>%s</div>' % (
+        html.escape(said), html.escape(rest).replace("\n", "<br>"))
 
 
 class _LeftOut:
@@ -374,6 +387,28 @@ class _LeftOut:
         if on != self.left_out:
             self.left_out = on
             super().setVisible(self._wanted and not on)
+
+    def tip_name(self) -> str:
+        return " ".join(self.text().replace("&&", "&").split())
+
+    def tip_text(self) -> str:
+        """What hovering says: the command's name, a colon and what it
+        does, as the words beside a small icon go when there is no room."""
+        name, tip = self.tip_name(), self.toolTip()
+        if not name or not tip or getattr(self, "options", None) \
+                or tip.lower().startswith(name.lower()):
+            return tip
+        return "%s: %s" % (name, tip)
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        # put together here and not kept: name and words are translated
+        # each by itself, as they are about to be shown
+        if event.type() == QtCore.QEvent.ToolTip and self.toolTip():
+            QtWidgets.QToolTip.showText(
+                event.globalPos(), named_tip(self.tip_name(),
+                                             self.tip_text()), self)
+            return True
+        return super().event(event)
 
     def english(self) -> str:
         """The name it goes by in any language: its own, or for one with a

@@ -29,7 +29,7 @@ from ..core import geometry
 from ..core import rules as core
 from ..core.features import CodeFeature
 from . import dialogs, icons
-from .theme import C
+from .theme import C, shown
 
 ROLE_ID = QtCore.Qt.UserRole + 1
 ROLE_KIND = QtCore.Qt.UserRole + 2
@@ -404,13 +404,13 @@ class PythonHighlighter(QtGui.QSyntaxHighlighter):
         ours = QtGui.QColor(C.sketch_picked).lighter(150).name()
         self.rules = [
             (re.compile(r"\b(%s)\b" % "|".join(keyword.kwlist)),
-             _format(C.sketch_free, bold=True)),
+             _format(shown(C.sketch_free), bold=True)),
             (re.compile(r"\b(%s)\b" % "|".join(sorted(set(names)))),
              _format(ours)),
             (re.compile(r"\b\d+(\.\d*)?([eE][-+]?\d+)?\b"),
              _format(C.warn)),
         ]
-        self.string = _format(C.sketch_dim)
+        self.string = _format(shown(C.sketch_dim))
         self.comment = _format(C.text_dim, italic=True)
 
     def highlightBlock(self, text: str) -> None:

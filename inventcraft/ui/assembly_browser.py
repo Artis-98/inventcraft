@@ -32,7 +32,24 @@ ROLE_ADAPTIVE = QtCore.Qt.UserRole + 5
 # motion, "free" when it can still move; a dot in front of its icon
 ROLE_FREEDOM = QtCore.Qt.UserRole + 6
 BADGE = 16
-DOT = 10
+DOT = 14
+# whether a component shows: its dot is an eye, struck through, while not
+ROLE_HIDDEN = QtCore.Qt.UserRole + 7
+
+
+def _paint_eye(painter, centre, colour, struck: bool) -> None:
+    painter.setPen(QtGui.QPen(colour, 1.3))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    x, y = centre.x(), centre.y()
+    lids = QtGui.QPainterPath(QtCore.QPointF(x - 6, y))
+    lids.quadTo(x, y - 7.5, x + 6, y)
+    lids.quadTo(x, y + 7.5, x - 6, y)
+    painter.drawPath(lids)
+    painter.setBrush(colour)
+    painter.drawEllipse(centre, 1.4, 1.4)
+    if struck:
+        painter.drawLine(QtCore.QPointF(x - 5, y + 5),
+                         QtCore.QPointF(x + 5, y - 5))
 
 
 def _badges(index) -> int:
@@ -55,7 +72,9 @@ class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
     """Inventor puts marks in front of a component's icon: a dot, filled
     when its constraints hold it completely and hollow while it can still
     move (GitHub #34), and a second icon on an adaptive part. The row is
-    drawn as usual, moved over, with the marks in the space left."""
+    drawn as usual, moved over, with the marks in the space left. With the
+    pointer on the row the dot is an eye, to click for hiding and showing
+    it, and it stays one, struck through, while the component is hidden."""
 
     def paint(self, painter, option, index) -> None:
         room = _badges(index)
@@ -73,7 +92,17 @@ class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
         rect = option.rect
         left = rect.left() + 1
         freedom = index.data(ROLE_FREEDOM)
-        if freedom in ("full", "free"):
+        hidden = bool(index.data(ROLE_HIDDEN))
+        over = freedom and index == QtCore.QModelIndex(
+            getattr(widget, "_over", QtCore.QModelIndex()))
+        if hidden or over:
+            painter.save()
+            painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
+            _paint_eye(painter, QtCore.QPointF(
+                left + DOT / 2.0, rect.center().y() + 0.5),
+                QtGui.QColor(C.text if over else C.text_dim), hidden)
+            painter.restore()
+        elif freedom in ("full", "free"):
             painter.save()
             painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
             colour = QtGui.QColor(C.text)
@@ -92,6 +121,17 @@ class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
         moved = QtWidgets.QStyleOptionViewItem(option)
         moved.rect = rect.adjusted(room, 0, 0, 0)
         super().paint(painter, moved, index)
+        if over and hasattr(widget, "pencil_rect"):
+            spot = widget.pencil_rect(index)
+            if not spot.isNull():
+                painter.save()
+                painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
+                painter.setPen(QtGui.QPen(QtGui.QColor(C.border_light)))
+                painter.setBrush(QtGui.QColor(C.panel_alt))
+                painter.drawRoundedRect(spot, 3, 3)
+                painter.restore()
+                icons.icon("edit", 14).paint(painter,
+                                             spot.adjusted(2, 1, -2, -1))
 
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)
@@ -144,6 +184,10 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     # a standard part from the library: open its size window again
     change_size_requested = QtCore.Signal(int)
     visibility_toggled = QtCore.Signal(int)
+    # the eye clicked, or Show All: which components, and shown or not
+    visibility_set = QtCore.Signal(object, bool)
+    # the assembly's own origin planes, all of them shown or not
+    planes_set = QtCore.Signal(bool)
     transparency_toggled = QtCore.Signal(int)
     reference_toggled = QtCore.Signal(int)
     weld_size_requested = QtCore.Signal(int)
@@ -395,6 +439,9 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         origin = QtWidgets.QTreeWidgetItem(root, [i18n.tr("Origin")])
         origin.setIcon(0, icons.icon("plane", 16))
         origin.setData(0, ROLE_KIND, "origin")
+        origin.setData(0, ROLE_FREEDOM, "eye")
+        origin.setData(0, ROLE_HIDDEN, all(
+            key in self.hidden_planes for _label, key in ORIGIN_PLANES))
         origin.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
         for label, key in ORIGIN_PLANES:
             label = i18n.tr(label)
@@ -402,7 +449,9 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             item.setIcon(0, icons.icon("plane", 16))
             item.setData(0, ROLE_KIND, "plane")
             item.setData(0, ROLE_ID, key)
+            item.setData(0, ROLE_FREEDOM, "eye")
             if key in self.hidden_planes:
+                item.setData(0, ROLE_HIDDEN, True)
                 item.setText(0, "%s   (hidden)" % label)
                 item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.tree_hidden)))
         for label, key, icon in ORIGIN_REST:
@@ -472,11 +521,14 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             item.setIcon(0, (icons.pinned if occurrence.grounded
                              else icons.icon)(self._icon_of(occurrence), 16))
             left = freedom.get(occurrence.id)
-            if occurrence.grounded and freedom:
-                # no dot, but its room kept so the icons line up
+            if occurrence.grounded or left is None:
+                # no dot, but its room kept for the eye, and so the icons
+                # line up
                 item.setData(0, ROLE_FREEDOM, "ground")
-            elif left is not None:
+            else:
                 item.setData(0, ROLE_FREEDOM, "full" if left == 0 else "free")
+            if not occurrence.visible:
+                item.setData(0, ROLE_HIDDEN, True)
             item.setData(0, ROLE_ID, occurrence.id)
             item.setData(0, ROLE_KIND, "occurrence")
             if any(link.adaptive and link.target == occurrence.id
@@ -570,6 +622,9 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
 
         self.select_occurrences(selected)
         self.verticalScrollBar().setValue(scroll)
+        if self.viewport().underMouse():
+            self._point_at(self.itemAt(self.viewport().mapFromGlobal(
+                QtGui.QCursor.pos())))
 
     def _work_row(self, root, doc, w) -> None:
         """One work plane, axis or point, at the top of the tree with the
@@ -608,6 +663,10 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         folder = QtWidgets.QTreeWidgetItem(item, [i18n.tr("Origin")])
         folder.setIcon(0, icons.icon("plane", 16))
         folder.setData(0, ROLE_KIND, "occurrence_origin")
+        folder.setData(0, ROLE_FREEDOM, "eye")
+        folder.setData(0, ROLE_HIDDEN, not any(
+            entry.startswith("%d:" % occurrence.id)
+            for entry in self.shown_origins))
         folder.setData(0, ROLE_ID, occurrence.id)
         folder.setForeground(0, QtGui.QBrush(QtGui.QColor(C.text_dim)))
         rows = [(label, key, "plane") for label, key in ORIGIN_PLANES]
@@ -619,6 +678,9 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             child.setData(0, ROLE_ID, key)
             child.setData(0, ROLE_OWNER, occurrence.id)
             shown = "%d:%s" % (occurrence.id, key) in self.shown_origins
+            if icon != "point":
+                child.setData(0, ROLE_FREEDOM, "eye")
+                child.setData(0, ROLE_HIDDEN, not shown)
             if not shown:
                 child.setForeground(0, QtGui.QBrush(QtGui.QColor(
                     C.text_dim)))
@@ -1285,6 +1347,7 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                                      str(item.data(0, ROLE_ID)))
 
     def _entered(self, item: QtWidgets.QTreeWidgetItem, _col: int) -> None:
+        self._point_at(item)
         kind = item.data(0, ROLE_KIND) if item is not None else None
         if kind == "occurrence":
             self._set_hovered(("occurrence", int(item.data(0, ROLE_ID)), 0))
@@ -1310,7 +1373,121 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             self._hovered = hovered
             self.hovered_changed.emit(*hovered)
 
+    # -- the eye in front of a row, the pencil at its end --------------------
+
+    _over = QtCore.QPersistentModelIndex()
+    PENCIL = 20
+
+    def _point_at(self, item) -> None:
+        """The row under the pointer, which shows what can be clicked."""
+        self._over = QtCore.QPersistentModelIndex(
+            self.indexFromItem(item) if item is not None
+            else QtCore.QModelIndex())
+        self.viewport().update()
+
+    def pencil_rect(self, index) -> QtCore.QRect:
+        """Where a component's pencil goes, at the right of what is in
+        sight of its row; none on the one being edited already."""
+        if index.data(ROLE_KIND) != "occurrence" \
+                or index.data(ROLE_ID) == self.active:
+            return QtCore.QRect()
+        row = self.visualRect(index)
+        return QtCore.QRect(self.viewport().width() - self.PENCIL - 2,
+                            row.top() + 1, self.PENCIL, row.height() - 2)
+
+    def pencil_at(self, at: QtCore.QPoint):
+        item = self.itemAt(at)
+        if item is None:
+            return None
+        return item if self.pencil_rect(
+            self.indexFromItem(item)).contains(at) else None
+
+    EYE_TIP = ("Click to hide or show. Without the pointer on it, a filled "
+               "dot is a component its constraints hold completely, a hollow "
+               "one can still move, and a grounded one has none.")
+
+    def eye_at(self, at: QtCore.QPoint):
+        """The row whose eye is at a point of the tree, or None."""
+        item = self.itemAt(at)
+        if item is None or not item.data(0, ROLE_FREEDOM):
+            return None
+        rect = self.visualItemRect(item)
+        rect.setWidth(DOT + 2)
+        return item if rect.contains(at) else None
+
+    def mousePressEvent(self, event) -> None:           # noqa: N802
+        at = event.position().toPoint()
+        left = event.button() == QtCore.Qt.LeftButton
+        item = self.eye_at(at) if left else None
+        pencil = self.pencil_at(at) if left and item is None else None
+        self._on_eye = item is not None or pencil is not None
+        if pencil is not None:
+            # once the click is over: the tree is made again by it
+            oid = int(pencil.data(0, ROLE_ID))
+            QtCore.QTimer.singleShot(
+                0, lambda: self.occurrence_activated.emit(oid))
+            return
+        if item is None:
+            super().mousePressEvent(event)
+            return
+        kind = item.data(0, ROLE_KIND)
+        hidden = bool(item.data(0, ROLE_HIDDEN))
+        if kind == "origin":
+            self.planes_set.emit(hidden)
+            return
+        if kind == "plane":
+            self.plane_visibility_toggled.emit(str(item.data(0, ROLE_ID)))
+            return
+        if kind == "occurrence_origin":
+            self.origin_visibility_toggled.emit(int(item.data(0, ROLE_ID)), "")
+            return
+        if kind == "origin_item":
+            self.origin_visibility_toggled.emit(
+                int(item.data(0, ROLE_OWNER)), str(item.data(0, ROLE_ID)))
+            return
+        # what is picked stays picked; the eye of one of several is for all
+        oid = int(item.data(0, ROLE_ID))
+        picked = self.selected_occurrence_ids()
+        self.visibility_set.emit(picked if oid in picked else [oid],
+                                 bool(item.data(0, ROLE_HIDDEN)))
+
+    def mouseMoveEvent(self, event) -> None:            # noqa: N802
+        if not getattr(self, "_on_eye", False):
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:         # noqa: N802
+        if getattr(self, "_on_eye", False):
+            self._on_eye = False
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:     # noqa: N802
+        # two quick clicks on the eye: off and on, and nothing opened
+        at = event.position().toPoint()
+        if self.eye_at(at) is not None:
+            self.mousePressEvent(event)
+            return
+        if self.pencil_at(at) is not None:
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def viewportEvent(self, event) -> bool:             # noqa: N802
+        if event.type() == QtCore.QEvent.ToolTip:
+            item = self.eye_at(event.pos())
+            tip = ""
+            if item is not None:
+                tip = self.EYE_TIP if item.data(0, ROLE_KIND) \
+                    == "occurrence" else "Click to hide or show"
+            elif self.pencil_at(event.pos()) is not None:
+                tip = "Edit in Place"
+            if tip:
+                QtWidgets.QToolTip.showText(event.globalPos(),
+                                            i18n.tr(tip), self)
+                return True
+        return super().viewportEvent(event)
+
     def leaveEvent(self, event) -> None:
+        self._point_at(None)
         self._set_hovered(("", 0, 0))
         super().leaveEvent(event)
 
@@ -1768,6 +1945,12 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             place = menu.addAction(icons.icon("place", 16),
                                    "Place Component...")
             place.triggered.connect(self.place_requested.emit)
+            if kind == "root":
+                hidden = [o.id for o in self._doc.occurrences
+                          if not o.visible]
+                every = menu.addAction("Show All Components")
+                every.triggered.connect(
+                    lambda: self.visibility_set.emit(hidden, True))
 
         show_tree_menu(menu, self, pos)
 
