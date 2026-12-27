@@ -1,6 +1,16 @@
 {
 "name": "Français",
 "strings": {
+"Find in Window": "Rechercher dans la fenêtre",
+"Repeat %s": "Répéter %s",
+"Copy File Path": "Copier le chemin du fichier",
+"Paste": "Coller",
+"Undo Isolate": "Annuler l'isolement",
+"Free Move": "Déplacement libre",
+"Free Rotate": "Rotation libre",
+"Fit Automatically": "Ajustement automatique",
+"Show Relationships": "Afficher les relations",
+"Find in Browser": "Rechercher dans le navigateur",
 "Click to hide or show": "Cliquez pour masquer ou afficher",
 "Show All Components": "Afficher tous les composants",
 "Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Cliquez pour masquer ou afficher. Sans le pointeur dessus, un point plein est un composant entièrement contraint, un point vide peut encore bouger, et un composant fixe n'en a pas.",

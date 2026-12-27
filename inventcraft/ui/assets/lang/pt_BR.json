@@ -1,6 +1,16 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Find in Window": "Localizar na janela",
+"Repeat %s": "Repetir %s",
+"Copy File Path": "Copiar caminho do arquivo",
+"Paste": "Colar",
+"Undo Isolate": "Desfazer isolar",
+"Free Move": "Movimento livre",
+"Free Rotate": "Rotação livre",
+"Fit Automatically": "Encaixe automático",
+"Show Relationships": "Mostrar relações",
+"Find in Browser": "Localizar no navegador",
 "Click to hide or show": "Clique para esconder ou mostrar",
 "Show All Components": "Mostrar todas as peças",
 "Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Clique para esconder ou mostrar. Sem o mouse em cima, a bolinha cheia é uma peça totalmente presa pelas restrições, a vazia ainda se move, e a fixa não tem bolinha.",

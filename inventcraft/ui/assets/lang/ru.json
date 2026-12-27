@@ -1,6 +1,16 @@
 {
 "name": "Русский",
 "strings": {
+"Find in Window": "Найти в окне",
+"Repeat %s": "Повторить: %s",
+"Copy File Path": "Копировать путь к файлу",
+"Paste": "Вставить",
+"Undo Isolate": "Отменить изоляцию",
+"Free Move": "Свободное перемещение",
+"Free Rotate": "Свободное вращение",
+"Fit Automatically": "Подогнать автоматически",
+"Show Relationships": "Показать зависимости",
+"Find in Browser": "Найти в браузере",
 "Click to hide or show": "Нажмите, чтобы скрыть или показать",
 "Show All Components": "Показать все компоненты",
 "Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Нажмите, чтобы скрыть или показать. Без указателя закрашенная точка означает полностью закреплённый зависимостями компонент, пустая ещё может двигаться, у неподвижного точки нет.",

@@ -1,6 +1,16 @@
 {
   "name": "Čeština",
   "strings": {
+"Find in Window": "Najít v okně",
+"Repeat %s": "Opakovat %s",
+"Copy File Path": "Kopírovat cestu k souboru",
+"Paste": "Vložit",
+"Undo Isolate": "Zrušit izolaci",
+"Free Move": "Volný přesun",
+"Free Rotate": "Volné otáčení",
+"Fit Automatically": "Usadit automaticky",
+"Show Relationships": "Zobrazit vztahy",
+"Find in Browser": "Najít v prohlížeči",
 "Click to hide or show": "Kliknutím skryjete nebo zobrazíte",
 "Show All Components": "Zobrazit všechny komponenty",
 "Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Kliknutím skryjete nebo zobrazíte. Bez ukazatele znamená plná tečka plně zavazbenou komponentu, prázdná se ještě může pohybovat a pevná tečku nemá.",

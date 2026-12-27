@@ -1,6 +1,16 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Find in Window": "在窗口中查找",
+"Repeat %s": "重复 %s",
+"Copy File Path": "复制文件路径",
+"Paste": "粘贴",
+"Undo Isolate": "取消隔离",
+"Free Move": "自由移动",
+"Free Rotate": "自由旋转",
+"Fit Automatically": "自动配合",
+"Show Relationships": "显示关系",
+"Find in Browser": "在浏览器中查找",
 "Click to hide or show": "单击可隐藏或显示",
 "Show All Components": "显示所有零部件",
 "Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "单击可隐藏或显示。指针不在其上时，实心点表示完全约束的零部件，空心点表示仍可移动，固定的零部件没有点。",
