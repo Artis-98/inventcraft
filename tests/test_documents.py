@@ -144,6 +144,24 @@ check("and it opens straight away", not win.on_start_page)
 check("it is a part", win.in_part)
 check("the tab says Part1.icpart",
       win.session.active.label == "Part1.icpart", win.session.active.label)
+win.new_document()
+pump()
+check("the next one is Part2, and saved as that",
+      win.session.active.label == "Part2.icpart"
+      and win.document.title == "Part2", win.session.active.label)
+win.close_entry(win.session.active)
+win.new_document()
+pump()
+check("a number is not used again, as in Inventor",
+      win.session.active.label == "Part3.icpart", win.session.active.label)
+win.close_entry(win.session.active)
+win.new_assembly()
+pump()
+check("assemblies count by themselves",
+      win.assembly.title == "Assembly1", win.assembly.title)
+win.close_entry(win.session.active)
+win.activate(win.session.documents[0])
+pump()
 check("a document tab does have a close button",
       win.doc_tabs.tabButton(1, QtWidgets.QTabBar.RightSide) is not None)
 

@@ -2567,7 +2567,7 @@ class DrawingDocument:
     def title(self) -> str:
         if self.path:
             return os.path.splitext(os.path.basename(self.path))[0]
-        return "Drawing1"
+        return "Drawing%d" % getattr(self, "untitled", 1)
 
     @property
     def base_dir(self) -> str:
