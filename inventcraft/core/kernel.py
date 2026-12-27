@@ -4239,6 +4239,62 @@ def depth_range(shape: TopoDS_Shape, origin: Sequence[float],
     return min(depths), max(depths)
 
 
+def turn_range(shape: TopoDS_Shape, origin: Sequence[float],
+               axis: Sequence[float], start: Sequence[float]
+               ) -> Tuple[float, float]:
+    """How far round an axis a shape's edges reach, in degrees from the
+    half plane that ``start`` points along, the least and the most."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    d = _unit3(axis)
+    along = sum(start[i] * d[i] for i in range(3))
+    u = _unit3([start[i] - along * d[i] for i in range(3)])
+    v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2],
+         d[0] * u[1] - d[1] * u[0]]
+    found = []
+    for edge in edges(shape):
+        curve = BRepAdaptor_Curve(edge)
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        for i in range(17):
+            p = curve.Value(a + (b - a) * i / 16.0)
+            r = (p.X() - origin[0], p.Y() - origin[1], p.Z() - origin[2])
+            x = sum(r[k] * u[k] for k in range(3))
+            y = sum(r[k] * v[k] for k in range(3))
+            if math.hypot(x, y) < 1e-5:
+                continue            # on the axis it is at every angle
+            angle = math.degrees(math.atan2(y, x)) % 360.0
+            found.append(0.0 if angle > 360.0 - 1e-3 else angle)
+    return (min(found), max(found)) if found else (0.0, 0.0)
+
+
+def disc(centre: Sequence[float], normal: Sequence[float],
+         radius: float) -> TopoDS_Face:
+    """A flat round face."""
+    from OCP.gp import gp_Ax2, gp_Circ
+    ring = BRepBuilderAPI_MakeEdge(gp_Circ(
+        gp_Ax2(pnt(centre), direction(normal)), float(radius))).Edge()
+    return BRepBuilderAPI_MakeFace(
+        BRepBuilderAPI_MakeWire(ring).Wire(), True).Face()
+
+
+def reach_along(shape: TopoDS_Shape, origin: Sequence[float],
+                way: Sequence[float]) -> Tuple[float, float]:
+    """(its nearest end, how deep it is where it is shallowest) for a bore
+    from a point along a direction: of the edges round its floor."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    d = _unit3(way)
+    depths = []
+    for edge in edges(shape):
+        curve = BRepAdaptor_Curve(edge)
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        depths.append([sum((q - o) * c for q, o, c in zip(
+            (p.X(), p.Y(), p.Z()), origin, d)) for p in (
+                curve.Value(a + (b - a) * i / 16.0) for i in range(17))])
+    every = [x for run in depths for x in run]
+    floor = [x for run in depths for x in run if min(run) > 1e-6]
+    return min(every, default=0.0), min(floor, default=max(
+        every, default=0.0))
+
+
 def split_pieces(shape: TopoDS_Shape, tools: Sequence[TopoDS_Shape]
                  ) -> List[TopoDS_Shape]:
     """The solids a shape falls into when faces cut it.  A face that does

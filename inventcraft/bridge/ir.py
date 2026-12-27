@@ -272,7 +272,8 @@ SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
 # default without a word: "engraved" raised the text it was to cut
 CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
-    "revolve": {"extent": ("angle", "symmetric", "asymmetric")},
+    "revolve": {"extent": ("angle", "symmetric", "asymmetric", "to",
+                           "to_next")},
     "hole": {"hole_type": ("simple", "counterbore", "countersink",
                            "spotface", "bearing",
                            "clearance", "tapped", "forming", "insert", "nut"),

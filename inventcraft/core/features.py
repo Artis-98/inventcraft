@@ -636,6 +636,36 @@ def _refuse(ctx: "BuildContext", feature: "Feature", why: str) -> None:
     ctx.log.append("%s: %s" % (feature.name, why))
 
 
+def _end_picked(ctx: "BuildContext", name: str, ref: RefSet,
+                plane_name: str, what: str):
+    """What a feature ends at, as picked: ("plane", plane, the flat face or
+    None for a plane by name), ("face", None, a curved face), ("point",
+    (x, y, z), None), or (None, None, None) for nothing."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_VERTEX
+    if len(ref):
+        found = (ref.resolve_all(ctx.shape)[0]
+                 if ctx.shape is not None else [])
+        if not found:
+            raise FeatureError("%s: the face or point it %s is gone"
+                               % (name, what))
+        shape = found[0]
+        if shape.ShapeType() == TopAbs_VERTEX:
+            p = BRep_Tool.Pnt_s(TopoDS.Vertex_s(shape))
+            return "point", (p.X(), p.Y(), p.Z()), None
+        plane = plane_from_face(shape)
+        if plane is not None:
+            return "plane", plane, shape
+        return "face", None, shape
+    if plane_name:
+        plane = ctx.planes.get(plane_name)
+        if plane is None:
+            raise FeatureError("%s: plane %s no longer exists"
+                               % (name, plane_name))
+        return "plane", plane, None
+    return None, None, None
+
+
 def _leaning(face: TopoDS_Shape, n: Sequence[float], run: float,
              taper: float):
     """(solid, how long, why it stopped) for a face run out ``run`` past
@@ -2115,9 +2145,6 @@ class ExtrudeFeature(Feature):
         """(kind, plane or point, face): ("plane", plane, the flat face or
         None for a plane by name), ("face", None, a curved face) or
         ("point", (x, y, z), None); (None, None, None) for nothing set."""
-        from OCP.BRep import BRep_Tool
-        from OCP.TopAbs import TopAbs_VERTEX
-
         held = getattr(ctx, "faces", None) or {}
         key = "__to" if what == "runs to" else "__from"
         if not len(ref) and plane_name == key and held.get(key) is not None:
@@ -2136,27 +2163,7 @@ class ExtrudeFeature(Feature):
             if plane is not None:
                 return "plane", plane, face
             return "face", None, face
-        if len(ref):
-            found = (ref.resolve_all(ctx.shape)[0]
-                     if ctx.shape is not None else [])
-            if not found:
-                raise FeatureError("%s: the face or point it %s is gone"
-                                   % (self.name, what))
-            shape = found[0]
-            if shape.ShapeType() == TopAbs_VERTEX:
-                p = BRep_Tool.Pnt_s(TopoDS.Vertex_s(shape))
-                return "point", (p.X(), p.Y(), p.Z()), None
-            plane = plane_from_face(shape)
-            if plane is not None:
-                return "plane", plane, shape
-            return "face", None, shape
-        if plane_name:
-            plane = ctx.planes.get(plane_name)
-            if plane is None:
-                raise FeatureError("%s: plane %s no longer exists"
-                                   % (self.name, plane_name))
-            return "plane", plane, None
-        return None, None, None
+        return _end_picked(ctx, self.name, ref, plane_name, what)
 
     def next_obstacles(self) -> Optional[TopoDS_Shape]:
         """The other parts To Next may stop at, as kept, or None."""
@@ -2916,9 +2923,13 @@ class RevolveFeature(Feature):
     # off in a file from before sizes that make no sense were refused
     strict: bool = True
     # angle: one way from the sketch; symmetric: half of it each way;
-    # asymmetric: that much one way and ``angle2`` the other
+    # asymmetric: that much one way and ``angle2`` the other; to: round to
+    # a face or a plane; to_next: round to whatever it meets first
     extent: str = "angle"
     angle2: str = "30"
+    to_plane: str = ""
+    to_ref: RefSet = field(default_factory=RefSet)
+    extend_face: bool = False
 
     def depends_on(self) -> List[int]:
         ids = self.profiles.sketch_ids()
@@ -2965,6 +2976,18 @@ class RevolveFeature(Feature):
         else:
             origin, axis_dir = (self._axis(sketch) if sketch is not None
                                 else (plane.origin, plane.xdir))
+        if self.extent in ("to", "to_next"):
+            if line is not None:
+                raise FeatureError("%s: an open line is turned by an angle; "
+                                   "pick a closed profile to run up to "
+                                   "something" % self.name)
+            try:
+                tool = self._until(ctx, profile, origin, axis_dir)
+            except KernelError as exc:
+                raise FeatureError("%s: %s" % (self.name, exc)) from exc
+            _apply_checked(ctx, self, tool, self.operation,
+                           name=self.body_name, targets=self.solids)
+            return
         if line is not None:
             try:
                 made = surfaces.turned_line(profile, origin, axis_dir, angle)
@@ -2999,6 +3022,63 @@ class RevolveFeature(Feature):
         _apply_checked(ctx, self, tool, self.operation, name=self.body_name,
                        targets=self.solids, tool_tags=tags)
 
+    def _until(self, ctx: BuildContext, profile: TopoDS_Shape,
+               origin: Sequence[float], axis_dir: Sequence[float]
+               ) -> TopoDS_Shape:
+        """Turned until it meets what it ends at: run nearly all the way
+        round, cut there, and the piece that starts at the sketch kept."""
+        removing = self.operation in (CUT, INTERSECT)
+        cutter = None
+        if self.extent == "to":
+            kind, plane, face = _end_picked(ctx, self.name, self.to_ref,
+                                            self.to_plane, "runs to")
+            if kind not in ("plane", "face"):
+                raise FeatureError("%s: pick the face or plane to revolve to"
+                                   % self.name)
+        elif ctx.shape is None:
+            raise FeatureError("%s: To Next needs a solid ahead for it to "
+                               "stop at" % self.name)
+        way = [-c for c in axis_dir] if self.reversed else list(axis_dir)
+        nearly = 359.9
+        kept: List[TopoDS_Shape] = []
+        for region in kernel.faces(profile) or [profile]:
+            whole = kernel.revolve(region, origin, way, nearly)
+            centre = kernel.shape_centre(region)
+            start = [centre[i] - origin[i] for i in range(3)]
+            if self.extent == "to_next":
+                pieces = kernel.explore(kernel.boolean(
+                    whole, ctx.shape, "intersect" if removing else "cut"),
+                    kernel.TopAbs_SOLID)
+            else:
+                if cutter is None:
+                    box = kernel.bounding_box(kernel.compound(
+                        [whole] + ([face] if face is not None else [])))
+                    size = 2.0 * math.dist(box[:3], box[3:]) + 10.0
+                    cutter = kernel.plane_face(
+                        whole, plane.origin, plane.normal) \
+                        if face is None else kernel.extended_face(
+                            face, size) if self.extend_face else face
+                pieces = kernel.split_pieces(whole, [cutter])
+            spans = [kernel.turn_range(p, origin, way, start)
+                     for p in pieces]
+            # a cut To Next goes through the first material it comes to
+            first = min((s[0] for s in spans), default=0.0) \
+                if removing and self.extent == "to_next" else 0.0
+            near = [p for p, (lo, hi) in zip(pieces, spans)
+                    if lo < first + 1e-3 and hi < nearly - 1e-3]
+            if not near and self.extent == "to_next":
+                raise FeatureError("%s: there is nothing that way for it to "
+                                   "stop at; try the other direction"
+                                   % self.name)
+            if not near:
+                raise FeatureError(
+                    "%s: turned that way it never meets what it runs to"
+                    % self.name if self.extend_face or face is None else
+                    "%s: the face does not cover the whole profile%s"
+                    % (self.name, "; tick Extend Face to run it out"))
+            kept += near
+        return kept[0] if len(kept) == 1 else kernel.fuse_all(kept)
+
     def _axis(self, sketch: Sketch) -> Tuple[Sequence[float], Sequence[float]]:
         plane = sketch.plane
         if self.axis == "entity" and self.axis_entity in sketch.entities:
@@ -3019,7 +3099,8 @@ class RevolveFeature(Feature):
         about = (self.axis[len(AXIS_PREFIX):]
                  if self.axis.startswith(AXIS_PREFIX) else self.axis)
         size = {"symmetric": "%s deg symmetric" % self.angle,
-                "asymmetric": "%s and %s deg" % (self.angle, self.angle2)
+                "asymmetric": "%s and %s deg" % (self.angle, self.angle2),
+                "to": "to a face", "to_next": "to the next face"
                 }.get(self.extent, "%s deg" % self.angle)
         return "%s: %s about %s, %s" % (self.name, size, about,
                                         self.output_summary())
@@ -3038,6 +3119,9 @@ class RevolveFeature(Feature):
             **({"extent": self.extent} if self.extent != "angle" else {}),
             **({"angle2": self.angle2} if self.extent == "asymmetric"
                else {}),
+            **({"to_plane": self.to_plane, "to_ref": self.to_ref.to_list(),
+                "extend_face": self.extend_face}
+               if self.extent == "to" else {}),
         }
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -3051,8 +3135,11 @@ class RevolveFeature(Feature):
         self.reversed = bool(data.get("reversed", False))
         self.strict = bool(data.get("strict", False))
         self.extent = data.get("extent") if data.get("extent") in (
-            "symmetric", "asymmetric") else "angle"
+            "symmetric", "asymmetric", "to", "to_next") else "angle"
         self.angle2 = str(data.get("angle2", "30"))
+        self.to_plane = str(data.get("to_plane") or "")
+        self.to_ref = RefSet.from_list(data.get("to_ref") or [])
+        self.extend_face = bool(data.get("extend_face", False))
 
 
 # how a coil's size is given, as Inventor's Coil Size tab: two of pitch,
@@ -3409,6 +3496,12 @@ class HoleFeature(Feature):
     one_way: bool = False
     # off in a file from before sizes that make no sense were refused
     strict: bool = True
+    # down to a face or a plane rather than a depth, when not through: its
+    # floor lies on it, whatever its slope or curve
+    up_to: bool = False
+    to_plane: str = ""
+    to_ref: RefSet = field(default_factory=RefSet)
+    extend_face: bool = False
     # the sketch points drilled, by id; none picked: every one it offers
     # unasked, its circles' centres and the points placed on their own
     points: List[int] = field(default_factory=list)
@@ -3467,6 +3560,8 @@ class HoleFeature(Feature):
                 # through, with its head over there
                 back = 0.0
             depth = reach + back
+        elif self.reaches():
+            depth, back = 0.0, 0.0      # each its own, below
         else:
             depth = seat[1] if seat is not None else                 ctx.evaluate(self.depth, "%s depth" % self.name)
             if depth <= 0:
@@ -3479,11 +3574,21 @@ class HoleFeature(Feature):
 
         tools = []
         in_air = 0
+        shallowest = None
         for c in centres:
             base = plane.to_3d(c.x, c.y)
+            bore = None
+            if self.reaches():
+                bore, depth, square = self._bore_to(ctx, base, drill,
+                                                    dia / 2.0)
+                shallowest = depth if shallowest is None \
+                    else min(shallowest, depth)
+                # as Inventor's: a drill's point only below a square floor
+                point = self._point(ctx, dia) if square else 0.0
             # a through hole starts well clear of the body on the near side
             start = tuple(base[i] - drill[i] * back for i in range(3))
-            tool = kernel.cylinder(dia / 2.0, depth, start, drill)
+            tool = bore if bore is not None else kernel.cylinder(
+                dia / 2.0, depth, start, drill)
             if point > 0:
                 tool = kernel.boolean(tool, kernel.cone(
                     dia / 2.0, 0.0, point,
@@ -3585,14 +3690,15 @@ class HoleFeature(Feature):
             if thread <= 0:
                 raise FeatureError("%s: thread depth must be positive"
                                    % self.name)
-            if not self.through and thread > depth + 1e-6:
+            if not self.through and thread > (
+                    depth if shallowest is None else shallowest) + 1e-6:
                 raise FeatureError("%s: the thread is deeper than its hole"
                                    % self.name)
         cuts = _apply_checked(ctx, self, combined, CUT, targets=targets,
                               tool_tags=tags)
         if in_air and cuts:
-            what = {"counterbore": "counterbore", "countersink":
-                    "countersink"}.get(self.hole_type, "recess")
+            what = self.hole_type if self.hole_type in (
+                "counterbore", "countersink", "spotface") else "recess"
             ctx.log.append(
                 "%s: the %s%s cut%s nothing, there is no material where it "
                 "goes; flip drills from the other side" % (
@@ -3609,6 +3715,33 @@ class HoleFeature(Feature):
                         dia / 2.0, pitch, thread)
                     if m is not None:
                         self.marks.append(m.to_list())
+
+    def reaches(self) -> bool:
+        """Whether it goes down to a face rather than a depth; a bearing's
+        pocket is as deep as the bearing."""
+        return self.up_to and not self.through and \
+            self.hole_type != "bearing"
+
+    def _bore_to(self, ctx: BuildContext, base, drill, radius: float):
+        """(the bore, how deep it is at its shallowest, whether its floor is
+        square to it) for a hole down to a face or a plane."""
+        kind, plane, _face = _end_picked(ctx, self.name, self.to_ref,
+                                         self.to_plane, "runs to")
+        if kind not in ("plane", "face"):
+            raise FeatureError("%s: pick the face or plane to drill to"
+                               % self.name)
+        runner = ExtrudeFeature()
+        runner.name, runner.to_plane = self.name, self.to_plane
+        runner.to_ref, runner.extend_face = self.to_ref, self.extend_face
+        bore = runner._to(ctx, kernel.disc(base, drill, radius), drill, 0.0)
+        near, far = kernel.reach_along(bore, base, drill)
+        if near < -1e-6:
+            raise FeatureError("%s: the face it runs to is behind it; flip "
+                               "drills from the other side" % self.name)
+        square = kind == "plane" and abs(abs(sum(
+            a * b for a, b in zip(_unit(plane.normal), _unit(drill))))
+            - 1.0) < 1e-9
+        return bore, far, square
 
     def _in_air(self, body, head, base, drill, radius: float,
                 ctx: BuildContext) -> bool:
@@ -3711,7 +3844,8 @@ class HoleFeature(Feature):
             return 0.0
 
     def summary(self) -> str:
-        depth = "through" if self.through else self.depth
+        depth = "through" if self.through else "to a face" \
+            if self.reaches() else self.depth
         if self.hole_type in _SCREW_TYPES:
             from . import holes
             return "%s: %s %s, %s%s" % (
@@ -3743,6 +3877,9 @@ class HoleFeature(Feature):
             **({"aims": self.aims} if self.aims != "box" else {}),
             **({"one_way": True} if self.one_way else {}),
             **({"strict": True} if self.strict else {}),
+            **({"up_to": True, "to_plane": self.to_plane,
+                "to_ref": self.to_ref.to_list(),
+                "extend_face": self.extend_face} if self.up_to else {}),
             **({"marks": [list(m) for m in self.marks]}
                if self.marks else {}),
         }
@@ -3771,6 +3908,10 @@ class HoleFeature(Feature):
         self.aims = str(data.get("aims") or "box")
         self.one_way = bool(data.get("one_way", False))
         self.strict = bool(data.get("strict", False))
+        self.up_to = bool(data.get("up_to", False))
+        self.to_plane = str(data.get("to_plane") or "")
+        self.to_ref = RefSet.from_list(data.get("to_ref") or [])
+        self.extend_face = bool(data.get("extend_face", False))
         self.marks = [[float(c) for c in m] for m in data.get("marks") or []]
 
 
