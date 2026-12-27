@@ -1,6 +1,16 @@
 {
 "name": "日本語",
 "strings": {
+"Click the component to change.": "変更するコンポーネントをクリックします。",
+"Click the components to combine with it; click one again to leave it out.": "組み合わせるコンポーネントをクリックします。もう一度クリックすると外れます。",
+"The component that takes the result": "結果を受け取るコンポーネント",
+"The components combined with the base": "ベースと組み合わせるコンポーネント",
+"Click a component": "コンポーネントをクリック",
+"The base's own file is changed, everywhere it is used: a Derive in its tree, which follows the other component. Cutout For cuts in this assembly alone.": "ベースのファイル自体が、使用箇所すべてで変わります。そのツリーに、相手に追従する派生が入ります。切り抜きはこのアセンブリ内だけです。",
+"Cut a part out of another, join them, or keep where they meet, without opening either: a mould's cavity in its block": "部品を開かずに、別の部品から切り取り、結合、または交差部分を残します。金型ブロックのキャビティなど",
+"Combine needs two parts.": "結合には部品が2つ必要です。",
+"Only parts can be combined, not an assembly.": "結合できるのは部品だけで、アセンブリはできません。",
+"Pick the component to change, and what to combine with it.": "変更するコンポーネントと組み合わせる相手を選択してください。",
 "Derive": "派生",
 "Another part's body in this one, following it: a cavity out of a mould's block, with its shrinkage": "別の部品のボディをこの部品に取り込み、追従させます。収縮を含む金型ブロックのキャビティなど",
 "Scale factor": "尺度係数",

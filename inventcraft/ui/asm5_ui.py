@@ -838,6 +838,8 @@ class AssemblyTools:
         self.controller = controller
         self.host = controller.host
         self._playing: Optional[QtCore.QTimer] = None
+        from .combine_ui import Combined
+        self.combined = Combined()
 
     @property
     def doc(self):
@@ -986,6 +988,43 @@ class AssemblyTools:
     def hole(self):
         return None if self.doc is None else self._open(
             HoleDialog(self, self.selected()))
+
+    def combine(self):
+        if self.doc is None or len(self.doc.occurrences) < 2:
+            self.say("Combine needs two parts.")
+            return None
+        from .combine_ui import AssemblyCombineDialog
+        return self._open(AssemblyCombineDialog(self, self.selected()))
+
+    def combine_parts(self, base: int, ids: Sequence[int], operation: str,
+                      scale: str = "1", about: str = "origin"):
+        """One component changed by others, in its own part."""
+        from ..core import derive
+        doc, host = self.doc, self.host
+        target = doc.occurrence(base)
+        sources = [doc.occurrence(i) for i in ids]
+        if target is None or not sources or None in sources:
+            raise ValueError("Pick the component to change, and what to "
+                             "combine with it.")
+        for source in sources:
+            path = doc.component_path(source)
+            why = derive.refusal(doc, source, target,
+                                 host._live_document(path) if path else None)
+            if why:
+                raise ValueError(why)
+        part = host._in_place_document(doc.component_path(target))
+        doc.push_undo()
+        try:
+            made = derive.combine(doc, part, target, sources, operation,
+                                  scale, about)
+        except Exception:
+            doc.drop_undo()
+            raise
+        for link, feature in made:
+            self.combined.add(doc, link, part, feature)
+        self.rebuilt("%s changed: it follows what it was combined with."
+                     % target.label)
+        return [feature for _link, feature in made]
 
     def cutout(self):
         ids = self._need(1, "Cutout For")

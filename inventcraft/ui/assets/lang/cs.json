@@ -1,6 +1,16 @@
 {
   "name": "Čeština",
   "strings": {
+"Click the component to change.": "Klepněte na komponentu, která se změní.",
+"Click the components to combine with it; click one again to leave it out.": "Klepněte na komponenty, které se s ní zkombinují; dalším klepnutím komponentu vynecháte.",
+"The component that takes the result": "Komponenta, která převezme výsledek",
+"The components combined with the base": "Komponenty zkombinované se základem",
+"Click a component": "Klepněte na komponentu",
+"The base's own file is changed, everywhere it is used: a Derive in its tree, which follows the other component. Cutout For cuts in this assembly alone.": "Změní se soubor základu všude, kde je použit: Odvodit v jeho stromu, které sleduje druhou komponentu. Výřez pro komponentu řeže jen v této sestavě.",
+"Cut a part out of another, join them, or keep where they meet, without opening either: a mould's cavity in its block": "Vyřízne součást z jiné, spojí je nebo ponechá průnik, bez otevření: dutina formy v bloku",
+"Combine needs two parts.": "Kombinovat vyžaduje dvě součásti.",
+"Only parts can be combined, not an assembly.": "Kombinovat lze jen součásti, ne sestavu.",
+"Pick the component to change, and what to combine with it.": "Vyberte komponentu ke změně a co s ní zkombinovat.",
 "Derive": "Odvodit",
 "Another part's body in this one, following it: a cavity out of a mould's block, with its shrinkage": "Těleso jiné součásti v této, které ji sleduje: dutina v bloku formy i se smrštěním",
 "Scale factor": "Měřítko",

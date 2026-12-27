@@ -1,6 +1,16 @@
 {
 "name": "Español",
 "strings": {
+"Click the component to change.": "Haga clic en el componente que se modificará.",
+"Click the components to combine with it; click one again to leave it out.": "Haga clic en los componentes que se combinarán con él; haga clic otra vez en uno para quitarlo.",
+"The component that takes the result": "El componente que recibe el resultado",
+"The components combined with the base": "Los componentes combinados con la base",
+"Click a component": "Haga clic en un componente",
+"The base's own file is changed, everywhere it is used: a Derive in its tree, which follows the other component. Cutout For cuts in this assembly alone.": "Se modifica el archivo de la base, en todos los lugares donde se usa: un Derivar en su árbol, que sigue al otro componente. El recorte para componente solo corta en este ensamblaje.",
+"Cut a part out of another, join them, or keep where they meet, without opening either: a mould's cavity in its block": "Corta una pieza de otra, las une o conserva donde se encuentran, sin abrir ninguna: la cavidad de un molde en su bloque",
+"Combine needs two parts.": "Combinar necesita dos piezas.",
+"Only parts can be combined, not an assembly.": "Solo se pueden combinar piezas, no un ensamblaje.",
+"Pick the component to change, and what to combine with it.": "Elija el componente que se modificará y con qué combinarlo.",
 "Derive": "Derivar",
 "Another part's body in this one, following it: a cavity out of a mould's block, with its shrinkage": "El cuerpo de otra pieza dentro de esta, siguiéndola: la cavidad en el bloque de un molde, con su contracción",
 "Scale factor": "Factor de escala",
