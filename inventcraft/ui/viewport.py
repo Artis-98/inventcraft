@@ -4806,9 +4806,10 @@ class Viewport(QtWidgets.QWidget):
         ais.SetWidth(4.0)
         drawer = ais.Attributes()
         drawer.SetFaceBoundaryDraw(False)
-        if shape.ShapeType() == TopAbs_FACE or (
-                shape.ShapeType() == TopAbs_COMPOUND and kernel.faces(shape)
-                and not kernel.solids(shape)):
+        filled = shape.ShapeType() == TopAbs_FACE or (
+            shape.ShapeType() == TopAbs_COMPOUND and bool(kernel.faces(shape))
+            and not kernel.solids(shape))
+        if filled:
             ais.SetDisplayMode(1)
             ais.SetTransparency(0.25)
             try:
@@ -4817,7 +4818,10 @@ class Viewport(QtWidgets.QWidget):
                     Aspect_PolygonOffsetMode.Aspect_POM_Fill, -2.0, -2.0)
             except Exception:
                 pass
-        return self._add(ais, preview, Graphic3d_ZLayerId_Top)
+        # what is marked infinite is drawn as its outline only, so a face
+        # is not: it lies on the model, and changes nothing for Fit All
+        return self._add(ais, preview, Graphic3d_ZLayerId_Top,
+                         fittable=filled)
 
     def draw_point(self, p: Sequence[float], colour: str, size: float = 3.0,
                    preview: bool = False,

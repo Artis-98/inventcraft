@@ -335,7 +335,6 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.cancel_button = QtWidgets.QPushButton("Cancel")
         self.apply_button = QtWidgets.QPushButton("Add, then next")
         self.apply_button.setToolTip(again)
-        self.apply_button.setVisible(self.is_new)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addWidget(self.apply_button)
         buttons.addStretch(1)
@@ -344,6 +343,8 @@ class ConstraintDialog(QtWidgets.QDialog):
         for b in (self.ok_button, self.cancel_button, self.apply_button):
             b.setAutoDefault(b is self.ok_button)
         root.addLayout(buttons)
+        # once it is in the window, or it is shown as one of its own
+        self.apply_button.setVisible(self.is_new)
 
         self.apply_button.clicked.connect(self.apply_and_continue)
         self.ok_button.clicked.connect(self.commit)
