@@ -379,7 +379,7 @@ def _hole(feature, names, scope) -> Optional[Plan]:
     if kind == "shoulder" and (spot or feature.hole_type == "counterbore"):
         return _field(feature, "cb_depth", "Spotface depth" if spot
                       else "Counterbore depth", -1.0, scope)
-    if kind == "floor" and not feature.through:
+    if kind == "floor" and not feature.through and not feature.reaches():
         return _field(feature, "depth", "Depth", -1.0, scope)
     return None
 

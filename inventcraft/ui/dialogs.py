@@ -1599,7 +1599,8 @@ class RevolveDialog(FeatureDialog):
         ("Output", (("Boolean", "operation"), ("Body Name", "body_name"),
                     ("Solids", "solids"))),
         ("Behavior", (("Direction", "direction"),
-                      ("Angle A", "angle_row"), ("Angle B", "angle2"))),
+                      ("Angle A", "angle_row"), ("Angle B", "angle2"),
+                      (None, "extend_face"))),
     )
     DIRECTIONS = [
         ("default", "dir_default", "Default"),
@@ -1654,6 +1655,9 @@ class RevolveDialog(FeatureDialog):
         line.setSpacing(4)
         line.addWidget(self.angle, 1)
         line.addWidget(self.full)
+        self.end_buttons = {}
+        if self.BOTH_WAYS:          # a coil, which has them not, has no ends
+            self._build_ends(line, option_button)
         self.form.add("Angle A", self.angle_row)
 
         self.angle2 = self.expression(self.feature.angle2, "deg")
@@ -1662,6 +1666,56 @@ class RevolveDialog(FeatureDialog):
         self.bind(self.direction)
         self.direction.changed.connect(self._way_changed)
         self.form.add("Direction", self.direction)
+
+    def _build_ends(self, line, option_button) -> None:
+        """Inventor's To and To Next, beside Full: one pressed takes the
+        angle's place, pressed again it is an angle."""
+        self.to_end = EndField(self, self.feature.to_plane, blank="Select")
+        self.to_end.changed.connect(self.preview)
+        line.insertWidget(1, self.to_end, 1)
+        for key, sign, tip in (
+                ("to", "pp_to", "To: round to a face or a plane"),
+                ("to_next", "pp_next",
+                 "To Next: round to the next face it meets")):
+            button = option_button(sign, tip)
+            button.clicked.connect(lambda on, k=key: self._end_pressed(
+                k if on else ""))
+            self.end_buttons[key] = button
+            line.addWidget(button)
+        self.extend_face = QtWidgets.QCheckBox("Extend Face")
+        self.extend_face.setToolTip(
+            "A picked face that stops short of the profile runs on past its "
+            "edges, the whole of its surface")
+        self.bind(self.extend_face)
+        self.form.add("", self.extend_face)
+
+    def _end(self) -> str:
+        return next((k for k, b in self.end_buttons.items()
+                     if b.isChecked()), "")
+
+    def _end_pressed(self, end: str) -> None:
+        self._show_end(end)
+        # the face it runs to is what is wanted next
+        if end == "to" and not self.to_end.is_set():
+            self.to_end.pick.set_picking(True)
+        self.preview()
+
+    def _show_end(self, end: str) -> None:
+        """Only what that end needs, as Inventor's panel changes with it."""
+        for key, button in self.end_buttons.items():
+            button.setChecked(key == end)
+        if end and self.full.isChecked():
+            self.full.setChecked(False)
+        for key, _icon, _tip in self.BOTH_WAYS:
+            self.direction._buttons[key].setEnabled(not end)
+        if end and self.direction.value() in ("symmetric", "asymmetric"):
+            self.direction.set_value("default")
+            self.form.set_visible(self.angle2, False)
+        self.angle.setVisible(end != "to")
+        self.angle.setEnabled(not end and not self.full.isChecked())
+        self.full.setEnabled(not end)
+        self.to_end.setVisible(end == "to")
+        self.form.set_visible(self.extend_face, end == "to")
 
     def _way_changed(self, way: str) -> None:
         # all the way round there is no other side to go to
@@ -1810,6 +1864,11 @@ class RevolveDialog(FeatureDialog):
         self.angle2.set_text(self.feature.angle2)
         self.form.set_visible(self.angle2,
                               self.feature.extent == "asymmetric")
+        if self.end_buttons:
+            self.to_end.set_value(self.feature.to_plane, self.feature.to_ref)
+            self.extend_face.setChecked(self.feature.extend_face)
+            self._show_end(self.feature.extent if self.feature.extent in
+                           self.end_buttons else "")
         self._name_axis()
         self.axis.activated.connect(
             lambda _i: setattr(self, "_axis_chosen", True))
@@ -1829,6 +1888,11 @@ class RevolveDialog(FeatureDialog):
             self.feature.reversed = way == "flipped"
         self.feature.extent = way if both else "angle"
         self.feature.angle2 = self.angle2.text()
+        if self.end_buttons:
+            self.feature.extent = self._end() or self.feature.extent
+            self.feature.to_plane = self.to_end.name
+            self.feature.to_ref = self.to_end.ref
+            self.feature.extend_face = self.extend_face.isChecked()
 
 
 class CoilDialog(RevolveDialog):
@@ -2259,7 +2323,8 @@ class HoleDialog(FeatureDialog):
                       ("Fit", "fit"), ("Lead-in", "lead_in"))),
         ("Behavior", (("Termination", "termination"),
                       ("Direction", "direction"), ("Diameter", "diameter"),
-                      ("Depth", "depth"), ("Drill Point", "point_row"),
+                      ("Depth", "depth"), ("To", "to_end"),
+                      (None, "extend_face"), ("Drill Point", "point_row"),
                       ("Point Angle", "tip"),
                       ("Thread Depth", "thread_depth"),
                       ("Seat Diameter", "cb_diameter"),
@@ -2385,10 +2450,20 @@ class HoleDialog(FeatureDialog):
         self.through.hide()
         self.termination = SegmentedControl([
             ("distance", "pp_distance", "Distance"),
-            ("through", "pp_through", "Through All")])
-        self.termination.changed.connect(
-            lambda key: self.through.setChecked(key == "through"))
+            ("through", "pp_through", "Through All"),
+            ("to", "pp_to", "To: down to a face or a plane")])
+        self._up_to = False
+        self.termination.changed.connect(self._end_pressed)
         self.form.add("Termination", self.termination)
+        self.to_end = EndField(self, self.feature.to_plane, blank="Select")
+        self.to_end.changed.connect(self.preview)
+        self.form.add("To", self.to_end)
+        self.extend_face = QtWidgets.QCheckBox("Extend Face")
+        self.extend_face.setToolTip(
+            "A picked face that stops short of the hole runs on past its "
+            "edges, the whole of its surface")
+        self.bind(self.extend_face)
+        self.form.add("", self.extend_face)
 
         self.depth = self.expression(self.feature.depth)
         self.form.add("Depth", self.depth)
@@ -2437,6 +2512,15 @@ class HoleDialog(FeatureDialog):
         self.kind.currentIndexChanged.connect(self._sync_enabled)
         self.through.toggled.connect(self._sync_enabled)
 
+    def _end_pressed(self, key: str) -> None:
+        self._up_to = key == "to"
+        self.through.setChecked(key == "through")
+        self._sync_enabled()
+        # the face it goes down to is what is wanted next
+        if self._up_to and not self.to_end.is_set():
+            self.to_end.pick.set_picking(True)
+        self.preview()
+
     def _kind_pressed(self) -> None:
         hole, seat = self.hole_row.value(), self.seat_row.value()
         self.kind.setCurrentIndex(self.kind.findData(
@@ -2454,7 +2538,11 @@ class HoleDialog(FeatureDialog):
         through = self.through.isChecked()
         from ..core.features import FLAT_HOLES
         pointed = not through and kind not in FLAT_HOLES
-        self.termination.set_value("through" if through else "distance")
+        # a bearing's pocket is as deep as the bearing
+        reaching = self._up_to and not through and not seat
+        self.termination._buttons["to"].setEnabled(not seat)
+        self.termination.set_value("through" if through else
+                                   "to" if reaching else "distance")
         # both ways is only for one that goes right through
         self.direction._buttons["symmetric"].setEnabled(through)
         if not through and self.direction.value() == "symmetric":
@@ -2470,7 +2558,8 @@ class HoleDialog(FeatureDialog):
                 (self.bridge_layer, kind in ("counterbore", "insert",
                                              "nut")),
                 (self.diameter, not seat and not screw),
-                (self.depth, not self.through.isChecked() and not seat),
+                (self.depth, not through and not seat and not reaching),
+                (self.to_end, reaching), (self.extend_face, reaching),
                 (self.cb_diameter, kind in self.SEATS),
                 (self.cb_depth, kind in ("counterbore", "spotface")),
                 (self.point_row, pointed),
@@ -2662,6 +2751,9 @@ class HoleDialog(FeatureDialog):
         self.diameter.set_text(self.feature.diameter)
         self.depth.set_text(self.feature.depth)
         self.through.setChecked(self.feature.through)
+        self._up_to = self.feature.up_to and not self.feature.through
+        self.to_end.set_value(self.feature.to_plane, self.feature.to_ref)
+        self.extend_face.setChecked(self.feature.extend_face)
         self.cb_diameter.set_text(self.feature.cb_diameter)
         self.cb_depth.set_text(self.feature.cb_depth)
         self.cs_angle.set_text(self.feature.cs_angle)
@@ -2713,6 +2805,10 @@ class HoleDialog(FeatureDialog):
         self.feature.diameter = self.diameter.text()
         self.feature.depth = self.depth.text()
         self.feature.through = self.through.isChecked()
+        self.feature.up_to = self._up_to and not self.feature.through
+        self.feature.to_plane = self.to_end.name
+        self.feature.to_ref = self.to_end.ref
+        self.feature.extend_face = self.extend_face.isChecked()
         self.feature.cb_diameter = self.cb_diameter.text()
         self.feature.cb_depth = self.cb_depth.text()
         self.feature.cs_angle = self.cs_angle.text()

@@ -116,6 +116,8 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         if getattr(feature, "fit", "0") not in ("0", ""):
             out.append(("fit", "Fit", LENGTH))
         return out
+    if kind == "revolve" and feature.extent in ("to", "to_next"):
+        return []
     if kind == "revolve":
         return [("angle", "Angle", ANGLE)] + (
             [("angle2", "Angle B", ANGLE)]
@@ -133,8 +135,9 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
             return [("fit", "Fit", LENGTH), ("lead_in", "Lead-in", LENGTH)]
         if feature.hole_type in ("clearance", "tapped", "forming",
                                  "insert", "nut"):
-            out = [] if feature.through else [("depth", "Depth", LENGTH)]
-            if out and feature.tip.strip() and \
+            out = [] if feature.through or feature.reaches() \
+                else [("depth", "Depth", LENGTH)]
+            if not feature.through and feature.tip.strip() and \
                     feature.hole_type not in ("insert", "nut"):
                 out.append(("tip", "Drill point", ANGLE))
             if feature.hole_type == "tapped" and \
@@ -145,7 +148,8 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
             return out
         out = [("diameter", "Diameter", LENGTH)]
         if not feature.through:
-            out.append(("depth", "Depth", LENGTH))
+            if not feature.reaches():
+                out.append(("depth", "Depth", LENGTH))
             if feature.tip.strip():
                 out.append(("tip", "Drill point", ANGLE))
         if feature.hole_type == "spotface":
