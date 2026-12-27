@@ -1,6 +1,12 @@
 {
 "name": "Français",
 "strings": {
+"Follow Path": "Suivre la trajectoire",
+"Fixed, parallel to the profile": "Fixe, parallèle au profil",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Si le profil tourne avec la trajectoire ou garde l'orientation du dessin",
+"How much the sides open along the path; below 0 they close": "De combien les côtés s'ouvrent le long de la trajectoire ; en dessous de 0, ils se referment",
+"Twist Angle": "Angle de torsion",
+"How far the profile turns about the path from its start to its end": "De combien le profil tourne autour de la trajectoire, du début à la fin",
 "Turn about": "Tourner autour de",
 "The middle of the model": "Le milieu du modèle",
 "The point under the cursor": "Le point sous le curseur",

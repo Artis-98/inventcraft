@@ -1,6 +1,12 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Follow Path": "跟随路径",
+"Fixed, parallel to the profile": "固定,平行于轮廓",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "轮廓是随路径转动,还是保持绘制时的朝向",
+"How much the sides open along the path; below 0 they close": "侧面沿路径张开的角度;小于 0 则收拢",
+"Twist Angle": "扭转角度",
+"How far the profile turns about the path from its start to its end": "轮廓从起点到终点绕路径转过的角度",
 "Turn about": "旋转中心",
 "The middle of the model": "模型的中心",
 "The point under the cursor": "光标下的点",

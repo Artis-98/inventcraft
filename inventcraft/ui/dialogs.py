@@ -1858,6 +1858,8 @@ class SweepDialog(FeatureDialog):
     LAYOUT = (
         ("Input Geometry", (("Profiles", "profiles"), ("Path", "path_pick"),
                             (" ", "path_sketch"))),
+        ("Behavior", (("Orientation", "orientation"), ("Taper", "taper"),
+                      ("Twist Angle", "twist"))),
         ("Output", (("Body Name", "body_name"), ("Boolean", "operation"),
                     ("Solids", "solids"))),
     )
@@ -1891,7 +1893,32 @@ class SweepDialog(FeatureDialog):
         hint.setProperty("hint", True)
         hint.setWordWrap(True)
         self.form.add("", hint)
+
+        # Inventor's Orientation: only a profile that follows the path can
+        # open, close or turn along it
+        self.orientation = QtWidgets.QComboBox()
+        self.orientation.addItem("Follow Path", "follow")
+        self.orientation.addItem("Fixed, parallel to the profile", "parallel")
+        self.orientation.setToolTip(
+            "Whether the profile turns with the path, or keeps facing the "
+            "way it was drawn")
+        self.bind(self.orientation)
+        self.form.add("Orientation", self.orientation)
+        self.taper = self.expression(self.feature.taper, "deg")
+        self.taper.setToolTip("How much the sides open along the path; "
+                              "below 0 they close")
+        self.form.add("Taper", self.taper)
+        self.twist = self.expression(self.feature.twist, "deg")
+        self.twist.setToolTip("How far the profile turns about the path "
+                              "from its start to its end")
+        self.form.add("Twist Angle", self.twist)
+        self.orientation.currentIndexChanged.connect(self._sync_shaped)
         self.boolean_row()
+
+    def _sync_shaped(self) -> None:
+        follows = self.orientation.currentData() == "follow"
+        self.form.set_visible(self.taper, follows)
+        self.form.set_visible(self.twist, follows)
 
     def _fill_path_sketches(self) -> None:
         """Every sketch but the profile's, with the one in use picked."""
@@ -2012,9 +2039,17 @@ class SweepDialog(FeatureDialog):
         self._fill_path_sketches()
         self._path_text()
         self.load_boolean()
+        self.orientation.setCurrentIndex(max(0, self.orientation.findData(
+            self.feature.orientation)))
+        self.taper.set_text(self.feature.taper)
+        self.twist.set_text(self.feature.twist)
+        self._sync_shaped()
 
     def store(self):
         self.store_boolean()
+        self.feature.orientation = self.orientation.currentData()
+        self.feature.taper = self.taper.text()
+        self.feature.twist = self.twist.text()
 
 
 class LoftDialog(FeatureDialog):

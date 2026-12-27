@@ -1,6 +1,12 @@
 {
 "name": "日本語",
 "strings": {
+"Follow Path": "パスに従う",
+"Fixed, parallel to the profile": "固定(プロファイルに平行)",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "プロファイルがパスに沿って向きを変えるか、描いた向きのままかを指定します",
+"How much the sides open along the path; below 0 they close": "パスに沿って側面が開く角度。0 未満で閉じます",
+"Twist Angle": "ねじれ角度",
+"How far the profile turns about the path from its start to its end": "始点から終点までにプロファイルがパスの周りを回る角度",
 "Turn about": "回転の中心",
 "The middle of the model": "モデルの中心",
 "The point under the cursor": "カーソルの下の点",

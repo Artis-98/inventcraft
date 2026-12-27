@@ -1,6 +1,12 @@
 {
   "name": "Čeština",
   "strings": {
+"Follow Path": "Sledovat dráhu",
+"Fixed, parallel to the profile": "Pevná, rovnoběžná s profilem",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Zda se profil otáčí s dráhou, nebo zůstává natočený tak, jak byl nakreslen",
+"How much the sides open along the path; below 0 they close": "O kolik se boky podél dráhy rozevírají; pod 0 se svírají",
+"Twist Angle": "Úhel zkroucení",
+"How far the profile turns about the path from its start to its end": "O kolik se profil otočí kolem dráhy od začátku do konce",
 "Turn about": "Otáčet kolem",
 "The middle of the model": "Střed modelu",
 "The point under the cursor": "Bod pod kurzorem",

@@ -1,6 +1,12 @@
 {
 "name": "Español",
 "strings": {
+"Follow Path": "Seguir la ruta",
+"Fixed, parallel to the profile": "Fija, paralela al perfil",
+"Whether the profile turns with the path, or keeps facing the way it was drawn": "Si el perfil gira con la ruta o sigue orientado como se dibujó",
+"How much the sides open along the path; below 0 they close": "Cuánto se abren los lados a lo largo de la ruta; por debajo de 0 se cierran",
+"Twist Angle": "Ángulo de torsión",
+"How far the profile turns about the path from its start to its end": "Cuánto gira el perfil alrededor de la ruta de principio a fin",
 "Turn about": "Girar alrededor de",
 "The middle of the model": "El centro del modelo",
 "The point under the cursor": "El punto bajo el cursor",
