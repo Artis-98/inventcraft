@@ -1716,6 +1716,14 @@ class Viewport(QtWidgets.QWidget):
                 StdSelect_BRepOwner(shape, ais, 0), False)
         self.request_frame()
 
+    def select_pressed(self) -> None:
+        """What the button went down on, selected as a click there selects
+        it, with no word of it: for a component picked up to be dragged."""
+        if self._ready:
+            self._detect(self._press_pos.x(), self._press_pos.y())
+            self.context.SelectDetected()
+            self.request_frame()
+
     def selected_component_shapes(self) -> List[Tuple[int, TopoDS_Shape]]:
         """(occurrence, picked sub-shape) for everything currently selected.
 
