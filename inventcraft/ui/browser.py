@@ -775,7 +775,9 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 out.append(int(item.data(0, ROLE_ID)))
         return out
 
-    def select_features(self, ids: List[int]) -> None:
+    def select_features(self, ids: List[int], show: bool = False) -> None:
+        """Mark features' rows; ``show`` brings the last of them in sight,
+        opening what it is folded into."""
         if not ids:
             return
         self.blockSignals(True)
@@ -784,6 +786,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             if (item.data(0, ROLE_KIND) == "feature"
                     and item.data(0, ROLE_ID) in ids):
                 item.setSelected(True)
+                if show:
+                    self.scrollToItem(item)
         self.blockSignals(False)
 
     # -- the row lit up from the model -----------------------------------

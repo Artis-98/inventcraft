@@ -875,6 +875,26 @@ def adopt_sketch_sources(sketch, sketches) -> int:
     return tied
 
 
+def cast_unseen(sketch, edge, source):
+    """An edge of the model for a dimension to run to: its shadow on the
+    sketch, kept out of sight and apart from what is drawn.  The entity's
+    id, or None for an edge that is not one line, circle or arc there."""
+    cast = kernel.project_to_plane(edge, sketch.plane)
+    if len(cast) != 1 or cast[0][0] not in ("line", "circle", "arc"):
+        return None
+    kind, data = cast[0]
+    if kind == "line":
+        eid = sketch.add_line(data[0], data[1], construction=True, weld=False)
+    elif kind == "circle":
+        eid = sketch.add_circle(data[0], data[1], construction=True)
+    else:
+        eid = sketch.add_arc(*data, construction=True)
+    for pid in sketch.entities[eid].points:
+        sketch.points[pid].fixed = True
+    sketch.add_projection(source, [eid], True).unseen = True
+    return eid
+
+
 def cast_onto(sketch, shape, construction: bool = False, source=None):
     """Flatten an edge or face onto a sketch as projected geometry.
 

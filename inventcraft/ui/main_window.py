@@ -902,6 +902,7 @@ class MainWindow(QtWidgets.QMainWindow):
             split.chosen.connect(self._tool_button)
             for key in split.keys:
                 self.tool_buttons[key] = split
+            split.remember_as("sketch/last_%s" % split.keys[0])
 
         # Rectangle, slot and polygon share one button with a drop-down, the
         # way Inventor groups them.  The button remembers the variant last
@@ -910,6 +911,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                            "Rectangles, slots and polygons",
                                            brief=True)
         self.rect_button.chosen.connect(self.set_sketch_tool)
+        self.rect_button.remember_as("sketch/last_rect")
         for key in self.rect_button.keys:
             self.tool_buttons[key] = self.rect_button
 
@@ -971,25 +973,41 @@ class MainWindow(QtWidgets.QMainWindow):
         btn.clicked.connect(lambda _=False: self._tool_button("dimension"))
         self.tool_buttons["dimension"] = btn
 
-        for key, icon_name, label in (
+        self.constraint_buttons: Dict[str, QtWidgets.QToolButton] = {}
+        for key, icon_name, label, tip in (
                 # Inventor's grid, read down its columns, Midpoint where
                 # it has Smooth
-                ("coincident", "c_coincident", "Coincident"),
-                ("parallel", "c_parallel", "Parallel"),
-                ("tangent", "c_tangent", "Tangent"),
-                ("collinear", "c_collinear", "Collinear"),
-                ("perpendicular", "c_perpendicular", "Perpendicular"),
-                ("midpoint", "c_midpoint", "Midpoint"),
-                ("concentric", "c_concentric", "Concentric"),
-                ("horizontal", "c_horizontal", "Horizontal"),
-                ("symmetric", "c_symmetric", "Symmetric"),
-                ("ground", "c_fix", "Fix"),
-                ("vertical", "c_vertical", "Vertical"),
-                ("equal", "c_equal", "Equal"),
-                ("point_on", "c_pointon", "Point On")):
-            b = panel.add_small(icon_name, label)
+                ("coincident", "c_coincident", "Coincident",
+                 "Coincident: joins two points, or puts a point on a line or a curve"),
+                ("parallel", "c_parallel", "Parallel",
+                 "Parallel: makes lines run the same way"),
+                ("tangent", "c_tangent", "Tangent",
+                 "Tangent: makes a curve touch a line or another curve smoothly"),
+                ("collinear", "c_collinear", "Collinear",
+                 "Collinear: puts lines on one straight line"),
+                ("perpendicular", "c_perpendicular", "Perpendicular",
+                 "Perpendicular: sets two lines at right angles"),
+                ("midpoint", "c_midpoint", "Midpoint",
+                 "Midpoint: holds a point at the middle of a line"),
+                ("concentric", "c_concentric", "Concentric",
+                 "Concentric: gives circles and arcs one centre"),
+                ("horizontal", "c_horizontal", "Horizontal",
+                 "Horizontal (-): levels lines, or two points with each other"),
+                ("symmetric", "c_symmetric", "Symmetric",
+                 "Symmetric: mirrors two points, lines or circles about a line"),
+                ("ground", "c_fix", "Fix",
+                 "Fix: holds geometry where it stands in the sketch"),
+                ("vertical", "c_vertical", "Vertical",
+                 "Vertical (I): makes lines upright, or sets two points one above the other"),
+                ("equal", "c_equal", "Equal",
+                 "Equal (=): gives lines the same length, and circles and arcs the same radius"),
+                ("point_on", "c_pointon", "Point On",
+                 "Point On: holds a point on a line or a curve")):
+            b = panel.add_small(icon_name, label, tip)
             # works either way round: pick geometry first, or the constraint
-            b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=key: self._constraint_button(k))
+            self.constraint_buttons[key] = b
 
         panel.add_small("sk_check", "Check Profile",
                         "Find open ends and preview joins before adding constraints"
@@ -3482,15 +3500,17 @@ class MainWindow(QtWidgets.QMainWindow):
             "hole": lambda: self.new_feature(HoleFeature),
             "fillet": lambda: self.new_feature(FilletFeature),
             "press_pull": self.press_pull,
-            "line": lambda: self.set_sketch_tool("line"),
+            "line": lambda: self._last_tool(self.line_button),
             # the same keys mean the assembly commands while an assembly is
             # open, which is how Inventor's contextual shortcuts read
             "circle": lambda: (self.assembly_ui.constrain(MATE)
                                if self.in_assembly
-                               else self.set_sketch_tool("circle")),
-            "arc": lambda: self.set_sketch_tool("arc"),
-            "rectangle": lambda: self.set_sketch_tool("rect"),
+                               else self._last_tool(self.circle_button)),
+            "arc": lambda: self._last_tool(self.arc_button),
+            "rectangle": lambda: self._last_tool(self.rect_button),
             "dimension": lambda: self.set_sketch_tool("dimension"),
+            "show_constraints": lambda: self._show_constraints(True),
+            "hide_constraints": lambda: self._show_constraints(False),
             "place": self._place_shortcut,
             "joint": lambda: (self.assembly_ui.joint() if self.in_assembly
                               else None),
@@ -3632,6 +3652,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor.changed.connect(self._on_sketch_changed)
         self.editor.status_changed.connect(self._show_sketch_status)
         self.editor.hint_changed.connect(self.ribbon.set_hint)
+        self.editor.constraint_armed.connect(
+            lambda _kind: self._sync_tool_buttons())
         self.editor.tool_finished.connect(self._sync_tool_buttons)
         self.editor.tool_changed.connect(
             lambda _tool: self._sync_tool_buttons())
@@ -8498,6 +8520,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # the part as it stands under the sketch: its corners and edge
         # middles are places to snap to
         self.editor.set_model_shape(self.document.shape)
+        self.editor.edge_dimensions = True
         # the part keeps the pictures a sketch traces over
         self.editor.image_store = self.document.images
         self.editor.image_adder = self.document.add_image
@@ -8807,6 +8830,27 @@ class MainWindow(QtWidgets.QMainWindow):
             self.editor.set_tool(tool)
         self._sync_tool_buttons()
 
+    def _last_tool(self, button) -> None:
+        """A tool's key: the plain one, or where Application Options says
+        so the variant its button shows, the one last used.  Slots,
+        polygons and splines share a button and are not the key's: with
+        one of those in front it is the last rectangle or line."""
+        from ..core import prefs as user_prefs
+        kind = button.keys[0]
+        if not user_prefs.prefs().keys_last_variant:
+            self.set_sketch_tool(kind)
+            return
+        self.set_sketch_tool(next(
+            (key for key in button.used if key.split("_")[0].rstrip("3")
+             == kind), kind))
+
+    def _show_constraints(self, on: bool) -> None:
+        if not self.editor.active:
+            return
+        self.all_constraints_btn.setChecked(on)
+        if not on:
+            self.editor.hide_constraints()
+
     def _swap_driven(self) -> None:
         ed = self.editor
         s = ed.sketch
@@ -8837,7 +8881,19 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.set_sketch_tool(tool)
 
+    def _constraint_button(self, kind: str) -> None:
+        """A constraint's button: lit while it is the one being put on, and
+        clicked again it is let go, as a tool's (GitHub #61)."""
+        if self.editor.active and self.editor._pending_constraint == kind:
+            self.editor.escape()
+        else:
+            self.editor.start_constraint(kind)
+        self._sync_tool_buttons()
+
     def _sync_tool_buttons(self) -> None:
+        armed = self.editor._pending_constraint if self.editor.active else None
+        for key, btn in self.constraint_buttons.items():
+            btn.setChecked(key == armed)
         # one button can stand for several tools, so work out each button's
         # state from every key that points at it rather than the last one
         lit: Dict[int, bool] = {}
@@ -8893,7 +8949,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                self.editor.set_show_grid)
         self.snap_btn = toggle("point", "Snap to Grid", True, self._set_snap)
         self.all_constraints_btn = toggle(
-            "c_fix", "Show All Constraints", False,
+            "c_fix", "Show All Constraints (F8); F9 hides them", False,
             self.editor.set_show_all_constraints)
         self.freedom_btn = toggle(
             "dof", "Show Degrees of Freedom: an arrow for every way the "
@@ -9262,12 +9318,41 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if self._active_dialog is not None:
             self._active_dialog.on_selection()
+        elif self._mark_makers():
+            pass
         elif (self.in_part and not self.editor.active
               and not self.viewport.selected_shapes()
               and self.browser.selectedItems()):
             # a click on nothing, no command running: what was picked in
             # the tree is let go, and the faces it lit up with it
             self.browser.clearSelection()
+
+    def _mark_makers(self) -> bool:
+        """With no command running, the feature that made each face picked
+        on the part marked in the tree, as SolidWorks does.  Only the face
+        stays lit: the rest of what the feature made is not.  A setting,
+        off as it comes."""
+        if not self.in_part or self.editor.active or self.document is None:
+            return False
+        from ..core import prefs as user_prefs
+        if not user_prefs.prefs().click_marks_feature:
+            return False
+        faces = self.viewport.selected_faces()
+        makers = []
+        for face in faces:
+            try:
+                fid = self.document.feature_owning(face)
+            except Exception:                           # noqa: BLE001
+                fid = None
+            if fid is not None and fid not in makers:
+                makers.append(fid)
+        if not faces:
+            return False
+        if self.browser.selectedItems():
+            self.browser.clearSelection()
+        if makers:
+            self.browser.select_features(makers, show=True)
+        return True
 
     def open_measure(self) -> None:
         """Measure, the Inventor way: two picks (M)."""
