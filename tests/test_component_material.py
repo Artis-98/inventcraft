@@ -85,6 +85,38 @@ win.set_material("Steel, Mild")
 check("goes to its file", Document.load(path).material == "Steel, Mild",
       Document.load(path).material)
 
+print("and of one edited in place")
+
+
+def in_place(size):
+    win.edit_in_place(win.assembly.occurrences[0].id)
+    QTest.qWait(150)
+    win.document.push_undo()
+    win.document.features[0].a = size
+    win.document.modified = True
+    win.rebuild()
+    win.finish_in_place()
+    QTest.qWait(150)
+    win.assembly_ui.browser.select_occurrences(
+        [win.assembly.occurrences[0].id])
+
+
+in_place("25")
+win.save_document()
+win.assembly_ui.browser.select_occurrences([win.assembly.occurrences[0].id])
+win.set_material("Brass")
+check("with nothing left to save, goes to the file",
+      Document.load(path).material == "Brass", Document.load(path).material)
+in_place("30")
+win.set_material("Steel, Mild")
+check("with work still to save, waits for the assembly's save",
+      Document.load(path).material == "Brass" and win.assembly.modified,
+      (Document.load(path).material, win.assembly.modified))
+win.save_document()
+saved = Document.load(path)
+check("and goes with it", (saved.material, saved.features[0].a)
+      == ("Steel, Mild", "30"), (saved.material, saved.features[0].a))
+
 print()
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")
 sys.stdout.flush()

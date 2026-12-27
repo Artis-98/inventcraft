@@ -2953,7 +2953,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if path is None or not os.path.exists(path):
             return None
         live = self._live_document(path)
-        if live is not None:
+        # a copy left from an edit in place, all of it saved, is no more
+        # than the file, and nothing would save it again: then the file
+        if live is not None and (getattr(live, "modified", False)
+                                 or self.session.by_path(path) is not None):
             return live
         try:
             from ..core.assembly import open_any
@@ -2978,6 +2981,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.status_message.setText("Could not save %s: %s"
                                         % (os.path.basename(path), exc))
             return
+        self._let_go_in_place(path)         # which has the old one still
         if self.assembly is not None:
             self.assembly.library.forget(path)
             if rebuild:
@@ -3125,6 +3129,12 @@ class MainWindow(QtWidgets.QMainWindow):
                     if here is not None:
                         here.sources[os.path.normcase(entry.path)] = \
                             entry.published
+            elif document is not None and self.assembly is not None \
+                    and any(held is document
+                            for held in self._in_place_docs.values()):
+                # still to be saved from an edit in place: it goes with
+                # the assembly, which has to ask before it is closed
+                self.assembly.modified = True
         saving = [oid for oid, _document in targets
                   if oid in self._component_docs]
         for i, oid in enumerate(saving):
