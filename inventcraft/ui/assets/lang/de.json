@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"Click to hide or show": "Klicken zum Aus- oder Einblenden",
+"Show All Components": "Alle Komponenten anzeigen",
+"Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Klicken zum Aus- oder Einblenden. Ohne Mauszeiger darauf ist ein gefüllter Punkt eine vollständig bestimmte Komponente, ein hohler kann sich noch bewegen, eine fixierte hat keinen.",
 "Click the component to change.": "Die zu ändernde Komponente anklicken.",
 "Click the components to combine with it; click one again to leave it out.": "Die damit zu kombinierenden Komponenten anklicken; erneut anklicken, um eine wegzulassen.",
 "The component that takes the result": "Die Komponente, die das Ergebnis erhält",

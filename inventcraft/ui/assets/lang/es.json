@@ -1,6 +1,9 @@
 {
 "name": "Español",
 "strings": {
+"Click to hide or show": "Haga clic para ocultar o mostrar",
+"Show All Components": "Mostrar todos los componentes",
+"Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Haga clic para ocultar o mostrar. Sin el puntero encima, un punto relleno es un componente totalmente restringido, uno hueco aún puede moverse y uno fijo no tiene punto.",
 "Click the component to change.": "Haga clic en el componente que se modificará.",
 "Click the components to combine with it; click one again to leave it out.": "Haga clic en los componentes que se combinarán con él; haga clic otra vez en uno para quitarlo.",
 "The component that takes the result": "El componente que recibe el resultado",
