@@ -59,8 +59,10 @@ QtWidgets.QToolTip.showText = staticmethod(lambda *a: said.append(a[1]))
 app.sendEvent(small, QtGui.QHelpEvent(
     QtCore.QEvent.ToolTip, QtCore.QPoint(3, 3), QtCore.QPoint(3, 3)))
 QtWidgets.QToolTip.showText = shown
-check("  that is what hovering shows", said == ["Shell: Hollows a body"],
-      said)
+check("  hovering shows it, the name in bold",
+      said == ["<b>Shell</b>: Hollows a body"], said)
+check("  a sign in the words stays a sign", ribbon.named_tip(
+    "GD&T", "GD&T: <1 mm") == "<b>GD&amp;T</b>: &lt;1 mm")
 check("a name with nothing to add is not said twice",
       ribbon.RibbonSmallButton("box", "Box").tip_text() == "Box")
 check("nor one its words begin with", ribbon.RibbonSmallButton(
