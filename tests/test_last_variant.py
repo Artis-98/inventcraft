@@ -1,5 +1,6 @@
-"""The variant of a sketch tool last used is the one its button and its key
-start with, in the next window too (run hidden)."""
+"""The variant of a sketch tool last used is the one its button starts with,
+in the next window too, and its key where Application Options says so (run
+hidden)."""
 import os
 import sys
 
@@ -10,6 +11,7 @@ from PySide6 import QtWidgets  # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
+from inventcraft.core import prefs  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
 
@@ -41,9 +43,27 @@ win.show()
 win.new_document(prompt=False)
 pump()
 
-section("the variant last used")
+section("as it comes: a key starts the plain one")
 win.start_sketch_on_plane("XY")
 pump()
+check("the setting is off", prefs.Preferences().keys_last_variant is False
+      and prefs.Preferences.from_dict({}).keys_last_variant is False)
+for button, variant, plain in (
+        (win.rect_button, "rect_centre", "rect"),
+        (win.circle_button, "circle_3pt", "circle"),
+        (win.arc_button, "arc_3pt", "arc")):
+    button._pick(variant)
+    win.editor.set_tool("select")
+    check("the button remembers " + variant, button.current == variant,
+          button.current)
+    win._last_tool(button)
+    check("its key draws " + plain, win.editor.tool == plain,
+          win.editor.tool)
+prefs.prefs().keys_last_variant = True
+check("the setting is kept", prefs.Preferences.from_dict(
+    prefs.prefs().to_dict()).keys_last_variant is True)
+
+section("the variant last used")
 win.rect_button._pick("rect_centre")
 win.editor.set_tool("select")
 win._last_tool(win.rect_button)

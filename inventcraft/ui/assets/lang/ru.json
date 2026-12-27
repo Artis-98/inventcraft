@@ -2776,6 +2776,8 @@
 "Show tools for": "Показывать инструменты для",
 "Autoproject edges for sketch creation": "Автоматически проецировать рёбра при создании эскиза",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Новый эскиз на грани начинается со спроецированного контура и отверстий этой грани. Они следуют за моделью.",
+"Keys start the kind of line, circle, arc or rectangle last used": "Клавиши запускают последний использованный вид отрезка, окружности, дуги или прямоугольника",
+"Off: always the plain one. The buttons remember the kind last used either way.": "Выкл.: всегда простой вид. Кнопки в любом случае помнят последний использованный вид.",
 "Take every closed outline for a new feature": "Брать для нового элемента все замкнутые контуры",
 "Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "Выкл.: берётся единственный контур эскиза без отверстий. Если рядом их несколько, не берётся ни один, и вы выбираете сами.",
 "Work in this window (requires Allow agents)": "Работать в этом окне (нужно Разрешить агентов)",

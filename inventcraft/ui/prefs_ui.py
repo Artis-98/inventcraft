@@ -585,6 +585,13 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.autoproject_box.setChecked(self.prefs.sketch_autoproject)
         outer.addWidget(self.autoproject_box)
         outer.addWidget(self.look_at_box)
+        self.last_variant_box = QtWidgets.QCheckBox(
+            "Keys start the kind of line, circle, arc or rectangle last used")
+        self.last_variant_box.setToolTip(
+            "Off: always the plain one. The buttons remember the kind last "
+            "used either way.")
+        self.last_variant_box.setChecked(self.prefs.keys_last_variant)
+        outer.addWidget(self.last_variant_box)
         self.outlines_box = QtWidgets.QCheckBox(
             "Take every closed outline for a new feature")
         self.outlines_box.setToolTip(
@@ -1007,6 +1014,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
         self.prefs.ask_leaving_sketch = self.ask_leaving_box.isChecked()
         self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
+        self.prefs.keys_last_variant = self.last_variant_box.isChecked()
         self.prefs.outlines_all = self.outlines_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0
         from . import shortcuts

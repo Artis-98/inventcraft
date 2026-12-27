@@ -8802,10 +8802,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_tool_buttons()
 
     def _last_tool(self, button) -> None:
-        """A tool's key: the variant its button shows, the one last used.
-        Slots, polygons and splines share a button and are not the key's:
-        with one of those in front it is the last rectangle or line."""
+        """A tool's key: the plain one, or where Application Options says
+        so the variant its button shows, the one last used.  Slots,
+        polygons and splines share a button and are not the key's: with
+        one of those in front it is the last rectangle or line."""
+        from ..core import prefs as user_prefs
         kind = button.keys[0]
+        if not user_prefs.prefs().keys_last_variant:
+            self.set_sketch_tool(kind)
+            return
         self.set_sketch_tool(next(
             (key for key in button.used if key.split("_")[0].rstrip("3")
              == kind), kind))

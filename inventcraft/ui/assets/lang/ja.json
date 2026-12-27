@@ -2776,6 +2776,8 @@
 "Show tools for": "表示するツール",
 "Autoproject edges for sketch creation": "スケッチ作成時にエッジを自動投影",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "面に作る新しいスケッチに、その面の輪郭と穴が投影されます。モデルに追従します。",
+"Keys start the kind of line, circle, arc or rectangle last used": "キーで、最後に使った種類の線分、円、円弧、長方形を始める",
+"Off: always the plain one. The buttons remember the kind last used either way.": "オフ: 常に基本の種類です。どちらの場合も、ボタンは最後に使った種類を覚えています。",
 "Take every closed outline for a new feature": "新しいフィーチャに閉じた輪郭をすべて使う",
 "Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "オフ: スケッチに輪郭が 1 つだけなら、穴を除いて選ばれます。並んで複数ある場合は何も選ばれず、自分で選びます。",
 "Work in this window (requires Allow agents)": "このウィンドウで作業 (エージェントの許可が必要)",

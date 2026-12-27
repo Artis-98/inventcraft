@@ -2776,6 +2776,8 @@
 "Show tools for": "Afficher les outils pour",
 "Autoproject edges for sketch creation": "Projeter automatiquement les arêtes à la création d'une esquisse",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Une nouvelle esquisse sur une face commence avec son contour et ses perçages projetés. Ils suivent le modèle.",
+"Keys start the kind of line, circle, arc or rectangle last used": "Les touches lancent le dernier type utilisé de ligne, cercle, arc ou rectangle",
+"Off: always the plain one. The buttons remember the kind last used either way.": "Désactivé : toujours le type simple. Les boutons retiennent le dernier type utilisé dans tous les cas.",
 "Take every closed outline for a new feature": "Prendre chaque contour fermé pour une nouvelle fonction",
 "Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "Désactivé : le seul contour de l'esquisse est pris, sans ses trous. S'il y en a plusieurs côte à côte, aucun n'est pris et vous choisissez.",
 "Work in this window (requires Allow agents)": "Travailler dans cette fenêtre (nécessite Autoriser les agents)",
