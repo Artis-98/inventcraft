@@ -28,6 +28,34 @@ TYPE_ICONS = {
 }
 
 
+class TabCloseButton(QtWidgets.QToolButton):
+    """A tab's X: a plain one, big enough to see and to hit, on a square
+    of its own while the pointer is over it."""
+
+    SIZE, ARM = 20, 4.5
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(QtCore.Qt.ArrowCursor)
+
+    def paintEvent(self, _event) -> None:                # noqa: N802
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        over = self.underMouse()
+        if over:
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QColor(C.error))
+            painter.drawRoundedRect(self.rect(), 3, 3)
+        pen = QtGui.QPen(QtGui.QColor("#ffffff" if over else C.text), 1.6)
+        pen.setCapStyle(QtCore.Qt.RoundCap)
+        painter.setPen(pen)
+        at, arm = QtCore.QRectF(self.rect()).center(), self.ARM
+        for way in (1, -1):
+            painter.drawLine(at + QtCore.QPointF(-arm, -arm * way),
+                             at + QtCore.QPointF(arm, arm * way))
+
+
 class DocumentTabs(QtWidgets.QTabBar):
     """One tab per open document, with Home pinned at the front."""
 
@@ -129,12 +157,7 @@ class DocumentTabs(QtWidgets.QTabBar):
         self._updating = False
 
     def _close_button(self, key: str) -> QtWidgets.QToolButton:
-        button = QtWidgets.QToolButton(self)
-        button.setIcon(icons.icon("cancel", 12))
-        button.setIconSize(QtCore.QSize(9, 9))
-        button.setFixedSize(15, 15)
-        button.setAutoRaise(True)
-        button.setCursor(QtCore.Qt.ArrowCursor)
+        button = TabCloseButton(self)
         button.setToolTip("Close")
         button.clicked.connect(
             lambda _=False, k=key: self.close_requested.emit(k))
