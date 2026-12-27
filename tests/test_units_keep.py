@@ -190,6 +190,22 @@ check("10 inches across, starting 5 inches along",
 again = Feature.from_dict(body.to_dict())
 check("and read back", near(again.scale, INCH))
 
+print()
+print("an angle is an angle in any unit, a second one too")
+from inventcraft.core.features import FEATURE_TYPES                       # noqa: E402
+taken = [(kind, attr) for kind in modelparams.EXPRESSION_ATTRS
+         for attr in rescale.length_attrs(kind)
+         if "angle" in attr or attr in ("tip", "taper")]
+check("no feature has one down as a length", not taken, taken)
+for kind in ("revolve", "face_draft"):
+    leaned = Document()
+    feature = FEATURE_TYPES[kind]()
+    feature.angle2 = "40"
+    leaned.add_feature(feature)
+    rescale.keep_numbers(leaned, "in")
+    check("  %s keeps its second angle" % kind, feature.angle2 == "40",
+          feature.angle2)
+
 # ------------------------------------------------------------- the window
 print()
 print("icProperties has the units, and asks how")
