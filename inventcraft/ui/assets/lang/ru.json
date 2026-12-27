@@ -1,6 +1,15 @@
 {
 "name": "Русский",
 "strings": {
+"Constraints to the rest": "Зависимости с остальными деталями",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "Укажите, куда идёт каждая копия, или повторите зависимость на том же месте; без этого она не копируется",
+"Copy Again": "Копировать ещё",
+"Make this copy and pick the place of the next": "Создаёт эту копию и выбирает место следующей",
+"Pick what the copy is held to instead": "Выберите новую грань или отверстие для копии",
+"Held to the same place as the original": "Закреплено там же, где оригинал",
+"The other way round": "В обратную сторону",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s нельзя применить к этому: выберите такую же грань или ребро на детали, которая не копируется.",
+"It cannot be met: %s. Try the other way round.": "Невозможно выполнить: %s. Попробуйте в обратную сторону.",
 "Find in Window": "Найти в окне",
 "Repeat %s": "Повторить: %s",
 "Copy File Path": "Копировать путь к файлу",

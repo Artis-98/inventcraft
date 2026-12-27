@@ -1,6 +1,15 @@
 {
 "name": "Français",
 "strings": {
+"Constraints to the rest": "Contraintes avec les autres pièces",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "Choisissez où va chaque copie ou répétez la contrainte au même endroit ; sans l'un ni l'autre, elle n'est pas copiée",
+"Copy Again": "Copier encore",
+"Make this copy and pick the place of the next": "Fait cette copie et choisit la place de la suivante",
+"Pick what the copy is held to instead": "Choisissez la nouvelle face ou le perçage qui retient la copie",
+"Held to the same place as the original": "Retenue au même endroit que l'original",
+"The other way round": "Dans l'autre sens",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s ne peut pas s'appliquer à cela : choisissez le même type de face ou d'arête, sur une pièce qui n'est pas copiée.",
+"It cannot be met: %s. Try the other way round.": "Impossible à satisfaire : %s. Essayez dans l'autre sens.",
 "Find in Window": "Rechercher dans la fenêtre",
 "Repeat %s": "Répéter %s",
 "Copy File Path": "Copier le chemin du fichier",

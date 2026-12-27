@@ -1,6 +1,15 @@
 {
 "name": "Polski",
 "strings": {
+"Constraints to the rest": "Wiązania z pozostałymi częściami",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "Wskaż, dokąd trafia każda kopia, albo powtórz wiązanie w tym samym miejscu; bez tego nie jest kopiowane",
+"Copy Again": "Kopiuj kolejną",
+"Make this copy and pick the place of the next": "Tworzy tę kopię i wskazuje miejsce następnej",
+"Pick what the copy is held to instead": "Wskaż nową powierzchnię lub otwór dla kopii",
+"Held to the same place as the original": "Związane w tym samym miejscu co oryginał",
+"The other way round": "Odwrotnie",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s nie można tam użyć: wskaż ten sam rodzaj powierzchni lub krawędzi na części, która nie jest kopiowana.",
+"It cannot be met: %s. Try the other way round.": "Nie można spełnić: %s. Spróbuj odwrotnie.",
 "Find in Window": "Znajdź w oknie",
 "Repeat %s": "Powtórz %s",
 "Copy File Path": "Kopiuj ścieżkę pliku",
