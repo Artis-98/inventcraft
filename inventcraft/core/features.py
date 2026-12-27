@@ -3028,7 +3028,6 @@ class RevolveFeature(Feature):
         """Turned until it meets what it ends at: run nearly all the way
         round, cut there, and the piece that starts at the sketch kept."""
         removing = self.operation in (CUT, INTERSECT)
-        cutter = None
         if self.extent == "to":
             kind, plane, face = _end_picked(ctx, self.name, self.to_ref,
                                             self.to_plane, "runs to")
@@ -3050,14 +3049,14 @@ class RevolveFeature(Feature):
                     whole, ctx.shape, "intersect" if removing else "cut"),
                     kernel.TopAbs_SOLID)
             else:
-                if cutter is None:
-                    box = kernel.bounding_box(kernel.compound(
-                        [whole] + ([face] if face is not None else [])))
-                    size = 2.0 * math.dist(box[:3], box[3:]) + 10.0
-                    cutter = kernel.plane_face(
-                        whole, plane.origin, plane.normal) \
-                        if face is None else kernel.extended_face(
-                            face, size) if self.extend_face else face
+                # made for each region: one is no wider than what it cuts
+                box = kernel.bounding_box(kernel.compound(
+                    [whole] + ([face] if face is not None else [])))
+                size = 2.0 * math.dist(box[:3], box[3:]) + 10.0
+                cutter = kernel.plane_face(
+                    whole, plane.origin, plane.normal) \
+                    if face is None else kernel.extended_face(
+                        face, size) if self.extend_face else face
                 pieces = kernel.split_pieces(whole, [cutter])
             spans = [kernel.turn_range(p, origin, way, start)
                      for p in pieces]

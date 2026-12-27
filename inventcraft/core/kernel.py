@@ -3299,9 +3299,10 @@ def sweep_shaped(profile: TopoDS_Shape, path_wire: Any, taper: float = 0.0,
             "than that, so the sweep would fold through itself: draw the "
             "profile where the path starts" % beside)
     out = None
+    begin = (0.0, False) if parallel else _path_begin(profile, path_wire)
     for face in explore(profile, TopAbs_FACE):
         solid = _carried(face, path_wire) if parallel else \
-            _through_stations(face, path_wire, taper, twist)
+            _through_stations(face, path_wire, taper, twist, begin)
         out = solid if out is None else boolean(out, solid, "join")
     if out is None:
         raise KernelError("a taper, a twist or a parallel profile needs a "
@@ -3359,29 +3360,44 @@ def _carried(face: TopoDS_Shape, path_wire: Any) -> TopoDS_Shape:
     return _ring_solid(face, make)
 
 
-def _path_stations(path_wire: Any, least: int):
+def _path_stations(path_wire: Any, least: int,
+                   begin: Tuple[float, bool] = (0.0, False)):
     """(point, direction, way along) down a smooth path, evenly spread over
-    each of its curves, whose ends are all among them."""
+    each of its curves, whose ends are all among them.  ``begin`` is where
+    to start, that far along a closed path, and whether to walk it from its
+    other end."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.BRepTools import BRepTools_WireExplorer
     from OCP.GCPnts import GCPnts_AbscissaPoint
     from OCP.TopAbs import TopAbs_REVERSED
-    out, gone = [], 0.0
     walker = BRepTools_WireExplorer(TopoDS.Wire_s(path_wire))
-    runs = []
+    runs, whole = [], 0.0
     while walker.More():
         edge = walker.Current()
         curve = BRepAdaptor_Curve(edge)
-        runs.append((curve, edge.Orientation() == TopAbs_REVERSED,
-                     GCPnts_AbscissaPoint.Length_s(curve)))
+        size = GCPnts_AbscissaPoint.Length_s(curve)
+        runs.append((curve, edge.Orientation() == TopAbs_REVERSED, size,
+                     0.0, size))
+        whole += size
         walker.Next()
-    whole = sum(r[2] for r in runs)
-    for curve, back, size in runs:
-        n = max(4, int(math.ceil(least * size / whole)))
+    skip, backwards = begin
+    gone = 0.0
+    for i, (curve, back, size, _lo, _hi) in enumerate(runs):
+        cut = skip - gone
+        if skip > 0 and cut < size:
+            # the curve it starts on is walked in two goes, last and first
+            runs = [(curve, back, size, cut, size)] + runs[i + 1:] + \
+                runs[:i] + ([(curve, back, size, 0.0, cut)]
+                            if cut > 1e-6 else [])
+            break
+        gone += size
+    out, gone = [], 0.0
+    for curve, back, size, lo, hi in runs:
+        n = max(4, int(math.ceil(least * (hi - lo) / whole)))
         for i in range(n + 1):
             if out and i == 0:
                 continue
-            s = size * i / n
+            s = lo + (hi - lo) * i / n
             at = GCPnts_AbscissaPoint(curve, size - s if back else s,
                                       curve.FirstParameter()).Parameter()
             p, v = gp_Pnt(), gp_Vec()
@@ -3389,13 +3405,55 @@ def _path_stations(path_wire: Any, least: int):
             sign = (-1.0 if back else 1.0) / max(v.Magnitude(), 1e-12)
             out.append(((p.X(), p.Y(), p.Z()),
                         (v.X() * sign, v.Y() * sign, v.Z() * sign),
-                        gone + s))
-        gone += size
+                        gone + s - lo))
+        gone += hi - lo
+    if backwards:
+        out = [(p, tuple(-c for c in t), gone - s)
+               for p, t, s in reversed(out)]
     return out
 
 
+def _path_begin(profile: TopoDS_Shape, path_wire: Any) -> Tuple[float, bool]:
+    """Where a path is to be walked from so that it leaves the profile, as
+    ``_path_stations`` takes it: whichever way its curves were drawn, and
+    wherever a closed one happens to start."""
+    face = explore(profile, TopAbs_FACE)
+    if not face:
+        return 0.0, False
+    n, centre = face_normal(face[0]), shape_centre(profile)
+    walk = _path_stations(path_wire, 400)
+
+    def rise(p):
+        return sum((p[i] - centre[i]) * n[i] for i in range(3))
+    high = [rise(p) for p, _t, _s in walk]
+    first, last = walk[0], walk[-1]
+    crossed = []                    # (how far from the profile, way along)
+    for (p, _t, s), (q, _u, r), a, b in zip(walk, walk[1:], high, high[1:]):
+        if a * b < 0:
+            k = a / (a - b)
+            at = [p[i] + (q[i] - p[i]) * k for i in range(3)]
+            crossed.append((math.dist(at, centre), s + (r - s) * k))
+    crossed += [(math.dist(p, centre), s) for (p, _t, s), a
+                in zip(walk, high) if abs(a) < 1e-6]
+    if math.dist(first[0], last[0]) < 1e-5:
+        far, s = min(crossed, default=(0.0, 0.0))
+        # no better than its own start is no reason to leave it
+        if abs(high[0]) < 1e-6 and math.dist(first[0], centre) < far + 1e-6:
+            s = 0.0
+        return (0.0 if s > last[2] - 1e-6 else s), False
+    ends = (abs(high[0]), abs(high[-1]))
+    if min(ends) > 1e-3 and crossed:
+        raise KernelError("a taper or a twist needs a path that starts at "
+                          "the profile, and this one runs through it")
+    if max(ends) <= 1e-3:           # both beside it, as a U's are
+        return 0.0, math.dist(last[0], centre) < \
+            math.dist(first[0], centre) - 1e-6
+    return 0.0, ends[1] < ends[0] - 1e-6
+
+
 def _through_stations(face: TopoDS_Shape, path_wire: Any, taper: float,
-                      twist: float) -> TopoDS_Shape:
+                      twist: float, begin: Tuple[float, bool] = (0.0, False)
+                      ) -> TopoDS_Shape:
     """A face swept as sections set square along the path, each grown by
     the taper and turned by its share of the twist, a skin over them."""
     import numpy as np
@@ -3403,12 +3461,12 @@ def _through_stations(face: TopoDS_Shape, path_wire: Any, taper: float,
     from OCP.gp import gp_Trsf
 
     turning = 0.0
-    walk = _path_stations(path_wire, 8)
+    walk = _path_stations(path_wire, 8, begin)
     for (_p, a, _s), (_q, b, _r) in zip(walk, walk[1:]):
         turning += math.degrees(math.acos(max(-1.0, min(1.0, sum(
             a[i] * b[i] for i in range(3))))))
     count = int(min(240, max(8, turning / 5.0, abs(twist) / 6.0)))
-    walk = _path_stations(path_wire, count)
+    walk = _path_stations(path_wire, count, begin)
     if turning < 1e-6 and abs(twist) < 1e-9:
         walk = [walk[0], walk[-1]]          # straight: two ends say it all
     whole, lean = walk[-1][2], math.tan(math.radians(taper))

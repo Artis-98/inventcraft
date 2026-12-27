@@ -235,6 +235,31 @@ check("pressed again it is an angle", dlg.angle.isVisibleTo(dlg)
       and dlg.angle.isEnabled() and not dlg.to_end.isVisibleTo(dlg))
 dlg.cancel()
 
+
+# two regions, one far from the axis: what cuts the one is no measure for
+# the other
+def regions(*boxes):
+    doc = Document()
+    drawn = F.SketchFeature()
+    drawn.sketch = sketch.Sketch(sketch.SketchPlane(*SIDE))
+    for a, b in boxes:
+        drawn.sketch.add_rectangle(a, b)
+    doc.add_feature(drawn)
+    made = F.RevolveFeature()
+    made.sketch_id, made.axis = drawn.id, "axis:Y"
+    made.extent, made.to_plane = "to", "XY"
+    doc.add_feature(made)
+    doc.rebuild()
+    return made.error, kernel.volume(doc.shape) if doc.shape else 0.0
+
+
+NEAR, FAR = ((0, 5), (3, 8)), ((0, 900), (3, 910))
+both = regions(NEAR)[1] + regions(FAR)[1]
+for boxes in ((NEAR, FAR), (FAR, NEAR)):
+    error, volume = regions(*boxes)
+    check("two regions far apart both reach the plane, whichever is first",
+          not error and close(volume, both), (error, volume, both))
+
 print("\n%s" % ("all passed" if not FAILS else "%d failed: %s" % (
     len(FAILS), ", ".join(FAILS))))
 sys.stdout.flush()

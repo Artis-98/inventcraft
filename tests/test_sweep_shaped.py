@@ -172,6 +172,46 @@ check("which it still is when opened again",
       dlg.taper.text().split()[0] == "3", dlg.taper.text())
 dlg.cancel()
 
+
+# whichever way the path was drawn, it leaves the profile
+def along(draw, **fields):
+    doc = Document()
+    drawn = F.SketchFeature()
+    drawn.sketch = sketch.Sketch(
+        sketch.SketchPlane((0, 0, 0), (0, 0, 1), (1, 0, 0)))
+    drawn.sketch.add_rectangle((-5, -5), (5, 5))
+    doc.add_feature(drawn)
+    way = F.SketchFeature()
+    way.sketch = sketch.Sketch(
+        sketch.SketchPlane((0, 0, 0), (0, -1, 0), (1, 0, 0)))
+    draw(way.sketch)
+    doc.add_feature(way)
+    made = F.SweepFeature()
+    made.sketch_id, made.path_id = drawn.id, way.id
+    for key, value in fields.items():
+        setattr(made, key, value)
+    doc.add_feature(made)
+    doc.rebuild()
+    return doc, made
+
+
+for fields in ({"taper": "3"}, {"twist": "90"}):
+    doc, made = along(lambda s: s.add_line((0, 0), (0, 30)), **fields)
+    back, turned = along(lambda s: s.add_line((0, 30), (0, 0)), **fields)
+    check("a path drawn towards the profile is the same sweep, %s" % fields,
+          not turned.error and all(abs(a - b) < 1e-3 for a, b in zip(
+              kernel.bounding_box(doc.shape),
+              kernel.bounding_box(back.shape))),
+          (turned.error, kernel.bounding_box(back.shape)))
+    doc, made = along(lambda s: s.add_line((0, -10), (0, 30)), **fields)
+    check("and one that runs through the profile is refused, %s" % fields,
+          "runs through it" in made.error, made.error)
+# a circle starts at its own right, here across from the profile
+doc, made = along(lambda s: s.add_circle((40, 0), 40), twist="90")
+check("a closed path is walked from the profile",
+      not made.error and off(doc, 8000 * math.pi) < 1e-3,
+      (made.error, doc.shape and kernel.volume(doc.shape)))
+
 print("\n%s" % ("all passed" if not FAILS else "%d failed: %s" % (
     len(FAILS), ", ".join(FAILS))))
 sys.stdout.flush()
