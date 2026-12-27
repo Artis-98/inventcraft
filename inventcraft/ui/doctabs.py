@@ -41,7 +41,8 @@ class DocumentTabs(QtWidgets.QTabBar):
         self.setObjectName("DocumentTabs")
         self.setExpanding(False)
         self.setDrawBase(False)
-        self.setElideMode(QtCore.Qt.ElideMiddle)
+        # a name cut short keeps its beginning, which tells files apart
+        self.setElideMode(QtCore.Qt.ElideRight)
         self.setUsesScrollButtons(True)
         self.setFocusPolicy(QtCore.Qt.NoFocus)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -49,6 +50,8 @@ class DocumentTabs(QtWidgets.QTabBar):
         self.setTabsClosable(True)
         self.setMovable(False)
 
+        # the arrows are drawn over the last tab in sight: see through, its
+        # X showed on them
         self.setStyleSheet("""
             #DocumentTabs { background: %s; border-top: 1px solid %s; }
             #DocumentTabs::tab {
@@ -72,8 +75,18 @@ class DocumentTabs(QtWidgets.QTabBar):
                 margin-left: 4px;
             }
             #DocumentTabs QToolButton:hover { background: %s; }
+            #DocumentTabs QToolButton#ScrollLeftButton,
+            #DocumentTabs QToolButton#ScrollRightButton {
+                background: %s;
+                margin: 0;
+            }
+            #DocumentTabs QToolButton#ScrollLeftButton:hover,
+            #DocumentTabs QToolButton#ScrollRightButton:hover {
+                background: %s;
+            }
         """ % (C.ribbon_tab, C.border, C.ribbon_tab, C.text_dim, C.border,
-               C.panel_alt, C.text, C.accent, C.panel, C.border_light))
+               C.panel_alt, C.text, C.accent, C.panel, C.border_light,
+               C.ribbon_tab, C.border_light))
 
         self._keys: List[str] = []
         self._updating = False
@@ -83,6 +96,19 @@ class DocumentTabs(QtWidgets.QTabBar):
         self.customContextMenuRequested.connect(self._menu)
 
         self.reset([])
+
+    # ---------------------------------------------------------- when it fills
+
+    # how much of a name is always there: about a dozen letters.  Qt itself
+    # leaves two or three, and past this the arrows go through the tabs
+    NAME_KEPT = "Assembly 001"
+
+    def minimumTabSizeHint(self, index: int) -> QtCore.QSize:  # noqa: N802
+        full = self.tabSizeHint(index)
+        metrics = self.fontMetrics()
+        spare = metrics.horizontalAdvance(self.tabText(index)) \
+            - metrics.horizontalAdvance(self.NAME_KEPT + "\u2026")
+        return QtCore.QSize(full.width() - max(0, spare), full.height())
 
     # ------------------------------------------------------------- building
 
