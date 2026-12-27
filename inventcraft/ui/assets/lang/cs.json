@@ -1,6 +1,11 @@
 {
   "name": "Čeština",
   "strings": {
+"Local Update": "Místní aktualizace",
+"Home view": "Výchozí pohled",
+"Fit all": "Přizpůsobit vše",
+"Customize Quick Access Toolbar": "Přizpůsobit panel rychlého přístupu",
+"Fold the search away": "Sbalit hledání",
 "Midplane": "Střední rovina",
 "Copies on both sides of the original, which stays in the middle": "Kopie po obou stranách originálu, který zůstane uprostřed",
 "Symmetric - half the angle each side of the sketch": "Symetricky - polovina úhlu na každou stranu náčrtu",

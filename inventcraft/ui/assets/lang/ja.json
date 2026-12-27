@@ -1,6 +1,11 @@
 {
 "name": "日本語",
 "strings": {
+"Local Update": "ローカル更新",
+"Home view": "ホーム ビュー",
+"Fit all": "全体表示",
+"Customize Quick Access Toolbar": "クイック アクセス ツールバーをカスタマイズ",
+"Fold the search away": "検索を折りたたむ",
 "Midplane": "中立面",
 "Copies on both sides of the original, which stays in the middle": "元を中央に残し、両側にコピーします",
 "Symmetric - half the angle each side of the sketch": "対称 - スケッチの両側に角度の半分ずつ",

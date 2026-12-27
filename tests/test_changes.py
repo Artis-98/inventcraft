@@ -109,6 +109,9 @@ qat_buttons = [win.ribbon.quick_access.itemAt(i).widget()
                for i in range(win.ribbon.quick_access.count())]
 qat_buttons = [b for b in qat_buttons
                if isinstance(b, QtWidgets.QToolButton)]
+check("four of them wait in the row's menu, they are on the ribbon too",
+      [key for key, _n, on in win.ribbon.quick_buttons() if not on]
+      == ["iso", "fit", "params", "measure"], win.ribbon.quick_buttons())
 check("quick access toolbar populated", len(qat_buttons) == 10,
       len(qat_buttons))
 check("Local Update is one of them, and dark until it is needed",

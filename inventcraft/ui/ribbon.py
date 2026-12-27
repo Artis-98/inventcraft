@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -1133,6 +1133,8 @@ class Ribbon(QtWidgets.QWidget):
     menu_requested = QtCore.Signal(QtCore.QPoint)
     # the window buttons at the right of the title row
     minimise_requested = QtCore.Signal()
+    # the arrow at the end of the quick access row
+    quick_menu_requested = QtCore.Signal()
     maximise_requested = QtCore.Signal()
     close_requested = QtCore.Signal()
 
@@ -1173,7 +1175,8 @@ class Ribbon(QtWidgets.QWidget):
         self.quick_access.setContentsMargins(0, 0, 0, 0)
         self.quick_access.setSpacing(1)
         qat_layout.addLayout(self.quick_access)
-        qat_layout.addSpacing(14)
+        qat_layout.addSpacing(8)
+        self._quick: List[Tuple[str, str, QtWidgets.QToolButton]] = []
 
         # Material and appearance sit up here rather than in a panel,
         # because what a part is made of is a property of the part and not
@@ -1184,6 +1187,17 @@ class Ribbon(QtWidgets.QWidget):
         self.material_slot.setContentsMargins(0, 0, 0, 0)
         self.material_slot.setSpacing(0)
         qat_layout.addLayout(self.material_slot)
+        # which buttons the row has, as the arrow at the end of Inventor's
+        self.quick_menu_button = QtWidgets.QToolButton(self.qat_bar)
+        self.quick_menu_button.setObjectName("QuickButton")
+        self.quick_menu_button.setArrowType(QtCore.Qt.DownArrow)
+        self.quick_menu_button.setAutoRaise(True)
+        self.quick_menu_button.setFixedSize(16, 22)
+        self.quick_menu_button.setToolTip("Customize Quick Access Toolbar")
+        self.quick_menu_button.setCursor(QtCore.Qt.PointingHandCursor)
+        self.quick_menu_button.clicked.connect(
+            lambda: self.quick_menu_requested.emit())
+        qat_layout.addWidget(self.quick_menu_button)
 
         # where "editing X in place" and its way back appear, which is
         # only ever while that is true
@@ -1537,7 +1551,30 @@ class Ribbon(QtWidgets.QWidget):
         btn.setFixedSize(24, 22)
         btn.setCursor(QtCore.Qt.PointingHandCursor)
         self.quick_access.addWidget(btn)
+        self._quick.append((icon_name, tip.split(" (")[0], btn))
         return btn
+
+    def quick_buttons(self) -> List[Tuple[str, str, bool]]:
+        """Each quick access button: its key, its name, and if it shows."""
+        return [(key, name, not b.isHidden()) for key, name, b in self._quick]
+
+    def set_quick_off(self, off: Sequence[str]) -> None:
+        """Take these buttons off the row, and the separators that then
+        have nothing between them."""
+        gone = {b for key, _name, b in self._quick if key in off}
+        line = None                 # one waiting for a button after it
+        any_yet = False
+        for i in range(self.quick_access.count()):
+            widget = self.quick_access.itemAt(i).widget()
+            if isinstance(widget, QtWidgets.QToolButton):
+                widget.setVisible(widget not in gone)
+                if widget not in gone:
+                    if line is not None and any_yet:
+                        line.setVisible(True)
+                    line, any_yet = None, True
+            elif widget is not None:
+                widget.setVisible(False)
+                line = widget
 
     def add_quick_separator(self) -> None:
         line = QtWidgets.QFrame(self.qat_bar)
@@ -1631,14 +1668,15 @@ class Ribbon(QtWidgets.QWidget):
                                          max(0, width - 12)))
         label.setGeometry(x, 0, width, bar.height())
 
-    def add_title_right(self, widget: QtWidgets.QWidget) -> None:
+    def add_title_right(self, widget: QtWidgets.QWidget,
+                        space: int = 8) -> None:
         """A widget on the title row's right, just left of the window
         buttons; the title keeps out of its way."""
         widget.setParent(self.qat_bar)
         self._qat_layout.insertWidget(
             self._qat_layout.indexOf(self.window_buttons), widget)
         self._qat_layout.insertSpacing(
-            self._qat_layout.indexOf(self.window_buttons), 8)
+            self._qat_layout.indexOf(self.window_buttons), space)
         self._right_widgets.append(widget)
 
     def set_document_label(self, text: str) -> None:

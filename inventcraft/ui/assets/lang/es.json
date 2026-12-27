@@ -1,6 +1,11 @@
 {
 "name": "Español",
 "strings": {
+"Local Update": "Actualización local",
+"Home view": "Vista inicial",
+"Fit all": "Ajustar todo",
+"Customize Quick Access Toolbar": "Personalizar la barra de acceso rápido",
+"Fold the search away": "Contraer la búsqueda",
 "Midplane": "Plano medio",
 "Copies on both sides of the original, which stays in the middle": "Copias a ambos lados del original, que queda en el centro",
 "Symmetric - half the angle each side of the sketch": "Simétrico - la mitad del ángulo a cada lado del boceto",

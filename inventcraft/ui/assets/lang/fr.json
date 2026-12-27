@@ -1,6 +1,11 @@
 {
 "name": "Français",
 "strings": {
+"Local Update": "Mise à jour locale",
+"Home view": "Vue de départ",
+"Fit all": "Ajuster tout",
+"Customize Quick Access Toolbar": "Personnaliser la barre d'accès rapide",
+"Fold the search away": "Replier la recherche",
 "Midplane": "Plan médian",
 "Copies on both sides of the original, which stays in the middle": "Copies de part et d'autre de l'original, qui reste au milieu",
 "Symmetric - half the angle each side of the sketch": "Symétrique - la moitié de l'angle de chaque côté de l'esquisse",

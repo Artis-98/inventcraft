@@ -1,6 +1,11 @@
 {
 "name": "Русский",
 "strings": {
+"Local Update": "Локальное обновление",
+"Home view": "Исходный вид",
+"Fit all": "Показать всё",
+"Customize Quick Access Toolbar": "Настроить панель быстрого доступа",
+"Fold the search away": "Свернуть поиск",
 "Midplane": "Средняя плоскость",
 "Copies on both sides of the original, which stays in the middle": "Копии по обе стороны от оригинала, который остаётся в середине",
 "Symmetric - half the angle each side of the sketch": "Симметрично - половина угла в каждую сторону от эскиза",

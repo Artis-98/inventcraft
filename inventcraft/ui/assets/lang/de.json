@@ -1,6 +1,11 @@
 {
 "name": "Deutsch",
 "strings": {
+"Local Update": "Lokale Aktualisierung",
+"Home view": "Ausgangsansicht",
+"Fit all": "Alles einpassen",
+"Customize Quick Access Toolbar": "Schnellzugriffsleiste anpassen",
+"Fold the search away": "Suche einklappen",
 "Midplane": "Mittelebene",
 "Copies on both sides of the original, which stays in the middle": "Kopien auf beiden Seiten des Originals, das in der Mitte bleibt",
 "Symmetric - half the angle each side of the sketch": "Symmetrisch - der halbe Winkel auf jeder Seite der Skizze",

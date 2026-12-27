@@ -1,6 +1,11 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Local Update": "本地更新",
+"Home view": "主视图",
+"Fit all": "全部适应",
+"Customize Quick Access Toolbar": "自定义快速访问工具栏",
+"Fold the search away": "收起搜索",
 "Midplane": "中间平面",
 "Copies on both sides of the original, which stays in the middle": "在原特征两侧复制，原特征保持在中间",
 "Symmetric - half the angle each side of the sketch": "对称 - 草图两侧各一半角度",
