@@ -81,6 +81,15 @@ def same_body(a, b) -> bool:
                for x, y in zip(one, other))
 
 
+def scaled(shape, factor: float, about: str):
+    """The body bigger or smaller, about its part's origin or its own
+    centre of mass."""
+    if abs(factor - 1.0) <= 1e-12:
+        return shape
+    return kernel.scale(shape, factor, kernel.volume_and_centre(shape)[1]
+                        if about == "centre" else (0.0, 0.0, 0.0))
+
+
 @dataclass
 class DeriveFeature(Feature):
     """Another part's body, following it."""
@@ -221,12 +230,7 @@ class DeriveFeature(Feature):
         wanted = (self.key, tuple(self.transform), factor, self.about,
                   self.resize)
         if self._made is None or self._made[0] != wanted:
-            made = shape
-            if abs(factor - 1.0) > 1e-12:
-                about = (0.0, 0.0, 0.0)
-                if self.about == "centre":
-                    about = kernel.volume_and_centre(shape)[1]
-                made = kernel.scale(made, factor, about)
+            made = scaled(shape, factor, self.about)
             made = made.Moved(_location(self.transform))
             if abs(self.resize - 1.0) > 1e-12:
                 made = kernel.scale(made, self.resize)
@@ -324,6 +328,58 @@ def from_occurrence(feature: DeriveFeature, document, source, target,
     changed = feature.stand(matrix_of(there)) or changed
     feature.seen(base)
     return changed
+
+
+def refusal(assembly, source, target, live=None) -> str:
+    """Why ``target``'s part cannot take ``source``'s body, or "".
+    ``live`` is the source's document when it is open, its links not all
+    in the file yet."""
+    path, own = assembly.component_path(source), \
+        assembly.component_path(target)
+    if not path or not path.lower().endswith(".icpart") \
+            or source.shape is None:
+        return "Only another part can be derived, not an assembly."
+    if _norm(path) == _norm(own or ""):
+        return "%s and %s are the same part." % (source.label, target.label)
+    if comes_from(path, own) or live is not None and any(
+            comes_from(f.source_path(os.path.dirname(path)), own)
+            for f in derived(live)):
+        return "%s is itself made from this part." % source.label
+    return ""
+
+
+def combine(assembly, document, target, sources, operation: str,
+            scale: str = "1", about: str = "origin") -> List[Any]:
+    """Each of ``sources`` cut out of ``target``'s part, open as
+    ``document``, joined to it or kept only where they meet: a Derive for
+    each, tied through the assembly.  All of them, or none and the reason
+    raised.  Returns (link, feature) pairs."""
+    before = set(f.id for f in document.features)
+    links = list(assembly.adaptive)
+    out: List[Any] = []
+    try:
+        for source in sources:
+            path = assembly.component_path(source)
+            made = DeriveFeature(operation=operation, scale=scale,
+                                 about=about)
+            from_occurrence(made, document, source, target, path)
+            made.name = made.source_name
+            document.add_feature(made)
+            out.append((assembly.add_adaptive(
+                target.id, made.id, 0, source.id, {}, kind="derive"), made))
+        document.rebuild()
+        failed = next((m.error for _k, m in out if m.error), "")
+        if failed:
+            raise ValueError(failed)
+    except Exception:
+        for feature in list(document.features):
+            if feature.id not in before:
+                document.remove_feature(feature.id)
+        assembly.adaptive = links
+        document.rebuild()
+        raise
+    document.modified = True
+    return out
 
 
 def _norm(path: str) -> str:

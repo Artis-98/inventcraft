@@ -153,7 +153,7 @@ PANELS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
             "drive",)),
     "assemble/assembly-features": (
         "Assemble", "Assembly Features", (
-            "hole", "cutout-for", "holes-from", "joint-between-parts",
+            "hole", "combine", "cutout-for", "holes-from", "joint-between-parts",
             "keep-outs", "features",)),
     "assembly-model/sketch": (
         "Assembly Model", "Sketch", (
