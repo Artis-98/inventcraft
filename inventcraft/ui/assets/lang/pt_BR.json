@@ -1,6 +1,12 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Normal to the sketch plane": "Normal ao plano do esboço",
+"Parallel to the sketch plane": "Paralelo ao plano do esboço",
+"Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Normal: vista de cima, desce a partir das linhas. Paralelo: vista de lado, preenche o que há entre a linha e a peça",
+"%s: there is no part for it to fill up to": "%s: não há peça para ela preencher",
+"draw an open line for the rib, not a closed one": "desenhe uma linha aberta para a nervura, não fechada",
+"the part does not close in what the rib would fill; try the other side, or give it a height": "a peça não fecha o espaço que a nervura preencheria; tente o outro lado ou dê uma altura",
 "Inside - the wall goes into the body, which keeps its size": "Por dentro - a parede entra no corpo, que mantém o tamanho",
 "Outside - the wall goes round the body, which becomes the hollow": "Por fora - a parede envolve o corpo, que vira o vazio",
 "Both - half the wall each way": "Dois lados - metade da parede para cada lado",

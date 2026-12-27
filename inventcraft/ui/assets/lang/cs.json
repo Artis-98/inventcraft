@@ -1,6 +1,12 @@
 {
   "name": "Čeština",
   "strings": {
+"Normal to the sketch plane": "Kolmo k rovině náčrtu",
+"Parallel to the sketch plane": "Rovnoběžně s rovinou náčrtu",
+"Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Kolmo: při pohledu shora, dolů od čar. Rovnoběžně: při pohledu z boku, vyplní prostor mezi čarou a součástí",
+"%s: there is no part for it to fill up to": "%s: není součást, ke které by se vyplnilo",
+"draw an open line for the rib, not a closed one": "pro žebro nakreslete otevřenou čáru, ne uzavřenou",
+"the part does not close in what the rib would fill; try the other side, or give it a height": "součást neuzavírá prostor, který by žebro vyplnilo; zkuste druhou stranu nebo zadejte výšku",
 "Inside - the wall goes into the body, which keeps its size": "Dovnitř - stěna jde do tělesa, které si zachová velikost",
 "Outside - the wall goes round the body, which becomes the hollow": "Ven - stěna obklopí těleso, které se stane dutinou",
 "Both - half the wall each way": "Obě - polovina stěny na každou stranu",

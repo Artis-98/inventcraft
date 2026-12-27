@@ -1,6 +1,12 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Normal to the sketch plane": "垂直于草图平面",
+"Parallel to the sketch plane": "平行于草图平面",
+"Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "垂直：从上方看，由线向下。平行：从侧面看，填充线与零件之间的空间",
+"%s: there is no part for it to fill up to": "%s：没有可填充到的零件",
+"draw an open line for the rib, not a closed one": "请为加强筋绘制开放的线，而非封闭的",
+"the part does not close in what the rib would fill; try the other side, or give it a height": "零件未封闭加强筋要填充的空间；请尝试另一侧或指定高度",
 "Inside - the wall goes into the body, which keeps its size": "内侧 - 壁向实体内部，外形尺寸不变",
 "Outside - the wall goes round the body, which becomes the hollow": "外侧 - 壁包围实体，实体变为空腔",
 "Both - half the wall each way": "两侧 - 每侧各半壁厚",

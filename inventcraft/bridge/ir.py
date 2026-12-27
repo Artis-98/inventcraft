@@ -159,7 +159,9 @@ DESCRIPTIONS = {
     "finger_joint": "Box joint fingers along a sketch's lines: side a or b "
                     "(the two plates), count, height, thickness, clearance.",
     "rib": "A rib along a sketch's lines, thickness, height 0 = down to the "
-           "next face; extend runs its ends to the walls.",
+           "next face; extend runs its ends to the walls. way parallel: the "
+           "sketch is drawn from the side, and the rib fills what is between "
+           "its line and the part.",
     "rest": "A flat landing over a sketch region: kind raise or recess, "
             "height, draft.",
     "twist_lock": "A bayonet at a sketch point: kind spigot (lugs) or "
@@ -273,6 +275,7 @@ SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
 # default without a word: "engraved" raised the text it was to cut
 CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
+    "rib": {"way": ("normal", "parallel")},
     "hole": {"hole_type": ("simple", "counterbore", "countersink", "bearing",
                            "clearance", "tapped", "forming", "insert", "nut"),
              "screw_fit": ("close", "normal", "loose"),
