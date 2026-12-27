@@ -9244,12 +9244,37 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if self._active_dialog is not None:
             self._active_dialog.on_selection()
+        elif self._mark_makers():
+            pass
         elif (self.in_part and not self.editor.active
               and not self.viewport.selected_shapes()
               and self.browser.selectedItems()):
             # a click on nothing, no command running: what was picked in
             # the tree is let go, and the faces it lit up with it
             self.browser.clearSelection()
+
+    def _mark_makers(self) -> bool:
+        """With no command running, the feature that made each face picked
+        on the part marked in the tree, as SolidWorks does.  Only the face
+        stays lit: the rest of what the feature made is not."""
+        if not self.in_part or self.editor.active or self.document is None:
+            return False
+        faces = self.viewport.selected_faces()
+        makers = []
+        for face in faces:
+            try:
+                fid = self.document.feature_owning(face)
+            except Exception:                           # noqa: BLE001
+                fid = None
+            if fid is not None and fid not in makers:
+                makers.append(fid)
+        if not faces:
+            return False
+        if self.browser.selectedItems():
+            self.browser.clearSelection()
+        if makers:
+            self.browser.select_features(makers, show=True)
+        return True
 
     def open_measure(self) -> None:
         """Measure, the Inventor way: two picks (M)."""
