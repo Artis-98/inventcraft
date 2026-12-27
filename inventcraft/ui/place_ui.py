@@ -711,6 +711,11 @@ class PlaceDialog(ConstraintDialog):
         c, style, raw = self.constraint, self.style, self.raw
         one, two = raw["first"], raw["second"]
         self.constraint.solution = ""
+        for held in raw.values():
+            # a skeleton, or a part with nothing in it yet
+            part = self.doc.occurrence(held.occurrence) if held else None
+            if part is not None and part.shape is None:
+                return i18n.tr("%s has no body") % part.label
         if style in LINKS:
             self._find_ends()
             return self.missing

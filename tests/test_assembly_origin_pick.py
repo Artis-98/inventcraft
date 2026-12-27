@@ -106,6 +106,12 @@ cb = dialog.constraint.b
 check("clicking the other part's Z axis picks that",
       cb is not None and cb.valid and cb.occurrence == b_occ
       and cb.text == "origin.Z", getattr(cb, "text", None))
+bare = ctrl.document.occurrence(a_occ)
+check("the cart's skeleton has no body to hold", bare.shape is None)
+check("and the window says so, instead of giving up on the pick",
+      "has no body" in dialog.status.text() and bare.label in
+      dialog.status.text() and not dialog.ok_button.isEnabled(),
+      dialog.status.text())
 dialog.cancel()
 settle(300)
 check("the shown origins stay after the dialog",
