@@ -1,6 +1,16 @@
 {
 "name": "日本語",
 "strings": {
+"Create Drawing from Part": "部品から図面を作成",
+"Create Drawing from Assembly": "アセンブリから図面を作成",
+"Create Drawing": "図面を作成",
+"Open Drawing": "図面を開く",
+"Its first view ready to put on the sheet": "最初のビューをシートに配置できる状態で",
+"The one of the same name, in the same folder": "同じフォルダーにある同名の図面",
+"The drawing of the same name, in the same folder": "同じフォルダーにある同名の図面",
+"There is no drawing of the same name in the same folder": "同じフォルダーに同名の図面はありません",
+"%s is in the same folder already.\n\nOpen it? No makes another drawing.": "%s は同じフォルダーに既にあります。\n\n開きますか？「いいえ」で別の図面を作成します。",
+"Click where the view goes. Then point it with the cube, click round it for projections, and OK.": "ビューを置く位置をクリックします。次にキューブで向きを決め、周囲をクリックして投影を追加し、OK を押します。",
 "Click the component to change.": "変更するコンポーネントをクリックします。",
 "Click the components to combine with it; click one again to leave it out.": "組み合わせるコンポーネントをクリックします。もう一度クリックすると外れます。",
 "The component that takes the result": "結果を受け取るコンポーネント",

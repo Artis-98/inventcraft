@@ -1,6 +1,16 @@
 {
 "name": "Español",
 "strings": {
+"Create Drawing from Part": "Crear dibujo a partir de la pieza",
+"Create Drawing from Assembly": "Crear dibujo a partir del ensamblaje",
+"Create Drawing": "Crear dibujo",
+"Open Drawing": "Abrir dibujo",
+"Its first view ready to put on the sheet": "Con la primera vista lista para colocar en la hoja",
+"The one of the same name, in the same folder": "El del mismo nombre, en la misma carpeta",
+"The drawing of the same name, in the same folder": "El dibujo del mismo nombre, en la misma carpeta",
+"There is no drawing of the same name in the same folder": "No hay ningún dibujo del mismo nombre en la misma carpeta",
+"%s is in the same folder already.\n\nOpen it? No makes another drawing.": "%s ya está en la misma carpeta.\n\n¿Abrirlo? No crea otro dibujo.",
+"Click where the view goes. Then point it with the cube, click round it for projections, and OK.": "Haga clic donde va la vista. Después oriéntela con el cubo, haga clic alrededor para las proyecciones y pulse OK.",
 "Click the component to change.": "Haga clic en el componente que se modificará.",
 "Click the components to combine with it; click one again to leave it out.": "Haga clic en los componentes que se combinarán con él; haga clic otra vez en uno para quitarlo.",
 "The component that takes the result": "El componente que recibe el resultado",

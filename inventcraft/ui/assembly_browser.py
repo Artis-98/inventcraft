@@ -150,6 +150,8 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     # 0 for the assembly itself, else the component's occurrence id
     properties_requested = QtCore.Signal(int)
     open_location_requested = QtCore.Signal(int)
+    create_drawing_requested = QtCore.Signal()
+    open_drawing_requested = QtCore.Signal()
 
     constraint_selected = QtCore.Signal(int)
     constraint_activated = QtCore.Signal(int)        # double-click -> edit
@@ -1751,8 +1753,12 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
 
         else:
             if kind == "root":
-                from .browser import add_file_actions
+                from .browser import add_drawing_actions, add_file_actions
 
+                add_drawing_actions(menu, self._doc,
+                                    "Create Drawing from Assembly",
+                                    self.create_drawing_requested.emit,
+                                    self.open_drawing_requested.emit)
                 add_file_actions(
                     menu, self._doc,
                     lambda: self.properties_requested.emit(0),

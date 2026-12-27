@@ -23,6 +23,26 @@ ORIGIN_PLANES = (("XY Plane", "XY"), ("XZ Plane", "XZ"), ("YZ Plane", "YZ"))
 ORIGIN_AXES = (("X Axis", "X"), ("Y Axis", "Y"), ("Z Axis", "Z"))
 
 
+def add_drawing_actions(menu: QtWidgets.QMenu, doc, words: str, create,
+                        show) -> None:
+    """A drawing made from the document, and the one it has already."""
+    made = menu.addAction(icons.icon("doc_drawing", 16), words)
+    made.triggered.connect(lambda: create())
+    add_open_drawing(menu, getattr(doc, "path", "") or "", show)
+    menu.addSeparator()
+
+
+def add_open_drawing(menu: QtWidgets.QMenu, path: str, show) -> None:
+    from ..core.drawing import paired
+    there = bool(paired(path))
+    entry = menu.addAction(icons.icon("doc_drawing", 16), "Open Drawing")
+    entry.setEnabled(there)
+    entry.setToolTip("The drawing of the same name, in the same folder"
+                     if there else "There is no drawing of the same name in "
+                     "the same folder")
+    entry.triggered.connect(lambda: show())
+
+
 def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
                      copy=None) -> None:
     """icProperties and Open File Location, for a document or a component.
@@ -246,6 +266,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     # the part itself, from its node at the top of the tree
     properties_requested = QtCore.Signal()
     open_location_requested = QtCore.Signal()
+    create_drawing_requested = QtCore.Signal()
+    open_drawing_requested = QtCore.Signal()
     copy_requested = QtCore.Signal()
 
     def __init__(self, parent=None) -> None:
@@ -1280,6 +1302,10 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                             and rolled < len(self._doc.features))
             drop.triggered.connect(self.delete_below_requested.emit)
         elif kind == "root":
+            add_drawing_actions(menu, self._doc,
+                                "Create Drawing from Part",
+                                self.create_drawing_requested.emit,
+                                self.open_drawing_requested.emit)
             add_file_actions(menu, self._doc,
                              self.properties_requested.emit,
                              self.open_location_requested.emit,

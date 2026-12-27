@@ -1,6 +1,16 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Create Drawing from Part": "从零件创建工程图",
+"Create Drawing from Assembly": "从部件创建工程图",
+"Create Drawing": "创建工程图",
+"Open Drawing": "打开工程图",
+"Its first view ready to put on the sheet": "第一个视图可直接放到图纸上",
+"The one of the same name, in the same folder": "同一文件夹中的同名工程图",
+"The drawing of the same name, in the same folder": "同一文件夹中的同名工程图",
+"There is no drawing of the same name in the same folder": "同一文件夹中没有同名工程图",
+"%s is in the same folder already.\n\nOpen it? No makes another drawing.": "%s 已在同一文件夹中。\n\n要打开它吗？选择“否”将创建另一个工程图。",
+"Click where the view goes. Then point it with the cube, click round it for projections, and OK.": "单击放置视图的位置。然后用立方体定向，在四周单击添加投影，再按确定。",
 "Click the component to change.": "单击要更改的零部件。",
 "Click the components to combine with it; click one again to leave it out.": "单击要与其合并的零部件；再次单击可排除。",
 "The component that takes the result": "接收结果的零部件",

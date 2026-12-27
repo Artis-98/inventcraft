@@ -9,7 +9,7 @@ seen of it is drawn here.
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, List, NamedTuple, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -151,6 +151,8 @@ class FileMenu(QtWidgets.QMenu):
         super().__init__(host)
         self.host = host
         self.commands: List[Optional[Command]] = []
+        # what a line reads instead of its own words, by its action
+        self.said: Dict[str, str] = {}
         self.panel: Optional[QtWidgets.QWidget] = None
         self.rows: List[Tuple[Command, _Row]] = []
         self.at = -1
@@ -315,7 +317,9 @@ class FileMenu(QtWidgets.QMenu):
     def _show_page(self, command: Command) -> None:
         inside = self._page(command.icon, command.text)
         for entry in command.page:
-            row = _Row(None, entry.icon, i18n.tr(entry.text),
+            row = _Row(None, entry.icon, i18n.tr(self.said.get(
+                       entry.does, entry.text) if isinstance(entry.does, str)
+                       else entry.text),
                        i18n.tr(entry.about))
             row.setFixedHeight(50)
             row.setEnabled(self._enabled(entry.does))

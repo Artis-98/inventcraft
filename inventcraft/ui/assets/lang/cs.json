@@ -1,6 +1,16 @@
 {
   "name": "Čeština",
   "strings": {
+"Create Drawing from Part": "Vytvořit výkres ze součásti",
+"Create Drawing from Assembly": "Vytvořit výkres ze sestavy",
+"Create Drawing": "Vytvořit výkres",
+"Open Drawing": "Otevřít výkres",
+"Its first view ready to put on the sheet": "S prvním pohledem připraveným k umístění na list",
+"The one of the same name, in the same folder": "Stejnojmenný ve stejné složce",
+"The drawing of the same name, in the same folder": "Stejnojmenný výkres ve stejné složce",
+"There is no drawing of the same name in the same folder": "Ve stejné složce není stejnojmenný výkres",
+"%s is in the same folder already.\n\nOpen it? No makes another drawing.": "%s už je ve stejné složce.\n\nOtevřít? Ne vytvoří další výkres.",
+"Click where the view goes. Then point it with the cube, click round it for projections, and OK.": "Klikněte, kam pohled patří. Pak jej natočte krychlí, klikáním okolo přidejte průměty a potvrďte OK.",
 "Click the component to change.": "Klepněte na komponentu, která se změní.",
 "Click the components to combine with it; click one again to leave it out.": "Klepněte na komponenty, které se s ní zkombinují; dalším klepnutím komponentu vynecháte.",
 "The component that takes the result": "Komponenta, která převezme výsledek",

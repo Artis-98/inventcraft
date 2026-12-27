@@ -1,6 +1,16 @@
 {
 "name": "Deutsch",
 "strings": {
+"Create Drawing from Part": "Zeichnung aus Bauteil erstellen",
+"Create Drawing from Assembly": "Zeichnung aus Baugruppe erstellen",
+"Create Drawing": "Zeichnung erstellen",
+"Open Drawing": "Zeichnung öffnen",
+"Its first view ready to put on the sheet": "Mit der ersten Ansicht, bereit zum Platzieren auf dem Blatt",
+"The one of the same name, in the same folder": "Die gleichnamige im selben Ordner",
+"The drawing of the same name, in the same folder": "Die gleichnamige Zeichnung im selben Ordner",
+"There is no drawing of the same name in the same folder": "Im selben Ordner gibt es keine gleichnamige Zeichnung",
+"%s is in the same folder already.\n\nOpen it? No makes another drawing.": "%s ist bereits im selben Ordner.\n\nÖffnen? Nein erstellt eine weitere Zeichnung.",
+"Click where the view goes. Then point it with the cube, click round it for projections, and OK.": "Klicken Sie, wohin die Ansicht soll. Dann mit dem Würfel ausrichten, rundherum für Projektionen klicken und OK.",
 "Click the component to change.": "Die zu ändernde Komponente anklicken.",
 "Click the components to combine with it; click one again to leave it out.": "Die damit zu kombinierenden Komponenten anklicken; erneut anklicken, um eine wegzulassen.",
 "The component that takes the result": "Die Komponente, die das Ergebnis erhält",

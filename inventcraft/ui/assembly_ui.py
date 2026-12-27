@@ -1221,6 +1221,8 @@ class AssemblyController(QtCore.QObject):
             lambda oid: self.copy_selected() if oid
             else self.host.copy_document())
         b.open_location_requested.connect(self.component_location)
+        b.create_drawing_requested.connect(self.host.create_drawing)
+        b.open_drawing_requested.connect(self.host.open_paired_drawing)
         b.constraint_activated.connect(self.edit_constraint)
         b.constraint_selected.connect(self._constraint_selected)
         b.constraint_delete_requested.connect(self.delete_constraint)
@@ -4062,6 +4064,10 @@ class AssemblyController(QtCore.QObject):
                                            "Open in New Tab")
                 open_part.triggered.connect(
                     lambda: self.open_component(occurrence.id))
+                from .browser import add_open_drawing
+                path = doc.component_path(occurrence) or ""
+                add_open_drawing(menu, path, lambda:
+                                 self.host.open_paired_drawing(path))
                 from ..core import standard_parts
                 if standard_parts.spec_of(doc.component_path(occurrence)):
                     change = menu.addAction(icons.icon("change_size", 16),
