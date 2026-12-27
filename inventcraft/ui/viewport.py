@@ -3190,6 +3190,15 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 pass
 
+    # the sketches drawn with each component, which go where it goes
+    _sketches_by_id: Dict[int, list] = {}
+
+    def draw_component_sketch(self, occurrence_id: int, shape, colour: str,
+                              width: float) -> None:
+        ais = self.draw_shape(shape, colour, width, fittable=True)
+        self.__dict__.setdefault("_sketches_by_id", {}).setdefault(
+            int(occurrence_id), []).append(ais)
+
     def move_component(self, occurrence_id: int, trsf) -> bool:
         """Shift one component's picture, without rebuilding anything.
 
@@ -3209,6 +3218,8 @@ class Viewport(QtWidgets.QWidget):
         for decal in getattr(self, "_decals_by_id", {}).get(
                 int(occurrence_id), ()):
             self.context.SetLocation(decal, TopLoc_Location(trsf))
+        for sketch in self._sketches_by_id.get(int(occurrence_id), ()):
+            self.context.SetLocation(sketch, TopLoc_Location(trsf))
         self.request_frame()
         return True
 
@@ -4103,6 +4114,7 @@ class Viewport(QtWidgets.QWidget):
         for obj in self._overlay:
             self.context.Remove(obj, False)
         self._overlay = []
+        self._sketches_by_id = {}
         self.fit_shown = ()
 
     def show_images(self, owner: str, items) -> None:

@@ -65,6 +65,20 @@ def shown_items(controller, items: List[dict]) -> List[dict]:
     return out
 
 
+def places(controller):
+    """Where the exploded view being shown puts each component it shows:
+    {id: a location, or None where it stays}; None with no such view."""
+    view = controller.explode.view(controller.document)
+    if view is None:
+        return None
+    from OCP.TopLoc import TopLoc_Location
+    step = controller.explode.step or None
+    moved = view.transforms(step)
+    ids = [o.id for o in controller.document.occurrences]
+    return {oid: TopLoc_Location(explode.trsf_of(moved[oid]))
+            if oid in moved else None for oid in view.shown(ids, step)}
+
+
 def draw_trails(controller) -> None:
     state = controller.explode
     document = controller.document
