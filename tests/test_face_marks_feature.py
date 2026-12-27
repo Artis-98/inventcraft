@@ -1,5 +1,5 @@
-"""A click on a face marks the feature that made it in the tree, and
-nothing else changes (run hidden)."""
+"""A click on a face marks the feature that made it in the tree, where
+Application Options says so, and nothing else changes (run hidden)."""
 import os
 import sys
 
@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtWidgets                               # noqa: E402
 from PySide6.QtTest import QTest                                    # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+from inventcraft.core import prefs                                  # noqa: E402
 from inventcraft.core import kernel                                 # noqa: E402
 from inventcraft.core.features import (FilletFeature,               # noqa: E402
                                        PrimitiveFeature)
@@ -63,6 +64,18 @@ def click(point, modifiers=QtCore.Qt.NoModifier):
     pump()
 
 
+print("as it comes: the tree is left alone")
+check("the setting is off", prefs.Preferences().click_marks_feature is False
+      and prefs.Preferences.from_dict({}).click_marks_feature is False)
+click((60, 25, 20))
+check("the face is picked and nothing is marked",
+      len(vp.selected_faces()) == 1 and not tree.selected_feature_ids(),
+      tree.selected_feature_ids())
+prefs.prefs().click_marks_feature = True
+check("the setting is kept", prefs.Preferences.from_dict(
+    prefs.prefs().to_dict()).click_marks_feature is True)
+
+print("with the setting on")
 before = len(doc.undo_stack) if hasattr(doc, "undo_stack") else 0
 click((60, 25, 20))
 check("the block's top marks the block",

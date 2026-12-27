@@ -482,6 +482,12 @@ class PreferencesDialog(QtWidgets.QDialog):
             "names are in the lists and in the tips.")
         self.balls_box.setChecked(self.prefs.balls_only)
         form.addRow("Material and appearance", self.balls_box)
+        self.marks_box = QtWidgets.QCheckBox("Marks its feature in the tree")
+        self.marks_box.setToolTip(
+            "With no command running, the feature that made the face is "
+            "marked in the tree.")
+        self.marks_box.setChecked(self.prefs.click_marks_feature)
+        form.addRow("A click on a face", self.marks_box)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -982,6 +988,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.cube_automatic = self.cube_auto_box.isChecked()
         self.prefs.tools_below = self.tools_below_box.isChecked()
         self.prefs.balls_only = self.balls_box.isChecked()
+        self.prefs.click_marks_feature = self.marks_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()
                                   or core_prefs.MOUSE_RIGHT)
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()

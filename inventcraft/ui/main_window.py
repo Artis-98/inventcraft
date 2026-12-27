@@ -9296,8 +9296,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def _mark_makers(self) -> bool:
         """With no command running, the feature that made each face picked
         on the part marked in the tree, as SolidWorks does.  Only the face
-        stays lit: the rest of what the feature made is not."""
+        stays lit: the rest of what the feature made is not.  A setting,
+        off as it comes."""
         if not self.in_part or self.editor.active or self.document is None:
+            return False
+        from ..core import prefs as user_prefs
+        if not user_prefs.prefs().click_marks_feature:
             return False
         faces = self.viewport.selected_faces()
         makers = []
