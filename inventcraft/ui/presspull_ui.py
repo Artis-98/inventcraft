@@ -389,9 +389,11 @@ class PressPullDialog(FeatureDialog):
             QtCore.QTimer.singleShot(0, self._catch_up)
 
     def _stepped(self, d: float) -> float:
-        """To a round number of what it changes, by how near the view is."""
-        span = self.host.viewport.view_span() / 400.0
-        step = 10.0 ** math.floor(math.log10(max(span, 1e-4)) + 0.5)
+        """To a round number of what it changes, no coarser than a pixel of
+        the view: it follows the pointer, and nearer in it is finer."""
+        vp = self.host.viewport
+        pixel = vp.view_span() / max(1, vp.width())
+        step = 10.0 ** math.floor(math.log10(max(pixel, 0.01)))
         if self.kind == "plan" and self.plan.start:
             value = round(self.plan.value(d) / step) * step
             return self.plan.pull(value)

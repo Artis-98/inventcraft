@@ -343,6 +343,22 @@ mouse(QtCore.QEvent.MouseButtonRelease, win.viewport.project((20, 15, 28)),
       QtCore.Qt.LeftButton, QtCore.Qt.NoButton)
 check("said on the panel", "Distance of" in dlg.status.text(),
       dlg.status.text())
+# by the arrow, which goes along with the face: no way back in between
+base = float(e.distance)
+arrow = dlg._triad
+grip = win.viewport.project((20, 15, base + arrow._length() / 2))
+seen = []
+mouse(QtCore.QEvent.MouseMove, grip, QtCore.Qt.NoButton, QtCore.Qt.NoButton)
+mouse(QtCore.QEvent.MouseButtonPress, grip, QtCore.Qt.LeftButton,
+      QtCore.Qt.LeftButton)
+for k in range(1, 31):
+    mouse(QtCore.QEvent.MouseMove, (grip[0], grip[1] - 2 * k),
+          QtCore.Qt.NoButton, QtCore.Qt.LeftButton)
+    seen.append(float(e.distance))
+mouse(QtCore.QEvent.MouseButtonRelease, (grip[0], grip[1] - 60),
+      QtCore.Qt.LeftButton, QtCore.Qt.NoButton)
+check("the arrow pulls steadily", seen[-1] > base + 1
+      and all(b > a for a, b in zip(seen, seen[1:])), seen)
 dlg.becomes.edit.setText("35")
 pump()
 dlg.preview()
