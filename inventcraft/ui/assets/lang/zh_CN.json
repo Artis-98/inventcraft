@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"That edge is not a line or a circle seen from this sketch. Pick another.": "从此草图看，该边不是直线也不是圆。请选择其他边。",
 "Click the component to change.": "单击要更改的零部件。",
 "Click the components to combine with it; click one again to leave it out.": "单击要与其合并的零部件；再次单击可排除。",
 "The component that takes the result": "接收结果的零部件",

@@ -1,6 +1,7 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"That edge is not a line or a circle seen from this sketch. Pick another.": "Vista deste esboço, essa borda não é uma linha nem um círculo. Escolha outra.",
 "Click the component to change.": "Clique no componente que vai mudar.",
 "Click the components to combine with it; click one again to leave it out.": "Clique nos componentes a combinar com ele; clique de novo em um para tirá-lo.",
 "The component that takes the result": "O componente que recebe o resultado",

@@ -553,6 +553,10 @@ class SketchEditor(QtCore.QObject):
         if self.form is not None:
             self.form.end()
         if self.sketch is not None:
+            self._dim_target = self._dim_placed = None
+            self._dim_picks, self._pending = [], []
+            self._sweep_edges()
+            self._light_model_edge(None)
             self.sketch.name_pool = None
         try:
             self.viewport.show_images("editor", [])
@@ -645,6 +649,8 @@ class SketchEditor(QtCore.QObject):
         self._dim_target = None
         self._dim_picks = []
         self._dim_placed = None
+        self._sweep_edges()
+        self._light_model_edge(None)
         self.live.dismiss()
         self.viewport.clear_preview()
         if tool == "offset" and self.sketch is not None and self.selected_entities:
@@ -714,6 +720,7 @@ class SketchEditor(QtCore.QObject):
         self._dim_target = None
         self._dim_picks = []
         self._dim_placed = None
+        self._sweep_edges()
         self.live.dismiss()
         self.viewport.clear_preview()
         self.constraint_armed.emit("")
@@ -740,6 +747,7 @@ class SketchEditor(QtCore.QObject):
         if self._dim_target is not None:
             self._dim_target = None
             self._dim_picks = []
+            self._sweep_edges()
             self.viewport.clear_preview()
             self.render()
             return
@@ -787,6 +795,85 @@ class SketchEditor(QtCore.QObject):
         """The part as it stands under the sketch, to snap to."""
         self.model_shape = shape
         self._model_snaps = None
+        self._edges = None
+        self.edge_dimensions = False
+
+    # may a dimension run to the model's edges: in a part, whose rebuild
+    # keeps the sketch up with them
+    edge_dimensions = False
+    _edges = None
+    # the edges the dimension in hand runs to: entity id -> edge
+    _dim_edges: Dict[int, Any] = {}
+    _edge_lit = None
+    _pointer: Optional[Tuple[float, float]] = None
+
+    def _model_edge_at(self, u: float, v: float):
+        """The edge of the part under the pointer, for a dimension."""
+        shape = getattr(self, "model_shape", None)
+        if not self.edge_dimensions or shape is None or shape.IsNull() \
+                or self.sketch is None:
+            return None
+        if self._edges is None:
+            from .model_edges import ModelEdges
+            self._edges = ModelEdges(shape)
+        try:
+            sight = self.viewport.view.Proj()
+        except Exception:                               # noqa: BLE001
+            sight = None
+        return self._edges.at(self.sketch.plane, u, v,
+                              PICK_PIXELS * self.viewport.pixel_scale(),
+                              sight)
+
+    def _light_model_edge(self, edge) -> None:
+        if edge is self._edge_lit or not hasattr(self.viewport,
+                                                 "show_hover"):
+            return
+        self._edge_lit = edge
+        self.viewport.show_hover(edge, C.sketch_hover)
+
+    def _pick_to_measure(self, point) -> Optional[Tuple[str, int]]:
+        """What a click with Dimension takes: the sketch's own points and
+        lines first, and then an edge of the part, which nothing is drawn
+        for, as in SolidWorks."""
+        eid, pid = self.pick(*point)
+        if pid is not None:
+            return ("point", pid)
+        if eid is not None:
+            return ("entity", eid)
+        if len(self._dim_picks) >= 2:
+            return None
+        edge = self._model_edge_at(*(self._pointer or point))
+        if edge is None or any(edge.IsSame(e)
+                               for e in self._dim_edges.values()):
+            return None
+        source = self._reference_for(edge, self.model_shape)
+        if source is None:
+            return None
+        from ..core.features import cast_unseen
+        made = cast_unseen(self.sketch, edge, source)
+        if made is None:
+            self.hint_changed.emit("That edge is not a line or a circle seen "
+                                   "from this sketch. Pick another.")
+            return None
+        self._dim_edges = {**self._dim_edges, made: edge}
+        return ("entity", made)
+
+    def _sweep_edges(self) -> None:
+        """Edges taken for a dimension that was not made are let go of."""
+        if self.sketch is None:
+            return
+        keep = [i for _k, i in self._dim_picks]
+        keep += [p[1] for p in self._pending
+                 if isinstance(p, tuple) and len(p) == 2
+                 and p[0] in ("point", "entity")]
+        for target in (self._dim_target,
+                       self._dim_placed[0] if self._dim_placed else None):
+            if target:
+                keep += list(target.get("points") or ())
+                keep += list(target.get("entities") or ())
+        self.sketch.sweep_unseen(keep)
+        self._dim_edges = {e: edge for e, edge in self._dim_edges.items()
+                           if e in keep}
 
     def _model_snap_points(self) -> list:
         """The model's corners and edge midpoints, and the end points,
@@ -1020,15 +1107,18 @@ class SketchEditor(QtCore.QObject):
         # geometry already meet at beats a lone one - so a line drawn across
         # a circle latches onto the endpoint that is already joined to it
         # rather than to some arbitrary spot on the circumference.
+        unseen, their_points = self.sketch.unseen()
         for p in self.sketch.points.values():
             d = math.hypot(p.x - u, p.y - v)
-            if d > tol:
+            if d > tol or p.id in their_points:
                 continue
             score = d * 0.55 - min(0.35 * tol, 0.12 * tol * self._degree(p.id))
             if score < best_score:
                 best, best_score = ("point", p.id, (p.x, p.y)), score
 
         for eid, ent in self.sketch.entities.items():
+            if eid in unseen:
+                continue
             if ent.kind == "line":
                 a = self.sketch.points[ent.points[0]]
                 b = self.sketch.points[ent.points[1]]
@@ -1237,14 +1327,19 @@ class SketchEditor(QtCore.QObject):
             return (None, None)
         tol = PICK_PIXELS * self.viewport.pixel_scale()
 
+        unseen, their_points = self.sketch.unseen()
         point_id, point_d = None, tol
         for p in self.sketch.points.values():
+            if p.id in their_points:
+                continue
             d = math.hypot(p.x - u, p.y - v)
             if d < point_d:
                 point_id, point_d = p.id, d
 
         entity_id, entity_d = None, tol
         for eid in self.sketch.entities:
+            if eid in unseen:
+                continue
             poly = self.sketch.entity_polyline(eid, 48)
             for i in range(len(poly) - 1):
                 d = _dist_point_segment((u, v), poly[i], poly[i + 1])
@@ -1256,11 +1351,14 @@ class SketchEditor(QtCore.QObject):
         """Everything within reach of the cursor, nearest first: points
         before curves, as pick() prefers them."""
         tol = PICK_PIXELS * self.viewport.pixel_scale()
+        unseen, their_points = self.sketch.unseen()
         points = sorted((math.hypot(p.x - u, p.y - v), p.id)
                         for p in self.sketch.points.values()
-                        if math.hypot(p.x - u, p.y - v) < tol)
+                        if p.id not in their_points and math.hypot(p.x - u, p.y - v) < tol)
         curves = []
         for eid in self.sketch.entities:
+            if eid in unseen:
+                continue
             poly = self.sketch.entity_polyline(eid, 48)
             d = min((_dist_point_segment((u, v), poly[i], poly[i + 1])
                      for i in range(len(poly) - 1)), default=tol)
@@ -1603,6 +1701,7 @@ class SketchEditor(QtCore.QObject):
         self.changed.emit()
 
     def _touch(self) -> None:
+        self._sweep_edges()
         self._as_construction()
         self._commit_change()
         self.solve()
@@ -1614,6 +1713,7 @@ class SketchEditor(QtCore.QObject):
     def _on_move(self, u: float, v: float, modifiers) -> None:
         if not self.active:
             return
+        self._pointer = (u, v)
         self._cursor = self._snap(u, v, modifiers)
         self._colour_point()
 
@@ -1651,6 +1751,11 @@ class SketchEditor(QtCore.QObject):
         eid, pid = self.pick(u, v)
         if badge is not None:
             pid = eid = None
+        # and with Dimension an edge of the part, where it would be taken
+        self._light_model_edge(
+            self._model_edge_at(u, v)
+            if self.tool == "dimension" and eid is None and pid is None
+            and len(self._dim_picks) < 2 else None)
         # a point is the more specific pick, so it wins over the line it
         # sits on - the same rule the click itself follows
         entity = eid if (pid is None and self._picking()) else None
@@ -1760,6 +1865,7 @@ class SketchEditor(QtCore.QObject):
                             QtGui.QCursor.pos())
 
     def _on_click(self, u: float, v: float, modifiers) -> None:
+        self._pointer = (u, v)
         if not self.active:
             return
 
@@ -1968,7 +2074,7 @@ class SketchEditor(QtCore.QObject):
         if point is None or point.origin:
             return None
 
-        own = {pid}
+        own = {pid} | s.unseen()[1]
         for entity in s.entities.values():
             if pid in entity.points:
                 own.update(entity.points)
@@ -2074,8 +2180,10 @@ class SketchEditor(QtCore.QObject):
             self._render_preview()
             return
 
+        unseen, their_points = self.sketch.unseen()
         entities = [eid for eid in self.sketch.entities
-                    if self._entity_in_box(eid, rect, crossing)]
+                    if eid not in unseen
+                    and self._entity_in_box(eid, rect, crossing)]
         taken = set()
         for eid in entities:
             taken.update(self.sketch.entities[eid].points)
@@ -2085,6 +2193,7 @@ class SketchEditor(QtCore.QObject):
         # line would offer its own two ends to a coincident constraint.
         points = [pid for pid, point in self.sketch.points.items()
                   if pid not in taken and not point.origin
+                  and pid not in their_points
                   and self._inside((point.x, point.y), rect)]
 
         # and the dimensions whose labels it takes in, so a box can pick
@@ -2100,7 +2209,8 @@ class SketchEditor(QtCore.QObject):
         if self.form is not None:
             # a dialog's arrow gathers: a second box adds to the first
             inside = {pid for pid, p in self.sketch.points.items()
-                      if self._inside((p.x, p.y), rect)}
+                      if pid not in their_points
+                      and self._inside((p.x, p.y), rect)}
             before = self.last_box_points
             entities = list(dict.fromkeys(self.selected_entities + entities))
             points = list(dict.fromkeys(self.selected_points + points))
@@ -2645,7 +2755,8 @@ class SketchEditor(QtCore.QObject):
 
         tol = SNAP_PIXELS * self.viewport.pixel_scale()
 
-        own = {pid}
+        unseen, their_points = self.sketch.unseen()
+        own = {pid} | their_points
         for entity in self.sketch.entities.values():
             if pid in entity.points:
                 own.update(entity.points)
@@ -2659,7 +2770,7 @@ class SketchEditor(QtCore.QObject):
                 return
 
         for eid, entity in self.sketch.entities.items():
-            if pid in entity.points:
+            if pid in entity.points or eid in unseen:
                 continue
             polyline = self.sketch.entity_polyline(eid, 48)
             for i in range(len(polyline) - 1):
@@ -3812,6 +3923,7 @@ class SketchEditor(QtCore.QObject):
                     self.hint_changed.emit(self._dimension_hint(target))
                 else:
                     self._pending = []
+                    self._sweep_edges()
                     self.hint_changed.emit(
                         "Those two cannot be dimensioned together. Pick two "
                         "points, two lines, or a line and a point.")
@@ -3820,6 +3932,9 @@ class SketchEditor(QtCore.QObject):
             # a click clear of the geometry: put the label there
             self._place_value(self._dim_target, point)
             target = self._dim_target
+            if self._only_the_model(target):
+                self._measure_the_model(target)
+                return
             self._dim_placed = (target, self._dim_offset, self._dim_along)
             self._ask_value(
                 self._shown(target["kind"], target["current"]),
@@ -3832,17 +3947,15 @@ class SketchEditor(QtCore.QObject):
             self._dim_picks = []
             return
 
-        eid, pid = self.pick(*point)
-        if pid is not None:
-            self._pending.append(("point", pid))
-        elif eid is not None:
-            self._pending.append(("entity", eid))
-        else:
+        pick = self._pick_to_measure(point)
+        if pick is None:
             return
+        self._pending.append(pick)
 
         target = self._dimension_target()
         if target is None and len(self._pending) >= 2:
             self._pending = []
+            self._sweep_edges()
             self.hint_changed.emit(
                 "Those two cannot be dimensioned together. Pick two points, "
                 "two parallel lines, a line and a point, or one line, arc or "
@@ -3866,9 +3979,11 @@ class SketchEditor(QtCore.QObject):
         """
         if not self._dim_picks:
             return None
-        eid, pid = self.pick(*point)
-        if pid is None and eid is None:
+        pick = self._pick_to_measure(point)
+        if pick is None:
             return None
+        eid = pick[1] if pick[0] == "entity" else None
+        pid = pick[1] if pick[0] == "point" else None
 
         seen_entities = {i for k, i in self._dim_picks if k == "entity"}
         seen_points = {i for k, i in self._dim_picks if k == "point"}
@@ -3884,6 +3999,30 @@ class SketchEditor(QtCore.QObject):
         if pid is None and eid is not None and eid not in seen_entities:
             return ("entity", eid)
         return None
+
+    def _only_the_model(self, target) -> bool:
+        """Is it a size of the part, that no dimension here can change?"""
+        unseen, their_points = self.sketch.unseen()
+        ids = (set(target.get("entities") or ()) - unseen
+               | set(target.get("points") or ()) - their_points)
+        return bool(unseen) and not ids
+
+    def _measure_the_model(self, target) -> None:
+        """A driven dimension: it reads the part and holds nothing."""
+        offset, along = self._dim_offset, self._dim_along
+        self.begin_change()
+        cid = self.sketch.add_constraint(
+            target["kind"], points=list(target["points"] or ()),
+            entities=list(target["entities"] or ()),
+            value=float(target["current"]))
+        c = self.sketch.constraints[cid]
+        c.driving = False
+        c.flip = bool(target.get("flip"))
+        c.label_offset, c.label_along = offset, along
+        self._dim_target = None
+        self._dim_picks = []
+        self.viewport.clear_preview()
+        self._touch()
 
     # -- what the current selection can be dimensioned as --------------------
 
@@ -5484,7 +5623,10 @@ class SketchEditor(QtCore.QObject):
                 conflicting.update(c.entities)
 
         projected = s.projected_entities()
+        unseen, their_points = s.unseen()
         for eid, ent in s.entities.items():
+            if eid in unseen:
+                continue
             # white once the geometry is pinned down, purple while it can
             # still move - the same convention Inventor uses; and what came
             # from the model in its own colour, as Inventor's yellow
@@ -5521,12 +5663,15 @@ class SketchEditor(QtCore.QObject):
         # in Inventor: the centre of a circle or an arc, drawn as a cross,
         # and a point placed on its own, which is nothing but its dot.
         centres = {ent.points[0] for ent in s.entities.values()
-                   if ent.kind in ("circle", "arc", "ellipse") and ent.points}
+                   if ent.kind in ("circle", "arc", "ellipse") and ent.points
+                   and ent.id not in unseen}
         spline_verts = {pid for ent in s.entities.values()
                         if ent.kind in ("spline", "conic")
                         for pid in ent.points}
         used = {pid for ent in s.entities.values() for pid in ent.points}
         for pid, p in s.points.items():
+            if pid in their_points:
+                continue
             colour, size = None, 3.2
             marker = (Aspect_TypeOfMarker.Aspect_TOM_O_PLUS if p.origin
                       else Aspect_TypeOfMarker.Aspect_TOM_O)
@@ -5813,11 +5958,24 @@ class SketchEditor(QtCore.QObject):
             second = (b[0] + off[0], b[1] + off[1])
         return dimlines.linear(a, b, first, second, wanted, box, px)
 
+    def _lost_edge(self, c: Constraint) -> bool:
+        """Does a dimension run to an edge the part no longer has?"""
+        s = self.sketch
+        for record in s.projections if s is not None else ():
+            if record.unseen and record.stale:
+                for e in record.entities:
+                    if e in c.entities or e in s.entities and set(
+                            s.entities[e].points) & set(c.points):
+                        return True
+        return False
+
     def _render_dimension(self, c: Constraint, offset=None,
                           preview: bool = False,
                           colour: Optional[str] = None):
         """Draw one dimension; returns where its label went, in 3D."""
         vp = self.viewport
+        if colour is None and not preview and self._lost_edge(c):
+            colour = C.warn         # the edge it ran to is gone
         colour = colour or (C.sketch_preview if preview else C.sketch_dim)
         text = self._dimension_label(c)
         try:
@@ -5888,8 +6046,9 @@ class SketchEditor(QtCore.QObject):
         dimension drawn, which is what clicking one needs.
         """
         vp = self.viewport
+        unseen = sketch.unseen()[0]
         for eid, ent in sketch.entities.items():
-            if construction_only and not ent.construction:
+            if eid in unseen or construction_only and not ent.construction:
                 continue
             edge = kernel._sketch_edge(sketch, eid)
             if edge is not None:

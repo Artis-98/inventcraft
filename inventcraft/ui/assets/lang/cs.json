@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"That edge is not a line or a circle seen from this sketch. Pick another.": "Z tohoto náčrtu není tato hrana čára ani kružnice. Vyberte jinou.",
 "Click the component to change.": "Klepněte na komponentu, která se změní.",
 "Click the components to combine with it; click one again to leave it out.": "Klepněte na komponenty, které se s ní zkombinují; dalším klepnutím komponentu vynecháte.",
 "The component that takes the result": "Komponenta, která převezme výsledek",
