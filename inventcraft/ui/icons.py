@@ -1865,41 +1865,6 @@ def pinned(name: str, size: int = 16) -> QtGui.QIcon:
     return _cache[key]
 
 
-def anchored(name: str, size: int = 16) -> QtGui.QIcon:
-    """The icon with an anchor at its corner: a component that is grounded
-    where it stands."""
-    key = (name, size, "anchored")
-    if key not in _cache:
-        ic = QtGui.QIcon()
-        for ratio in (1.0, 2.0):
-            px = pixmap(name, size, ratio)
-            painter = QtGui.QPainter(px)
-            painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
-            painter.setBrush(QtCore.Qt.NoBrush)
-            s = size / 16.0
-            sign = QtGui.QPainterPath()
-            sign.addEllipse(QtCore.QPointF(10.6 * s, 7.4 * s),
-                            1.2 * s, 1.2 * s)
-            sign.moveTo(10.6 * s, 8.6 * s)          # the shank
-            sign.lineTo(10.6 * s, 14.6 * s)
-            sign.moveTo(8.6 * s, 10.2 * s)          # the stock
-            sign.lineTo(12.6 * s, 10.2 * s)
-            sign.moveTo(6.6 * s, 11.8 * s)          # and the arms
-            sign.cubicTo(7.0 * s, 15.6 * s, 14.2 * s, 15.6 * s,
-                         14.6 * s, 11.8 * s)
-            # white in a dark outline, to stand out on any icon and scheme
-            for colour, width in (("#20262e", 3.0), ("#ffffff", 1.2)):
-                pen = QtGui.QPen(QtGui.QColor(colour), width * s)
-                pen.setCapStyle(QtCore.Qt.RoundCap)
-                pen.setJoinStyle(QtCore.Qt.RoundJoin)
-                painter.setPen(pen)
-                painter.drawPath(sign)
-            painter.end()
-            ic.addPixmap(px)
-        _cache[key] = ic
-    return _cache[key]
-
-
 # The InventCraft mark, taken straight off the drawing rather than redrawn by
 # eye: two closed polygons, no curves anywhere, so they port exactly.  The
 # coordinates are the artwork's own; _mark_point maps them onto the 24 unit

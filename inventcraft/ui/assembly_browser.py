@@ -517,8 +517,8 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             while pending and pending[0].id < occurrence.id:
                 self._work_row(root, doc, pending.pop(0))
             item = QtWidgets.QTreeWidgetItem(root, [occurrence.label])
-            # grounded wears an anchor, rather than saying so
-            item.setIcon(0, (icons.anchored if occurrence.grounded
+            # grounded wears a pin, as in Inventor, rather than saying so
+            item.setIcon(0, (icons.pinned if occurrence.grounded
                              else icons.icon)(self._icon_of(occurrence), 16))
             left = freedom.get(occurrence.id)
             if occurrence.grounded or left is None:
