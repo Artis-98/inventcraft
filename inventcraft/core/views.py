@@ -685,6 +685,16 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
         # a hole has nothing on its axis; a boss is solid there
         if kernel.point_inside(shape, mid):
             continue
+        # nor has the outside of a boss with a hole down it, but there the
+        # material is within the face and not round it
+        u = (surface.FirstUParameter() + surface.LastUParameter()) / 2
+        rim = surface.Value(u, (v0 + v1) / 2)
+        rim = (rim.X(), rim.Y(), rim.Z())
+        r = cylinder.Radius()
+        inward = min(0.01, r / 100.0) / r
+        if kernel.point_inside(shape, [
+                rim[i] + (mid[i] - rim[i]) * inward for i in range(3)]):
+            continue
         # the same bore met twice, split by a seam, counts once
         if any(abs(b[2] - cylinder.Radius()) < 1e-6
                and math.dist(b[0], loc) < 1e-6 and abs(b[3] - v0) < 1e-6
