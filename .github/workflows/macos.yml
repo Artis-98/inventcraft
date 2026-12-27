@@ -36,13 +36,16 @@ jobs:
           - arch: arm64
             runner: macos-15
             cryptography: cryptography
+            minutes: 75
           # cryptography 49 and later has nothing built for Intel Macs
           - arch: x86_64
             runner: macos-15-intel
             cryptography: "cryptography<49"
+            # its core tests alone take over an hour
+            minutes: 150
     name: macos (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
       - uses: actions/checkout@v4
 
@@ -69,7 +72,9 @@ jobs:
 
       # capped: with no graphics card a window suite can wait for ever on
       # a view that never draws, and the first run sat here over an hour
+      # on one of the two: the Intel one is slow, and it says the same
       - name: Window tests (for information)
+        if: matrix.arch == 'arm64'
         continue-on-error: true
         timeout-minutes: 15
         run: python tests/run.py -j 2
