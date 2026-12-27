@@ -1,6 +1,15 @@
 {
 "name": "日本語",
 "strings": {
+"Constraints to the rest": "他の部品との拘束",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "各コピーの配置先を選択するか、同じ場所で拘束を繰り返します。どちらもない拘束はコピーされません",
+"Copy Again": "続けてコピー",
+"Make this copy and pick the place of the next": "このコピーを作成し、次の配置先を選択します",
+"Pick what the copy is held to instead": "コピーを拘束する新しい面または穴を選択",
+"Held to the same place as the original": "元と同じ場所に拘束します",
+"The other way round": "反対向き",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s はそこに拘束できません。コピーしない部品の同じ種類の面またはエッジを選択してください。",
+"It cannot be met: %s. Try the other way round.": "満たせません: %s。反対向きを試してください。",
 "Click the component to change.": "変更するコンポーネントをクリックします。",
 "Click the components to combine with it; click one again to leave it out.": "組み合わせるコンポーネントをクリックします。もう一度クリックすると外れます。",
 "The component that takes the result": "結果を受け取るコンポーネント",

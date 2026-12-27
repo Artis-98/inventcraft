@@ -1,6 +1,15 @@
 {
 "name": "Deutsch",
 "strings": {
+"Constraints to the rest": "Abhängigkeiten zu den übrigen Teilen",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "Wählen, wohin jede Kopie kommt, oder die Abhängigkeit an derselben Stelle wiederholen; ohne beides wird sie nicht kopiert",
+"Copy Again": "Weitere Kopie",
+"Make this copy and pick the place of the next": "Erstellt diese Kopie und wählt den Platz der nächsten",
+"Pick what the copy is held to instead": "Die neue Fläche oder Bohrung für die Kopie wählen",
+"Held to the same place as the original": "An derselben Stelle gehalten wie das Original",
+"The other way round": "Anders herum",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s geht dort nicht: dieselbe Art Fläche oder Kante an einem Teil wählen, das nicht kopiert wird.",
+"It cannot be met: %s. Try the other way round.": "Nicht erfüllbar: %s. Anders herum versuchen.",
 "Click the component to change.": "Die zu ändernde Komponente anklicken.",
 "Click the components to combine with it; click one again to leave it out.": "Die damit zu kombinierenden Komponenten anklicken; erneut anklicken, um eine wegzulassen.",
 "The component that takes the result": "Die Komponente, die das Ergebnis erhält",

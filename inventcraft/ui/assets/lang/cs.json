@@ -1,6 +1,15 @@
 {
   "name": "Čeština",
   "strings": {
+"Constraints to the rest": "Vazby k ostatním součástem",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "Vyberte, kam která kopie patří, nebo vazbu zopakujte na stejném místě; bez obojího se nekopíruje",
+"Copy Again": "Kopírovat znovu",
+"Make this copy and pick the place of the next": "Vytvoří tuto kopii a vybere místo další",
+"Pick what the copy is held to instead": "Vyberte novou plochu nebo díru, k níž se kopie připojí",
+"Held to the same place as the original": "Připojeno na stejném místě jako originál",
+"The other way round": "Opačně",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s k tomu nelze připojit: vyberte stejný druh plochy nebo hrany na součásti, která se nekopíruje.",
+"It cannot be met: %s. Try the other way round.": "Nelze splnit: %s. Zkuste to opačně.",
 "Click the component to change.": "Klepněte na komponentu, která se změní.",
 "Click the components to combine with it; click one again to leave it out.": "Klepněte na komponenty, které se s ní zkombinují; dalším klepnutím komponentu vynecháte.",
 "The component that takes the result": "Komponenta, která převezme výsledek",

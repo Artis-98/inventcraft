@@ -1,6 +1,15 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Constraints to the rest": "Restrições com as outras peças",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "Escolha para onde vai cada cópia ou repita a restrição no mesmo lugar; a que ficar sem nada não é copiada",
+"Copy Again": "Copiar mais uma",
+"Make this copy and pick the place of the next": "Faz esta cópia e escolhe o lugar da próxima",
+"Pick what the copy is held to instead": "Escolha a nova face ou furo em que a cópia será presa",
+"Held to the same place as the original": "Presa no mesmo lugar que a original",
+"The other way round": "No sentido contrário",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s não pode ser presa nisso: escolha o mesmo tipo de face ou aresta, em uma peça que não está sendo copiada.",
+"It cannot be met: %s. Try the other way round.": "Não é possível atender: %s. Tente o sentido contrário.",
 "Click the component to change.": "Clique no componente que vai mudar.",
 "Click the components to combine with it; click one again to leave it out.": "Clique nos componentes a combinar com ele; clique de novo em um para tirá-lo.",
 "The component that takes the result": "O componente que recebe o resultado",

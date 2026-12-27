@@ -819,7 +819,12 @@ class MirrorDialog(PickForm):
 
 class CopyDialog(PickForm):
     """Copy Components: the picked ones again, with the constraints between
-    them, a step away for each copy."""
+    them, a step away for each copy.
+
+    What holds them to the rest is listed under that, as in SolidWorks' Copy
+    with Mates: each goes to another face or hole, picked with its arrow, is
+    repeated where it is, or is left out, as they all are to begin with.
+    """
 
     HINTS = {"components": "Click the components to copy; click one again "
                            "to leave it out."}
@@ -850,6 +855,25 @@ class CopyDialog(PickForm):
         self.keep.setChecked(True)
         self.ground = QtWidgets.QCheckBox("Ground New Components")
         self.form.addRow("", row(self.keep, self.ground))
+        # what holds them to the rest: constraint -> where the copy goes,
+        # None for where the original is; one not in it is left out
+        self.places: Dict[int, Any] = {}
+        self.flips: set = set()
+        self._held = None
+        self._listed: Tuple = ()
+        self.rest, self.rest_rows = group("Constraints to the rest")
+        self.rest.setToolTip(
+            "Pick where each copy goes, or repeat the constraint where it "
+            "is; one with neither is left out")
+        self.layout_.insertWidget(2, self.rest)
+        self.lines: Dict[int, Dict[str, Any]] = {}
+        self.found = _Note("")
+        self.found.setWordWrap(True)
+        self.layout_.insertWidget(3, self.found)
+        self.next = self.buttons.addButton(
+            "Copy Again", QtWidgets.QDialogButtonBox.ActionRole)
+        self.next.setToolTip("Make this copy and pick the place of the next")
+        self.next.clicked.connect(self.again)
         self.note.setText("The copies are the same parts: change one and "
                           "they all change.")
         for oid in ids:
@@ -874,13 +898,160 @@ class CopyDialog(PickForm):
             box.blockSignals(False)
 
     def picked(self, role: str, oid: int, frame) -> None:
+        if role.startswith("to:"):
+            self._put(int(role[3:]))
+            return
         if oid in self.ids:
             self.ids.remove(oid)
         elif oid:
             self.ids.append(oid)
         self._beside()
+        self._list_rest()
+
+    # ------------------------------------------------- held to the rest
+
+    def _list_rest(self) -> None:
+        """A line for each constraint to what is not copied."""
+        from ..core import asmcopy
+        held = asmcopy.outside(self.doc, self.ids)
+        if tuple(c.id for c in held) == self._listed:
+            return
+        self._listed = tuple(c.id for c in held)
+        while self.rest_rows.count():
+            old = self.rest_rows.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        for key in [k for k in self.arrows if k.startswith("to:")]:
+            del self.arrows[key]
+        self.places = {k: v for k, v in self.places.items()
+                       if k in self._listed}
+        self.flips &= set(self._listed)
+        self.lines = {}
+        inside = QtWidgets.QWidget()
+        rows = QtWidgets.QVBoxLayout(inside)
+        rows.setContentsMargins(0, 0, 0, 0)
+        for c in held:
+            role = "to:%d" % c.id
+            arrow = self.arrow(role, "Pick what the copy is held to instead")
+            end = getattr(c, asmcopy.far_end(c, self.ids))
+            other = self.doc.occurrence(end.occurrence)
+            name = QtWidgets.QLabel("%s  -  %s" % (
+                c.name, other.label if other is not None
+                else self.doc.title))
+            name.setMinimumWidth(150)
+            same = QtWidgets.QCheckBox("Repeat")
+            same.setToolTip("Held to the same place as the original")
+            same.setChecked(c.id in self.places
+                            and self.places[c.id] is None)
+            same.toggled.connect(
+                lambda on, cid=c.id: self._repeat(cid, on))
+            flip = option_button("flip", "The other way round")
+            flip.setChecked(c.id in self.flips)
+            flip.toggled.connect(lambda on, cid=c.id: self._flip(cid, on))
+            line = QtWidgets.QWidget()
+            line.setLayout(row(arrow, name, stretch=False))
+            line.layout().setContentsMargins(0, 0, 0, 0)
+            line.layout().setStretch(1, 1)
+            line.layout().addWidget(same)
+            line.layout().addWidget(flip)
+            rows.addWidget(line)
+            self.lines[c.id] = {"arrow": arrow, "same": same, "flip": flip}
+        if len(held) > 6:
+            view = QtWidgets.QScrollArea()
+            view.setWidgetResizable(True)
+            view.setFrameShape(QtWidgets.QFrame.NoFrame)
+            view.setWidget(inside)
+            view.setFixedHeight(6 * 36)
+            view.setMinimumWidth(inside.sizeHint().width() + 20)
+            inside = view
+        self.rest_rows.addWidget(inside)
+
+    def _shape(self, oid: int, shape) -> None:
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+        self._held = None
+        occ = self.doc.occurrence(oid)
+        kind = {TopAbs_EDGE: "edge", TopAbs_FACE: "face"}.get(
+            shape.ShapeType())
+        if occ is not None and kind and occ.shape is not None:
+            self._held = self.doc.attach(occ, kind, occ.unplaced(shape))
+        super()._shape(oid, shape)
+
+    def take_origin(self, oid: int, what: str) -> bool:
+        from .assembly_ui import origin_attachment
+        self._held = origin_attachment(self.doc, oid, what)
+        return super().take_origin(oid, what)
+
+    def take_work(self, item_id: int) -> bool:
+        from ..core import asm_work
+        from ..core.assembly import Attachment
+        item = self.doc.work_item(item_id)
+        frame = asm_work.world_frame(self.doc, item) if item else None
+        self._held = None if frame is None else Attachment(
+            occurrence=asm_work.ASSEMBLY,
+            kind="edge" if frame.kind == constraints3d.AXIS else "face",
+            ref=None, frame=frame, text="work:%d" % item_id)
+        return super().take_work(item_id)
+
+    def _put(self, cid: int) -> None:
+        """What was just picked is where this constraint goes."""
+        from ..core import asmcopy
+        c, held = self.doc.constraint(cid), self._held
+        if c is None or held is None or not asmcopy.fits(
+                self.doc, c, self.ids, held):
+            self.tools.say("%s cannot be held to that: pick the same kind of "
+                           "face or edge, on a part that is not copied."
+                           % (c.name if c else ""))
+            return
+        self.places[cid] = held
+        self._show_line(cid)
+        left = [k for k in self._listed if k not in self.places]
+        self.take("to:%d" % left[0] if left else "")
+
+    def _repeat(self, cid: int, on: bool) -> None:
+        self.places.pop(cid, None)
+        if on:
+            self.places[cid] = None
+        self._show_line(cid)
+        self.changed()
+
+    def _flip(self, cid: int, on: bool) -> None:
+        (self.flips.add if on else self.flips.discard)(cid)
+        self.changed()
+
+    def _show_line(self, cid: int) -> None:
+        line = self.lines[cid]
+        line["same"].blockSignals(True)
+        line["same"].setChecked(cid in self.places
+                                and self.places[cid] is None)
+        line["same"].blockSignals(False)
+        line["arrow"].set_filled(self.places.get(cid) is not None)
+
+    def _elsewhere(self) -> bool:
+        return any(v is not None for v in self.places.values())
+
+    def again(self) -> None:
+        """Made, and the window ready for the next place."""
+        try:
+            self.apply()
+        except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, self.windowTitle(), str(exc))
+            return
+        self.places = {k: v for k, v in self.places.items() if v is None}
+        for cid in self._listed:
+            self._show_line(cid)
+        left = [k for k in self._listed if k not in self.places]
+        self.take("to:%d" % left[0] if left else "components")
+        self.changed()
 
     def ready(self) -> bool:
+        self._list_rest()
+        self.rest.setVisible(bool(self._listed))
+        self.next.setVisible(bool(self._listed))
+        self.next.setEnabled(self._elsewhere())
+        # where they go is said by the picks then, one copy at a time
+        for box in [self.count] + self.step:
+            box.setEnabled(not self._elsewhere())
+        self.ground.setEnabled(not self.places)
         names = [self.doc.occurrence(i).label for i in self.ids]
         self.names.setText(", ".join(names[:4]) + (
             " and %d more" % (len(names) - 4) if len(names) > 4 else "")
@@ -893,6 +1064,9 @@ class CopyDialog(PickForm):
 
     def ghosts(self) -> List[Any]:
         out: List[Any] = []
+        self.found.setText("")
+        if self.places:
+            return self._held_ghosts()
         if not any(self.steps()):
             return out
         for n in range(1, self.count.value() + 1):
@@ -904,10 +1078,39 @@ class CopyDialog(PickForm):
                 out.append(occ.shape.Moved(at.location()))
         return out
 
+    def _copies(self) -> int:
+        return 1 if self._elsewhere() else self.count.value()
+
+    def _held_ghosts(self) -> List[Any]:
+        """Where the constraints would put them, solved apart."""
+        from ..core import asmcopy
+        other, made = asmcopy.tried(
+            self.doc, self.ids, self.places, self.steps(), self.flips,
+            self.keep.isChecked())
+        lost = [c.name for c in other.constraints if c.error
+                and self.doc.constraint(c.id) is None]
+        self.found.setText("" if not lost else
+                           "It cannot be met: %s. Try the other way round."
+                           % ", ".join(lost))
+        self.found.setStyleSheet("color: %s;" % C.warn)
+        return [occ.shape.Moved(occ.placement.location())
+                for occ in map(other.occurrence, made)
+                if occ.shape is not None][:MOST_GHOSTS]
+
     def apply(self):
         from ..core import asmcopy
         if not self.ids:
             raise ValueError("Pick the components to copy first.")
+        if self.places:
+            self.doc.push_undo()
+            made = []
+            for n in range(1, self._copies() + 1):
+                made += asmcopy.copy_held(
+                    self.doc, self.ids, self.places,
+                    [n * v for v in self.steps()], self.flips,
+                    self.keep.isChecked())
+            self.tools.rebuilt("Copied %d." % len(made))
+            return made
         if not any(self.steps()):
             raise ValueError("Say how far away the copies go: on top of the "
                              "originals nobody would see them.")

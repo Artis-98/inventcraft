@@ -1,6 +1,15 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Constraints to the rest": "与其余零件的约束",
+"Pick where each copy goes, or repeat the constraint where it is; one with neither is left out": "选择每个副本的去处，或在原处重复该约束；两者都没有的约束不会复制",
+"Copy Again": "再复制一个",
+"Make this copy and pick the place of the next": "创建此副本并选择下一个的位置",
+"Pick what the copy is held to instead": "选择副本要约束到的新面或孔",
+"Held to the same place as the original": "约束到与原件相同的位置",
+"The other way round": "反方向",
+"%s cannot be held to that: pick the same kind of face or edge, on a part that is not copied.": "%s 不能约束到该处：请在未被复制的零件上选择同类的面或边。",
+"It cannot be met: %s. Try the other way round.": "无法满足：%s。请尝试反方向。",
 "Click the component to change.": "单击要更改的零部件。",
 "Click the components to combine with it; click one again to leave it out.": "单击要与其合并的零部件；再次单击可排除。",
 "The component that takes the result": "接收结果的零部件",
