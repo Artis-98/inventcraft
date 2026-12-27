@@ -2773,6 +2773,8 @@
 "Show tools for": "显示工具用于",
 "Autoproject edges for sketch creation": "创建草图时自动投影边",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "在面上新建草图时，自动投影该面的轮廓和孔。它们随模型变化。",
+"Take every closed outline for a new feature": "新建特征时选取所有封闭轮廓",
+"Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "关：选取草图中唯一的轮廓，不含其中的孔。若有多个并列，则都不选取，由您选择。",
 "Work in this window (requires Allow agents)": "在此窗口中工作（需要允许智能体）",
 "Choose project and connect…": "选择项目并连接…",
 "Background modelling works with Allow agents off.": "关闭“允许智能体”时后台建模仍可使用。",

@@ -2773,6 +2773,8 @@
 "Show tools for": "Pokaż narzędzia dla",
 "Autoproject edges for sketch creation": "Automatycznie rzutuj krawędzie przy tworzeniu szkicu",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Nowy szkic na ścianie zaczyna się od rzutowanego na nią obrysu i otworów tej ściany. Podążają za modelem.",
+"Take every closed outline for a new feature": "Dla nowego elementu bierz każdy zamknięty obrys",
+"Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "Wyłączone: brany jest jedyny obrys szkicu, bez jego otworów. Gdy obok siebie jest ich kilka, żaden nie jest brany i wybierasz sam.",
 "Work in this window (requires Allow agents)": "Pracuj w tym oknie (wymaga Zezwalaj agentom)",
 "Choose project and connect…": "Wybierz projekt i połącz…",
 "Background modelling works with Allow agents off.": "Modelowanie w tle działa przy wyłączonym Zezwalaj agentom.",

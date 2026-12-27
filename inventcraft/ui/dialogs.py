@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import fileformat, kernel
+from ..core import prefs as core_prefs
 from ..core import units as unitlib
 from ..core.derive import ABOUT, DeriveFeature
 from ..core.document import Document
@@ -675,12 +676,24 @@ class FeatureDialog(QtWidgets.QDialog):
                          key=lambda r: self.doc.index_of(r["sketch_id"]))
             own = [r for r in regions
                    if r["sketch_id"] == newest["sketch_id"]]
-        # Every closed outline, less the holes in it.  Regions side by side,
-        # parted by a line: nothing is taken for you, as in Inventor.
-        # Taking the biggest meant that clicking both halves of a rectangle
-        # split by a line dropped the half already taken, and only the other
-        # was extruded - whichever half happened to be the bigger, which is
-        # why it came and went (GitHub #55).
+        if core_prefs.prefs().outlines_all:
+            self._propose_outlines(own)
+            return
+        best = max(own, key=lambda r: r.get("area", 0.0))
+        if not all(r is best or _in_hole_of(r, best) for r in own):
+            # Regions side by side: nothing is taken for you, as in
+            # Inventor.  Taking the biggest meant that clicking both halves
+            # of a rectangle split by a line dropped the half already taken,
+            # and only the other was extruded - whichever half happened to
+            # be the bigger, which is why it came and went (GitHub #55).
+            # A plate and the holes in it still get the plate.
+            return
+        self.on_profile_clicked(best["sketch_id"], best["centre"])
+
+    def _propose_outlines(self, own) -> None:
+        """Every closed outline, less the holes in it: a setting, off as
+        it comes.  Regions side by side, parted by a line: nothing is
+        taken for you here either (GitHub #55)."""
         try:
             wanted = kernel.outline_regions(own, own[0]["sketch"])
         except Exception:                               # noqa: BLE001
@@ -7755,3 +7768,22 @@ class SketchTextDialog(QtWidgets.QDialog):
                 "angle": float(self.angle.value()),
                 "bold": self.bold.isChecked(),
                 "italic": self.italic.isChecked()}
+
+
+def _in_hole_of(region, plate) -> bool:
+    """Whether a sketch region sits in a hole of another: inside its
+    outline but not part of it, as a circle drawn in a rectangle is."""
+    try:
+        from ..core import kernel
+        sketch = plate["sketch"]
+        box = kernel.bounding_box(plate["face"])
+        corners = [sketch.plane.to_2d((x, y, z))
+                   for x in (box[0], box[3]) for y in (box[1], box[4])
+                   for z in (box[2], box[5])]
+        us = [c[0] for c in corners]
+        vs = [c[1] for c in corners]
+        u, v = region["centre"]
+        return min(us) < u < max(us) and min(vs) < v < max(vs) \
+            and region.get("area", 0.0) < plate.get("area", 0.0)
+    except Exception:                                    # noqa: BLE001
+        return False

@@ -228,7 +228,7 @@ win.new_feature(ExtrudeFeature)
 dlg = win._active_dialog
 pump()
 check("picking is armed as soon as the dialog opens", dlg.profiles.picking)
-check("with outlines that cross, none taken for you (GitHub #55)",
+check("with several regions, none taken for you (GitHub #55)",
       len(dlg.feature.profiles) == 0, len(dlg.feature.profiles))
 dlg._clear_profiles()          # the clicks below choose their own
 pump()

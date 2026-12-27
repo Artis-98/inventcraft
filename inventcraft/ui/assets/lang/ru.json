@@ -2773,6 +2773,8 @@
 "Show tools for": "Показывать инструменты для",
 "Autoproject edges for sketch creation": "Автоматически проецировать рёбра при создании эскиза",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Новый эскиз на грани начинается со спроецированного контура и отверстий этой грани. Они следуют за моделью.",
+"Take every closed outline for a new feature": "Брать для нового элемента все замкнутые контуры",
+"Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "Выкл.: берётся единственный контур эскиза без отверстий. Если рядом их несколько, не берётся ни один, и вы выбираете сами.",
 "Work in this window (requires Allow agents)": "Работать в этом окне (нужно Разрешить агентов)",
 "Choose project and connect…": "Выбрать проект и подключиться…",
 "Background modelling works with Allow agents off.": "Фоновое моделирование работает и при выключенном Разрешить агентов.",

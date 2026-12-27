@@ -2773,6 +2773,8 @@
     "Show tools for": "Zobrazit nástroje pro",
     "Autoproject edges for sketch creation": "Automaticky promítat hrany při tvorbě skici",
     "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Nová skica na ploše převezme její obrys i díry. Průměty sledují změny modelu.",
+    "Take every closed outline for a new feature": "Pro nový prvek vzít každý uzavřený obrys",
+    "Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "Vypnuto: vezme se jediný obrys skici bez svých děr. Je-li jich vedle sebe víc, nevezme se žádný a vybíráte sami.",
     "Work in this window (requires Allow agents)": "Pracovat v tomto okně (vyžaduje povolení agentů)",
     "Choose project and connect…": "Vybrat projekt a připojit…",
     "Background modelling works with Allow agents off.": "Modelování na pozadí funguje i při vypnuté volbě Povolit agenty.",

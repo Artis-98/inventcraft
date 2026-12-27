@@ -579,6 +579,13 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.autoproject_box.setChecked(self.prefs.sketch_autoproject)
         outer.addWidget(self.autoproject_box)
         outer.addWidget(self.look_at_box)
+        self.outlines_box = QtWidgets.QCheckBox(
+            "Take every closed outline for a new feature")
+        self.outlines_box.setToolTip(
+            "Off: the sketch's one outline is taken, with its holes left "
+            "out. With several side by side none is, and you pick.")
+        self.outlines_box.setChecked(self.prefs.outlines_all)
+        outer.addWidget(self.outlines_box)
         self.ask_leaving_box = QtWidgets.QCheckBox(
             "Ask before finishing a sketch to save or close")
         self.ask_leaving_box.setToolTip(
@@ -993,6 +1000,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
         self.prefs.ask_leaving_sketch = self.ask_leaving_box.isChecked()
         self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
+        self.prefs.outlines_all = self.outlines_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0
         from . import shortcuts
         self.prefs.shortcuts = shortcuts.changes(self.shortcut_keys())

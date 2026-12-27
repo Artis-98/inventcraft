@@ -1,6 +1,6 @@
 """A new Extrude or Revolve starts with the sketch's closed outlines taken,
-less the holes in them; construction lines part nothing, and a lone one is
-the axis (run hidden)."""
+less the holes in them, where Application Options says so; construction
+lines part nothing, and a lone one is the axis (run hidden)."""
 import os
 import sys
 
@@ -10,6 +10,7 @@ import harness  # noqa: E402,F401
 from PySide6 import QtWidgets                                       # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+from inventcraft.core import prefs                                  # noqa: E402
 from inventcraft.core.features import (ExtrudeFeature,              # noqa: E402
                                        RevolveFeature, SketchFeature)
 from inventcraft.core.sketch import STANDARD_PLANES, Sketch         # noqa: E402
@@ -60,6 +61,30 @@ def construction(s, a, b):
     s.entities[s.add_line(a, b)].construction = True
 
 
+def apart(s):
+    box(s, 0, 0, 40, 30)
+    box(s, 50, 0, 40, 30)
+
+
+def holed(s):
+    box(s, 0, 0, 40, 30)
+    s.add_circle((20, 15), 5)
+
+
+print("as it comes: only what is alone in the sketch")
+check("the setting is off", prefs.Preferences().outlines_all is False
+      and prefs.Preferences.from_dict({}).outlines_all is False)
+check("one outline", start(lambda s: box(s, 0, 0, 40, 30)) == (1, 1200.0))
+got = start(apart)
+check("two apart: none, and you pick", got[0] == 0, got)
+got = start(holed)
+check("a plate less its hole", got[0] == 1 and got[1] < 1200, got)
+got = start(apart, RevolveFeature)
+check("revolve too", got[0] == 0, got)
+
+prefs.prefs().outlines_all = True
+check("the setting is kept", prefs.Preferences.from_dict(
+    prefs.prefs().to_dict()).outlines_all is True)
 print("extrude")
 check("one outline", start(lambda s: box(s, 0, 0, 40, 30)) == (1, 1200.0))
 got = start(lambda s: [box(s, 50 * i, 0, 40, 30) for i in range(3)])

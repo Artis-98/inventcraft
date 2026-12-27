@@ -2773,6 +2773,8 @@
 "Show tools for": "表示するツール",
 "Autoproject edges for sketch creation": "スケッチ作成時にエッジを自動投影",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "面に作る新しいスケッチに、その面の輪郭と穴が投影されます。モデルに追従します。",
+"Take every closed outline for a new feature": "新しいフィーチャに閉じた輪郭をすべて使う",
+"Off: the sketch's one outline is taken, with its holes left out. With several side by side none is, and you pick.": "オフ: スケッチに輪郭が 1 つだけなら、穴を除いて選ばれます。並んで複数ある場合は何も選ばれず、自分で選びます。",
 "Work in this window (requires Allow agents)": "このウィンドウで作業 (エージェントの許可が必要)",
 "Choose project and connect…": "プロジェクトを選んで接続…",
 "Background modelling works with Allow agents off.": "バックグラウンドのモデリングは、エージェントの許可がオフでも動きます。",
