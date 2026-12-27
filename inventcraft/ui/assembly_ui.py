@@ -1252,6 +1252,7 @@ class AssemblyController(QtCore.QObject):
 
         v = self.viewport
         v.component_drag_started.connect(self._drag_started)
+        v.component_drag_begun.connect(self._drag_begun)
         v.component_drag_pointer.connect(self._drag_pointer)
         v.component_drag_moved.connect(self._drag_moved)
         v.component_drag_finished.connect(self._drag_finished)
@@ -3535,6 +3536,18 @@ class AssemblyController(QtCore.QObject):
             return None                 # looking straight down the axis
         s = (float(np.dot(n, w)) - b * float(np.dot(d, w))) / denom
         return centre + n * s
+
+    def _drag_begun(self, occurrence_id: int) -> None:
+        """What is dragged is what is selected, from the first move on, in
+        the view and the tree.  One of several selected leaves them so, and
+        a window open keeps what was picked for it."""
+        if self.dialog is not None or self.tool == "explode" \
+                or getattr(self.host, "_active_dialog", None) is not None \
+                or occurrence_id in self.viewport.selected_components():
+            return
+        self.viewport.select_pressed()
+        self.browser.select_occurrences([occurrence_id])
+        self._occurrence_selected(occurrence_id)
 
     def _drag_pointer(self, x: int, y: int) -> None:
         self._drag_pointer_at = QtCore.QPoint(x, y)
