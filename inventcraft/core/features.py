@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
-from . import kernel, provenance
+from . import faceedit, kernel, provenance
 from .kernel import KernelError
 from .naming import RefSet, ShapeRef
 from .params import ExpressionError, evaluate
@@ -5672,6 +5672,9 @@ class DirectEditFeature(Feature):
     axis: str = "Z"
     angle: str = "0"
     distance: str = "1"
+    # the faces round them follow; False in a file from before they did,
+    # which keeps the shape it was saved with
+    follow: bool = True
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
@@ -5708,6 +5711,8 @@ class DirectEditFeature(Feature):
 
     def _edit(self, ctx, shape, faces):
         if self.mode == "delete":
+            if self.follow:
+                return faceedit.delete(shape, faces)
             return kernel.remove_faces(shape, faces)
         if self.mode == "rotate":
             angle = ctx.evaluate(self.angle, "%s angle" % self.name)
@@ -5716,6 +5721,8 @@ class DirectEditFeature(Feature):
             centre = kernel.shape_centre(kernel.compound(faces))
             axis = {"X": (1, 0, 0), "Y": (0, 1, 0)}.get(self.axis,
                                                          (0, 0, 1))
+            if self.follow:
+                return faceedit.turn(shape, faces, centre, axis, angle)
             return kernel.move_faces(
                 shape, faces,
                 lambda piece: kernel.rotate(piece, centre, axis, angle))
@@ -5723,6 +5730,8 @@ class DirectEditFeature(Feature):
                 for v in (self.dx, self.dy, self.dz)]
         if all(abs(v) < 1e-12 for v in move):
             return shape
+        if self.follow:
+            return faceedit.move(shape, faces, move)
         try:
             return kernel.move_faces(
                 shape, faces, lambda piece: kernel.translate(piece, move))
@@ -5746,9 +5755,10 @@ class DirectEditFeature(Feature):
         return {"mode": self.mode, "refs": self.refs.to_list(),
                 "dx": self.dx, "dy": self.dy, "dz": self.dz,
                 "axis": self.axis, "angle": self.angle,
-                "distance": self.distance}
+                "distance": self.distance, "follow": self.follow}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
+        self.follow = bool(data.get("follow", False))
         self.mode = data.get("mode") if data.get("mode") in (
             "move", "rotate", "size", "delete") else "move"
         self.refs = RefSet.from_list(data.get("refs", []))

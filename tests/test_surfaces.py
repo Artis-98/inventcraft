@@ -91,6 +91,16 @@ for label, solid in (("plain", block), ("rounded", k.fillet(block, uprights, 10)
           k.point_inside(upper, (0, 0, 42)) and
           not k.point_inside(upper, (0, 0, 2)), k.bounding_box(upper))
 
+print("a ruled surface that would close to a point")
+rim_of_hole = [e for e in k.edges(cyl)
+               if abs(k.shape_centre(e)[2] - 30) < 1e-6][:1]
+try:
+    s.ruled(cyl, rim_of_hole, 10, "tangent", flip=True,
+            faces=[max(k.faces(cyl), key=lambda f: k.shape_centre(f)[2])])
+    said = ""
+except k.KernelError as exc:
+    said = str(exc)
+check("is refused with a reason", "to a point" in said, said)
 
 print("a patch in line with what is beside it")
 

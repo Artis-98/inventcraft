@@ -73,7 +73,10 @@ check("a hole deleted, the block whole again", report.ok and abs(
 doc = part()
 report = edit(doc, round_faces(doc.shape), mode="rotate", axis="Y",
               angle="20")
-check("a hole turned", report.ok and kernel.volume(doc.shape) > 22430)
+# right through still, and longer for the slant: pi 5^2 20 / cos 20
+check("a hole turned", report.ok and abs(
+    kernel.volume(doc.shape) - (24000 - 1570.7963 / 0.9396926)) < 0.01,
+    kernel.volume(doc.shape))
 doc = part()
 top = max(kernel.faces(doc.shape), key=lambda f: kernel.shape_centre(f)[2])
 report = edit(doc, [top], mode="move", dz="5")

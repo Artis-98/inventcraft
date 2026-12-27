@@ -4419,6 +4419,7 @@ def offset_faces(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
 def offset_faces_h(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
                    distance: float) -> Tuple[TopoDS_Shape, "History"]:
     """``offset_faces``, and what became of every face."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
     from OCP.GeomAbs import GeomAbs_Intersection
 
@@ -4431,6 +4432,13 @@ def offset_faces_h(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
     if not maker.IsDone():
         raise KernelError("those faces cannot be moved that far")
     made = _solid_of(maker.Shape())
+    if not explore(made, TopAbs_SOLID):
+        # what comes back is the skin alone: a closed one is a solid still
+        shells = explore(made, TopAbs_SHELL)
+        if len(shells) == 1 and BRep_Tool.IsClosed_s(shells[0]):
+            whole = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(shells[0]))
+            if whole.IsDone():
+                made = whole.Solid()
     out = check(made, "Direct Edit")
 
     def image(face):

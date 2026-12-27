@@ -442,8 +442,11 @@ def ruled(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
             out.append(BRepPrimAPI_MakePrism(edge, gp_Vec(
                 *[float(c) * distance for c in ways[0]])).Shape())
             continue
-        far = _curve_through([p + w * distance
-                              for p, w in zip(points, ways)])
+        ends = [p + w * distance for p, w in zip(points, ways)]
+        if max(np.linalg.norm(p - ends[0]) for p in ends) < 1e-6:
+            raise KernelError("the surface closes to a point at that "
+                              "distance: use a shorter one")
+        far = _curve_through(ends)
         from OCP.BRepFill import BRepFill
         near = _curve_through(points) if _backwards(edge, points) else edge
         face = BRepFill.Face_s(TopoDS.Edge_s(near), TopoDS.Edge_s(far))
