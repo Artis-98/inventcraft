@@ -1,6 +1,9 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Click to hide or show": "单击可隐藏或显示",
+"Show All Components": "显示所有零部件",
+"Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "单击可隐藏或显示。指针不在其上时，实心点表示完全约束的零部件，空心点表示仍可移动，固定的零部件没有点。",
 "Looking for the files that use it...": "正在查找使用它的文件...",
 "Search cancelled: nothing was renamed.": "搜索已取消：未重命名任何内容。",
 "Rename its drawing too: %s": "同时重命名工程图：%s",

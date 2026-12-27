@@ -1,6 +1,9 @@
 {
 "name": "Русский",
 "strings": {
+"Click to hide or show": "Нажмите, чтобы скрыть или показать",
+"Show All Components": "Показать все компоненты",
+"Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Нажмите, чтобы скрыть или показать. Без указателя закрашенная точка означает полностью закреплённый зависимостями компонент, пустая ещё может двигаться, у неподвижного точки нет.",
 "Looking for the files that use it...": "Поиск файлов, которые его используют...",
 "Search cancelled: nothing was renamed.": "Поиск отменён: ничего не переименовано.",
 "Rename its drawing too: %s": "Переименовать и чертёж: %s",

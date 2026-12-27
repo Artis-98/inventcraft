@@ -1,6 +1,9 @@
 {
 "name": "日本語",
 "strings": {
+"Click to hide or show": "クリックで表示と非表示を切り替え",
+"Show All Components": "すべてのコンポーネントを表示",
+"Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "クリックで表示と非表示を切り替えます。ポインタが上にないとき、塗りつぶしの点は完全に拘束されたコンポーネント、白抜きの点はまだ動くもの、固定されたものには点がありません。",
 "Looking for the files that use it...": "使用しているファイルを検索しています...",
 "Search cancelled: nothing was renamed.": "検索を中止しました。名前は変更されていません。",
 "Rename its drawing too: %s": "図面の名前も変更: %s",

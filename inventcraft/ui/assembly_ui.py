@@ -1205,6 +1205,8 @@ class AssemblyController(QtCore.QObject):
         b.ground_toggled.connect(self.toggle_ground)
         b.adaptive_toggled.connect(self.toggle_adaptive)
         b.visibility_toggled.connect(self.toggle_visibility)
+        b.visibility_set.connect(self.set_visibility)
+        b.planes_set.connect(self.set_planes)
         b.transparency_toggled.connect(self.toggle_transparency)
         b.reference_toggled.connect(self.toggle_reference)
         b.weld_size_requested.connect(self._edit_weld)
@@ -1945,6 +1947,12 @@ class AssemblyController(QtCore.QObject):
             return 45.0
         xmin, ymin, zmin, xmax, ymax, zmax = kernel.bounding_box(doc.shape)
         return max(25.0, max(xmax - xmin, ymax - ymin, zmax - zmin) * 0.7)
+
+    def set_planes(self, on: bool) -> None:
+        """All three of the assembly's origin planes, shown or not."""
+        self.browser.hidden_planes = set() if on else {"XY", "XZ", "YZ"}
+        self.browser.refresh()
+        self.show_planes()
 
     def toggle_plane(self, key: str) -> None:
         if key in self.browser.hidden_planes:
@@ -3126,7 +3134,17 @@ class AssemblyController(QtCore.QObject):
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None:
             return
-        occurrence.visible = not occurrence.visible
+        self.set_visibility([occurrence_id], not occurrence.visible)
+
+    def set_visibility(self, occurrence_ids, on: bool) -> None:
+        """Show or hide components, all of them in one redraw."""
+        doc = self.document
+        for occurrence_id in occurrence_ids:
+            occurrence = doc.occurrence(occurrence_id) if doc else None
+            if occurrence is not None:
+                occurrence.visible = bool(on)
+        if doc is None:
+            return
         doc.modified = True
         self._isolated = None
         self.show_components()

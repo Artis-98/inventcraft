@@ -1,6 +1,9 @@
 {
   "name": "Čeština",
   "strings": {
+"Click to hide or show": "Kliknutím skryjete nebo zobrazíte",
+"Show All Components": "Zobrazit všechny komponenty",
+"Click to hide or show. Without the pointer on it, a filled dot is a component its constraints hold completely, a hollow one can still move, and a grounded one has none.": "Kliknutím skryjete nebo zobrazíte. Bez ukazatele znamená plná tečka plně zavazbenou komponentu, prázdná se ještě může pohybovat a pevná tečku nemá.",
 "Looking for the files that use it...": "Hledají se soubory, které jej používají...",
 "Search cancelled: nothing was renamed.": "Hledání zrušeno: nic nebylo přejmenováno.",
 "Rename its drawing too: %s": "Přejmenovat i výkres: %s",
