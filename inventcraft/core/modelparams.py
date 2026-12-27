@@ -64,6 +64,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "workplane": ("offset", "angle"),
     "extrude": ("distance", "taper", "fit"),
     "revolve": ("angle", "angle2"),
+    "sweep": ("taper", "twist"),
     "hole": ("diameter", "depth", "cb_diameter", "cb_depth", "cs_angle",
              "tip", "fit", "lead_in", "bridge_layer"),
     "primitive": ("a", "b", "c"),
@@ -115,19 +116,28 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         if getattr(feature, "fit", "0") not in ("0", ""):
             out.append(("fit", "Fit", LENGTH))
         return out
+    if kind == "revolve" and feature.extent in ("to", "to_next"):
+        return []
     if kind == "revolve":
         return [("angle", "Angle", ANGLE)] + (
             [("angle2", "Angle B", ANGLE)]
             if feature.extent == "asymmetric" else [])
     if kind == "derive":
         return [("scale", "Scale factor", COUNT)]
+    if kind == "sweep":
+        if feature.orientation == "parallel":
+            return []
+        return [(attr, label, ANGLE) for attr, label in (
+            ("taper", "Taper"), ("twist", "Twist Angle"))
+            if str(getattr(feature, attr)).strip() not in ("", "0")]
     if kind == "hole":
         if feature.hole_type == "bearing":
             return [("fit", "Fit", LENGTH), ("lead_in", "Lead-in", LENGTH)]
         if feature.hole_type in ("clearance", "tapped", "forming",
                                  "insert", "nut"):
-            out = [] if feature.through else [("depth", "Depth", LENGTH)]
-            if out and feature.tip.strip() and \
+            out = [] if feature.through or feature.reaches() \
+                else [("depth", "Depth", LENGTH)]
+            if not feature.through and feature.tip.strip() and \
                     feature.hole_type not in ("insert", "nut"):
                 out.append(("tip", "Drill point", ANGLE))
             if feature.hole_type == "tapped" and \
@@ -138,7 +148,8 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
             return out
         out = [("diameter", "Diameter", LENGTH)]
         if not feature.through:
-            out.append(("depth", "Depth", LENGTH))
+            if not feature.reaches():
+                out.append(("depth", "Depth", LENGTH))
             if feature.tip.strip():
                 out.append(("tip", "Drill point", ANGLE))
         if feature.hole_type == "spotface":

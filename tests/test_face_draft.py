@@ -9,7 +9,7 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets  # noqa: E402
 
-from inventcraft.core import kernel  # noqa: E402
+from inventcraft.core import kernel, rescale  # noqa: E402
 from inventcraft.core import features as F  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.facedraft import FaceDraftFeature  # noqa: E402
@@ -162,6 +162,10 @@ made = add(doc, FaceDraftFeature(), faces=refs(doc, "face", top))
 check("a face square to the pull", bool(made.error), made.error)
 
 print("the window")
+check("the angles are no lengths, to grow when the part's units change",
+      not rescale.length_attrs("face_draft"),
+      rescale.length_attrs("face_draft"))
+
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 win = MainWindow()
 win.show()

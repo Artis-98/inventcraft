@@ -1302,6 +1302,10 @@ class MainWindow(QtWidgets.QMainWindow):
         panel.add_small("hole", "Hole",
                         "A hole through several parts at once, where they "
                         "sit").clicked.connect(tools("hole"))
+        panel.add_small("combine", "Combine",
+                        "Cut a part out of another, join them, or keep where "
+                        "they meet, without opening either: a mould's cavity "
+                        "in its block").clicked.connect(tools("combine"))
         panel.add_small("cutout_for", "Cutout For",
                         "A component's shape, and a clearance, cut out of "
                         "others").clicked.connect(tools("cutout"))
@@ -9914,6 +9918,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.in_assembly:
             if self.assembly.undo():
+                self.assembly_ui.tools.combined.follow(self.assembly)
                 self.assembly_ui.rebuild()
                 self._simulations_changed()
                 self.status_message.setText("Undo")
@@ -9945,6 +9950,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.in_assembly:
             if self.assembly.redo():
+                self.assembly_ui.tools.combined.follow(self.assembly)
                 self.assembly_ui.rebuild()
                 self._simulations_changed()
                 self.status_message.setText("Redo")
@@ -11568,16 +11574,13 @@ class MainWindow(QtWidgets.QMainWindow):
         parent = level["document"] if level else None
         source = parent.occurrence(occurrence_id) if parent else None
         target = parent.occurrence(level["occurrence"]) if parent else None
-        if occurrence_id not in [oid for oid, _l in self.parts_beside()]:
+        if source is None or target is None:
             return "Only another part can be derived, not an assembly."
         path = parent.component_path(source)
-        own = parent.component_path(target)
-        live = self._live_document(path)
-        back = live is not None and any(
-            derive.comes_from(f.source_path(os.path.dirname(path)), own)
-            for f in derive.derived(live))
-        if back or derive.comes_from(path, own):
-            return "%s is itself made from this part." % source.label
+        why = derive.refusal(parent, source, target,
+                             self._live_document(path) if path else None)
+        if why:
+            return why
         feature.held = False
         try:
             derive.from_occurrence(feature, self.document, source, target,
