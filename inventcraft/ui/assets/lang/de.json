@@ -2776,6 +2776,8 @@
 "Show tools for": "Werkzeuge zeigen für",
 "Autoproject edges for sketch creation": "Kanten beim Erstellen einer Skizze automatisch projizieren",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Eine neue Skizze auf einer Fläche beginnt mit deren Umriss und Bohrungen, darauf projiziert. Sie folgen dem Modell.",
+"Dimension to edges of the part without projecting them": "Zu Kanten des Bauteils bemaßen, ohne sie zu projizieren",
+"The Dimension tool takes an edge of the part, and nothing is drawn in the sketch for it. Off: project the edge first.": "Das Werkzeug Bemaßung nimmt eine Kante des Bauteils, und in der Skizze wird dafür nichts gezeichnet. Aus: die Kante zuerst projizieren.",
 "Keys start the kind of line, circle, arc or rectangle last used": "Tasten starten die zuletzt benutzte Art von Linie, Kreis, Bogen oder Rechteck",
 "Off: always the plain one. The buttons remember the kind last used either way.": "Aus: immer die einfache Art. Die Schaltflächen merken sich die zuletzt benutzte Art in jedem Fall.",
 "Take every closed outline for a new feature": "Für ein neues Element jeden geschlossenen Umriss nehmen",

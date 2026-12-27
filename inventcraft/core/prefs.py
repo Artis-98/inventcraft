@@ -209,6 +209,8 @@ class Preferences:
     ask_leaving_sketch: bool = True
     # Inventor's "Autoproject edges for sketch creation and edit"
     sketch_autoproject: bool = False
+    # Dimension takes an edge of the part with nothing projected for it
+    dimension_to_edges: bool = False
     # the keys of the sketch tools start the variant last used
     keys_last_variant: bool = False
     # a new feature takes every closed outline of the sketch, not only
@@ -275,6 +277,7 @@ class Preferences:
                 "sketch_look_at": self.sketch_look_at,
                 "ask_leaving_sketch": self.ask_leaving_sketch,
                 "sketch_autoproject": self.sketch_autoproject,
+                "dimension_to_edges": self.dimension_to_edges,
                 "keys_last_variant": self.keys_last_variant,
                 "outlines_all": self.outlines_all,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
@@ -352,6 +355,7 @@ class Preferences:
             sketch_look_at=data.get("sketch_look_at") is not False,
             ask_leaving_sketch=data.get("ask_leaving_sketch") is not False,
             sketch_autoproject=data.get("sketch_autoproject") is True,
+            dimension_to_edges=data.get("dimension_to_edges") is True,
             keys_last_variant=data.get("keys_last_variant") is True,
             outlines_all=data.get("outlines_all") is True,
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,

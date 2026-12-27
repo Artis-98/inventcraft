@@ -2776,6 +2776,8 @@
 "Show tools for": "Показывать инструменты для",
 "Autoproject edges for sketch creation": "Автоматически проецировать рёбра при создании эскиза",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Новый эскиз на грани начинается со спроецированного контура и отверстий этой грани. Они следуют за моделью.",
+"Dimension to edges of the part without projecting them": "Ставить размеры к рёбрам детали без их проецирования",
+"The Dimension tool takes an edge of the part, and nothing is drawn in the sketch for it. Off: project the edge first.": "Инструмент «Размер» берёт ребро детали, и в эскизе для этого ничего не рисуется. Выкл.: сначала спроецируйте ребро.",
 "Keys start the kind of line, circle, arc or rectangle last used": "Клавиши запускают последний использованный вид отрезка, окружности, дуги или прямоугольника",
 "Off: always the plain one. The buttons remember the kind last used either way.": "Выкл.: всегда простой вид. Кнопки в любом случае помнят последний использованный вид.",
 "Take every closed outline for a new feature": "Брать для нового элемента все замкнутые контуры",

@@ -585,6 +585,13 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.autoproject_box.setChecked(self.prefs.sketch_autoproject)
         outer.addWidget(self.autoproject_box)
         outer.addWidget(self.look_at_box)
+        self.edge_dims_box = QtWidgets.QCheckBox(
+            "Dimension to edges of the part without projecting them")
+        self.edge_dims_box.setToolTip(
+            "The Dimension tool takes an edge of the part, and nothing is "
+            "drawn in the sketch for it. Off: project the edge first.")
+        self.edge_dims_box.setChecked(self.prefs.dimension_to_edges)
+        outer.addWidget(self.edge_dims_box)
         self.last_variant_box = QtWidgets.QCheckBox(
             "Keys start the kind of line, circle, arc or rectangle last used")
         self.last_variant_box.setToolTip(
@@ -1014,6 +1021,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
         self.prefs.ask_leaving_sketch = self.ask_leaving_box.isChecked()
         self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
+        self.prefs.dimension_to_edges = self.edge_dims_box.isChecked()
         self.prefs.keys_last_variant = self.last_variant_box.isChecked()
         self.prefs.outlines_all = self.outlines_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0

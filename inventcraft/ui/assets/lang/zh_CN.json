@@ -2776,6 +2776,8 @@
 "Show tools for": "显示工具用于",
 "Autoproject edges for sketch creation": "创建草图时自动投影边",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "在面上新建草图时，自动投影该面的轮廓和孔。它们随模型变化。",
+"Dimension to edges of the part without projecting them": "标注到零件的边而不投影",
+"The Dimension tool takes an edge of the part, and nothing is drawn in the sketch for it. Off: project the edge first.": "尺寸工具可选取零件的边，草图中不会为此绘制任何内容。关：请先投影该边。",
 "Keys start the kind of line, circle, arc or rectangle last used": "按键启动上次使用的直线、圆、圆弧或矩形类型",
 "Off: always the plain one. The buttons remember the kind last used either way.": "关：始终使用基本类型。无论开关，按钮都会记住上次使用的类型。",
 "Take every closed outline for a new feature": "新建特征时选取所有封闭轮廓",

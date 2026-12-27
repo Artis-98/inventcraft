@@ -2776,6 +2776,8 @@
 "Show tools for": "Afficher les outils pour",
 "Autoproject edges for sketch creation": "Projeter automatiquement les arêtes à la création d'une esquisse",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Une nouvelle esquisse sur une face commence avec son contour et ses perçages projetés. Ils suivent le modèle.",
+"Dimension to edges of the part without projecting them": "Coter vers les arêtes de la pièce sans les projeter",
+"The Dimension tool takes an edge of the part, and nothing is drawn in the sketch for it. Off: project the edge first.": "L'outil Cote prend une arête de la pièce, et rien n'est dessiné dans l'esquisse. Désactivé : projetez d'abord l'arête.",
 "Keys start the kind of line, circle, arc or rectangle last used": "Les touches lancent le dernier type utilisé de ligne, cercle, arc ou rectangle",
 "Off: always the plain one. The buttons remember the kind last used either way.": "Désactivé : toujours le type simple. Les boutons retiennent le dernier type utilisé dans tous les cas.",
 "Take every closed outline for a new feature": "Prendre chaque contour fermé pour une nouvelle fonction",

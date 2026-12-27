@@ -1,6 +1,6 @@
 """A dimension runs to an edge of the part with nothing projected for it,
-as in SolidWorks: the sketch stays clean, the dimension follows the part,
-and what held it goes with it (run hidden).  Optional: a folder for a
+as in SolidWorks, where Application Options says so: the sketch stays clean,
+the dimension follows the part, and what held it goes with it (run hidden).  Optional: a folder for a
 picture."""
 import os
 import sys
@@ -11,6 +11,7 @@ import harness  # noqa: E402,F401
 from PySide6 import QtCore, QtWidgets                               # noqa: E402
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+from inventcraft.core import prefs                                  # noqa: E402
 from inventcraft.core.document import Document                      # noqa: E402
 from inventcraft.core.features import (PrimitiveFeature,           # noqa: E402
                                        SketchFeature)
@@ -74,6 +75,21 @@ def value(text):
 def dims():
     return [c for c in s.constraints.values() if c.is_dimension]
 
+
+print("as it comes: an edge of the part is not taken")
+check("the setting is off", prefs.Preferences().dimension_to_edges is False
+      and prefs.Preferences.from_dict({}).dimension_to_edges is False)
+ed.set_tool("dimension")
+ed._on_move(80, 30, NONE)
+check("nothing lights up", ed._edge_lit is None)
+click(50, 20)
+click(80, 30)
+check("and nothing is put into the sketch", set(s.entities) == drawn
+      and not s.projections, s.projections)
+ed.set_tool("select")
+prefs.prefs().dimension_to_edges = True
+check("the setting is kept", prefs.Preferences.from_dict(
+    prefs.prefs().to_dict()).dimension_to_edges is True)
 
 print("a line to an edge of the part")
 ed.set_tool("dimension")

@@ -2776,6 +2776,8 @@
 "Show tools for": "Pokaż narzędzia dla",
 "Autoproject edges for sketch creation": "Automatycznie rzutuj krawędzie przy tworzeniu szkicu",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "Nowy szkic na ścianie zaczyna się od rzutowanego na nią obrysu i otworów tej ściany. Podążają za modelem.",
+"Dimension to edges of the part without projecting them": "Wymiaruj do krawędzi części bez ich rzutowania",
+"The Dimension tool takes an edge of the part, and nothing is drawn in the sketch for it. Off: project the edge first.": "Narzędzie Wymiar przyjmuje krawędź części, a w szkicu nic się dla niej nie rysuje. Wyłączone: najpierw zrzutuj krawędź.",
 "Keys start the kind of line, circle, arc or rectangle last used": "Klawisze uruchamiają ostatnio używany rodzaj linii, okręgu, łuku lub prostokąta",
 "Off: always the plain one. The buttons remember the kind last used either way.": "Wyłączone: zawsze rodzaj podstawowy. Przyciski w obu przypadkach pamiętają ostatnio używany rodzaj.",
 "Take every closed outline for a new feature": "Dla nowego elementu bierz każdy zamknięty obrys",

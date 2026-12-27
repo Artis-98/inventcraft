@@ -2776,6 +2776,8 @@
 "Show tools for": "表示するツール",
 "Autoproject edges for sketch creation": "スケッチ作成時にエッジを自動投影",
 "A new sketch on a face starts with that face's outline and holes projected onto it. They follow the model.": "面に作る新しいスケッチに、その面の輪郭と穴が投影されます。モデルに追従します。",
+"Dimension to edges of the part without projecting them": "部品のエッジを投影せずに寸法を付ける",
+"The Dimension tool takes an edge of the part, and nothing is drawn in the sketch for it. Off: project the edge first.": "寸法ツールで部品のエッジを選べます。スケッチには何も描かれません。オフ: 先にエッジを投影します。",
 "Keys start the kind of line, circle, arc or rectangle last used": "キーで、最後に使った種類の線分、円、円弧、長方形を始める",
 "Off: always the plain one. The buttons remember the kind last used either way.": "オフ: 常に基本の種類です。どちらの場合も、ボタンは最後に使った種類を覚えています。",
 "Take every closed outline for a new feature": "新しいフィーチャに閉じた輪郭をすべて使う",

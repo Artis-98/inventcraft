@@ -24,6 +24,7 @@ from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge,
 
 from ..core import settle as settling
 from ..core import kernel
+from ..core import prefs as core_prefs
 from ..core import units as unitlib
 from ..core.params import ExpressionError, ParameterTable, evaluate
 from ..core.sketch import Constraint, Entity, Sketch, SketchPoint
@@ -828,9 +829,12 @@ class SketchEditor(QtCore.QObject):
     _pointer: Optional[Tuple[float, float]] = None
 
     def _model_edge_at(self, u: float, v: float):
-        """The edge of the part under the pointer, for a dimension."""
+        """The edge of the part under the pointer, for a dimension, where
+        Application Options says that one may run to it."""
         shape = getattr(self, "model_shape", None)
-        if not self.edge_dimensions or shape is None or shape.IsNull() \
+        if not self.edge_dimensions \
+                or not core_prefs.prefs().dimension_to_edges \
+                or shape is None or shape.IsNull() \
                 or self.sketch is None:
             return None
         if self._edges is None:
