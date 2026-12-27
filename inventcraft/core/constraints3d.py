@@ -140,6 +140,29 @@ KIND_HINTS = {
     UNIVERSAL: "Two shafts at an angle that turn together.",
 }
 
+_OPENING = "180 - ("
+
+
+def from_opening(text: str) -> str:
+    """An angle's value from how far open two faces are that look at each
+    other.  The value is between the ways they look, 180 when they lie flat
+    on each other; it is kept so, and any version reads it the same."""
+    return "%s%s)" % (_OPENING, (text or "0").strip())
+
+
+def opening(text: str) -> Optional[str]:
+    """How far open, out of a value from_opening made; None of another."""
+    text = (text or "").strip()
+    if not text.startswith(_OPENING) or not text.endswith(")"):
+        return None
+    inner, depth = text[len(_OPENING):-1], 0
+    for sign in inner:
+        depth += (sign == "(") - (sign == ")")
+        if depth < 0:                   # "180 - (a) * (b)" is something else
+            return None
+    return inner if depth == 0 else None
+
+
 KIND_UNITS = {ANGLE: "deg", HINGE: "deg", RIGID: "deg"}
 
 

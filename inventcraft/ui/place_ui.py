@@ -296,14 +296,24 @@ class PlaceDialog(ConstraintDialog):
             else DIRECTED if c.style in ANGLES else VECTOR)
         self.own_axis = self._turns() == DIRECTED
         gapped = self.style in ("profile", "hinge")
-        self.offset.set_text((c.gap if gapped else c.offset) or "0")
+        said = c3.opening(c.offset) if self.style in ANGLES else None
+        self.opens = said is not None
+        self.offset.set_text(said if self.opens else
+                             (c.gap if gapped else c.offset) or "0")
         self.free_turn.setChecked(c.kind != c3.HINGE)
         self.centred.setChecked(c.kind == c3.SLOT and c.flip)
         self.suppress.setChecked(c.suppressed)
         self.name.setText(c.name)
         for key, (on, value) in self.limits.items():
-            value.set_text(getattr(c, key) or "0")
-            on.setChecked(bool(getattr(c, key)))
+            text = getattr(c, key)
+            if self.opens:
+                # the furthest open is the least between the ways they look
+                text = getattr(c, "low" if key == "high" else "high")
+                inner = c3.opening(text)
+                text = inner if inner is not None \
+                    else text and c3.from_opening(text)
+            value.set_text(text or "0")
+            on.setChecked(bool(text))
         self._loading = False
         self._sync_kind()
         self._sync_fields()
@@ -768,6 +778,19 @@ class PlaceDialog(ConstraintDialog):
     # axis is cleared; one made before keeps having none
     own_axis = False
 
+    # two flat faces that look at each other: the fields say how far open
+    # they are, 25 and not the 155 between the ways they look
+    opens = False
+
+    def _angle_shown(self) -> float:
+        """What the angle field says of how the parts stand."""
+        now = self._angle_now() or 0.0
+        if self.opens:
+            now = 180.0 - now
+            if now > 180.0:
+                now -= 360.0
+        return now
+
     def _clear_axis(self) -> None:
         self.own_axis = False
         super()._clear_axis()
@@ -781,7 +804,11 @@ class PlaceDialog(ConstraintDialog):
             self.own_axis = self._turns() == DIRECTED
             c.about = asmtools.turn_axis(self.doc, c) if self.own_axis \
                 else None
-            now = self._angle_now()
+            faces = [self.doc.world_frame(t) for t in (c.a, c.b)]
+            self.opens = self._turns() != VECTOR and all(
+                f is not None and f.kind == c3.PLANE for f in faces) \
+                and (self._angle_now() or 0.0) > 90.0 + 1e-6
+            now = self._angle_shown()
             self._sync_axis()
         elif style in ("distance", "limit_distance"):
             now = positions.present_distance(self.doc, c)
@@ -875,7 +902,8 @@ class PlaceDialog(ConstraintDialog):
             c.flip = self.centred.isChecked()
         if style in ("distance", "angle", "tangent", "insert") \
                 or style == "coincident" and self._spaces():
-            c.offset = text
+            c.offset = c3.from_opening(text) \
+                if style == "angle" and self.opens else text
         elif style in ("profile", "hinge"):
             c.gap = text
         if style == "profile":
@@ -887,8 +915,11 @@ class PlaceDialog(ConstraintDialog):
             c.loose = True
         if style in LIMITABLE and (style != "coincident" or self._spaces()):
             for key, (on, value) in self.limits.items():
-                setattr(c, key, (value.text() or "0")
-                        if on.isChecked() else "")
+                text = (value.text() or "0") if on.isChecked() else ""
+                if style in ANGLES and self.opens:
+                    key = "low" if key == "high" else "high"
+                    text = text and c3.from_opening(text)
+                setattr(c, key, text)
         elif style == self.kept[0] and not self.is_new:
             c.low, c.high = self.kept[1:3]
         if style in LIMITED or style in ("coincident", "distance", "angle") \
@@ -896,9 +927,11 @@ class PlaceDialog(ConstraintDialog):
             c.loose = bool(c.low or c.high)
             # its value is where it stands: what Drive begins at, and what
             # an InventCraft without this type holds it at
-            now = self._angle_now() if style in ANGLES \
+            now = self._angle_shown() if style in ANGLES \
                 else positions.present_distance(self.doc, c)
             c.offset = "%.6g" % (now or 0.0)
+            if style in ANGLES and self.opens:
+                c.offset = c3.from_opening(c.offset)
 
     def _allow(self, on: bool) -> None:
         self.ok_button.setEnabled(on)
