@@ -35,6 +35,8 @@ BADGE = 16
 DOT = 14
 # whether a component shows: its dot is an eye, struck through, while not
 ROLE_HIDDEN = QtCore.Qt.UserRole + 7
+# components dragged out of the tree with Ctrl, to place more of them
+COPIES = "application/x-inventcraft-copies"
 
 
 def _paint_eye(painter, centre, colour, struck: bool) -> None:
@@ -1432,6 +1434,14 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         item = self.eye_at(at) if left else None
         pencil = self.pencil_at(at) if left and item is None else None
         self._on_eye = item is not None or pencil is not None
+        self._copy_from = None
+        under = self.itemAt(at) if left and not self._on_eye \
+            and event.modifiers() == QtCore.Qt.ControlModifier else None
+        if under is not None and under.data(0, ROLE_KIND) == "occurrence":
+            # Ctrl and a click picks one more, as ever, but only once let
+            # go: Ctrl and a pull takes a copy to the view
+            self._copy_from = (at, int(under.data(0, ROLE_ID)))
+            return
         if pencil is not None:
             # once the click is over: the tree is made again by it
             oid = int(pencil.data(0, ROLE_ID))
@@ -1463,12 +1473,39 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                                  bool(item.data(0, ROLE_HIDDEN)))
 
     def mouseMoveEvent(self, event) -> None:            # noqa: N802
+        held = getattr(self, "_copy_from", None)
+        if held is not None:
+            if (event.position().toPoint() - held[0]).manhattanLength() \
+                    >= QtWidgets.QApplication.startDragDistance():
+                self._copy_from = None
+                self._drag_copies(held[1])
+            return
         if not getattr(self, "_on_eye", False):
             super().mouseMoveEvent(event)
+
+    def _drag_copies(self, oid: int) -> None:
+        """Take one, or all that are selected with it, to the view."""
+        picked = self.selected_occurrence_ids()
+        ids = [oid] + [i for i in picked if i != oid] \
+            if oid in picked else [oid]
+        mime = QtCore.QMimeData()
+        mime.setData(COPIES, ",".join(str(i) for i in ids).encode("ascii"))
+        drag = QtGui.QDrag(self)
+        drag.setMimeData(mime)
+        occurrence = self._doc.occurrence(oid) if self._doc else None
+        if occurrence is not None:
+            drag.setPixmap(icons.pixmap(self._icon_of(occurrence), 24, 1.0))
+        drag.exec(QtCore.Qt.CopyAction)
 
     def mouseReleaseEvent(self, event) -> None:         # noqa: N802
         if getattr(self, "_on_eye", False):
             self._on_eye = False
+            return
+        held, self._copy_from = getattr(self, "_copy_from", None), None
+        if held is not None:
+            item = self.itemAt(held[0])
+            if item is not None:
+                item.setSelected(not item.isSelected())
             return
         super().mouseReleaseEvent(event)
 

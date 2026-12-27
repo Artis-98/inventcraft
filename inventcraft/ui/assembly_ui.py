@@ -3870,6 +3870,42 @@ class AssemblyController(QtCore.QObject):
         self.host.status_message.setText(
             "Pasted %d component(s)." % len(arrivals))
 
+    def copy_onto(self, occurrence_ids, at) -> None:
+        """More of these components, dragged out of the tree with Ctrl:
+        turned as they are, the first with its middle under ``at``, a pixel
+        of the view, the others lying to it as they do."""
+        doc = self.document
+        sources = [doc.occurrence(int(i)) for i in occurrence_ids] \
+            if doc else []
+        sources = [o for o in sources if o is not None
+                   and doc.component_path(o)]
+        if not sources:
+            return
+        self.take_over()
+        doc.push_undo()
+        arrivals = []
+        for source in sources:
+            copy = doc.place(os.path.abspath(doc.component_path(source)),
+                             source.ref.label or "")
+            copy.grounded = False
+            copy.placement = source.placement.copy()
+            copy.model_state = source.model_state
+            copy.flexible, copy.flex = source.flexible, dict(source.flex)
+            copy.reference = source.reference
+            copy.transparent = source.transparent
+            arrivals.append(copy)
+        # the bodies have to be loaded to know where their middle is
+        doc.rebuild()
+        self._bring_under(arrivals, at)
+        doc.modified = True
+        self.rebuild(keep_camera=True)
+        self.browser.select_occurrences([o.id for o in arrivals])
+        self._occurrence_selected(arrivals[0].id)
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Placed %d component(s). %s" % (
+                len(arrivals), "Use Constrain to tie them together."))
+
     def save_and_replace(self, occurrence_id: Optional[int] = None) -> None:
         """Save a component's file under a new name and point it at that.
 
