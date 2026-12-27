@@ -968,7 +968,8 @@ class PropertiesPanel(QtWidgets.QWidget):
             return
 
         bx, by, bz = props["bbox"]
-        cx, cy, cz = props["centre"]
+        # Suppress numerical noise in displayed coordinates only (mm).
+        cx, cy, cz = (0.0 if abs(v) < 1e-10 else v for v in props["centre"])
         # in the document's own units; a millimetre part keeps the
         # centimetres a workshop reads volumes and areas in
         unit = unitlib.known(getattr(doc, "units", "mm") or "mm")
