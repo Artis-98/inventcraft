@@ -507,6 +507,7 @@ class SketchEditor(QtCore.QObject):
         # every sketch is anchored to its plane origin, however it was made
         sketch.ensure_origin_point()
         self._just_made = []
+        self._shown_constraints = frozenset()
         self.selected_entities = []
         self.selected_points = []
         self.selected_texts = []
@@ -589,6 +590,21 @@ class SketchEditor(QtCore.QObject):
         if self.active:
             self.render()
 
+    # the constraints put on by hand in this sketch: their glyphs stay up
+    # until they are hidden, so what was just done is seen to be there
+    _shown_constraints: frozenset = frozenset()
+
+    def hide_constraints(self) -> None:
+        """Every glyph put away, as Inventor's F9; what is picked next
+        shows its own again."""
+        self._shown_constraints = frozenset()
+        self._just_made = []
+        self.selected_constraint = None
+        self.show_all_constraints = False
+        if self.active:
+            self.clear_selection()
+            self.render()
+
     def set_show_grid(self, visible: bool) -> None:
         self.show_grid = visible
         if self.active:
@@ -625,6 +641,10 @@ class SketchEditor(QtCore.QObject):
         self.tool = tool
         if tool != "select":
             self._just_made = []
+            if self._pending_constraint is not None:
+                # a constraint waiting for its picks gives way
+                self._pending_constraint = None
+                self.constraint_armed.emit("")
         # only the select tool drags anything - points, dimension labels, a
         # selection box.  With a drawing tool up, a press that travels is
         # still a click, so the viewport is told not to look for drags.
@@ -2190,6 +2210,11 @@ class SketchEditor(QtCore.QObject):
                 self.finish_spline()
             return
 
+        if not self.live.isVisible() and self.form is None \
+                and self.tool in PICKERS and text.lower() in self.KEYS:
+            self.start_constraint(self.KEYS[text.lower()])
+            return
+
         if self._pointer_shown() and key not in (
                 QtCore.Qt.Key_Tab, QtCore.Qt.Key_Backspace) \
                 and not self.live.starts_a_value(text):
@@ -2756,6 +2781,29 @@ class SketchEditor(QtCore.QObject):
             anchors.append(((point.x + lift * 0.7, point.y + lift * 0.7),
                             (1.0, 0.0), found))
 
+        # those put on by hand, beside each thing they hold
+        beside: Dict[Tuple[str, int], List[int]] = {}
+        for cid in sorted(self._shown_constraints - placed):
+            c = s.constraints.get(cid)
+            if c is None:
+                continue
+            for eid in c.entities:
+                if eid in s.entities:
+                    beside.setdefault(("entity", eid), []).append(cid)
+            if not c.entities:
+                for pid in c.points[:1]:
+                    if pid in s.points:
+                        beside.setdefault(("point", pid), []).append(cid)
+        for (what, i), found in beside.items():
+            if what == "entity":
+                mid, direction, normal = self._entity_frame(i)
+                start = (mid[0] + normal[0] * lift, mid[1] + normal[1] * lift)
+            else:
+                direction = (1.0, 0.0)
+                start = (s.points[i].x + lift * 0.7,
+                         s.points[i].y + lift * 0.7)
+            anchors.append((start, direction, found))
+
         out: List[Tuple[int, Tuple[float, float], str]] = []
         for start, direction, found in anchors:
             for i, cid in enumerate(found):
@@ -3027,7 +3075,8 @@ class SketchEditor(QtCore.QObject):
 
         # a dimension is a constraint too, and its label is the only part of
         # it there is to click
-        ctrl = bool(modifiers & QtCore.Qt.ControlModifier)
+        ctrl = bool(modifiers & (QtCore.Qt.ControlModifier
+                                 | QtCore.Qt.ShiftModifier))
         dim = self.pick_dimension(u, v)
         if dim is not None:
             self._picked_badge = None
@@ -3070,6 +3119,11 @@ class SketchEditor(QtCore.QObject):
             self.selected_entities = []
             self.selected_points = []
             self._midpoint_picks = set()
+        elif self._pending_constraint is not None \
+                and pid is None and eid is None:
+            # beside everything: the next pick starts another set
+            self.clear_selection()
+            return
         if pid is not None:
             if pid in self.selected_points:
                 self.selected_points.remove(pid)
@@ -4529,6 +4583,9 @@ class SketchEditor(QtCore.QObject):
         "ground": ("geometry to ground", 0, 0),
     }
 
+    # Inventor's keys for them, with nothing being drawn or typed
+    KEYS = {"=": "equal", "-": "horizontal", "i": "vertical"}
+
     def start_constraint(self, kind: str) -> None:
         """Run a constraint, either on what is selected or on what comes next.
 
@@ -4538,9 +4595,13 @@ class SketchEditor(QtCore.QObject):
         """
         if not self.active or kind not in self.NEEDS:
             return
-        if self._selection_satisfies(kind):
+        if self.tool == "select" and self._selection_satisfies(kind):
+            # picked beforehand: done, with nothing left running
             self.apply_constraint(kind)
             self.clear_selection()
+            self._pending_constraint = None
+            self.constraint_armed.emit("")
+            return
 
         # it stays armed for the next pair and the one after, until Esc,
         # because a sketch wants the same constraint a dozen times over
@@ -4590,7 +4651,7 @@ class SketchEditor(QtCore.QObject):
         if self._selection_satisfies(kind):
             self.apply_constraint(kind)
             self.clear_selection()
-            # still armed: the next pick starts the next one
+            # still armed: the next pick starts the next pair
             self._pending_constraint = kind
             self._constraint_hint(kind)
 
@@ -4692,9 +4753,15 @@ class SketchEditor(QtCore.QObject):
 
         made = [c for c in s.constraints if c not in had]
         if again and not made:
+            # it is there already, which is what was asked for
             self.discard_change()
-            self._complain("The sketch already has that constraint.")
+            self._shown_constraints = self._shown_constraints | {
+                c.id for c in s.constraints.values() if c.kind == kind
+                and set(c.entities) <= set(ents)
+                and set(c.points) <= set(pts)}
+            self.render()
             return
+        self._shown_constraints = self._shown_constraints | set(made)
         for cid in made:
             self.settle(cid)
         if not made:
@@ -5484,6 +5551,10 @@ class SketchEditor(QtCore.QObject):
                 conflicting.update(c.entities)
 
         projected = s.projected_entities()
+        # the glyph under the pointer lights up what it holds together
+        about = s.constraints.get(self._hover_badge)
+        pointed = set(about.entities) if about is not None else set()
+        pointed_points = set(about.points) if about is not None else set()
         for eid, ent in s.entities.items():
             # white once the geometry is pinned down, purple while it can
             # still move - the same convention Inventor uses; and what came
@@ -5496,7 +5567,9 @@ class SketchEditor(QtCore.QObject):
                 colour, width = C.sketch_line, 2.0
             else:
                 colour, width = C.sketch_free, 2.0
-            if eid in self.selected_entities:
+            if eid in pointed:
+                colour, width = C.sketch_hover, 3.4
+            elif eid in self.selected_entities:
                 colour, width = C.sketch_picked, 2.8
             elif eid in conflicting:
                 colour, width = C.error, 2.4
@@ -5530,7 +5603,9 @@ class SketchEditor(QtCore.QObject):
             colour, size = None, 3.2
             marker = (Aspect_TypeOfMarker.Aspect_TOM_O_PLUS if p.origin
                       else Aspect_TypeOfMarker.Aspect_TOM_O)
-            if pid == self._drag_point:
+            if pid in pointed_points:
+                colour, size = C.sketch_hover, 6.0
+            elif pid == self._drag_point:
                 magnetised = self._magnet is not None
                 colour = C.sketch_magnet if magnetised else C.sketch_drag
                 size = 6.5 if magnetised else 5.5

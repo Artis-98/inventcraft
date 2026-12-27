@@ -970,25 +970,41 @@ class MainWindow(QtWidgets.QMainWindow):
         btn.clicked.connect(lambda _=False: self._tool_button("dimension"))
         self.tool_buttons["dimension"] = btn
 
-        for key, icon_name, label in (
+        self.constraint_buttons: Dict[str, QtWidgets.QToolButton] = {}
+        for key, icon_name, label, tip in (
                 # Inventor's grid, read down its columns, Midpoint where
                 # it has Smooth
-                ("coincident", "c_coincident", "Coincident"),
-                ("parallel", "c_parallel", "Parallel"),
-                ("tangent", "c_tangent", "Tangent"),
-                ("collinear", "c_collinear", "Collinear"),
-                ("perpendicular", "c_perpendicular", "Perpendicular"),
-                ("midpoint", "c_midpoint", "Midpoint"),
-                ("concentric", "c_concentric", "Concentric"),
-                ("horizontal", "c_horizontal", "Horizontal"),
-                ("symmetric", "c_symmetric", "Symmetric"),
-                ("ground", "c_fix", "Fix"),
-                ("vertical", "c_vertical", "Vertical"),
-                ("equal", "c_equal", "Equal"),
-                ("point_on", "c_pointon", "Point On")):
-            b = panel.add_small(icon_name, label)
+                ("coincident", "c_coincident", "Coincident",
+                 "Coincident: joins two points, or puts a point on a line or a curve"),
+                ("parallel", "c_parallel", "Parallel",
+                 "Parallel: makes lines run the same way"),
+                ("tangent", "c_tangent", "Tangent",
+                 "Tangent: makes a curve touch a line or another curve smoothly"),
+                ("collinear", "c_collinear", "Collinear",
+                 "Collinear: puts lines on one straight line"),
+                ("perpendicular", "c_perpendicular", "Perpendicular",
+                 "Perpendicular: sets two lines at right angles"),
+                ("midpoint", "c_midpoint", "Midpoint",
+                 "Midpoint: holds a point at the middle of a line"),
+                ("concentric", "c_concentric", "Concentric",
+                 "Concentric: gives circles and arcs one centre"),
+                ("horizontal", "c_horizontal", "Horizontal",
+                 "Horizontal (-): levels lines, or two points with each other"),
+                ("symmetric", "c_symmetric", "Symmetric",
+                 "Symmetric: mirrors two points, lines or circles about a line"),
+                ("ground", "c_fix", "Fix",
+                 "Fix: holds geometry where it stands in the sketch"),
+                ("vertical", "c_vertical", "Vertical",
+                 "Vertical (I): makes lines upright, or sets two points one above the other"),
+                ("equal", "c_equal", "Equal",
+                 "Equal (=): gives lines the same length, and circles and arcs the same radius"),
+                ("point_on", "c_pointon", "Point On",
+                 "Point On: holds a point on a line or a curve")):
+            b = panel.add_small(icon_name, label, tip)
             # works either way round: pick geometry first, or the constraint
-            b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=key: self._constraint_button(k))
+            self.constraint_buttons[key] = b
 
         panel.add_small("sk_check", "Check Profile",
                         "Find open ends and preview joins before adding constraints"
@@ -3463,6 +3479,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "arc": lambda: self.set_sketch_tool("arc"),
             "rectangle": lambda: self.set_sketch_tool("rect"),
             "dimension": lambda: self.set_sketch_tool("dimension"),
+            "show_constraints": lambda: self._show_constraints(True),
+            "hide_constraints": lambda: self._show_constraints(False),
             "place": self._place_shortcut,
             "joint": lambda: (self.assembly_ui.joint() if self.in_assembly
                               else None),
@@ -3604,6 +3622,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor.changed.connect(self._on_sketch_changed)
         self.editor.status_changed.connect(self._show_sketch_status)
         self.editor.hint_changed.connect(self.ribbon.set_hint)
+        self.editor.constraint_armed.connect(
+            lambda _kind: self._sync_tool_buttons())
         self.editor.tool_finished.connect(self._sync_tool_buttons)
         self.editor.tool_changed.connect(
             lambda _tool: self._sync_tool_buttons())
@@ -8767,6 +8787,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.editor.set_tool(tool)
         self._sync_tool_buttons()
 
+    def _show_constraints(self, on: bool) -> None:
+        if not self.editor.active:
+            return
+        self.all_constraints_btn.setChecked(on)
+        if not on:
+            self.editor.hide_constraints()
+
     def _swap_driven(self) -> None:
         ed = self.editor
         s = ed.sketch
@@ -8797,7 +8824,19 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.set_sketch_tool(tool)
 
+    def _constraint_button(self, kind: str) -> None:
+        """A constraint's button: lit while it is the one being put on, and
+        clicked again it is let go, as a tool's (GitHub #61)."""
+        if self.editor.active and self.editor._pending_constraint == kind:
+            self.editor.escape()
+        else:
+            self.editor.start_constraint(kind)
+        self._sync_tool_buttons()
+
     def _sync_tool_buttons(self) -> None:
+        armed = self.editor._pending_constraint if self.editor.active else None
+        for key, btn in self.constraint_buttons.items():
+            btn.setChecked(key == armed)
         # one button can stand for several tools, so work out each button's
         # state from every key that points at it rather than the last one
         lit: Dict[int, bool] = {}
@@ -8853,7 +8892,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                self.editor.set_show_grid)
         self.snap_btn = toggle("point", "Snap to Grid", True, self._set_snap)
         self.all_constraints_btn = toggle(
-            "c_fix", "Show All Constraints", False,
+            "c_fix", "Show All Constraints (F8); F9 hides them", False,
             self.editor.set_show_all_constraints)
         self.freedom_btn = toggle(
             "dof", "Show Degrees of Freedom: an arrow for every way the "
