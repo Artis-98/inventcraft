@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -517,6 +518,13 @@ class SplitMenuEntry(QtWidgets.QWidget):
 
 
 def _settings() -> QtCore.QSettings:
+    """Where the variant last used is kept; in a configuration folder of
+    its own when there is one, so what one test drew with is not what the
+    next one starts with."""
+    folder = os.environ.get("INVENTCRAFT_CONFIG_DIR")
+    if folder:
+        return QtCore.QSettings(os.path.join(folder, "variants.ini"),
+                                QtCore.QSettings.IniFormat)
     from .browser import _settings as store
     return store()
 

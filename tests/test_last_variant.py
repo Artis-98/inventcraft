@@ -86,6 +86,11 @@ check("the next window starts with it",
       and other.circle_button.current == "circle_3pt",
       (other.rect_button.current, other.circle_button.current))
 other.close()
+from inventcraft.ui.ribbon import _settings  # noqa: E402
+check("and it is kept in this test's own folder, not left for the next",
+      os.path.samefile(os.path.dirname(_settings().fileName()),
+                       os.environ["INVENTCRAFT_CONFIG_DIR"]),
+      _settings().fileName())
 
 print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS, flush=True)
 os._exit(1 if FAILS else 0)
