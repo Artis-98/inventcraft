@@ -1,6 +1,10 @@
 {
 "name": "Français",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Intérieur - la paroi entre dans le corps, qui garde sa taille",
+"Outside - the wall goes round the body, which becomes the hollow": "Extérieur - la paroi entoure le corps, qui devient le creux",
+"Both - half the wall each way": "Les deux - la moitié de la paroi de chaque côté",
+"shell failed - this body will not take a wall on its outside; try Inside": "échec de la coque - ce corps n'accepte pas de paroi extérieure ; essayez Intérieur",
 "An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Un plan d'origine, un plan de construction ou une surface suivant lesquels couper, ou choisissez-en un, ou une face plane de la pièce, avec le bouton à côté",
 "Select tool": "Sélectionner l'outil",
 "Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Divise des faces, ou coupe un solide en deux, suivant un plan, une surface ou une face plane",

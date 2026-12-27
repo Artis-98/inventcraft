@@ -5046,6 +5046,59 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
     return done, algo_history(mk).then(healed)
 
 
+def shell_out(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
+              thickness: float, unique: Sequence[TopoDS_Face] = (),
+              unique_thickness: float = 0.0) -> TopoDS_Shape:
+    """A wall put round the outside of a solid, which becomes the hollow:
+    Inventor's Outside. Its corners are sharp, as Inventor's are."""
+    from OCP.BRepOffset import BRepOffset_MakeOffset
+    if thickness <= 0 or (unique and unique_thickness <= 0):
+        raise KernelError("shell thicknesses must be positive")
+    shape, given = _unified_with(shape, list(open_faces) + list(unique))
+    open_faces, unique = (given[:len(open_faces)], given[len(open_faces):])
+    before = volume(shape)
+
+    def wall(result) -> bool:
+        # solid, and round the body rather than in it
+        if not is_valid(result) or not explore(result, TopAbs_SOLID) \
+                or not sound(result) or volume(result) <= 0:
+            return False
+        inside = BRepAlgoAPI_Common(result, shape)
+        return inside.IsDone() and abs(volume(inside.Shape())) < before * 1e-6
+
+    if not open_faces and not unique:
+        grown = _offset_solid(shape, thickness,
+                              GeomAbs_JoinType.GeomAbs_Intersection) \
+            or _offset_solid(shape, thickness, GeomAbs_JoinType.GeomAbs_Arc)
+        if grown is not None:
+            result = BRepAlgoAPI_Cut(grown, shape).Shape()
+            if wall(result):
+                return check(result, "Shell")
+    else:
+        for tolerance, intersect, join in (
+                (1e-4, False, GeomAbs_JoinType.GeomAbs_Intersection),
+                (1e-4, True, GeomAbs_JoinType.GeomAbs_Intersection),
+                (1e-3, True, GeomAbs_JoinType.GeomAbs_Intersection),
+                (1e-4, False, GeomAbs_JoinType.GeomAbs_Arc),
+                (1e-3, True, GeomAbs_JoinType.GeomAbs_Arc)):
+            try:
+                mk = BRepOffset_MakeOffset()
+                mk.Initialize(shape, thickness, tolerance,
+                              BRepOffset_Mode.BRepOffset_Skin, intersect,
+                              False, join, False, False)
+                for f in open_faces:
+                    mk.AddFace(f)
+                for f in unique:
+                    mk.SetOffsetOnFace(f, unique_thickness)
+                mk.MakeThickSolid()
+                if mk.IsDone() and wall(mk.Shape()):
+                    return check(mk.Shape(), "Shell")
+            except Exception:                           # noqa: BLE001
+                continue
+    raise KernelError("shell failed - this body will not take a wall on "
+                      "its outside; try Inside")
+
+
 def shell_unique(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
                  thickness: float, unique: Sequence[TopoDS_Face],
                  unique_thickness: float) -> TopoDS_Shape:

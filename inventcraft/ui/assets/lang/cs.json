@@ -1,6 +1,10 @@
 {
   "name": "Čeština",
   "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Dovnitř - stěna jde do tělesa, které si zachová velikost",
+"Outside - the wall goes round the body, which becomes the hollow": "Ven - stěna obklopí těleso, které se stane dutinou",
+"Both - half the wall each way": "Obě - polovina stěny na každou stranu",
+"shell failed - this body will not take a wall on its outside; try Inside": "skořepina selhala - toto těleso nepřijme stěnu zvenku; zkuste Dovnitř",
 "An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Počáteční rovina, pracovní rovina nebo plocha, podle které se dělí, nebo ji či rovinnou plochu součásti vyberte tlačítkem vedle",
 "Select tool": "Vybrat nástroj",
 "Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Rozdělí plochy nebo těleso na dvě podle roviny, plochy nebo rovinné stěny",

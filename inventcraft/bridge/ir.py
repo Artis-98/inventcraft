@@ -299,6 +299,7 @@ CHOICES: Dict[str, Dict[str, Any]] = {
     "coupon": {"kind": ("hole", "peg")},
     "thread": {"profile": ("iso", "printable")},
     "face_draft": {"mode": ("plane", "edge")},
+    "shell": {"direction": ("inside", "outside", "both")},
     "surface_patch": {"condition": ("contact", "tangent", "smooth")},
     "surface_ruled": {"kind": ("normal", "tangent", "vector")},
     "surface_extend": {"extent": ("distance", "to")},

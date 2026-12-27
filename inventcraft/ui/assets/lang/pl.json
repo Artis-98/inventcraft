@@ -1,6 +1,10 @@
 {
 "name": "Polski",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Do wewnątrz - ścianka wchodzi w bryłę, która zachowuje rozmiar",
+"Outside - the wall goes round the body, which becomes the hollow": "Na zewnątrz - ścianka otacza bryłę, która staje się pustką",
+"Both - half the wall each way": "Obie - połowa ścianki w każdą stronę",
+"shell failed - this body will not take a wall on its outside; try Inside": "skorupa nie powiodła się - ta bryła nie przyjmie ścianki na zewnątrz; spróbuj Do wewnątrz",
 "An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Płaszczyzna początkowa, konstrukcyjna lub powierzchnia, wzdłuż której dzielić; można też wskazać ją lub płaską ścianę części przyciskiem obok",
 "Select tool": "Wybierz narzędzie",
 "Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Dzieli ściany lub bryłę na dwie wzdłuż płaszczyzny, powierzchni lub płaskiej ściany",

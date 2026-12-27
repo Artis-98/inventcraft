@@ -4532,6 +4532,9 @@ class ShellFeature(Feature):
     # faces with a wall of their own (a thicker floor), and that wall
     unique_refs: RefSet = field(default_factory=RefSet)
     unique_thickness: str = "4"
+    # which side of the faces the wall goes: inside, outside, or both, half
+    # of it each way
+    direction: str = "inside"
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
@@ -4547,15 +4550,21 @@ class ShellFeature(Feature):
         try:
             owner = ctx.require_body(self.name,
                                      targets[0] if targets else None)
-            if unique:
-                t2 = ctx.evaluate(self.unique_thickness,
-                                  "%s unique thickness" % self.name)
-                owner.shape = kernel.shell_unique(
-                    owner.shape, [TopoDS.Face_s(f) for f in targets], t,
-                    [TopoDS.Face_s(f) for f in unique], t2)
-            else:
-                owner.shape = kernel.shell(
-                    owner.shape, [TopoDS.Face_s(f) for f in targets], t)
+            t2 = ctx.evaluate(self.unique_thickness, "%s unique thickness"
+                              % self.name) if unique else 0.0
+            shape = owner.shape
+            opened = [TopoDS.Face_s(f) for f in targets]
+            own = [TopoDS.Face_s(f) for f in unique]
+            share = 0.5 if self.direction == "both" else 1.0
+            walls = []
+            if self.direction != "inside":
+                walls.append(kernel.shell_out(shape, opened, t * share, own,
+                                              t2 * share))
+            if self.direction != "outside":
+                walls.append(kernel.shell_unique(
+                    shape, opened, t * share, own, t2 * share))
+            owner.shape = walls[0] if len(walls) == 1 \
+                else kernel.unify(kernel.boolean(*walls, "join"))
         except KernelError as exc:
             raise FeatureError("%s: %s" % (self.name, exc)) from exc
 
@@ -4570,13 +4579,17 @@ class ShellFeature(Feature):
     def field_dict(self) -> Dict[str, Any]:
         return {"thickness": self.thickness, "refs": self.refs.to_list(),
                 "unique_refs": self.unique_refs.to_list(),
-                "unique_thickness": self.unique_thickness}
+                "unique_thickness": self.unique_thickness,
+                **({} if self.direction == "inside"
+                   else {"direction": self.direction})}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.thickness = str(data.get("thickness", "2"))
         self.refs = RefSet.from_list(data.get("refs", []))
         self.unique_refs = RefSet.from_list(data.get("unique_refs", []))
         self.unique_thickness = str(data.get("unique_thickness", "4"))
+        self.direction = data.get("direction") if data.get("direction") in (
+            "outside", "both") else "inside"
 
 
 def _copied_sizes(kind, sizes, edges, moved, mine, shape, move):

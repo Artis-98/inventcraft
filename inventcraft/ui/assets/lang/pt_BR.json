@@ -1,6 +1,10 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Inside - the wall goes into the body, which keeps its size": "Por dentro - a parede entra no corpo, que mantém o tamanho",
+"Outside - the wall goes round the body, which becomes the hollow": "Por fora - a parede envolve o corpo, que vira o vazio",
+"Both - half the wall each way": "Dois lados - metade da parede para cada lado",
+"shell failed - this body will not take a wall on its outside; try Inside": "falha na casca - este corpo não aceita parede por fora; tente Por dentro",
 "An origin plane, a work plane or a surface to split along, or pick one, or a flat face of the part, with the button beside it": "Um plano de origem, um plano de trabalho ou uma superfície para dividir, ou escolha um deles, ou uma face plana da peça, com o botão ao lado",
 "Select tool": "Selecionar ferramenta",
 "Split faces, or cut a solid in two, along a plane, a surface or a flat face": "Divide faces, ou corta um sólido em dois, por um plano, uma superfície ou uma face plana",
