@@ -1,6 +1,10 @@
 {
 "name": "Deutsch",
 "strings": {
+"Turns with the base view": "Dreht sich mit der Erstansicht",
+"Off, it looks the way the cube on the sheet was turned": "Aus: Sie blickt so, wie der Würfel auf dem Blatt gedreht wurde",
+"Turn %s with the cube beside it, then OK.": "%s mit dem Würfel daneben drehen, dann OK.",
+"View left as it was.": "Ansicht unverändert gelassen.",
 "Click the component to change.": "Die zu ändernde Komponente anklicken.",
 "Click the components to combine with it; click one again to leave it out.": "Die damit zu kombinierenden Komponenten anklicken; erneut anklicken, um eine wegzulassen.",
 "The component that takes the result": "Die Komponente, die das Ergebnis erhält",

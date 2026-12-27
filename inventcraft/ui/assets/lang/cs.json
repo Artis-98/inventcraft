@@ -1,6 +1,10 @@
 {
   "name": "Čeština",
   "strings": {
+"Turns with the base view": "Otáčí se se základním pohledem",
+"Off, it looks the way the cube on the sheet was turned": "Vypnuto: dívá se tak, jak byla otočena kostka na listu",
+"Turn %s with the cube beside it, then OK.": "Otočte %s kostkou vedle a stiskněte OK.",
+"View left as it was.": "Pohled zůstal, jak byl.",
 "Click the component to change.": "Klepněte na komponentu, která se změní.",
 "Click the components to combine with it; click one again to leave it out.": "Klepněte na komponenty, které se s ní zkombinují; dalším klepnutím komponentu vynecháte.",
 "The component that takes the result": "Komponenta, která převezme výsledek",

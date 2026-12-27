@@ -1520,7 +1520,10 @@ class ViewDialog(DrawForm):
     """The window for a view that is not a base view: where it is taken
     from, what it is called, its looks, and under them its own."""
 
-    def __init__(self, parent, doc, sheet, view) -> None:
+    changed = QtCore.Signal()
+
+    def __init__(self, parent, doc, sheet, view, turns: bool = False
+                 ) -> None:
         super().__init__(parent, view.label, "A view taken from another "
                          "has that one's scale and style until it is given "
                          "its own", {SECTION: "dv_section",
@@ -1570,6 +1573,21 @@ class ViewDialog(DrawForm):
             self.flat.setChecked(view.flat)
             form.add("", self.flat)
 
+        # an isometric, pointed with the cube beside it on the sheet
+        self.follows = None
+        if turns:
+            form.add_section("Orientation")
+            self.follows = QtWidgets.QCheckBox("Turns with the base view")
+            self.follows.setToolTip(
+                "Off, it looks the way the cube on the sheet was turned")
+            self.follows.setChecked(not view.direction)
+            form.add("", self.follows)
+            self.scale.currentTextChanged.connect(
+                lambda _text: self.changed.emit())
+            self.style_keys.changed.connect(self.changed)
+            for box in (self.own_scale, self.from_base, self.follows):
+                box.toggled.connect(lambda _on: self.changed.emit())
+
         # only a section has cut faces, so only a section is asked
         self.hatch = QtWidgets.QCheckBox("Hatch the cut faces")
         self.hatch.setChecked(view.hatch)
@@ -1603,6 +1621,22 @@ class ViewDialog(DrawForm):
             return viewsetup.ViewSetup()
         return viewsetup.of_file(model.ref.resolve(self.doc.base_dir) or "")
 
+    def shown_scale(self) -> float:
+        """The scale it would have, as the box stands."""
+        view = self.view
+        if view.parent and not self.own_scale.isChecked():
+            source = self.sheet.view(view.parent)
+            if source is not None:
+                return self.doc.view_scale(self.sheet, source)
+        return dwg.parse_scale(self.scale.currentText()) \
+            or self.doc.view_scale(self.sheet, view)
+
+    def shown_style(self) -> str:
+        source = self.sheet.view(self.view.parent)
+        if source is not None and self.from_base.isChecked():
+            return self.doc.view_display(self.sheet, source)
+        return self.style_keys.value()
+
     def apply(self) -> None:
         view = self.view
         said = self.name.text().strip()
@@ -1610,8 +1644,9 @@ class ViewDialog(DrawForm):
             view.letter = said.upper() or view.letter
         else:
             view.name = said or view.name
-        if view.kind == BASE:
-            view.orientation = self.orientation.currentData() or "front"
+        seen_from = self.orientation.currentData() or "front"
+        if view.kind == BASE and seen_from != view.orientation:
+            view.orientation = seen_from
             view.direction = []
             view.up = []
             setup = self._setup()

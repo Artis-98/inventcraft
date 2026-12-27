@@ -153,9 +153,11 @@ class CentreMarkTool(PickTool):
 
     def make(self, point) -> None:
         circle = self.picks[0]
-        self._add(Annotation(kind=dwg.CENTRE_MARK, view=circle.view,
-                             points=[list(circle.a)],
-                             value=circle.radius + OVERHANG))
+        note = Annotation(kind=dwg.CENTRE_MARK, view=circle.view,
+                          points=[list(circle.a)],
+                          value=circle.radius + OVERHANG)
+        self.controller.tie_centre(self.sheet, note, circle.radius)
+        self._add(note)
 
 
 class HoleTableTool(PickTool):
@@ -189,11 +191,11 @@ class CentrelineTool(PickTool):
         length = math.dist(a, b)
         if length < 1e-6:
             return
-        ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
-        self._add(Annotation(
-            kind=dwg.CENTRELINE, view=self.picks[0].view,
-            points=[[a[0] - ux * OVERHANG, a[1] - uy * OVERHANG],
-                    [b[0] + ux * OVERHANG, b[1] + uy * OVERHANG]]))
+        note = Annotation(kind=dwg.CENTRELINE, view=self.picks[0].view,
+                          points=[list(a), list(b)], value=OVERHANG)
+        self.controller.tie_centre(self.sheet, note)
+        note.points = viewgen.run_past(a, b, OVERHANG)
+        self._add(note)
 
 
 def bisector(first, second):

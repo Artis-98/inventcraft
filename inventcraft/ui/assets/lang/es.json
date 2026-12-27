@@ -1,6 +1,10 @@
 {
 "name": "Español",
 "strings": {
+"Turns with the base view": "Gira con la vista base",
+"Off, it looks the way the cube on the sheet was turned": "Desactivado, mira hacia donde se giró el cubo de la hoja",
+"Turn %s with the cube beside it, then OK.": "Gire %s con el cubo de al lado y pulse Aceptar.",
+"View left as it was.": "La vista quedó como estaba.",
 "Click the component to change.": "Haga clic en el componente que se modificará.",
 "Click the components to combine with it; click one again to leave it out.": "Haga clic en los componentes que se combinarán con él; haga clic otra vez en uno para quitarlo.",
 "The component that takes the result": "El componente que recibe el resultado",
