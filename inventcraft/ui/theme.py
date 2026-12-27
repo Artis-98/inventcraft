@@ -918,6 +918,26 @@ QPushButton[slim="true"] {{
 #SectionBand:hover {{
     color: {accent};
 }}
+/* Measure's results */
+#MeasureRow:hover {{
+    background: {ribbon_tab};
+}}
+#MeasureRow[main="true"] {{
+    background: {accent_soft};
+}}
+#MeasureRow QLabel {{
+    background: transparent;
+}}
+#MeasureSign {{
+    background: transparent;
+    border: none;
+    font-size: 16px;
+    font-weight: 700;
+    padding: 0;
+}}
+#MeasureSign:hover {{
+    background: {accent_soft};
+}}
 #PickField {{
     background: {ribbon_tab};
     border: 1px solid {border};

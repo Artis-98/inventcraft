@@ -214,6 +214,60 @@ def _axis_gap(fa, fb) -> Tuple[float, bool]:
     return float(abs(np.dot(w, _unit(cross)))), False
 
 
+def _rims(shape) -> List[Tuple[Any, Any, float]]:
+    """(centre, direction, radius) of the whole circles round a shape."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_CurveType
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopoDS import TopoDS
+    out = []
+    for edge in kernel.explore(shape, TopAbs_EDGE):
+        try:
+            curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+            if curve.GetType() != GeomAbs_CurveType.GeomAbs_Circle or \
+                    curve.LastParameter() - curve.FirstParameter() \
+                    < 2.0 * math.pi - 1e-9:
+                continue
+            c = curve.Circle()
+            at, way = c.Location(), c.Axis().Direction()
+            out.append((np.array([at.X(), at.Y(), at.Z()]),
+                        np.array([way.X(), way.Y(), way.Z()]), c.Radius()))
+        except Exception:                               # noqa: BLE001
+            continue
+    return out
+
+
+def _across(rim, point):
+    """The point of a circle the furthest from another point."""
+    centre, way, radius = rim
+    off = point - centre
+    off = off - np.dot(off, way) * way
+    size = float(np.linalg.norm(off))
+    if size < 1e-9:                     # over the middle: any will do
+        off = np.cross(way, [1.0, 0.0, 0.0] if abs(way[0]) < 0.9
+                       else [0.0, 1.0, 0.0])
+        size = float(np.linalg.norm(off))
+    return centre - off * (radius / size)
+
+
+def _farthest_round(a, b, most: int = 6):
+    """The greatest distance between the circles of two shapes, exactly:
+    the points tried along them stop a little short of it."""
+    best = None
+    for ra in _rims(a)[:most]:
+        for rb in _rims(b)[:most]:
+            p = _across(ra, rb[0])
+            for _ in range(50):
+                q = _across(rb, p)
+                step, p = p, _across(ra, q)
+                if np.linalg.norm(step - p) < 1e-9:
+                    break
+            d = float(np.linalg.norm(p - q))
+            if best is None or d > best[0]:
+                best = (d, p, q)
+    return best
+
+
 def named(a, b, farthest: bool = True) -> Dict[str, Any]:
     """Two picks measured, saying what was measured: face to face, axis to
     axis, point to plane...; the least distance, and with ``farthest`` the
@@ -282,6 +336,10 @@ def named(a, b, farthest: bool = True) -> Dict[str, Any]:
         i, j = np.unravel_index(int(np.argmax(d)), d.shape)
         out["max"] = {"distance": float(d[i, j]), "from": tuple(pa[i]),
                       "to": tuple(pb[j])}
+        round_ = _farthest_round(a, b)
+        if round_ is not None and round_[0] > out["max"]["distance"]:
+            out["max"] = {"distance": round_[0], "from": tuple(round_[1]),
+                          "to": tuple(round_[2])}
     return out
 
 
