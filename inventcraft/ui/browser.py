@@ -134,6 +134,63 @@ class InlineRenameMixin:
     def _init_inline_rename(self) -> None:
         self.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self._inline_edit = None
+        # a click, a wait and a click on a name, as the Explorer has it
+        self._slow_click = None
+        self._slow_timer = QtCore.QTimer(self)
+        self._slow_timer.setSingleShot(True)
+        self._slow_timer.timeout.connect(self._slow_click_done)
+
+    # -- the second click on the row that was selected already.  What F2
+    # -- would rename there is renamed, once it cannot be a double click.
+
+    def mousePressEvent(self, event) -> None:           # noqa: N802
+        self._slow_timer.stop()
+        self._slow_click = None
+        at = event.position().toPoint()
+        item = self.itemAt(at)
+        if (item is not None and event.button() == QtCore.Qt.LeftButton
+                and event.modifiers() == QtCore.Qt.NoModifier
+                and self.hasFocus() and item is self.currentItem()
+                and self.selectedItems() == [item]
+                and self.visualItemRect(item).contains(at)):
+            self._slow_click = (item, at)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:         # noqa: N802
+        super().mouseReleaseEvent(event)
+        if self._slow_click is None:
+            return
+        far = event.position().toPoint() - self._slow_click[1]
+        if far.manhattanLength() < QtWidgets.QApplication.startDragDistance():
+            self._slow_timer.start(
+                QtWidgets.QApplication.doubleClickInterval())
+        else:
+            self._slow_click = None
+
+    def mouseDoubleClickEvent(self, event) -> None:     # noqa: N802
+        self._slow_timer.stop()
+        self._slow_click = None
+        super().mouseDoubleClickEvent(event)
+
+    def _slow_click_done(self) -> None:
+        held, self._slow_click = self._slow_click, None
+        if held is None or not self.hasFocus() \
+                or QtWidgets.QApplication.mouseButtons():
+            return
+        # a command open takes what is clicked here
+        window = self.window()
+        if getattr(window, "_active_dialog", None) is not None or getattr(
+                getattr(window, "assembly_ui", None), "dialog",
+                None) is not None:
+            return
+        try:
+            if held[0] is not self.currentItem() \
+                    or self.selectedItems() != [held[0]]:
+                return
+        except RuntimeError:            # the tree was built again
+            return
+        self.keyPressEvent(QtGui.QKeyEvent(
+            QtCore.QEvent.KeyPress, QtCore.Qt.Key_F2, QtCore.Qt.NoModifier))
 
     def _find_tree_item(self, kind_role: int, id_role: int,
                         kind: str, ident) -> Optional[QtWidgets.QTreeWidgetItem]:
@@ -172,6 +229,11 @@ class InlineRenameMixin:
             self.blockSignals(False)
         self.setCurrentItem(item, 0, QtCore.QItemSelectionModel.NoUpdate)
         self.editItem(item, 0)
+        editor = self.indexWidget(self.indexFromItem(item, 0)) \
+            or self.viewport().findChild(QtWidgets.QLineEdit)
+        if editor is not None:
+            # a field's own margins leave no room for the words in a row
+            editor.setStyleSheet("padding: 0px 2px;")
         return True
 
     def closeEditor(self, editor: QtWidgets.QWidget,

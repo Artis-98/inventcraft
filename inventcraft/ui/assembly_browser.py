@@ -98,6 +98,12 @@ class _BadgeDelegate(QtWidgets.QStyledItemDelegate):
         size.setWidth(size.width() + _badges(index))
         return size
 
+    def updateEditorGeometry(self, editor, option, index) -> None:
+        """Over the name, which the marks have moved along."""
+        moved = QtWidgets.QStyleOptionViewItem(option)
+        moved.rect = option.rect.adjusted(_badges(index), 0, 0, 0)
+        super().updateEditorGeometry(editor, moved, index)
+
 ORIGIN_PLANES = (("XY Plane", "XY"), ("XZ Plane", "XZ"), ("YZ Plane", "YZ"))
 # the rest of an origin, as Inventor lists it (GitHub #31)
 ORIGIN_REST = (("X Axis", "X", "axis"), ("Y Axis", "Y", "axis"),
