@@ -7365,6 +7365,15 @@ def _space_dialogs():
     return {Sketch3DFeature: made}
 
 
+def _mold_dialogs():
+    from ..core.mold import CoreCavityFeature
+
+    def made(*args):
+        from .mold_ui import CoreCavityDialog
+        return CoreCavityDialog(*args)
+    return {CoreCavityFeature: made}
+
+
 def _draft_dialogs():
     from ..core.facedraft import FaceDraftFeature
 
@@ -7429,6 +7438,7 @@ DIALOGS = {
     **_bend_dialogs(),
     **_surface_dialogs(),
     **_draft_dialogs(),
+    **_mold_dialogs(),
     **_space_dialogs(),
 }
 

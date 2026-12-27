@@ -37,6 +37,7 @@ from ..core.naming import RefSet, ShapeRef
 from ..core.sketch import STANDARD_PLANES, Sketch, SketchPlane
 from . import dialogs, icons, section_ui
 from ..core.facedraft import FaceDraftFeature
+from ..core.mold import CoreCavityFeature
 from . import doctabs, i18n, session, updater
 from .assembly_browser import AssemblyBrowserPanel
 from ..core import rules as core_rules
@@ -833,6 +834,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Join, cut or intersect solids already made"
                         ).clicked.connect(
             lambda: self.new_feature(CombineFeature))
+        panel.add_small("core_cavity", "Core/Cavity",
+                        "The two halves of a mould about a part: its parting "
+                        "line found, its holes closed, its shrinkage given"
+                        ).clicked.connect(
+            lambda: self.new_feature(CoreCavityFeature))
         panel.add_small("split", "Split",
                         "Split faces, or cut a solid in two, along a plane, "
                         "a surface or a flat face").clicked.connect(
@@ -7175,7 +7181,7 @@ class MainWindow(QtWidgets.QMainWindow):
                        "them" if wanted == 2 else "one"))
                 return
         if cls in (FilletFeature, ChamferFeature, ShellFeature,
-                   FaceDraftFeature, PatternFeature,
+                   FaceDraftFeature, CoreCavityFeature, PatternFeature,
                    MirrorFeature, MoveFeature, ThreadFeature) \
                 and self.document.shape is None:
             QtWidgets.QMessageBox.information(
