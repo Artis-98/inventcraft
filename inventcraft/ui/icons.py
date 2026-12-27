@@ -1837,9 +1837,54 @@ def icon(name: str, size: int = 24) -> QtGui.QIcon:
     return _cache[key]
 
 
+def _push_pin(painter: QtGui.QPainter, tip: QtCore.QPointF, k: float) -> None:
+    """A push pin seen from the side, its point at ``tip`` and its head
+    leaning up to the right: a wide cap, a narrow neck, a collar and a long
+    needle, few and big enough to be told at 16 pixels."""
+    from . import theme
+    painter.save()
+    painter.translate(tip)
+    painter.rotate(42)
+    painter.scale(k, k)
+
+    def bar(top, tall, half):
+        path = QtGui.QPainterPath()
+        path.addRoundedRect(QtCore.QRectF(-half, top, 2 * half, tall),
+                            tall * 0.45, tall * 0.45)
+        return path
+
+    def pen(colour, width):
+        return QtGui.QPen(QtGui.QColor(colour), width, QtCore.Qt.SolidLine,
+                          QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin)
+
+    neck = QtGui.QPainterPath(QtCore.QPointF(-1.5, -11))
+    for x, y in ((1.5, -11), (2.1, -6.5), (-2.1, -6.5)):
+        neck.lineTo(x, y)
+    neck.closeSubpath()
+    head = bar(-12.6, 2.5, 3.0).united(neck).united(bar(-7.4, 2.4, 4.3))
+    needle = QtCore.QLineF(0, -5, 0, 0)
+    # the icon under it is cut away round the pin, and in the corner beyond
+    # it, so that it stands free whatever the row's colour
+    painter.setCompositionMode(QtGui.QPainter.CompositionMode_DestinationOut)
+    painter.setPen(pen("#000000", 2.6))
+    painter.setBrush(QtGui.QColor("#000000"))
+    painter.drawPath(head)
+    painter.setPen(pen("#000000", 3.6))
+    painter.drawLine(needle)
+    painter.fillRect(QtCore.QRectF(0, -14, 14, 16), QtGui.QColor("#000000"))
+    painter.setCompositionMode(QtGui.QPainter.CompositionMode_SourceOver)
+    painter.setPen(pen("#e8ecf0" if theme.is_dark() else "#4a545e", 1.5))
+    painter.drawLine(needle)
+    painter.setPen(QtCore.Qt.NoPen)
+    painter.setBrush(QtGui.QColor("#e5483f"))
+    painter.drawPath(head)
+    painter.restore()
+
+
 def pinned(name: str, size: int = 16) -> QtGui.QIcon:
-    """The icon with a pin at its corner: Inventor's mark, in the model
-    tree, of a sketch that is fully constrained (GitHub #30)."""
+    """The icon with a push pin at its corner: Inventor's mark, in the model
+    tree, of a grounded component, a sketch that is fully constrained
+    (GitHub #30) and a fixed work point."""
     key = (name, size, "pinned")
     if key not in _cache:
         ic = QtGui.QIcon()
@@ -1848,17 +1893,7 @@ def pinned(name: str, size: int = 16) -> QtGui.QIcon:
             painter = QtGui.QPainter(px)
             painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
             s = size / 16.0
-            # a push pin, its head up and to the right, the point down
-            # into the icon's corner
-            pen = QtGui.QPen(QtGui.QColor("#5b6670"), 1.3 * s)
-            pen.setCapStyle(QtCore.Qt.RoundCap)
-            painter.setPen(pen)
-            painter.drawLine(QtCore.QPointF(9.6 * s, 15.0 * s),
-                             QtCore.QPointF(12.0 * s, 12.0 * s))
-            painter.setPen(QtGui.QPen(QtGui.QColor("#ffffff"), 0.9 * s))
-            painter.setBrush(QtGui.QColor("#d9534f"))
-            painter.drawEllipse(QtCore.QPointF(12.9 * s, 10.8 * s),
-                                2.6 * s, 2.6 * s)
+            _push_pin(painter, QtCore.QPointF(6.4 * s, 15.4 * s), 0.86 * s)
             painter.end()
             ic.addPixmap(px)
         _cache[key] = ic

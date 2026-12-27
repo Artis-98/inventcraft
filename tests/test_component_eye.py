@@ -178,5 +178,29 @@ if len(sys.argv) > 1:
     QTest.qWait(50)
     tree.grab().save(sys.argv[1])
 
+# the pin of a grounded component is a push pin, not a dot: a wide cap, a
+# narrower neck and a wide collar along its axis, the needle down to its point
+from inventcraft.ui import icons  # noqa: E402
+import math  # noqa: E402
+for ratio in (1, 2):
+    img = icons.pinned("doc_part").pixmap(
+        QtCore.QSize(16, 16), ratio).toImage()
+    lean, tip, k = math.radians(42), (6.4, 15.4), 0.86
+
+    def red(up, side):
+        x = tip[0] + k * (up * math.sin(lean) + side * math.cos(lean))
+        y = tip[1] - k * (up * math.cos(lean) - side * math.sin(lean))
+        c = img.pixelColor(int(x * ratio), int(y * ratio))
+        return c.alpha() > 120 and c.red() > c.green() + 60 \
+            and c.red() > c.blue() + 60 and c.green() < 130
+
+    def wide(up):
+        return sum(red(up, i / 10) for i in range(-60, 61)) / 10
+    check("a pin at %d00 percent: collar wider than neck" % ratio,
+          wide(6.2) > wide(9.0) + 1, (wide(6.2), wide(9.0)))
+    check("  and a needle below it, not red", wide(2.0) == 0 and
+          img.pixelColor(int(8 * ratio), int(13.7 * ratio)).alpha() > 60,
+          wide(2.0))
+
 print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS, flush=True)
 os._exit(1 if FAILS else 0)
