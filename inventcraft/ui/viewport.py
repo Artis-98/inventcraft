@@ -6908,6 +6908,12 @@ class Viewport(QtWidgets.QWidget):
                 if self.nav_mode != self.HELD_KEYS[key]:
                     self.set_nav_mode(self.HELD_KEYS[key])
             return
+        # a command's window is open: a number typed here is its value
+        if not event.modifiers() & ~(QtCore.Qt.ShiftModifier
+                                     | QtCore.Qt.KeypadModifier):
+            from .widgets import ExpressionEdit
+            if ExpressionEdit.type_ahead(event.text()):
+                return
         # while sketching, keystrokes belong to the heads-up dimension input
         if self.plane_mode and key not in (QtCore.Qt.Key_Escape,
                                            QtCore.Qt.Key_Delete):
