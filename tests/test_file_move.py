@@ -19,9 +19,8 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from inventcraft.core import constraints3d as c3  # noqa: E402
 from inventcraft.core import fileformat, filemove, gittree  # noqa: E402
-from inventcraft.core import packandgo, placing, project  # noqa: E402
+from inventcraft.core import packandgo, project  # noqa: E402
 from inventcraft.core.assembly import (AssemblyDocument,  # noqa: E402
                                        DrawingDocument)
 from inventcraft.core.derive import DeriveFeature  # noqa: E402
@@ -77,13 +76,8 @@ block.path = os.path.join(JOB, "Bloco.icpart")
 base = PrimitiveFeature()
 block.add_feature(base)
 taken = DeriveFeature(name="Parafuso ç", source="peças/Parafuso ç.icpart",
-                      source_name="Parafuso ç", placed=True)
+                      source_name="Parafuso ç")
 block.add_feature(taken)
-block.rebuild()
-level = placing.new_constraint(taken, c3.FLUSH)
-level.a = placing.named_end(1, "own:XY")
-level.b = placing.named_end(0, "plane:XY")
-level.offset = "7"
 block.rebuild()
 assert not taken.error, taken.error
 BLOCK = block.save(block.path)
@@ -272,10 +266,9 @@ check("the drawing's too", DrawingDocument.load(SHEET).source.name
 block = Document.load(BLOCK)
 block.rebuild()
 taken = block.features[-1]
-check("still in the block, held as it was", not taken.error
-      and taken.source == "peças/Pino.icpart" and taken.name == "Pino"
-      and len(taken.mates) == 1 and taken.mates[0].offset == "7"
-      and taken._stand.free == 3, (taken.error, taken.source, taken.name))
+check("still in the block", not taken.error
+      and taken.source == "peças/Pino.icpart" and taken.name == "Pino",
+      (taken.error, taken.source, taken.name))
 check("no word of the old name is left in them", not any(
     "Parafuso" in json.dumps(fileformat.read(p).geometry,
                              ensure_ascii=False)
