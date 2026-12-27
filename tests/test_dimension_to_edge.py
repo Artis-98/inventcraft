@@ -109,6 +109,20 @@ check("no projected line to be seen or picked",
       set(s.entities) - s.unseen()[0] == drawn
       and ed.pick(80, 45) == (None, None))
 
+print("undo and redo")
+ed.undo()
+pump()
+check("undo leaves nothing of the edge", not dims()
+      and set(s.entities) == drawn and not s.projections,
+      (set(s.entities) - drawn, s.projections))
+ed.redo()
+pump()
+check("redo brings the dimension back", len(dims()) == 1, dims())
+check("and the edge it runs to, still out of sight",
+      len(s.unseen()[0]) == 1
+      and set(s.entities) - s.unseen()[0] == drawn,
+      (set(s.entities) - drawn, s.projections))
+
 print("a circle to an edge")
 ed.set_tool("dimension")
 centre = s.entities[hole].points[0]

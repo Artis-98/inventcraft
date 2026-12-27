@@ -1714,11 +1714,16 @@ class SketchEditor(QtCore.QObject):
         target.constraints = restored.constraints
         target.texts = restored.texts
         target.images = restored.images
+        # what is projected goes back with its geometry, or an edge a
+        # dimension runs to came back as a line to be seen
+        target.projections = restored.projections
         target._next_id = restored._next_id
         self._pending = []
         self._dim_target = None
         self._dim_picks = []
         self._dim_placed = None
+        # and one taken for the dimension undone goes with it
+        self._sweep_edges()
         self.clear_selection()
         self.solve()
         self.render()
