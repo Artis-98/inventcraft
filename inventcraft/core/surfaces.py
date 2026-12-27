@@ -897,10 +897,17 @@ def replace_faces(solid: TopoDS_Shape, faces: Sequence[Any],
     """Replace face: faces of a solid given up for a surface,
     the faces round them run on, or cut back, to meet it."""
     reach = 0.0
+    alignment = 0.0
     for face in faces:
         face = TopoDS.Face_s(face)
         p = inside_point(face)
         n = _normal_at(face, p)
+        # Keep the inward side of the replacement, even when it passes
+        # the old centre. Use the best aligned face for a multi-face pick.
+        _, foot, patch = nearest(tool, p)
+        dot = float(n @ _normal_at(patch, foot))
+        if abs(dot) > abs(alignment):
+            alignment = dot
         for spot in [np.array(kernel.vertex_point(v))
                      for v in kernel.vertices(tool)] + [
                 np.array(_corner(tool, k)) for k in range(8)]:
@@ -912,7 +919,9 @@ def replace_faces(solid: TopoDS_Shape, faces: Sequence[Any],
     if len(pieces) < 2:
         raise KernelError("the surface does not reach across the solid: "
                           "extend it first")
-    home = side_of(tool, _heart(solid))
+    if abs(alignment) < 1e-9:
+        raise KernelError("the surface does not face the selected faces")
+    home = -1 if alignment > 0 else 1
     keep = [p for p in pieces if side_of(tool, _heart(p)) == home]
     if not keep or len(keep) == len(pieces):
         raise KernelError("the surface does not cut across those faces")

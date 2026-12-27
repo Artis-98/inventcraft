@@ -65,6 +65,12 @@ check("two through holes counted, the blind one's depth, the counterbore",
                        "Ø6.6 THRU  CBORE Ø11 DEPTH 6.8, M6 clearance"]),
       notes)
 
+ring = BRepAlgoAPI_Cut(cyl(0, 0, 0, 85, 8), cyl(0, 0, -1, 45, 10)).Shape()
+seat = BRepAlgoAPI_Cut(ring, cyl(0, 0, 5, 55, 4)).Shape()
+for part, want in ((ring, "\u00d890 THRU"), (seat, "\u00d890 THRU  CBORE \u00d8110 DEPTH 3")):
+    labels = [n[0] for n in views.hole_notes(part, *top, infer_fasteners=False)]
+    check("ignore the outside of the ring: " + want, labels == [want], labels)
+
 print()
 if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))

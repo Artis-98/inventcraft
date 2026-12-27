@@ -5543,7 +5543,7 @@ class PatternFeature(Feature):
 
 @dataclass
 class MoveFeature(Feature):
-    """Translate / rotate the whole body."""
+    """Translate or rotate the picked bodies, or all bodies if none picked."""
 
     type_name: str = "move"
     icon: str = "move"
@@ -5569,7 +5569,16 @@ class MoveFeature(Feature):
                ("ucs", "A UCS, and turned square to it"))
 
     def build(self, ctx: BuildContext) -> None:
-        body = ctx.require_shape(self.name)
+        live = ctx.live
+        if self.solids:
+            wanted = set(self.solids)
+            live = [b for b in live if b.name in wanted]
+            missing = wanted.difference(b.name for b in live)
+            if missing:
+                raise FeatureError("%s: the solid %s no longer exists"
+                                   % (self.name, min(missing)))
+        if not live:
+            raise FeatureError("%s needs an existing body" % self.name)
         d = [ctx.evaluate(v, self.name) for v in (self.dx, self.dy, self.dz)]
         r = [ctx.evaluate(v, self.name) for v in (self.rx, self.ry, self.rz)]
         shift = frame = None
@@ -5581,8 +5590,8 @@ class MoveFeature(Feature):
                                    % self.name)
         elif self.origin:
             x0, y0, z0, x1, y1, z1 = kernel.bounding_box(
-                kernel.compound([s.shape for s in ctx.live])
-                if len(ctx.live) > 1 else body)
+                kernel.compound([s.shape for s in live])
+                if len(live) > 1 else live[0].shape)
             at = {"bottom": ((x0 + x1) / 2, (y0 + y1) / 2, z0),
                   "centre": ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
                   "corner": (x0, y0, z0)}.get(self.origin)
@@ -5612,13 +5621,8 @@ class MoveFeature(Feature):
                 shape = kernel.translate(shape, d)
             return shape
 
-        live = ctx.live
-        if len(live) > 1:
-            # every solid moves, and each stays a solid of its own
-            for solid in live:
-                solid.shape = moved(solid.shape)
-            return
-        ctx.shape = moved(body)
+        for solid in live:
+            solid.shape = moved(solid.shape)
 
     def summary(self) -> str:
         if self.origin:

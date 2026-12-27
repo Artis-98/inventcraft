@@ -216,6 +216,22 @@ check("a member as a change would make it",
 check("and the member itself is as it was",
       frame.frame.member(bottom.id).size == "40 x 40 x 3")
 
+print("Round fishmouth")
+frames.remove_treatments(frame, [bottom.id, right.id])
+problems = frames.change_members(frame, [bottom.id, right.id],
+                                 family="en-10219-chs", size="CHS60.3x2.6",
+                                 anchor="mc", rotate=0.0)
+check("changed to round tubes", not problems, problems)
+frames.add_treatment(frame, "lengthen", [right.id], amount=100.0, side="both")
+_, problems = frames.add_treatment(frame, "notch", [bottom.id], [right.id])
+check("round notch applied", not problems, problems)
+arm = part_of(frame.frame.member(bottom.id)).shape
+check("no loose crescents past the post", len(kernel.solids(arm)) == 1,
+      len(kernel.solids(arm)))
+check("fishmouth reaches the post axis", near(kernel.bounding_box(arm)[5],
+                                              1200, 0.01),
+      kernel.bounding_box(arm))
+
 print()
 if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
