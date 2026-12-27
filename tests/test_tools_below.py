@@ -69,8 +69,9 @@ else:
           top(win.qat_undo) >= top(ribbon.document_label)
           + ribbon.title_bar.height(),
           (top(win.qat_undo), top(ribbon.document_label)))
-    check("  the search with them", win.command_search.isVisible()
-          and top(win.command_search) >= 32)
+    check("  the search with them, or the arrow it is folded behind",
+          win.command_search.arrow.isVisible()
+          and top(win.command_search.arrow) >= 32)
     check("  the tabs still under both", top(ribbon.strip)
           > top(win.qat_undo))
     check("  one row more, and no more than that",
