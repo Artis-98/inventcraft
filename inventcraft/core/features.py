@@ -3367,7 +3367,8 @@ class HoleFeature(Feature):
     diameter: str = "5"
     depth: str = "10"
     through: bool = True
-    # simple / counterbore / countersink / bearing, or sized from a screw:
+    # simple / counterbore / countersink / spotface / bearing, or sized
+    # from a screw:
     # clearance / tapped / forming / insert / nut (see holes.SCREW_TYPES)
     hole_type: str = "simple"
     # a screw hole: its size, the clearance fit (close, normal, loose), and
@@ -3395,6 +3396,9 @@ class HoleFeature(Feature):
     cb_diameter: str = "10"
     cb_depth: str = "4"
     cs_angle: str = "90"
+    # the angle of the drill's point, below a blind hole's depth; "" for a
+    # flat floor, as every hole had before
+    tip: str = ""
     flip: bool = False
     # what decides which way it is drilled: the "material" at its points, or
     # the "box" of the body, as holes saved before 0.6.6 have it (turned
@@ -3467,7 +3471,11 @@ class HoleFeature(Feature):
             depth = seat[1] if seat is not None else                 ctx.evaluate(self.depth, "%s depth" % self.name)
             if depth <= 0:
                 raise FeatureError("%s: depth must be positive" % self.name)
+            if self.hole_type == "spotface":
+                # the face is cut first, and the hole measured from it
+                depth += max(self._head_depth(ctx, None), 0.0)
             back = 0.0
+        point = self._point(ctx, dia)
 
         tools = []
         in_air = 0
@@ -3476,6 +3484,11 @@ class HoleFeature(Feature):
             # a through hole starts well clear of the body on the near side
             start = tuple(base[i] - drill[i] * back for i in range(3))
             tool = kernel.cylinder(dia / 2.0, depth, start, drill)
+            if point > 0:
+                tool = kernel.boolean(tool, kernel.cone(
+                    dia / 2.0, 0.0, point,
+                    tuple(base[i] + drill[i] * depth for i in range(3)),
+                    drill), "join")
 
             # The head recess overlaps the shaft, so it has to be fused into
             # one solid - a compound of overlapping tools cuts unreliably.
@@ -3497,11 +3510,13 @@ class HoleFeature(Feature):
                 else:
                     head = kernel.cylinder(hd / 2.0, screw["head_depth"],
                                            base, drill)
-            elif self.hole_type == "counterbore":
+            elif self.hole_type in ("counterbore", "spotface"):
                 cbd = ctx.evaluate(self.cb_diameter, "%s c'bore diameter" % self.name)
                 if cbd <= dia:
-                    _refuse(ctx, self, "the counterbore has to be wider "
-                                       "than the hole")
+                    _refuse(ctx, self,
+                            "the spotface has to be wider than the hole"
+                            if self.hole_type == "spotface" else
+                            "the counterbore has to be wider than the hole")
                 cbz = ctx.evaluate(self.cb_depth, "%s c'bore depth" % self.name)
                 if cbd > dia and cbz > 0:
                     head = kernel.cylinder(cbd / 2.0, cbz, base, drill)
@@ -3545,7 +3560,7 @@ class HoleFeature(Feature):
                     parts.append(_hole_roles(
                         tool, self.id, pid, dia / 2.0,
                         self._head_radius(ctx),
-                        plane, drill, base))
+                        plane, drill, base, depth if point > 0 else None))
                 except Exception:
                     pass
 
@@ -3617,6 +3632,19 @@ class HoleFeature(Feature):
         except KernelError:
             return False
 
+    def _point(self, ctx: BuildContext, dia: float) -> float:
+        """How far the drill's point reaches below the hole's depth."""
+        if self.through or not self.tip.strip() or \
+                self.hole_type in FLAT_HOLES:
+            return 0.0
+        angle = ctx.evaluate(self.tip, "%s drill point" % self.name)
+        if not 0 < angle <= 180:
+            raise FeatureError("%s: the drill point's angle must be more than "
+                               "0 and no more than 180" % self.name)
+        if angle > 179.9:
+            return 0.0
+        return dia / 2.0 / math.tan(math.radians(angle / 2.0))
+
     def _nominal(self) -> float:
         from . import holes
         return holes.find(self.size).nominal
@@ -3655,12 +3683,13 @@ class HoleFeature(Feature):
         """How deep the head recess goes, 0 for none."""
         if screw is not None:
             return screw.get("head_depth", 0.0)
-        if self.hole_type == "counterbore":
+        if self.hole_type in ("counterbore", "spotface"):
             return ctx.evaluate(self.cb_depth, "%s c'bore depth" % self.name)
         return 0.0
 
     def _head_radius(self, ctx: BuildContext) -> float:
-        """The radius of the counterbore or countersink, 0 for neither."""
+        """The radius of the counterbore, spotface or countersink, 0 for
+        none of them."""
         if self.hole_type in _SCREW_TYPES:
             try:
                 screw = self._screw(ctx)
@@ -3674,7 +3703,7 @@ class HoleFeature(Feature):
                 return self._seat(ctx)[0] / 2.0
             except FeatureError:
                 return 0.0
-        if self.hole_type not in ("counterbore", "countersink"):
+        if self.hole_type not in ("counterbore", "countersink", "spotface"):
             return 0.0
         try:
             return ctx.evaluate(self.cb_diameter, "%s head" % self.name) / 2.0
@@ -3707,6 +3736,7 @@ class HoleFeature(Feature):
             "fit": self.fit, "lead_in": self.lead_in,
             "size": self.size, "screw_fit": self.screw_fit,
             "process": self.process, "bridge_layer": self.bridge_layer,
+            **({"tip": self.tip} if self.tip.strip() else {}),
             **({"thread_depth": self.thread_depth}
                if self.thread_depth.strip() else {}),
             # not written for an older hole: it saves as it was
@@ -3726,6 +3756,7 @@ class HoleFeature(Feature):
         self.cb_diameter = str(data.get("cb_diameter", "10"))
         self.cb_depth = str(data.get("cb_depth", "4"))
         self.cs_angle = str(data.get("cs_angle", "90"))
+        self.tip = str(data.get("tip") or "")
         self.flip = bool(data.get("flip", False))
         self.points = [int(p) for p in data.get("points") or []]
         self.bearing = str(data.get("bearing", "608"))
@@ -3744,6 +3775,8 @@ class HoleFeature(Feature):
 
 
 _SCREW_TYPES = ("clearance", "tapped", "forming", "insert", "nut")
+# pockets for something with a flat end: a drill's point is not left in them
+FLAT_HOLES = ("bearing", "insert", "nut")
 
 
 def _prism(points, direction, length: float) -> TopoDS_Shape:
@@ -3769,10 +3802,12 @@ def _hex_prism(plane, centre, across_flats: float, depth: float,
 
 def _hole_roles(tool: TopoDS_Shape, fid: int, pid: int, radius: float,
                 head_radius: float, plane: SketchPlane, drill,
-                base) -> "provenance.FaceTags":
+                base, point: Optional[float] = None
+                ) -> "provenance.FaceTags":
     """The faces of one hole's tool: its bore, its counterbore, the shoulder
     between them, the cone of a countersink, and the floor of a blind one,
-    each named for the sketch point the hole is at."""
+    each named for the sketch point the hole is at.  ``point`` is how deep
+    the drill's point begins, for a hole that ends in one and has no floor."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_SurfaceType as S
     from . import provenance as prov
@@ -3790,7 +3825,11 @@ def _hole_roles(tool: TopoDS_Shape, fid: int, pid: int, radius: float,
                     1.0, head_radius):
                 tags.add(f, prov.role_name(fid, "cbore:p%d" % pid))
         elif kind == S.GeomAbs_Cone:
-            tags.add(f, prov.role_name(fid, "csink:p%d" % pid))
+            c = kernel.shape_centre(f)
+            tip = point is not None and sum(
+                (c[i] - base[i]) * drill[i] for i in range(3)) > point - 1e-6
+            tags.add(f, prov.role_name(
+                fid, ("tip:p%d" if tip else "csink:p%d") % pid))
         elif kind == S.GeomAbs_Plane:
             centre = kernel.shape_centre(f)
             depth = sum((centre[i] - base[i]) * drill[i] for i in range(3))
@@ -3799,9 +3838,9 @@ def _hole_roles(tool: TopoDS_Shape, fid: int, pid: int, radius: float,
         # the plane the furthest in is the floor of a blind hole; one in
         # between is the shoulder of a counterbore
         along.sort(key=lambda a: a[0])
-        far = along[-1]
-        tags.add(far[1], prov.role_name(fid, "floor:p%d" % pid))
-        for depth, f in along[:-1]:
+        if point is None:
+            tags.add(along.pop()[1], prov.role_name(fid, "floor:p%d" % pid))
+        for depth, f in along:
             if depth > 1e-6:
                 tags.add(f, prov.role_name(fid, "shoulder:p%d" % pid))
     return tags

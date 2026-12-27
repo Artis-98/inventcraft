@@ -192,7 +192,9 @@ NOTES = {
                  "extrude and revolve then take an open line too)",
     "extent": "distance | symmetric | through_all | asymmetric | to_plane "
               "| to_next | from_to",
-    "hole_type": "simple | counterbore | countersink | bearing (a seat "
+    "hole_type": "simple | counterbore | countersink | spotface (as a "
+                 "counterbore, with `depth` measured from its floor) | "
+                 "bearing (a seat "
                  "for `bearing`, e.g. \"6805\", sized from its table; "
                  "`bearing_count` side by side, `fit` added to its outside "
                  "diameter, `lead_in` a chamfer at its mouth; through "
@@ -205,7 +207,9 @@ NOTES = {
                  "layer across the bore under a counterbore, insert or nut; "
                  "`thread_depth` how deep a tapped hole's thread goes, "
                  "blank for the whole hole: drawings then call it "
-                 "M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16)",
+                 "M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16); `tip` the angle of the "
+                 "drill's point below a blind hole's depth, e.g. 118; "
+                 "blank leaves its floor flat",
     "mode": "depends on the type; see the type's own docs",
     "normal": "for a workplane of mode placed: the way it faces",
     "xdir": "for a workplane of mode placed: the way its X runs",
@@ -269,7 +273,8 @@ SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
 CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
     "revolve": {"extent": ("angle", "symmetric", "asymmetric")},
-    "hole": {"hole_type": ("simple", "counterbore", "countersink", "bearing",
+    "hole": {"hole_type": ("simple", "counterbore", "countersink",
+                           "spotface", "bearing",
                            "clearance", "tapped", "forming", "insert", "nut"),
              "screw_fit": ("close", "normal", "loose"),
              "process": ("auto", "print", "machine")},
