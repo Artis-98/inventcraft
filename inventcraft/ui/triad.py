@@ -88,11 +88,15 @@ class _Grab:
         self.triad = triad
         self.kind = kind
         self.index = index
-        self.start = triad._measure(kind, index, x, y)
+        # measured from where the handles stood when taken: they go along
+        # with what they move, and measuring from there would give the
+        # pull back at every other step
+        self.frame = triad.origin, list(triad.axes)
+        self.start = triad._measure(kind, index, x, y, self.frame)
         self.amount = 0.0 if kind != "scale" else 1.0
 
     def move(self, x: int, y: int) -> None:
-        now = self.triad._measure(self.kind, self.index, x, y)
+        now = self.triad._measure(self.kind, self.index, x, y, self.frame)
         if now is None or self.start is None:
             return
         if self.kind == "scale":
@@ -274,22 +278,23 @@ class Triad:
             return None
         return _Grab(self, hit[0], hit[1], x, y)
 
-    def _measure(self, kind: str, index: int, x: int, y: int
-                 ) -> Optional[float]:
+    def _measure(self, kind: str, index: int, x: int, y: int,
+                 frame=None) -> Optional[float]:
         vp = self.viewport
+        origin, axes = frame or (self.origin, self.axes)
         if kind == "move":
-            return axis_distance(vp, x, y, self.origin, self.axes[index])
+            return axis_distance(vp, x, y, origin, axes[index])
         if kind == "scale":
-            ox, oy = vp.project(self.origin)
+            ox, oy = vp.project(origin)
             return math.hypot(x - ox, y - oy) or None
         # turn: the angle of the cursor round the origin, in the ring's
         # plane
-        n = self.axes[2]
-        hit = vp.plane_hit(x, y, self.origin, n)
+        n = axes[2]
+        hit = vp.plane_hit(x, y, origin, n)
         if hit is None:
             return None
-        rel = tuple(hit[i] - self.origin[i] for i in range(3))
-        u, v = self.axes[0], self.axes[1]
+        rel = tuple(hit[i] - origin[i] for i in range(3))
+        u, v = axes[0], axes[1]
         return math.degrees(math.atan2(_dot(rel, v), _dot(rel, u)))
 
     def _report(self, what: str, kind: str, index: int, amount: float):
