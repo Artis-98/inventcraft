@@ -4177,6 +4177,8 @@ class AssemblyController(QtCore.QObject):
         add("Open in New Tab", lambda: self.open_component(oid), "open",
             "Open the file this component places in its own tab, or go to "
             "that tab if it is open")
+        from .browser import add_open_drawing
+        add_open_drawing(menu, path, lambda: host.open_paired_drawing(path))
         if (occurrence.error or "").startswith("file not found"):
             add("Find Missing File...", lambda: self.locate_component(oid),
                 "open", "Show where this file is now; every other missing "
