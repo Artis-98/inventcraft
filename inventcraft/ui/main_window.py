@@ -492,7 +492,6 @@ class MainWindow(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(8000, feedback.flush_queue)
         self.setMenuWidget(self.ribbon)
         self.ribbon.show_window_buttons(self._custom_frame)
-        self._place_tools()
         self.ribbon.minimise_requested.connect(self.showMinimized)
         self.ribbon.maximise_requested.connect(self.toggle_maximised)
         self.ribbon.close_requested.connect(self.close)
@@ -558,6 +557,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_ribbon()
         self._build_docks()
         self._build_material_bar()
+        self._place_tools()
         self._build_in_place_return()
         self._install_remote()
         # Warm the worker pool shortly after startup so the first heavy file
@@ -11900,6 +11900,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from ..core import prefs as core_prefs
         self.ribbon.put_tools_below(
             self._custom_frame and core_prefs.prefs().tools_below)
+        self.material_bar.set_balls(core_prefs.prefs().balls_only)
 
     def toggle_maximised(self) -> None:
         if self.isMaximized():

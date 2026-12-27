@@ -476,6 +476,12 @@ class PreferencesDialog(QtWidgets.QDialog):
         # elsewhere the system's own title bar is there, and they are
         # under it already
         form.setRowVisible(self.tools_below_box, sys.platform == "win32")
+        self.balls_box = QtWidgets.QCheckBox("As balls, without names")
+        self.balls_box.setToolTip(
+            "Leaves more of the title bar free to move the window by. The "
+            "names are in the lists and in the tips.")
+        self.balls_box.setChecked(self.prefs.balls_only)
+        form.addRow("Material and appearance", self.balls_box)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -968,6 +974,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.cube_percent = self.cube_spin.value()
         self.prefs.cube_automatic = self.cube_auto_box.isChecked()
         self.prefs.tools_below = self.tools_below_box.isChecked()
+        self.prefs.balls_only = self.balls_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()
                                   or core_prefs.MOUSE_RIGHT)
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()

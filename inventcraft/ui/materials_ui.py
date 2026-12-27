@@ -193,14 +193,16 @@ def _texture_pixmap(appearance) -> Optional[QtGui.QPixmap]:
 
 
 class PickerCombo(QtWidgets.QComboBox):
-    """What is chosen as a ball of it, and the names in the list: the row
-    it sits on is the window's title bar, and room there is to drag by."""
+    """What is chosen, as a ball of it and its name.  The row it sits on is
+    the window's title bar, and room there is to drag by: the ball alone,
+    with the names in the list, is a setting."""
 
-    WIDTH, LIST = 44, 250
+    WIDTH, NAMED, LIST = 44, 168, 250
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setFixedWidth(self.WIDTH)
+        self.ball_only = False
+        self.set_ball_only(False)
         # drawn in place of the entry's own, for one that has none
         self.ball = QtGui.QPixmap()
         # pinned, so the strip it lives on can be a known height and the
@@ -212,20 +214,34 @@ class PickerCombo(QtWidgets.QComboBox):
         # textured swatches is too slow to build for every window
         self.filler = None
 
+    def set_ball_only(self, on: bool) -> None:
+        self.ball_only = on
+        # with its name, as wide as that with room for it and narrower in a
+        # narrow window: at one width the boxes slid under each other
+        self.setMinimumWidth(self.WIDTH if on else 56)
+        self.setMaximumWidth(self.WIDTH if on else self.NAMED)
+        self.updateGeometry()
+        self.update()
+
     def sizeHint(self) -> QtCore.QSize:                  # noqa: N802
-        return QtCore.QSize(self.WIDTH, 24)
+        return QtCore.QSize(self.maximumWidth(), 24)
 
     def minimumSizeHint(self) -> QtCore.QSize:           # noqa: N802
-        return QtCore.QSize(self.WIDTH, 24)
+        return QtCore.QSize(self.minimumWidth(), 24)
 
     def paintEvent(self, _event) -> None:                # noqa: N802
         painter = QtWidgets.QStylePainter(self)
         option = QtWidgets.QStyleOptionComboBox()
         self.initStyleOption(option)
+        ball = self.ball
+        if not self.ball_only:
+            option.currentIcon = QtGui.QIcon(ball)
+            painter.drawComplexControl(QtWidgets.QStyle.CC_ComboBox, option)
+            painter.drawControl(QtWidgets.QStyle.CE_ComboBoxLabel, option)
+            return
         option.currentText = ""
         option.currentIcon = QtGui.QIcon()
         painter.drawComplexControl(QtWidgets.QStyle.CC_ComboBox, option)
-        ball = self.ball
         if ball.isNull():
             return
         if not self.isEnabled():
@@ -244,8 +260,8 @@ class PickerCombo(QtWidgets.QComboBox):
 
 
 class MaterialBar(QtWidgets.QWidget):
-    """The two pickers, for the strip along the top: a ball each, of the
-    material and of how it looks. The browsers and Adjust are on their
+    """The two pickers, for the strip along the top: the material and how
+    it looks, each a ball and a name. The browsers and Adjust are on their
     right click, and in the menu at the end of the quick access row."""
 
     MATERIAL_TIP = ("What this part is made of: its density, and what it "
@@ -276,6 +292,11 @@ class MaterialBar(QtWidgets.QWidget):
         self.material.currentIndexChanged.connect(self._material_picked)
         self.appearance.currentIndexChanged.connect(self._appearance_picked)
         self.refresh()
+
+    def set_balls(self, on: bool) -> None:
+        """A ball each without its name, or with it."""
+        for picker in (self.material, self.appearance):
+            picker.set_ball_only(on)
 
     def add_actions(self, menu: QtWidgets.QMenu) -> None:
         """The two browsers and Adjust, for a menu."""

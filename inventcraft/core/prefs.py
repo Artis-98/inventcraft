@@ -155,6 +155,8 @@ class Preferences:
     cube_automatic: bool = False
     # the buttons of the title bar in a row of their own under it
     tools_below: bool = False
+    # the material and the appearance there as a ball each, without names
+    balls_only: bool = False
     # what a new part or assembly is drawn in
     units: str = "mm"
     # the SpaceMouse's speeds, deadzone and axis directions, as its
@@ -244,6 +246,7 @@ class Preferences:
                 "cube_percent": self.cube_percent,
                 "cube_automatic": self.cube_automatic,
                 "tools_below": self.tools_below,
+                "balls_only": self.balls_only,
                 "units": self.units,
                 "spacemouse": dict(self.spacemouse),
                 "mouse_orbit": self.mouse_orbit,
@@ -303,6 +306,7 @@ class Preferences:
             cube_percent=_percent(data.get("cube_percent")),
             cube_automatic=bool(data.get("cube_automatic", False)),
             tools_below=bool(data.get("tools_below", False)),
+            balls_only=bool(data.get("balls_only", False)),
             orbit=(str(data.get("orbit")) if data.get("orbit") in ORBITS
                    else ORBIT_FREE),
             orbit_about=(ABOUT_CURSOR

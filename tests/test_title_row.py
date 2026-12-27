@@ -1,6 +1,6 @@
 """The title row left with room to drag the window by: the search folded
-behind its arrow, the material and its look a ball each, and the quick
-access buttons that are on the ribbon too kept in the row's own menu."""
+behind its arrow, the material and its look a ball each for who asks, and
+the quick access buttons that are on the ribbon too kept in the row's own menu."""
 import os
 import sys
 
@@ -62,6 +62,18 @@ pump()
 check("and folds it", search.isHidden() and not prefs.prefs().search_open)
 
 print("the material and its look")
+check("with their names, as Inventor has them", not prefs.prefs().balls_only
+      and not bar.material.ball_only and bar.width() > 200
+      and not bar.material.ball.isNull(), bar.width())
+from inventcraft.ui.prefs_ui import PreferencesDialog  # noqa: E402
+options = PreferencesDialog(win)
+options.balls_box.setChecked(True)
+options.accept()
+win._preferences_applied()
+pump()
+check("balls without them is a setting, which is kept",
+      prefs.prefs().balls_only and bar.material.ball_only
+      and prefs.Preferences.from_dict(prefs.prefs().to_dict()).balls_only)
 check("a ball each, no wider", bar.width() < 100
       and not bar.material.ball.isNull()
       and not bar.appearance.ball.isNull(), bar.width())
