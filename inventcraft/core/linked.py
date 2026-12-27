@@ -1,5 +1,6 @@
 """Parts tied by a gear, a belt, a rack, a screw, a cam or a linear
-coupler: what each needs to be tied by.
+coupler: what each needs to be tied by, and dragging one with the others
+following.
 
 A link (asmtools.MotionLink) ties the values of two constraints: how far a
 part has turned, or slid.  A part that has no constraint saying so is given
@@ -8,13 +9,16 @@ one here, measured from how it stands and holding nothing by itself.
 from __future__ import annotations
 
 import math
-from typing import Any, List, Optional
+from dataclasses import dataclass, replace
+from typing import Any, List, Optional, Tuple
 
 import numpy as np
 
 from . import constraints3d as c3
 from . import asmtools, positions
 from .constraints3d import Frame
+
+NEAR = 1e-6
 
 
 # ------------------------------------------------------------ what it stands at
@@ -224,3 +228,183 @@ def tidy(doc) -> None:
         if not (c.style in positions.LIMITED and c.loose and c.a.ref is None
                 and c.b.ref is None and not c.low and not c.high
                 and not c.a.faces and not c.b.faces and not tied(doc, c))]
+
+
+# -------------------------------------------------------------------- dragging
+
+@dataclass
+class End:
+    constraint: Any
+    chain: List[Any]                    # the links down to it from the root
+    root: Any
+    last: float
+    begun: float                        # where it was when it was picked up
+
+
+def _chain(doc, c) -> Optional[Tuple[Any, List[Any]]]:
+    """The constraint a link's value begins at and the links from there;
+    None when it cannot be turned back from this end: a cam is not moved by
+    its follower, and a value that is worked out is not dragged away."""
+    links: List[Any] = []
+    while len(links) < 9:
+        by = asmtools.driving(doc, c)
+        if by is None:
+            try:
+                float(c.offset or "0")
+            except ValueError:
+                return None
+            return c, links[::-1]
+        if by.kind == "cam":
+            return None
+        links.append(by)
+        c = doc.constraint(by.driver)
+    return None
+
+
+class LinkedDrag:
+    """A drag of a part whose turn or slide a link ties to another's."""
+
+    def __init__(self, doc, occurrence_id: int, resolved) -> None:
+        self.doc, self.occurrence = doc, occurrence_id
+        self.ends: List[End] = []
+        dof = None
+        for r in resolved:
+            c = doc.constraint(r.id)
+            if c is None or occurrence_id not in (r.occ_a, r.occ_b) \
+                    or not tied(doc, c):
+                continue
+            other = doc.occurrence(r.occ_b if r.occ_a == occurrence_id
+                                   else r.occ_a)
+            if other is not None and not other.grounded:
+                if dof is None:
+                    dof = doc.freedom().dof
+                if dof.get(other.id, 6) > 0:
+                    continue            # it is the other that this turns
+            found = _chain(doc, c)
+            if found is not None:
+                self.ends.append(End(c, found[1], found[0],
+                                     *[told(doc, c)] * 2))
+        mine = {e.constraint.id for e in self.ends}
+        self.held = [replace(r, loose=True) if r.id in mine else r
+                     for r in resolved
+                     if occurrence_id in (r.occ_a, r.occ_b)]
+
+    def _root(self, end: End, value: float) -> float:
+        """What the root has to be for this end to be at ``value``."""
+        for by in reversed(end.chain):
+            zero = asmtools.motion_value(self.doc, by, 0.0)
+            one = asmtools.motion_value(self.doc, by, 1.0)
+            if abs(one - zero) < 1e-12:
+                return positions.doc_value(self.doc, end.root.offset)
+            value = (value - zero) / (one - zero)
+        return value
+
+    def _within(self, root, value: float) -> bool:
+        """Whether everything it drives is inside its own limits there."""
+        root.offset = "%.9g" % value
+        return all(abs(asmtools.clamp(self.doc, c, v) - v) < 1e-6
+                   for c in self.doc.constraints
+                   if (c.low or c.high) and tied(self.doc, c)
+                   for v in (told(self.doc, c),))
+
+    def carry(self, before) -> bool:
+        """The part has been moved: the rest brought along, or everything
+        put back ``before`` when it cannot be."""
+        doc, pulled = self.doc, None
+        for end in self.ends:
+            now = measured(doc, end.constraint)
+            if now is None:
+                continue
+            by = now - end.last
+            if c3.unit_of(end.constraint.kind) == "deg":
+                by = math.remainder(by, 360.0)
+            # a screw turns and slides: it is pulled by whichever has gone
+            # from where it was picked up, the other only follows
+            far = abs(end.last + by - end.begun)
+            if abs(by) > NEAR and (pulled is None or far > pulled[2]):
+                pulled = end, by, far
+        if pulled is None:
+            return True
+        end, by, _far = pulled
+        root, stood = end.root, end.root.offset
+        begun = positions.doc_value(doc, stood)
+        wanted = self._root(end, end.last + by)
+        if not self._within(root, wanted):
+            # as far as the first of them that comes to its stop
+            low, high = 0.0, 1.0
+            for _try in range(24):
+                half = (low + high) / 2.0
+                if self._within(root, begun + (wanted - begun) * half):
+                    low = half
+                else:
+                    high = half
+            root.offset = "%.9g" % (begun + (wanted - begun) * low)
+        doc.resolve()
+        if asmtools.unmet(doc):
+            root.offset = stood
+            for o in doc.occurrences:
+                if o.id in before:
+                    o.placement = before[o.id].copy()
+            doc.resolve()
+            return False
+        for each in self.ends:
+            each.last = told(doc, each.constraint)
+        return True
+
+
+def drag_of(doc, occurrence_id: int, resolved=None) -> Optional[LinkedDrag]:
+    """The linked drag of a part, or None for one no link moves."""
+    if not doc.motions:
+        return None
+    from .rigid import holds
+    occurrence_id = holds(doc).get(occurrence_id, (occurrence_id,))[0]
+    made = LinkedDrag(doc, occurrence_id,
+                      _resolved(doc) if resolved is None else resolved)
+    return made if made.ends else None
+
+
+def struck(doc, occurrence_id: int, ray) -> Optional[np.ndarray]:
+    """Where a ray first meets a part: what the cursor took hold of."""
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    shape = doc.occurrence(occurrence_id).placed()
+    if shape is None:
+        return None
+    meets = IntCurvesFace_ShapeIntersector()
+    meets.Load(shape, 1e-6)
+    meets.Perform(gp_Lin(gp_Pnt(*ray[0]), gp_Dir(*ray[1])),
+                  -math.inf, math.inf)
+    if not meets.IsDone() or not meets.NbPnt():
+        return None
+    first = min(range(1, meets.NbPnt() + 1), key=meets.WParameter)
+    p = meets.Pnt(first)
+    return np.array([p.X(), p.Y(), p.Z()])
+
+
+def turns_about(doc, occurrence_id: int, held):
+    """The axis, a point and a direction, of a part that can do nothing but
+    turn; None for any other."""
+    part = doc.occurrence(occurrence_id)
+    placements = {o.id: o.placement.copy() for o in doc.active()
+                  if o.shape is not None}
+    if part is None or occurrence_id not in placements or c3.freedom(
+            placements, held, [occurrence_id]).dof.get(occurrence_id) != 1:
+        return None
+    start = part.placement
+    best = None
+    for axis in np.eye(3):
+        to = _moved_by(doc, held, occurrence_id,
+                       start.rotated(axis * 0.2, start.position))
+        if to is None:
+            continue
+        turn = to.matrix() @ start.matrix().T
+        w = np.asarray(c3.rotation_vector(turn), float)
+        if best is None or np.linalg.norm(w) > np.linalg.norm(best[0]):
+            best = w, turn, to
+    if best is None or np.linalg.norm(best[0]) < 1e-3:
+        return None
+    w, turn, to = best
+    # the points that stay put: (I - turn) p = to - turn start
+    shift = np.asarray(to.position) - turn @ np.asarray(start.position)
+    point = np.linalg.lstsq(np.eye(3) - turn, shift, rcond=1e-6)[0]
+    return point, w / np.linalg.norm(w)
