@@ -109,5 +109,12 @@ if tree is not None:
     check("the tree takes them too", drag([two], tree.viewport())
           and len(win.assembly.occurrences) == 2)
 
+win.show_start_page()
+pump()
+count = len(win.assembly.occurrences)
+check("Home takes none for an assembly that is out of sight",
+      not drag([two], win.start_page)
+      and len(win.assembly.occurrences) == count)
+
 print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS, flush=True)
 os._exit(1 if FAILS else 0)

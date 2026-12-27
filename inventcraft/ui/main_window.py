@@ -12064,8 +12064,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _files_to_place(self, mime) -> List[str]:
         """The parts and assemblies among the files being dragged, where
-        an assembly is open to take them."""
-        if not mime.hasUrls() or self.in_part \
+        an assembly is open to take them, and in sight: behind Home it is
+        still the one open."""
+        if not mime.hasUrls() or self.in_part or self.on_start_page \
                 or self.assembly_ui.document is None:
             return []
         return [path for path in (u.toLocalFile() for u in mime.urls()
