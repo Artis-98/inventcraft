@@ -1,6 +1,7 @@
 {
 "name": "Français",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "la surface se referme en un point à cette distance : prenez-en une plus courte",
 "a face cannot be turned that far": "une face ne peut pas tourner autant",
 "a fillet runs into those faces: take it off first": "un congé rejoint ces faces : retirez-le d'abord",
 "faces that start from a round one can only be moved along it": "des faces qui partent d'une face courbe ne peuvent être déplacées que le long de celle-ci",

@@ -1,6 +1,7 @@
 {
 "name": "Deutsch",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "die Fläche läuft bei diesem Abstand in einem Punkt zusammen: einen kürzeren nehmen",
 "a face cannot be turned that far": "so weit lässt sich eine Fläche nicht drehen",
 "a fillet runs into those faces: take it off first": "eine Rundung läuft in diese Flächen: zuerst entfernen",
 "faces that start from a round one can only be moved along it": "Flächen, die von einer runden ausgehen, lassen sich nur an ihr entlang verschieben",

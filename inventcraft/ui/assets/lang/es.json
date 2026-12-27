@@ -1,6 +1,7 @@
 {
 "name": "Español",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "la superficie se cierra en un punto a esa distancia: use una menor",
 "a face cannot be turned that far": "una cara no puede girar tanto",
 "a fillet runs into those faces: take it off first": "un empalme llega a esas caras: quítelo primero",
 "faces that start from a round one can only be moved along it": "las caras que parten de una curva solo se pueden mover a lo largo de ella",

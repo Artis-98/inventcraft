@@ -1,6 +1,7 @@
 {
 "name": "Polski",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "powierzchnia zbiega się w punkt przy tej odległości: użyj mniejszej",
 "a face cannot be turned that far": "ściany nie da się tak bardzo obrócić",
 "a fillet runs into those faces: take it off first": "do tych ścian dochodzi zaokrąglenie: najpierw je usuń",
 "faces that start from a round one can only be moved along it": "ściany wychodzące z zaokrąglonej można przesuwać tylko wzdłuż niej",

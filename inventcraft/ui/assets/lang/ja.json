@@ -1,6 +1,7 @@
 {
 "name": "日本語",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "その距離では面が一点に閉じます。短くしてください",
 "a face cannot be turned that far": "面をそこまで回すことはできません",
 "a fillet runs into those faces: take it off first": "その面にフィレットがつながっています。先に取り除いてください",
 "faces that start from a round one can only be moved along it": "曲面から立ち上がる面は、その曲面に沿ってしか動かせません",

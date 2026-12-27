@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"the surface closes to a point at that distance: use a shorter one": "plocha se v této vzdálenosti uzavře do bodu: použijte kratší",
 "a face cannot be turned that far": "plochu nelze otočit tak daleko",
 "a fillet runs into those faces: take it off first": "do těchto ploch ústí zaoblení: nejprve je odstraňte",
 "faces that start from a round one can only be moved along it": "plochy vycházející z oblé plochy lze posouvat jen podél ní",

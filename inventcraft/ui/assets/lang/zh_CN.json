@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "该距离下曲面收缩成一点：请用更短的距离",
 "a face cannot be turned that far": "面不能转动这么多",
 "a fillet runs into those faces: take it off first": "这些面连着圆角：请先去掉圆角",
 "faces that start from a round one can only be moved along it": "从曲面伸出的面只能沿该曲面移动",

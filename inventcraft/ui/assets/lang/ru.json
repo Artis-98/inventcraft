@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "на этом расстоянии поверхность сходится в точку: возьмите меньше",
 "a face cannot be turned that far": "грань нельзя повернуть так сильно",
 "a fillet runs into those faces: take it off first": "к этим граням примыкает скругление: сначала уберите его",
 "faces that start from a round one can only be moved along it": "грани, идущие от криволинейной, можно сдвигать только вдоль неё",

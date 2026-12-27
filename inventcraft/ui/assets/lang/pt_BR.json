@@ -1,6 +1,7 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"the surface closes to a point at that distance: use a shorter one": "a superfície se fecha em um ponto nessa distância: use uma menor",
 "a face cannot be turned that far": "uma face não pode girar tanto",
 "a fillet runs into those faces: take it off first": "um arredondamento encosta nessas faces: retire-o primeiro",
 "faces that start from a round one can only be moved along it": "faces que nascem de uma face curva só podem ser movidas ao longo dela",
