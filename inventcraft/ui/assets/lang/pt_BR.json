@@ -1,6 +1,17 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"%s: the spotface has to be wider than the hole": "%s: o faceado precisa ser mais largo que o furo",
+"Drill Point": "Ponto de perfuração",
+"Point Angle": "Ângulo da ponta",
+"Drill point": "Ponto de perfuração",
+"Flat floor": "Fundo plano",
+"Angle - a drill's point, below the depth": "Ângulo - a ponta da broca, além da profundidade",
+"Spotface": "Faceado",
+"Spotface - the depth is measured from its floor": "Faceado - a profundidade conta a partir do fundo dele",
+"Spotface diameter": "Diâmetro do faceado",
+"Spotface depth": "Profundidade do faceado",
+"%s: the drill point's angle must be more than 0 and no more than 180": "%s: o ângulo da ponta deve ser maior que 0 e no máximo 180",
 "Normal to the sketch plane": "Normal ao plano do esboço",
 "Parallel to the sketch plane": "Paralelo ao plano do esboço",
 "Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Normal: vista de cima, desce a partir das linhas. Paralelo: vista de lado, preenche o que há entre a linha e a peça",

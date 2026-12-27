@@ -2194,7 +2194,9 @@ class HoleDialog(FeatureDialog):
                       ("Fit", "fit"), ("Lead-in", "lead_in"))),
         ("Behavior", (("Termination", "termination"),
                       ("Direction", "direction"), ("Diameter", "diameter"),
-                      ("Depth", "depth"), ("Thread Depth", "thread_depth"),
+                      ("Depth", "depth"), ("Drill Point", "point_row"),
+                      ("Point Angle", "tip"),
+                      ("Thread Depth", "thread_depth"),
                       ("Seat Diameter", "cb_diameter"),
                       ("Seat Depth", "cb_depth"),
                       ("Seat Angle", "cs_angle"))),
@@ -2202,7 +2204,9 @@ class HoleDialog(FeatureDialog):
     )
     # the list's holes as Inventor's two rows of buttons: what the hole is,
     # and what its head sits in
-    SEATS = ("counterbore", "countersink")
+    SEATS = ("counterbore", "countersink", "spotface")
+    # the point a new hole starts with, Inventor's own
+    POINT = "118"
 
     def __init__(self, host, feature, is_new, snapshot=None):
         super().__init__(host, feature, "Hole", "hole", is_new, snapshot)
@@ -2234,6 +2238,7 @@ class HoleDialog(FeatureDialog):
         self.kind.addItem("Simple", "simple")
         self.kind.addItem("Counterbore", "counterbore")
         self.kind.addItem("Countersink", "countersink")
+        self.kind.addItem("Spotface", "spotface")
         self.kind.addItem("Bearing seat", "bearing")
         from ..core import holes
         for key, label in holes.SCREW_TYPES.items():
@@ -2251,7 +2256,9 @@ class HoleDialog(FeatureDialog):
         self.seat_row = SegmentedControl([
             ("none", "seat_none", "None"),
             ("counterbore", "seat_counterbore", "Counterbore"),
-            ("countersink", "seat_countersink", "Countersink")])
+            ("countersink", "seat_countersink", "Countersink"),
+            ("spotface", "seat_spotface",
+             "Spotface - the depth is measured from its floor")])
         self.hole_row.changed.connect(lambda _k: self._kind_pressed())
         self.seat_row.changed.connect(lambda _k: self._kind_pressed())
         self.form.add("Hole", self.hole_row)
@@ -2320,6 +2327,15 @@ class HoleDialog(FeatureDialog):
 
         self.depth = self.expression(self.feature.depth)
         self.form.add("Depth", self.depth)
+        self.point_row = SegmentedControl([
+            ("flat", "point_flat", "Flat floor"),
+            ("angle", "point_angle",
+             "Angle - a drill's point, below the depth")])
+        self.bind(self.point_row)
+        self.form.add("Drill Point", self.point_row)
+        self.tip = self.expression(self.feature.tip or self.POINT, "deg")
+        self.form.add("Point Angle", self.tip)
+        self.point_row.changed.connect(lambda _k: self._sync_enabled())
         self.thread_depth = self.expression(self.feature.thread_depth,
                                             optional="Full depth")
         self.thread_depth.setToolTip(
@@ -2371,6 +2387,8 @@ class HoleDialog(FeatureDialog):
         self.hole_row.set_value("simple" if kind in self.SEATS else kind)
         self.seat_row.set_value(kind if kind in self.SEATS else "none")
         through = self.through.isChecked()
+        from ..core.features import FLAT_HOLES
+        pointed = not through and kind not in FLAT_HOLES
         self.termination.set_value("through" if through else "distance")
         # both ways is only for one that goes right through
         self.direction._buttons["symmetric"].setEnabled(through)
@@ -2389,7 +2407,9 @@ class HoleDialog(FeatureDialog):
                 (self.diameter, not seat and not screw),
                 (self.depth, not self.through.isChecked() and not seat),
                 (self.cb_diameter, kind in self.SEATS),
-                (self.cb_depth, kind == "counterbore"),
+                (self.cb_depth, kind in ("counterbore", "spotface")),
+                (self.point_row, pointed),
+                (self.tip, pointed and self.point_row.value() == "angle"),
                 (self.cs_angle, kind == "countersink")):
             widget.setEnabled(on)
             self.form.set_visible(widget, on)
@@ -2580,6 +2600,9 @@ class HoleDialog(FeatureDialog):
         self.cb_diameter.set_text(self.feature.cb_diameter)
         self.cb_depth.set_text(self.feature.cb_depth)
         self.cs_angle.set_text(self.feature.cs_angle)
+        self.point_row.set_value(
+            "angle" if self.is_new or self.feature.tip.strip() else "flat")
+        self.tip.set_text(self.feature.tip.strip() or self.POINT)
         # one from when they all went both ways says so
         self.direction.set_value(
             "symmetric" if self.feature.through and not self.feature.one_way
@@ -2628,6 +2651,8 @@ class HoleDialog(FeatureDialog):
         self.feature.cb_diameter = self.cb_diameter.text()
         self.feature.cb_depth = self.cb_depth.text()
         self.feature.cs_angle = self.cs_angle.text()
+        self.feature.tip = (self.tip.text().strip()
+                            if self.point_row.value() == "angle" else "")
         way = self.direction.value()
         self.feature.one_way = self.feature.through and way != "symmetric"
         if way != "symmetric":

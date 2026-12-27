@@ -1,6 +1,17 @@
 {
   "name": "Čeština",
   "strings": {
+"%s: the spotface has to be wider than the hole": "%s: zarovnání musí být širší než díra",
+"Drill Point": "Hrot vrtáku",
+"Point Angle": "Úhel hrotu",
+"Drill point": "Hrot vrtáku",
+"Flat floor": "Ploché dno",
+"Angle - a drill's point, below the depth": "Úhel - hrot vrtáku, pod hloubkou",
+"Spotface": "Zarovnání",
+"Spotface - the depth is measured from its floor": "Zarovnání - hloubka se měří od jeho dna",
+"Spotface diameter": "Průměr zarovnání",
+"Spotface depth": "Hloubka zarovnání",
+"%s: the drill point's angle must be more than 0 and no more than 180": "%s: úhel hrotu musí být větší než 0 a nejvýše 180",
 "Normal to the sketch plane": "Kolmo k rovině náčrtu",
 "Parallel to the sketch plane": "Rovnoběžně s rovinou náčrtu",
 "Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Kolmo: při pohledu shora, dolů od čar. Rovnoběžně: při pohledu z boku, vyplní prostor mezi čarou a součástí",

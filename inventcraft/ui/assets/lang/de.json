@@ -1,6 +1,17 @@
 {
 "name": "Deutsch",
 "strings": {
+"%s: the spotface has to be wider than the hole": "%s: die Planansenkung muss breiter als die Bohrung sein",
+"Drill Point": "Bohrerspitze",
+"Point Angle": "Spitzenwinkel",
+"Drill point": "Bohrerspitze",
+"Flat floor": "Flacher Boden",
+"Angle - a drill's point, below the depth": "Winkel - die Bohrerspitze, unterhalb der Tiefe",
+"Spotface": "Planansenkung",
+"Spotface - the depth is measured from its floor": "Planansenkung - die Tiefe zählt ab ihrem Boden",
+"Spotface diameter": "Durchmesser der Planansenkung",
+"Spotface depth": "Tiefe der Planansenkung",
+"%s: the drill point's angle must be more than 0 and no more than 180": "%s: der Spitzenwinkel muss größer als 0 und höchstens 180 sein",
 "Normal to the sketch plane": "Senkrecht zur Skizzierebene",
 "Parallel to the sketch plane": "Parallel zur Skizzierebene",
 "Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Senkrecht: von oben gesehen, von den Linien abwärts. Parallel: von der Seite gesehen, füllt den Raum zwischen Linie und Teil",

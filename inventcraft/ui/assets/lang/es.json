@@ -1,6 +1,17 @@
 {
 "name": "Español",
 "strings": {
+"%s: the spotface has to be wider than the hole": "%s: el refrentado plano debe ser más ancho que el agujero",
+"Drill Point": "Punta de broca",
+"Point Angle": "Ángulo de la punta",
+"Drill point": "Punta de broca",
+"Flat floor": "Fondo plano",
+"Angle - a drill's point, below the depth": "Ángulo - la punta de la broca, más allá de la profundidad",
+"Spotface": "Refrentado plano",
+"Spotface - the depth is measured from its floor": "Refrentado plano - la profundidad se mide desde su fondo",
+"Spotface diameter": "Diámetro del refrentado plano",
+"Spotface depth": "Profundidad del refrentado plano",
+"%s: the drill point's angle must be more than 0 and no more than 180": "%s: el ángulo de la punta debe ser mayor que 0 y como máximo 180",
 "Normal to the sketch plane": "Normal al plano del boceto",
 "Parallel to the sketch plane": "Paralelo al plano del boceto",
 "Normal: seen from above, down from the lines. Parallel: seen from the side, filling what is between the line and the part": "Normal: vista desde arriba, baja desde las líneas. Paralelo: vista de lado, rellena lo que hay entre la línea y la pieza",
