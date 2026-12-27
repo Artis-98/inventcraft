@@ -17,6 +17,7 @@ from inventcraft.core.document import Document                      # noqa: E402
 from inventcraft.core.features import (PrimitiveFeature,            # noqa: E402
                                        SketchFeature)
 from inventcraft.core.sketch import STANDARD_PLANES, Sketch         # noqa: E402
+from inventcraft.ui import export_dialog                            # noqa: E402
 from inventcraft.ui.main_window import MainWindow                   # noqa: E402
 
 FAILS = []
@@ -213,6 +214,39 @@ check("is not taken for a file written somewhere else",
       not harness.asked("question"), harness.shown)
 check("and goes with the assembly", Document.load(BOX).features[0].a == "180",
       Document.load(BOX).features[0].a)
+
+print("saved under another name from its tab")
+win.close_entry(win.session.by_path(BOX))
+here(190)
+win.open_path(BOX)
+settle()
+OTHER = os.path.join(W, "other.icpart")
+
+
+class Asked:
+    def __init__(self, *_a, **_k):
+        pass
+
+    def run(self):
+        return OTHER, None, None
+
+
+asked, export_dialog.ExportFileDialog = export_dialog.ExportFileDialog, Asked
+win.save_document(as_new=True)
+export_dialog.ExportFileDialog = asked
+win.document.push_undo()
+win.document.features[0].a = "200"
+win.document.modified = True
+win.rebuild()
+win.activate(asm)
+settle()
+check("the assembly still shows the part it places", length() == 180.0,
+      length())
+win.save_document()
+check("and both files are what they should be",
+      (Document.load(BOX).features[0].a, Document.load(OTHER).features[0].a)
+      == ("180", "190"), (Document.load(BOX).features[0].a,
+                          Document.load(OTHER).features[0].a))
 
 print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS, flush=True)
 os._exit(1 if FAILS else 0)

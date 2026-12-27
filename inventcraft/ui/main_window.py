@@ -5293,6 +5293,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # an assembly holds this one too: the file is this window's own
             # work, not something written somewhere else
             document.held_stamp = self._stamp(written)
+            self._saved_under(document, written)
         also = (self._save_components()
                 if isinstance(document, AssemblyDocument) else [])
         self._update_title()
@@ -10264,6 +10265,22 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         del self._in_place_docs[key]
         return True
+
+    def _saved_under(self, document, written: str) -> None:
+        """After a Save As the document is the new file. An assembly that
+        held it as the old one has the old file there again."""
+        now = os.path.normcase(os.path.abspath(written))
+        for key, held in list(self._in_place_docs.items()):
+            if held is not document or key == now:
+                continue
+            del self._in_place_docs[key]
+            for entry in self.session:
+                library = getattr(entry.document, "library", None)
+                if library is None:
+                    continue
+                library.forget(key)
+                for holder in entry.holders_of(key):
+                    library.forget(holder)
 
     def _kept_in_place(self, path: str):
         """For a file about to have a tab: the copy an edit in place left
