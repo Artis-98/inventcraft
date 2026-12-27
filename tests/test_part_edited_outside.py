@@ -195,5 +195,24 @@ settle()
 check("or what was changed here, if that is the answer",
       win.document.features[0].a == "150", win.document.features[0].a)
 
+print("saved from its tab")
+win.close_entry(win.session.by_path(BOX))
+here(170)
+win.open_path(BOX)
+settle()
+win.save_document()
+win.document.push_undo()
+win.document.features[0].a = "180"
+win.document.modified = True
+win.rebuild()
+win.activate(asm)
+settle()
+harness.shown.clear()
+win.save_document()
+check("is not taken for a file written somewhere else",
+      not harness.asked("question"), harness.shown)
+check("and goes with the assembly", Document.load(BOX).features[0].a == "180",
+      Document.load(BOX).features[0].a)
+
 print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS, flush=True)
 os._exit(1 if FAILS else 0)

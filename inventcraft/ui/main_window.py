@@ -5289,6 +5289,10 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Save failed", str(exc))
             return False
+        if hasattr(document, "held_stamp"):
+            # an assembly holds this one too: the file is this window's own
+            # work, not something written somewhere else
+            document.held_stamp = self._stamp(written)
         also = (self._save_components()
                 if isinstance(document, AssemblyDocument) else [])
         self._update_title()
