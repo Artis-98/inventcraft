@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s はアセンブリで変更された後に別の場所で保存されました。アセンブリでの変更は保存されていません。現在のファイルを開いて変更を破棄しますか?",
+"%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s はアセンブリで変更された後に別の場所で保存されました。上書きしますか?",
 "Click the component to change.": "変更するコンポーネントをクリックします。",
 "Click the components to combine with it; click one again to leave it out.": "組み合わせるコンポーネントをクリックします。もう一度クリックすると外れます。",
 "The component that takes the result": "結果を受け取るコンポーネント",

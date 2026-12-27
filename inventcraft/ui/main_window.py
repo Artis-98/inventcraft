@@ -5119,7 +5119,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
 
         try:
-            document = Document.load(path)
+            document = self._kept_in_place(path) or Document.load(path)
         except fileformat.FileFormatError as exc:
             QtWidgets.QMessageBox.critical(self, "Cannot open", str(exc))
             return False
@@ -5143,7 +5143,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def open_assembly(self, path: str) -> bool:
         """Open an .icasm, reporting broken links rather than hiding them."""
         try:
-            document = AssemblyDocument.load(path)
+            document = self._kept_in_place(path) or AssemblyDocument.load(path)
         except fileformat.FileFormatError as exc:
             QtWidgets.QMessageBox.critical(self, "Cannot open", str(exc))
             return False
@@ -5343,6 +5343,11 @@ class MainWindow(QtWidgets.QMainWindow):
         dependents = self.session.dependents_of(entry)
         was_active = self.session.active is entry
         self.session.remove(entry)
+        # what an assembly held of it goes with the tab: saved, it is in the
+        # file, and discarded, it is not to come back from here
+        for key, held in list(self._in_place_docs.items()):
+            if held is entry.document:
+                del self._in_place_docs[key]
         self.recovery.settled()
         # the copy a worker kept of it, to rebuild only what changed
         helpers = workers.pool() if workers.ENABLED else None
@@ -5447,6 +5452,7 @@ class MainWindow(QtWidgets.QMainWindow):
         library = getattr(entry.document, "library", None)
         if on_disk and library is not None:
             for path in on_disk:
+                self._let_go_in_place(path)
                 library.forget(path)
                 for holder in entry.holders_of(path):
                     library.forget(holder)
@@ -9570,6 +9576,16 @@ class MainWindow(QtWidgets.QMainWindow):
             path = getattr(document, "path", "")
             if not path or document is self.assembly:
                 continue
+            if self._written_since(document, path) \
+                    and QtWidgets.QMessageBox.question(
+                        self, APP_NAME,
+                        "%s was saved somewhere else after it was changed in "
+                        "the assembly. Save over it?"
+                        % os.path.basename(path),
+                        QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                        QtWidgets.QMessageBox.No) \
+                    != QtWidgets.QMessageBox.Yes:
+                continue
             try:
                 document.save(path, thumbnail=getattr(document, "thumbnail",
                                                       None))
@@ -9578,6 +9594,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self, "Save", "%s could not be saved: %s"
                     % (os.path.basename(path), exc))
                 continue
+            document.held_stamp = self._stamp(path)
             saved.append(os.path.basename(path))
         return saved
 
@@ -10199,6 +10216,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         key = os.path.normcase(os.path.abspath(path))
         held = self._in_place_docs.get(key)
+        if held is not None and self.session.by_path(path) is None \
+                and getattr(held, "held_stamp", None) != self._stamp(path) \
+                and self._let_go_in_place(path):
+            held = None         # the file was written since, somewhere else
         if held is not None:
             return held
         entry = self.session.by_path(path)
@@ -10213,8 +10234,65 @@ class MainWindow(QtWidgets.QMainWindow):
             if hasattr(document, "part_opener"):
                 document.part_opener = self._in_place_document
         self._in_place_docs[key] = document
+        document.held_stamp = self._stamp(path)
         document.rebuild()
         return document
+
+    @staticmethod
+    def _stamp(path: str):
+        """When a file was last written, None where it is not there."""
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return None
+
+    def _let_go_in_place(self, path: str) -> bool:
+        """Drop the copy kept from an edit in place, so that the file, or
+        the tab, is the part again; not one with changes still to save, nor
+        one being edited."""
+        key = os.path.normcase(os.path.abspath(path))
+        held = self._in_place_docs.get(key)
+        if held is None or getattr(held, "modified", False) \
+                or self.in_place and held is not None and (
+                    held in (self.document, self.assembly)
+                    or any(level["document"] is held
+                           for level in self.in_place)):
+            return False
+        del self._in_place_docs[key]
+        return True
+
+    def _kept_in_place(self, path: str):
+        """For a file about to have a tab: the copy an edit in place left
+        with changes still to save, which the tab goes on with.  One part,
+        one document: a second one beside it hid the tab's edits from the
+        assembly, and was saved over them with it."""
+        if self._let_go_in_place(path):
+            return None
+        key = os.path.normcase(os.path.abspath(path))
+        held = self._in_place_docs.get(key)
+        if held is not None and self._written_since(held, path) \
+                and not any(level["document"] is held
+                            for level in self.in_place) \
+                and held not in (self.document, self.assembly):
+            # changed on both sides: only the person can say which
+            answer = QtWidgets.QMessageBox.question(
+                self, APP_NAME,
+                "%s was saved somewhere else after it was changed in the "
+                "assembly, and those changes are not saved. Open the file "
+                "as it is now and drop them?" % os.path.basename(path),
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No)
+            if answer == QtWidgets.QMessageBox.Yes:
+                del self._in_place_docs[key]
+                return None
+            held.held_stamp = self._stamp(path)     # and not asked again
+        return held
+
+    def _written_since(self, held, path: str) -> bool:
+        """Whether a file was written by something else since the copy kept
+        of it was read or saved."""
+        stamp = getattr(held, "held_stamp", None)
+        return stamp is not None and self._stamp(path) not in (None, stamp)
 
     def component_document(self, path: str):
         """The document behind a component, for listing what it is made of.
@@ -10225,15 +10303,19 @@ class MainWindow(QtWidgets.QMainWindow):
         than taking the tree down.
         """
         key = os.path.normcase(os.path.abspath(path))
-        held = self._in_place_docs.get(key) or self._browse_docs.get(key)
+        held = self._in_place_docs.get(key)
         if held is not None:
+            return held
+        stamp = self._stamp(path)
+        seen, held = self._browse_docs.get(key) or (None, None)
+        if held is not None and seen == stamp:
             return held
         try:
             document = assembly_core.open_any(path)
             document.rebuild()
         except Exception:
             return None
-        self._browse_docs[key] = document
+        self._browse_docs[key] = (stamp, document)
         return document
 
     def _live_document(self, path: str):
@@ -11909,18 +11991,32 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.showMaximized()
 
+    def back_in_front(self) -> None:
+        """Back from another program, perhaps another InventCraft that
+        saved a part this assembly places: taken in, as on the way back
+        from a tab.  In the middle of something, or on a sheet, the button
+        says so and it waits."""
+        try:
+            self._sync_update_button()
+            if self.in_assembly and not self.on_start_page \
+                    and self.qat_update.isEnabled() and not self.in_place \
+                    and self._active_dialog is None \
+                    and self.assembly_ui.tool is None \
+                    and self.assembly_ui.dialog is None \
+                    and QtWidgets.QApplication.activeModalWidget() is None \
+                    and QtWidgets.QApplication.mouseButtons() \
+                    == QtCore.Qt.NoButton:
+                self.local_update()
+        except Exception:                               # noqa: BLE001
+            pass
+
     def changeEvent(self, event: QtCore.QEvent) -> None:
         if event.type() == QtCore.QEvent.WindowStateChange:
             self.ribbon.set_maximised(self.isMaximized())
         elif (event.type() == QtCore.QEvent.ActivationChange
               and self.isActiveWindow()):
             self._raise_dialogs()
-            # back from another program, perhaps another InventCraft that
-            # saved a part this assembly places: say so on the button
-            try:
-                self._sync_update_button()
-            except Exception:                           # noqa: BLE001
-                pass
+            QtCore.QTimer.singleShot(0, self.back_in_front)
         super().changeEvent(event)
 
     def showEvent(self, event: QtGui.QShowEvent) -> None:

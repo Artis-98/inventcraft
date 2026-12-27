@@ -1,6 +1,8 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s foi salva em outro lugar depois de mudar na montagem, e essas mudanças não estão salvas. Abrir o arquivo como está agora e descartá-las?",
+"%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s foi salva em outro lugar depois de mudar na montagem. Salvar por cima?",
 "Click the component to change.": "Clique no componente que vai mudar.",
 "Click the components to combine with it; click one again to leave it out.": "Clique nos componentes a combinar com ele; clique de novo em um para tirá-lo.",
 "The component that takes the result": "O componente que recebe o resultado",

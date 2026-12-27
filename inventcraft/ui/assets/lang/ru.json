@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s был сохранён в другом месте после изменения в сборке, и эти изменения не сохранены. Открыть файл в текущем виде и отбросить их?",
+"%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s был сохранён в другом месте после изменения в сборке. Перезаписать его?",
 "Click the component to change.": "Щёлкните изменяемый компонент.",
 "Click the components to combine with it; click one again to leave it out.": "Щёлкните компоненты для объединения с ним; щёлкните ещё раз, чтобы исключить.",
 "The component that takes the result": "Компонент, который получает результат",
