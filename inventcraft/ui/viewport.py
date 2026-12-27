@@ -6768,8 +6768,10 @@ class Viewport(QtWidgets.QWidget):
                 grabbed.finish()
             except Exception:                           # noqa: BLE001
                 pass
-            self._button = QtCore.Qt.NoButton
-            return
+            if moved or not getattr(grabbed, "click_through", False):
+                self._button = QtCore.Qt.NoButton
+                return
+            # a click on a handle over what there is to pick: on that, then
 
         if event.button() == QtCore.Qt.LeftButton and self._axis_active:
             distance = self.axis_distance(pos.x(), pos.y()) or 0.0

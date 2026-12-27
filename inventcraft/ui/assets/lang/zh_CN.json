@@ -1,6 +1,13 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Drag the arrows in the view to move it, the arcs to turn it. What the constraints hold stays held.": "拖动视图中的箭头可移动，拖动圆弧可旋转。约束固定的部分保持不变。",
+"The solids to bring in. One made in that part later stays out until it is ticked here": "要引入的实体。之后在该零件中创建的实体需在此勾选才会引入",
+"At least one solid has to come in.": "至少要引入一个实体。",
+"%s: none of the solids chosen is in %s now": "%s：所选实体均已不在 %s 中",
+"%s: update the assembly first, %s has changed": "%s：请先更新装配，%s 已更改",
+"Pick a face, an edge or a corner of the inserted part, the solid one in the view": "选择插入零件（视图中不透明的那个）的面、边或顶点",
+"Double-click to open the part this body comes from; it follows once that is saved": "双击打开此实体的来源零件；保存后实体随之更新",
 "Click the component to change.": "单击要更改的零部件。",
 "Click the components to combine with it; click one again to leave it out.": "单击要与其合并的零部件；再次单击可排除。",
 "The component that takes the result": "接收结果的零部件",

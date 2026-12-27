@@ -117,6 +117,24 @@ def files_under(path: str, depth: int = 0) -> List[str]:
     return out
 
 
+def part_in_state(path: str, state: str):
+    """The part in a file, built as one of its model states."""
+    from .document import Document
+    from .modelstates import PRIMARY
+
+    opened = fileformat.read(path, expected_type=PART)
+    part = Document()
+    part.load_dict(opened.geometry)
+    part.path = path
+    if state not in part.model_states:
+        raise FileFormatError("%s has no model state called %s"
+                              % (os.path.basename(path), state))
+    if state != part.model_states.active:
+        part.model_states.activate(part, state if state else PRIMARY)
+    part.rebuild()
+    return part
+
+
 class PartLibrary:
     """Referenced bodies, keyed by path and modification time.
 
@@ -533,7 +551,6 @@ class PartLibrary:
         """
         import hashlib
         from . import bodycache, mesh
-        from .modelstates import PRIMARY
 
         key = self._key(path) + "\x00" + state
         try:
@@ -556,19 +573,7 @@ class PartLibrary:
         if shape is not None:
             mesh.accept_stored(shape)
         else:
-            from .document import Document
-
-            opened = fileformat.read(path, expected_type=PART)
-            part = Document()
-            part.load_dict(opened.geometry)
-            part.path = path
-            if state not in part.model_states:
-                raise FileFormatError(
-                    "%s has no model state called %s"
-                    % (os.path.basename(path), state))
-            if state != part.model_states.active:
-                part.model_states.activate(part, state if state else PRIMARY)
-            part.rebuild()
+            part = part_in_state(path, state)
             shape = part.shape
             mesh.mesh(shape)
             if stored and part.last_report.ok and bodycache.cacheable(part):

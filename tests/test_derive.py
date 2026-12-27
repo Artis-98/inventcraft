@@ -175,6 +175,9 @@ dialog = win._active_dialog
 labels = [dialog.part.itemText(i) for i in range(dialog.part.count())]
 check("the part beside it is offered", cup_o.label in labels, labels)
 check("and the block itself is not", block_o.label not in labels, labels)
+check("one from the assembly has no constraints to set",
+      dialog.held.isHidden() and dialog.dx.isHidden()
+      and not dialog.pick.isHidden())
 check("nothing chosen yet, nothing to create",
       not dialog.ok_button.isEnabled())
 where = dialog.part.findData(cup_o.id)

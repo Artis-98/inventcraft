@@ -81,6 +81,7 @@ class FeatureDialog(QtWidgets.QDialog):
     cancelled = QtCore.Signal()
     # titles that already say what is done
     DOES = ("Draft", "Extrude", "Revolve", "Sweep", "Loft", "Shell", "Combine",
+            "Derive",
             "Split", "Mirror", "Emboss", "Fold", "Twist", "Thicken",
             "Press/Pull", "Move Bodies", "Delete Face", "Replace Face")
 
@@ -183,7 +184,8 @@ class FeatureDialog(QtWidgets.QDialog):
         # the notes among the rows are said by the question mark instead
         # the extras are folded for something new; edited, nothing that may
         # be in use is out of sight
-        notes = self.form.arrange(self.arrangement(), fold_rest=is_new)
+        notes = self.form.arrange(self.arrangement(), fold_rest=is_new,
+                                  fold=self.FOLDED if is_new else ())
         if notes:
             self.help_mark.setToolTip(notes)
             self.help_mark.show()
@@ -197,6 +199,8 @@ class FeatureDialog(QtWidgets.QDialog):
     # another choice made; and headings over nothing else.  Put away at the
     # Simple level behind More Options
     EXTRA: Tuple[str, ...] = ()
+    # headings a new one starts with folded, until opened by hand
+    FOLDED: Tuple[str, ...] = ()
     IDLE: Tuple[str, ...] = ()
     EXTRA_SECTIONS: Tuple[str, ...] = ()
 
@@ -4923,15 +4927,19 @@ class DeriveDialog(FeatureDialog):
     does to the solid already here."""
 
     LAYOUT = (
-        ("Input Geometry", (("Part", "part"), (None, "pick"))),
+        ("Input Geometry", (("Part", "part"), (None, "pick"),
+                            ("Solid Bodies", "chosen"))),
         ("Behavior", (("Scale factor", "scale"), ("Scale about", "about"))),
         ("Output", ((None, "body_name"), ("Boolean", "operation"),
                     ("Solids", "solids"))),
     )
     FILE = "file"
+    TITLE, ICON = "Derive", "derive"
 
     def __init__(self, host, feature, is_new, snapshot=None):
-        super().__init__(host, feature, "Derive", "derive", is_new, snapshot)
+        self._dropped = []              # solids unticked while it is open
+        super().__init__(host, feature, self.TITLE, self.ICON, is_new,
+                         snapshot)
 
     def build(self):
         self.part = QtWidgets.QComboBox()
@@ -4939,15 +4947,8 @@ class DeriveDialog(FeatureDialog):
         self._fill()
         self.part.activated.connect(self._chosen)
         self.form.add("Part", self.part)
-
-        self.pick = self.pick_field("Select", "part", "face", self._from_view)
-        # the part is drawn round this one, which the view does not offer
-        # as a pick: a click that hits nothing of this part is looked at
-        self.pick.takes_misses = True
-        self.pick.setToolTip("Click the part in the view, where it stands "
-                             "in the assembly")
-        self.pick.cleared.connect(self._drop)
-        self.form.add("", self.pick)
+        self.pick = self.neighbour_field()
+        self.chosen_row()
 
         self.scale = self.expression(self.feature.scale, "")
         self.scale.setToolTip("1.02 for a part that shrinks 2 percent as it "
@@ -4962,6 +4963,100 @@ class DeriveDialog(FeatureDialog):
         self.boolean_row()
         self._show_part()
         QtCore.QTimer.singleShot(0, self._arm_first)
+
+    def neighbour_field(self):
+        """The part picked in the view, beside this one."""
+        field = self.pick_field("Select", "part", "face", self._from_view)
+        # the part is drawn round this one, which the view does not offer
+        # as a pick: a click that hits nothing of this part is looked at
+        field.takes_misses = True
+        field.setToolTip("Click the part in the view, where it stands "
+                         "in the assembly")
+        field.cleared.connect(self._drop)
+        self.form.add("", field)
+        return field
+
+    def chosen_row(self) -> None:
+        """The solids of a part that has several, those that come in
+        ticked."""
+        self.chosen = QtWidgets.QListWidget()
+        self.chosen.setToolTip(
+            "The solids to bring in. One made in that part later stays out "
+            "until it is ticked here")
+        self.chosen.itemChanged.connect(self._ticked)
+        self.form.add("Solid Bodies", self.chosen)
+
+    def _source_solids(self):
+        """The solids there are to choose from, or none when that cannot
+        be told: the link broken, or the file gone."""
+        from ..core import derive
+        f = self.feature
+        if not f.source:
+            return []
+        path = f.source_path(os.path.dirname(self.doc.path or ""))
+        try:
+            return derive.source_solids(path, f.state,
+                                        live=self._linked() is not None)
+        except Exception:                               # noqa: BLE001
+            return []
+
+    def _linked(self):
+        """The part beside this one that it follows in the assembly."""
+        pending = getattr(self.feature, "_derive_link", False)
+        if pending is not False:
+            return pending[2] if pending else None
+        finder = getattr(self.host, "derived_from_beside", None)
+        return finder(self.feature) if finder is not None else None
+
+    def _show_solids(self) -> None:
+        from ..core import derive
+        solids = self._source_solids()
+        picked = [derive.find_entry(e, solids) for e in self.feature.only]
+        names = {s.name for s in picked if s is not None}
+        self.chosen.blockSignals(True)
+        self.chosen.clear()
+        for solid in solids:
+            item = QtWidgets.QListWidgetItem(icons.icon("box", 16),
+                                             solid.label)
+            item.setFlags(QtCore.Qt.ItemIsEnabled
+                          | QtCore.Qt.ItemIsUserCheckable)
+            item.setCheckState(
+                QtCore.Qt.Checked if not self.feature.only
+                or solid.name in names else QtCore.Qt.Unchecked)
+            item.setData(QtCore.Qt.UserRole, solid)
+            self.chosen.addItem(item)
+        self.chosen.setFixedHeight(
+            min(5, max(2, len(solids))) * 24 + 6)
+        self.chosen.blockSignals(False)
+        self.form.set_visible(self.chosen, len(solids) > 1)
+
+    def _ticked(self, item) -> None:
+        from ..core import derive
+        rows = [self.chosen.item(i) for i in range(self.chosen.count())]
+        solids = [r.data(QtCore.Qt.UserRole) for r in rows]
+        ticked = [r.data(QtCore.Qt.UserRole) for r in rows
+                  if r.checkState() == QtCore.Qt.Checked]
+        if not ticked:
+            self.chosen.blockSignals(True)
+            item.setCheckState(QtCore.Qt.Checked)
+            self.chosen.blockSignals(False)
+            self.status.setText("At least one solid has to come in.")
+            return
+        f = self.feature
+        # what each is called here stays with it, ticked again or not
+        known = [(derive.find_entry(e, solids), e)
+                 for e in f.only + self._dropped]
+        only = [next((e for s, e in known if s is one), None) or one.entry()
+                for one in ticked]
+        self._dropped = [e for _s, e in known
+                         if not any(e is kept for kept in only)]
+        f.only = only
+        beside = self._linked()
+        if beside is not None:
+            self.host.derive_from(f, beside)
+        else:
+            f._read_at = None
+        self.preview()
 
     def _beside(self):
         finder = getattr(self.host, "parts_beside", None)
@@ -4986,6 +5081,7 @@ class DeriveDialog(FeatureDialog):
         self.pick.set_count(1 if there else 0, "part")
         if there:
             self.pick.count.setText(f.source_name)
+        self._show_solids()
 
     def _arm_first(self) -> None:
         if not self._closed and self._beside() and not self.feature.key:
@@ -5000,7 +5096,7 @@ class DeriveDialog(FeatureDialog):
             return
         if what == self.FILE:
             path, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self, "Derive", os.path.dirname(self.doc.path or ""),
+                self, self.TITLE, os.path.dirname(self.doc.path or ""),
                 "InventCraft part (*.icpart)")
             done = bool(path) and self._take_file(path)
         else:
@@ -5009,10 +5105,10 @@ class DeriveDialog(FeatureDialog):
             self.part.setCurrentIndex(0)
 
     def _take_file(self, path: str) -> bool:
-        from ..core.derive import IDENTITY, comes_from
+        from ..core.derive import IDENTITY, comes_from, starting
         if self.doc.path and comes_from(path, self.doc.path):
             QtWidgets.QMessageBox.warning(
-                self, "Derive", "%s is itself made from this part."
+                self, self.TITLE, "%s is itself made from this part."
                 % os.path.basename(path))
             return False
         from ..core import fileformat
@@ -5024,10 +5120,14 @@ class DeriveDialog(FeatureDialog):
         f.state, f.held, f.key = "", False, ""
         f.transform = list(IDENTITY)
         f._derive_link = None
+        f.only = []
+        f.only = starting(self._source_solids())
+        self._dropped = []
         self._taken()
         return True
 
     def _take_occurrence(self, occurrence: int) -> bool:
+        self._dropped = []
         said = self.host.derive_from(self.feature, occurrence)
         if said:
             QtWidgets.QMessageBox.warning(self, "Derive", said)
@@ -5055,6 +5155,7 @@ class DeriveDialog(FeatureDialog):
     def _drop(self) -> None:
         self.feature.let_go()
         self.feature.key = self.feature.source_name = ""
+        self.feature.only = []
         self._fill()
         self._show_part()
         self.preview()
@@ -7436,6 +7537,9 @@ DIALOGS = {
 def dialog_for(host, feature: Feature, is_new: bool,
                snapshot: Optional[str] = None) -> Optional[FeatureDialog]:
     cls = DIALOGS.get(type(feature))
+    if cls is DeriveDialog:
+        # with the constraints in it, which need the assembly's window
+        from .derive_ui import DerivePartDialog as cls
     return cls(host, feature, is_new, snapshot) if cls else None
 
 

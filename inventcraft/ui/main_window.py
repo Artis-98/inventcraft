@@ -792,10 +792,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         ).clicked.connect(
             lambda: self.new_print_feature(_printjoints().DecalFeature))
         panel.add_small("derive", "Derive",
-                        "Another part's body in this one, following it: a "
-                        "cavity out of a mould's block, with its shrinkage"
-                        ).clicked.connect(
-            lambda: self.new_feature(DeriveFeature))
+                        "Another part's body brought in from its file and "
+                        "held here by constraints, then joined, cut out or "
+                        "kept as a solid; it follows its file"
+                        ).clicked.connect(lambda: self.derive_part())
         panel.add_small("import", "Import", "Bring in a STEP / IGES body"
                         ).clicked.connect(self.import_geometry)
         panel.add_small("shaft", "Shaft",
@@ -6430,7 +6430,14 @@ class MainWindow(QtWidgets.QMainWindow):
         if (dialog is None or feature is None or self.in_assembly
                 or self.in_cam or getattr(dialog, "_closed", True)
                 or getattr(dialog, "shows_result", False)
-                or feature.error or feature.suppressed):
+                or feature.suppressed):
+            return False
+        own = getattr(dialog, "own_preview", None)
+        shown = own() if own is not None else None
+        if shown is not None:
+            self._show_preview(feature, *shown, keep_camera)
+            return True
+        if feature.error:
             return False
         try:
             parts = self.document.preview_parts(feature.id)
@@ -6465,16 +6472,24 @@ class MainWindow(QtWidgets.QMainWindow):
         there = [s for _n, s in before] + quilts
         base = (kernel.compound(there) if len(there) > 1
                 else there[0] if there else None)
+        self._show_preview(feature, base, ghosts, keep_camera)
+        return True
+
+    def _show_preview(self, feature, base, ghosts, keep_camera: bool
+                      ) -> None:
+        """``base`` as the part on screen, to be picked on, and the
+        ``ghosts``, (shape, colour) and how see-through where it matters,
+        over it."""
+        vp = self.viewport
         self._preview_base = base
         vp.set_shape(base, keep_camera=keep_camera,
                      appearance=self.document.material_appearance)
         with vp.collecting() as drawn:
-            for shape, colour in ghosts:
-                vp.draw_ghost(shape, colour)
+            for ghost in ghosts:
+                vp.draw_ghost(*ghost)
             self._preview_picks(feature, base)
         self._preview_drawn = drawn
         vp.redraw()
-        return True
 
     def _preview_differences(self, before, after):
         """What changed between two sets of bodies: (shape, colour) pairs.
@@ -11582,13 +11597,50 @@ class MainWindow(QtWidgets.QMainWindow):
         if why:
             return why
         feature.held = False
+        base = os.path.dirname(self.document.path or "")
+        was = feature.only
         try:
+            if not feature.source or os.path.normcase(os.path.abspath(
+                    feature.source_path(base))) != os.path.normcase(
+                    os.path.abspath(path)):
+                feature.only = derive.starting(derive.source_solids(
+                    path, source.state_key or "", live=True))
             derive.from_occurrence(feature, self.document, source, target,
                                    path)
         except Exception as exc:                            # noqa: BLE001
+            feature.only = was
             return str(exc)
         feature._derive_link = (parent, target.id, source.id)
         return ""
+
+    def derived_from_beside(self, feature):
+        """The part of the assembly a Derive follows, or None."""
+        level = self.in_place[-1] if self.in_place else None
+        parent = level["document"] if level else None
+        return next((link.source for link in (
+            parent.adaptive if parent else ())
+            if link.kind == "derive" and link.feature == feature.id
+            and link.target == level["occurrence"]), None)
+
+    def derive_part(self, path: str = "") -> None:
+        """Another part's body brought in: from its file, held here by
+        constraints, or, edited in an assembly, one of the parts round this
+        one, where it stands there."""
+        if not self.in_part:
+            return
+        if not path and self.parts_beside():
+            self.new_feature(DeriveFeature)
+            return
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Derive", self.project_folder(),
+                "InventCraft part (*.icpart)")
+        if not path:
+            return
+        self.new_feature(DeriveFeature, placed=True)
+        dialog = self._active_dialog
+        if dialog is not None and not dialog._take_file(path):
+            dialog.cancel()
 
     def _link_derived(self, feature) -> None:
         """After Derive's OK: tied to the part beside this one through the
