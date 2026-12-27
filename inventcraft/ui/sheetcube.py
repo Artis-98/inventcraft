@@ -4,12 +4,12 @@ Turning the cube is how a base view is pointed: click a face to look
 straight at it, an edge to look along it, a corner for an isometric from
 that corner.  The arrows round it turn the view a quarter at a time, to
 the face beyond, and the curved ones roll it; the house goes back to the
-isometric.  The cube is drawn exactly as the view is pointed: from the
-front it is one square, the front, whose corners give the isometrics and
-whose edges the views along them, and the arrows reach the rest.
+isometric.  The cube is drawn exactly as the view is pointed.
 
-Painted with QPainter on the sheet, not the 3D viewport's cube: the sheet
-is paper, and the cube belongs to the view on it.
+It is the 3D view's own cube: the same size, colours, lettering, house and
+arrows, and the same 26 places to click, all asked of the viewport.  Only
+the drawing of it is done here, with QPainter, since a sheet has no 3D view
+to put that one in.
 """
 
 from __future__ import annotations
@@ -32,8 +32,11 @@ FACES: Dict[str, Tuple[Vec, str]] = {
     "bottom": ((0.0, 0.0, -1.0), "BOTTOM"),
 }
 
-ISO: Tuple[Vec, Vec] = ((-1.0, 1.0, -1.0), (0.0, 0.0, 1.0))
+# the viewport's names for the faces
+_OCCT = {"front": "V3d_Yneg", "back": "V3d_Ypos", "left": "V3d_Xneg",
+         "right": "V3d_Xpos", "top": "V3d_Zpos", "bottom": "V3d_Zneg"}
 
+ISO: Tuple[Vec, Vec] = ((-1.0, 1.0, -1.0), (0.0, 0.0, 1.0))
 
 
 def _unit(v: Sequence[float]) -> Vec:
@@ -84,12 +87,17 @@ def looking_at(point: Sequence[float]) -> Tuple[Vec, Vec]:
     return (d, square_up(d, (0.0, 0.0, 1.0)))
 
 
+def _upward(name: str) -> Vec:
+    """Up, on a face of the cube, as its name reads."""
+    return {"top": (0.0, 1.0, 0.0),
+            "bottom": (0.0, -1.0, 0.0)}.get(name, (0.0, 0.0, 1.0))
+
+
 def face_view(name: str) -> Tuple[Vec, Vec]:
-    """Straight at a face, the way the drawing's own orientations do."""
+    """Straight at a face, its name the right way up."""
     normal = FACES[name][0]
     d = _unit(_neg(normal))
-    up = (0.0, 1.0, 0.0) if name in ("top", "bottom") else (0.0, 0.0, 1.0)
-    return (d, up)
+    return (d, _upward(name))
 
 
 def turned(direction: Sequence[float], up: Sequence[float],
@@ -114,17 +122,21 @@ def turned(direction: Sequence[float], up: Sequence[float],
     return (d, u)
 
 
-def _face_corners(normal: Vec) -> List[Vec]:
-    axis = next(i for i in range(3) if normal[i] != 0.0)
-    sign = normal[axis]
-    a, b = [i for i in range(3) if i != axis]
-    out = []
-    for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        corner = [0.0, 0.0, 0.0]
-        corner[axis] = sign
-        corner[a] = float(s)
-        corner[b] = float(t)
-        out.append(tuple(corner))
+def _areas() -> Dict[Vec, str]:
+    """The 26 places to click, by the way each faces: a face, an edge or a
+    corner."""
+    named = {normal: name for name, (normal, _label) in FACES.items()}
+    out: Dict[Vec, str] = {}
+    for x in (-1.0, 0.0, 1.0):
+        for y in (-1.0, 0.0, 1.0):
+            for z in (-1.0, 0.0, 1.0):
+                way = (x, y, z)
+                sides = sum(1 for c in way if c)
+                if sides == 1:
+                    out[way] = named[way]
+                elif sides:
+                    out[way] = "%s:%s" % ("edge" if sides == 2 else "corner",
+                                          _key(way))
     return out
 
 
@@ -137,7 +149,12 @@ class OrientationCube:
     and a click on it pointing the view in that frame.
     """
 
-    SIZE = 34.0          # half the cube's width, in pixels, near enough
+    # the viewport's names for the arrows, by what they do here; not "right"
+    # and "left": those are faces, and an arrow taken for the face it points
+    # at only ever went one step
+    BUTTONS = {"home": "home", "face_up": "turn:up", "face_down": "turn:down",
+               "face_left": "turn:left", "face_right": "turn:right",
+               "roll_ccw": "turn:ccw", "roll_cw": "turn:cw"}
 
     def __init__(self) -> None:
         from ..core.viewsetup import ViewSetup
@@ -145,12 +162,21 @@ class OrientationCube:
         self.direction: Vec = (0.0, 1.0, 0.0)
         self.up: Vec = (0.0, 0.0, 1.0)
         self.hover: Optional[str] = None
+        # the pointer is by the cube, which brings its arrows up
+        self.near = False
+        self.set_room(0.0)
         # filled in by draw(): what is where on the screen
         self._faces: List[Tuple[str, QtGui.QPolygonF, float]] = []
-        self._corners: List[Tuple[Vec, QtCore.QPointF]] = []
-        self._edges: List[Tuple[Vec, QtCore.QPointF]] = []
+        self._areas: List[Tuple[str, QtGui.QPolygonF]] = []
         self._buttons: List[Tuple[str, QtGui.QPolygonF]] = []
         self.centre = QtCore.QPointF()
+
+    def set_room(self, shorter: float) -> None:
+        """As big as the 3D view's would be, in a window whose shorter side
+        is this (Preferences may have the size follow the window)."""
+        from .viewport import Viewport
+        self.side = Viewport.cube_side_for(shorter)
+        self._middle, self.reach, self._drawn = Viewport.cube_layout(self.side)
 
     def set_view(self, direction: Sequence[float],
                  up: Sequence[float]) -> None:
@@ -176,177 +202,140 @@ class OrientationCube:
         u = square_up(d, self.setup.local(self.up))
         return d, u, right_of(d, u)
 
-    def _to_screen(self, point: Sequence[float], look, cam_up, cam_right,
-                   scale: float) -> QtCore.QPointF:
-        return QtCore.QPointF(self.centre.x() + _dot(point, cam_right) * scale,
-                              self.centre.y() - _dot(point, cam_up) * scale)
+    def _square(self) -> bool:
+        """Looking straight at a face, the only time there are arrows."""
+        look, up, _right = self._camera()
+        return all(max(abs(c) for c in v) > 0.9995 for v in (look, up))
+
+    @staticmethod
+    def _lit(value: str, towards: float) -> QtGui.QColor:
+        """One of the cube's colours on a face turned this far to the
+        viewer: most of the light is the face's own, as in the 3D view."""
+        from .theme import shown
+        share = 0.73 + 0.14 * max(0.0, min(1.0, towards))
+        colour = QtGui.QColor(value)
+        return QtGui.QColor(shown(QtGui.QColor.fromRgbF(
+            colour.redF() * share, colour.greenF() * share,
+            colour.blueF() * share).name()))
 
     def draw(self, painter: QtGui.QPainter, centre: QtCore.QPointF) -> None:
+        from .theme import C, shown, view_font
+        from .viewport import Viewport
         self.centre = QtCore.QPointF(centre)
         look, cam_up, cam_right = self._camera()
-        scale = self.SIZE / 1.3
-        project = lambda p: self._to_screen(p, look, cam_up,  # noqa: E731
-                                            cam_right, scale)
+        half = self.side / 2.0
+        inner = 1.0 - Viewport.cube_edge(self.side) / half
 
-        visible = [(name, normal, label) for name, (normal, label)
-                   in FACES.items() if _dot(normal, look) < -1e-6]
-        # far faces first, so the near ones are painted over them
-        visible.sort(key=lambda f: _dot(f[1], look), reverse=True)
+        def project(p: Sequence[float]) -> QtCore.QPointF:
+            return QtCore.QPointF(
+                self.centre.x() + _dot(p, cam_right) * half,
+                self.centre.y() - _dot(p, cam_up) * half)
 
-        self._faces = []
-        seen_corners: Dict[Vec, QtCore.QPointF] = {}
-        seen_edges: Dict[Vec, QtCore.QPointF] = {}
+        def patch(axis: int, sign: float, u: Tuple[float, float],
+                  v: Tuple[float, float]) -> QtGui.QPolygonF:
+            a, b = [i for i in range(3) if i != axis]
+            ring = []
+            for s, t in ((u[0], v[0]), (u[1], v[0]), (u[1], v[1]),
+                         (u[0], v[1])):
+                at = [0.0, 0.0, 0.0]
+                at[axis], at[a], at[b] = sign, s, t
+                ring.append(project(at))
+            return QtGui.QPolygonF(ring)
+
+        # the cube hides none of itself: each face seen is seen whole
+        seen = [(name, normal, -_dot(normal, look)) for name, (normal, _label)
+                in FACES.items() if _dot(normal, look) < -1e-6]
+        spans = {-1.0: (-1.0, -inner), 0.0: (-inner, inner),
+                 1.0: (inner, 1.0)}
+        ways = _areas()
+        names, height = Viewport.cube_names(self.side)
+        font = QtGui.QFont(view_font(heavier=True))
+        font.setPixelSize(100)
+        self._faces, self._areas = [], []
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
-        # a panel of its own, so the cube reads over whatever is drawn
-        # under it
-        room = self.SIZE + 34.0
-        painter.setPen(QtGui.QPen(QtGui.QColor("#c9d0d8"), 1.0))
-        painter.setBrush(QtGui.QColor(255, 255, 255, 235))
-        painter.drawRoundedRect(QtCore.QRectF(
-            self.centre.x() - room, self.centre.y() - room,
-            room * 2.0, room * 2.0), 8.0, 8.0)
-        facing = _unit(_neg(look))
-        font = QtGui.QFont(painter.font())
-        font.setPixelSize(22)
-        font.setBold(True)
-        for name, normal, label in visible:
-            corners = _face_corners(normal)
-            polygon = QtGui.QPolygonF([project(c) for c in corners])
-            self._faces.append((name, polygon, -_dot(normal, look)))
-            straight_on = _dot(normal, facing) > 0.999
-            if self.hover == name:
-                fill = QtGui.QColor("#9fc3ea")
-            elif straight_on:
-                fill = QtGui.QColor("#cfe0f2")
-            else:
-                fill = QtGui.QColor("#e8ebef")
-            painter.setPen(QtGui.QPen(QtGui.QColor("#4a5563"), 1.2))
-            painter.setBrush(fill)
-            painter.drawPolygon(polygon)
-            # the name lies on the face, the way it would on a real cube,
-            # so a face seen at a slant still says which it is; one seen
-            # nearly edge on is left blank rather than squashed
-            if -_dot(normal, look) > 0.25:
-                self._label(painter, font, normal, name, label, project)
-            for i, corner in enumerate(corners):
-                seen_corners[corner] = polygon[i]
-                nxt = corners[(i + 1) % 4]
-                mid = tuple((corner[k] + nxt[k]) / 2.0 for k in range(3))
-                seen_edges[mid] = (polygon[i] + polygon[(i + 1) % 4]) / 2.0
-        self._corners = list(seen_corners.items())
-        self._edges = list(seen_edges.items())
-
-        # the corner or edge under the cursor, so it is clear one can be had
-        hot = None
-        if self.hover and self.hover.startswith("corner:"):
-            hot = dict(self._corners).get(_parse(self.hover))
-        elif self.hover and self.hover.startswith("edge:"):
-            hot = dict(self._edges).get(_parse(self.hover))
-        if hot is not None:
+        for name, normal, towards in seen:
+            axis = next(i for i in range(3) if normal[i])
+            a, b = [i for i in range(3) if i != axis]
+            whole = patch(axis, normal[axis], (-1.0, 1.0), (-1.0, 1.0))
+            self._faces.append((name, whole, towards))
             painter.setPen(QtCore.Qt.NoPen)
-            painter.setBrush(QtGui.QColor("#3b82d6"))
-            painter.drawEllipse(hot, 4.0, 4.0)
-
+            painter.setBrush(self._lit(C.cube_box, towards))
+            painter.drawPolygon(whole)
+            for way, element in ways.items():
+                if way[axis] != normal[axis]:
+                    continue
+                area = patch(axis, normal[axis], spans[way[a]], spans[way[b]])
+                self._areas.append((element, area))
+                if element == self.hover:
+                    painter.setBrush(self._lit(C.cube_hover, towards))
+                    painter.drawPolygon(area)
+            painter.setPen(QtGui.QPen(QtGui.QColor(shown(C.cube_line)), 1.0))
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawPolygon(whole)
+            self._label(painter, font, height / half, normal, name,
+                        names[_OCCT[name]], project,
+                        QtGui.QColor(shown(C.cube_text)))
         self._draw_buttons(painter)
         painter.restore()
 
-    def _label(self, painter: QtGui.QPainter, font: QtGui.QFont,
-               normal: Vec, name: str, label: str, project) -> None:
-        upward = (0.0, 1.0, 0.0) if name in ("top", "bottom") \
-            else (0.0, 0.0, 1.0)
+    @staticmethod
+    def _label(painter: QtGui.QPainter, font: QtGui.QFont, height: float,
+               normal: Vec, name: str, text: str, project,
+               colour: QtGui.QColor) -> None:
+        """The name as it lies on the face, ``height`` high with the cube
+        going from -1 to 1."""
+        upward = _upward(name)
         across = right_of(_neg(normal), upward)
-        corner = lambda a, b: project(  # noqa: E731
-            [normal[i] + a * across[i] * 0.86 + b * upward[i] * 0.86
-             for i in range(3)])
-        target = QtGui.QPolygonF([corner(-1, 1), corner(1, 1),
-                                  corner(1, -1), corner(-1, -1)])
-        source = QtGui.QPolygonF([QtCore.QPointF(0.0, 0.0),
-                                  QtCore.QPointF(100.0, 0.0),
-                                  QtCore.QPointF(100.0, 100.0),
-                                  QtCore.QPointF(0.0, 100.0)])
-        transform = QtGui.QTransform()
-        if not QtGui.QTransform.quadToQuad(source, target, transform):
-            return
+        at = project(normal)
+        x = project([normal[i] + across[i] for i in range(3)]) - at
+        y = at - project([normal[i] + upward[i] for i in range(3)])
+        if abs(x.x() * y.y() - x.y() * y.x()) < 1e-3:
+            return                              # edge on
+        k = height / 100.0
         painter.save()
-        painter.setTransform(transform, True)
+        painter.setTransform(QtGui.QTransform(
+            x.x() * k, x.y() * k, y.x() * k, y.y() * k, at.x(), at.y()), True)
         painter.setFont(font)
-        painter.setPen(QtGui.QColor("#2b333d"))
-        painter.drawText(QtCore.QRectF(0.0, 0.0, 100.0, 100.0),
-                         QtCore.Qt.AlignCenter, label)
+        painter.setPen(colour)
+        painter.drawText(QtCore.QRectF(-1000.0, -500.0, 2000.0, 1000.0),
+                         QtCore.Qt.AlignCenter, text)
         painter.restore()
 
     def _draw_buttons(self, painter: QtGui.QPainter) -> None:
-        c = self.centre
-        reach = self.SIZE + 16.0
-        tip, half = 8.0, 6.0
-        # named turn:..., not "right" and "left": those are faces, and an
-        # arrow taken for the face it points at only ever went one step
-        shapes = {
-            "turn:right": [(reach + tip, 0), (reach, -half), (reach, half)],
-            "turn:left": [(-reach - tip, 0), (-reach, -half), (-reach, half)],
-            "turn:up": [(0, -reach - tip), (-half, -reach), (half, -reach)],
-            "turn:down": [(0, reach + tip), (-half, reach), (half, reach)],
-        }
+        from .theme import C, shown
+        square = self._square()
         self._buttons = []
-        for name, points in shapes.items():
-            polygon = QtGui.QPolygonF([QtCore.QPointF(c.x() + x, c.y() + y)
-                                       for x, y in points])
-            self._buttons.append((name, polygon))
-        # the house, back to the isometric, and the two rolls
-        corner = QtCore.QPointF(c.x() - reach, c.y() - reach)
-        house = QtGui.QPolygonF([QtCore.QPointF(corner.x() + x, corner.y() + y)
-                                 for x, y in ((0, -7), (7, 0), (4, 0), (4, 6),
-                                              (-4, 6), (-4, 0), (-7, 0))])
-        self._buttons.append(("home", house))
-        for name, dx in (("turn:ccw", reach - 20.0), ("turn:cw", reach + 2.0)):
-            box = QtCore.QRectF(c.x() + dx - 8.0, c.y() - reach - 8.0,
-                                16.0, 16.0)
-            self._buttons.append((name, QtGui.QPolygonF(box)))
-
-        symbol_font = QtGui.QFont(painter.font())
-        symbol_font.setPixelSize(15)
-        symbol_font.setBold(False)
-        for name, polygon in self._buttons:
-            hot = self.hover == name
-            colour = QtGui.QColor("#3b82d6" if hot else "#6b7684")
-            if name in ("turn:cw", "turn:ccw"):
-                painter.save()
-                painter.setFont(symbol_font)
-                painter.setPen(colour)
-                painter.drawText(polygon.boundingRect(), QtCore.Qt.AlignCenter,
-                                 "↻" if name == "turn:cw" else "↺")
-                painter.restore()
+        for name, element in self.BUTTONS.items():
+            if name != "home" and not square:
                 continue
-            painter.setPen(QtCore.Qt.NoPen)
-            painter.setBrush(colour)
+            (x, y), strokes = self._drawn[name]
+            # placed from the 3D view's top right corner
+            at = QtCore.QPointF(self.centre.x() + self._middle[0] - x,
+                                self.centre.y() + y - self._middle[1])
+            polygon = QtGui.QPolygonF([
+                QtCore.QPointF(at.x() + px, at.y() - py)
+                for px, py in strokes[0][0]])
+            self._buttons.append((element, polygon))
+            if name != "home" and not self.near:
+                continue
+            hot = shown(C.accent)
+            on = self.hover == element
+            painter.setPen(QtGui.QPen(QtGui.QColor(
+                hot if on else shown(C.cube_icon_line)), 1.0))
+            painter.setBrush(QtGui.QColor(hot if on else shown(C.cube_icon)))
             painter.drawPolygon(polygon)
 
     # -- clicking ----------------------------------------------------------
 
     def element_at(self, pos: QtCore.QPointF) -> Optional[str]:
         """What is under the cursor: a corner, an edge, a face or a button."""
-        for name, polygon in self._buttons:
-            grown = polygon.boundingRect().adjusted(-3, -3, 3, 3)
-            if grown.contains(pos):
-                return name
-        best, best_d = None, 6.5
-        for corner, at in self._corners:
-            d = math.hypot(at.x() - pos.x(), at.y() - pos.y())
-            if d < best_d:
-                best, best_d = "corner:%s" % _key(corner), d
-        if best:
-            return best
-        best_d = 5.5
-        for mid, at in self._edges:
-            d = math.hypot(at.x() - pos.x(), at.y() - pos.y())
-            if d < best_d:
-                best, best_d = "edge:%s" % _key(mid), d
-        if best:
-            return best
-        # nearest the viewer wins where faces overlap on screen
-        for name, polygon, _near in sorted(self._faces, key=lambda f: -f[2]):
+        # an area of the cube first: a wide cube comes close to its arrows
+        for name, polygon in self._areas:
             if polygon.containsPoint(pos, QtCore.Qt.OddEvenFill):
+                return name
+        for name, polygon in self._buttons:
+            if polygon.boundingRect().adjusted(-4, -4, 4, 4).contains(pos):
                 return name
         return None
 
@@ -363,10 +352,9 @@ class OrientationCube:
         return None
 
     def contains(self, pos: QtCore.QPointF) -> bool:
-        """Whether a point is on the cube's panel at all."""
-        reach = self.SIZE + 34.0
-        return (abs(pos.x() - self.centre.x()) <= reach
-                and abs(pos.y() - self.centre.y()) <= reach)
+        """Whether a point is on the cube or by it, where its arrows are."""
+        return (abs(pos.x() - self.centre.x()) <= self.reach
+                and abs(pos.y() - self.centre.y()) <= self.reach)
 
 
 def _key(v: Sequence[float]) -> str:
@@ -375,12 +363,3 @@ def _key(v: Sequence[float]) -> str:
 
 def _parse(text: str) -> Vec:
     return tuple(float(c) for c in text.split(":", 1)[1].split(","))  # type: ignore
-
-
-def _polygon_area(polygon: QtGui.QPolygonF) -> float:
-    total = 0.0
-    n = polygon.count()
-    for i in range(n):
-        a, b = polygon[i], polygon[(i + 1) % n]
-        total += a.x() * b.y() - b.x() * a.y()
-    return total / 2.0
