@@ -863,14 +863,36 @@ def thickness(shape, minimum: float = 1.2, maximum: float = 0.0,
     pick = np.arange(n) if n <= limit else np.linspace(
         0, n - 1, limit).astype(int)
     got = np.full(n, np.nan)
+    # A flat face may have vertices only at its corners. At a corner
+    # a normal ray can run down an adjoining wall. Sample inside an
+    # incident triangle instead, never across a hole in the face.
+    origins = m.points.copy()
+    if m.faces:
+        flat = np.array([kernel.face_normal(f) is not None for f in m.faces])
+        triangles = m.triangles[flat[m.face[m.triangles[:, 0]]]]
+        if len(triangles):
+            points = m.points[triangles]
+            area = np.linalg.norm(np.cross(points[:, 1] - points[:, 0],
+                                           points[:, 2] - points[:, 0]), axis=1)
+            # Prefer the largest incident triangle over narrow slivers.
+            order = np.argsort(-area, kind="stable")
+            nodes, first = np.unique(triangles[order].ravel(), return_index=True)
+            origins[nodes] = points[order[first // 3]].mean(axis=1)
     for i in pick:
-        p, d = m.points[i], -m.normals[i]
+        p, d = origins[i], -m.normals[i]
         if not np.any(d):
             continue
         hits = kernel.ray_hits(shape, tuple(p + d * 1e-3), tuple(d))
         hits = [h for h in hits if h > 2e-3]
         if hits:
             got[i] = hits[0] + 1e-3
+    # A rim has several face-local copies of the same vertex. Use the
+    # shortest incident wall there rather than the length of the rim.
+    if m.faces and len(pick):
+        _, group = np.unique(m.points[pick], axis=0, return_inverse=True)
+        local = np.full(len(pick), np.nan)
+        np.fmin.at(local, group.ravel(), got[pick])
+        got[pick] = local[group.ravel()]
     # nodes not sampled take their nearest sampled neighbour's
     if len(pick) < n:
         known = pick[~np.isnan(got[pick])]
