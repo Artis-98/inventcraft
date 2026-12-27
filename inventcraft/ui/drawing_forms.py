@@ -1708,7 +1708,8 @@ class PlaceViewForm(DrawForm):
         self.root.addWidget(form)
         form.add("Taken from", QtWidgets.QLabel(parent.label))
         view_rows(self, form, self._was_name, self._was_scale,
-                  kind != AUXILIARY, False, doc.view_display(sheet, parent))
+                  kind != AUXILIARY, kind != AUXILIARY,
+                  doc.view_display(sheet, parent))
         if kind == AUXILIARY:
             self.name.setPlaceholderText("Auxiliary")
         self.shows = self.fence = self.edge = None
@@ -1719,6 +1720,7 @@ class PlaceViewForm(DrawForm):
             form.add_section("Detail")
             self.fence = form.add("Taken with", Fence())
             self.edge = QtWidgets.QCheckBox("Drawn round the detail too")
+            self.edge.setChecked(True)
             form.add("", self.edge)
             self.fence.changed.connect(tool.controller.canvas.update)
         self.finish(does="Place view")

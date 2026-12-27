@@ -1352,7 +1352,8 @@ def _arrow_head(painter: QtGui.QPainter, tip: Sequence[float],
         return
     ux, uy = dx / length, dy / length
     back = (tip[0] - ux * size, tip[1] - uy * size)
-    side = (-uy * size * 0.32, ux * size * 0.32)
+    # as Inventor's under ISO: 2.5 long, 1.0 wide
+    side = (-uy * size * 0.2, ux * size * 0.2)
     head = QtGui.QPolygonF([
         QtCore.QPointF(tip[0], tip[1]),
         QtCore.QPointF(back[0] + side[0], back[1] + side[1]),
@@ -1549,7 +1550,7 @@ def _linear(painter, doc, sheet, view, note, layout, at, colour) -> None:
             QtCore.QPointF(*at((start[0] + ux * gap, start[1] + uy * gap))),
             QtCore.QPointF(*at((end[0] + ux * past, end[1] + uy * past))))
 
-    size = layout.pen_width(style.arrow_size) * 1.4
+    size = layout.pen_width(style.arrow_size)
     da = at(a)
     db = at(b)
     _arrow_head(painter, da, da[0] - db[0], da[1] - db[1], size)
@@ -1580,16 +1581,30 @@ def _radial(painter, doc, sheet, view, note, layout, at, colour) -> None:
     style = doc.styles.get("dimension", dwg.Style())
     centre, rim = note.points[0], note.points[1]
     ox, oy = (note.offset + [0.0, 0.0])[:2]
+    # the value lies along its leader, just off it, and the leader runs on
+    # to its far end, as Inventor's does
+    out = math.hypot(ox, oy)
+    ux, uy = (ox / out, oy / out) if out > 1e-9 else (1.0, 0.0)
+    size = _size(style, note)
+    words = note.caption(doc.view_scale(sheet, view), style, boxed=True)
+    half = _words_wide(painter, layout, words, size) / 2.0
+    # never so near that it would be written over the circle
+    middle = max(out, half + style.arrow_size * 1.5)
     tip = at(rim)
-    tail = at((rim[0] + ox, rim[1] + oy))
+    tail = at((rim[0] + ux * (middle + half), rim[1] + uy * (middle + half)))
     painter.drawLine(QtCore.QPointF(*tip), QtCore.QPointF(*tail))
     _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
-                layout.pen_width(style.arrow_size) * 1.4)
-    scale = doc.view_scale(sheet, view)
-    _dim_text(painter, layout, note, style, note.caption(
-        scale, style, boxed=True),
-          view.x + rim[0] + ox, view.y + rim[1] + oy + 1.2,
-          _size(style, note), align="left", colour=colour)
+                layout.pen_width(style.arrow_size))
+    angle = math.degrees(math.atan2(uy, ux))
+    if angle > 90.0 + 1e-6:
+        angle -= 180.0
+    elif angle <= -90.0 + 1e-6:
+        angle += 180.0
+    lift = math.radians(angle + 90.0)
+    _dim_text(painter, layout, note, style, words,
+              view.x + rim[0] + ux * middle + math.cos(lift) * 1.2,
+              view.y + rim[1] + uy * middle + math.sin(lift) * 1.2,
+              size, align="centre", colour=colour, turn=angle)
 
 
 def _angular(painter, doc, sheet, view, note, layout, at, colour) -> None:
@@ -1664,7 +1679,7 @@ def _between_lines(painter, doc, view, note, layout, at, colour) -> None:
             painter.drawLine(QtCore.QPointF(*at(near)), QtCore.QPointF(
                 *at((vertex[0] + x * (radius + 1.5),
                      vertex[1] + y * (radius + 1.5)))))
-    size = layout.pen_width(style.arrow_size) * 1.4
+    size = layout.pen_width(style.arrow_size)
     for angle, turn in ((start, 1.0), (start + sweep, -1.0)):
         tip = at((vertex[0] + math.cos(angle) * radius,
                   vertex[1] + math.sin(angle) * radius))
@@ -1715,7 +1730,7 @@ def _weld(painter, doc, view, note, layout, at, colour) -> None:
     line(p, knee)
     tip, tail = at(p), at(knee)
     _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
-                layout.pen_width(style.arrow_size) * 1.4)
+                layout.pen_width(style.arrow_size))
     line(knee, end)
     s = h * 1.2
     if "both" in flags:
@@ -1868,7 +1883,7 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
             line(p, base)
             tip, tail = at(p), at(base)
             _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
-                        layout.pen_width(style.arrow_size) * 1.4)
+                        layout.pen_width(style.arrow_size))
         size = h * 1.6
         left = (base[0] - size * 0.58, base[1] + size)
         # taller with a second limit, so both stand clear of the lay
@@ -1969,7 +1984,7 @@ def _symbol(painter, doc, view, note, layout, at, colour) -> None:
         line(p, base)
         tip, tail = at(p), at(base)
         _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
-                    layout.pen_width(style.arrow_size) * 1.4)
+                    layout.pen_width(style.arrow_size))
     if said["around"]:
         r = h * 0.45 * layout.scale
         painter.setPen(pen)
@@ -2085,7 +2100,7 @@ def _own_symbol(painter, doc, view, note, layout, at, colour) -> None:
             tip, tail = at(p), at((base[0] + dx * out, base[1] + dy * out))
             painter.drawLine(QtCore.QPointF(*tip), QtCore.QPointF(*tail))
             _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
-                        layout.pen_width(style.arrow_size) * 1.4)
+                        layout.pen_width(style.arrow_size))
     paint_symbol(painter, layout, symbol, view.x + base[0],
                  view.y + base[1], style, float(note.turn or 0.0),
                  bool(note.flip), grow, colour)
@@ -2135,7 +2150,7 @@ def _note(painter, doc, view, note, layout, at, colour) -> None:
         tip = at(anchor)
         tail = at((anchor[0] + ox, anchor[1] + oy))
         _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
-                    layout.pen_width(style.arrow_size) * 1.4)
+                    layout.pen_width(style.arrow_size))
     # Format Text's font, size and look; the properties in it filled in
     height = note.size or style.text_height
     text = dwg.fill_properties(note.text or "", _values())

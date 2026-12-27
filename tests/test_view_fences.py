@@ -106,7 +106,8 @@ check("it asks for a corner", "corner" in tool.prompt(), tool.prompt())
 tool.press((corner[0] + 9.0, corner[1] + 4.0), None)
 check("across and up are kept apart", (round(tool.radius, 6), round(
     tool.tall, 6)) == (9.0, 4.0), (tool.radius, tool.tall))
-tool.form.edge.setChecked(True)
+check("its edge is drawn and its scale said, unless told not to",
+      tool.form.edge.isChecked() and tool.form.show_scale.isChecked())
 tool.press((180.0, 200.0), None)
 settle(200)
 detail = sheet.views[-1]

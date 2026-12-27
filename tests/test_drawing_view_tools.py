@@ -100,6 +100,8 @@ section = sheet.views[-1]
 check("it is a section of the bar", section.kind == dwg.SECTION
       and section.parent == view.id and section.bounded, section.kind)
 check("drawn", section.projection is not None, section.error)
+check("its label says the scale", section.label_visible
+      and section.scale_visible)
 sbox = section.projection.box
 check("only as wide as the line: 100 across, not 300",
       abs((sbox[2] - sbox[0]) - 100) < 0.5, sbox)
