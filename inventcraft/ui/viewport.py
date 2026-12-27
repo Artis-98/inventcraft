@@ -320,6 +320,8 @@ class Viewport(QtWidgets.QWidget):
     """Interactive 3D view."""
 
     selection_changed = QtCore.Signal()
+    # a plain click with nothing under it
+    empty_clicked = QtCore.Signal()
     # what the pointer has lit up on the model: (the sub-shape or None, the
     # occurrence it is on or -1), so the tree can light up its row too
     hover_changed = QtCore.Signal(object, int)
@@ -6751,9 +6753,12 @@ class Viewport(QtWidgets.QWidget):
             else:
                 # a click, not a drag: treat it as one
                 self._detect(pos.x(), pos.y())
+                empty = not self.context.HasDetected()
                 self.context.SelectDetected()
                 self.view.Redraw()
                 self.selection_changed.emit()
+                if empty and event.modifiers() == QtCore.Qt.NoModifier:
+                    self.empty_clicked.emit()
             self._button = QtCore.Qt.NoButton
             return
 
@@ -6828,9 +6833,12 @@ class Viewport(QtWidgets.QWidget):
                           if event.modifiers() & QtCore.Qt.ControlModifier
                           else AIS_SelectionScheme.AIS_SelectionScheme_Replace)
                 self._detect(pos.x(), pos.y())
+                empty = not self.context.HasDetected()
                 self.context.SelectDetected(scheme)
                 self.view.Redraw()
                 self.selection_changed.emit()
+                if empty and event.modifiers() == QtCore.Qt.NoModifier:
+                    self.empty_clicked.emit()
         self._button = QtCore.Qt.NoButton
 
     _wheel_left = 0.0           # turned, but too little to zoom yet

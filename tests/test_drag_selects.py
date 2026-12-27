@@ -115,5 +115,28 @@ check("dragging one of them keeps them all",
       lit()[0] == sorted([one.id, two.id]), lit())
 release(one.id, -30)
 
+print("a click beside them")
+vp.clear_selection()
+tree.select_occurrences([one.id])
+ui._occurrence_selected(one.id)
+beside = QtCore.QPoint(8, vp.height() // 2)
+check("there is nothing there", vp.component_under(8, vp.height() // 2)
+      is None)
+QTest.mouseClick(vp, L, QtCore.Qt.ControlModifier, beside)
+QTest.qWait(100)
+check("with Ctrl it keeps what is selected", lit()[1:] == ([one.id],) * 2,
+      lit())
+QTest.mouseClick(vp, L, NONE, beside)
+QTest.qWait(100)
+check("a plain one lets go of all of it", lit() == ([],) * 3, lit())
+ui.constrain()
+QTest.qWait(200)
+tree.select_occurrences([one.id])
+QTest.mouseClick(vp, L, NONE, beside)
+QTest.qWait(100)
+check("with a window open nothing is let go",
+      tree.selected_occurrence_ids() == [one.id])
+ui.dialog.cancel()
+
 print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS, flush=True)
 os._exit(1 if FAILS else 0)
