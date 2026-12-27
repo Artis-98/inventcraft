@@ -7,7 +7,7 @@ deleted there, and following the other component through the assembly.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, List, Sequence, Tuple
 
 from PySide6 import QtWidgets
 
@@ -138,15 +138,18 @@ class Combined:
 
     def follow(self, assembly) -> bool:
         """After the assembly's Undo or Redo.  Says whether a part changed."""
-        links: Dict[int, Any] = {k.id: k for k in assembly.adaptive}
+        # a link's number is given again once it is undone, so the feature
+        # it ties says which one it is
+        links = {(k.id, k.feature) for k in assembly.adaptive}
         changed = []
         for doc, link, part, feature in self.made:
             if doc is not assembly:
                 continue
             held = part.feature(feature.id)
-            if link not in links and held is not None and held.source:
+            tied = (link, feature.id) in links
+            if not tied and held is not None and held.source:
                 part.remove_feature(feature.id)
-            elif link in links and held is None:
+            elif tied and held is None:
                 part.add_feature(feature)
             else:
                 continue

@@ -123,6 +123,25 @@ pump()
 check("redone, both cavities are back", near(size(), BLOCK - 2 * CAVITY),
       size())
 
+print("undone, and something else done instead")
+win.undo()
+pump()
+one, two, base = doc.occurrences
+tools.combine_parts(base.id, [one.id], "cut")
+win.undo()
+one, two, base = doc.occurrences
+tools.combine_parts(base.id, [two.id], "cut", "1.1")
+win.undo()
+win.redo()
+pump()
+check("only the last of them comes back", near(size(), BLOCK - 2000 * 1.1 ** 3)
+      and len(part.features) == 2, (size(), len(part.features)))
+win.undo()
+one, two, base = doc.occurrences
+tools.combine_parts(base.id, [one.id, two.id], "cut", "1.02")
+pump()
+one, two, base = doc.occurrences
+
 print("what cannot be done")
 problem = ""
 try:
