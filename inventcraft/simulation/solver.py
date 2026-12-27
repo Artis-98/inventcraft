@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import sys
 import time
 from typing import Any, Dict, List, Tuple
@@ -83,8 +84,14 @@ def _libraries() -> None:
         return
     import ctypes
     import glob
-    left = sorted(glob.glob(os.path.join(
-        getattr(sys, "_MEIPASS", ""), "netgen", "libTK*")))
+    top = getattr(sys, "_MEIPASS", "")
+    left = sorted(glob.glob(os.path.join(top, "netgen", "libTK*")))
+    if sys.platform == "darwin" and platform.machine() == "x86_64":
+        # there they are in the top folder, maybe beside links to OCP's own
+        others = {os.path.basename(p) for p in glob.glob(
+            os.path.join(top, "OCP", ".dylibs", "libTK*"))}
+        left = sorted(p for p in glob.glob(os.path.join(top, "libTK*"))
+                      if os.path.basename(p) not in others)
     # in whichever order they will go: each needs some of the others
     while left:
         again = []
