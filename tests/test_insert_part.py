@@ -254,6 +254,27 @@ check("a side facing the other way is brought round in its plane",
       and made._stand.free == 1, (at(made), made.error))
 made.mates.clear()
 hold(doc, made, c3.FLUSH, top, top)
+for name, own, tall in (
+        ("its end", end, (10, 10, 20)),
+        ("its other end", lambda s: flat(s, (-1, 0, 0)), (10, 10, 20)),
+        ("its side", side, (20, 10, 10)),
+        ("its other side", lambda s: flat(s, (0, -1, 0)), (20, 10, 10))):
+    made.mates.clear()
+    hold(doc, made, c3.MATE, own, top)
+    box = at(made)
+    check("%s on the block, a quarter turn: square to it" % name,
+          not made.error and box[2] == 40 and all(
+              abs(box[i + 3] - box[i] - tall[i]) < 2e-3 for i in range(3)),
+          (box, made.error))
+made.mates.clear()
+hold(doc, made, c3.MATE, end, top)
+hold(doc, made, c3.FLUSH, side, end)
+box = at(made)
+check("and a second face brought round with it", not made.error
+      and box[2] == 40 and box[3] == 100 and made._stand.free == 1
+      and abs(box[4] - box[1] - 10) < 2e-3, (box, made.error))
+made.mates.clear()
+hold(doc, made, c3.FLUSH, top, top)
 lean = hold(doc, made, c3.ANGLE, end, end, "30")
 way = made._stand.placement.apply_direction(X)
 check("turned 30 degrees", abs(abs(math.degrees(math.atan2(

@@ -286,12 +286,14 @@ def _turned(c, by: np.ndarray):
 
 
 def turned_over(start: Placement, asked) -> Placement:
-    """``start``, put the other way round where a face looks right away
-    from where it is wanted.
+    """``start``, turned so its faces look the way they are wanted, by the
+    least turn there is.
 
-    From there no way to turn is better than another, and the solver took
-    one of its own: the part came out turned over and askew.  It goes over
-    about the middle of the face that was picked, square to itself."""
+    Left to the solver, a part with a quarter turn to make came out some
+    degrees askew on the face it lies on, and one that looks right away from
+    where it is wanted, where no way is better than another, turned over and
+    askew.  That one goes over about the middle of the face that was picked,
+    square to itself."""
     at, first = start.copy(), None
     for c in asked:
         a, b = c.frame_a, c.frame_b
@@ -302,6 +304,7 @@ def turned_over(start: Placement, asked) -> Placement:
         way = np.asarray(at.apply_direction(a.direction), dtype=float)
         want = np.asarray(b.direction, dtype=float) * (
             1.0 if c.flip != (c.kind == c3.FLUSH) else -1.0)
+        turn = None
         if way @ want < -1.0 + 1e-6:
             if first is None:
                 n = max((np.cross(way, np.cross(own, way))
@@ -313,6 +316,21 @@ def turned_over(start: Placement, asked) -> Placement:
             else:
                 continue
             turn = c3.rotation_matrix(n * math.pi)
+        elif way @ want < 1.0 - 1e-12:
+            if first is None:
+                n = np.cross(way, want)
+                angle = math.atan2(float(np.linalg.norm(n)), way @ want)
+                n = n / np.linalg.norm(n)
+            else:
+                # only about what the first one leaves
+                n = first
+                here, there = (v - (v @ n) * n for v in (way, want))
+                if min(np.linalg.norm(here), np.linalg.norm(there)) < 1e-6:
+                    continue
+                angle = math.atan2(float(n @ np.cross(here, there)),
+                                   float(here @ there))
+            turn = c3.rotation_matrix(n * angle)
+        if turn is not None:
             middle = np.asarray(at.apply_point(a.origin), dtype=float)
             where = middle + turn @ (np.asarray(at.position) - middle)
             at = Placement([float(v) for v in where], [float(v) for v in
