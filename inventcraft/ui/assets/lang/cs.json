@@ -1,6 +1,9 @@
 {
   "name": "Čeština",
   "strings": {
+"This drawing may be out of date. Saved after it: %s": "Tento výkres možná není aktuální. Uloženo po něm: %s",
+"May be out of date: %s": "Možná neaktuální: %s",
+"Local Update - may be out of date: %s": "Místní aktualizace - možná neaktuální: %s",
 "Not found: %s. Drawn again, the views lose the lines of it.": "Nenalezeno: %s. Po novém vykreslení pohledy ztratí jeho čáry.",
 "Out of date": "Neaktuální",
 "This drawing is out of date: %s": "Tento výkres není aktuální: %s",

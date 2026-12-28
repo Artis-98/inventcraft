@@ -301,18 +301,66 @@ def files_key(path: str, base: str) -> str:
     return "files|" + os.path.normcase(place).replace("\\", "/")
 
 
+def written_after(path: str, when: float) -> List[str]:
+    """The files a model is made of that were written later than that, by
+    more than the moment it takes to save or unpack them together."""
+    from .parts import placed_under
+    out = []
+    for name, where in [(os.path.basename(path), path)] + placed_under(path):
+        try:
+            if where and os.path.getmtime(where) > when + 2.0 \
+                    and name not in out:
+                out.append(name)
+        except OSError:
+            pass
+    return sorted(out)
+
+
+def _age(doc: DrawingDocument, known: str) -> Optional[float]:
+    """When the lines of a model were drawn at the latest, for a drawing
+    that keeps no list of its files: the time of its own file."""
+    try:
+        held = json.loads(known) if known else None
+        if isinstance(held, dict):
+            return float(held["before"])
+        if held is None and doc.path:
+            return os.path.getmtime(doc.path)
+    except (KeyError, TypeError, ValueError, OSError):
+        pass
+    return None
+
+
+def note_age(doc: DrawingDocument) -> None:
+    """Before a drawing with no list of its files is written again: how old
+    its lines are, which the new file would no longer tell."""
+    for sheet in doc.sheets:
+        for view in sheet.views:
+            if view.kind != BASE or not view.ref.path \
+                    or view.projection is None or not doc.path:
+                continue
+            path = view.ref.resolve(doc.base_dir)
+            if not path:
+                continue
+            key = files_key(path, doc.base_dir)
+            if key not in doc.hashes:
+                when = _age(doc, "")
+                if when is not None:
+                    doc.hashes[key] = json.dumps({"before": when})
+
+
 def files_since(known: str, now: List[List[str]]
                 ) -> Tuple[List[str], List[str]]:
     """The names of the files that are not as they were, and of those the
-    model still places that are not there any more; nothing for a drawing
-    from before this was kept.  One it does not place now was taken out or
+    model still places that are not there any more.  For a drawing from
+    before this was kept only the second can be told.  One it does not place now was taken out or
     replaced, which changed the assembly that placed it."""
     try:
-        was = [list(row) for row in json.loads(known)] if known else None
+        was = json.loads(known) if known else None
     except ValueError:
         was = None
-    if was is None:
-        return [], []
+    if not isinstance(was, list):
+        # one that is not there may have been drawn
+        return [], sorted({row[0] for row in now if not row[1]})
     there = {row[0] for row in was if row[1]}
     changed = sorted({row[0] for row in now if row not in was})
     lost = sorted({row[0] for row in now if not row[1]} & there)
@@ -1039,7 +1087,7 @@ class Generator:
             if key in doc.hashes:
                 doc.hashes[key] = _held_by(path, unsaved)
             key = files_key(path, base)
-            if key in doc.hashes:
+            if doc.hashes.get(key, "").startswith("["):
                 doc.hashes[key] = json.dumps(files_now(path, unsaved))
 
     def _model_paths(self, doc: DrawingDocument, base: str) -> List[str]:
@@ -1182,7 +1230,8 @@ class Generator:
             if view.projection is not None:
                 self._settle(doc, sheet, view, view.projection)
                 view.drawn_as = self._drawn_direction(doc, sheet, view)
-        if any(v.stale and id(v) not in wanted
+        if any((v.stale or getattr(v, "may_be_old", False))
+               and id(v) not in wanted
                for s in doc.live_sheets() for v in s.views):
             # the others still show what the model was
             doc.hashes = was
@@ -1775,6 +1824,7 @@ class Generator:
              force: bool) -> None:
         view.error = ""
         view.stale = False
+        view.may_be_old = False
 
         origin = doc.view_model(sheet, view)
         if origin is None or not origin.ref.path:
@@ -1806,6 +1856,17 @@ class Generator:
         if changed and not behind:
             behind = [os.path.basename(path)]
         changed = changed or bool(behind)
+        if not changed and not force and view.projection is not None:
+            when = _age(doc, doc.hashes.get(parts_key, ""))
+            later = written_after(path, when) if when is not None else []
+            if known == stamp and os.path.basename(path) in later:
+                later.remove(os.path.basename(path))    # the same as ever
+            later += [n for n in lost if n not in later]
+            if later:
+                view.may_be_old = True
+                self._old_models.add(key)
+                report.maybe += [n for n in later if n not in report.maybe]
+                report.lost += [n for n in lost if n not in report.lost]
 
         if view.projection is not None and not force and not changed:
             report.cached += 1

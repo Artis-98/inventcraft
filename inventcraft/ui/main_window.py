@@ -5594,16 +5594,21 @@ class MainWindow(QtWidgets.QMainWindow):
         entry = self.session.active
         stale = (entry is not None and not entry.is_part
                  and self.session.is_stale(entry))
-        self.qat_update.setEnabled(stale)
+        self.qat_update.setEnabled(
+            stale or bool(entry is not None and entry.maybe))
         names = ", ".join(self._behind_names(entry)) if stale else ""
+        maybe = ", ".join(entry.maybe) if entry is not None \
+            and entry.doc_type == fileformat.DRAWING and not stale else ""
         self.qat_update.setToolTip(
             "Local Update - bring %s up to date with %s" % (
                 entry.label if entry else "this document", names)
             if stale else
+            "Local Update - may be out of date: %s" % maybe if maybe else
             "Local Update - nothing has changed in the parts this uses")
         unsaved = self.session.unsaved_models(entry) if entry else []
         self.status_update.setText(
             "Out of date: %s" % names if stale else
+            "May be out of date: %s" % maybe if maybe else
             "Not saved, so not in this drawing: %s" % ", ".join(unsaved)
             if unsaved else "")
 
@@ -5619,7 +5624,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for name in ([e.label for e in self.session.stale_sources(entry)]
                      + [os.path.basename(p)
                         for p in self.session.changed_on_disk(entry)]
-                     + list(entry.behind)):
+                     + list(entry.behind) + list(entry.maybe)):
             found.setdefault(name.lower(), name)
         return sorted(found.values())
 

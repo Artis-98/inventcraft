@@ -1,6 +1,9 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"This drawing may be out of date. Saved after it: %s": "Este desenho pode estar desatualizado. Salvo depois dele: %s",
+"May be out of date: %s": "Pode estar desatualizado: %s",
+"Local Update - may be out of date: %s": "Atualização local - pode estar desatualizado: %s",
 "Not found: %s. Drawn again, the views lose the lines of it.": "Não encontrado: %s. Ao desenhar de novo, as vistas perdem as linhas dele.",
 "Out of date": "Desatualizado",
 "This drawing is out of date: %s": "Este desenho está desatualizado: %s",

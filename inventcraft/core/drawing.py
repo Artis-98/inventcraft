@@ -3146,6 +3146,8 @@ class DrawingDocument:
 
         base = os.path.dirname(os.path.abspath(
             fileformat.ensure_extension(path, self.doc_type)))
+        from .views import note_age
+        note_age(self)
         self._rebase(base)
 
         written = fileformat.write(
@@ -3349,6 +3351,9 @@ class DrawingReport:
     # that are not there any more
     behind: List[str] = field(default_factory=list)
     lost: List[str] = field(default_factory=list)
+    # for a drawing from before 0.6.9, which cannot tell: the files written
+    # after it
+    maybe: List[str] = field(default_factory=list)
     missing: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     duration: float = 0.0

@@ -84,6 +84,23 @@ for what in ("drawing_export", "drawing_render"):
           any("Block.icpart" in w and "not saved" in w
               for w in out.get("warnings", [])), out.get("warnings"))
 
+from inventcraft.core.drawing import DrawingDocument                     # noqa: E402
+
+OLD = os.path.join(WORK, "Old.icdraw")
+drawing = DrawingDocument.load(SHEET)
+drawing.hashes = {k: v for k, v in drawing.hashes.items()
+                  if not k.startswith("files|")}
+drawing.path = ""
+drawing.save(OLD)
+os.utime(OLD, (1.6e9, 1.6e9))
+earlier = InProcessHost()
+sheet = earlier.call("open_document", {"path": OLD})["doc"]
+out = export(earlier, sheet)
+check("one from before 0.6.9 with files written after it is drawn again",
+      out.get("refreshed_views", 0) >= 1, out)
+out = export(earlier, sheet)
+check("once", "refreshed_views" not in out, out)
+
 os.rename(PLATE, PLATE + "_")
 gone = InProcessHost()
 sheet = gone.call("open_document", {"path": SHEET})["doc"]

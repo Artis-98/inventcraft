@@ -224,11 +224,60 @@ OLD = os.path.join(COPY, "Old.icdraw")
 drawing = type(entry.document).load(os.path.join(COPY, "Two.icdraw"))
 drawing.hashes = {k: v for k, v in drawing.hashes.items()
                   if not k.startswith("files|")}
+drawing.path = ""
 drawing.save(OLD)
+SECOND = os.path.join(COPY, "Second.icdraw")
+shutil.copy(OLD, SECOND)
 entry = opened(OLD)
 check("opens as it did, with no word", not win.session.is_stale(entry)
       and not entry.modified and not says()[1], says())
 close_all()
+
+
+def later(path, seconds=60):
+    stamp = time.time() + seconds
+    os.utime(path, (stamp, stamp))
+
+
+inner_block = os.path.join(COPY, "Block.icpart")
+later(inner_block)
+entry = opened(OLD)
+check("a part written after it: it may be out of date, and says so",
+      says()[1] == "May be out of date: Block.icpart"
+      and win.qat_update.isEnabled() and not entry.modified
+      and not win.session.is_stale(entry), says())
+found = win.drawing_ui.behind()
+check("which is asked before it goes out", found == (
+    [], [], [], ["Block.icpart"]), found)
+win.drawing.modified = True
+win.save_document()
+later(OLD, 120)
+close_all()
+entry = opened(OLD)
+check("saved without an update it still may be",
+      "Block.icpart" in says()[1], says())
+win.drawing_ui.create_views({"path": os.path.join(COPY, "Two.icasm"),
+                             "scale": 1.0, "name": "More"},
+                            d, u, 220.0, 60.0, [])
+win.drawing_ui.rebuild()
+win._sync_update_button()
+check("also with another view placed", "Block.icpart" in says()[1], says())
+win.local_update()
+settle()
+check("one Update and it is level", not says()[1]
+      and not win.qat_update.isEnabled(), says())
+win.save_document()
+close_all()
+entry = opened(OLD)
+check("saved so, it knows from then on", not says()[1], says())
+close_all()
+os.rename(inner_block, inner_block + "_")
+entry = opened(SECOND)
+check("a part gone from one that cannot tell is named, the lines stay",
+      entry.lost == ["Block.icpart"] and "Block.icpart" in says()[1]
+      and width() == 150.0, (entry.lost, says(), width()))
+close_all()
+os.rename(inner_block + "_", inner_block)
 
 print("a part that is gone")
 os.rename(os.path.join(COPY, "Block.icpart"),
