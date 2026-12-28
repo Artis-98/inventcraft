@@ -399,6 +399,30 @@ class _HoldInput(QtCore.QObject):
             return event.button() == QtCore.Qt.LeftButton
         return True
 
+class StatusLabel(QtWidgets.QLabel):
+    """The status bar's words.  The colour of a warning goes with the
+    warning: a later message that asks for none does not keep it."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self._said = 0          # messages since the colour was set
+        self._over = False      # that message had its turn
+
+    def setStyleSheet(self, style: str) -> None:
+        self._said, self._over = 0, False
+        super().setStyleSheet(style)
+
+    def setText(self, text: str) -> None:
+        if self._over and self.styleSheet():
+            self.setStyleSheet("")
+        self._said += 1
+        super().setText(text)
+        QtCore.QTimer.singleShot(0, self._turn_over)
+
+    def _turn_over(self) -> None:
+        self._over = self._said > 0
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -3258,7 +3282,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _build_status_bar(self) -> None:
         bar = self.statusBar()
-        self.status_message = QtWidgets.QLabel("Ready")
+        self.status_message = StatusLabel("Ready")
         i18n.translated_label(self.status_message)
         bar.addWidget(self.status_message, 0)
         self._watch_system_theme()

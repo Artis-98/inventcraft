@@ -403,7 +403,7 @@ def translated_label(label: QtWidgets.QLabel) -> None:
     status bar's, translated each time it is set."""
     if not _table and _misses is None:
         return
-    put = QtWidgets.QLabel.setText
+    put = type(label).setText
 
     def set_text(text, label=label, put=put):
         put(label, tr(text))
