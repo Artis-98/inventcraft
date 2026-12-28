@@ -262,6 +262,7 @@ class RuledFeature(SurfaceStep):
     axis: str = "Z"
     flip: bool = False
     body_name: str = ""
+    whole: bool = True
 
     TEXTS = (("distance", "10"), ("angle", "0"))
     CHOICES = (("kind", RULED_KINDS),)
@@ -280,7 +281,7 @@ class RuledFeature(SurfaceStep):
         size = self.size(ctx, "distance", "distance")
         lean = self.size(ctx, "angle", "angle", above=False)
         made = [surfaces.ruled(held.shape, mine, size, self.kind, lean, way,
-                               self.flip)
+                               self.flip, whole=self.whole)
                 for held, mine in self.owners(ctx, picked)]
         ctx.add_quilt(surfaces.quilt(made), self.body_name)
 

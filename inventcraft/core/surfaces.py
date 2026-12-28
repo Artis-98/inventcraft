@@ -392,10 +392,12 @@ KINDS = ("normal", "tangent", "vector")
 def ruled(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
           distance: float, kind: str = "normal", angle: float = 0.0,
           vector: Sequence[float] = (0, 0, 1), flip: bool = False,
-          faces: Sequence[Any] = ()) -> TopoDS_Shape:
+          faces: Sequence[Any] = (), whole: bool = True) -> TopoDS_Shape:
     """Ruled surface: straight out from edges by a distance,
     square to the face beside each one, in line with it, or along a
-    vector, turned about the edge by an angle in degrees."""
+    vector, turned about the edge by an angle in degrees.  ``whole`` False
+    is as it was up to 0.6.8, for the files made with it: each edge went
+    from the first face beside it, whichever that was."""
     if kind not in KINDS:
         raise KernelError("a ruled surface is normal, tangent or vector, "
                           "not %r" % kind)
@@ -403,6 +405,8 @@ def ruled(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
         raise KernelError("the distance must be more than nothing")
     runs = []
     faces = list(faces) + [None] * (len(edges) - len(faces))
+    if whole and kind != "vector":
+        faces = _one_side(shape, edges, faces)
     for edge, face in zip(edges, faces):
         edge = TopoDS.Edge_s(edge)
         beside = faces_of_edge(shape, edge)
@@ -454,6 +458,27 @@ def ruled(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
             raise KernelError("no ruled surface goes along that edge")
         out.append(face)
     return quilt(out, 1e-4)
+
+
+def _one_side(shape, edges, faces) -> List[Any]:
+    """The face each edge goes from, where none was said.  The first one
+    beside it, which on a rounded block is the lid for some edges of its
+    rim and the wall for others: then all go from the face they share, not
+    half of them up and half of them sideways."""
+    loose = [i for i, f in enumerate(faces) if f is None]
+    beside = {i: faces_of_edge(shape, TopoDS.Edge_s(edges[i]))
+              for i in loose}
+    if len(loose) < 2 or not all(beside.values()):
+        return faces
+    shared = [f for f in beside[loose[0]]
+              if all(any(f.IsSame(g) for g in beside[i]) for i in loose)]
+    if len(shared) != 1:
+        return faces
+    first = [beside[i][0].IsSame(shared[0]) for i in loose]
+    if any(first) and not all(first):
+        faces = [shared[0] if i in beside else f
+                 for i, f in enumerate(faces)]
+    return faces
 
 
 def _backwards(edge, points) -> bool:
