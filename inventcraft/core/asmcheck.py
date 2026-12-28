@@ -479,7 +479,8 @@ def sweep(doc, constraint_id: int, start: float, end: float,
 
 
 def _g(v: float) -> str:
-    return "%.4g" % v
+    """A length or angle in four figures, a rounding error as nought."""
+    return "%.4g" % (v if abs(v) >= 5e-7 else 0.0)
 
 
 # --------------------------------------------------------- 96: play
@@ -600,7 +601,7 @@ def play(doc) -> Report:
             through = _turn_axis(got[3], got[4], axis, got[2]) \
                 if len(got) > 3 else tuple(got[2])
             words.append("turns about %s through (%s)" % (
-                _axis_name(axis), ", ".join("%.4g" % c for c in through)))
+                _axis_name(axis), ", ".join(_g(c) for c in through)))
         dof = trans.shape[1] + rot.shape[1]
         details[names.get(oid, str(oid))] = {"dof": dof, "motions": words}
         if dof == 0:
@@ -1281,7 +1282,7 @@ def tip_over(doc, down: Any = "-Z", tolerance: float = 0.2) -> Report:
                         "cog_height": h})
     report.add("note", "Mass %.4g g, centre of gravity at (%s), %.4g mm "
                "above what it stands on" % (
-                   mass, ", ".join("%.4g" % c for c in cog), h),
+                   mass, ", ".join(_g(c) for c in cog), h),
                at=tuple(cog), value=mass)
     if len(hull) < 3:
         report.add("fault", "It stands on a point or an edge: it will "
