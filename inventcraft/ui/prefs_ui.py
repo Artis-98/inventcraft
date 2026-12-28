@@ -488,6 +488,13 @@ class PreferencesDialog(QtWidgets.QDialog):
             "marked in the tree.")
         self.marks_box.setChecked(self.prefs.click_marks_feature)
         form.addRow("A click on a face", self.marks_box)
+        self.opening_box = QtWidgets.QCheckBox(
+            "An angle between two faces says how far open they are")
+        self.opening_box.setToolTip(
+            "Two faces that look at each other, 25 degrees open, read 25. "
+            "Off: 155, the angle between the ways they look, as in Inventor.")
+        self.opening_box.setChecked(self.prefs.angle_as_opening)
+        form.addRow("Assembly", self.opening_box)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -1022,6 +1029,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.ask_leaving_sketch = self.ask_leaving_box.isChecked()
         self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
         self.prefs.dimension_to_edges = self.edge_dims_box.isChecked()
+        self.prefs.angle_as_opening = self.opening_box.isChecked()
         self.prefs.keys_last_variant = self.last_variant_box.isChecked()
         self.prefs.outlines_all = self.outlines_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0

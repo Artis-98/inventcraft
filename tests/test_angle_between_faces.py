@@ -92,6 +92,29 @@ def shown(d):
     return round(float(d.offset.text()), 3)
 
 
+print("as it comes, Inventor's way")
+from inventcraft.core import prefs                                  # noqa: E402
+
+check("off until it is asked for", not prefs.prefs().angle_as_opening)
+d = begin(False, 25.0)
+check("the field says 155", shown(d) == 155.0, d.offset.text())
+d.offset.set_text("140")
+QTest.qWait(50)
+check("140 is 140", abs(between() - 140.0) < 1e-3, between())
+check("and kept so", d.constraint.offset == "140", d.constraint.offset)
+d.offset.set_text("180 - (40)")
+d.commit()
+QTest.qWait(100)
+held = win.assembly.constraints[-1]
+check("what is typed is listed as typed", "180 - (40)" in held.summary(),
+      held.summary())
+ui.edit_constraint(held.id)
+QTest.qWait(100)
+check("and read as typed", ui.dialog.offset.text() == "180 - (40)",
+      ui.dialog.offset.text())
+ui.dialog.cancel()
+prefs.prefs().angle_as_opening = True
+
 print("faces that look at each other")
 d = begin(False, 25.0)
 check("it is an angle", d.constraint.kind == c3.ANGLE, d.constraint.kind)

@@ -298,7 +298,7 @@ class PlaceDialog(ConstraintDialog):
             else DIRECTED if c.style in ANGLES else VECTOR)
         self.own_axis = self._turns() == DIRECTED
         gapped = self.style in ("profile", "hinge")
-        said = c3.opening(c.offset) if self.style in ANGLES else None
+        said = c3.opening_said(c.offset) if self.style in ANGLES else None
         self.opens = said is not None
         self.offset.set_text(said if self.opens else
                              (c.gap if gapped else c.offset) or "0")
@@ -781,7 +781,8 @@ class PlaceDialog(ConstraintDialog):
     own_axis = False
 
     # two flat faces that look at each other: the fields say how far open
-    # they are, 25 and not the 155 between the ways they look
+    # they are, 25 and not the 155 between the ways they look, where
+    # Preferences has it so
     opens = False
 
     def _angle_shown(self) -> float:
@@ -807,7 +808,9 @@ class PlaceDialog(ConstraintDialog):
             c.about = asmtools.turn_axis(self.doc, c) if self.own_axis \
                 else None
             faces = [self.doc.world_frame(t) for t in (c.a, c.b)]
-            self.opens = self._turns() != VECTOR and all(
+            from ..core import prefs
+            self.opens = prefs.prefs().angle_as_opening \
+                and self._turns() != VECTOR and all(
                 f is not None and f.kind == c3.PLANE for f in faces) \
                 and (self._angle_now() or 0.0) > 90.0 + 1e-6
             now = self._angle_shown()

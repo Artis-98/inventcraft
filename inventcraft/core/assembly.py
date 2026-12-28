@@ -388,7 +388,7 @@ class AssemblyConstraint:
             return "%s%s" % (KIND_LABELS.get(self.kind, self.kind),
                              "  (opposed)" if self.flip else "")
         return "%s  %s %s%s" % (KIND_LABELS.get(self.kind, self.kind),
-                                constraints3d.opening(self.offset)
+                                constraints3d.opening_said(self.offset)
                                 or self.offset or "0", unit,
                                 "  (one way round)" if self.about and
                                 self.kind == constraints3d.ANGLE else

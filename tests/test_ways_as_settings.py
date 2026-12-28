@@ -30,7 +30,8 @@ def check(name, cond, extra=""):
 WAYS = {"outlines_all": "outlines_box",
         "click_marks_feature": "marks_box",
         "keys_last_variant": "last_variant_box",
-        "dimension_to_edges": "edge_dims_box"}
+        "dimension_to_edges": "edge_dims_box",
+        "angle_as_opening": "opening_box"}
 
 tables = {}
 for path in glob.glob(os.path.join(ROOT, "inventcraft", "ui", "assets",

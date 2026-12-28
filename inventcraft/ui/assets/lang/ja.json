@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"An angle between two faces says how far open they are": "2 つの面の角度を、開いている量で表す",
+"Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "向かい合う 2 つの面が 25 度開いていると 25 と表示します。オフ: Inventor と同じく、面の向きの間の角度 155 を表示します。",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s はアセンブリで変更された後に別の場所で保存されました。アセンブリでの変更は保存されていません。現在のファイルを開いて変更を破棄しますか?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s はアセンブリで変更された後に別の場所で保存されました。上書きしますか?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "このスケッチから見ると、そのエッジは線でも円でもありません。別のものを選んでください。",

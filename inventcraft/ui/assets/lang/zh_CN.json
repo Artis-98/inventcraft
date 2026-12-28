@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+"An angle between two faces says how far open they are": "两个面之间的角度表示它们张开了多少",
+"Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "两个相对的面张开 25 度时显示 25。关闭：显示 155，即两个面朝向之间的角度，与 Inventor 相同。",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s 在装配中更改后又在别处保存过，而这些更改尚未保存。是否打开当前文件并放弃这些更改？",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s 在装配中更改后又在别处保存过。是否覆盖？",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "从此草图看，该边不是直线也不是圆。请选择其他边。",

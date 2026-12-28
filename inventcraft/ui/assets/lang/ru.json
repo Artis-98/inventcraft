@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+"An angle between two faces says how far open they are": "Угол между двумя гранями показывает, насколько они раскрыты",
+"Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Две обращённые друг к другу грани, раскрытые на 25 градусов, показывают 25. Выключено: 155, угол между направлениями, куда они обращены, как в Inventor.",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s был сохранён в другом месте после изменения в сборке, и эти изменения не сохранены. Открыть файл в текущем виде и отбросить их?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s был сохранён в другом месте после изменения в сборке. Перезаписать его?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "С этого эскиза эта кромка не линия и не окружность. Выберите другую.",

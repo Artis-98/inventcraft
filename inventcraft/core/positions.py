@@ -165,7 +165,7 @@ def summary(c) -> str:
     if c.style in LIMITED or c.loose and (c.low or c.high) \
             and c.style in ("coincident", "distance", "angle"):
         low, high = c.low, c.high
-        if c.kind == c3.ANGLE and c3.opening(c.offset) is not None:
+        if c.kind == c3.ANGLE and c3.opening_said(c.offset) is not None:
             # how far open: the most between the ways they look is the least
             low, high = [t and (c3.opening(t) or c3.from_opening(t))
                          for t in (high, low)]
@@ -173,7 +173,7 @@ def summary(c) -> str:
     if c.style == "distance" or c.style == "coincident" and spaced(c):
         return "%s  %s mm" % (label, c.offset or "0")
     if c.style == "angle":
-        return "%s  %s deg" % (label, c3.opening(c.offset)
+        return "%s  %s deg" % (label, c3.opening_said(c.offset)
                                or c.offset or "0")
     return label
 

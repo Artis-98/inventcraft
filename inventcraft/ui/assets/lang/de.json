@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+"An angle between two faces says how far open they are": "Ein Winkel zwischen zwei Flächen gibt an, wie weit sie offen sind",
+"Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Zwei einander zugewandte Flächen, 25 Grad offen, zeigen 25. Aus: 155, der Winkel zwischen ihren Blickrichtungen, wie in Inventor.",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s wurde anderswo gespeichert, nachdem es in der Baugruppe geändert wurde, und diese Änderungen sind nicht gespeichert. Die Datei im jetzigen Stand öffnen und sie verwerfen?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s wurde anderswo gespeichert, nachdem es in der Baugruppe geändert wurde. Überschreiben?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "Von dieser Skizze aus ist diese Kante weder Linie noch Kreis. Eine andere wählen.",

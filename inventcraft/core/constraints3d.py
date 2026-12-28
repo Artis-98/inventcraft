@@ -163,6 +163,13 @@ def opening(text: str) -> Optional[str]:
     return inner if depth == 0 else None
 
 
+def opening_said(text: str) -> Optional[str]:
+    """``opening``, where Preferences has angles read so; None where they
+    read as Inventor's, between the ways the faces look."""
+    from . import prefs
+    return opening(text) if prefs.prefs().angle_as_opening else None
+
+
 KIND_UNITS = {ANGLE: "deg", HINGE: "deg", RIGID: "deg"}
 
 
