@@ -121,6 +121,57 @@ check("Local Update draws it from the edit",
 check("and says so", "Updated" in win.status_message.text(),
       win.status_message.text())
 
+print("a drawing made of a part that has been worked on in its tab")
+win.new_drawing(prompt=False)
+settle(300)
+win.drawing.path = os.path.join(WORK, "Second.icdraw")
+win.save_document()
+win.activate(block_entry)
+settle(200)
+win.document.features[0].a = "60"
+win.document.modified = True
+win.rebuild()
+settle(200)
+second = win.session.by_path(os.path.join(WORK, "Second.icdraw"))
+win.activate(second)
+settle(200)
+view = ui.create_views({"path": BLOCK, "scale": 1.0, "name": "Front"},
+                       d, u, 120.0, 150.0, [])
+settle(200)
+check("its view shows the part as it is",
+      abs(view.projection.width - 60.0) < 0.01, view.projection.width)
+check("so it is not out of date", not win.session.is_stale(second)
+      and not win.qat_update.isEnabled()
+      and not win.status_update.text(), win.status_update.text())
+check("the first drawing, not drawn since, is",
+      win.session.is_stale(drawing_entry))
+ui.create_views({"path": BLOCK, "scale": 1.0, "name": "Again"},
+                d, u, 220.0, 150.0, [])
+win.activate(block_entry)
+settle(200)
+win.activate(second)
+settle(200)
+check("nor after going to the part and back",
+      not win.session.is_stale(second) and not win.status_update.text())
+win.activate(block_entry)
+settle(200)
+win.document.features[0].a = "55"
+win.document.modified = True
+win.rebuild()
+settle(200)
+check("changed again, both are", win.session.is_stale(second)
+      and win.session.is_stale(drawing_entry))
+win.activate(second)
+settle(300)
+ui.refine_now(120)
+check("and the sheet takes it", not win.session.is_stale(second) and abs(
+    win.drawing.active().views[0].projection.width - 55.0) < 0.01)
+second.document.modified = False
+win.close_key(second.key)
+win.activate(drawing_entry)
+settle(300)
+ui.refine_now(120)
+
 print("Update with nothing changed keeps the lines")
 lines = view.projection
 ui.update_views()

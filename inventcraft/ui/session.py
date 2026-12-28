@@ -328,15 +328,31 @@ class Session:
 
     # ---------------------------------------------------------- staleness
 
+    def record_new_sources(self, entry: OpenDocument) -> None:
+        """A sheet draws an open part as it is now, published or not: what
+        its first view of one was drawn from is what it has seen."""
+        for path in entry.references:
+            key = os.path.normcase(path)
+            source = self.by_path(path)
+            if source is not None and source.is_part \
+                    and key not in entry.sources:
+                entry.sources[key] = source.revision
+
     def record_sources(self, entry: OpenDocument) -> None:
         """Remember which revision of each referenced part this was built
         on, and for a file not open here, when it was last written."""
+        before = entry.sources
         entry.sources = {}
         entry.on_disk = {}
         for path in entry.references:
             source = self.by_path(path)
             if source is not None:
-                entry.sources[os.path.normcase(path)] = source.published
+                key = os.path.normcase(path)
+                # a sheet that was drawn from it as it is now stays level
+                entry.sources[key] = source.revision \
+                    if entry.doc_type == fileformat.DRAWING \
+                    and before.get(key) == source.revision \
+                    else source.published
             else:
                 try:
                     entry.on_disk[os.path.normcase(path)] = \
@@ -368,10 +384,13 @@ class Session:
             source = self.by_path(path)
             if source is None or not source.is_part:
                 continue
+            seen = entry.sources.get(os.path.normcase(path))
+            if entry.doc_type == fileformat.DRAWING \
+                    and seen == source.revision:
+                continue
             if source.revision != source.published:
                 out.append(source)
                 continue
-            seen = entry.sources.get(os.path.normcase(path))
             if seen is not None and seen != source.published:
                 out.append(source)
         return out
