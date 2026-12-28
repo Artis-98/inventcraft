@@ -706,9 +706,11 @@ def trim(shape: TopoDS_Shape, tool: TopoDS_Shape, flip: bool = False,
 
 
 def extend(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
-           distance: float) -> TopoDS_Shape:
+           distance: float, whole: bool = True) -> TopoDS_Shape:
     """Extend: a surface made longer past its open
-    edges, on the surface it is when it can go on, else straight on."""
+    edges, on the surface it is when it can go on, else straight on.
+    ``whole`` False is as it was up to 0.6.8, for the files made with it:
+    an edge that could not grow stayed as it was, and nobody was told."""
     if distance <= 1e-9:
         raise KernelError("the distance must be more than nothing")
     open_ = free_edges(shape)
@@ -725,18 +727,47 @@ def extend(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
         if side is None:
             strips.append((edge, face))
         else:
-            grown.setdefault(at, []).append(side)
+            grown.setdefault(at, {})[side] = edge
     out = []
     for i, face in enumerate(faces):
-        out.append(_grown(face, grown[i], distance) if i in grown else face)
+        if i not in grown:
+            out.append(face)
+        elif whole and BRepAdaptor_Surface(TopoDS.Face_s(face)).GetType() == \
+                GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion:
+            out.append(face)
+            out += _run_on(face, grown[i], distance)
+        else:
+            out.append(_grown(face, list(grown[i]), distance, whole))
     if strips:
         out.append(ruled(shape, [e for e, _f in strips], distance,
                          "tangent", faces=[f for _e, f in strips]))
     sewn = quilt(out, 1e-4)
     try:
-        return quilt([kernel.unify(sewn)])
+        made = quilt([kernel.unify(sewn)])
     except (KernelError, AttributeError):
-        return sewn
+        made = sewn
+    if whole:
+        left = _still_open(made, edges)
+        if left:
+            raise KernelError("%d of the edges cannot be extended" % left)
+    return made
+
+
+def _still_open(shape, edges) -> int:
+    """How many of these edges are open edges yet, where they were."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    rim = kernel.compound(free_edges(shape))
+    count = 0
+    for edge in edges:
+        spots, _straight = _along(TopoDS.Edge_s(edge))
+        middle = (spots[0][0] + spots[1][0]) / 2 if len(spots) == 2 \
+            else spots[len(spots) // 2][0]
+        near = BRepExtrema_DistShapeShape(
+            BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, middle))).Vertex(),
+            rim)
+        count += near.IsDone() and near.Value() < 1e-6
+    return count
 
 
 def _natural_side(face, edge) -> Optional[int]:
@@ -774,7 +805,39 @@ def _natural_side(face, edge) -> Optional[int]:
     return found
 
 
-def _grown(face, sides, distance: float):
+def _run_on(face, sides, distance: float) -> List[Any]:
+    """What an extruded curve is made longer by, straight on past each of
+    ``sides`` ({side: edge}), and the corner between two that meet.  Growing
+    the face itself gave it back as it was."""
+    from OCP.BRepTools import BRepTools
+    face = TopoDS.Face_s(face)
+    bounds = BRepTools.UVBounds_s(face)
+    skin = BRepAdaptor_Surface(face)
+    ways, out = {}, []
+    for side, edge in sides.items():
+        uv = [(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2]
+        uv[side // 2] = bounds[side]
+        du, dv = gp_Vec(), gp_Vec()
+        skin.D1(uv[0], uv[1], gp_Pnt(), du, dv)
+        way = (du, dv)[side // 2]
+        if way.Magnitude() < 1e-12:
+            raise KernelError("the surface has no direction to go on in "
+                              "there")
+        way.Normalize()
+        way.Multiply(distance if side % 2 else -distance)
+        ways[side] = way
+        out.append(BRepPrimAPI_MakePrism(edge, way).Shape())
+    for a in (0, 1):
+        for b in (2, 3):
+            if a in ways and b in ways:
+                p = skin.Value(bounds[a], bounds[b])
+                side = BRepBuilderAPI_MakeEdge(
+                    p, p.Translated(ways[a])).Edge()
+                out.append(BRepPrimAPI_MakePrism(side, ways[b]).Shape())
+    return out
+
+
+def _grown(face, sides, distance: float, whole: bool = True):
     from OCP.BRepLib import BRepLib
     from OCP.TopoDS import TopoDS_Face
     out = TopoDS_Face()
@@ -782,19 +845,49 @@ def _grown(face, sides, distance: float):
                          0 in sides, 1 in sides, 2 in sides, 3 in sides, out)
     if out.IsNull():
         raise KernelError("the surface cannot be extended there")
+    if whole:
+        out = _past_zero(TopoDS.Face_s(face), out, sides, distance)
     if out.Orientation() != face.Orientation():
         out = TopoDS.Face_s(out.Oriented(face.Orientation()))
     return out
 
 
+def _past_zero(face, out, sides, distance: float):
+    """A round face grown as far on the sides that stayed where they were:
+    one that starts at the surface's own zero angle does not go below it by
+    itself, though the surface goes round."""
+    from OCP.BRepTools import BRepTools
+    skin = BRepAdaptor_Surface(face)
+    was, now = BRepTools.UVBounds_s(face), list(BRepTools.UVBounds_s(out))
+    turns = (skin.IsUPeriodic(), skin.IsVPeriodic())
+    again = False
+    for side in sides:
+        way = side // 2
+        if abs(now[side] - was[side]) > 1e-9 or not turns[way]:
+            continue
+        step = (skin.VResolution if way else skin.UResolution)(distance)
+        full = skin.VPeriod() if way else skin.UPeriod()
+        room = full - (now[2 * way + 1] - now[2 * way])
+        if room < 1e-9:
+            continue
+        now[side] += min(step, room) * (1 if side % 2 else -1)
+        again = True
+    if not again:
+        return out
+    made = BRepBuilderAPI_MakeFace(BRep_Tool.Surface_s(face), *now, 1e-7)
+    if not made.IsDone():
+        raise KernelError("the surface cannot be extended there")
+    return made.Face()
+
+
 def extend_to(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
-              tool: TopoDS_Shape) -> TopoDS_Shape:
+              tool: TopoDS_Shape, whole: bool = True) -> TopoDS_Shape:
     """A surface run on past its edges until it meets a plane or another
     surface, and cut off there."""
     a, b = kernel.bounding_box(shape), kernel.bounding_box(tool)
     lo = [min(a[i], b[i]) for i in range(3)]
     hi = [max(a[i + 3], b[i + 3]) for i in range(3)]
-    grown = extend(shape, edges, max(math.dist(lo, hi), 1.0))
+    grown = extend(shape, edges, max(math.dist(lo, hi), 1.0), whole)
     middle = inside_point(faces_of_edge(shape, edges[0])[0])
     pieces = kernel.explore(split(grown, [tool]), TopAbs_FACE)
     if len(pieces) <= len(kernel.faces(grown)):
