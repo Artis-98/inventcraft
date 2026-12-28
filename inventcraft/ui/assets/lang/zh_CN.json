@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "找不到：%s。重新绘制后，视图将失去它的线条。",
 "Out of date": "已过期",
 "This drawing is out of date: %s": "此工程图已过期：%s",
 "Not found: %s. The drawing keeps the lines it has.": "找不到：%s。工程图保留现有线条。",

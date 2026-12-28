@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "Не найдено: %s. При перерисовке его линии исчезнут с видов.",
 "Out of date": "Устарело",
 "This drawing is out of date: %s": "Этот чертёж устарел: %s",
 "Not found: %s. The drawing keeps the lines it has.": "Не найдено: %s. На чертеже остаются прежние линии.",

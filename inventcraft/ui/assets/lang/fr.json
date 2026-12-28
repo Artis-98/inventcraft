@@ -1,6 +1,7 @@
 {
 "name": "Français",
 "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "Introuvable : %s. Redessinées, les vues perdront ses lignes.",
 "Out of date": "Pas à jour",
 "This drawing is out of date: %s": "Ce dessin n'est plus à jour : %s",
 "Not found: %s. The drawing keeps the lines it has.": "Introuvable : %s. Le dessin garde ses lignes actuelles.",

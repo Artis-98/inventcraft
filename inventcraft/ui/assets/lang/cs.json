@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "Nenalezeno: %s. Po novém vykreslení pohledy ztratí jeho čáry.",
 "Out of date": "Neaktuální",
 "This drawing is out of date: %s": "Tento výkres není aktuální: %s",
 "Not found: %s. The drawing keeps the lines it has.": "Nenalezeno: %s. Výkres si ponechá současné čáry.",

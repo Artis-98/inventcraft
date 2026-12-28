@@ -336,6 +336,34 @@ os.rename(inner + "_", inner)
 entry = opened(sheet)
 check("there again: nothing to say", not says()[1] and not entry.lost,
       says())
+os.rename(inner, inner + "_")
+ui = win.drawing_ui
+asked = []
+ui._ask_without = lambda lost: asked.append(lost) or False
+for name, press in (
+        ("the lightning bolt", win.local_update),
+        ("Update on the ribbon", win.drawing_update_button.click),
+        ("Update on a view", lambda: ui.update_view(
+            win.drawing.active().views[0].id)),
+        ("everything open brought up to date", win.update_links)):
+    del asked[:]
+    press()
+    settle()
+    check("%s asks before the lines go" % name,
+          asked == [["Inner.icasm"]] and width() == long, (asked, width()))
+win.activate(None)
+win.activate(entry)
+settle()
+check("coming back to the tab they stay as well, and it says so",
+      width() == long and "Inner.icasm" in says()[1], (width(), says()))
+ui._ask_without = lambda lost: True
+win.drawing_update_button.click()
+settle()
+check("told to, it is drawn without", width() == 40.0, width())
+del ui._ask_without
+del asked[:]
+check("and that is what the drawing is now", not ui.generator.gone(
+    win.drawing), ui.generator.gone(win.drawing))
 close_all()
 
 print("what is drawn from a tab and not saved")
@@ -425,17 +453,31 @@ check("it named the part", len(SAID) == 1 and "Block.icpart" in SAID[0][0]
 check("Go on writes it as it is", exported("Go on") and width() == 65.0)
 printed = []
 from inventcraft.ui import drawing_ui as dui                             # noqa: E402
-real_dialog = dui.QtPrintSupport.QPrintDialog
-dui.QtPrintSupport.QPrintDialog = lambda *a: type(
-    "Dialog", (), {"exec": lambda self: printed.append(1) or
-                   QtWidgets.QDialog.Rejected})()
+
+
+class NoPrinter:
+    """Nothing here asks the computer for its printers."""
+    HighResolution = 0
+
+    def __init__(self, *_a):
+        pass
+
+    def setPageSize(self, *_a):
+        pass
+
+    setPageMargins = setPageSize
+
+
+dui.QtPrintSupport = type("NoPrinting", (), {
+    "QPrinter": NoPrinter, "QPrintDialog": lambda *a: type(
+        "Dialog", (), {"exec": lambda self: printed.append(1) or
+                       QtWidgets.QDialog.Rejected})()})
 pressing("Cancel")
 ui.print_drawing()
 check("printing asks too", len(SAID) == 1 and not printed, (SAID, printed))
 pressing("Go on")
 ui.print_drawing()
 check("and goes on when told", len(SAID) == 1 and printed == [1])
-dui.QtPrintSupport.QPrintDialog = real_dialog
 check("Update draws it first", exported("Update") and width() == 75.0,
       width())
 close_all()

@@ -1,6 +1,7 @@
 {
 "name": "Deutsch",
 "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "Nicht gefunden: %s. Neu gezeichnet verlieren die Ansichten dessen Linien.",
 "Out of date": "Veraltet",
 "This drawing is out of date: %s": "Diese Zeichnung ist veraltet: %s",
 "Not found: %s. The drawing keeps the lines it has.": "Nicht gefunden: %s. Die Zeichnung behält ihre jetzigen Linien.",
