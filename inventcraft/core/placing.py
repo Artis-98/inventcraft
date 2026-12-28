@@ -302,8 +302,10 @@ def turned_over(start: Placement, asked) -> Placement:
                 or c.kind == c3.INSERT and a.axial and b.axial):
             continue
         way = np.asarray(at.apply_direction(a.direction), dtype=float)
-        want = np.asarray(b.direction, dtype=float) * (
-            1.0 if c.flip != (c.kind == c3.FLUSH) else -1.0)
+        # a mate and a flush have no other way round: what their flip says,
+        # left over from another kind, the solver does not look at either
+        along = c.kind == c3.FLUSH or c.kind == c3.INSERT and c.flip
+        want = np.asarray(b.direction, dtype=float) * (1.0 if along else -1.0)
         turn = None
         if way @ want < -1.0 + 1e-6:
             if first is None:
@@ -316,7 +318,7 @@ def turned_over(start: Placement, asked) -> Placement:
             else:
                 continue
             turn = c3.rotation_matrix(n * math.pi)
-        elif way @ want < 1.0 - 1e-12:
+        elif way @ want < 1.0 - 1e-9:
             if first is None:
                 n = np.cross(way, want)
                 angle = math.atan2(float(np.linalg.norm(n)), way @ want)
@@ -338,6 +340,59 @@ def turned_over(start: Placement, asked) -> Placement:
         if first is None:
             first = want
     return at
+
+
+def squared(placements: Dict[int, Placement], constraints, free) -> None:
+    """In an assembly: a part one constraint is all there is to hold, not
+    yet where that wants it, turned square before the rest is solved.  One
+    held by more, or in place already, is left as it is."""
+    held: Dict[int, int] = {}
+    for c in constraints:
+        for number in {c.occ_a, c.occ_b}:
+            held[number] = held.get(number, 0) + 1
+    loose = {n for n in free if held.get(n) == 1 and n in placements}
+    for c in constraints:
+        if c.occ_a == c.occ_b or c.occ_a not in placements \
+                or c.occ_b not in placements:
+            continue
+        # of two parts held by nothing else, the one picked first moves
+        if c.occ_a in loose:
+            moves, stays, own, other = c.occ_a, c.occ_b, c.frame_a, c.frame_b
+        elif c.occ_b in loose:
+            moves, stays, own, other = c.occ_b, c.occ_a, c.frame_b, c.frame_a
+        else:
+            continue
+        at = placements[stays]
+        there = replace(
+            other, origin=tuple(at.apply_point(other.origin)),
+            direction=tuple(at.apply_direction(other.direction)))
+        asked = replace(c, frame_a=own, frame_b=there)
+        put = turned_over(placements[moves], [asked])
+        # one that meets it, but for what an older solver left, has no turn
+        # to make: what a file says stays where it is
+        if abs(put.matrix() - placements[moves].matrix()).max() > 1e-3:
+            placements[moves] = _brought(put, asked)
+
+
+def _brought(put: Placement, c) -> Placement:
+    """Moved, without turning, the shortest way to where ``c`` is met: the
+    solver has nothing left to do, and leaves no hair of a turn behind."""
+    turned, still = put.matrix(), c3.rotation_matrix(np.zeros(3))
+    ao, ad, bo, bd = (np.asarray(v, dtype=float) for v in (
+        c.frame_a.origin, c.frame_a.direction,
+        c.frame_b.origin, c.frame_b.direction))
+
+    def off(at):
+        return np.asarray(c3._rows(c, turned @ ao + at, turned @ ad, bo, bd,
+                                   c3._turn(c, turned, still)), dtype=float)
+
+    at = np.asarray(put.position, dtype=float)
+    slopes = np.array([(off(at + step) - off(at - step)) / 2.0
+                       for step in np.eye(3)]).T
+    there = at - np.linalg.pinv(slopes, rcond=1e-9) @ off(at)
+    if abs(off(there)).max() > 1e-6:
+        return put
+    return Placement([float(v) for v in there], list(put.rotation))
 
 
 def settle(placement: Placement, start: Placement, asked) -> None:

@@ -1307,6 +1307,9 @@ class AssemblyDocument:
                 and not o.pattern and not o.weld and o.id not in led]
         copies = [o for o in self.active() if o.pattern and any(
             o.id in (c.occ_a, c.occ_b) for c in resolved)]
+        from .placing import squared
+        leading = {lead for lead, _pose in led.values()}
+        squared(placements, resolved, [i for i in free if i not in leading])
         for _turn in range(4):
             solved = constraints3d.solve(placements, resolved, free)
             for occurrence in self.active():
