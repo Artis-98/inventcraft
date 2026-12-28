@@ -1005,6 +1005,28 @@ class Generator:
         self._warmed = {}
         self.warm(doc, base_dir, fresh=True)
 
+    def gone(self, doc: DrawingDocument,
+             base_dir: Optional[str] = None) -> List[str]:
+        """The files the views were drawn from that are not there now:
+        drawn again, their lines would go."""
+        base = base_dir if base_dir is not None else doc.base_dir
+        out: List[str] = []
+        for path in self._model_paths(doc, base):
+            known = doc.hashes.get(files_key(path, base), "")
+            for name in files_since(known, files_now(path))[1]:
+                if name not in out:
+                    out.append(name)
+        for sheet in doc.live_sheets():
+            for view in sheet.views:
+                if view.kind == BASE and view.ref.path \
+                        and view.projection is not None \
+                        and not (view.ref.resolve(base) if base
+                                 else os.path.exists(view.ref.path)):
+                    name = view.ref.name or os.path.basename(view.ref.path)
+                    if name not in out:
+                        out.append(name)
+        return out
+
     def level(self, doc: DrawingDocument, unsaved=(),
               base_dir: Optional[str] = None) -> None:
         """What every view shows is what the files hold now: a part drawn

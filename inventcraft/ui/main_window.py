@@ -1802,7 +1802,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "update_views", "Update",
             "Redraw every view from the models as they are now")
         self.drawing_update_button.clicked.connect(
-            lambda: ui.update_views())
+            lambda: ui.update_pressed())
         panel = dmanage.add_panel("Styles and Standards")
         panel.add_small("styles_editor", "Styles Editor",
                         "The drawing's line and text styles: line widths, "
@@ -4152,7 +4152,8 @@ class MainWindow(QtWidgets.QMainWindow):
             # in, so the assembly shows what was just done to them rather
             # than waiting on Local Update
             self._take_part_edits(entry)
-        elif entry.doc_type == fileformat.DRAWING and not entry.lost \
+        elif entry.doc_type == fileformat.DRAWING \
+            and not self._lost_from(entry) \
             and (self.session.stale_sources(entry)
                  or self.session.changed_on_disk(entry)):
             # and a sheet shows them too: its views of a part just edited
@@ -5510,6 +5511,12 @@ class MainWindow(QtWidgets.QMainWindow):
             "Not saved, so not in this drawing: %s" % ", ".join(unsaved)
             if unsaved else "")
 
+    def _lost_from(self, entry) -> List[str]:
+        """The files a sheet was drawn from that are gone, noted on it."""
+        entry.lost = self.drawing_ui.generator.gone(entry.document)
+        entry.behind += [n for n in entry.lost if n not in entry.behind]
+        return entry.lost
+
     def _behind_names(self, entry) -> List[str]:
         """The files that changed since this document was built."""
         found = {}
@@ -5575,10 +5582,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 if said:
                     self.rebuild(keep_camera=True)
             else:
-                names = self._take_part_edits(entry)
+                keep = self.in_drawing and not self.drawing_ui.may_update()
+                names = [] if keep else self._take_part_edits(entry)
                 if names:
                     said.append("%s: %s" % (entry.label, ", ".join(names)))
-                if names or said:
+                if (names or said) and not keep:
                     if self.in_drawing:
                         self.drawing_ui.update_views("")
                         self.session.record_sources(entry)
@@ -5633,6 +5641,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         entry = self.session.active
         if entry is None or entry.is_part:
+            return
+        if self.in_drawing and not self.drawing_ui.may_update():
             return
         names = self._take_part_edits(entry)
         if not names:

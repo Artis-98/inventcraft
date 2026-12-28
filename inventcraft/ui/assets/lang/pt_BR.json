@@ -1,6 +1,7 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "Não encontrado: %s. Ao desenhar de novo, as vistas perdem as linhas dele.",
 "This drawing is out of date: %s": "Este desenho está desatualizado: %s",
 "Not found: %s. The drawing keeps the lines it has.": "Não encontrado: %s. O desenho mantém as linhas que tem.",
 "Not saved, so not in this drawing: %s": "Não salvo, por isso não está neste desenho: %s",

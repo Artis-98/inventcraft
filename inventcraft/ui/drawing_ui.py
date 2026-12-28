@@ -161,13 +161,38 @@ class DrawingController(QtCore.QObject):
             self.host.status_message.setText(message)
         return report
 
+    def may_update(self) -> bool:
+        """Before the views are drawn again: with a file they were drawn
+        from gone, its lines go too, and that is asked first."""
+        doc = self.document
+        lost = self.generator.gone(doc) if doc is not None else []
+        return not lost or self._ask_without(lost)
+
+    def _ask_without(self, lost) -> bool:
+        box = QtWidgets.QMessageBox(self.host)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle("Out of date")
+        box.setText(i18n.tr("Not found: %s. Drawn again, the views lose the "
+                            "lines of it.") % ", ".join(lost))
+        update = box.addButton("Update", QtWidgets.QMessageBox.ActionRole)
+        cancel = box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is update
+
+    def update_pressed(self) -> None:
+        """Update on the ribbon."""
+        if self.may_update():
+            self.update_views()
+
     def update_view(self, view_id: int) -> None:
         """One view, and what comes from it, drawn from its model as it
         is now; the rest of the sheet left as it is."""
         doc = self.document
         sheet = doc.active() if doc else None
         view = sheet.view(view_id) if sheet else None
-        if view is None:
+        if view is None or not self.may_update():
             return
         self.generator.forget_models(doc)
         again = [view] + _descendants(sheet, view.id)
@@ -2778,15 +2803,17 @@ class DrawingController(QtCore.QObject):
         entry = session.by_document(self.document) if session else None
         if entry is None:
             return [], [], []
-        names = self.host._behind_names(entry) \
-            if session.is_stale(entry) else []
-        return names, list(entry.lost), session.unsaved_models(entry)
+        lost = self.generator.gone(self.document)
+        names = [n for n in (self.host._behind_names(entry)
+                             if session.is_stale(entry) else [])
+                 if n not in lost]
+        return names, lost, session.unsaved_models(entry)
 
     def may_go_out(self) -> bool:
         """Before the drawing is printed or written to a file: one that is
         out of date says so, and is updated, or goes out as it is."""
         names, lost, unsaved = self.behind()
-        if not names and not unsaved:
+        if not names and not lost and not unsaved:
             return True
         answer = self._ask_out_of_date(names, lost, unsaved)
         if answer == "update":

@@ -1,6 +1,7 @@
 {
 "name": "日本語",
 "strings": {
+"Not found: %s. Drawn again, the views lose the lines of it.": "見つかりません: %s。描き直すと、ビューからその線が消えます。",
 "This drawing is out of date: %s": "この図面は最新ではありません: %s",
 "Not found: %s. The drawing keeps the lines it has.": "見つかりません: %s。図面は現在の線のままです。",
 "Not saved, so not in this drawing: %s": "保存されていないため、この図面には反映されていません: %s",
