@@ -5419,7 +5419,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 return bool(self.save_copy_as_part(chosen))
             path = chosen
         elif as_new or not path:
-            suggested = getattr(document, "place", "") or self.in_project(
+            # only a drawing knows a place; an assembly's is a command
+            place = getattr(document, "place", "")
+            suggested = place if place and isinstance(place, str) \
+                else self.in_project(
                 document.title + fileformat.extension_for(document.doc_type))
             path, _ = QtWidgets.QFileDialog.getSaveFileName(
                 self, "Save %s" % fileformat.TYPE_LABELS.get(
