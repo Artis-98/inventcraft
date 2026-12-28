@@ -1,6 +1,11 @@
 {
 "name": "Русский",
 "strings": {
+"Out of date": "Устарело",
+"This drawing is out of date: %s": "Этот чертёж устарел: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Не найдено: %s. На чертеже остаются прежние линии.",
+"Not saved, so not in this drawing: %s": "Не сохранено, поэтому на чертеже этого нет: %s",
+"Go on": "Всё равно продолжить",
 "An angle between two faces says how far open they are": "Угол между двумя гранями показывает, насколько они раскрыты",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Две обращённые друг к другу грани, раскрытые на 25 градусов, показывают 25. Выключено: 155, угол между направлениями, куда они обращены, как в Inventor.",
 "Could not be read, so if they use it they will not be updated: %s": "Не удалось прочитать; если они его используют, они не обновятся: %s",

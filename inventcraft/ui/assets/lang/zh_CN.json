@@ -1,6 +1,11 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Out of date": "已过期",
+"This drawing is out of date: %s": "此工程图已过期：%s",
+"Not found: %s. The drawing keeps the lines it has.": "找不到：%s。工程图保留现有线条。",
+"Not saved, so not in this drawing: %s": "尚未保存，因此未反映在此工程图中：%s",
+"Go on": "仍然继续",
 "An angle between two faces says how far open they are": "两个面之间的角度表示它们张开了多少",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "两个相对的面张开 25 度时显示 25。关闭：显示 155，即两个面朝向之间的角度，与 Inventor 相同。",
 "Could not be read, so if they use it they will not be updated: %s": "无法读取；如果它们使用此文件，将不会更新：%s",

@@ -1,6 +1,11 @@
 {
 "name": "Español",
 "strings": {
+"Out of date": "Desactualizado",
+"This drawing is out of date: %s": "Este dibujo no está actualizado: %s",
+"Not found: %s. The drawing keeps the lines it has.": "No se encuentra: %s. El dibujo conserva las líneas que tiene.",
+"Not saved, so not in this drawing: %s": "Sin guardar, por eso no está en este dibujo: %s",
+"Go on": "Continuar de todos modos",
 "An angle between two faces says how far open they are": "Un ángulo entre dos caras indica cuánto están abiertas",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Dos caras que se miran, abiertas 25 grados, muestran 25. Desactivado: 155, el ángulo entre las direcciones a las que miran, como en Inventor.",
 "Could not be read, so if they use it they will not be updated: %s": "No se pudieron leer; si lo usan, no se actualizarán: %s",

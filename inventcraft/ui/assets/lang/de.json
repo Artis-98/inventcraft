@@ -1,6 +1,11 @@
 {
 "name": "Deutsch",
 "strings": {
+"Out of date": "Veraltet",
+"This drawing is out of date: %s": "Diese Zeichnung ist veraltet: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Nicht gefunden: %s. Die Zeichnung behält ihre jetzigen Linien.",
+"Not saved, so not in this drawing: %s": "Nicht gespeichert und daher nicht in dieser Zeichnung: %s",
+"Go on": "Trotzdem weiter",
 "An angle between two faces says how far open they are": "Ein Winkel zwischen zwei Flächen gibt an, wie weit sie offen sind",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Zwei einander zugewandte Flächen, 25 Grad offen, zeigen 25. Aus: 155, der Winkel zwischen ihren Blickrichtungen, wie in Inventor.",
 "Could not be read, so if they use it they will not be updated: %s": "Nicht lesbar; falls sie die Datei verwenden, werden sie nicht aktualisiert: %s",

@@ -1,6 +1,11 @@
 {
   "name": "Čeština",
   "strings": {
+"Out of date": "Neaktuální",
+"This drawing is out of date: %s": "Tento výkres není aktuální: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Nenalezeno: %s. Výkres si ponechá současné čáry.",
+"Not saved, so not in this drawing: %s": "Neuloženo, proto to na výkresu není: %s",
+"Go on": "Přesto pokračovat",
 "An angle between two faces says how far open they are": "Úhel mezi dvěma plochami udává, jak jsou otevřené",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Dvě plochy proti sobě, otevřené o 25 stupňů, ukazují 25. Vypnuto: 155, úhel mezi směry, kam plochy míří, jako v Inventoru.",
 "Could not be read, so if they use it they will not be updated: %s": "Nelze přečíst; pokud ho používají, nebudou aktualizovány: %s",

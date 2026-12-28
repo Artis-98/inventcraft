@@ -1,6 +1,11 @@
 {
 "name": "日本語",
 "strings": {
+"Out of date": "最新ではありません",
+"This drawing is out of date: %s": "この図面は最新ではありません: %s",
+"Not found: %s. The drawing keeps the lines it has.": "見つかりません: %s。図面は現在の線のままです。",
+"Not saved, so not in this drawing: %s": "保存されていないため、この図面には反映されていません: %s",
+"Go on": "このまま続ける",
 "An angle between two faces says how far open they are": "2 つの面の角度を、開いている量で表す",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "向かい合う 2 つの面が 25 度開いていると 25 と表示します。オフ: Inventor と同じく、面の向きの間の角度 155 を表示します。",
 "Could not be read, so if they use it they will not be updated: %s": "読み取れませんでした。このファイルを使っていても更新されません: %s",

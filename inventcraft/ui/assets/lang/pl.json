@@ -1,6 +1,11 @@
 {
 "name": "Polski",
 "strings": {
+"Out of date": "Nieaktualne",
+"This drawing is out of date: %s": "Ten rysunek jest nieaktualny: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Nie znaleziono: %s. Rysunek zachowuje obecne linie.",
+"Not saved, so not in this drawing: %s": "Niezapisane, więc nie ma tego na rysunku: %s",
+"Go on": "Kontynuuj mimo to",
 "An angle between two faces says how far open they are": "Kąt między dwiema ścianami mówi, jak bardzo są otwarte",
 "Two faces that look at each other, 25 degrees open, read 25. Off: 155, the angle between the ways they look, as in Inventor.": "Dwie ściany zwrócone do siebie, otwarte o 25 stopni, pokazują 25. Wyłączone: 155, kąt między kierunkami, w które są zwrócone, jak w Inventorze.",
 "Could not be read, so if they use it they will not be updated: %s": "Nie udało się odczytać; jeśli go używają, nie zostaną zaktualizowane: %s",

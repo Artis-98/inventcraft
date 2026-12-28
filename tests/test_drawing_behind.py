@@ -14,11 +14,14 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from PySide6 import QtWidgets                                      # noqa: E402
+
+REAL_EXEC = QtWidgets.QMessageBox.exec
 import harness  # noqa: E402,F401
 
 os.environ.setdefault("INVENTCRAFT_SETTINGS_ORG", "IITEG-tests")
 
-from PySide6 import QtCore, QtWidgets                              # noqa: E402
+from PySide6 import QtCore                              # noqa: E402
 
 from inventcraft.core import hlr                                         # noqa: E402
 from inventcraft.core.assembly import AssemblyDocument                   # noqa: E402
@@ -273,6 +276,90 @@ entry = opened(SHEETS[1])
 check("Save All leaves the drawing level", width() == 65.0
       and not win.session.is_stale(entry), says())
 close_all()
+
+print("before a drawing goes out")
+from inventcraft.ui import export_dialog, i18n                           # noqa: E402
+
+ui = win.drawing_ui
+SAID = []
+
+
+def pressing(label):
+    """The next question answered by that button, and kept."""
+    def press():
+        box = next((w for w in app.topLevelWidgets()
+                    if isinstance(w, QtWidgets.QMessageBox)
+                    and w.isVisible()), None)
+        if box is None:
+            return
+        SAID.append((box.text(), sorted(b.text() for b in box.buttons())))
+        next(b for b in box.buttons() if b.text() == label).click()
+    del SAID[:]
+    QtCore.QTimer.singleShot(150, press)
+
+
+def exported(label, name="Out.svg"):
+    target = os.path.join(WORK, name)
+    if os.path.exists(target):
+        os.remove(target)
+    export_dialog.ExportFileDialog.run = lambda self: (
+        target, "svg", export_dialog.ExportOptions())
+    if label:
+        pressing(label)
+    ui.export_as("svg")
+    settle()
+    return os.path.exists(target)
+
+
+QtWidgets.QMessageBox.exec = REAL_EXEC
+entry = opened(SHEETS[1])
+del SAID[:]
+check("one that is up to date goes without a word",
+      exported("") and not SAID, SAID)
+close_all()
+part_saved(75)
+entry = opened(SHEETS[1])
+check("Cancel writes nothing", not exported("Cancel"))
+check("it named the part", len(SAID) == 1 and "Block.icpart" in SAID[0][0]
+      and SAID[0][1] == ["Cancel", "Go on", "Update"], SAID)
+check("Go on writes it as it is", exported("Go on") and width() == 65.0)
+printed = []
+from inventcraft.ui import drawing_ui as dui                             # noqa: E402
+real_dialog = dui.QtPrintSupport.QPrintDialog
+dui.QtPrintSupport.QPrintDialog = lambda *a: type(
+    "Dialog", (), {"exec": lambda self: printed.append(1) or
+                   QtWidgets.QDialog.Rejected})()
+pressing("Cancel")
+ui.print_drawing()
+check("printing asks too", len(SAID) == 1 and not printed, (SAID, printed))
+pressing("Go on")
+ui.print_drawing()
+check("and goes on when told", len(SAID) == 1 and printed == [1])
+dui.QtPrintSupport.QPrintDialog = real_dialog
+check("Update draws it first", exported("Update") and width() == 75.0,
+      width())
+close_all()
+
+assembly = opened(TWO)
+win.assembly.occurrences[-1].placement.position = [140.0, 0.0, 0.0]
+win.assembly.modified = True
+win.rebuild()
+entry = opened(SHEETS[0])
+win.drawing_ui.update_views()
+settle()
+win._sync_update_button()
+check("an assembly that is not saved is named", "Two.icasm" in says()[1],
+      says())
+exported("Cancel")
+check("also before export, with nothing to update from",
+      SAID and "Two.icasm" in SAID[0][0]
+      and SAID[0][1] == ["Cancel", "Go on"], SAID)
+close_all()
+for code in ("de", "ja"):
+    i18n.load(code)
+    text = i18n.tr("This drawing is out of date: %s")
+    check("the question is in %s" % code, "out of date" not in text, text)
+i18n.load("en")
 
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %s" % FAILS))
 sys.stdout.flush()

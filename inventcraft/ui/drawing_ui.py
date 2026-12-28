@@ -2786,6 +2786,59 @@ class DrawingController(QtCore.QObject):
         self.host.update_title()
         return True
 
+    def behind(self) -> Tuple[List[str], List[str], List[str]]:
+        """What the sheet does not show as it is: the files changed since
+        its lines were drawn, those not there any more, and the assemblies
+        with changes that are not saved."""
+        session = getattr(self.host, "session", None)
+        entry = session.by_document(self.document) if session else None
+        if entry is None:
+            return [], [], []
+        names = self.host._behind_names(entry) \
+            if session.is_stale(entry) else []
+        return names, list(entry.lost), session.unsaved_models(entry)
+
+    def may_go_out(self) -> bool:
+        """Before the drawing is printed or written to a file: one that is
+        out of date says so, and is updated, or goes out as it is."""
+        names, lost, unsaved = self.behind()
+        if not names and not unsaved:
+            return True
+        answer = self._ask_out_of_date(names, lost, unsaved)
+        if answer == "update":
+            self.host.local_update()
+            self.refine_now()
+        return bool(answer)
+
+    def _ask_out_of_date(self, names, lost, unsaved) -> str:
+        """"update", "go on", or "" to leave it."""
+        box = QtWidgets.QMessageBox(self.host)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle("Out of date")
+        say = []
+        if names:
+            say.append(i18n.tr("This drawing is out of date: %s")
+                       % ", ".join(names))
+        if lost:
+            say.append(i18n.tr("Not found: %s. The drawing keeps the lines "
+                               "it has.") % ", ".join(lost))
+        if unsaved:
+            say.append(i18n.tr("Not saved, so not in this drawing: %s")
+                       % ", ".join(unsaved))
+        box.setText("\n\n".join(say))
+        update = None
+        if names and not lost:
+            update = box.addButton("Update", QtWidgets.QMessageBox.AcceptRole)
+        go_on = box.addButton("Go on", QtWidgets.QMessageBox.ActionRole)
+        cancel = box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(update or cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if update is not None and clicked is update:
+            return "update"
+        return "go on" if clicked is go_on else ""
+
     def export_as(self, kind: str = "pdf", title: str = "",
                   native: str = "") -> bool:
         """Save a copy of the drawing as PDF, DXF, SVG or PNG, through
@@ -2798,6 +2851,8 @@ class DrawingController(QtCore.QObject):
         self.refine_now()
         doc = self.document
         if doc is None or not doc.sheets:
+            return True
+        if not native and not self.may_go_out():
             return True
         ext = "icdraw" if native and not kind else kind
         suggested = os.path.join(doc.base_dir or self.host.project_folder(),
@@ -2812,6 +2867,8 @@ class DrawingController(QtCore.QObject):
         if not chosen:
             self._save_as_path = path
             return False
+        if native and not self.may_go_out():
+            return True
         try:
             written = self._in_background(
                 "Writing %s" % os.path.basename(path),
@@ -2839,7 +2896,7 @@ class DrawingController(QtCore.QObject):
     def print_drawing(self) -> None:
         self.refine_now()
         doc = self.document
-        if doc is None or not doc.sheets:
+        if doc is None or not doc.sheets or not self.may_go_out():
             return
         printer = QtPrintSupport.QPrinter(QtPrintSupport.QPrinter.HighResolution)
         sheet = doc.active()
