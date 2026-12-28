@@ -6373,14 +6373,16 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         # asked three times a second, so only what stands in memory: which
         # parts an assembly holds is asked of its files, hundreds of them,
-        # and those may be on a slow drive
+        # and those may be on a slow drive.  What the title says is part of
+        # it: a save takes the star off between two looks
         now = (entry.key, bool(getattr(entry.document, "modified", False)),
-               frozenset(self.session.unsaved_in_place()))
+               frozenset(self.session.unsaved_in_place()),
+               self.windowTitle())
         if now == getattr(self, "_star_for", None):
             return
         if entry.modified != self.windowTitle().endswith(" *"):
             self._update_title()
-        self._star_for = now
+        self._star_for = now[:3] + (self.windowTitle(),)
 
     def _look_at_held(self) -> None:
         """The same for the parts held from an edit in place: a change that
