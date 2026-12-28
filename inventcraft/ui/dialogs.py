@@ -1187,6 +1187,7 @@ class ExtrudeDialog(FeatureDialog):
 
     _aimed_for = None           # the operation the direction was last set for
     _turned = None              # (direction before, direction put on) by a cut
+    _opened_cut = False         # a new one that began as a cut, not aimed yet
 
     def _aim_at_material(self) -> None:
         """Cut or Intersect just chosen: turn it into the part, as Inventor
@@ -1196,6 +1197,11 @@ class ExtrudeDialog(FeatureDialog):
         operation = (self.operation.value()
                      if self.operation is not None else None)
         was, self._aimed_for = self._aimed_for, operation
+        if self._opened_cut and len(self.feature.profiles):
+            # opened as a cut: the first profile is when it is known where
+            # the material is
+            self._opened_cut = False
+            was = "join"
         if was is None or operation == was:
             return
         now = self.direction.value()
@@ -1566,6 +1572,8 @@ class ExtrudeDialog(FeatureDialog):
         self._sync_enabled()
         self._aimed_for = (self.operation.value()
                            if self.operation is not None else None)
+        self._opened_cut = (self.is_new
+                            and self._aimed_for in (CUT, INTERSECT))
 
     def store(self):
         self.store_boolean()
