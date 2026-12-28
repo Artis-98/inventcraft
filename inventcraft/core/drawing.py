@@ -270,7 +270,7 @@ def default_styles() -> Dict[str, Style]:
         "outline": Style("Outline", 0.5, 3.5, 3.0, "#101010"),
         "smooth": Style("Tangent", 0.25, 3.5, 3.0, "#606060"),
         "centre": Style("Centre", 0.25, 3.5, 3.0, "#8a2020"),
-        "dimension": Style("Dimension", 0.25, 3.5, 3.0, "#101010"),
+        "dimension": Style("Dimension", 0.25, 3.5, 2.5, "#101010"),
         "text": Style("Text", 0.25, 3.5, 3.0, "#101010"),
         "border": Style("Border", 0.7, 3.5, 3.0, "#101010"),
         "section": Style("Section", 0.5, 5.0, 4.0, "#101010"),
