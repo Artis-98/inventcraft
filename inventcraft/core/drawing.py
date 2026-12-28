@@ -3069,6 +3069,7 @@ class DrawingDocument:
             self._undo.append(state)
         del self._undo[:-200]
         self._redo.clear()
+        unsaved.step_kept(self, state)
 
     @property
     def can_undo(self) -> bool:

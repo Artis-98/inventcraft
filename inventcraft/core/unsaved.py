@@ -24,6 +24,7 @@ ROUND_OFF = 1e-7
 def note_saved(document: Any) -> None:
     """The document as it is now is what its file says."""
     document._as_saved = document.snapshot()
+    document._clean_step = None
 
 
 def _alike(a: Any, b: Any) -> bool:
@@ -39,6 +40,27 @@ def _alike(a: Any, b: Any) -> bool:
     return a == b
 
 
+def step_kept(document: Any, state: str) -> None:
+    """A command has kept its step for Ctrl+Z: where the document had
+    nothing to save until now, that is what it goes back to if the command
+    changes nothing after all."""
+    document._clean_step = None if getattr(document, "modified", False) \
+        else state
+
+
+def _nothing_done(document: Any) -> bool:
+    """Whether the command that marked it left it as it was: OK in a window
+    with nothing changed is no change.  Asked until something has."""
+    was = getattr(document, "_clean_step", None)
+    if was is None:
+        return False
+    now = document.snapshot()
+    if now == was or _alike(json.loads(now), json.loads(was)):
+        return True
+    document._clean_step = None
+    return False
+
+
 def look(document: Any) -> bool:
     """Whether there is something to save, marking it where a command
     changed the document and did not say so.  Not to be asked while a
@@ -46,7 +68,12 @@ def look(document: Any) -> bool:
     if document is None:
         return False
     if getattr(document, "modified", False):
-        return True
+        if not _nothing_done(document):
+            return True
+        document.modified = False
+        # what marks it after this has a step, or a reason, of its own
+        document._clean_step = None
+        return False
     steps = getattr(document, "_undo", None)
     if not steps:
         return False                    # nothing done to it yet

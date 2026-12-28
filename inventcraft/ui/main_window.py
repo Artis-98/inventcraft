@@ -531,6 +531,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # unsaved work, kept in case the program goes down
         from .recovery_ui import RecoveryController
         self.recovery = RecoveryController(self)
+        self._star_watch = QtCore.QTimer(self)
+        self._star_watch.timeout.connect(self._keep_star_right)
+        self._star_watch.start(300)
 
         centre = QtWidgets.QWidget(self)
         layout = QtWidgets.QVBoxLayout(centre)
@@ -6339,13 +6342,26 @@ class MainWindow(QtWidgets.QMainWindow):
         """Whether a document has something to save, also where the command
         that changed it did not say so.  What a window or a sketch still
         open is trying out is no change yet."""
-        if document is self.active_document and (
-                self.editor.active or self._active_dialog is not None
-                or self.assembly_ui.dialog is not None
-                or self.cam_ui.dialog is not None
-                or QtWidgets.QApplication.activeModalWidget() is not None):
+        if document is self.active_document and self._trying_out():
             return bool(getattr(document, "modified", False))
         return unsaved.look(document)
+
+    def _trying_out(self) -> bool:
+        """Whether a window or a sketch is open that changes the document
+        while it is filled in."""
+        return (self.editor.active or self._active_dialog is not None
+                or self.assembly_ui.dialog is not None
+                or self.cam_ui.dialog is not None
+                or QtWidgets.QApplication.activeModalWidget() is not None)
+
+    def _keep_star_right(self) -> None:
+        """The star for a command that marked its document and did not have
+        the title written again: a symbol turned on a drawing, a rule taken
+        out.  It only came with the next command that did."""
+        entry = self.session.active
+        if entry is not None and not self._trying_out() \
+                and entry.modified != self.windowTitle().endswith(" *"):
+            self._update_title()
 
     def _look_at_held(self) -> None:
         """The same for the parts held from an edit in place: a change that
@@ -6357,6 +6373,8 @@ class MainWindow(QtWidgets.QMainWindow):
         document = self.active_document
         entry = self.session.active
         self._look_for_changes(document)
+        if self.in_drawing:
+            self._look_for_changes(self.drawing)
         self._look_at_held()
         # with what was edited in place in an assembly: it is saved with it
         mark = " *" if document.modified \

@@ -2595,6 +2595,7 @@ class DrawingController(QtCore.QObject):
                 dialog.style_into(note)
                 doc.modified = True
                 self.canvas.update()
+                self.host.update_title()
             return
         if note.kind in dwg.DIMENSIONS:
             dialog = DimensionDialog(self.host, doc, sheet, note)
@@ -2653,6 +2654,7 @@ class DrawingController(QtCore.QObject):
         note.turn = (note.turn + degrees) % 360.0
         self.document.modified = True
         self.canvas.update()
+        self.host.update_title()
 
     def flip_symbol(self, note_id: int) -> None:
         note = self._symbol_note(note_id)
@@ -2662,6 +2664,7 @@ class DrawingController(QtCore.QObject):
         note.flip = not note.flip
         self.document.modified = True
         self.canvas.update()
+        self.host.update_title()
 
     def size_symbol(self, note_id: int, factor: float) -> None:
         note = self._symbol_note(note_id)
@@ -2671,6 +2674,7 @@ class DrawingController(QtCore.QObject):
         note.scale = max(0.25, min(4.0, (note.scale or 1.0) * factor))
         self.document.modified = True
         self.canvas.update()
+        self.host.update_title()
 
     # --------------------------------------------------------------- output
 

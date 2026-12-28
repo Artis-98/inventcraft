@@ -2349,6 +2349,7 @@ class Document:
         del self._undo[:-self.UNDO_DEPTH]
         self._redo.clear()
         self._settled = state
+        unsaved.step_kept(self, state)
 
     def undo_last_mark(self) -> None:
         """Take back a push_undo whose change never happened."""

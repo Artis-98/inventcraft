@@ -1848,6 +1848,8 @@ class AssemblyDocument:
         self._undo.append(entry)
         del self._undo[:-60]
         self._redo.clear()
+        # an edit that writes files of its own always is something
+        unsaved.step_kept(self, None if folders else entry)
 
     def drop_undo(self) -> None:
         """Forget the last step without going back to it."""

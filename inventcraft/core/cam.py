@@ -676,6 +676,7 @@ class CamDocument:
         self._undo.append(self.snapshot())
         del self._undo[:-60]
         self._redo.clear()
+        unsaved.step_kept(self, self._undo[-1])
 
     @property
     def can_undo(self) -> bool:
