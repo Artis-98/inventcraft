@@ -43,7 +43,7 @@ from ..core import rules as core_rules
 from ..core import document as core_document
 from ..core import ahead as core_ahead
 from ..core import mesh as mesh_core
-from ..core import sections, stepimport, workers
+from ..core import sections, stepimport, unsaved, workers
 from .rules_ui import CODE_STARTER, RulesPanel, open_form
 from .assembly_ui import AssemblyController
 from .browser import ModelBrowser
@@ -5383,6 +5383,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return True
         if entry is self.session.active and not self._out_of_sketch():
             return False
+        self._look_for_changes(entry.document)
         if entry.modified:
             self.activate(entry)
             answer = QtWidgets.QMessageBox.question(
@@ -5458,6 +5459,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """Every document with something to save; back on the one that was
         in front.  False when one was not saved after all."""
         front, saved = self.session.active, True
+        for entry in self.session.documents:
+            self._look_for_changes(entry.document)
         for entry in list(self.session.modified()):
             if not self.save_document(entry=entry):
                 saved = False
@@ -6196,6 +6199,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """Offer to save every modified document. False means "stop"."""
         if not self._out_of_sketch():
             return False
+        for entry in self.session.documents:
+            self._look_for_changes(entry.document)
         for entry in list(self.session.modified()):
             self.activate(entry)
             answer = QtWidgets.QMessageBox.question(
@@ -6209,9 +6214,22 @@ class MainWindow(QtWidgets.QMainWindow):
                 return False
         return True
 
+    def _look_for_changes(self, document) -> bool:
+        """Whether a document has something to save, also where the command
+        that changed it did not say so.  What a window or a sketch still
+        open is trying out is no change yet."""
+        if document is self.active_document and (
+                self.editor.active or self._active_dialog is not None
+                or self.assembly_ui.dialog is not None
+                or self.cam_ui.dialog is not None
+                or QtWidgets.QApplication.activeModalWidget() is not None):
+            return bool(getattr(document, "modified", False))
+        return unsaved.look(document)
+
     def _update_title(self) -> None:
         document = self.active_document
         entry = self.session.active
+        self._look_for_changes(document)
         mark = " *" if document.modified else ""
         name = entry.label if entry is not None else document.title
         self.setWindowTitle("%s  -  %s%s" % (APP_NAME, name, mark))
@@ -7523,6 +7541,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "_curve_dialog", None) is dialog:
             self.set_curve_pick(None)
         self.set_pick_mode(None)
+        self._update_title()        # what its OK changed is there to save
 
     def close_dialogs(self) -> None:
         self.assembly_ui.close_dialogs()

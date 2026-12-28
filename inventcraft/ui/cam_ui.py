@@ -993,6 +993,7 @@ class CamController(QtCore.QObject):
     def dialog_finished(self, dialog: QtWidgets.QDialog) -> None:
         if self.dialog is dialog:
             self.dialog = None
+        self.host.update_title()        # what its OK changed is there to save
         self.set_face_picking(None)
         self._pick_at_rest()
         self.viewport.clear_selection()
