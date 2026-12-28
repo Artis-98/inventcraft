@@ -13,12 +13,30 @@ never taken for a change.
 
 from __future__ import annotations
 
+import json
 from typing import Any
+
+# millimetres, or radians: what solving an assembly once more may move a
+# component by without anybody having changed it
+ROUND_OFF = 1e-7
 
 
 def note_saved(document: Any) -> None:
     """The document as it is now is what its file says."""
     document._as_saved = document.snapshot()
+
+
+def _alike(a: Any, b: Any) -> bool:
+    """The same, but for round off."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(
+            _alike(a[key], b[key]) for key in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_alike, a, b))
+    if isinstance(a, float) or isinstance(b, float):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(a - b) <= ROUND_OFF
+    return a == b
 
 
 def look(document: Any) -> bool:
@@ -38,7 +56,8 @@ def look(document: Any) -> bool:
         # the files that went with it as well
         was = steps[0][0] if isinstance(steps[0], tuple) else steps[0]
         document._as_saved = was
-    if document.snapshot() != was:
+    now = document.snapshot()
+    if now != was and not _alike(json.loads(now), json.loads(was)):
         document.modified = True
         return True
     return False
