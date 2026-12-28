@@ -130,6 +130,21 @@ win.open_path(rig)
 edit("61")
 check("Save All saves it too", win.save_all() and length(plate) == "61")
 
+print("changed while a window was open over it")
+over = QtWidgets.QDialog(win)
+over.setModal(True)
+over.show()
+win.edit_in_place(win.assembly.occurrences[0].id)
+win.document.push_undo()
+win.document.features[0].a = "62"
+win.rebuild()
+over.close()
+win.finish_in_place()
+check("the star comes as soon as it is gone", star() == (True, True), star())
+win.save_document()
+check("and it is saved with the assembly", length(plate) == "62",
+      length(plate))
+
 print("closing the program, all tabs, and Restart Now")
 edit("70")
 harness.answer(question=BOX.Cancel)

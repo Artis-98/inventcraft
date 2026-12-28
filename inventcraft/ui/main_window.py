@@ -5454,6 +5454,7 @@ class MainWindow(QtWidgets.QMainWindow):
         front, saved = self.session.active, True
         for entry in self.session.documents:
             self._look_for_changes(entry.document)
+        self._look_at_held()
         for entry in list(self.session.modified()):
             if not entry.modified:
                 continue            # a part of two assemblies, just saved
@@ -6223,8 +6224,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _unsaved_parts(self, entry, others) -> list:
         """The parts edited in place in an assembly and not saved, but for
         those that one of the ``others`` holds as well."""
-        for document in list(self._in_place_docs.values()):
-            self._look_for_changes(document)
+        self._look_at_held()
         held = [part for other in others for part in other.unsaved_parts]
         return [part for part in entry.unsaved_parts
                 if not any(part is other for other in held)]
@@ -6266,10 +6266,17 @@ class MainWindow(QtWidgets.QMainWindow):
             return bool(getattr(document, "modified", False))
         return unsaved.look(document)
 
+    def _look_at_held(self) -> None:
+        """The same for the parts held from an edit in place: a change that
+        could not be looked at while it was made is seen now."""
+        for document in list(self._in_place_docs.values()):
+            self._look_for_changes(document)
+
     def _update_title(self) -> None:
         document = self.active_document
         entry = self.session.active
         self._look_for_changes(document)
+        self._look_at_held()
         # with what was edited in place in an assembly: it is saved with it
         mark = " *" if document.modified \
             or entry is not None and entry.modified else ""
@@ -9749,6 +9756,7 @@ class MainWindow(QtWidgets.QMainWindow):
         assembly is when those are kept, as Inventor does.  ``documents``:
         only these.
         """
+        self._look_at_held()
         saved = []
         for document in list(self._in_place_docs.values()
                              if documents is None else documents):
