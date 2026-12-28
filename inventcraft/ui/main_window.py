@@ -4102,6 +4102,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def activate(self, entry: Optional[session.OpenDocument],
                  keep_camera: bool = True) -> None:
         """Make one open document the one the whole window is editing."""
+        if entry is not self.session.active:
+            # the keys change tabs with the pointer still on a row, and the
+            # tree is gone before it can say the pointer left it
+            self._put_out_hovered()
         if entry is None:
             if not self.on_start_page:
                 self._stash_section(self.session.active)
@@ -10721,14 +10725,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if feature is not None:
             self.browser._rename(feature_id, feature.name)
 
+    def _put_out_hovered(self) -> None:
+        """What the row under the pointer lit up was drawn where it is in
+        the document left, which is somewhere else in the next one."""
+        self.assembly_ui.show_hover("", 0)
+        self._tree_hovered("", "")
+
     def _show_in_place(self, document) -> None:
         """Point the whole window at one document, without opening a tab."""
         is_assembly = isinstance(document, AssemblyDocument)
         doc_type = fileformat.ASSEMBLY if is_assembly else fileformat.PART
-        # what the row under the pointer lit up was drawn where it is in
-        # the document left, which is somewhere else in this one
-        self.assembly_ui.show_hover("", 0)
-        self._tree_hovered("", "")
+        self._put_out_hovered()
         self.document = document if not is_assembly else Document()
         self.assembly = document if is_assembly else None
         self._set_workspace(doc_type)

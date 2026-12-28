@@ -119,6 +119,43 @@ win.ribbon.show_tab(mw.TAB_SHEET)
 returns()[0].click()
 check("Return comes up one", len(win.in_place) == 1)
 
+print("another tab taken with the pointer still on a row, by the keys")
+win.finish_in_place()
+rig = win.session.active
+loose = part("Loose")
+win.open_path(loose)
+pump()
+bent = win.session.active
+
+
+def lit():
+    return bool(ui._hover_drawn or win._tree_pick_drawn)
+
+
+win.activate(rig)
+for name, go in (("another tab", lambda: win.activate(bent)),
+                 ("a new part", lambda: win.new_document(prompt=False)),
+                 ("Home", lambda: win.activate(None))):
+    win.activate(rig)
+    pump()
+    ui.show_hover("occurrence", win.assembly.occurrences[0].id)
+    was = lit()
+    go()
+    pump()
+    check("%s: what the assembly's row lit is out" % name, was and not lit())
+    win.activate(bent)
+    pump()
+    win._tree_hovered("plane", "XY")
+    was = lit()
+    if name == "another tab":
+        win.activate(rig)
+    else:
+        go()
+    pump()
+    check("%s: and what a part's row lit" % name, was and not lit())
+win.activate(rig)
+pump()
+
 print("whatever the workspace and the level show")
 win.finish_in_place()
 sheet = next(o for o in win.assembly.occurrences)
