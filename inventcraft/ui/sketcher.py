@@ -225,6 +225,14 @@ def _heading(a, b) -> float:
     return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 360.0
 
 
+def _towards(a, b) -> Tuple[float, float]:
+    """The unit way from a to b; along X where they are the same place, as
+    the pointer still on the centre just clicked."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    return (dx / length, dy / length) if length > 1e-12 else (1.0, 0.0)
+
+
 def _xyz(point) -> Tuple[float, float, float]:
     return (point.X(), point.Y(), point.Z())
 
@@ -2410,10 +2418,8 @@ class SketchEditor(QtCore.QObject):
             reach = number(locked[0], math.dist(p[0], cursor))
             if tool in ("rect3_centre", "slot_centre"):
                 reach /= 2.0
-            dx, dy = cursor[0] - p[0][0], cursor[1] - p[0][1]
-            length = math.hypot(dx, dy) or 1.0
-            return (p[0][0] + dx / length * reach,
-                    p[0][1] + dy / length * reach)
+            ux, uy = _towards(p[0], cursor)
+            return (p[0][0] + ux * reach, p[0][1] + uy * reach)
         if stage == 2 and locked[0]:
             if tool == "arc":
                 radius = math.dist(p[0], p[1])
@@ -2475,16 +2481,12 @@ class SketchEditor(QtCore.QObject):
             # the size typed is across the corners; the cursor only says
             # which way the first corner points
             radius = number(locked[1], 2.0 * math.dist(start, cursor)) / 2.0
-            dx, dy = cursor[0] - start[0], cursor[1] - start[1]
-            length = math.hypot(dx, dy) or 1.0
-            return (start[0] + dx / length * radius,
-                    start[1] + dy / length * radius)
+            ux, uy = _towards(start, cursor)
+            return (start[0] + ux * radius, start[1] + uy * radius)
         if self.tool == "circle" and locked[0]:
             radius = number(locked[0], 2.0 * math.dist(start, cursor)) / 2.0
-            dx, dy = cursor[0] - start[0], cursor[1] - start[1]
-            length = math.hypot(dx, dy) or 1.0
-            return (start[0] + dx / length * radius,
-                    start[1] + dy / length * radius)
+            ux, uy = _towards(start, cursor)
+            return (start[0] + ux * radius, start[1] + uy * radius)
         typed_angle = locked[1] if len(locked) > 1 else None
         if self.tool == "line" and (locked[0] or typed_angle):
             # a typed angle fixes the direction and the line runs along it
