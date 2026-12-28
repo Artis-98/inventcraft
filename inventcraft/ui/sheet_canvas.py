@@ -88,6 +88,7 @@ class SheetCanvas(QtWidgets.QWidget):
         self._origin: Optional[Tuple[float, float]] = None
         self._panning = False
         self._moved = False
+        self.before_drag: Optional[str] = None
         self._last_pos = QtCore.QPoint()
         # views being placed with the cursor: the left button places, the
         # right one or Esc stops; see drawing_ui.ViewPlacer
@@ -562,8 +563,8 @@ class SheetCanvas(QtWidgets.QWidget):
         local = landed if landed is not None else (point[0] - view.x,
                                                    point[1] - view.y)
         if list(local) != list(note.points[index]):
+            self._about_to_move()
             note.points[index] = [float(local[0]), float(local[1])]
-            self._moved = True
         self.update()
 
     def parts_list_at(self, x: float, y: float) -> Optional[int]:
@@ -736,6 +737,13 @@ class SheetCanvas(QtWidgets.QWidget):
         self.selection_changed.emit()
         self.update()
 
+    def _about_to_move(self) -> None:
+        """Something held is dragged now: the drawing as it was, for the
+        undo step the drag becomes when it is let go."""
+        if not self._moved:
+            self._moved = True
+            self.before_drag = self.doc.snapshot()
+
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         pos = event.position().toPoint()
         if self._panning:
@@ -774,7 +782,7 @@ class SheetCanvas(QtWidgets.QWidget):
         dx = now[0] - self._drag_from[0]
         dy = now[1] - self._drag_from[1]
         if dx or dy:
-            self._moved = True
+            self._about_to_move()
 
         if self._drag_view is not None and self._origin is not None:
             view = sheet.view(self._drag_view)
