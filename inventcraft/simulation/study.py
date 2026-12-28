@@ -1244,6 +1244,13 @@ def _command(folder: str) -> List[str]:
     return [sys.executable, "-m", "inventcraft.simulation.solver", folder]
 
 
+# how a process ends that met an instruction its processor does not have, and
+# one the system ended for want of memory: as a signal, as a shell passes one
+# on, and as Windows has it
+ILLEGAL = (-4, 132, 0xC000001D)
+NO_MEMORY = (-9, 137, 0xC0000017)
+
+
 class Solving:
     """The solver at work: ``step`` says what it is doing, ``stop`` ends it."""
 
@@ -1264,10 +1271,13 @@ class Solving:
             flags = subprocess.CREATE_NO_WINDOW | (
                 0 if live else subprocess.BELOW_NORMAL_PRIORITY_CLASS)
         self.folder = folder
-        self.process = subprocess.Popen(
-            _command(folder), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-            encoding="utf-8", errors="replace", env=env, creationflags=flags)
+        # kept in a file: a pipe nobody reads fills up and holds it
+        with open(os.path.join(folder, "said.txt"), "wb") as last:
+            self.process = subprocess.Popen(
+                _command(folder), stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=last, text=True,
+                encoding="utf-8", errors="replace", env=env,
+                creationflags=flags)
         self.stopped = False
 
     def wait(self, say: Callable[[str], None] = lambda text: None) -> None:
@@ -1275,6 +1285,25 @@ class Solving:
             if line.startswith("STEP "):
                 say(line[5:].strip())
         self.process.wait()
+
+    def why(self) -> str:
+        """Why it ended without an answer, as far as that can be told."""
+        code = self.process.returncode
+        if code in ILLEGAL:
+            return ("the solver needs a processor with AVX2, which this "
+                    "computer does not seem to have")
+        if code in NO_MEMORY:
+            return ("this needs more memory than there is: use a coarser "
+                    "mesh")
+        try:
+            with open(os.path.join(self.folder, "said.txt"), "rb") as fh:
+                fh.seek(max(0, os.path.getsize(fh.name) - 4000))
+                lines = fh.read().decode("utf-8", "replace").split("\n")
+        except OSError:
+            lines = []
+        last = next((t.strip() for t in reversed(lines) if t.strip()), "")
+        return "the solver stopped without an answer: %s" % (
+            last[-200:] or "code %s" % code)
 
     def stop(self) -> None:
         self.stopped = True
@@ -1696,11 +1725,11 @@ class ShapeResult:
             self.x.astype(float), self.tris.astype(np.int64)), path)
 
 
-def read(folder: str, study: str, job: Job):
+def read(folder: str, study: str, job: Job, why: str = ""):
+    """The answer; ``why`` is what to say when there is none."""
     path = os.path.join(folder, "result.json")
     if not os.path.isfile(path):
-        raise StudyError("the solver stopped without an answer; there may "
-                         "be too little memory for a mesh this fine")
+        raise StudyError(why or "the solver stopped without an answer")
     with open(path, encoding="utf-8") as fh:
         said = json.load(fh)
     if not said.pop("ok"):
@@ -1779,7 +1808,7 @@ def solve(job: Job, study: Study, say=lambda t: None,
                 "was done")
             break
         try:
-            got = read(job.folder, study.name, job)
+            got = read(job.folder, study.name, job, solving.why())
         except StudyError:
             if best is None:
                 raise
