@@ -151,6 +151,10 @@ class DrawingController(QtCore.QObject):
             return None
         self.generator.forget_models(doc)
         report = self.rebuild(force=True, draft=True)
+        session = getattr(self.host, "session", None)
+        entry = session.by_document(doc) if session is not None else None
+        if entry is not None:
+            session.record_sources(entry)
         if message:
             self.host.status_message.setStyleSheet("")
             self.host.status_message.setText(message)

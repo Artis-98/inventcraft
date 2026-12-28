@@ -4072,6 +4072,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # that places it claims to be out of date before anything happened.
         if entry.is_part:
             entry.publish()
+            self.session.now_open(entry)
         self._sync_update_button()
         self._code_on_open(document)
         # the first document of a session is when the workers start
@@ -6376,7 +6377,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _after_rebuild(self) -> None:
         """Note what an assembly or sheet was built against, and re-check."""
         entry = self.session.active
-        if entry is not None and not entry.is_part:
+        if entry is not None and entry.doc_type == fileformat.DRAWING:
+            # nothing was drawn on the sheet here: what its views have not
+            # seen yet they still have not
+            self.session.record_new_sources(entry)
+        elif entry is not None and not entry.is_part:
             self.session.record_sources(entry)
         self._sync_update_button()
         self.run_rules()

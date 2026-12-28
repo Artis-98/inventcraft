@@ -325,15 +325,39 @@ class Session:
 
     # ---------------------------------------------------------- staleness
 
+    def now_open(self, entry: OpenDocument) -> None:
+        """A part has got a tab: what was built from its file until now has
+        seen it as it was opened, unless the file was written since.  The
+        change made in the tab went to the first document that asked, and
+        the next one, a drawing of the same assembly, never heard of it."""
+        if not entry.is_part or not entry.path:
+            return
+        key = os.path.normcase(os.path.abspath(entry.path))
+        try:
+            stamp = os.path.getmtime(entry.path)
+        except OSError:
+            return
+        for other in self.documents:
+            seen = other.on_disk.get(key)
+            if other is entry or seen is None or key in other.sources:
+                continue
+            other.sources[key] = entry.published if seen == stamp else -1
+
     def record_new_sources(self, entry: OpenDocument) -> None:
         """A sheet draws an open part as it is now, published or not: what
-        its first view of one was drawn from is what it has seen."""
+        its first view of one was drawn from is what it has seen.  Files
+        without a tab, and assemblies, it knows by when they were written."""
         for path in entry.references:
             key = os.path.normcase(path)
             source = self.by_path(path)
-            if source is not None and source.is_part \
-                    and key not in entry.sources:
-                entry.sources[key] = source.revision
+            if source is not None and source.is_part:
+                if key not in entry.sources:
+                    entry.sources[key] = source.revision
+            elif key not in entry.on_disk:
+                try:
+                    entry.on_disk[key] = os.path.getmtime(path)
+                except OSError:
+                    pass
 
     def record_sources(self, entry: OpenDocument) -> None:
         """Remember which revision of each referenced part this was built
@@ -350,7 +374,9 @@ class Session:
                     if entry.doc_type == fileformat.DRAWING \
                     and before.get(key) == source.revision \
                     else source.published
-            else:
+            if source is None or (entry.doc_type == fileformat.DRAWING
+                                  and not source.is_part):
+                # an assembly is drawn from its file, open or not
                 try:
                     entry.on_disk[os.path.normcase(path)] = \
                         os.path.getmtime(path)
@@ -360,12 +386,17 @@ class Session:
     def changed_on_disk(self, entry: OpenDocument) -> List[str]:
         """Files this document places, not open here, written since it was
         built: saved by another copy of InventCraft, or from a tab since
-        closed (GitHub #57)."""
+        closed (GitHub #57).  For a sheet also the open assemblies, which
+        it draws from their files."""
         out: List[str] = []
         for path in entry.references:
             key = os.path.normcase(path)
             seen = getattr(entry, "on_disk", {}).get(key)
-            if seen is None or self.by_path(path) is not None:
+            if seen is None:
+                continue
+            source = self.by_path(path)
+            if source is not None and (
+                    source.is_part or entry.doc_type != fileformat.DRAWING):
                 continue
             try:
                 if os.path.getmtime(path) != seen:
