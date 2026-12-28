@@ -104,6 +104,31 @@ for seconds, words in ((0.0, "at least this fits"),
     dialog.reject()
     look.__defaults__ = FULL
 
+print("the size offered is the one in the message, back and forth too")
+kernel._FITS.clear()
+look.__defaults__ = FULL[:-1] + (120.0,)
+d = Document()
+d.add_feature(PrimitiveFeature(kind="box", a="60", b="40", c="12"))
+d.add_feature(FilletFeature(all_edges=True, radius="30"))
+d.rebuild()
+small = d.features[1].largest
+d.features[0].c = "20"
+d.rebuild()
+large = d.features[1].largest
+check("a thicker part takes a larger one", large > small, (small, large))
+d.features[0].c = "12"
+d.rebuild()
+f = d.features[1]
+check("back to the thin one, the size is its own again",
+      f.largest == small and "is %g" % small in f.error,
+      (f.largest, f.error))
+d.load_dict(json.loads(d.snapshot()))
+d.rebuild()
+f = d.features[1]
+check("and after an undo there is still one to offer",
+      getattr(f, "largest", None) == small, f.error)
+look.__defaults__ = FULL
+
 print("in every language")
 LANG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))), "inventcraft", "ui", "assets", "lang")

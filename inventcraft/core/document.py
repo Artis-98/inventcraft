@@ -510,7 +510,7 @@ class _Built:
 
     __slots__ = ("bodies", "sketches", "planes", "axes", "points", "tools",
                  "edge_ops", "tool_bodies", "curves", "log", "error", "tags",
-                 "tool_tags", "quilts", "made")
+                 "tool_tags", "quilts", "made", "fits")
 
     @classmethod
     def take(cls, ctx: BuildContext, error: str) -> "_Built":
@@ -534,6 +534,7 @@ class _Built:
         built.curves = dict(ctx.curves)
         built.log = list(ctx.log)
         built.error = error
+        built.fits = None       # the size offered with that error, if any
         return built
 
     def restore(self, ctx: BuildContext,
@@ -1750,6 +1751,8 @@ class Document:
                 if held is not None:
                     held.restore(ctx, live_sketches)
                     feature.error = held.error
+                    if held.fits is not None:
+                        feature.largest, feature.largest_sure = held.fits
                     if held.error:
                         report.errors.append((feature.id, held.error))
                     chain = key
@@ -1795,7 +1798,11 @@ class Document:
                                                       ctx.base_dir))
                 chain = key
                 entries = kept.setdefault(feature.id, [])
-                entries.append((key, _Built.take(ctx, feature.error)))
+                now = _Built.take(ctx, feature.error)
+                if hasattr(feature, "largest"):
+                    now.fits = (feature.largest,
+                                getattr(feature, "largest_sure", True))
+                entries.append((key, now))
 
         if reuse:
             # this rebuild's results first, then the last one's, so an
