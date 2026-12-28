@@ -38,6 +38,7 @@ FORMAT = "InventCraft"
 # never written, so nobody's existing work stops opening
 OLDER_FORMATS = ("DATUM",)
 SCHEMA_VERSION = 1
+NESTED_CAM_VERSION = 2
 
 MANIFEST_NAME = "manifest.json"
 GEOMETRY_NAME = "geometry.json"
@@ -275,6 +276,14 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
         application=application, references=list(references or []),
     )
 
+    # Older CAM readers flatten all parts onto one sheet, even excluded
+    # ones. Keep ordinary sheets at version 1 without migrating them.
+    if doc_type == CAM and (
+            "sheets" in geometry or "nest" in geometry or
+            any(p.get("sheet") or p.get("turns")
+                for p in geometry.get("parts", []))):
+        manifest.version = NESTED_CAM_VERSION
+
     from . import gittree
     mirror = mirror and gittree.before_save(path)
     # write beside the target then swap, so a failure never eats the old file
@@ -382,11 +391,12 @@ def _validate(manifest: Manifest, path: str) -> None:
             % (name, manifest.format or "(missing)"))
     if manifest.version <= 0:
         raise FileFormatError("%s has no schema version in its manifest" % name)
-    if manifest.version > SCHEMA_VERSION:
+    supported = NESTED_CAM_VERSION if manifest.type == CAM else SCHEMA_VERSION
+    if manifest.version > supported:
         raise UnsupportedVersionError(
             "%s was written by a newer version of InventCraft (file schema "
             "%d, this build reads up to %d). Update InventCraft to open it."
-            % (name, manifest.version, SCHEMA_VERSION))
+            % (name, manifest.version, supported))
     if manifest.type not in DOCUMENT_TYPES:
         raise FileFormatError("%s declares an unknown document type %r"
                               % (name, manifest.type))
