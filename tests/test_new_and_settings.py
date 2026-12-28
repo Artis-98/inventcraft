@@ -62,6 +62,165 @@ check("ISO and ANSI drawings first", names[fileformat.DRAWING][:2]
 check("a CAM sheet to start", names[fileformat.CAM] == ["Standard"])
 dialog.reject()
 
+print("basic or advanced, and the units")
+from PySide6.QtTest import QTest                                   # noqa: E402
+
+from inventcraft.core import prefs                                       # noqa: E402
+
+
+def fresh():
+    """The window as the next one will open, from what is on disk."""
+    prefs.reset()
+    made = dialogs.NewDocumentDialog(win)
+    made.show()
+    settle(60)
+    return made
+
+
+def press(button):
+    QTest.mouseClick(button, QtCore.Qt.LeftButton)
+    settle(60)
+
+
+def marked(window):
+    return next(g.currentItem().text() for g in window.lists
+                if g.currentItem() and g.currentItem().isSelected())
+
+
+dialog = fresh()
+check("it opens on the templates, as Inventor's", dialog.lists[0].isVisible()
+      and not dialog.basic.isVisible()
+      and dialog.side.value() == "advanced")
+check("the millimetre part ready", marked(dialog) == "Standard (mm)",
+      marked(dialog))
+press(dialog.units.buttons["in"])
+check("inches, and it is the inch one", marked(dialog) == "Standard (in)",
+      marked(dialog))
+press(dialog.side.buttons["basic"])
+check("basic: three cards, no templates", dialog.basic.isVisible()
+      and not dialog.lists[0].isVisible()
+      and [c.kind for c in dialog.basic.cards] == [
+          fileformat.PART, fileformat.ASSEMBLY, fileformat.DRAWING])
+dialog.reject()
+dialog = fresh()
+check("cancelled, the program's units are what they were",
+      prefs.prefs().units == "mm" and dialog.units.value() == "mm",
+      prefs.prefs().units)
+prefs.prefs().units = "ft"
+prefs.prefs().save()
+dialog = fresh()
+dialog.accept()
+check("nor by Create, when they were not touched",
+      prefs.prefs().units == "ft", prefs.prefs().units)
+press(dialog.units.buttons["in"])
+dialog.accept()
+dialog = fresh()
+check("both stay as they were left", dialog.basic.isVisible()
+      and dialog.units.value() == "in")
+for card, name in zip(dialog.basic.cards, (
+        "Standard (in)", "Standard (in)", "ANSI (in)")):
+    dialog.chosen = None
+    press(card)
+    dialog.accept()
+    check("%s in inches" % card.kind, dialog.chosen[0] == card.kind
+          and dialog.chosen[1].name == name, dialog.chosen)
+    dialog.show()
+press(dialog.units.buttons["mm"])
+dialog.chosen = None
+QTest.mouseDClick(dialog.basic.cards[2], QtCore.Qt.LeftButton)
+settle(60)
+check("a double click makes it at once", not dialog.isVisible()
+      and dialog.chosen and dialog.chosen[0] == fileformat.DRAWING
+      and dialog.chosen[1].name == "ISO (mm)", dialog.chosen)
+dialog = fresh()
+press(dialog.side.buttons["advanced"])
+dialog.reject()
+dialog = fresh()
+check("and back", dialog.lists[0].isVisible()
+      and marked(dialog) == "Standard (mm)")
+dialog.reject()
+
+print("the template a card starts from")
+from inventcraft.core import drawing as dwg                              # noqa: E402
+from inventcraft.core.document import Document                           # noqa: E402
+
+dialog = fresh()
+press(dialog.side.buttons["basic"])
+sheet = dialog.basic.cards[2]
+check("each card says which", [c.template for c in dialog.basic.cards]
+      == ["Standard (mm)", "Standard (mm)", "ISO (mm)"])
+asked = []
+dialog.basic.choosing.disconnect()
+dialog.basic.choosing.connect(asked.append)
+press(sheet.foot)
+check("its foot asks for the templates, and picks its card",
+      asked == [sheet] and sheet.isChecked() and dialog.isVisible())
+menu = dialog.template_menu(sheet)
+rows = {a.text(): a for a in menu.actions() if a.text()}
+check("its arrow offers the others, and to load one",
+      rows["ISO (mm)"].isChecked() and not rows["ISO A4"].isChecked()
+      and "Load Template..." in rows, list(rows))
+rows["ISO A4"].trigger()
+check("another chosen shows there", sheet.template == "ISO A4")
+press(dialog.units.buttons["in"])
+check("inches keep their own", sheet.template == "ANSI (in)",
+      sheet.template)
+press(dialog.units.buttons["mm"])
+dialog.reject()
+
+# somebody's sheet, with a view of a part on it, from another folder
+ELSE = os.path.join(WORK, "Escola")
+os.makedirs(ELSE)
+own = dwg.DrawingDocument()
+own.add_sheet("A2").name = "Folha da escola"
+own.add_view(own.active(), dwg.View(
+    kind=dwg.BASE, x=100.0, y=100.0, ref=fileformat.ComponentRef(
+        path="Tampa.icpart", name="Tampa.icpart", label="Tampa")))
+SCHOOL = own.save(os.path.join(ELSE, "Escola A2.icdraw"))
+dialog = fresh()
+harness.opening(SCHOOL)
+dialog._load_template(fileformat.DRAWING)
+kept = os.path.join(templates.shared_folder(), "Escola A2.icdraw")
+check("loaded: in the Templates folder, and the one used",
+      os.path.isfile(kept)
+      and dialog.basic.cards[2].template == "Escola A2"
+      and "Escola A2" in [dialog.lists[2].item(i).text()
+                          for i in range(dialog.lists[2].count())])
+check("without the view that was on it",
+      not dwg.DrawingDocument.load(kept).active().views
+      and len(dwg.DrawingDocument.load(SCHOOL).active().views) == 1)
+press(dialog.basic.cards[2])
+dialog.accept()
+check("Create starts from it", dialog.chosen[1].path == kept, dialog.chosen)
+again = templates.bring_in(SCHOOL, fileformat.DRAWING)
+check("loaded twice, the first is not written over",
+      again.name == "Escola A2 (2)" and os.path.isfile(kept))
+check("one of the folder itself is not copied", templates.bring_in(
+    kept, fileformat.DRAWING).name == "Escola A2")
+prefs.reset()
+win.new_drawing()
+settle(300)
+check("a new drawing from anywhere in the program is on it",
+      win.drawing.active().name == "Folha da escola",
+      win.drawing.active().name)
+part = Document().save(os.path.join(ELSE, "Peca.icpart"))
+dialog = fresh()
+told = []
+real = QtWidgets.QMessageBox.warning
+QtWidgets.QMessageBox.warning = staticmethod(lambda *a: told.append(a[2]))
+harness.opening(part)
+dialog._load_template(fileformat.DRAWING)
+QtWidgets.QMessageBox.warning = real
+check("a file of another kind is refused", len(told) == 1
+      and dialog.basic.cards[2].template == "Escola A2", told)
+os.remove(kept)
+dialog._fill_lists()
+dialog._show_defaults()
+check("its file gone: the standard one again",
+      dialog.basic.cards[2].template == "ISO (mm)")
+press(dialog.side.buttons["advanced"])
+dialog.reject()
+
 print("from the inch template")
 inch = next(t for t in templates.of_type(fileformat.PART)
             if t.name == "Standard (in)")

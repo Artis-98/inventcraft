@@ -223,6 +223,11 @@ class Preferences:
     # the title row: whether the command search stays open there, and the
     # quick access buttons left off it, which are all on the ribbon as well
     search_open: bool = False
+    # New shows three cards instead of the Templates folder
+    new_basic: bool = False
+    # the template a new file starts from, by name, when it is not the
+    # standard one: "drawing/mm" -> "Escola A3" (templates.default_for)
+    default_templates: Dict[str, str] = field(default_factory=dict)
     quick_off: List[str] = field(default_factory=lambda: list(QUICK_OFF))
     # View, Centre of Gravity: its mark shown on whatever is open, kept on
     # through edits and from one session to the next
@@ -286,6 +291,8 @@ class Preferences:
                 "outlines_all": self.outlines_all,
                 "sketch_minimum_rotation": self.sketch_minimum_rotation,
                 "search_open": self.search_open,
+                "new_basic": self.new_basic,
+                "default_templates": dict(self.default_templates),
                 "quick_off": list(self.quick_off),
                 "show_cog": self.show_cog, "workspace": self.workspace,
                 "level": self.level,
@@ -365,6 +372,11 @@ class Preferences:
             outlines_all=data.get("outlines_all") is True,
             sketch_minimum_rotation=data.get("sketch_minimum_rotation") is not False,
             search_open=data.get("search_open") is True,
+            new_basic=data.get("new_basic") is True,
+            default_templates={
+                str(k): str(v) for k, v in
+                data["default_templates"].items() if v}
+            if isinstance(data.get("default_templates"), dict) else {},
             quick_off=[str(k) for k in data["quick_off"]]
             if isinstance(data.get("quick_off"), list) else list(QUICK_OFF),
             show_cog=bool(data.get("show_cog", False)),

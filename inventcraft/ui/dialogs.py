@@ -44,7 +44,7 @@ from ..core.printfeatures import (
     LighteningFeature, LipFeature, SnapFitFeature,
 )
 from ..core import printjoints as pj
-from . import icons
+from . import i18n, icons
 from .theme import C
 from .widgets import ExpressionEdit, FormRows, SegmentedControl, SelectionField
 
@@ -7474,8 +7474,11 @@ def dialog_for(host, feature: Feature, is_new: bool,
 
 
 class NewDocumentDialog(QtWidgets.QDialog):
-    """Inventor's Create New File: the Templates folder, by kind, and the
-    template picked is what the new document starts as, its units, its
+    """Inventor's Create New File: the Templates folder, by kind.  Or,
+    with Basic, a card each for a part, an assembly and a drawing, as
+    SolidWorks asks.  That and the units stay as they were left.
+
+    The template picked is what the new document starts as, its units, its
     look and, for a drawing, its sheet and title block."""
 
     KINDS = (
@@ -7491,15 +7494,29 @@ class NewDocumentDialog(QtWidgets.QDialog):
 
     def __init__(self, parent=None, project_dir: str = "") -> None:
         super().__init__(parent)
-        from ..core import templates
+        from ..core import prefs, templates
+        from .newfile_ui import Cards, Either
         self.setWindowTitle("Create New File")
         self.setWindowIcon(icons.icon("new", 24))
-        self.resize(760, 620)
+        self.prefs = prefs.prefs()
+        units = parent._project_units() if hasattr(
+            parent, "_project_units") else self.prefs.units
         self.chosen: Optional[Tuple[str, Any]] = None
         self.project_dir = project_dir
 
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
+        whole = QtWidgets.QVBoxLayout(self)
+        whole.setContentsMargins(12, 10, 12, 10)
+        whole.setSpacing(10)
+        self.pages = QtWidgets.QStackedWidget()
+        whole.addWidget(self.pages, 1)
+        self.basic = Cards()
+        self.basic.opened.connect(self.accept)
+        self.basic.choosing.connect(self._choose_template)
+        self.pages.addWidget(self.basic)
+        listed = QtWidgets.QWidget()
+        self.pages.addWidget(listed)
+        layout = QtWidgets.QVBoxLayout(listed)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
         where = QtWidgets.QHBoxLayout()
@@ -7522,9 +7539,9 @@ class NewDocumentDialog(QtWidgets.QDialog):
         sections = QtWidgets.QVBoxLayout(inner)
         sections.setSpacing(6)
         self.lists: List[QtWidgets.QListWidget] = []
-        found = templates.by_kind(project_dir)
         for kind, icon_name, title, hint in self.KINDS:
-            heading = QtWidgets.QLabel("<b>%s</b> \u2013 %s" % (title, hint))
+            heading = QtWidgets.QLabel("<b>%s</b> \u2013 %s" % (
+                i18n.tr(title), i18n.tr(hint)))
             sections.addWidget(heading)
             grid = QtWidgets.QListWidget()
             grid.setViewMode(QtWidgets.QListView.IconMode)
@@ -7534,7 +7551,46 @@ class NewDocumentDialog(QtWidgets.QDialog):
             grid.setMovement(QtWidgets.QListView.Static)
             grid.setWordWrap(True)
             grid.setFixedHeight(100)
-            items = found.get(kind) or []
+            grid.itemClicked.connect(
+                lambda _i, g=grid: self._only(g))
+            grid.itemActivated.connect(lambda _i: self.accept())
+            sections.addWidget(grid)
+            self.lists.append(grid)
+        self._fill_lists()
+        sections.addStretch(1)
+        scroll.setWidget(inner)
+        layout.addWidget(scroll, 1)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Create")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        bottom = QtWidgets.QHBoxLayout()
+        bottom.setSpacing(10)
+        self.units = Either((("mm", "MM", "Millimetres"),
+                             ("in", "IN", "Inches")),
+                            "in" if units in ("in", "ft") else "mm")
+        self.units.chosen.connect(self._units_chosen)
+        self.side = Either((
+            ("basic", "Basic", "A part, an assembly or a drawing"),
+            ("advanced", "Advanced", "Every template in the Templates "
+             "folder, your own among them")),
+            "basic" if self.prefs.new_basic else "advanced")
+        self.side.chosen.connect(self._side_chosen)
+        bottom.addWidget(self.units)
+        bottom.addWidget(self.side)
+        bottom.addWidget(buttons, 1)
+        whole.addLayout(bottom)
+        self._show_defaults()
+        self._show_side()
+
+    def _fill_lists(self) -> None:
+        from ..core import templates
+        self.found = templates.by_kind(self.project_dir)
+        for (kind, icon_name, _t, _h), grid in zip(self.KINDS, self.lists):
+            grid.clear()
+            items = self.found.get(kind) or []
             if not items:
                 blank = QtWidgets.QListWidgetItem(
                     icons.icon(icon_name, 40), "Standard")
@@ -7546,23 +7602,100 @@ class NewDocumentDialog(QtWidgets.QDialog):
                 item.setToolTip(template.path)
                 item.setData(QtCore.Qt.UserRole, (kind, template))
                 grid.addItem(item)
-            grid.itemClicked.connect(
-                lambda _i, g=grid: self._only(g))
-            grid.itemActivated.connect(lambda _i: self.accept())
-            sections.addWidget(grid)
-            self.lists.append(grid)
-        sections.addStretch(1)
-        scroll.setWidget(inner)
-        layout.addWidget(scroll, 1)
 
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Create")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        if self.lists and self.lists[0].count():
-            self.lists[0].setCurrentRow(0)
+    def _default(self, kind: str):
+        from ..core import templates
+        return templates.default_for(kind, self.units.value(),
+                                     self.project_dir)
+
+    def _show_defaults(self) -> None:
+        """What each card starts from, and the part ready in the lists."""
+        for card in self.basic.cards:
+            held = self._default(card.kind)
+            card.show_template(held.name if held else "Standard")
+        self._pick_first(self._default(fileformat.PART))
+
+    def template_menu(self, card) -> QtWidgets.QMenu:
+        """The templates a card can start from, the one it does ticked, and
+        another from anywhere."""
+        menu = QtWidgets.QMenu(self)
+        now = self._default(card.kind)
+        for template in self.found.get(card.kind) or []:
+            # a name with an & in it keeps it
+            act = menu.addAction(template.name.replace("&", "&&"))
+            act.setCheckable(True)
+            act.setChecked(now is not None and template.path == now.path)
+            act.triggered.connect(
+                lambda _=False, n=template.name: self._use(card.kind, n))
+        menu.addSeparator()
+        menu.addAction(icons.icon("open", 16), "Load Template...",
+                       lambda: self._load_template(card.kind))
+        return menu
+
+    def _choose_template(self, card) -> None:
+        menu = self.template_menu(card)
+        menu.setMinimumWidth(card.width())
+        menu.exec(card.foot.mapToGlobal(QtCore.QPoint(0, card.foot.height())))
+        menu.deleteLater()
+
+    def _use(self, kind: str, name: str) -> None:
+        from ..core import templates
+        templates.choose_default(kind, self.units.value(), name)
+        self._keep()
+        self._show_defaults()
+
+    def _load_template(self, kind: str) -> None:
+        from ..core import templates
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Load Template", self.project_dir,
+            "%s (*%s)" % (i18n.tr(fileformat.TYPE_LABELS.get(kind, kind)),
+                          fileformat.EXTENSIONS[kind]))
+        if not path:
+            return
+        try:
+            made = templates.bring_in(path, kind)
+        except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QMessageBox.warning(
+                self, "Load Template", "Could not open the template %s: %s"
+                % (os.path.basename(path), exc))
+            return
+        self._fill_lists()
+        self._use(kind, made.name)
+
+    def _pick_first(self, template) -> None:
+        """The standard part, in the units wanted."""
+        grid = self.lists[0]
+        for i in range(grid.count()):
+            held = grid.item(i).data(QtCore.Qt.UserRole)[1]
+            if held is not None and template is not None \
+                    and held.path == template.path:
+                grid.setCurrentRow(i)
+                self._only(grid)
+                return
+        grid.setCurrentRow(0)
+
+    def _show_side(self) -> None:
+        basic = self.side.value() == "basic"
+        self.pages.setCurrentIndex(0 if basic else 1)
+        self.resize(760, 400 if basic else 620)
+
+    def _side_chosen(self, side: str) -> None:
+        self.prefs.new_basic = side == "basic"
+        self._keep()
+        self._show_side()
+
+    # millimetres or inches, once one was pressed here
+    units_picked = ""
+
+    def _units_chosen(self, units: str) -> None:
+        self.units_picked = units
+        self._show_defaults()
+
+    def _keep(self) -> None:
+        try:
+            self.prefs.save()
+        except OSError:
+            pass                        # it holds until the program closes
 
     def _only(self, keep) -> None:
         """One template picked across every kind."""
@@ -7576,6 +7709,16 @@ class NewDocumentDialog(QtWidgets.QDialog):
         open_path(self.folder.text())
 
     def accept(self) -> None:
+        # Cancel leaves the program's units alone, and so does Create for
+        # who works in feet or centimetres and did not touch them
+        if self.units_picked:
+            self.prefs.units = self.units_picked
+            self._keep()
+        if self.side.value() == "basic":
+            kind = self.basic.kind()
+            self.chosen = (kind, self._default(kind))
+            super().accept()
+            return
         for grid in self.lists:
             item = grid.currentItem()
             if item is not None and item.isSelected():

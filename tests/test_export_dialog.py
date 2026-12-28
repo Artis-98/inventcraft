@@ -1,6 +1,6 @@
 """Saving a copy in another format: File > Export, Save As and the Export
-buttons share one file dialog with Options in it (which sheets, black
-lines, resolution, STL quality).  A drawing exports as PDF, DXF, SVG or
+buttons share the system's file dialog and the Options after it (which
+sheets, black lines, resolution, STL quality).  A drawing exports as PDF, DXF, SVG or
 PNG from File > Export, which used to say it had no body to export."""
 import os
 import shutil
@@ -46,17 +46,66 @@ except ValueError:
     check("nonsense refused", True)
 
 print("the dialog")
-d = ed.ExportFileDialog(None, "Export", os.path.join(tempfile.gettempdir(),
-                                                     "a.pdf"),
-                        ed.DRAWING_FORMATS, sheet_count=3, default="pdf")
-check("it has an Options button", d.options_button.isEnabled()
-      and d.options_button.text() == "Options...")
-check("and says what goes in", "All sheets" in d.summary.text(),
-      d.summary.text())
-d.selectNameFilter(dict(ed.DRAWING_FORMATS)["png"])
-d._filter_changed(d.selectedNameFilter())
-check("a picture says its resolution", "dpi" in d.summary.text(),
-      d.summary.text())
+asked = []
+answer = ["", ""]
+QtWidgets.QFileDialog.getSaveFileName = staticmethod(
+    lambda *a, **k: asked.append(a) or tuple(answer))
+said_yes = [True]
+opened = []
+
+
+def options_shown(self):
+    opened.append(self.kind)
+    return QtWidgets.QDialog.Accepted if said_yes[0] \
+        else QtWidgets.QDialog.Rejected
+
+
+ed.OptionsDialog.exec = options_shown
+folder = tempfile.mkdtemp(prefix="ic_saveas_")
+PART = "InventCraft Part (*.icpart)"
+STEP = dict(ed.SHAPE_FORMATS)["step"]
+
+
+def save_as(name, chosen, default="", native=PART):
+    """What Save As makes of the name and type the system's dialog gave."""
+    del opened[:]
+    answer[:] = [os.path.join(folder, name) if name else "", chosen]
+    path, kind, _o = ed.ExportFileDialog(
+        None, "Save As", os.path.join(folder, "Part1.icpart"),
+        ed.SHAPE_FORMATS, native=native, default=default).run()
+    return os.path.basename(path), kind, list(opened)
+
+
+check("the system's own save dialog is asked, once",
+      save_as("Part1.icpart", PART) == ("Part1.icpart", "", [])
+      and len(asked) == 1)
+check("its own type first, the other formats after",
+      asked[0][3].split(";;")[:2] == [PART, STEP] and asked[0][4] == PART)
+check("a type picked in the list, its options after",
+      save_as("Part1.step", STEP) == ("Part1.step", "step", ["step"]))
+check("a STEP is never written under the part's own name",
+      save_as("Part1.icpart", STEP) == ("Part1.step", "step", ["step"]))
+check("a type typed into the name, the list left alone",
+      save_as("Part1.stl", PART) == ("Part1.stl", "stl", ["stl"]))
+check("a dot in the name is no type",
+      save_as("Bracket 1.5", STEP)[0] == "Bracket 1.5.step"
+      and save_as("Bracket 1.5", PART)[0] == "Bracket 1.5.icpart")
+check("nothing to choose, nothing asked",
+      save_as("a.igs", dict(ed.SHAPE_FORMATS)["iges"])
+      == ("a.igs", "iges", []))
+check("cancelled is cancelled", save_as("", "") == ("", "", []))
+said_yes[0] = False
+check("so is cancelling the options",
+      save_as("Part1.step", STEP) == ("", "", ["step"]))
+said_yes[0] = True
+with open(os.path.join(folder, "There.step"), "w") as f:
+    f.write("kept")
+question = QtWidgets.QMessageBox.question
+QtWidgets.QMessageBox.question = staticmethod(
+    lambda *a, **k: QtWidgets.QMessageBox.No)
+check("a file the dialog did not ask about is asked about",
+      save_as("There.icpart", STEP) == ("", "", []))
+QtWidgets.QMessageBox.question = question
 o = ed.OptionsDialog(None, "pdf", ed.ExportOptions(), 3)
 o.ranged.setChecked(True)
 o.range_text.setText("2-3")
@@ -64,11 +113,6 @@ o.black.setChecked(True)
 o._ok()
 check("options are kept", o.options.sheets == "range"
       and o.options.sheet_range == "2-3" and o.options.black)
-native = ed.ExportFileDialog(None, "Save As", "x.icdraw", ed.DRAWING_FORMATS,
-                             native="InventCraft Drawing (*.icdraw)")
-check("Save As offers the drawing's own type first",
-      native.selectedNameFilter().startswith("InventCraft")
-      and not native.options_button.isEnabled())
 
 print("writing a drawing")
 from inventcraft.ui.main_window import MainWindow  # noqa: E402

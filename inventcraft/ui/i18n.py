@@ -411,6 +411,49 @@ def translated_label(label: QtWidgets.QLabel) -> None:
     label.setText(label.text())
 
 
+def file_types(filters: str) -> str:
+    """A file dialog's types, "STL (*.stl);;All files (*)", with the names
+    in the language in use and the patterns as they are."""
+    done = []
+    for one in filters.split(";;"):
+        whole = tr(one, record=False)
+        name, gap, patterns = one.rpartition(" (")
+        if whole == one and gap:
+            whole = tr(name) + gap + patterns
+        done.append(whole)
+    return ";;".join(done)
+
+
+def _file_dialogs() -> None:
+    """The system's file dialogs, which are no widgets of ours to
+    translate as they come: their title and types put into the language on
+    the way in, and the type picked put back into English on the way out,
+    for the code that reads it."""
+    dialog = QtWidgets.QFileDialog
+
+    def wrap(name):
+        ask = getattr(dialog, name)
+
+        def asked(parent=None, caption="", dir="", filter="",
+                  selectedFilter="", *more, **named):
+            shown = file_types(filter)
+            back = dict(zip(shown.split(";;"), filter.split(";;")))
+            start = next((s for s, f in back.items()
+                          if f == selectedFilter), selectedFilter)
+            paths, chosen = ask(parent, tr(caption), dir, shown, start,
+                                *more, **named)
+            return paths, back.get(chosen, chosen)
+        setattr(dialog, name, staticmethod(asked))
+
+    for name in ("getSaveFileName", "getOpenFileName", "getOpenFileNames"):
+        wrap(name)
+    folder = dialog.getExistingDirectory
+
+    def asked_folder(parent=None, caption="", *more, **named):
+        return folder(parent, tr(caption), *more, **named)
+    dialog.getExistingDirectory = staticmethod(asked_folder)
+
+
 def _labels() -> None:
     """Labels that change while they are on screen, translated as they
     are set; one that is not there yet is seen when it comes."""
@@ -447,6 +490,7 @@ def install(app: Optional[QtWidgets.QApplication] = None,
     if not _table and _misses is None:
         return
     _labels()
+    _file_dialogs()
     if _code != ENGLISH:
         _qt_translator = QtCore.QTranslator(app)
         where = QtCore.QLibraryInfo.path(

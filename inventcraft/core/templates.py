@@ -124,14 +124,70 @@ def seed(folder: str) -> List[str]:
 def default_for(kind: str, units: str = "mm",
                 project_dir: str = "") -> Optional[Template]:
     """The template a New Part, New Assembly or New Drawing button starts
-    from: the standard one in these units, else the first there is."""
+    from: the one chosen for these units, else the standard one in them,
+    else the first there is."""
     found = by_kind(project_dir).get(kind) or []
     inch = units in ("in", "ft")
+    name = _chosen().get(_slot(kind, units), "").lower()
+    for template in found:
+        if name and template.name.lower() == name:
+            return template
     wanted = ("(in)" if inch else "(mm)")
     for template in found:
         if wanted in template.name:
             return template
     return found[0] if found else None
+
+
+def _slot(kind: str, units: str) -> str:
+    return "%s/%s" % (kind, "in" if units in ("in", "ft") else "mm")
+
+
+def _chosen() -> "dict":
+    try:
+        from . import prefs
+        return prefs.prefs().default_templates
+    except Exception:
+        return {}
+
+
+def choose_default(kind: str, units: str, name: str) -> None:
+    """New files of this kind, in these units, start from this template
+    from now on.  The caller saves the preferences."""
+    _chosen()[_slot(kind, units)] = name
+
+
+def bring_in(path: str, kind: str) -> Template:
+    """A file from anywhere made a template: a copy of it in the Templates
+    folder.  One there already by its name is never written over."""
+    if fileformat.peek(path).type != kind:
+        raise ValueError("%s is not a %s" % (
+            os.path.basename(path),
+            fileformat.TYPE_LABELS.get(kind, kind).lower()))
+    folder = shared_folder()
+    if not folder:
+        raise ValueError("there is no Templates folder")
+    name, ending = os.path.splitext(os.path.basename(path))
+    there = os.path.join(folder, name + ending)
+    if os.path.exists(there) and os.path.samefile(path, there):
+        return Template(name=name, path=there)
+    os.makedirs(folder, exist_ok=True)
+    plain, n = name, 1
+    while os.path.exists(os.path.join(folder, name + ending)):
+        n += 1
+        name = "%s (%d)" % (plain, n)
+    # through the document and not copied: a drawing leaves its views, and
+    # what the file finds by its own folder is found from the new one
+    if kind == fileformat.DRAWING:
+        document = new_from(Template(name="", path=path))
+    elif kind == fileformat.ASSEMBLY:
+        from .assembly import AssemblyDocument
+        document = AssemblyDocument.load(path)
+    else:
+        from .document import Document
+        document = Document.load(path)
+    return Template(name=name, path=document.save(
+        os.path.join(folder, name + ending)))
 
 
 def by_kind(project_dir: str = "") -> "dict":
