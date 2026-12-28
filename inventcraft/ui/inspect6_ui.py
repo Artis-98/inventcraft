@@ -1377,7 +1377,8 @@ class BoltedDialog(_Generator):
                 got = gen.insert_fasteners(
                     self.doc, self.part.currentData(),
                     self.port.currentData(), self.kind.currentData(),
-                    self.size.currentData() or "", self.washers.isChecked())
+                    self.size.currentData() or "", self.washers.isChecked(),
+                    end_at=self.end_at)
             else:
                 got = gen.bolted(
                     self.doc, self.part.currentData(),

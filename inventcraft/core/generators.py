@@ -355,9 +355,10 @@ def bolted(doc, occ_id: int, port_name: str, kind: str = "socket_head",
 
 def insert_fasteners(doc, occ_id: int, port_name: str,
                      kind: str = "socket_head", size: str = "",
-                     washers: bool = True) -> List[Joint]:
+                     washers: bool = True, end_at=None) -> List[Joint]:
     """Insert Fasteners: a bolted connection in the hole picked and in
-    every other hole like it on that part, facing the same way."""
+    every other hole like it on that part, facing the same way.
+    ``end_at`` as in ``plan_bolted``, for all of them."""
     from . import asmtools
     occ = doc.occurrence(occ_id)
     first = next((p for p in asmtools.ports_of(doc, occ)
@@ -371,7 +372,8 @@ def insert_fasteners(doc, occ_id: int, port_name: str,
             and (p.name == port_name or p.name not in used)]
     out = []
     for p in same:
-        out.append(bolted(doc, occ_id, p.name, kind, size, washers))
+        out.append(bolted(doc, occ_id, p.name, kind, size, washers,
+                          end_at=end_at))
     return out
 
 

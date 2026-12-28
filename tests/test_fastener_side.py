@@ -1,7 +1,8 @@
 """Insert Fasteners in the window: the head comes to the side you look at.
 
 A hole clicked without its face was entered from the far end, so the head
-sat underneath.
+sat underneath.  And the face picked for the end counted only with "Every
+hole like it" off, which is on when the window opens.
 """
 import os
 import sys
@@ -117,6 +118,21 @@ dialog.apply()
 got = screws(doc)
 check("the heads on that face", len(got) == 2 and all(
     h > n for h, n in got), got)
+dialog.close()
+
+print("the face it ends at, with every hole like it")
+doc, top, dialog = window()
+win.viewport.set_view("top")
+app.processEvents()
+click(dialog, top.id, wall(top))
+click(dialog, top.id, min((f for f in faces(top) if (
+    kernel.face_normal(f) or (0, 0, 0))[2] < -0.9),
+    key=lambda f: kernel.shape_centre(f)[2]))
+check("every hole is ticked", dialog.every.isChecked())
+joints = dialog.apply()
+check("two connections of that grip", joints and len(joints) == 2 and all(
+    abs(j.grip - 6.0) < 1e-6 for j in joints),
+    [j.lines() for j in joints or []])
 dialog.close()
 
 for entry in list(win.session.documents):
