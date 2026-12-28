@@ -33,7 +33,7 @@ win.show()
 app.processEvents()
 
 
-def extrude_from(height):
+def extrude_from(height, **preset):
     """A box from z 0 to 20, a circle on a plane at this height facing up,
     and the panel open on its extrusion."""
     win.new_document(prompt=False)
@@ -48,7 +48,7 @@ def extrude_from(height):
     feature.sketch.add_circle((0.0, 0.0), 5.0)
     win.document.add_feature(feature)
     win.rebuild()
-    win.new_feature(ExtrudeFeature)
+    win.new_feature(ExtrudeFeature, **preset)
     for _ in range(5):
         app.processEvents()
     panel = win._active_dialog
@@ -101,6 +101,22 @@ print("a sketch clear above the part")
 panel = extrude_from(30.0)
 choose(panel.operation, "cut")
 check("a cut goes down to it", panel.direction.value() == "flipped")
+panel.cancel()
+
+print("opened as a cut, by Cut on the Sheet Metal tab")
+panel = extrude_from(20.0, operation="cut")
+check("it goes in by itself", panel.direction.value() == "flipped"
+      and volume() < FULL - 1.0, (panel.direction.value(), volume()))
+choose(panel.direction, "default")
+check("the other way by hand stays", panel.direction.value() == "default")
+panel.distance.set_text("7")
+panel.preview()
+app.processEvents()
+check("  also after the next change", panel.direction.value() == "default")
+panel.cancel()
+panel = extrude_from(0.0, operation="cut")
+check("with the part ahead it stays", panel.direction.value() == "default"
+      and volume() < FULL - 1.0, volume())
 panel.cancel()
 
 print("the arrow pulled through the sketch")
