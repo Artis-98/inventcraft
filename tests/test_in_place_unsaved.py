@@ -192,6 +192,18 @@ check("asked about once, not twice", win._confirm_discard()
 check("closing the assembly does not ask about it", win.close_entry(
     next(e for e in win.session.documents if not e.is_part)) and not asked())
 
+print("a material set in the assembly, the part's tab open")
+folder, plate = start("material")
+win.open_path(plate)
+win.open_path(assembly(folder, "Rig.icasm", plate))
+win.assembly_ui.browser.select_occurrences([win.assembly.occurrences[0].id])
+win.set_material("Copper")
+shown = [text for text in map(win.doc_tabs.tabText,
+                              range(win.doc_tabs.count()))
+         if text.startswith("Plate")]
+check("the part's tab gets its star at once", shown == ["Plate.icpart *"],
+      shown)
+
 print("inside a sub-assembly")
 folder, plate = start("deep")
 sub = assembly(folder, "Sub.icasm", plate)

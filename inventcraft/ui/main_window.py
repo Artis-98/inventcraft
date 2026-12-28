@@ -3169,6 +3169,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 appearance=self.document.material_appearance)
         self.properties.update_from(self._material_target())
         self.material_bar.set_document(self._material_target())
+        self.refresh_tabs()     # the star of a part with a tab of its own
         self.update_title()
 
     def browse_materials(self, appearance: bool = False) -> None:
