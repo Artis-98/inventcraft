@@ -10112,6 +10112,16 @@ class MainWindow(QtWidgets.QMainWindow):
     # ============================================================ edit stack
 
     def undo(self) -> None:
+        # inside a sketch, undo steps back through sketch edits; it should
+        # never throw you out of the sketch you are working in,
+        # nor change the drawing or the assembly it is drawn in under it
+        if self.editor.active:
+            if self.editor.undo():
+                self.status_message.setStyleSheet("")
+                self.status_message.setText("Undo (sketch)")
+            else:
+                self.status_message.setText("Nothing left to undo in this sketch.")
+            return
         if self.in_drawing:
             if self.drawing_ui._placer is not None:
                 self.drawing_ui.end_placement()
@@ -10131,21 +10141,16 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._simulations_changed()
                 self.status_message.setText("Undo")
             return
-        # inside a sketch, undo steps back through sketch edits; it should
-        # never throw you out of the sketch you are working in
-        if self.editor.active:
-            if self.editor.undo():
-                self.status_message.setStyleSheet("")
-                self.status_message.setText("Undo (sketch)")
-            else:
-                self.status_message.setText("Nothing left to undo in this sketch.")
-            return
         if self.document.undo():
             self.rebuild()
             self._sync_sheet_tab()
             self.status_message.setText("Undo")
 
     def redo(self) -> None:
+        if self.editor.active:
+            if self.editor.redo():
+                self.status_message.setText("Redo (sketch)")
+            return
         if self.in_drawing:
             if self.drawing.redo():
                 self.drawing_ui.rebuild()
@@ -10162,10 +10167,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.assembly_ui.rebuild()
                 self._simulations_changed()
                 self.status_message.setText("Redo")
-            return
-        if self.editor.active:
-            if self.editor.redo():
-                self.status_message.setText("Redo (sketch)")
             return
         if self.document.redo():
             self.rebuild()
