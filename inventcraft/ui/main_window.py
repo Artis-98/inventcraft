@@ -9245,6 +9245,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.viewport.hide_profiles()
             self._profile_regions = []
             self.set_pick_mode(None)
+            if self.status_message.text() == getattr(self, "_region_hint",
+                                                     None):
+                self.status_message.setText("")
             self.viewport.redraw()
             return
 
@@ -9256,6 +9259,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setStyleSheet("")
         self.status_message.setText(
             "Click the closed regions to use. Click one again to drop it.")
+        self._region_hint = self.status_message.text()
 
     def select_all_profiles(self) -> int:
         """Give the open feature every available region.

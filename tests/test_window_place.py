@@ -72,6 +72,16 @@ for name in ("hole", "fillet", "chamfer", "extrude", "shell"):
         d.close()
         pump()
 
+print("the hint about regions goes with its window")
+win.new_feature(kinds["extrude"])
+pump()
+said = win.status_message.text()
+check("it is said", "regions" in said, said)
+win._active_dialog.close()
+pump()
+check("and gone", "regions" not in win.status_message.text(),
+      win.status_message.text())
+
 for entry in list(win.session.documents):
     entry.document.modified = False
 print("FAILED: %s" % FAILS if FAILS else "ALL PASSED")
