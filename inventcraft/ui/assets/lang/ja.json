@@ -1,6 +1,11 @@
 {
 "name": "日本語",
 "strings": {
+"This drawing is out of date: %s": "この図面は最新ではありません: %s",
+"Not found: %s. The drawing keeps the lines it has.": "見つかりません: %s。図面は現在の線のままです。",
+"Not saved, so not in this drawing: %s": "保存されていないため、この図面には反映されていません: %s",
+"Go on": "このまま続ける",
+"Out of date": "最新ではありません",
 "Click it while making a constraint to pick it": "拘束の作成中にクリックすると選択できます",
 "%s, as you see it on the screen": "%s（画面の表示どおり）",
 "A number or an expression, parameters too. Leave it empty for: %s": "数値または式。パラメータも使えます。空欄にすると: %s",

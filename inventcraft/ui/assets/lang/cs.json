@@ -1,6 +1,11 @@
 {
   "name": "Čeština",
   "strings": {
+"This drawing is out of date: %s": "Tento výkres není aktuální: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Nenalezeno: %s. Výkres si ponechá současné čáry.",
+"Not saved, so not in this drawing: %s": "Neuloženo, proto to na výkresu není: %s",
+"Go on": "Přesto pokračovat",
+"Out of date": "Neaktuální",
 "Click it while making a constraint to pick it": "Při vytváření vazby na něj klikněte, tím ho vyberete",
 "%s, as you see it on the screen": "%s, jak je vidět na obrazovce",
 "A number or an expression, parameters too. Leave it empty for: %s": "Číslo nebo výraz, i s parametry. Nechte prázdné pro: %s",

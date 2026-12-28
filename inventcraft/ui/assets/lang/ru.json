@@ -1,6 +1,11 @@
 {
 "name": "Русский",
 "strings": {
+"This drawing is out of date: %s": "Этот чертёж устарел: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Не найдено: %s. На чертеже остаются прежние линии.",
+"Not saved, so not in this drawing: %s": "Не сохранено, поэтому на чертеже этого нет: %s",
+"Go on": "Всё равно продолжить",
+"Out of date": "Устарело",
 "Click it while making a constraint to pick it": "Щёлкните при создании зависимости, чтобы выбрать",
 "%s, as you see it on the screen": "%s, как видно на экране",
 "A number or an expression, parameters too. Leave it empty for: %s": "Число или выражение, в том числе с параметрами. Оставьте пустым для: %s",

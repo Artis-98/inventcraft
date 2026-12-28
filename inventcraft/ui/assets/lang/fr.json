@@ -1,6 +1,11 @@
 {
 "name": "Français",
 "strings": {
+"This drawing is out of date: %s": "Ce dessin n'est plus à jour : %s",
+"Not found: %s. The drawing keeps the lines it has.": "Introuvable : %s. Le dessin garde ses lignes actuelles.",
+"Not saved, so not in this drawing: %s": "Non enregistré, donc absent de ce dessin : %s",
+"Go on": "Continuer quand même",
+"Out of date": "Pas à jour",
 "Click it while making a constraint to pick it": "Cliquez dessus pendant la création d'une contrainte pour le choisir",
 "%s, as you see it on the screen": "%s, tel que vous le voyez à l'écran",
 "A number or an expression, parameters too. Leave it empty for: %s": "Un nombre ou une expression, paramètres compris. Laissez vide pour : %s",

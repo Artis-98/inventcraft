@@ -1,6 +1,11 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"This drawing is out of date: %s": "Este desenho está desatualizado: %s",
+"Not found: %s. The drawing keeps the lines it has.": "Não encontrado: %s. O desenho mantém as linhas que tem.",
+"Not saved, so not in this drawing: %s": "Não salvo, por isso não está neste desenho: %s",
+"Go on": "Continuar mesmo assim",
+"Out of date": "Desatualizado",
 "the solver needs a processor with AVX2, which this computer does not seem to have": "o solver precisa de um processador com AVX2, que este computador parece não ter",
 "this needs more memory than there is: use a coarser mesh": "isto precisa de mais memória do que há: use uma malha mais grossa",
 "the solver stopped without an answer: %s": "o solver parou sem uma resposta: %s",

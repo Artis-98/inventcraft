@@ -1,6 +1,11 @@
 {
 "name": "中文（简体）",
 "strings": {
+"This drawing is out of date: %s": "此工程图已过期：%s",
+"Not found: %s. The drawing keeps the lines it has.": "找不到：%s。工程图保留现有线条。",
+"Not saved, so not in this drawing: %s": "尚未保存，因此未反映在此工程图中：%s",
+"Go on": "仍然继续",
+"Out of date": "已过期",
 "Click it while making a constraint to pick it": "创建约束时单击它即可选取",
 "%s, as you see it on the screen": "%s，与屏幕上看到的一致",
 "A number or an expression, parameters too. Leave it empty for: %s": "数字或表达式，也可以用参数。留空则为：%s",
