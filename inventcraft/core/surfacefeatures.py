@@ -349,6 +349,13 @@ class ExtendFeature(SurfaceStep):
                 held.shape = surfaces.extend(
                     held.shape, mine, self.size(ctx, "distance", "distance"),
                     self.whole)
+                left = 0 if self.whole else surfaces.still_open(held.shape,
+                                                                mine)
+                if left:
+                    ctx.log.append(
+                        "%s: %d edge(s) did not grow, as when it was saved. "
+                        "Make the step again to extend them"
+                        % (self.name, left))
 
     def summary(self) -> str:
         return "%s: %d edge(s) %s" % (

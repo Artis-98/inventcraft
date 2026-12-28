@@ -772,13 +772,13 @@ def extend(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
     except (KernelError, AttributeError):
         made = sewn
     if whole:
-        left = _still_open(made, edges)
+        left = still_open(made, edges)
         if left:
             raise KernelError("%d of the edges cannot be extended" % left)
     return made
 
 
-def _still_open(shape, edges) -> int:
+def still_open(shape, edges) -> int:
     """How many of these edges are open edges yet, where they were."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape

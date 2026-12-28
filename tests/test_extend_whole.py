@@ -19,7 +19,9 @@ from OCP.BRepPrimAPI import (BRepPrimAPI_MakeCone,  # noqa: E402
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt  # noqa: E402
 
 from inventcraft.core import kernel as k, surfaces as s  # noqa: E402
+from inventcraft.core import features as F  # noqa: E402
 from inventcraft.core import surfacefeatures as sf  # noqa: E402
+from inventcraft.core.document import Document  # noqa: E402
 
 FAILS = []
 
@@ -82,6 +84,25 @@ check("an old one is not", back.whole is False
 for e in edges:
     check("and leaves the sheet as it did", near(k.surface_area(s.extend(
         sheet, [e], 10, False)), k.surface_area(sheet), 1e-12))
+doc = Document()
+base = F.SketchFeature()
+base.sketch.add_spline([(-70.0, 0.0), (-40.0, 22.0), (0.0, 4.0),
+                        (46.0, 14.0)])
+doc.add_feature(base)
+doc.add_feature(F.ExtrudeFeature(sketch_id=base.id, distance="80",
+                                 operation=F.SURFACE))
+doc.rebuild()
+refs = F.RefSet()
+refs.capture_from(doc.everything, "edge", k.edges(doc.everything)[:1])
+for new in (False, True):
+    step = sf.ExtendFeature(edges=refs, distance="10", whole=new)
+    doc.add_feature(step)
+    doc.rebuild()
+    told = [t for t in doc.last_report.warnings if "did not grow" in t]
+    check("a new step has nothing to tell" if new
+          else "an old one says what did not grow", bool(told) != new,
+          (told, step.error))
+    doc.remove_feature(step.id)
 box = k.box(100, 60, 40)
 lid = s.quilt([max(k.faces(box), key=lambda f: k.shape_centre(f)[2])])
 for n in (1, 2, 4):
