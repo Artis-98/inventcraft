@@ -38,6 +38,10 @@ FORMAT = "InventCraft"
 # never written, so nobody's existing work stops opening
 OLDER_FORMATS = ("DATUM",)
 SCHEMA_VERSION = 1
+# a file with something in it that an older build would read wrongly, and not
+# notice, says this one instead, so that build asks to be updated.  Every
+# other file goes on saying SCHEMA_VERSION and opens there as before.
+NEEDS_NEWER = 2
 
 MANIFEST_NAME = "manifest.json"
 GEOMETRY_NAME = "geometry.json"
@@ -272,6 +276,7 @@ def write(path: str, doc_type: str, geometry: Dict[str, Any],
     path = ensure_extension(path, doc_type)
     manifest = Manifest(
         type=doc_type, units=units, created=created or now(), modified=now(),
+        version=version_for(doc_type, geometry),
         application=application, references=list(references or []),
     )
 
@@ -374,6 +379,22 @@ def peek(path: str) -> Manifest:
     return manifest
 
 
+def version_for(doc_type: str, geometry: Dict[str, Any]) -> int:
+    """The schema a document has to say it is.
+
+    A body derived from a file is held by constraints, and some of a part's
+    solids can be left out (derive.py).  A build from before that leaves
+    both unread: the body would lie at the origin, with every solid."""
+    if doc_type == PART:
+        for feature in geometry.get("features") or ():
+            if feature.get("type") == "derive" and (
+                    feature.get("placed") is not None
+                    or any(not e.get("sole")
+                           for e in feature.get("only") or ())):
+                return NEEDS_NEWER
+    return SCHEMA_VERSION
+
+
 def _validate(manifest: Manifest, path: str) -> None:
     name = os.path.basename(path)
     if manifest.format != FORMAT and manifest.format not in OLDER_FORMATS:
@@ -382,11 +403,11 @@ def _validate(manifest: Manifest, path: str) -> None:
             % (name, manifest.format or "(missing)"))
     if manifest.version <= 0:
         raise FileFormatError("%s has no schema version in its manifest" % name)
-    if manifest.version > SCHEMA_VERSION:
+    if manifest.version > NEEDS_NEWER:
         raise UnsupportedVersionError(
             "%s was written by a newer version of InventCraft (file schema "
             "%d, this build reads up to %d). Update InventCraft to open it."
-            % (name, manifest.version, SCHEMA_VERSION))
+            % (name, manifest.version, NEEDS_NEWER))
     if manifest.type not in DOCUMENT_TYPES:
         raise FileFormatError("%s declares an unknown document type %r"
                               % (name, manifest.type))

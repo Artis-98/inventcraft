@@ -674,13 +674,15 @@ class FormRows(QtWidgets.QWidget):
     def rows(self) -> list:
         return [w for w in self._items if not isinstance(w, SectionBand)]
 
-    def arrange(self, layout, fold_rest: Optional[bool] = None) -> str:
+    def arrange(self, layout, fold_rest: Optional[bool] = None,
+                fold: Sequence[str] = ()) -> str:
         """Put the rows into Inventor's groups, order and words, whatever
         order they were made in: ``layout`` is (heading, [(label, widget)])
         pairs, a label of None left as it is.  Rows it does not name go
         under Advanced Properties.  The notes among them are taken out and
         returned, to be said as a tip instead.  ``fold_rest``: whether the
-        additional options start folded; False, open whatever was left."""
+        additional options start folded; False, open whatever was left.
+        ``fold``: other groups that start so."""
         rows = self.rows()
         notes, left = [], {}
         for w in rows:
@@ -734,7 +736,8 @@ class FormRows(QtWidgets.QWidget):
             held = rest and fold_rest is False and title in self.shut
             if held:
                 self.shut.discard(title)
-            self.add_section(title, folded=bool(rest and fold_rest))
+            self.add_section(title, folded=bool(rest and fold_rest)
+                             or title in fold)
             if held:
                 self.shut.add(title)
             for w in mine:

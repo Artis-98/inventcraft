@@ -402,7 +402,9 @@ def rebuild_branches_parallel(doc, ctx, branches: List[List[int]],
                 shapes.append(it.Value())
                 it.Next()
             for meta, shape in zip(bodies_meta, shapes):
-                ctx.bodies.append(Body(name=meta["name"], shape=shape))
+                ctx.bodies.append(Body(
+                    name=meta["name"], shape=shape,
+                    made=int(meta.get("made", 0))))
         finally:
             try:
                 os.remove(pack)

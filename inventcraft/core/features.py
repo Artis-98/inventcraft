@@ -77,6 +77,9 @@ class Body:
     # which feature made which of its faces; see provenance. Only ever
     # trusted for the shape it was made for (``tags.is_for(shape)``)
     tags: Optional["provenance.FaceTags"] = None
+    # the feature that made it, for who has to find it again once it is
+    # called something else; 0 when it is not known
+    made: int = 0
 
     @property
     def valid(self) -> bool:
@@ -198,7 +201,8 @@ class BuildContext:
         if value is None:
             self.bodies = []
         elif self.bodies:
-            self.bodies = [Body(self.bodies[0].name, value)]
+            self.bodies = [Body(self.bodies[0].name, value,
+                                made=self.bodies[0].made)]
         else:
             self.bodies = [Body(self.next_name(), value)]
 

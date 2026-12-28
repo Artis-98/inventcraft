@@ -90,6 +90,10 @@ def _scale_feature(feature: Any, old: str, new: str, f: float) -> None:
         feature.scale *= f
     if kind == "derive":
         feature.resize *= f
+        from . import placing
+        placing.each_text(feature, lambda text, length: units.rescaled(
+            text, old, new) if length else text)
+        placing.rescaled(feature, f)
     if kind == "sketch3d":
         feature.each_text(lambda text, length: units.rescaled(
             text, old, new) if length else text)

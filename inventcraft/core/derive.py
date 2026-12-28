@@ -10,6 +10,11 @@ While the link is on it follows the part it came from: the file, whenever
 that was saved again, and in the assembly the part as it is there, moved
 or being edited (an AdaptiveLink of kind "derive", see adaptive.py).
 Suppressed, the link waits; broken, the body stays and follows nothing.
+
+A part with several solids gives the ones chosen, those on show to start
+with.  Each is known by the feature that made it, so it is found again
+once renamed or once another before it is gone, and one made in that part
+later stays out until it is chosen too, as in Inventor.
 """
 from __future__ import annotations
 
@@ -81,6 +86,86 @@ def same_body(a, b) -> bool:
                for x, y in zip(one, other))
 
 
+@dataclass
+class SourceSolid:
+    """One solid of the part a body comes from."""
+
+    name: str                       # as that part knows it
+    label: str                      # as it is called on screen
+    made: int                       # the feature that made it, 0 not known
+    visible: bool
+    shape: Any
+
+    def entry(self) -> Dict[str, Any]:
+        """What a Derive keeps of a solid chosen."""
+        return {"name": self.name, "made": self.made,
+                "label": self.label if self.label != self.name else ""}
+
+
+def solids_of(document) -> List[SourceSolid]:
+    """A part's solids, in the order its shape has them."""
+    out = []
+    for body in document.bodies:
+        if not body.valid or document.is_print_area(body.name):
+            continue
+        out.append(SourceSolid(
+            body.name, document.solid_label(body.name), body.made,
+            document.body_visible(body.name), body.shape))
+    return out
+
+
+# the solids of the files last asked about: (path, state) -> (stamp, them)
+_SOLIDS: Dict[Tuple[str, str], Any] = {}
+
+
+def source_solids(path: str, state: str = "", live: bool = False
+                  ) -> List[SourceSolid]:
+    """The solids of the part in a file, or, ``live``, of that part as it
+    is open in the window now."""
+    from . import frames
+    from .document import Document
+    if live and not state:
+        held = frames._live(path, Document)
+        if held is not None and held.bodies:
+            return solids_of(held)
+    from .parts import part_in_state, stamp_of
+    key, at = (_norm(path), state), stamp_of(path)
+    held = _SOLIDS.get(key)
+    if held is None or held[0] != at:
+        document = part_in_state(path, state) if state \
+            else Document.load(path)
+        if not document.bodies:
+            document.rebuild()
+        while len(_SOLIDS) >= 8:
+            _SOLIDS.pop(next(iter(_SOLIDS)))
+        held = _SOLIDS[key] = (at, solids_of(document))
+    return held[1]
+
+
+def starting(solids: Sequence[SourceSolid]) -> List[Dict[str, Any]]:
+    """What is chosen of a part just picked: its solids on show, or all of
+    them when none is."""
+    out = [s.entry() for s in solids if s.visible] \
+        or [s.entry() for s in solids]
+    if len(solids) == 1:
+        out[0]["sole"] = True
+    return out
+
+
+def find_entry(entry: Dict[str, Any], solids: Sequence[SourceSolid]
+               ) -> Optional[SourceSolid]:
+    """The solid one chosen before is now, or None when it is gone."""
+    made = entry.get("made", 0)
+    same = [s for s in solids if s.name == entry["name"]]
+    if same and (not made or not same[0].made or same[0].made == made):
+        return same[0]
+    # another took its name, or it has a new one: the numbers move up when
+    # a solid before it goes
+    # (one feature can make several, the pieces of a split)
+    mine = [s for s in solids if made and s.made == made]
+    return mine[0] if len(mine) == 1 else None
+
+
 def scaled(shape, factor: float, about: str):
     """The body bigger or smaller, about its part's origin or its own
     centre of mass."""
@@ -115,9 +200,24 @@ class DeriveFeature(Feature):
     body_name: str = ""
     # a change of the part's units that kept its numbers (rescale.py)
     resize: float = 1.0
+    # brought in from a file: where it stands is a move and a turn, and what
+    # the constraints then hold (placing.py), and ``transform`` is not used
+    placed: bool = False
+    dx: str = "0"
+    dy: str = "0"
+    dz: str = "0"
+    rx: str = "0"
+    ry: str = "0"
+    rz: str = "0"
+    mates: List[Any] = field(default_factory=list)
+    # the solids brought in, of a part with several (SourceSolid.entry), and
+    # "as", what each is in this part; empty for all there are
+    only: List[Dict[str, Any]] = field(default_factory=list)
+    _stand: Any = None              # where those put it, last time
     _body: Any = None               # (key, shape)
     _made: Any = None               # (what it was made from, shape)
     _read_at: Any = None            # the source file as last read
+    _story: Any = None              # what made each face of the body
 
     # -- the body -----------------------------------------------------------
 
@@ -141,16 +241,67 @@ class DeriveFeature(Feature):
         self._body = (self.key, shape)
         return shape
 
-    def take(self, shape, stored: Dict[str, bytes], path: str = "") -> bool:
+    def pick(self, shape, solids: Any) -> Tuple[Optional[List[Any]], bool]:
+        """The solids of ``shape`` that were chosen, and whether one is
+        called something else now.  ``solids`` gives the part's own, asked
+        only when there is a choice.  None when that part is not told from
+        ``shape``: the assembly has not caught up with it."""
+        pieces = kernel.explore(shape, kernel.TopAbs_SOLID)
+        if not self.only:
+            return pieces, False
+        if len(pieces) == 1 and self.only[0].get("sole"):
+            # it was the only one and there is only one: that one, even if
+            # it was drawn all over again
+            self.only[0]["here"] = 1
+            return pieces, False
+        known = solids()
+        counts = [len(kernel.explore(s.shape, kernel.TopAbs_SOLID))
+                  for s in known]
+        if sum(counts) != len(pieces):
+            return None, False
+        told = False
+        taken: Dict[str, List[Any]] = {}
+        found = [find_entry(entry, known) for entry in self.only]
+        for i, solid in enumerate(known):
+            first = sum(counts[:i])
+            taken[solid.name] = pieces[first:first + counts[i]]
+        out: List[Any] = []
+        for entry, solid in zip(self.only, found):
+            entry["here"] = 0
+            entry.pop("sole", None)
+            if solid is None or solid.name not in taken:
+                continue
+            now = solid.entry()
+            told = told or any(entry.get(k) != now[k] for k in now)
+            entry.update(now)
+            mine = taken.pop(solid.name)
+            entry["here"] = len(mine)
+            out += mine
+        if not out:
+            raise FeatureError("%s: none of the solids chosen is in %s now" % (
+                self.name, self.source_name or "the part"))
+        return out, told
+
+    def take(self, shape, stored: Dict[str, bytes], path: str = "",
+             solids: Any = None) -> bool:
         """Keep ``shape``, in its own part's frame, as the body it brings
         in.  Says whether that is another body than before."""
+        told = False
+        if solids is not None and self.only:
+            chosen, told = self.pick(shape, solids)
+            if chosen is None:
+                if self.key:
+                    return False
+                raise FeatureError("%s: update the assembly first, %s has "
+                                   "changed" % (self.name, self.source_name))
+            shape = kernel.compound(chosen) if chosen else shape
         solids = kernel.explore(shape, kernel.TopAbs_SOLID)
         if not solids:
             raise FeatureError("%s: %s has no solid to derive" % (
                 self.name, self.source_name or "the part"))
         shape = solids[0] if len(solids) == 1 else kernel.compound(solids)
         if same_body(self.kept(stored, path), shape):
-            return False
+            return told
         bare = _bare(shape)
         data = brep_bytes(bare)
         self.key = "derived-" + hashlib.sha256(data).hexdigest()[:20]
@@ -179,11 +330,10 @@ class DeriveFeature(Feature):
         """The file it comes from, read again when it was saved again."""
         if not self.source or self.held:
             return
-        from . import paramlink
-        from .parts import PartLibrary, stamp_of
+        from .parts import PartLibrary
         path = self.source_path(ctx.base_dir)
         try:
-            at = (path, self.state, stamp_of(path))
+            at = self._version(path)
         except OSError:
             if self.key:
                 ctx.log.append("%s: %s is not there, so the body it last had "
@@ -203,16 +353,35 @@ class DeriveFeature(Feature):
         if shape is None:
             raise FeatureError("%s: %s has no solid to derive" % (
                 self.name, os.path.basename(path)))
-        self.take(shape, ctx.stored, ctx.path)
-        self._read_at = at
+        self.take(shape, ctx.stored, ctx.path,
+                  lambda: source_solids(path, self.state))
+        self._remember(shape)
+        self._read_at = self._version(path)
+
+    def _version(self, path: str):
+        """What was read: the file as it is, in this state, these solids."""
+        from .parts import stamp_of
+        return (path, self.state, stamp_of(path),
+                tuple((e["name"], e.get("made", 0)) for e in self.only))
+
+    def _remember(self, shape) -> None:
+        """The body kept here told which feature of its own part made each
+        face, so a constraint finds the face however the part changes."""
+        from . import provenance
+        kept = self._body[1]
+        try:
+            known = provenance.for_shape(shape)
+            if known is not None:
+                self._story = known.transfer(kept)
+        except Exception:                                   # noqa: BLE001
+            self._story = None                  # as for a solid: no harm
 
     def seen(self, base_dir: str = "") -> None:
         """The body just given is the source's as it is now: its file, not
         saved yet, must not be read over it."""
-        from .parts import stamp_of
         path = self.source_path(base_dir)
         try:
-            self._read_at = (path, self.state, stamp_of(path))
+            self._read_at = self._version(path)
         except OSError:
             self._read_at = None
 
@@ -227,6 +396,10 @@ class DeriveFeature(Feature):
         if factor <= 0:
             raise FeatureError("%s: the scale must be more than zero"
                                % self.name)
+        if self.placed:
+            made = self._put(ctx, shape, factor * self.resize)
+            self._apply(ctx, made)
+            return
         wanted = (self.key, tuple(self.transform), factor, self.about,
                   self.resize)
         if self._made is None or self._made[0] != wanted:
@@ -235,8 +408,45 @@ class DeriveFeature(Feature):
             if abs(self.resize - 1.0) > 1e-12:
                 made = kernel.scale(made, self.resize)
             self._made = (wanted, made)
-        made = self._made[1]
+        self._apply(ctx, self._made[1])
+
+    def _put(self, ctx: BuildContext, shape, factor: float):
+        """The body as big as it comes in, where its constraints hold it."""
+        from . import placing, provenance
+        if self._story is not None and self._story.is_for(shape):
+            provenance.register(shape, self._story)
+        moves, turns = ([ctx.evaluate(getattr(self, k), self.name)
+                         for k in keys]
+                        for keys in (placing.MOVES, placing.TURNS))
+        about = kernel.volume_and_centre(shape)[1] \
+            if self.about == "centre" else (0.0, 0.0, 0.0)
+        self._stand = placing.stand(
+            ctx, self.mates, shape, ctx.everything, factor, about,
+            placing.start_of(moves, turns), self.called)
+        place = self._stand.placement
+        wanted = (self.key, tuple(place.position), tuple(place.rotation),
+                  factor, self.about)
+        if self._made is None or self._made[0] != wanted:
+            self._made = (wanted, scaled(shape, factor, self.about).Moved(
+                place.location()))
+        if self._stand.wrong:
+            raise FeatureError("%s: %s" % (self.name, "; ".join(
+                self._stand.wrong)))
+        return self._made[1]
+
+    def called(self, c) -> str:
+        """A constraint's name, for a message: its type and its place in
+        the list."""
+        from .constraints3d import KIND_LABELS
+        return c.name or "%s %d" % (KIND_LABELS.get(c.kind, c.kind),
+                                    self.mates.index(c) + 1)
+
+    def _apply(self, ctx: BuildContext, made) -> None:
         solids = kernel.explore(made, kernel.TopAbs_SOLID)
+        if self.only and self.operation == NEW_BODY \
+                and sum(e.get("here", 0) for e in self.only) == len(solids):
+            self._apply_chosen(ctx, solids)
+            return
         if len(solids) > 1 and self.operation == NEW_BODY:
             for n, solid in enumerate(solids, start=1):
                 ctx.apply(solid, NEW_BODY, self.id,
@@ -246,12 +456,42 @@ class DeriveFeature(Feature):
         ctx.apply(made, self.operation, self.id, name=self.body_name,
                   targets=self.solids)
 
+    def _apply_chosen(self, ctx: BuildContext, solids) -> None:
+        """Each by the name it had here before, so whatever works on one
+        goes on working on it when another comes in or goes."""
+        alone = len(solids) == 1
+        left = list(solids)
+        for entry in self.only:
+            for n in range(entry.get("here", 0)):
+                name = entry.get("as", "") if n == 0 else ""
+                # "Solid1" is only what the window writes when nobody did
+                if alone and self.body_name and (
+                        not name or self.body_name != "Solid1"):
+                    name = self.body_name
+                ctx.apply(left.pop(0), NEW_BODY, self.id,
+                          name="" if name and ctx.body(name) else name)
+                if n == 0:
+                    entry["as"] = ctx.bodies[-1].name
+
+    def label_for(self, name: str) -> str:
+        """What the solid ``name`` of this part is called where it comes
+        from, when somebody named it there; else ""."""
+        if self.operation != NEW_BODY or self.body_name not in (
+                "", "Solid1"):
+            return ""
+        return next((e.get("label", "") for e in self.only
+                     if e.get("here") and e.get("as") == name), "")
+
     # -- what is said and written of it -------------------------------------
 
     def summary(self) -> str:
         text = "%s: %s" % (self.name, self.source_name or "(none)")
         if self.scale.strip() not in ("", "1"):
             text += ", scaled %s times" % self.scale
+        if self.placed and self._stand is not None and not self.error:
+            free = self._stand.free
+            text += ", fully constrained" if not free else \
+                ", %d DOF" % free
         if self.held:
             text += ", link suppressed"
         elif self.key and not self.source:
@@ -267,10 +507,16 @@ class DeriveFeature(Feature):
             "operation": self.operation, "body_name": self.body_name}
         if self.state:
             out["state"] = self.state
+        if self.only:
+            out["only"] = [dict(e) for e in self.only]
         if self.held:
             out["held"] = True
         if abs(self.resize - 1.0) > 1e-12:
             out["resize"] = self.resize
+        if self.placed:
+            from .placing import MOVES, TURNS, to_list
+            out["placed"] = {k: getattr(self, k) for k in MOVES + TURNS}
+            out["mates"] = to_list(self.mates)
         return out
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -278,6 +524,8 @@ class DeriveFeature(Feature):
         self.source_name = str(data.get("source_name", "") or "")
         self.state = str(data.get("state", "") or "")
         self.held = bool(data.get("held", False))
+        self.only = [dict(e) for e in data.get("only") or []
+                     if isinstance(e, dict) and e.get("name")]
         self.key = str(data.get("key", "") or "")
         matrix = [float(v) for v in data.get("transform") or []]
         self.transform = matrix if len(matrix) == 12 else list(IDENTITY)
@@ -287,6 +535,13 @@ class DeriveFeature(Feature):
         self.operation = str(data.get("operation", NEW_BODY))
         self.body_name = str(data.get("body_name", "") or "")
         self.resize = float(data.get("resize", 1.0) or 1.0)
+        put = data.get("placed")
+        self.placed = put is not None
+        if self.placed:
+            from .placing import MOVES, TURNS, from_list
+            for k in MOVES + TURNS:
+                setattr(self, k, str(put.get(k, "0") or "0"))
+            self.mates = from_list(data.get("mates"))
 
 
 def comes_from(path: str, part: str) -> bool:
@@ -321,8 +576,9 @@ def from_occurrence(feature: DeriveFeature, document, source, target,
         feature.state = source.state_key or ""
         changed = True
     body = source._uncut if source._uncut is not None else source.shape
-    changed = feature.take(body, document.stored,
-                           document.path or "") or changed
+    changed = feature.take(
+        body, document.stored, document.path or "",
+        lambda: source_solids(path, feature.state, live=True)) or changed
     there = target.placement.location().Inverted().Multiplied(
         source.placement.location())
     changed = feature.stand(matrix_of(there)) or changed

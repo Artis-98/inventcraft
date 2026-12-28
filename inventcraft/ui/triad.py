@@ -4,7 +4,8 @@ The user's rule for 0.5.6: nothing is placed by typing X, Y and Z.  Things
 are picked in the view and pulled about there.  A Triad is the piece that
 makes that possible anywhere: three arrows (red X, green Y, blue Z, or any
 axes given) standing on a point; a press on one pulls along it.  Optional
-corner points scale, and an optional ring turns about the third axis.
+corner points scale, and an optional ring turns about the third axis; or an
+arc between each two arrows turns about the other one, every way there is.
 
 It plugs into the viewport's grabber, chaining to whatever grabber was
 there before (the 3D annotations' text), so a press that misses every
@@ -14,7 +15,7 @@ handle goes on to it.  Whoever owns the triad hears
     finished(kind, index, amount)   on release
 
 with kind "move" (amount in mm along axis ``index``), "scale" (a factor,
-from the centre) or "turn" (degrees about the last axis).  ``amount`` is
+from the centre) or "turn" (degrees about axis ``index``).  ``amount`` is
 from where the drag began, so an owner keeps what it had at the press and
 adds the amount; nothing piles up.
 """
@@ -31,6 +32,7 @@ AXES: List[Vec] = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
 COLOURS = ["#e5484d", "#46a758", "#3e83f8"]
 PICK = 12                    # pixels: how near a handle a press grabs it
 ARROW = 0.11                 # an arrow's length, a share of the view
+ALL = "all"                  # turn: an arc about each axis, not one ring
 
 
 def _unit(v: Sequence[float]) -> Vec:
@@ -94,8 +96,16 @@ class _Grab:
         self.frame = triad.origin, list(triad.axes)
         self.start = triad._measure(kind, index, x, y, self.frame)
         self.amount = 0.0 if kind != "scale" else 1.0
+        # handles that stand over what is to be clicked: a press that goes
+        # nowhere is a click on that, and the viewport's to answer
+        self.click_through = triad.clicks
+        self._pressed = (x, y) if triad.clicks else None
 
     def move(self, x: int, y: int) -> None:
+        if self._pressed is not None:
+            if math.hypot(x - self._pressed[0], y - self._pressed[1]) <= 4.0:
+                return
+            self._pressed, self.click_through = None, False
         now = self.triad._measure(self.kind, self.index, x, y, self.frame)
         if now is None or self.start is None:
             return
@@ -113,6 +123,8 @@ class _Grab:
         self.triad._report("moved", self.kind, self.index, self.amount)
 
     def finish(self) -> None:
+        if self._pressed is not None:
+            return                      # it never went anywhere
         self.triad._report("finished", self.kind, self.index, self.amount)
 
 
@@ -124,9 +136,11 @@ class Triad:
                  finished: Optional[Callable[[str, int, float], None]] = None,
                  axes: Optional[Sequence[Sequence[float]]] = None,
                  labels: Sequence[str] = ("X", "Y", "Z"),
-                 scale: bool = False, turn: bool = False,
-                 size: Optional[Sequence[float]] = None) -> None:
+                 scale: bool = False, turn=False,
+                 size: Optional[Sequence[float]] = None,
+                 clicks: bool = False) -> None:
         self.viewport = viewport
+        self.clicks = clicks
         self.moved_cb = moved
         self.finished_cb = finished
         self.axes: List[Vec] = [_unit(a) for a in (axes or AXES)]
@@ -207,6 +221,30 @@ class Triad:
                      v, r * math.sin(2 * math.pi * i / steps))
                 for i in range(steps + 1)]
 
+    def _arc(self, about: int, steps: int = 16) -> List[Vec]:
+        """A quarter of the way round an axis, from the next arrow to the
+        one after it."""
+        r = self._length() * 0.8
+        u, v = self.axes[(about + 1) % 3], self.axes[(about + 2) % 3]
+        return [_add(_add(self.origin, u, r * math.cos(a)), v,
+                     r * math.sin(a))
+                for a in (math.pi / 2 * i / steps for i in range(steps + 1))]
+
+    def turns(self) -> List[Tuple[int, List[Vec]]]:
+        """(axis, the points of its handle) for each way it can be turned.
+        An arc seen edge on is left out: there is no telling how far round
+        it the cursor is."""
+        if not self.turn:
+            return []
+        if self.turn != ALL:
+            return [(2, self._ring())]
+        try:
+            look = self.viewport.view_direction()
+        except Exception:                               # noqa: BLE001
+            look = None
+        return [(k, self._arc(k)) for k in range(3)
+                if look is None or abs(_dot(self.axes[k], look)) > 0.08]
+
     def draw(self) -> None:
         self._clear()
         vp = self.viewport
@@ -230,10 +268,10 @@ class Triad:
                                  self.label_colour or colour,
                                  self.label_height)
             vp.draw_point(self.origin, C.annotation, 4.0)
-            if self.turn:
-                ring = self._ring()
+            for k, ring in self.turns():
                 for a, b in zip(ring, ring[1:]):
-                    vp.draw_edge(a, b, COLOURS[2])
+                    vp.draw_edge(a, b, COLOURS[k],
+                                 3.0 if self.turn == ALL else 1.8)
             for p in self.corners():
                 vp.draw_point(p, C.annotation, 5.0)
         self._drawn = list(drawn)
@@ -261,13 +299,12 @@ class Triad:
             d = math.hypot(x - px, y - py)
             if d <= PICK and (best is None or d < best[0]):
                 best = (d, ("scale", i))
-        if self.turn:
-            ring = self._ring()
+        for k, ring in self.turns():
             pts = [vp.project(p) for p in ring]
             for (ax, ay), (bx, by) in zip(pts, pts[1:]):
                 d = _segment_distance(x, y, ax, ay, bx, by)
                 if d <= PICK and (best is None or d < best[0]):
-                    best = (d, ("turn", 2))
+                    best = (d, ("turn", k))
         return best[1] if best else None
 
     def _grab_at(self, x: int, y: int):
@@ -289,12 +326,12 @@ class Triad:
             return math.hypot(x - ox, y - oy) or None
         # turn: the angle of the cursor round the origin, in the ring's
         # plane
-        n = axes[2]
+        n = axes[index]
         hit = vp.plane_hit(x, y, origin, n)
         if hit is None:
             return None
         rel = tuple(hit[i] - origin[i] for i in range(3))
-        u, v = axes[0], axes[1]
+        u, v = axes[(index + 1) % 3], axes[(index + 2) % 3]
         return math.degrees(math.atan2(_dot(rel, v), _dot(rel, u)))
 
     def _report(self, what: str, kind: str, index: int, amount: float):

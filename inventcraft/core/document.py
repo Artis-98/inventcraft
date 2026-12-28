@@ -257,6 +257,7 @@ def _results_info(ctx) -> Tuple[Dict[str, Any], Optional[TopoDS_Shape]]:
             "roles": [provenance.dump(b.shape) for b in bodies + quilts],
             # and what is known of its size, slow to work out on a spline
             "sizes": [kernel.sizes_known(b.shape) for b in bodies + quilts],
+            "made": [b.made for b in bodies + quilts],
             "quilts": len(quilts),
             "sketches": {str(k): v.to_dict()
                          for k, v in ctx.sketches.items()},
@@ -304,6 +305,8 @@ def _take_results(info: Dict[str, Any], whole: TopoDS_Shape,
         from . import provenance
         for body, roles in zip(held, info.get("roles") or []):
             body.tags = provenance.restore(body.shape, roles)
+        for body, made in zip(held, info.get("made") or []):
+            body.made = int(made)
         for body, sizes in zip(held, info.get("sizes") or []):
             kernel.sizes_given(body.shape, sizes)
         solids = len(held) - int(info.get("quilts") or 0)
@@ -507,7 +510,7 @@ class _Built:
 
     __slots__ = ("bodies", "sketches", "planes", "axes", "points", "tools",
                  "edge_ops", "tool_bodies", "curves", "log", "error", "tags",
-                 "tool_tags", "quilts")
+                 "tool_tags", "quilts", "made")
 
     @classmethod
     def take(cls, ctx: BuildContext, error: str) -> "_Built":
@@ -515,6 +518,7 @@ class _Built:
         # the bodies by name and shape, not the Body objects: a later
         # feature changes a body in place, and this has to stay as it was
         built.bodies = [(b.name, b.shape) for b in ctx.bodies]
+        built.made = {b.name: b.made for b in ctx.bodies}
         built.quilts = [(b.name, b.shape, b.tags) for b in ctx.quilts]
         # which feature made which face, beside the shape it is for
         built.tags = {b.name: b.tags for b in ctx.bodies
@@ -534,7 +538,8 @@ class _Built:
 
     def restore(self, ctx: BuildContext,
                 live: Optional[Dict[int, Any]] = None) -> None:
-        ctx.bodies = [Body(name, shape, self.tags.get(name))
+        ctx.bodies = [Body(name, shape, self.tags.get(name),
+                           self.made.get(name, 0))
                       for name, shape in self.bodies]
         ctx.quilts = [Body(*held) for held in self.quilts]
         ctx.tool_tags = dict(self.tool_tags)
@@ -1168,8 +1173,17 @@ class Document:
             return None
 
     def solid_label(self, name: str) -> str:
-        """What a solid is called on screen."""
-        return self.solid_labels.get(name, name)
+        """What a solid is called on screen: the name it was given here,
+        or, derived, in the part it comes from."""
+        if name in self.solid_labels:
+            return self.solid_labels[name]
+        for f in self.features:
+            if f.type_name == "derive" and not f.suppressed:
+                label = f.label_for(name)
+                if label and label not in self.solid_labels.values() \
+                        and all(b.name != label for b in self.bodies):
+                    return label
+        return name
 
     def rename_solid(self, name: str, label: str) -> None:
         """Rename a solid on screen.  The part goes on knowing it by the
@@ -1743,6 +1757,7 @@ class Document:
                     continue
             began = time.perf_counter()
             watch = _Footprint(ctx)
+            there = {b.name for b in ctx.bodies}
             naming.drain_notes()
             try:
                 feature.build(ctx)
@@ -1757,6 +1772,9 @@ class Document:
                 report.errors.append((feature.id, feature.error))
             finally:
                 watch.stop()
+            for body in ctx.bodies:
+                if not body.made and body.name not in there:
+                    body.made = feature.id
             try:
                 ctx.settle()
             except Exception:
@@ -1974,7 +1992,8 @@ class Document:
                 shape = kernel.compound(parts)
             else:
                 shape = take(entry)
-            body = Body(entry["name"], shape)
+            body = Body(entry["name"], shape,
+                        made=int(entry.get("made", 0)))
             if entry.get("prov"):
                 from . import provenance
                 body.tags = provenance.restore(shape, entry["prov"])
