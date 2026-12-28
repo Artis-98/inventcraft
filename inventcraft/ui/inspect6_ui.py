@@ -1104,8 +1104,9 @@ def port_at_pick(doc, oid: int, shape, kinds=("bore",), facing=None,
 
         def towards(p):
             g = gp_Dir(*p.direction).Transformed(rot)
-            return -(g.X() * facing[0] + g.Y() * facing[1]
-                     + g.Z() * facing[2])
+            # a mouth points out of the part, the eye into the screen
+            return (g.X() * facing[0] + g.Y() * facing[1]
+                    + g.Z() * facing[2])
         ports.sort(key=towards)
     return ports[0].name
 
