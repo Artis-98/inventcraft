@@ -96,6 +96,9 @@ class FeatureDialog(QtWidgets.QDialog):
         # Taken before the feature was added for a new feature, so Cancel
         # removes it again rather than leaving an empty one behind.
         self._snapshot = snapshot or self.doc.snapshot()
+        # whether there was something to save before; a new feature's is
+        # told by what adds it
+        self._was_modified = self.doc.modified
         self._updating = False
         self._closed = False
         # guards against re-entry: handling a pick clears the viewport
@@ -591,6 +594,8 @@ class FeatureDialog(QtWidgets.QDialog):
     def cancel(self) -> None:
         self._closed = True
         self.doc.load_dict(json.loads(self._snapshot))
+        if not self._was_modified:
+            self.doc.modified = False
         self.host.rebuild(keep_camera=True)
         self.cancelled.emit()
         self.close()

@@ -7409,6 +7409,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         snapshot = self.document.snapshot()
+        was_modified = self.document.modified
         self.document.push_undo()
 
         feature = cls()
@@ -7443,6 +7444,8 @@ class MainWindow(QtWidgets.QMainWindow):
                             else "Rectangular Pattern")
         self.document.add_feature(feature, self._insert_index())
         self._open_dialog(feature, is_new=True, snapshot=snapshot)
+        if self._active_dialog is not None:
+            self._active_dialog._was_modified = was_modified
         if cls is HoleFeature:
             dialog = getattr(self, "_active_dialog", None)
             if dialog is not None and hasattr(dialog, "placed"):
@@ -7465,12 +7468,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.close_dialogs()
         picked = self.viewport.selected_shapes()
         snapshot = self.document.snapshot()
+        was_modified = self.document.modified
         self.document.push_undo()
         feature = DirectEditFeature(name="Press Pull", mode="size",
                                     distance="0")
         feature.suppressed = True
         self.document.add_feature(feature, self._insert_index())
         dialog = PressPullDialog(self, feature, True, snapshot)
+        dialog._was_modified = was_modified
         self._show_dialog(dialog)
         if picked and dialog.take(picked[-1]):
             self.viewport.clear_selection()
