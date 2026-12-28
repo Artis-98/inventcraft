@@ -4008,6 +4008,7 @@ class AssemblyController(QtCore.QObject):
     def dialog_finished(self, dialog: QtWidgets.QDialog) -> None:
         if self.dialog is dialog:
             self.dialog = None
+        self.host.update_title()        # what its OK changed is there to save
         # back to picking whole components, which is what an assembly is
         # for, rather than leaving it on faces because a dialog wanted them
         self.viewport.set_selection_mode("assembly")

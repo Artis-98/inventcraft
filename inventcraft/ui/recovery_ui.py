@@ -46,7 +46,7 @@ class RecoveryController(QtCore.QObject):
         for entry in win.session.documents:
             seen.add(id(entry.document))
             sketching = win.editor.active and entry is win.session.active
-            if entry.modified or sketching:
+            if getattr(entry.document, "modified", False) or sketching:
                 yield "tab-%s" % entry.key, entry.document, entry.label
         for path, document in win._in_place_docs.items():
             if id(document) not in seen \

@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape
 
-from . import fileformat, kernel, sheet as sheetlib, toolpath
+from . import fileformat, kernel, sheet as sheetlib, toolpath, unsaved
 from .fileformat import CAM, PART, BrokenLink, ComponentRef, FileFormatError
 from .naming import ShapeRef
 from .params import ExpressionError, ParameterTable, evaluate
@@ -783,6 +783,7 @@ class CamDocument:
                         for c in self.components])
         self.path = written
         self.modified = False
+        unsaved.note_saved(self)
         return written
 
     def _rebase(self, old_base: str, new_base: str) -> None:

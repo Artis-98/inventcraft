@@ -43,6 +43,7 @@ class SheetDialog(QtWidgets.QDialog):
         self.controller = controller
         self.doc: CamDocument = controller.document
         self._snapshot = self.doc.snapshot()
+        self._was_modified = self.doc.modified
         self._closed = False
         self._updating = True
 
@@ -196,6 +197,7 @@ class CutFaceDialog(QtWidgets.QDialog):
         self.placed = placed
         self.part_id = placed.id
         self._snapshot = self.doc.snapshot()
+        self._was_modified = self.doc.modified
         self._closed = False
         self._in_selection = False
 
@@ -400,6 +402,7 @@ class PartPlacementDialog(QtWidgets.QDialog):
         self.doc: CamDocument = controller.document
         self.part_id = placed.id
         self._snapshot = self.doc.snapshot()
+        self._was_modified = self.doc.modified
         self._closed = False
 
         self.setWindowTitle("Move Part")
@@ -993,6 +996,13 @@ class CamController(QtCore.QObject):
     def dialog_finished(self, dialog: QtWidgets.QDialog) -> None:
         if self.dialog is dialog:
             self.dialog = None
+        # trying values out marked the sheet; whether it is changed is seen
+        # from what is left of it, after OK or Cancel
+        doc = self.document
+        if doc is not None and doc is getattr(dialog, "doc", None) \
+                and not getattr(dialog, "_was_modified", True):
+            doc.modified = False
+        self.host.update_title()
         self.set_face_picking(None)
         self._pick_at_rest()
         self.viewport.clear_selection()

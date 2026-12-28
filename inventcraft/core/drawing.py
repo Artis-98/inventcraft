@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import bom, fileformat, hlr, prefs, titleblocks
+from . import bom, fileformat, hlr, prefs, titleblocks, unsaved
 from .drawingstates import PRIMARY as PRIMARY_STATE
 from .drawingstates import DrawingStates
 from .rules import RuleSet
@@ -3127,6 +3127,7 @@ class DrawingDocument:
         )
         self.path = written
         self.modified = False
+        unsaved.note_saved(self)
         return written
 
     @classmethod

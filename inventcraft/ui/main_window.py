@@ -44,7 +44,7 @@ from ..core import rules as core_rules
 from ..core import document as core_document
 from ..core import ahead as core_ahead
 from ..core import mesh as mesh_core
-from ..core import sections, stepimport, workers
+from ..core import sections, stepimport, unsaved, workers
 from .rules_ui import CODE_STARTER, RulesPanel, open_form
 from .assembly_ui import AssemblyController
 from .browser import ModelBrowser
@@ -3175,6 +3175,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 appearance=self.document.material_appearance)
         self.properties.update_from(self._material_target())
         self.material_bar.set_document(self._material_target())
+        self.refresh_tabs()     # the star of a part with a tab of its own
         self.update_title()
 
     def browse_materials(self, appearance: bool = False) -> None:
@@ -5389,17 +5390,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return True
         if entry is self.session.active and not self._out_of_sketch():
             return False
-        if entry.modified:
-            self.activate(entry)
-            answer = QtWidgets.QMessageBox.question(
-                self, APP_NAME, "Save changes to %s?" % entry.label,
-                QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard
-                | QtWidgets.QMessageBox.Cancel)
-            if answer == QtWidgets.QMessageBox.Cancel:
-                return False
-            if (answer == QtWidgets.QMessageBox.Save
-                    and not self.save_document(entry=entry)):
-                return False
+        # a part that another open assembly holds too stays held for it
+        parts = self._unsaved_parts(entry, [
+            other for other in self.session.documents if other is not entry])
+        if not self._ask_to_save(entry, parts):
+            return False
 
         dependents = self.session.dependents_of(entry)
         was_active = self.session.active is entry
@@ -5407,7 +5402,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # what an assembly held of it goes with the tab: saved, it is in the
         # file, and discarded, it is not to come back from here
         for key, held in list(self._in_place_docs.items()):
-            if held is entry.document:
+            if held is entry.document or any(held is p for p in parts):
                 del self._in_place_docs[key]
         self.recovery.settled()
         # the copy a worker kept of it, to rebuild only what changed
@@ -5464,7 +5459,12 @@ class MainWindow(QtWidgets.QMainWindow):
         """Every document with something to save; back on the one that was
         in front.  False when one was not saved after all."""
         front, saved = self.session.active, True
+        for entry in self.session.documents:
+            self._look_for_changes(entry.document)
+        self._look_at_held()
         for entry in list(self.session.modified()):
+            if not entry.modified:
+                continue            # a part of two assemblies, just saved
             if not self.save_document(entry=entry):
                 saved = False
                 break
@@ -6202,23 +6202,91 @@ class MainWindow(QtWidgets.QMainWindow):
         """Offer to save every modified document. False means "stop"."""
         if not self._out_of_sketch():
             return False
-        for entry in list(self.session.modified()):
-            self.activate(entry)
-            answer = QtWidgets.QMessageBox.question(
-                self, APP_NAME, "Save changes to %s?" % entry.label,
-                QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard
-                | QtWidgets.QMessageBox.Cancel)
+        entries = list(self.session.documents)
+        for i, entry in enumerate(entries):
+            # a part held by two of them is asked about once, with the last
+            if not self._ask_to_save(entry, self._unsaved_parts(
+                    entry, entries[i + 1:])):
+                return False
+        # edited in place, and its component taken out of the assembly since
+        inside = [part for entry in entries for part in entry.unsaved_parts]
+        for document in self.session.unsaved_in_place().values():
+            if any(document is part for part in inside):
+                continue
+            answer = self._save_question(os.path.basename(document.path))
             if answer == QtWidgets.QMessageBox.Cancel:
                 return False
-            if (answer == QtWidgets.QMessageBox.Save
-                    and not self.save_document(entry=entry)):
-                return False
+            if answer == QtWidgets.QMessageBox.Save:
+                self._save_components([document])
+                if document.modified:
+                    return False
         return True
+
+    def _save_question(self, names: str):
+        return QtWidgets.QMessageBox.question(
+            self, APP_NAME, "Save changes to %s?" % names,
+            QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard
+            | QtWidgets.QMessageBox.Cancel)
+
+    def _unsaved_parts(self, entry, others) -> list:
+        """The parts edited in place in an assembly and not saved, but for
+        those that one of the ``others`` holds as well."""
+        self._look_at_held()
+        held = [part for other in others for part in other.unsaved_parts]
+        return [part for part in entry.unsaved_parts
+                if not any(part is other for other in held)]
+
+    def _ask_to_save(self, entry, parts) -> bool:
+        """Offer to save a document and the parts edited in place in it,
+        all in one question.  False means "stop"."""
+        own = self._look_for_changes(entry.document)
+        if not own and not parts:
+            return True
+        self.activate(entry)
+        answer = self._save_question(", ".join(
+            ([entry.label] if own else [])
+            + [os.path.basename(part.path) for part in parts]))
+        if answer == QtWidgets.QMessageBox.Cancel:
+            return False
+        if answer == QtWidgets.QMessageBox.Save:
+            if own:
+                if not self.save_document(entry=entry):
+                    return False
+            else:
+                self._save_components(parts)
+                self._update_title()
+                self.refresh_tabs()
+                self.recovery.settled()
+            # one that could not be written, or was not to be written over
+            return not any(part.modified for part in parts)
+        return True
+
+    def _look_for_changes(self, document) -> bool:
+        """Whether a document has something to save, also where the command
+        that changed it did not say so.  What a window or a sketch still
+        open is trying out is no change yet."""
+        if document is self.active_document and (
+                self.editor.active or self._active_dialog is not None
+                or self.assembly_ui.dialog is not None
+                or self.cam_ui.dialog is not None
+                or QtWidgets.QApplication.activeModalWidget() is not None):
+            return bool(getattr(document, "modified", False))
+        return unsaved.look(document)
+
+    def _look_at_held(self) -> None:
+        """The same for the parts held from an edit in place: a change that
+        could not be looked at while it was made is seen now."""
+        for document in list(self._in_place_docs.values()):
+            self._look_for_changes(document)
 
     def _update_title(self) -> None:
         document = self.active_document
         entry = self.session.active
-        mark = " *" if document.modified else ""
+        self._look_for_changes(document)
+        self._look_at_held()
+        # with what was edited in place in an assembly: it is saved with it
+        mark = " *" if document.modified \
+            or entry is not None and entry.modified else ""
         name = entry.label if entry is not None else document.title
         self.setWindowTitle("%s  -  %s%s" % (APP_NAME, name, mark))
         self.ribbon.set_document_label("%s%s" % (name, mark))
@@ -7529,6 +7597,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "_curve_dialog", None) is dialog:
             self.set_curve_pick(None)
         self.set_pick_mode(None)
+        self._update_title()        # what its OK changed is there to save
 
     def close_dialogs(self) -> None:
         self.assembly_ui.close_dialogs()
@@ -9686,15 +9755,18 @@ class MainWindow(QtWidgets.QMainWindow):
         if documents:
             self.refresh_tabs()
 
-    def _save_components(self) -> List[str]:
+    def _save_components(self, documents=None) -> List[str]:
         """Save the parts changed through an assembly, with the assembly.
 
         A part edited in place, or given new parameter values from the
         assembly's table, is held open with its changes; saving the
-        assembly is when those are kept, as Inventor does.
+        assembly is when those are kept, as Inventor does.  ``documents``:
+        only these.
         """
+        self._look_at_held()
         saved = []
-        for document in list(self._in_place_docs.values()):
+        for document in list(self._in_place_docs.values()
+                             if documents is None else documents):
             if not getattr(document, "modified", False):
                 continue
             path = getattr(document, "path", "")
@@ -10179,6 +10251,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         self.in_place = []          # the levels descended, deepest last
         self._in_place_docs = {}    # path -> the document opened in place
+        self.session.in_place = self._in_place_docs
         self._browse_docs = {}      # path -> a document we only read
         # a frame reads its skeleton as it is on screen, unsaved edits too
         from ..core import frames as core_frames

@@ -198,7 +198,9 @@ except st.StudyError as exc:
 finally:
     st.Solving = real
 check("is tried on the processor before giving up", tries == [False, True]
-      and "without an answer" in why, (tries, why))
+      # killed: on Linux that is how the system ends one short of memory
+      and ("without an answer" in why or "more memory" in why),
+      (tries, why))
 
 
 def refused(d, s):

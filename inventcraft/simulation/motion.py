@@ -1079,7 +1079,7 @@ def work(job: MotionJob, study: MotionStudy,
         raise StudyError("stopped")
     path = os.path.join(job.folder, "result.json")
     if not os.path.isfile(path):
-        raise StudyError("the solver stopped without an answer")
+        raise StudyError(solving.why())
     with open(path, encoding="utf-8") as fh:
         said = json.load(fh)
     if not said.pop("ok"):

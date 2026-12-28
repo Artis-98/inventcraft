@@ -854,7 +854,7 @@ def solve(folder: str, study: AirStudy, spaces: List[Space],
             # a graphics driver, or a computer with no screen, can take
             # the whole process with it: the processor can still do it
             raise NoCard("the solver stopped without an answer") from None
-        raise StudyError("the solver stopped without an answer") from None
+        raise StudyError(solving.why()) from None
     if not told.get("ok"):
         if "NoCard" in told.get("why", ""):
             raise NoCard("no graphics card that can compute")
