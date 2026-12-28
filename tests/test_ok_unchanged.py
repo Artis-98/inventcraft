@@ -186,6 +186,18 @@ window("a table", lambda: ui.parts_list_properties(free.id),
 window("the revision table", ui.revision_table,
        lambda d: d.add_revision())
 window("the border", ui.edit_border, by_name(margin=14.0))
+
+
+def iso(dialog):
+    dialog.standard.setCurrentText("ISO")
+    dialog.use_standard()
+
+
+HAND.update(do=iso, ok=True)
+ui.edit_styles()
+doc.standard = "ANSI"
+window("the styles, only another projection", ui.edit_styles, iso)
+check("and it is first angle again", doc.standard == "ISO", doc.standard)
 saved()
 ui.edit_view(base.id)
 pump(30)

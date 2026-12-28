@@ -2761,8 +2761,11 @@ class DrawingController(QtCore.QObject):
         dialog = StylesEditorDialog(self.host, doc)
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return False
+        turned = doc.standard
         if not dialog.apply():
             return False
+        if doc.standard != turned:
+            self.rebuild()
         self.canvas.update()
         self.host.update_title()
         return True
@@ -3334,7 +3337,9 @@ class StylesEditorDialog(QtWidgets.QDialog):
             drawstd.set_default("")
         before = {k: v.to_dict() for k, v in self.doc.styles.items()}
         after = {k: v.to_dict() for k, v in self.styles.items()}
-        if all(before.get(k) == v for k, v in after.items()):
+        turned = self.projection in dwg.STANDARDS \
+            and self.projection != self.doc.standard
+        if not turned and all(before.get(k) == v for k, v in after.items()):
             return False
         self.doc.push_undo()
         for key, style in self.styles.items():
