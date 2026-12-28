@@ -93,6 +93,9 @@ class KernelError(RuntimeError):
 
     # the largest size of a round or a chamfer that would have worked
     largest: Optional[float] = None
+    # False where the search for it ran out of time: it fits, but a larger
+    # one may as well
+    largest_sure: bool = True
 
 
 # What to try, by the feature that failed, when the kernel only says it
@@ -5160,14 +5163,16 @@ def fuse_all(shapes: Sequence[TopoDS_Shape]) -> Optional[TopoDS_Shape]:
 
 # sizes already searched for, so a part that keeps its failed fillet does
 # not search again at every rebuild
-_FITS: Dict[tuple, Tuple[Any, Optional[float]]] = {}
+_FITS: Dict[tuple, Tuple[Any, Tuple[Optional[float], bool]]] = {}
 
 
 def largest_that_fits(attempt, wanted: float, key: tuple = (), held=None,
-                      seconds: float = 2.0) -> Optional[float]:
+                      seconds: float = 2.0) -> Tuple[Optional[float], bool]:
     """The largest size, rounded down to one that can be typed, for which
     ``attempt(size)`` works; None when not even a tiny one does, so size is
-    not what is wrong. ``key`` remembers the answer for the shape ``held``."""
+    not what is wrong. ``key`` remembers the answer for the shape ``held``.
+    With it, whether that is the largest: a search that ran out of time has
+    found one that fits, and no more than that."""
     import time
     if key and key in _FITS and _FITS[key][0].IsSame(held):
         return _FITS[key][1]
@@ -5181,6 +5186,7 @@ def largest_that_fits(attempt, wanted: float, key: tuple = (), held=None,
     until = time.monotonic() + seconds
     low, high = wanted * 0.01, float(wanted)
     found: Optional[float] = None
+    sure = True
     if works(low):
         while high - low > high * 2e-3 and time.monotonic() < until:
             middle = (low + high) / 2.0
@@ -5188,6 +5194,7 @@ def largest_that_fits(attempt, wanted: float, key: tuple = (), held=None,
                 low = middle
             else:
                 high = middle
+        sure = high - low <= high * 2e-3
         # 7.4963 is offered as 7.4 or 7.49, whichever is near enough
         step = 10.0 ** (math.floor(math.log10(low)) - 1)
         for each in (step, step / 10.0, step / 100.0):
@@ -5205,8 +5212,8 @@ def largest_that_fits(attempt, wanted: float, key: tuple = (), held=None,
     if key:
         if len(_FITS) > 60:
             _FITS.clear()
-        _FITS[key] = (held, found)
-    return found
+        _FITS[key] = (held, (found, sure))
+    return found, sure
 
 
 def _still_a_body(before, after) -> bool:
@@ -5294,7 +5301,7 @@ def fillet_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
     failed = KernelError("fillet failed - radius %.3f is probably too large"
                          % radius)
     if search and radius2 is None:
-        failed.largest = largest_that_fits(
+        failed.largest, failed.largest_sure = largest_that_fits(
             lambda r: fillet_h(shape, edge_list, r, search=False), radius,
             _edges_key("fillet", shape, edge_list, round(radius, 9)), shape)
         if failed.largest is None:
@@ -5429,7 +5436,7 @@ def chamfer_h(shape: TopoDS_Shape, edge_list: Sequence[TopoDS_Edge],
         failed = KernelError("chamfer failed - distance %.3f is probably too "
                              "large" % distance)
         if search and distance2 is None:
-            failed.largest = largest_that_fits(
+            failed.largest, failed.largest_sure = largest_that_fits(
                 lambda d: chamfer_h(shape, edge_list, d, None, angle, flip,
                                     False), distance,
                 _edges_key("chamfer", shape, edge_list, round(distance, 9),

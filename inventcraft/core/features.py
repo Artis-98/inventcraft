@@ -33,7 +33,8 @@ def _too_large(name: str, exc: KernelError) -> FeatureError:
     """A round or chamfer that would not go on, with the size that would."""
     text = "%s: %s" % (name, exc)
     if exc.largest:
-        text += ". The largest that fits is %g" % exc.largest
+        text += (". The largest that fits is %g" if exc.largest_sure else
+                 ". At least %g fits") % exc.largest
     return FeatureError(text)
 
 
@@ -4668,6 +4669,7 @@ class FilletFeature(Feature):
                 owner.shape = result
         except KernelError as exc:
             self.largest = exc.largest
+            self.largest_sure = exc.largest_sure
             raise _too_large(self.name, exc) from exc
         if not self.all_edges:
             ctx.edge_ops[self.id] = ("fillet", (r, r2), list(targets))
@@ -4751,6 +4753,7 @@ class ChamferFeature(Feature):
                 owner.shape = result
         except KernelError as exc:
             self.largest = exc.largest
+            self.largest_sure = exc.largest_sure
             raise _too_large(self.name, exc) from exc
         if not self.all_edges:
             ctx.edge_ops[self.id] = ("chamfer", (d, d2, a, measured),

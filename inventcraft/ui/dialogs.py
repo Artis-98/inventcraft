@@ -3730,8 +3730,6 @@ class EdgeOpDialog(FeatureDialog):
         # shown when the size asked for will not go on: the one that will
         self.use_largest = QtWidgets.QPushButton()
         self.use_largest.setObjectName("use_largest")
-        self.use_largest.setToolTip("The largest size that works on these "
-                                    "edges")
         self.use_largest.clicked.connect(self._take_largest)
         self.use_largest.setAutoDefault(False)
         self.use_largest.hide()
@@ -3827,9 +3825,16 @@ class EdgeOpDialog(FeatureDialog):
             if self.feature.error else None
         self.use_largest.setVisible(bool(fits))
         if fits:
-            self.use_largest.setText("Use %s, the largest that fits"
-                                     % unitlib.length_text(
-                                         fits, self.doc.units))
+            size = unitlib.length_text(fits, self.doc.units)
+            if getattr(self.feature, "largest_sure", True):
+                self.use_largest.setText("Use %s, the largest that fits"
+                                         % size)
+                self.use_largest.setToolTip("The largest size that works on "
+                                            "these edges")
+            else:
+                self.use_largest.setText("Use %s, at least this fits" % size)
+                self.use_largest.setToolTip(
+                    "This size works on these edges; a larger one may too")
 
     def _take_largest(self) -> None:
         fits = getattr(self.feature, "largest", None)
