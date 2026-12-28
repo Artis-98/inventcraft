@@ -739,6 +739,8 @@ def consumers(doc: Any, name: str) -> List[str]:
                     texts += [str(v) for v in values]
             if feature.type_name == "sketch3d":
                 feature.each_text(lambda text, _l: texts.append(text) or text)
+            # what holds a derived part: its offsets and angles
+            texts += [c.offset for c in getattr(feature, "mates", None) or ()]
         if any(isinstance(t, str) and name in _refs(t) for t in texts):
             out.append(feature.name)
     return out

@@ -19,7 +19,7 @@ from PySide6 import QtWidgets  # noqa: E402
 
 from inventcraft.core import constraints3d as c3  # noqa: E402
 from inventcraft.core import features as F  # noqa: E402
-from inventcraft.core import kernel, placing, sketch  # noqa: E402
+from inventcraft.core import kernel, modelparams, placing, sketch  # noqa: E402
 from inventcraft.core.derive import DeriveFeature  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 
@@ -191,6 +191,9 @@ path = saved(doc, "mould")
 again = Document.load(path)
 again.rebuild()
 back = again.features[-1]
+check("a parameter only a constraint uses is said to be used",
+      modelparams.consumers(again, "in_by") == [back.name],
+      modelparams.consumers(again, "in_by"))
 check("opened again as it was", back.placed and len(back.mates) == 3
       and not back.error and at(back) == at(made), (back.error, at(back)))
 again.set_parameter("in_by", "10")
