@@ -253,6 +253,37 @@ check("the change is still there, and the file where it was",
       and os.path.exists(moved), list(win._in_place_docs))
 held.modified = False
 
+print("while nothing happens the files are left alone")
+folder, plate = start("quiet")
+inner = assembly(folder, "Inner.icasm", plate)
+other = assembly(folder, "Other.icasm", plate)
+win.open_path(assembly(folder, "Rig.icasm", inner, other))
+edit(deep=True)
+win._star_watch.stop()
+win._keep_star_right()
+looked, real = [], os.stat
+os.stat = lambda *a, **k: (looked.append(a[0]), real(*a, **k))[1]
+for _ in range(5):
+    win._keep_star_right()
+os.stat = real
+check("a part held unsaved: no file is asked for its star", not looked,
+      len(looked))
+check("which is on", win.windowTitle().endswith("*"))
+held = next(d for d in win._in_place_docs.values() if d.modified)
+held.save(held.path)
+win._keep_star_right()
+check("it goes when the part is saved", not win.windowTitle().endswith("*"))
+held.modified = True
+win._keep_star_right()
+check("comes back when it is changed", win.windowTitle().endswith("*"))
+held.save(held.path)
+win._keep_star_right()
+win.assembly.modified = True
+win._keep_star_right()
+check("and comes for the assembly's own", win.windowTitle().endswith("*"))
+win.assembly.modified = False
+win._star_watch.start(300)
+
 print("a file that cannot be written")
 folder, plate = start("locked")
 win.open_path(assembly(folder, "Rig.icasm", plate))

@@ -6369,9 +6369,18 @@ class MainWindow(QtWidgets.QMainWindow):
         the title written again: a symbol turned on a drawing, a rule taken
         out.  It only came with the next command that did."""
         entry = self.session.active
-        if entry is not None and not self._trying_out() \
-                and entry.modified != self.windowTitle().endswith(" *"):
+        if entry is None or self._trying_out():
+            return
+        # asked three times a second, so only what stands in memory: which
+        # parts an assembly holds is asked of its files, hundreds of them,
+        # and those may be on a slow drive
+        now = (entry.key, bool(getattr(entry.document, "modified", False)),
+               frozenset(self.session.unsaved_in_place()))
+        if now == getattr(self, "_star_for", None):
+            return
+        if entry.modified != self.windowTitle().endswith(" *"):
             self._update_title()
+        self._star_for = now
 
     def _look_at_held(self) -> None:
         """The same for the parts held from an edit in place: a change that
