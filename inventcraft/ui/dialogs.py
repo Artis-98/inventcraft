@@ -7684,9 +7684,11 @@ class NewDocumentDialog(QtWidgets.QDialog):
         self._keep()
         self._show_side()
 
+    # millimetres or inches, once one was pressed here
+    units_picked = ""
+
     def _units_chosen(self, units: str) -> None:
-        self.prefs.units = units
-        self._keep()
+        self.units_picked = units
         self._show_defaults()
 
     def _keep(self) -> None:
@@ -7707,6 +7709,11 @@ class NewDocumentDialog(QtWidgets.QDialog):
         open_path(self.folder.text())
 
     def accept(self) -> None:
+        # Cancel leaves the program's units alone, and so does Create for
+        # who works in feet or centimetres and did not touch them
+        if self.units_picked:
+            self.prefs.units = self.units_picked
+            self._keep()
         if self.side.value() == "basic":
             kind = self.basic.kind()
             self.chosen = (kind, self._default(kind))

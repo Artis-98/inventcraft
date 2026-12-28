@@ -103,6 +103,18 @@ check("basic: three cards, no templates", dialog.basic.isVisible()
           fileformat.PART, fileformat.ASSEMBLY, fileformat.DRAWING])
 dialog.reject()
 dialog = fresh()
+check("cancelled, the program's units are what they were",
+      prefs.prefs().units == "mm" and dialog.units.value() == "mm",
+      prefs.prefs().units)
+prefs.prefs().units = "ft"
+prefs.prefs().save()
+dialog = fresh()
+dialog.accept()
+check("nor by Create, when they were not touched",
+      prefs.prefs().units == "ft", prefs.prefs().units)
+press(dialog.units.buttons["in"])
+dialog.accept()
+dialog = fresh()
 check("both stay as they were left", dialog.basic.isVisible()
       and dialog.units.value() == "in")
 for card, name in zip(dialog.basic.cards, (
