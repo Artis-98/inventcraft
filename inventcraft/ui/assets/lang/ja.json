@@ -1,6 +1,7 @@
 {
 "name": "日本語",
 "strings": {
+"Could not be read, so if they use it they will not be updated: %s": "読み取れませんでした。このファイルを使っていても更新されません: %s",
 "Not all of it could be put back: %s. The files as they were are in %s": "すべてを元に戻すことはできませんでした: %s。元のファイルは %s にあります",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s はアセンブリで変更された後に別の場所で保存されました。アセンブリでの変更は保存されていません。現在のファイルを開いて変更を破棄しますか?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s はアセンブリで変更された後に別の場所で保存されました。上書きしますか?",

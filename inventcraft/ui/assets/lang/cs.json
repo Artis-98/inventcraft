@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"Could not be read, so if they use it they will not be updated: %s": "Nelze přečíst; pokud ho používají, nebudou aktualizovány: %s",
 "Not all of it could be put back: %s. The files as they were are in %s": "Vše se nepodařilo vrátit: %s. Soubory v původním stavu jsou v %s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s byl uložen jinde poté, co byl změněn v sestavě, a tyto změny nejsou uloženy. Otevřít soubor v současném stavu a zahodit je?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s byl uložen jinde poté, co byl změněn v sestavě. Přepsat ho?",

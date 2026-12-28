@@ -127,11 +127,12 @@ def users_of(path: str, folders: Sequence[str],
 
 
 def users_of_each(paths: Sequence[str], folders: Sequence[str],
-                  others: Sequence[str] = (), tell: Any = None
-                  ) -> List[List[str]]:
+                  others: Sequence[str] = (), tell: Any = None,
+                  unread: Optional[List[str]] = None) -> List[List[str]]:
     """``users_of`` for several files that stand in one folder, each file
     read once.  ``tell(folder)`` is called all along, and may raise
-    ``Stopped``."""
+    ``Stopped``.  ``unread`` takes those that could not be looked into, held
+    by another program or broken: whether they use it is not known."""
     paths = [os.path.abspath(p) for p in paths]
     seen: set = set()
     out: List[List[str]] = [[] for _ in paths]
@@ -151,6 +152,9 @@ def users_of_each(paths: Sequence[str], folders: Sequence[str],
         if tell is not None:
             tell(os.path.dirname(each))
         parts = _read(each)
+        if not parts and unread is not None and os.path.isfile(each) \
+                and key not in map(_key, paths):
+            unread.append(os.path.abspath(each))
         for path, found in zip(paths, out):
             if parts and key != _key(path) and _uses(each, path, parts):
                 found.append(os.path.abspath(each))

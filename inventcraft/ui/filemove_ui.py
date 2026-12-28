@@ -138,6 +138,10 @@ class FileMoveDialog(QtWidgets.QDialog):
         self.first = QtWidgets.QLabel()
         self.first.setWordWrap(True)
         layout.addWidget(self.first)
+        self.unknown = QtWidgets.QLabel()
+        self.unknown.setWordWrap(True)
+        self.unknown.setStyleSheet("color: %s;" % C.error)
+        layout.addWidget(self.unknown)
         self.status = QtWidgets.QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -156,9 +160,11 @@ class FileMoveDialog(QtWidgets.QDialog):
         # called off: there is no window to show then (ask)
         self.stopped = False
         self.sheet_users: List[str] = []
+        self.unread: List[str] = []
         try:
             each = find_users(self.host, *[
-                p for p in (self.path, self.drawing) if p])
+                p for p in (self.path, self.drawing) if p],
+                unread=self.unread)
         except filemove.Stopped:
             self.stopped = True
             each = [[]]
@@ -192,6 +198,11 @@ class FileMoveDialog(QtWidgets.QDialog):
         self.first.setText(i18n.tr("Saved first, with its changes: %s"
                                    % ", ".join(unsaved)))
         self.first.setVisible(bool(unsaved))
+        self.unknown.setText(i18n.tr(
+            "Could not be read, so if they use it they will not be updated: "
+            "%s" % ", ".join(map(os.path.basename, self.unread))))
+        self.unknown.setToolTip("\n".join(self.unread))
+        self.unknown.setVisible(bool(self.unread))
 
     def _browse(self) -> None:
         folder = QtWidgets.QFileDialog.getExistingDirectory(
@@ -231,10 +242,12 @@ def unsaved_parts(host) -> List[object]:
             and d is not host.assembly]
 
 
-def find_users(host, *paths: str) -> List[List[str]]:
+def find_users(host, *paths: str, unread: Optional[List[str]] = None
+               ) -> List[List[str]]:
     """The files that use each of these: in every project, in the folders of
     what is open, all the way down, and among those opened lately.  Raises
-    ``filemove.Stopped`` when it is called off."""
+    ``filemove.Stopped`` when it is called off.  ``unread`` takes the files
+    that could not be looked into."""
     manager = host.start_page.projects
     projects = [manager.active()] + manager.known()
     is_open = [e.path for e in host.session.documents if e.path]
@@ -246,7 +259,7 @@ def find_users(host, *paths: str) -> List[List[str]]:
         return filemove.users_of_each(
             paths, [p.folder for p in projects] + around,
             [r.get("path", "") for p in projects for r in p.recent]
-            + is_open, tell)
+            + is_open, tell, unread)
     finally:
         tell.close()
 

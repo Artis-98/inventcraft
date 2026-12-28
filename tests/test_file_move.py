@@ -137,6 +137,16 @@ except filemove.Stopped:
 check("it can be called off on the way", stopped and len(told) == 3)
 shutil.rmtree(os.path.join(JOB, "a"))
 
+print("one that cannot be looked into is said")
+SHUT = os.path.join(JOB, "Fechada.icasm")
+with open(SHUT, "wb") as f:
+    f.write(b"held by another program, or broken")
+missed = []
+found = filemove.users_of_each([BOLT], [JOB], unread=missed)[0]
+check("not among those that use it, and not passed over", len(found) == 4
+      and [os.path.basename(p) for p in missed] == ["Fechada.icasm"], missed)
+os.remove(SHUT)
+
 print("what is refused")
 for name, folder in (("", ""), ("a/b", ""), ("con", ""), ("Porca", ""),
                      ("x", os.path.join(JOB, "nada"))):
@@ -469,6 +479,16 @@ check("and what is saved first", "Bloco" in dialog.first.text(),
       dialog.first.text())
 check("nothing to do until it is changed", not ok.isEnabled()
       and not dialog.status.text())
+check("nothing said of files that could not be read",
+      dialog.unknown.isHidden())
+shut = os.path.join(JOB, "Fechada.icasm")
+with open(shut, "wb") as f:
+    f.write(b"held by another program, or broken")
+other = filemove_ui.FileMoveDialog(win, renamed)
+check("one that could not is named", not other.unknown.isHidden()
+      and "Fechada.icasm" in other.unknown.text(), other.unknown.text())
+other.close()
+os.remove(shut)
 dialog.name.setText("Eixo:")
 check("a bad name is explained", not ok.isEnabled()
       and dialog.status.text(), dialog.status.text())
