@@ -769,7 +769,11 @@ class FeatureDialog(QtWidgets.QDialog):
                 continue
             if isinstance(other, SOLID_MAKERS):
                 return False
-        return True
+        # a sheet's face, a contour flange or a plugin's step makes one too:
+        # what the last rebuild had just before this step says so
+        before = getattr(self.doc, "_state_before", lambda _id: None)(
+            self.feature.id)
+        return before is None or not before.bodies
 
     def boolean_row(self) -> None:
         """Inventor's Output row: how this solid meets the ones already there.
