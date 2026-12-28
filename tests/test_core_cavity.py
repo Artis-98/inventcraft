@@ -194,6 +194,50 @@ check("a hollow in the side stops it opening, and it says so",
       made.error or made.summary())
 
 
+
+
+def plate(*draws, across="400"):
+    """A plate 60 x 40 x 20 with something cut in from its sides; with 400
+    across it goes right through, with 60 it stops 30 deep."""
+    doc = Document()
+    pushed(doc, FLOOR, lambda s: s.add_rectangle((0, 0), (60, 40)),
+           distance="20")
+    for draw in draws:
+        pushed(doc, FRONT, draw, distance=across, operation="cut",
+               extent="symmetric")
+    return doc
+
+
+SHAPES = (("round", disc(4, 30, 10)),
+          ("square", lambda s: s.add_rectangle((20, 5), (40, 15))),
+          ("pointed", lambda s: [s.add_line(a, b) for a, b in (
+              ((30, 5), (35, 10)), ((35, 10), (30, 15)),
+              ((30, 15), (25, 10)), ((25, 10), (30, 5)))]))
+for name, draw in SHAPES:
+    made = mould(plate(draw))
+    check("a %s hole through the side of a solid plate needs one too" % name,
+          "slide" in str(made.error), made.error or made.summary())
+    doc = plate(draw, across="60")
+    made = mould(doc)
+    check("a %s one that stops inside is no hole that was closed" % name,
+          not made.error and "stop it opening" in made.summary()
+          and "closed" not in made.summary(), made.error or made.summary())
+    check("and leaves the core as it is without, in one piece",
+          not made.error and fills(doc, made, 100 * 80 * 60) and abs(
+              kernel.volume(body(doc, "Core")) - 100 * 80 * 20) < 1e-3,
+          made.error or kernel.volume(body(doc, "Core")))
+doc = plate(disc(4, 30, 10), across="4")
+made = mould(doc)
+check("a shallow one is not called a hole through",
+      not made.error and "stop it opening" in made.summary(),
+      made.error or made.summary())
+doc = plate()
+pushed(doc, FLOOR, disc(5, 30, 20), distance="20", operation="cut")
+made = mould(doc)
+check("a hole along the way out is closed as before",
+      made._made is not None and made._made.holes == 1
+      and fills(doc, made, 100 * 80 * 60) and opens(doc), made.error)
+
 print("== a parting surface")
 doc = Document()
 # a plate up a slope: no level line goes all round it

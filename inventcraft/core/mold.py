@@ -226,10 +226,75 @@ def _lies(wire) -> float:
     return abs(area[2]) / size if size > 1e-12 else 1.0
 
 
-def _closed_off(wire):
-    """A face across a hole, bounded by its loop."""
+def _see_through(part, face) -> bool:
+    """Whether some of a face across a hole has nothing of the part straight
+    above or below it: what is under a ceiling is no hole to close."""
+    from OCP.gp import gp_Lin
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.TopAbs import TopAbs_IN
+    from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt2d
+    meets = IntCurvesFace_ShapeIntersector()
+    meets.Load(part, 1e-6)
+    n = 7
+    for one in kernel.faces(face):
+        one = TopoDS.Face_s(one)
+        surface = BRepAdaptor_Surface(one)
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(one)
+        inside = BRepTopAdaptor_FClass2d(one, 1e-7)
+        for i in range(n):
+            for j in range(n):
+                u = u0 + (u1 - u0) * (i + 0.47) / n
+                v = v0 + (v1 - v0) * (j + 0.47) / n
+                if inside.Perform(gp_Pnt2d(u, v)) != TopAbs_IN:
+                    continue
+                meets.Perform(gp_Lin(surface.Value(u, v), gp_Dir(0, 0, 1)),
+                              -math.inf, math.inf)
+                if meets.IsDone() and not meets.NbPnt():
+                    return True
+    return False
+
+
+def _handles(shape) -> int:
+    """How many times a solid is gone right through, or goes round
+    something: 0 for a ball, 1 for a ring."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import (TopAbs_EDGE, TopAbs_SHELL, TopAbs_VERTEX,
+                            TopAbs_WIRE)
+    from OCP.TopExp import TopExp
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+
+    def of(what, kind):
+        found = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(what, kind, found)
+        return [found.FindKey(i + 1) for i in range(found.Extent())]
+    count = 0
+    for shell in of(shape, TopAbs_SHELL):
+        edges = [e for e in of(shell, TopAbs_EDGE)
+                 if not BRep_Tool.Degenerated_s(TopoDS.Edge_s(e))]
+        # Euler: a face with a hole in it counts one less for each
+        turns = len(of(shell, TopAbs_VERTEX)) - len(edges) + sum(
+            2 - len(of(f, TopAbs_WIRE)) for f in kernel.faces(shell))
+        count += (2 - turns) // 2
+    return count
+
+
+def _closed_off(wire, part):
+    """A face across a hole, bounded by its loop, or None for a loop that
+    goes round no hole along the way out: a hole or a hollow in the side."""
     if _lies(wire) < 0.5:       # through the side, a leaning one too
-        raise KernelError(SLIDE)
+        return None
+    try:
+        face = _across(wire)
+    except KernelError:
+        raise
+    except Exception:           # the corners of a square one, back to back
+        return None
+    return face if _see_through(part, face) else None
+
+
+def _across(wire):
     low, high = _heights(wire)
     if high - low <= LEVEL:
         plane = gp_Pln(gp_Pnt(0, 0, (low + high) / 2.0), gp_Dir(0, 0, 1))
@@ -322,7 +387,14 @@ def halves(part, side: float, above: float, below: float,
             raise
     made.upright = sum(
         1 for f in kernel.faces(part) if _side(_looks(f)) == WALL)
-    tools = [_closed_off(w) for w in made.loops[1:]]
+    tools, closed = [], made.loops[:1]
+    for loop in made.loops[1:]:
+        face = _closed_off(loop, part)
+        if face is not None:
+            tools.append(face)
+            closed.append(loop)
+    sideways = len(closed) < len(made.loops)
+    made.loops = closed
     made.holes = len(tools)
     found = surface is None
     if found:
@@ -337,7 +409,7 @@ def halves(part, side: float, above: float, below: float,
         low, high = _heights(piece)
         base, top = low < z0 + 1e-4, high > z1 - 1e-4
         if base and top:
-            if found:
+            if found or sideways:
                 raise KernelError(SLIDE)
             raise KernelError("the core and the cavity did not come apart: "
                               "the parting surface has to reach past the "
@@ -357,6 +429,10 @@ def halves(part, side: float, above: float, below: float,
         made.locked += downs if to_core else ups
     if not core or not cavity:
         raise KernelError("the parting surface does not cross the block")
+    # a half that opens has nothing under it, so it goes round nothing: one
+    # that does runs through a hole in the side
+    if any(_handles(p) for p in core + cavity):
+        raise KernelError(SLIDE)
     whole = kernel.volume(hollow)
     if abs(sum(map(kernel.volume, core + cavity)) - whole) > 1e-6 * whole:
         raise KernelError(SLIDE)
