@@ -1,6 +1,7 @@
 {
 "name": "Polski",
 "strings": {
+"Not all of it could be put back: %s. The files as they were are in %s": "Nie wszystko udało się przywrócić: %s. Pliki w poprzednim stanie są w %s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s zapisano gdzie indziej po zmianie w zespole, a te zmiany nie są zapisane. Otworzyć plik w obecnym stanie i je odrzucić?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s zapisano gdzie indziej po zmianie w zespole. Nadpisać?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "Widziana z tego szkicu krawędź nie jest linią ani okręgiem. Wybierz inną.",

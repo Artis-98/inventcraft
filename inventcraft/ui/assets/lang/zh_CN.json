@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Not all of it could be put back: %s. The files as they were are in %s": "未能全部恢复：%s。原来的文件在 %s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s 在装配中更改后又在别处保存过，而这些更改尚未保存。是否打开当前文件并放弃这些更改？",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s 在装配中更改后又在别处保存过。是否覆盖？",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "从此草图看，该边不是直线也不是圆。请选择其他边。",

@@ -171,6 +171,41 @@ check("every file as it was", not os.path.exists(new) and all(
 check("nothing left lying about", not [
     n for r, _d, ns in os.walk(JOB) for n in ns if n.endswith(".saving")])
 
+print("and one of them cannot be put back either")
+before = {u: open(u, "rb").read() for u in users + [BOLT]}
+held_one, count[0], real_copy = users[0], 0, shutil.copy2
+
+
+def held_shut(a, b, **more):
+    if count[0] >= 3 and b == held_one:
+        raise PermissionError("held")
+    return real_copy(a, b, **more)
+
+
+fileformat.swap_in, shutil.copy2 = breaks, held_shut
+try:
+    filemove.move(BOLT, new, users)
+    said = ""
+except Exception as exc:                                    # noqa: BLE001
+    said = "%s: %s" % (type(exc).__name__, exc)
+fileformat.swap_in, shutil.copy2 = was, real_copy
+check("it is named, not a crash", said.startswith("MoveError")
+      and os.path.basename(held_one) in said, ascii(said))
+check("the others are put back all the same", not os.path.exists(new) and all(
+    os.path.exists(u) and open(u, "rb").read() == raw
+    for u, raw in before.items() if u != held_one))
+kept = said.rsplit(" are in ", 1)[-1]
+check("and as it was, it is kept", os.path.isdir(kept) and any(
+    open(os.path.join(kept, n), "rb").read() == before[held_one]
+    for n in os.listdir(kept)), ascii(kept))
+if os.path.isdir(kept):
+    shutil.rmtree(kept)
+for path, raw in before.items():
+    with open(path, "wb") as f:
+        f.write(raw)
+if os.path.exists(new):
+    os.remove(new)
+
 print("another file turns up there meanwhile")
 LATE = os.path.join(PARTS, "Chegou.icpart")
 os_rename, copy2 = os.rename, shutil.copy2

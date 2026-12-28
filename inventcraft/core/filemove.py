@@ -405,6 +405,28 @@ def _put(old: str, new: str) -> None:
         raise
 
 
+def _undo(old: str, new: str, gone: bool, done: Sequence[tuple],
+          own: str) -> List[str]:
+    """All of it put back, and what would not go: one that is held by
+    somebody just then does not keep the others from it."""
+    stuck = []
+    for where, copy in done:
+        if copy:
+            try:
+                shutil.copy2(copy, where)
+            except OSError:
+                stuck.append(where)
+    try:
+        if gone and _key(new) == _key(old):
+            os.rename(new, old)         # its capitals as they were
+        elif gone:
+            _copy_new(own, old)
+            os.remove(new)
+    except OSError:
+        stuck.append(new)
+    return stuck
+
+
 def move(old: str, new: str, users: Sequence[str]) -> Moved:
     """The file put at ``new``, and ``users`` pointed there."""
     old, new = os.path.abspath(old), os.path.abspath(new)
@@ -420,13 +442,15 @@ def move(old: str, new: str, users: Sequence[str]) -> Moved:
     ready: List[tuple] = []             # (made, where it goes, kept copy)
     done: List[tuple] = []
     gone = False
+    stuck: List[str] = []
     # its own text too, while the two can still be told apart by date
     mirrors = {u: gittree.before_save(u) for u in [old] + list(users)}
     agrees = mirrors.pop(old)
     try:
         for n, user in enumerate(users):
             made = fileformat.saving_name(user)
-            ready.append((made, user, os.path.join(keep, str(n))))
+            ready.append((made, user, os.path.join(
+                keep, "%d %s" % (n + 1, os.path.basename(user)))))
             if not _written(user, made, _Pointer(user, user, old, new)):
                 ready.pop()
                 continue
@@ -444,20 +468,19 @@ def move(old: str, new: str, users: Sequence[str]) -> Moved:
             fileformat.swap_in(made, where)
             done.append((where, copy))
     except Exception as exc:
-        for where, copy in done:
-            if copy:
-                shutil.copy2(copy, where)
-        if gone and _key(new) == _key(old):
-            os.rename(new, old)         # its capitals as they were
-        elif gone:
-            _copy_new(os.path.join(keep, "own"), old)
-            os.remove(new)
+        stuck = _undo(old, new, gone, done, os.path.join(keep, "own"))
+        if stuck:
+            raise MoveError(
+                "Not all of it could be put back: %s. The files as they were "
+                "are in %s" % (", ".join(map(os.path.basename, stuck)),
+                               keep)) from exc
         raise MoveError("Nothing was changed: %s" % exc) from exc
     finally:
         for made, _where, _copy in ready:
             if os.path.exists(made):
                 os.remove(made)
-        shutil.rmtree(keep, ignore_errors=True)
+        if not stuck:
+            shutil.rmtree(keep, ignore_errors=True)
     _follow(old, new, agrees)
     for user, kept in mirrors.items():
         if kept:
