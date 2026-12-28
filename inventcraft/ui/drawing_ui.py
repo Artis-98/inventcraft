@@ -122,6 +122,10 @@ class DrawingController(QtCore.QObject):
         self.canvas.set_document(doc, keep_view=keep_view)
         self.browser.set_document(doc)
         self.host.properties.update_from(doc)
+        session = getattr(self.host, "session", None)
+        entry = session.by_document(doc) if session is not None else None
+        if entry is not None:
+            session.record_new_sources(entry)
         self.host.update_title()
 
         host = self.host
