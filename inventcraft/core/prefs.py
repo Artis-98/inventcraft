@@ -232,6 +232,9 @@ class Preferences:
     # View, Centre of Gravity: its mark shown on whatever is open, kept on
     # through edits and from one session to the next
     show_cog: bool = False
+    # how Measure writes its numbers: "decimals", "angle" and the second
+    # unit beside them, "dual"
+    measure: Dict[str, Any] = field(default_factory=dict)
     # which tabs and panels the ribbon shows: a trade's workspace, "" until
     # one is picked, and what was shown or hidden in each by hand; see
     # workspaces.py
@@ -294,6 +297,7 @@ class Preferences:
                 "new_basic": self.new_basic,
                 "default_templates": dict(self.default_templates),
                 "quick_off": list(self.quick_off),
+                "measure": dict(self.measure),
                 "show_cog": self.show_cog, "workspace": self.workspace,
                 "level": self.level,
                 "workspaces_own": copy.deepcopy(self.workspaces_own),
@@ -380,6 +384,8 @@ class Preferences:
             quick_off=[str(k) for k in data["quick_off"]]
             if isinstance(data.get("quick_off"), list) else list(QUICK_OFF),
             show_cog=bool(data.get("show_cog", False)),
+            measure=dict(data["measure"])
+            if isinstance(data.get("measure"), dict) else {},
             workspace=str(data.get("workspace") or ""),
             level=levels.read(data.get("level")),
             workspaces_own=workspaces.read_own(data.get("workspaces_own")),

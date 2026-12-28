@@ -19,21 +19,40 @@ Two picks are also named for what they are (face to face, axis to axis,
 point to plane) with the gap between parallel faces, the distance between
 axes, and the least and the greatest distance.  The label in the view can
 be dragged out of the way; a leader keeps it tied to the measurement.
+
+The window is Inventor's: the results first, then each pick on its own, in
+groups that fold, and how the numbers are written under Advanced Properties.
+A number under the cursor has a minus and a plus that take it from, or add
+it to, a sum kept below the rest.  Beside what Inventor says it gives a
+face's perimeter, what two edges or two faces come to together, and whether
+the two are parallel or square, as SolidWorks does.  The distance drawn may
+be the least, the greatest or from middle to middle, and its X, Y and Z be
+drawn as well.  A click on nothing starts again.
 """
 
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, List, NamedTuple, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import kernel
+from ..core import kernel, prefs
 from ..core import units as unitlib
-from . import icons
+from . import i18n, icons
+from .cadform import option_button
 from .theme import C
+from .triad import COLOURS
+from .widgets import SectionBand
 
 PICKS = 2
+# which of the distances the line in the view and X, Y and Z are of
+NEAREST, FARTHEST, CENTRES = "minimum", "maximum", "centres"
+KINDS = ((NEAREST, "Minimum Distance"), (FARTHEST, "Maximum Distance"),
+         (CENTRES, "Center to Center"))
+DECIMALS = 3
+ANGLE_DECIMALS = 2
+MOST_DECIMALS = 8
 
 
 def closest(a, b) -> Optional[Tuple[float, Tuple[float, ...], Tuple[float, ...]]]:
@@ -52,9 +71,92 @@ def closest(a, b) -> Optional[Tuple[float, Tuple[float, ...], Tuple[float, ...]]
         return None
 
 
-def describe(shape) -> Tuple[str, List[Tuple[str, float, str]]]:
+def perimeter(face) -> float:
+    """How long a face's outlines are, its holes' with them.  The seam a
+    round face is closed along is not one."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopoDS import TopoDS
+    face = TopoDS.Face_s(face)
+    edges = [TopoDS.Edge_s(e) for e in kernel.explore(face, TopAbs_EDGE)]
+    return sum(kernel.edge_length(e) for i, e in enumerate(edges)
+               if not BRep_Tool.Degenerated_s(e)
+               and not BRep_Tool.IsClosed_s(e, face)
+               and not any(e.IsSame(other) for other in edges[:i]))
+
+
+def _circle(edge):
+    """(radius, centre, degrees of it there are) of a round edge."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_CurveType
+    try:
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() != GeomAbs_CurveType.GeomAbs_Circle:
+            return None
+        circle = curve.Circle()
+        at = circle.Location()
+        return circle.Radius(), (at.X(), at.Y(), at.Z()), math.degrees(
+            curve.LastParameter() - curve.FirstParameter())
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def _middle(shape):
+    """The middle of a round edge or face: (a point, the axis' direction
+    for a face, which has no one middle along it), or None."""
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+
+    from ..core.constraints3d import AXIS, frame_from_shape
+    if shape.ShapeType() == TopAbs_EDGE:
+        found = _circle(TopoDS.Edge_s(shape))
+        return None if found is None else (found[1], None)
+    if shape.ShapeType() == TopAbs_FACE:
+        frame = frame_from_shape(shape)
+        if frame is None or frame.kind != AXIS or frame.radius <= 0:
+            return None
+        way = frame.direction
+        # the axis' point beside the face's own middle
+        at = kernel.shape_centre(shape)
+        along = sum((at[i] - frame.origin[i]) * way[i] for i in range(3))
+        return tuple(frame.origin[i] + along * way[i]
+                     for i in range(3)), tuple(way)
+    return None
+
+
+def between_centres(a, b):
+    """From one round pick's middle to the other's, as closest() says it:
+    (distance, point, point).  A round face goes by its axis."""
+    first, second = _middle(a), _middle(b)
+    if first is None or second is None:
+        return None
+    p, q = list(first[0]), list(second[0])
+    u, v = first[1], second[1]
+
+    def dot(x, y) -> float:
+        return sum(x[i] * y[i] for i in range(3))
+
+    def foot(at, way, point):
+        """The point of a line square to another point."""
+        along = dot([point[i] - at[i] for i in range(3)], way)
+        return [at[i] + along * way[i] for i in range(3)]
+    if u and v and 1.0 - dot(u, v) ** 2 > 1e-12:
+        # two axes at an angle: where they pass the nearest
+        w = [q[i] - p[i] for i in range(3)]
+        uv = dot(u, v)
+        s = (dot(w, u) - uv * dot(w, v)) / (1.0 - uv * uv)
+        p = [p[i] + s * u[i] for i in range(3)]
+        q = foot(q, v, p)
+    elif v:
+        q = foot(q, v, p)
+    elif u:
+        p = foot(p, u, q)
+    return math.dist(p, q), tuple(p), tuple(q)
+
+
+def describe(shape) -> Tuple[str, List[Tuple[str, Any, str]]]:
     """What a pick is, and its own measures: (kind, [(name, value, unit
-    kind)]) with unit kind "length", "area" or "point"."""
+    kind)]) with unit kind "length", "area", "angle" or "point"."""
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
     from OCP.TopoDS import TopoDS
 
@@ -63,17 +165,25 @@ def describe(shape) -> Tuple[str, List[Tuple[str, float, str]]]:
     kind = shape.ShapeType()
     frame = frame_from_shape(shape)
     if kind == TopAbs_VERTEX:
-        return "Point", [("at", 0.0, "point")]
+        return "Point", [("Position", kernel.shape_centre(shape), "point")]
     if kind == TopAbs_EDGE:
         out = [("Length", kernel.edge_length(TopoDS.Edge_s(shape)),
                 "length")]
-        if frame is not None and frame.kind == AXIS and frame.radius > 0:
-            out.append(("Diameter", 2.0 * frame.radius, "length"))
+        round_ = _circle(TopoDS.Edge_s(shape))
+        if round_ is not None:
+            radius, centre, degrees = round_
+            out += [("Radius", radius, "length"),
+                    ("Diameter", 2.0 * radius, "length")]
+            if degrees < 360.0 - 1e-6:
+                out.append(("Angle", degrees, "angle"))
+            out.append(("Center", centre, "point"))
             return "Circular edge", out
         return "Edge", out
     if kind == TopAbs_FACE:
-        out = [("Area", kernel.surface_area(shape), "area")]
+        out = [("Area", kernel.surface_area(shape), "area"),
+               ("Perimeter", perimeter(shape), "length")]
         if frame is not None and frame.kind == AXIS and frame.radius > 0:
+            out.append(("Radius", frame.radius, "length"))
             out.append(("Diameter", 2.0 * frame.radius, "length"))
             return "Round face", out
         return "Face", out
@@ -169,6 +279,174 @@ def angle_between(a, b) -> Optional[float]:
     return found[0] if found is not None else None
 
 
+class Row(NamedTuple):
+    """One number: what it is, the number (mm, mm2 or degrees), its sort,
+    the group it stands in, and what more there is to say of it."""
+    label: str
+    value: Any
+    sort: str
+    group: str = ""
+    main: bool = False
+    note: str = ""
+    colour: str = ""
+
+
+class _RowWidget(QtWidgets.QFrame):
+    """A row of the results; under the cursor, its minus and its plus."""
+
+    def __init__(self, row: Row, text: str, add) -> None:
+        super().__init__()
+        self.setObjectName("MeasureRow")
+        self.setProperty("main", row.main)
+        self.setToolTip(row.note)
+        line = QtWidgets.QHBoxLayout(self)
+        line.setContentsMargins(34 if row.group else 18, 0, 4, 0)
+        line.setSpacing(2)
+        self.setFixedHeight(26)
+        name = QtWidgets.QLabel(i18n.tr(row.label))
+        name.setMinimumWidth(130 if row.group else 146)
+        line.addWidget(name)
+        self.said = QtWidgets.QLabel(text)
+        self.said.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        line.addWidget(self.said, 1)
+        if row.colour:
+            for label in (name, self.said):
+                label.setStyleSheet("color: %s; font-weight: 600;"
+                                    % row.colour)
+        self.signs = []
+        for sign, colour, tip in (
+                (-1, C.error, "Take it from the sum"),
+                (1, C.ok, "Add it to the sum")) if add else ():
+            button = QtWidgets.QToolButton()
+            button.setObjectName("MeasureSign")
+            button.setText("+" if sign > 0 else "\u2212")
+            button.setStyleSheet("color: %s;" % colour)
+            button.setFixedSize(24, 22)
+            button.setToolTip(tip)
+            button.setFocusPolicy(QtCore.Qt.NoFocus)
+            button.clicked.connect(lambda _on=False, s=sign: add(row, s))
+            keep = button.sizePolicy()
+            keep.setRetainSizeWhenHidden(True)
+            button.setSizePolicy(keep)
+            button.hide()
+            line.addWidget(button)
+            self.signs.append(button)
+
+    def enterEvent(self, event) -> None:                # noqa: N802
+        for button in self.signs:
+            button.show()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:                # noqa: N802
+        for button in self.signs:
+            button.hide()
+        super().leaveEvent(event)
+
+
+class Readout(QtWidgets.QScrollArea):
+    """The results in groups that fold, and what follows them."""
+
+    TALLEST = 640
+    # what was left folded, by key, for the next pick and the next time
+    shut: set = {"advanced"}
+
+    def __init__(self, owner, foot: QtWidgets.QWidget) -> None:
+        super().__init__()
+        self.owner = owner
+        self.setWidgetResizable(True)
+        self.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        inside = QtWidgets.QWidget()
+        self.setWidget(inside)
+        self.column = QtWidgets.QVBoxLayout(inside)
+        self.column.setContentsMargins(0, 0, 0, 0)
+        self.column.setSpacing(0)
+        self.rows: List[_RowWidget] = []
+        self._results = None
+        band = self.band("advanced", "Advanced Properties", foot)
+        self.column.addWidget(band)
+        self.column.addWidget(foot)
+        self.column.addStretch(1)
+
+    def toPlainText(self) -> str:                       # noqa: N802
+        return "\n".join(self.owner.lines())
+
+    def band(self, key: str, title: str, under: QtWidgets.QWidget,
+             inner: bool = False) -> SectionBand:
+        """A heading that folds what is under it."""
+        band = SectionBand(i18n.tr(title))
+        if inner:
+            band.setStyleSheet("border: none; margin-left: 14px;")
+        band.setChecked(key not in self.shut)
+        # hidden or left be: shown before it has a parent it would be a
+        # window of its own for a moment
+        if key in self.shut:
+            under.hide()
+
+        def fold(on: bool) -> None:
+            (self.shut.discard if on else self.shut.add)(key)
+            under.setVisible(on)
+            # measured once the rows have closed up
+            QtCore.QTimer.singleShot(0, self.fit)
+        band.toggled.connect(fold)
+        return band
+
+    def show_sections(self, sections, hint: str = "") -> None:
+        """``sections`` are (key, title, rows)."""
+        if self._results is not None:
+            self.column.removeWidget(self._results)
+            self._results.hide()
+            self._results.deleteLater()
+        self._results = whole = QtWidgets.QWidget()
+        column = QtWidgets.QVBoxLayout(whole)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        self.rows = []
+        for key, title, rows in sections:
+            under = QtWidgets.QWidget()
+            inside = QtWidgets.QVBoxLayout(under)
+            inside.setContentsMargins(0, 0, 0, 6)
+            inside.setSpacing(0)
+            column.addWidget(self.band(key, title, under))
+            column.addWidget(under)
+            group, into = "", inside
+            for row in rows:
+                if row.group != group:
+                    group, into = row.group, inside
+                    if group:
+                        box = QtWidgets.QWidget()
+                        into = QtWidgets.QVBoxLayout(box)
+                        into.setContentsMargins(0, 0, 0, 0)
+                        into.setSpacing(0)
+                        inside.addWidget(self.band(
+                            "%s/%s" % (key, group), group, box, True))
+                        inside.addWidget(box)
+                made = _RowWidget(row, self.owner.text_of(row), None
+                                  if row.sort == "words" or key == "sum"
+                                  else self.owner.add)
+                self.rows.append(made)
+                into.addWidget(made)
+        if hint:
+            words = QtWidgets.QLabel(i18n.tr(hint))
+            words.setWordWrap(True)
+            words.setProperty("hint", True)
+            words.setContentsMargins(4, 6, 4, 8)
+            column.addWidget(words)
+        self.column.insertWidget(0, whole)
+        whole.show()                    # counted in the height at once
+        self.fit()
+
+    def fit(self) -> None:
+        """The window as tall as what it says, up to a point."""
+        self.widget().layout().activate()
+        self.setMinimumHeight(min(
+            self.TALLEST, self.widget().minimumSizeHint().height() + 2))
+        window = self.owner
+        if window.layout() is not None:
+            window.layout().activate()
+            window.resize(window.width(), window.minimumSizeHint().height())
+
+
 class MeasureDialog(QtWidgets.QDialog):
     """Two picks, measured: see the module's note."""
 
@@ -191,19 +469,51 @@ class MeasureDialog(QtWidgets.QDialog):
         self.setWindowIcon(icons.icon("measure", 24))
         self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.WindowTitleHint
                             | QtCore.Qt.WindowCloseButtonHint)
-        self.setMinimumWidth(320)
+        self.setMinimumWidth(370)
+        # the numbers added up: (sort, value), each with its sign
+        self.sum: List[Tuple[str, float]] = []
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(8, 6, 8, 10)
         layout.setSpacing(8)
-
-        hint = QtWidgets.QLabel(
-            "Pick a point, an edge or a face, then a second one. A third "
-            "pick starts again. An origin plane or axis is picked in the "
-            "tree.")
-        hint.setWordWrap(True)
-        hint.setProperty("hint", True)
-        layout.addWidget(hint)
+        foot = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(foot)
+        form.setContentsMargins(18, 4, 4, 4)
+        form.setHorizontalSpacing(14)
+        said = prefs.prefs().measure
+        self.precision = self._decimals(
+            said.get("decimals"), DECIMALS, MOST_DECIMALS)
+        self.angle_precision = self._decimals(
+            said.get("angle"), ANGLE_DECIMALS, MOST_DECIMALS)
+        self.dual = QtWidgets.QComboBox()
+        self.dual.addItem("None", "")
+        for unit in unitlib.LENGTHS:
+            self.dual.addItem(unit, unit)
+        self.dual.setToolTip("Each length and area in a second unit too")
+        self.dual.setCurrentIndex(max(0, self.dual.findData(
+            said.get("dual"))))
+        self.kind = QtWidgets.QComboBox()
+        for key, label in KINDS:
+            self.kind.addItem(label, key)
+        self.kind.setToolTip(
+            "The distance drawn in the view, and that X, Y and Z are of. "
+            "Center to center is for circles, arcs and round faces")
+        self.kind.setCurrentIndex(max(0, self.kind.findData(
+            said.get("kind"))))
+        self.delta_lines = QtWidgets.QCheckBox("Delta Lines")
+        self.delta_lines.setToolTip(
+            "Draw X, Y and Z of the distance in the view, each in its "
+            "axis' color, here too")
+        self.delta_lines.setChecked(said.get("delta_lines") is True)
+        self.delta_lines.toggled.connect(self._written_otherwise)
+        form.addRow("Distance", self.kind)
+        form.addRow("", self.delta_lines)
+        form.addRow("Precision", self.precision)
+        form.addRow("Angle Precision", self.angle_precision)
+        form.addRow("Dual Units", self.dual)
+        for combo in (self.kind, self.precision, self.angle_precision,
+                      self.dual):
+            combo.currentIndexChanged.connect(self._written_otherwise)
 
         # a point's place, and dX dY dZ, read from here
         self.frame = QtWidgets.QComboBox()
@@ -215,31 +525,34 @@ class MeasureDialog(QtWidgets.QDialog):
         self.frame.setToolTip("Which coordinate system X, Y and Z are in")
         self.frame.currentIndexChanged.connect(lambda _i: self.refresh())
         if self.frame.count() > 1:
-            layout.addWidget(self.frame)
+            form.addRow("Coordinate System", self.frame)
         else:
             self.frame.setParent(self)
             self.frame.hide()
 
-        self.readout = QtWidgets.QPlainTextEdit()
-        self.readout.setReadOnly(True)
-        self.readout.setMinimumHeight(170)
-        mono = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
-        self.readout.setFont(mono)
+        self.readout = Readout(self, foot)
         layout.addWidget(self.readout, 1)
 
         row = QtWidgets.QHBoxLayout()
-        restart = QtWidgets.QPushButton("Restart")
-        restart.setToolTip("Forget both picks")
+        restart = option_button("pp_plus", "Measure something else", False)
         restart.clicked.connect(self.restart)
         copy = QtWidgets.QPushButton("Copy")
         copy.setToolTip("Copy what is measured, to paste elsewhere")
         copy.clicked.connect(self.copy)
-        close = QtWidgets.QPushButton("Close")
-        close.clicked.connect(self.close)
-        row.addWidget(restart)
+        # there while there is a sum
+        self.clear = QtWidgets.QPushButton("Clear Sum")
+        self.clear.clicked.connect(self.clear_sum)
+        done = QtWidgets.QPushButton("Done")
+        done.setProperty("primary", True)
+        done.setMinimumWidth(96)
+        done.clicked.connect(self.close)
+        for button in (copy, self.clear, done):
+            button.setAutoDefault(False)
+        row.addWidget(done)
         row.addWidget(copy)
+        row.addWidget(self.clear)
         row.addStretch(1)
-        row.addWidget(close)
+        row.addWidget(restart)
         layout.addLayout(row)
 
         viewport = self.host.viewport
@@ -248,6 +561,32 @@ class MeasureDialog(QtWidgets.QDialog):
         viewport.clear_selection()
         # a click on a sketch is looked at before the model gets it
         viewport.installEventFilter(self)
+        viewport.empty_clicked.connect(self.restart)
+        self.refresh()
+
+    @staticmethod
+    def _decimals(now, usual: int, most: int) -> QtWidgets.QComboBox:
+        """How many places after the point, as Inventor lists them: 0,
+        1.1, 2.12, 3.123..."""
+        out = QtWidgets.QComboBox()
+        for n in range(most + 1):
+            out.addItem("%d.%s" % (n, "123456789"[:n]) if n else "0", n)
+        out.setCurrentIndex(now if isinstance(now, int)
+                            and 0 <= now <= most else usual)
+        return out
+
+    def _written_otherwise(self, _now=None) -> None:
+        """Another precision or second unit: kept for the next time."""
+        mine = prefs.prefs()
+        mine.measure = {"decimals": self.precision.currentData(),
+                        "angle": self.angle_precision.currentData(),
+                        "dual": self.dual.currentData(),
+                        "kind": self.kind.currentData(),
+                        "delta_lines": self.delta_lines.isChecked()}
+        try:
+            mine.save()
+        except OSError:
+            pass
         self.refresh()
 
     def eventFilter(self, watched, event) -> bool:
@@ -371,26 +710,180 @@ class MeasureDialog(QtWidgets.QDialog):
         document = getattr(self.host, "active_document", None)
         return unitlib.known(getattr(document, "units", "mm") or "mm")
 
+    def _seen(self, v, place: bool):
+        """A place, or a direction, as the coordinate system has it."""
+        system = None
+        if self.frame.currentData():
+            system = self.host.active_document.coordinate_systems().get(
+                self.frame.currentData())
+        if system is None:
+            return v
+        if place:
+            v = [v[i] - system.origin[i] for i in range(3)]
+        return [sum(v[i] * d[i] for i in range(3)) for d in (
+            system.xdir, system.ydir, system.normal)]
+
+    def text_of(self, row: Row) -> str:
+        """A row's number, written as asked for."""
+        if row.sort == "words":
+            return i18n.tr(row.value)
+        if row.sort == "angle":
+            return "%.*f\u00b0" % (self.angle_precision.currentData(),
+                                   row.value + 0.0)
+        places = self.precision.currentData()
+        power = 2 if row.sort == "area" else 1
+
+        def said(unit: str) -> str:
+            text = "%.*f" % (places, row.value / unitlib.factor(unit) ** power)
+            if not float(text):
+                text = text.lstrip("-")
+            return "%s %s%s" % (text, unit, "\u00b2" if power == 2 else "")
+        own, dual = self._unit(), self.dual.currentData()
+        return said(own) + (" [%s]" % said(dual)
+                            if dual and dual != own else "")
+
+    def _own(self, shape) -> Tuple[str, List[Tuple[str, Any, str]]]:
+        """What a pick is called and its own measures."""
+        kind, measures = describe(shape)
+        if self._is_endless(shape):
+            # a plane's or an axis' size is only how it is drawn
+            measures = [m for m in measures if m[0] == "Position"]
+        return self._names.get(id(shape), kind), measures
+
+    def sections(self) -> List[Tuple[str, str, List[Row]]]:
+        """What the window shows: (key, title, rows)."""
+        out = []
+        owns = [self._own(shape) for shape in self.picks]
+        if len(self.picks) == PICKS:
+            out.append(("results", "Measure Results", self._between(owns)))
+        for i, (kind, measures) in enumerate(owns):
+            rows: List[Row] = []
+            for name, value, sort in measures:
+                if sort == "point":
+                    rows += [Row("%s Position" % axis, c, "length", name)
+                             for axis, c in zip("XYZ", self._seen(
+                                 value, True))]
+                else:
+                    rows.append(Row(name, value, sort))
+            out.append(("pick%d" % i, "Selection %d (%s)" % (
+                i + 1, "Vertex" if kind == "Point" else kind), rows))
+        if self.sum:
+            totals = {}
+            for sort, value in self.sum:
+                totals[sort] = totals.get(sort, 0.0) + value
+            out.append(("sum", "Sum", [
+                Row(label, totals[sort], sort) for sort, label in (
+                    ("length", "Length"), ("area", "Area"),
+                    ("angle", "Angle")) if sort in totals]))
+        return out
+
+    def _distances(self) -> dict:
+        """{which of KINDS: (distance, point, point)}, those there are."""
+        out = {}
+        if len(self.picks) != PICKS:
+            return out
+        near = closest(*self.picks)
+        if near is None:
+            return out
+        out[NEAREST] = near
+        if any(map(self._is_endless, self.picks)):
+            return out
+        far = (self.named() or {}).get("max")
+        if far is not None:
+            out[FARTHEST] = far["distance"], far["from"], far["to"]
+        centres = between_centres(*self.picks)
+        if centres is not None:
+            out[CENTRES] = centres
+        return out
+
+    def _shown(self, found) -> str:
+        """The distance asked for, or the least where there is none such."""
+        asked = self.kind.currentData()
+        return asked if asked in found else NEAREST
+
+    def _drawn_distance(self):
+        found = self._distances()
+        return found[self._shown(found)] if found else None
+
+    def _between(self, owns) -> List[Row]:
+        """The two picks against each other."""
+        found = self._distances()
+        if not found:
+            return [Row("Minimum Distance",
+                        "These two cannot be measured between.", "words")]
+        shown = self._shown(found)
+        _distance, pa, pb = found[shown]
+        rows = [Row(label, found[key][0], "length", main=key == shown)
+                for key, label in KINDS if key in found]
+        # the one that is drawn first of them
+        rows.sort(key=lambda row: not row.main)
+        coloured = self.delta_lines.isChecked()
+        rows += [Row("%s Position" % axis, abs(c), "length", "Delta",
+                     colour=COLOURS[i] if coloured else "")
+                 for i, (axis, c) in enumerate(zip("XYZ", self._seen(
+                     [pb[i] - pa[i] for i in range(3)], False)))]
+        named = self.named() or {}
+        angle = angle_detail(*self.picks)
+        degrees = angle[0] if angle is not None else named.get("angle")
+        if degrees is not None:
+            rows.append(Row("Angle", degrees, "angle",
+                            note=angle[2] if angle is not None else ""))
+        if degrees is not None and abs(degrees - 90.0) < 1e-6:
+            rows.append(Row("Relation", "Perpendicular", "words"))
+        elif named.get("parallel") or degrees is not None \
+                and min(degrees, abs(180.0 - degrees)) < 1e-6:
+            rows.append(Row("Relation", "Parallel", "words"))
+        if "gap" in named:
+            rows.append(Row("Normal Distance", named["gap"], "length"))
+        centres = found.get(CENTRES)
+        if "axis_distance" in named and (centres is None or abs(
+                centres[0] - named["axis_distance"]) > 1e-6):
+            straight = all(kind == "Edge" for kind, _m in map(
+                describe, self.picks))
+            rows.append(Row("Normal Distance" if straight
+                            else "Between the Axes",
+                            named["axis_distance"], "length"))
+        for name, sort in (("Length", "length"), ("Area", "area")):
+            both = [value for _kind, measures in owns
+                    for said, value, _s in measures if said == name]
+            if len(both) == PICKS:
+                rows.append(Row("Total %s" % name, sum(both), sort))
+        return rows
+
+    def delta_path(self, pa, pb):
+        """X, then Y, then Z from one end of the distance to the other:
+        (point, point, colour), those with any length."""
+        # the axes of the coordinate system asked for, as the world sees
+        # them: _seen() of the world's own axes, turned about
+        seen = [self._seen(way, False) for way in (
+            (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))]
+        delta = self._seen([pb[i] - pa[i] for i in range(3)], False)
+        out, at = [], tuple(pa)
+        for k in range(3):
+            to = tuple(at[i] + delta[k] * seen[i][k] for i in range(3))
+            if abs(delta[k]) > 1e-9:
+                out.append((at, to, COLOURS[k]))
+            at = to
+        return out
+
+    def add(self, row: Row, sign: int) -> None:
+        """One number more in the sum, or taken from it."""
+        self.sum.append((row.sort, sign * row.value))
+        self.refresh()
+
+    def clear_sum(self) -> None:
+        self.sum = []
+        self.refresh()
+
     def lines(self) -> List[str]:
-        """The readout, line by line."""
+        """What Copy gives: the picks and what is between them, line by
+        line, with six figures whatever the window rounds to."""
         unit = self._unit()
 
         def length(v: float) -> str:
             return unitlib.length_text(v, unit, 6)
 
-        system = None
-        if self.frame.currentData():
-            system = self.host.active_document.coordinate_systems().get(
-                self.frame.currentData())
-
-        def seen(v, place: bool):
-            """A place, or a direction, as the coordinate system has it."""
-            if system is None:
-                return v
-            if place:
-                v = [v[i] - system.origin[i] for i in range(3)]
-            return [sum(v[i] * d[i] for i in range(3)) for d in (
-                system.xdir, system.ydir, system.normal)]
+        seen = self._seen
 
         def number(v: float) -> str:
             return unitlib.fmt(unitlib.to_unit(v, unit), 6)
@@ -400,17 +893,17 @@ class MeasureDialog(QtWidgets.QDialog):
                     "face, of the model or of a sketch."]
         out = []
         for index, shape in enumerate(self.picks):
-            kind, measures = describe(shape)
-            if self._is_endless(shape):
-                measures = [m for m in measures if m[2] == "point"]
-            kind = self._names.get(id(shape), kind)
+            kind, measures = self._own(shape)
             out.append("%s  %s" % ("First " if index == 0 else "Second",
                                    kind))
             for name, value, sort in measures:
                 if sort == "point":
-                    p = seen(kernel.shape_centre(shape), True)
+                    p = seen(value, True)
                     out.append("    X %s   Y %s   Z %s" % tuple(
                         number(c) for c in p))
+                elif sort == "angle":
+                    out.append("    %s %s deg" % (name, unitlib.fmt(
+                        value, 6)))
                 elif sort == "area":
                     out.append("    %s %s" % (name, unitlib.area_text(
                         value, unit, 6)))
@@ -458,7 +951,15 @@ class MeasureDialog(QtWidgets.QDialog):
         return self._named[1]
 
     def refresh(self) -> None:
-        self.readout.setPlainText("\n".join(self.lines()))
+        hint = ""
+        if not self.picks:
+            hint = ("Pick a point, an edge or a face, then a second one. A "
+                    "third pick starts again. An origin plane or axis is "
+                    "picked in the tree.")
+        elif len(self.picks) == 1:
+            hint = "Pick a second one to measure between them."
+        self.clear.setVisible(bool(self.sum))
+        self.readout.show_sections(self.sections(), hint)
         self._draw()
 
     # -- the label, dragged ---------------------------------------------------
@@ -467,7 +968,7 @@ class MeasureDialog(QtWidgets.QDialog):
         """Where the distance's label belongs: the middle of its line."""
         if len(self.picks) != PICKS:
             return None
-        found = closest(*self.picks)
+        found = self._drawn_distance()
         if found is None:
             return None
         _d, pa, pb = found
@@ -520,7 +1021,7 @@ class MeasureDialog(QtWidgets.QDialog):
             viewport.on_top(drawn)
             viewport.redraw()
             return
-        found = closest(*self.picks)
+        found = self._drawn_distance()
         if found is None:
             viewport.on_top(drawn)
             viewport.redraw()
@@ -531,17 +1032,20 @@ class MeasureDialog(QtWidgets.QDialog):
             viewport.draw_point(pb, C.annotation, 4.0)
             if distance > 1e-9:
                 viewport.draw_edge(pa, pb, C.annotation, 2.4, dashed=True)
+            if self.delta_lines.isChecked():
+                for start, end, colour in self.delta_path(pa, pb):
+                    viewport.draw_edge(start, end, colour, 3.0)
             middle = [(pa[i] + pb[i]) / 2.0 for i in range(3)]
             at = self.label_at() or middle
             if self.label_offset != (0, 0):
                 # a leader back to what it measures
                 viewport.draw_edge(middle, at, C.annotation, 1.2)
-            viewport.draw_text(unitlib.length_text(distance, self._unit(), 6),
+            viewport.draw_text(self.text_of(Row("", distance, "length")),
                                at, C.annotation, 16.0)
             # the angle where it is, so it is clear which one it is
             found = angle_detail(*self.picks)
             if found is not None and found[1] is not None:
-                viewport.draw_text("%s\u00b0" % unitlib.fmt(found[0], 4),
+                viewport.draw_text(self.text_of(Row("", found[0], "angle")),
                                    found[1], C.annotation, 16.0)
         # over the model, as Inventor draws it: a line from corner to
         # corner of a box runs through the box
@@ -560,6 +1064,7 @@ class MeasureDialog(QtWidgets.QDialog):
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         viewport = self.host.viewport
         viewport.removeEventFilter(self)
+        viewport.empty_clicked.disconnect(self.restart)
         viewport.remove_drawn(self._drawn)
         self._drawn = []
         viewport.set_selection_mode(self._previous_mode or "face")
