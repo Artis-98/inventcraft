@@ -545,6 +545,42 @@ def place(wire: TopoDS_Wire, position: Sequence[float], rotation: float,
     return TopoDS.Wire_s(shape)
 
 
+def loop_points(wire: TopoDS_Wire, mirror: bool = False,
+                off: float = 0.1) -> Tuple[List[Tuple[float, float]], bool]:
+    """A loop as points, no farther than ``off`` from the curve, and whether
+    anything in it was curved."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepTools import BRepTools_WireExplorer
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+    from OCP.GeomAbs import GeomAbs_CurveType
+    from OCP.TopAbs import TopAbs_REVERSED
+
+    points: List[Tuple[float, float]] = []
+    curved = False
+    explorer = BRepTools_WireExplorer(wire)
+    while explorer.More():
+        edge = explorer.Current()
+        explorer.Next()
+        curve = BRepAdaptor_Curve(edge)
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        if curve.GetType() == GeomAbs_CurveType.GeomAbs_Line:
+            found = [curve.Value(first), curve.Value(last)]
+        else:
+            curved = True
+            sampler = GCPnts_QuasiUniformDeflection(curve, off)
+            found = ([sampler.Value(i)
+                      for i in range(1, sampler.NbPoints() + 1)]
+                     if sampler.IsDone() and sampler.NbPoints() >= 3 else
+                     [curve.Value(first + (last - first) * i / 24.0)
+                      for i in range(25)])
+        if edge.Orientation() == TopAbs_REVERSED:
+            found.reverse()
+        # each edge ends where the next begins
+        points.extend((-p.X() if mirror else p.X(), p.Y())
+                      for p in found[:-1])
+    return points, curved
+
+
 def placed_bbox(profile: Profile, position: Sequence[float], rotation: float,
                 mirror: bool = False) -> Tuple[float, float, float, float]:
     """Where the part's outline lands on the sheet."""

@@ -17,7 +17,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from OCP.TopoDS import TopoDS
 
-from ..core import cam as camcore, fileformat, kernel, sheet as sheetlib
+from ..core import (cam as camcore, fileformat, kernel, sheet as sheetlib,
+                    toolpath)
 from ..core.cam import CamDocument, CamReport, PlacedPart
 from ..core.dxf import DXF_FILTER
 from ..core.toolpath import INSIDE, OUTSIDE, SIDE_LABELS
@@ -30,9 +31,29 @@ from .widgets import ExpressionEdit, FormRows, SelectionField
 # or there is no way to see the compensation
 PATH_COLOUR = "#ffb648"
 LEAD_COLOUR = "#69c26b"
+CUT_COLOUR = "#4da3d9"                  # straight cuts, edge to edge
 PART_COLOUR = "#7f8894"
 SHEET_COLOUR = "#4a525b"
 ERROR_COLOUR = C.error
+
+
+def sheet_errors(doc: CamDocument):
+    """What is wrong with the cuts of any sheet, and how many cuts there
+    are on all of them."""
+    reports = doc.all_toolpaths()
+    if len(reports) < 2:
+        return list(reports[0].errors), len(reports[0].cuts)
+    return (["Sheet %d: %s" % (i + 1, e) for i, r in enumerate(reports)
+             for e in r.errors], sum(len(r.cuts) for r in reports))
+
+
+def may_write(host, doc: CamDocument, path: str, title: str) -> bool:
+    """Asks before numbered files are written over: the file dialog only
+    asked about the name that was typed."""
+    there = doc.already_there(path) if len(doc.sheets) > 1 else []
+    return not there or QtWidgets.QMessageBox.question(
+        host, title, "There already are:\n\n  %s\n\nReplace them?"
+        % "\n  ".join(there)) == QtWidgets.QMessageBox.Yes
 
 
 class SheetDialog(QtWidgets.QDialog):
@@ -539,6 +560,8 @@ class CamController(QtCore.QObject):
         b.flip_requested.connect(self.toggle_flip)
         b.side_changed.connect(self.set_side)
         b.stock_requested.connect(self.sheet_dialog)
+        b.sheet_requested.connect(self.show_sheet)
+        b.send_requested.connect(self.send_to_sheet)
         b.add_requested.connect(self.add_part)
 
         v = self.viewport
@@ -580,7 +603,7 @@ class CamController(QtCore.QObject):
 
         selected = set(self.browser.selected_part_ids())
         items: List[Dict[str, Any]] = []
-        for placed in doc.active():
+        for placed in doc.on_sheet():
             if placed.profile is None:
                 continue
             wires = [sheetlib.place(loop.wire, placed.position,
@@ -606,6 +629,12 @@ class CamController(QtCore.QObject):
         for index, wire in enumerate(doc.sheet_outline()):
             self.viewport.draw_shape(wire, SHEET_COLOUR, 1.6,
                                      dashed=index > 0, fittable=True)
+        cuts = [toolpath.segment(c[:2], c[2:])
+                for c in doc.sheets[doc.current].cuts]
+        if any(cuts):
+            self.viewport.draw_shape(
+                kernel.compound([c for c in cuts if c is not None]),
+                CUT_COLOUR, 1.4, dashed=True)
 
         if self.show_paths:
             self._draw_toolpath(doc)
@@ -753,11 +782,52 @@ class CamController(QtCore.QObject):
 
     # ------------------------------------------------------------- layout
 
+    def nest_dialog(self) -> None:
+        """Nest Parts: as few sheets as will do, by the parts' outlines."""
+        doc = self.document
+        if doc is None:
+            return
+        if not doc.active():
+            self.host.status_message.setStyleSheet("")
+            self.host.status_message.setText(
+                "There is nothing to nest yet. Add a part to the sheet "
+                "first.")
+            return
+        from .nest_ui import NestDialog
+        self.close_dialogs()
+        doc.push_undo()
+        self._open(NestDialog(self))
+
+    def show_sheet(self, index: int) -> None:
+        """Look at another of the sheets the parts are on."""
+        doc = self.document
+        if doc is None:
+            return
+        size = (doc.stock().width, doc.stock().height)
+        if not doc.show_sheet(index):
+            return
+        self.browser.show_sheet(doc.current)
+        self.viewport.clear_selection()
+        self.rebuild(keep_camera=size == (doc.stock().width,
+                                          doc.stock().height))
+
+    def step_sheet(self, by: int) -> None:
+        if self.document is not None:
+            self.show_sheet(self.document.current + by)
+
+    def send_to_sheet(self, part_id: int, index: int) -> None:
+        doc = self.document
+        if doc is None:
+            return
+        doc.push_undo()
+        if doc.send_to_sheet(part_id, index):
+            self.rebuild()
+
     def auto_arrange(self) -> None:
         doc = self.document
         if doc is None:
             return
-        hand_placed = [p for p in doc.active() if p.manual]
+        hand_placed = [p for p in doc.on_sheet() if p.manual]
         if hand_placed:
             answer = QtWidgets.QMessageBox.question(
                 self.host, "Auto Arrange",
@@ -923,21 +993,21 @@ class CamController(QtCore.QObject):
         doc = self.document
         if doc is None:
             return
-        report = doc.last_report.toolpath
-        if not report.cuts:
+        errors, cuts = sheet_errors(doc)
+        if not cuts:
             QtWidgets.QMessageBox.information(
                 self.host, "Export Toolpath",
                 "There is no toolpath yet. Add a part to the sheet first.")
             return
 
         force = False
-        if report.errors:
+        if errors:
             answer = QtWidgets.QMessageBox.warning(
                 self.host, "Export Toolpath",
                 "%d cut(s) could not be generated:\n\n  %s\n\nExporting now "
                 "gives an incomplete nest - parts may not be freed from the "
                 "sheet. Export anyway?"
-                % (len(report.errors), "\n  ".join(report.errors[:6])),
+                % (len(errors), "\n  ".join(errors[:6])),
                 QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
             if answer != QtWidgets.QMessageBox.Yes:
                 return
@@ -947,10 +1017,11 @@ class CamController(QtCore.QObject):
                                  "%s.dxf" % doc.title)
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self.host, "Export Toolpath as DXF", suggested, DXF_FILTER)
-        if not path:
+        if not path or not may_write(self.host, doc, path,
+                                     "Export Toolpath as DXF"):
             return
         try:
-            written = doc.export_dxf(path, force=force)
+            written = doc.export_all("dxf", path, force=force)
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self.host, "Export failed",
                                            str(exc))
@@ -959,7 +1030,7 @@ class CamController(QtCore.QObject):
         self.host.status_message.setText(
             "Exported %s - %d cut(s), already compensated for the %s. Import "
             "with MyPlasm's own offset switched off."
-            % (os.path.basename(written), len(report.cuts),
+            % (", ".join(os.path.basename(f) for f in written), cuts,
                doc.tool().label()))
 
     def write_gcode(self) -> None:
@@ -1018,6 +1089,9 @@ class CamController(QtCore.QObject):
         placed = doc.part(part_id) if doc else None
         if placed is None:
             return
+        if placed.sheet != doc.current and placed.sheet >= 0:
+            # picked in the tree: it is seen on the sheet it lies on
+            self.show_sheet(placed.sheet)
         self.host.status_message.setStyleSheet(
             "color: %s;" % C.error if placed.error else "")
         self.host.status_message.setText(placed.summary())
@@ -1069,12 +1143,16 @@ class CamController(QtCore.QObject):
                 mirror.setChecked(placed.mirror)
                 mirror.triggered.connect(
                     lambda: self.toggle_mirror(placed.id))
+                self.browser.add_send_menu(menu, placed)
                 delete = menu.addAction(icons.icon("delete", 16), "Delete")
                 delete.triggered.connect(lambda: self.delete_part(placed.id))
                 menu.addSeparator()
 
         add = menu.addAction(icons.icon("cam_add_part", 16), "Add Part...")
         add.triggered.connect(self.add_part)
+        nest = menu.addAction(icons.icon("nest", 16), "Nest Parts...")
+        nest.setEnabled(bool(doc and doc.active()))
+        nest.triggered.connect(self.nest_dialog)
         arrange = menu.addAction(icons.icon("auto_arrange", 16), "Auto Arrange")
         arrange.setEnabled(bool(doc and doc.parts))
         arrange.triggered.connect(self.auto_arrange)
