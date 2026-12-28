@@ -149,6 +149,29 @@ def placed_under(path: str, depth: int = 0) -> List[Any]:
     return out
 
 
+def made_of(path: str) -> List[Any]:
+    """Every file a model's shape comes from, itself first, as
+    (name, path): what it places, and what any of them derives a body or
+    takes parameters from.  Of these last, one that is not there is left
+    out: the body it gave is kept in the file that took it."""
+    from .paramlink import chain
+    out: List[Any] = [(os.path.basename(path), path)] + placed_under(path)
+    seen = {os.path.normcase(os.path.abspath(p)) for _n, p in out if p}
+    todo = [p for _n, p in out if p]
+    while todo:
+        for other in chain(todo.pop(0)):
+            for name, where in [(os.path.basename(other), other)] \
+                    + placed_under(other):
+                if not where or not os.path.exists(where):
+                    continue
+                key = os.path.normcase(os.path.abspath(where))
+                if key not in seen:
+                    seen.add(key)
+                    out.append((name, where))
+                    todo.append(where)
+    return out
+
+
 class PartLibrary:
     """Referenced bodies, keyed by path and modification time.
 

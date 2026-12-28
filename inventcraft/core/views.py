@@ -280,10 +280,9 @@ def files_now(path: str, unsaved=()) -> List[List[str]]:
     name and not by folder, so a project copied somewhere else is still
     what was drawn.  ``unsaved`` are files drawn as their tabs have them,
     which is not what they hold."""
-    from .parts import placed_under
+    from .parts import made_of
     return sorted([name, _held_by(where, unsaved) if where else ""]
-                  for name, where in
-                  [(os.path.basename(path), path)] + placed_under(path))
+                  for name, where in made_of(path))
 
 
 def _held_by(path: str, unsaved=()) -> str:
@@ -304,9 +303,9 @@ def files_key(path: str, base: str) -> str:
 def written_after(path: str, when: float) -> List[str]:
     """The files a model is made of that were written later than that, by
     more than the moment it takes to save or unpack them together."""
-    from .parts import placed_under
+    from .parts import made_of
     out = []
-    for name, where in [(os.path.basename(path), path)] + placed_under(path):
+    for name, where in made_of(path):
         try:
             if where and os.path.getmtime(where) > when + 2.0 \
                     and name not in out:
