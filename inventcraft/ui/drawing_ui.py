@@ -3958,8 +3958,8 @@ class BaseViewSession(QtCore.QObject):
     def press(self, point, device: QtCore.QPointF) -> None:
         element = self.cube.element_at(device)
         if element or self.cube.contains(device):
-            # the cube's panel is the cube's: a click on it never lands on
-            # the sheet behind
+            # by the cube is the cube's: a click just off an arrow never
+            # lands on the sheet behind
             view = self.cube.view_for(element) if element else None
             if view is not None:
                 self.set_orientation(*view)
@@ -4044,7 +4044,9 @@ class BaseViewSession(QtCore.QObject):
         corner_x, corner_y = layout.to_device(self.x + reach_mm,
                                               self.y + reach_mm)
         canvas = self.controller.canvas
-        reach = OrientationCube.SIZE + 40.0
+        self.cube.set_room(min(canvas.width(), canvas.height()))
+        self.cube.near = on_cube
+        reach = self.cube.reach
         # near the top of the window it cannot go up out of the way: beside
         # the view then, not over it
         aside = 0.6 if corner_y - reach * 0.6 >= reach else 1.0

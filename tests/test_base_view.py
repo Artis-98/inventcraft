@@ -195,6 +195,15 @@ print()
 print("clicking the cube turns the view")
 cube = session.cube
 check("the cube is drawn beside the view", cube._faces and cube._buttons)
+vp = win.viewport
+check("it is the 3D view's cube: as big, with the same house and arrows",
+      cube.side == vp.cube_side_for(0.0) and cube._drawn == vp.CUBE_BUTTONS,
+      (cube.side, vp._cube_side_now))
+check("and the same 26 places to click: nine on a face seen square",
+      len(cube._areas) == 9 and len(sheetcube._areas()) == 26,
+      len(cube._areas))
+check("BOTTOM the right way up, as the 3D view's click has it",
+      sheetcube.face_view("bottom") == ((0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
 check("from the front it is one square, the front",
       [name for name, _poly, _n in cube._faces] == ["front"],
       [name for name, _poly, _n in cube._faces])
@@ -217,7 +226,7 @@ check("and the view is redrawn from there, 30 by 20",
 session.set_orientation(*hlr.ORIENTATIONS["front"])
 settle()
 square = cube._faces[0][1].boundingRect()
-press_on_cube(square.topRight())
+press_on_cube(square.topRight() + QtCore.QPointF(-4.0, 4.0))
 check("the square's top right corner is the isometric from there",
       same(session.direction,
            [c / math.sqrt(3) for c in hlr.ORIENTATIONS["iso"][0]]),

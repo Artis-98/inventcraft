@@ -861,8 +861,14 @@ class Viewport(QtWidgets.QWidget):
 
     def _wanted_cube_side(self) -> float:
         """The side Preferences asks for, in points."""
+        return self.cube_side_for(min(self.width(), self.height()))
+
+    @staticmethod
+    def cube_side_for(shorter: float) -> float:
+        """The side Preferences asks for, in points, in a view whose shorter
+        side is this; the cube on a drawing's sheet goes by it as well."""
         from ..core import prefs
-        mine, shorter = prefs.prefs(), min(self.width(), self.height())
+        mine = prefs.prefs()
         if mine.cube_automatic:
             low, high = CUBE_BOUNDS
             return min(high, max(low, CUBE_STEP * round(
@@ -877,24 +883,29 @@ class Viewport(QtWidgets.QWidget):
         """Put the cube and all that stands round it where they go for a
         cube this big.  The places are given for the usual size; each says
         how far it moves for a cube fifteen points smaller."""
-        cls = type(self)
-        t = (CUBE_SIDE - side) / 15.0
         self._cube_side_now = side
+        self.CUBE_CENTRE, self.ARROWS_NEAR, self.CUBE_BUTTONS = \
+            type(self).cube_layout(side)
+
+    @classmethod
+    def cube_layout(cls, side: float):
+        """For a cube this big: its middle, how near it the arrows come up,
+        and the buttons, as CUBE_CENTRE, ARROWS_NEAR and CUBE_BUTTONS."""
+        t = (CUBE_SIDE - side) / 15.0
 
         def moved(at, by):
             return (int(round(at[0] - t * by[0])),
                     int(round(at[1] - t * by[1])))
 
-        self.CUBE_CENTRE = moved(cls.CUBE_CENTRE, (10, 8))
-        self.ARROWS_NEAR = cls.ARROWS_NEAR * side / CUBE_SIDE
+        centre = moved(cls.CUBE_CENTRE, (10, 8))
         buttons = dict(cls.CUBE_BUTTONS)
-        for name, by in self.CUBE_MOVES.items():
+        for name, by in cls.CUBE_MOVES.items():
             at, strokes = buttons[name]
             buttons[name] = (moved(at, by), strokes)
-        for name, (start, end) in self.ROLL_ARROWS.items():
-            buttons[name] = self._roll_arrow(
-                start, end, self.CUBE_CENTRE, cls.ROLL_RADIUS - t * 10.0)
-        self.CUBE_BUTTONS = buttons
+        for name, (start, end) in cls.ROLL_ARROWS.items():
+            buttons[name] = cls._roll_arrow(
+                start, end, centre, cls.ROLL_RADIUS - t * 10.0)
+        return centre, cls.ARROWS_NEAR * side / CUBE_SIDE, buttons
 
     def sync_cube_size(self) -> None:
         """Make the cube again if it should be another size: Preferences
@@ -911,6 +922,15 @@ class Viewport(QtWidgets.QWidget):
     @staticmethod
     def _name_cube_faces(cube: AIS_ViewCube, side: float = CUBE_SIDE
                          ) -> float:
+        """Put the faces' names on it, and say how high they are."""
+        names, height = Viewport.cube_names(side)
+        for face, shown in names.items():
+            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, face),
+                                 TCollection_AsciiString(shown))
+        return height
+
+    @staticmethod
+    def cube_names(side: float = CUBE_SIDE) -> Tuple[Dict[str, str], float]:
         """The faces' names in the window's language, and the height that
         has the longest of them fit: one for all six, as on Inventor's."""
         from . import i18n
@@ -924,11 +944,9 @@ class Viewport(QtWidgets.QWidget):
         metrics = QtGui.QFontMetricsF(font)
         widest = 0.0
         for face, name in names.items():
-            shown = i18n.tr(name).upper()
-            cube.SetBoxSideLabel(getattr(V3d_TypeOfOrientation, face),
-                                 TCollection_AsciiString(shown))
+            names[face] = shown = i18n.tr(name).upper()
             widest = max(widest, metrics.horizontalAdvance(shown) / 100.0)
-        return min(15.0 * side / CUBE_SIDE, 0.84 * side / max(widest, 1.0))
+        return names, min(15.0 * side / CUBE_SIDE, 0.84 * side / max(widest, 1.0))
 
     @staticmethod
     def _cube_material(value: str) -> Graphic3d_MaterialAspect:
@@ -973,6 +991,11 @@ class Viewport(QtWidgets.QWidget):
         self.context.Deactivate(box)
         self._cube_box = box
 
+    @staticmethod
+    def cube_edge(side: float) -> float:
+        """How far in from an edge a click still takes it."""
+        return CUBE_EDGE - (CUBE_SIDE - side) * 2.0 / 15.0
+
     def _make_cube_areas(self, ratio: float) -> None:
         """The 26 places to click, clear until the pointer is on one: the
         middle of each face, a strip along each edge folded over its two
@@ -984,8 +1007,7 @@ class Viewport(QtWidgets.QWidget):
         from OCP.V3d import V3d
         # between the box and the lettering, so a name stays readable
         half = self._cube_side_now * ratio * 0.995 / 2.0
-        inner = half - (CUBE_EDGE - (CUBE_SIDE - self._cube_side_now)
-                        * 2.0 / 15.0) * ratio
+        inner = half - self.cube_edge(self._cube_side_now) * ratio
         spans = {-1: (-half, -inner), 0: (-inner, inner), 1: (inner, half)}
         sides = {}
         for name in dir(V3d_TypeOfOrientation):
