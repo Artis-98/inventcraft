@@ -191,13 +191,24 @@ def install() -> None:
 
     dialog = QtWidgets.QFileDialog
 
-    def save_name(*_args, **_kwargs):
+    def as_qt(args, kwargs):
+        """Refuse what the real dialog refuses: a title, a place to start
+        or a filter that is not text."""
+        for given in list(args[1:4]) + [kwargs[k] for k in (
+                "caption", "dir", "filter") if k in kwargs]:
+            if not isinstance(given, str):
+                raise TypeError("a file dialog was given %r" % (given,))
+
+    def save_name(*args, **kwargs):
+        as_qt(args, kwargs)
         return _files.get("save", ("", ""))
 
-    def open_name(*_args, **_kwargs):
+    def open_name(*args, **kwargs):
+        as_qt(args, kwargs)
         return _files.get("open_one", ("", ""))
 
-    def open_names(*_args, **_kwargs):
+    def open_names(*args, **kwargs):
+        as_qt(args, kwargs)
         return _files.get("open_many", ([], ""))
 
     def existing(*_args, **_kwargs):
