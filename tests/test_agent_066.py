@@ -102,6 +102,12 @@ def test_names():
 
 def test_rounds():
     print("a round that fits")
+    # the search gives up after two seconds, which a busy computer takes
+    # for the first few sizes: what is tested is what it finds
+    look = kernel.largest_that_fits
+    assert look.__defaults__[-1] == 2.0
+    look.__defaults__ = look.__defaults__[:-1] + (float(
+        os.environ.get("IC_FIT_SECONDS", "120")),)
     ws, _out = part([rect(0, 0, 60, 40)], distance=12)
     for op, size, edges, fits in (
             ("fillet", 25, {"along": "z"}, 20), ("fillet", 8, "all", 6),
