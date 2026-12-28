@@ -259,10 +259,18 @@ def is_agent_server(command: str) -> bool:
         "--mcp")
 
 
+def is_helper(command: str) -> bool:
+    """A process a window starts for its own work: a rebuild worker, a
+    solver, or the headless host behind an agent's server. No window
+    anybody could close, though it holds the same files."""
+    said = (command or "").split()
+    return "--worker" in said or "--simulate" in said or (
+        "--headless" in said and "--serve" in said)
+
+
 def stop(pids) -> None:
-    """End these processes: only ever the agent servers of this very
-    installation, which their client starts again when it next needs
-    one."""
+    """End these processes: only ever the agent servers and the helpers of
+    this very installation, once no window needs them."""
     for pid in pids:
         try:
             subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"],
