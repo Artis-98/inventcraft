@@ -15,7 +15,7 @@ import harness  # noqa: E402,F401
 from PySide6 import QtCore, QtGui, QtWidgets                      # noqa: E402
 
 from inventcraft.core import drawing as dwg, hlr                  # noqa: E402
-from inventcraft.core import views as viewgen                     # noqa: E402
+from inventcraft.core import manual, views as viewgen                     # noqa: E402
 from inventcraft.core.document import Document                    # noqa: E402
 from inventcraft.core.features import CUT, PrimitiveFeature       # noqa: E402
 from inventcraft.ui import sheetpaint                             # noqa: E402
@@ -26,7 +26,7 @@ FAILS = []
 
 def check(name, cond, extra=""):
     print(("  PASS  " if cond else "  FAIL  ") + name
-          + (("  " + str(extra)) if extra and not cond else ""))
+          + (("  " + ascii(extra)) if extra and not cond else ""))
     if not cond:
         FAILS.append(name)
 
@@ -126,6 +126,14 @@ for way, turn in ((30.0, 30.0), (150.0, -30.0), (-60.0, -60.0)):
     said = [w for w in words if "16" in w[0]][0]
     out = math.hypot(said[1] - view.x, said[2] - view.y)
     check("  dragged onto the circle, it keeps clear of it", out > 12.0, out)
+    at = win.sheet_canvas.layout().to_device(said[1], said[2])
+    check("  and is taken hold of where it is written",
+          win.sheet_canvas.annotation_at(*at) == note.id)
+    box = [b for _w, _v, kind, b in manual._written(doc, sheet)
+           if kind == dwg.DIAMETER][0]
+    check("  where the check for overlaps looks for it too",
+          box[0] < said[1] < box[2] and box[1] < said[2] < box[3],
+          (box, said))
     sheet.annotations.remove(note)
 
 print("a hole's note")

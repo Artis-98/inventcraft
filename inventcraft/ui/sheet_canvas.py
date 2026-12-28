@@ -541,7 +541,8 @@ class SheetCanvas(QtWidgets.QWidget):
                 continue
             # taken hold of by its text, wherever that was put
             label = dwg.label_at(dwg.broken_note(
-                note, view, 1.0) if view.breaks else note)
+                note, view, 1.0) if view.breaks else note,
+                self.doc.styles.get("dimension"))
             where = (view.x + label[0], view.y + label[1])
             if math.hypot(where[0] - point[0],
                           where[1] - point[1]) < tolerance * 2.2:
@@ -808,7 +809,7 @@ class SheetCanvas(QtWidgets.QWidget):
         if view is None:
             return None
         try:
-            at = dwg.label_at(note)
+            at = dwg.label_at(note, self.doc.styles.get("dimension"))
         except Exception:
             return None
         return (view.x + at[0], view.y + at[1])

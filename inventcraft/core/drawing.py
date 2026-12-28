@@ -2045,8 +2045,25 @@ def dragged_offset(note: "Annotation", origin: Sequence[float], dx: float,
     return [ox + dx, oy + dy]
 
 
-def label_at(note: "Annotation") -> Tuple[float, float]:
-    """Where an annotation's text is, in its view's own millimetres."""
+def along_leader(note: "Annotation", wide: float, style: Style
+                 ) -> Tuple[Tuple[float, float], Tuple[float, float], float]:
+    """Where the value of a diameter or a radius lies along its leader, for
+    one so wide: its middle on the leader, the way the leader goes, and how
+    far it runs.  Never so near that it is written over the circle."""
+    rim = note.points[1]
+    ox, oy = (list(note.offset) + [0.0, 0.0])[:2]
+    out = math.hypot(ox, oy)
+    ux, uy = (ox / out, oy / out) if out > 1e-9 else (1.0, 0.0)
+    middle = max(out, wide / 2.0 + style.arrow_size * 1.5)
+    return ((rim[0] + ux * middle, rim[1] + uy * middle), (ux, uy),
+            middle + wide / 2.0)
+
+
+def label_at(note: "Annotation", style: Optional[Style] = None
+             ) -> Tuple[float, float]:
+    """Where an annotation's text is, in its view's own millimetres.
+    ``style`` is the drawing's for dimensions; a letter is taken as 0.62 of
+    its height."""
     p = note.points
     off = (list(note.offset) + [0.0, 0.0])[:2]
     if note.kind in (LINEAR, ALIGNED) and len(p) >= 2:
@@ -2063,7 +2080,10 @@ def label_at(note: "Annotation") -> Tuple[float, float]:
             return (vertex[0] + math.cos(middle) * (radius + 3.5),
                     vertex[1] + math.sin(middle) * (radius + 3.5))
     if note.kind in (RADIUS, DIAMETER) and len(p) >= 2:
-        return (p[1][0] + off[0], p[1][1] + off[1])
+        style = style or default_styles()["dimension"]
+        wide = len(note.caption(1.0, style)) * 0.62 * (
+            note.size or style.text_height)
+        return along_leader(note, wide, style)[0]
     if note.kind == ORDINATE and note.axis and len(p) >= 2:
         # the end of its leader, where its value is written
         if note.axis == "x":

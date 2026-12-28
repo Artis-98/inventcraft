@@ -1037,9 +1037,16 @@ def _written(doc, sheet):
                             if view is not None else 1.0)
         h = note.size or size
         w = len(said) * h * 0.62
-        x, y = dwg.label_at(note)
+        x, y = dwg.label_at(note, doc.styles.get("dimension"))
         if note.kind in (dwg.RADIUS, dwg.DIAMETER):
-            b = (x, y + 1.2, x + w, y + 1.2 + h)
+            # along its leader, which may go any way: the box round it
+            _at, (ux, uy), _reach = dwg.along_leader(note, w, dwg.Style())
+            if ux < -1e-6 or (abs(ux) <= 1e-6 and uy < 0):
+                ux, uy = -ux, -uy
+            corners = [(x + ux * s - uy * t, y + uy * s + ux * t)
+                       for s in (-w / 2, w / 2) for t in (1.2, 1.2 + h)]
+            b = (min(c[0] for c in corners), min(c[1] for c in corners),
+                 max(c[0] for c in corners), max(c[1] for c in corners))
         elif note.kind == dwg.ORDINATE:
             off = (list(note.offset or []) + [0.0, 0.0])[:2]
             if note.axis == "x":

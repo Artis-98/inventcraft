@@ -1579,19 +1579,15 @@ def _radial(painter, doc, sheet, view, note, layout, at, colour) -> None:
     if len(note.points) < 2:
         return
     style = doc.styles.get("dimension", dwg.Style())
-    centre, rim = note.points[0], note.points[1]
-    ox, oy = (note.offset + [0.0, 0.0])[:2]
+    rim = note.points[1]
     # the value lies along its leader, just off it, and the leader runs on
     # to its far end, as Inventor's does
-    out = math.hypot(ox, oy)
-    ux, uy = (ox / out, oy / out) if out > 1e-9 else (1.0, 0.0)
     size = _size(style, note)
     words = note.caption(doc.view_scale(sheet, view), style, boxed=True)
-    half = _words_wide(painter, layout, words, size) / 2.0
-    # never so near that it would be written over the circle
-    middle = max(out, half + style.arrow_size * 1.5)
+    middle, (ux, uy), reach = dwg.along_leader(
+        note, _words_wide(painter, layout, words, size), style)
     tip = at(rim)
-    tail = at((rim[0] + ux * (middle + half), rim[1] + uy * (middle + half)))
+    tail = at((rim[0] + ux * reach, rim[1] + uy * reach))
     painter.drawLine(QtCore.QPointF(*tip), QtCore.QPointF(*tail))
     _arrow_head(painter, tip, tip[0] - tail[0], tip[1] - tail[1],
                 layout.pen_width(style.arrow_size))
@@ -1602,8 +1598,8 @@ def _radial(painter, doc, sheet, view, note, layout, at, colour) -> None:
         angle += 180.0
     lift = math.radians(angle + 90.0)
     _dim_text(painter, layout, note, style, words,
-              view.x + rim[0] + ux * middle + math.cos(lift) * 1.2,
-              view.y + rim[1] + uy * middle + math.sin(lift) * 1.2,
+              view.x + middle[0] + math.cos(lift) * 1.2,
+              view.y + middle[1] + math.sin(lift) * 1.2,
               size, align="centre", colour=colour, turn=angle)
 
 
