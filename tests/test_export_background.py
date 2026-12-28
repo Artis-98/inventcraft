@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtWidgets                              # noqa: E402
 from inventcraft.core import hlr                                         # noqa: E402
 from inventcraft.core.document import Document                           # noqa: E402
 from inventcraft.core.features import PrimitiveFeature                   # noqa: E402
+from inventcraft.ui import export_dialog                                 # noqa: E402
 from inventcraft.ui import drawingexport                                 # noqa: E402
 from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 
@@ -58,6 +59,10 @@ d, u = hlr.ORIENTATIONS["front"]
 ui.create_views({"path": BLOCK, "scale": 1.0, "name": "Front"}, d, u,
                 120.0, 150.0, [(260.0, 150.0)])
 settle(200)
+
+# the options come after the file dialog: OK, as they are
+export_dialog.OptionsDialog.exec = \
+    lambda self: QtWidgets.QDialog.Accepted
 
 print("written in the background")
 ticks = []

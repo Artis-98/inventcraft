@@ -177,6 +177,26 @@ for code in i18n.languages():
           and not any("freedom" in t or "constrained" in t for t in said),
           ascii(said))
 
+print("the system's file dialogs")
+real = {n: getattr(QtWidgets.QFileDialog, n) for n in (
+    "getSaveFileName", "getOpenFileName", "getOpenFileNames",
+    "getExistingDirectory")}
+i18n.load("de")
+shown = []
+QtWidgets.QFileDialog.getOpenFileName = staticmethod(
+    lambda *a, **k: shown.append(a) or ("x.icpart", a[3].split(";;")[1]))
+i18n._file_dialogs()
+types = "All files (*);;InventCraft Part (*.icpart)"
+got = QtWidgets.QFileDialog.getOpenFileName(None, "Open", "", types)
+check("title and types in the language, patterns as they were",
+      shown[0][1] == i18n.tr("Open") != "Open"
+      and shown[0][3] == "Alle Dateien (*);;InventCraft-Bauteil (*.icpart)",
+      ascii(shown))
+check("the type picked comes back as the code wrote it",
+      got == ("x.icpart", "InventCraft Part (*.icpart)"), ascii(got))
+for n, f in real.items():
+    setattr(QtWidgets.QFileDialog, n, staticmethod(f))
+
 print("a long caption on a big ribbon button")
 from inventcraft.ui import ribbon                                      # noqa: E402
 button = ribbon.RibbonButton("extrude", "Extrude")
