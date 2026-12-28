@@ -12,7 +12,7 @@ from PySide6 import QtWidgets                                       # noqa: E402
 
 from inventcraft.core import kernel                                 # noqa: E402
 from inventcraft.core.features import (                             # noqa: E402
-    ExtrudeFeature, PrimitiveFeature, SketchFeature,
+    ExtrudeFeature, PrimitiveFeature, SheetFaceFeature, SketchFeature,
 )
 from inventcraft.core.sketch import SketchPlane                     # noqa: E402
 from inventcraft.ui.main_window import MainWindow                   # noqa: E402
@@ -118,6 +118,75 @@ panel = extrude_from(0.0, operation="cut")
 check("with the part ahead it stays", panel.direction.value() == "default"
       and volume() < FULL - 1.0, volume())
 panel.cancel()
+
+print("the first cut in a sheet, on nothing but its Face")
+win.new_document(prompt=False)
+win.convert_to_sheet_metal()
+outline = SketchFeature()
+outline.sketch.add_rectangle((0.0, 0.0), (40.0, 30.0))
+win.document.add_feature(outline)
+win.rebuild()
+win.new_feature(SheetFaceFeature)
+app.processEvents()
+panel = win._active_dialog
+if not len(panel.feature.profiles):
+    panel.on_profile_clicked(outline.id, (20.0, 15.0))
+panel.commit()
+app.processEvents()
+top = kernel.bounding_box(win.document.shape)[5]
+sheet = volume()
+ring = SketchFeature()
+ring.sketch.plane = SketchPlane((20.0, 15.0, top), (0.0, 0.0, 1.0),
+                                (1.0, 0.0, 0.0), "Top")
+ring.sketch.add_circle((0.0, 0.0), 5.0)
+win.document.add_feature(ring)
+win.rebuild()
+win.new_feature(ExtrudeFeature, operation="cut")
+app.processEvents()
+panel = win._active_dialog
+if not len(panel.feature.profiles):
+    panel.on_profile_clicked(ring.id, (0.0, 0.0))
+app.processEvents()
+check("it asks how it meets the sheet", panel.operation is not None
+      and panel.operation.value() == "cut")
+check("and goes in", panel.direction.value() == "flipped"
+      and volume() < sheet - 1.0, (panel.direction.value(), volume(), sheet))
+panel.cancel()
+
+print("a saved cut that points away, opened again and closed with OK")
+import tempfile  # noqa: E402
+for on, way, takes in ((20.0, "default", False), (20.0, "flipped", True),
+                       (0.0, "default", True)):
+    panel = extrude_from(on, operation="cut")
+    choose(panel.direction, way)
+    panel.commit()
+    app.processEvents()
+    path = os.path.join(tempfile.mkdtemp(prefix="ic_cut_"), "Cut.icpart")
+    win.document.save(path)
+    win.document.modified = False
+    win.close_entry(win.session.active)
+    win.open_path(path)
+    app.processEvents()
+    size, cut = volume(), win.document.features[-1]
+    check("%s from %g: opens as it was" % (way, on),
+          cut.reversed == (way == "flipped")
+          and (size < FULL - 1.0) == takes, (cut.reversed, size))
+    win.edit_feature(cut.id)
+    app.processEvents()
+    panel = win._active_dialog
+    check("  opened to edit it points the same way",
+          panel.direction.value() == way, panel.direction.value())
+    panel.distance.set_text("11")
+    panel.preview()
+    app.processEvents()
+    check("  and after a change", panel.direction.value() == way)
+    panel.commit()
+    app.processEvents()
+    cut = win.document.features[-1]
+    check("  and closed with OK", cut.reversed == (way == "flipped")
+          and cut.distance.startswith("11")
+          and (volume() < FULL - 1.0) == takes, (cut.reversed, volume()))
+    win.document.modified = False
 
 print("the arrow pulled through the sketch")
 
