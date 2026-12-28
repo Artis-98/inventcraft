@@ -238,6 +238,106 @@ check("the old lines are there", width() == 150.0, width())
 check("and it says which one", "Block.icpart" in says()[1], says())
 close_all()
 
+print("the assembly changed on purpose")
+from inventcraft.core import asmtools, filemove                         # noqa: E402
+
+OWN = os.path.join(WORK, "own")
+os.mkdir(OWN)
+
+
+def own(name, long):
+    made = Document()
+    made.add_feature(PrimitiveFeature(kind="box", a=str(long), b="30",
+                                      c="10"))
+    made.rebuild()
+    return made.save(os.path.join(OWN, name))
+
+
+def three(name, *files):
+    """An assembly of these side by side, 100 apart, and its drawing."""
+    made = AssemblyDocument()
+    made.path = os.path.join(OWN, name + ".icasm")
+    for i, path in enumerate(files):
+        made.add_component(path)
+        made.occurrences[-1].placement.position = [100.0 * i, 0.0, 0.0]
+    path = made.save(made.path)
+    drawing_of(path, os.path.join("own", name + ".icdraw"))
+    long = width()
+    close_all()
+    return path, os.path.join(OWN, name + ".icdraw"), long
+
+
+def after(change, path, sheet):
+    """The assembly changed, saved and closed; what its drawing says."""
+    opened(path)
+    change()
+    win.assembly.modified = True
+    win.rebuild()
+    win.save_document()
+    close_all()
+    entry = opened(sheet)
+    return entry, says()[1]
+
+
+A, B, Q = own("A", 40), own("B", 40), own("Q", 80)
+path, sheet, long = three("Taken", A, B)
+check("two side by side", long == 140.0, long)
+entry, said = after(lambda: win.assembly.remove_occurrence(
+    win.assembly.occurrences[-1].id), path, sheet)
+check("one deleted: out of date, not lost", said and not entry.lost
+      and win.qat_update.isEnabled(), (said, entry.lost))
+win.local_update()
+settle()
+check("and Update takes it away", width() == 40.0, width())
+close_all()
+
+path, sheet, long = three("Swapped", A, B)
+entry, said = after(lambda: asmtools.replace_component(
+    win.assembly, win.assembly.occurrences[-1].id, Q), path, sheet)
+check("one replaced: out of date, not lost", said and not entry.lost,
+      (said, entry.lost))
+win.local_update()
+settle()
+check("and Update draws the new one", width() == 180.0, width())
+close_all()
+
+path, sheet, long = three("Open", A, B)
+opened(sheet)
+opened(path)
+win.assembly.remove_occurrence(win.assembly.occurrences[-1].id)
+win.assembly.modified = True
+win.rebuild()
+win.save_document()
+opened(sheet)
+check("with both open it is drawn new by itself", width() == 40.0, width())
+close_all()
+
+path, sheet, long = three("Renamed", A, B)
+new = filemove.target_for(B, "Bnew")
+filemove.move(B, new, filemove.users_of(B, [OWN]))
+entry = opened(sheet)
+check("one renamed: nothing is lost", not entry.lost and width() == long,
+      (says(), entry.lost))
+win.local_update()
+settle()
+check("and it is drawn", width() == long and not entry.lost, width())
+close_all()
+
+inner, _s, _l = three("Inner", A, Q)
+path, sheet, long = three("Outer", A, inner)
+check("a subassembly in it", long == 280.0, long)
+os.rename(inner, inner + "_")
+entry = opened(sheet)
+check("the subassembly gone: it is named, the lines stay",
+      entry.lost == ["Inner.icasm"] and "Inner.icasm" in says()[1]
+      and width() == long, (entry.lost, says(), width()))
+close_all()
+os.rename(inner + "_", inner)
+entry = opened(sheet)
+check("there again: nothing to say", not says()[1] and not entry.lost,
+      says())
+close_all()
+
 print("what is drawn from a tab and not saved")
 entry = opened(SHEETS[1])
 win.drawing_ui.update_views()

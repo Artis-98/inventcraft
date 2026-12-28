@@ -117,6 +117,38 @@ def files_under(path: str, depth: int = 0) -> List[str]:
     return out
 
 
+# what each assembly file says it places, by its own stamp
+_SAID: Dict[str, Any] = {}
+
+
+def placed_under(path: str, depth: int = 0) -> List[Any]:
+    """Every file an assembly on disk places, however deep, as
+    (name, path); the path is None for one that is not there."""
+    if not path.lower().endswith(".icasm") or depth > MAX_NESTING:
+        return []
+    key = os.path.normcase(os.path.abspath(path))
+    try:
+        own = own_stamp(path)
+        hit = _SAID.get(key)
+        if hit is None or hit[0] != own:
+            hit = _SAID[key] = (own, [
+                fileformat.ComponentRef.from_dict(raw)
+                for raw in fileformat.peek(path).references])
+    except Exception:                                   # noqa: BLE001
+        return []
+    base = os.path.dirname(os.path.abspath(path))
+    out: List[Any] = []
+    for ref in hit[1]:
+        where = ref.resolve(base)
+        name = os.path.basename(where) if where else (
+            ref.name or os.path.basename(ref.path.replace("\\", "/")))
+        for one in [(name, where)] + (
+                placed_under(where, depth + 1) if where else []):
+            if one not in out:
+                out.append(one)
+    return out
+
+
 class PartLibrary:
     """Referenced bodies, keyed by path and modification time.
 
