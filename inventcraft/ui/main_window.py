@@ -12290,8 +12290,28 @@ class MainWindow(QtWidgets.QMainWindow):
                 if fileformat.type_for_path(path) in (
                     fileformat.PART, fileformat.ASSEMBLY)]
 
+    def _copies_at(self, event):
+        """Components on their way out of this window's assembly tree, and
+        the pixel of the view they are over; None for anything else."""
+        from .assembly_browser import COPIES
+        if self.in_part or self.assembly_ui.document is None \
+                or event.source() is not self.assembly_ui.browser \
+                or not event.mimeData().hasFormat(COPIES):
+            return None
+        at = self.viewport.mapFrom(self, event.position().toPoint())
+        if not self.viewport.rect().contains(at):
+            return None
+        ids = bytes(event.mimeData().data(COPIES)).decode("ascii")
+        return [int(i) for i in ids.split(",")], (at.x(), at.y())
+
     def dragEnterEvent(self, event) -> None:            # noqa: N802
-        if self._files_to_place(event.mimeData()):
+        from .assembly_browser import COPIES
+        if event.mimeData().hasFormat(COPIES):
+            # taken in everywhere, or the moves over the view never come
+            event.setDropAction(QtCore.Qt.CopyAction)
+            event.setAccepted(event.type() == QtCore.QEvent.DragEnter
+                              or self._copies_at(event) is not None)
+        elif self._files_to_place(event.mimeData()):
             event.setDropAction(QtCore.Qt.CopyAction)
             event.accept()
         else:
@@ -12300,6 +12320,13 @@ class MainWindow(QtWidgets.QMainWindow):
     dragMoveEvent = dragEnterEvent
 
     def dropEvent(self, event) -> None:                 # noqa: N802
+        copies = self._copies_at(event)
+        if copies is not None:
+            event.setDropAction(QtCore.Qt.CopyAction)
+            event.accept()
+            QtCore.QTimer.singleShot(
+                0, lambda: self.assembly_ui.copy_onto(*copies))
+            return
         paths = self._files_to_place(event.mimeData())
         if not paths:
             event.ignore()

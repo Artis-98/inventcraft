@@ -125,6 +125,195 @@ def copy_components(doc, ids: Sequence[int], count: int = 1,
     return out
 
 
+# ------------------------------------------------- held to what stays
+
+def outside(doc, ids: Sequence[int]) -> List[Any]:
+    """The constraints that hold some components to the rest."""
+    some = set(ids)
+    return [c for c in doc.constraints
+            if sum(e.occurrence in some for e in _ends(c))
+            not in (0, len(_ends(c)))]
+
+
+def _ends(c) -> List[Any]:
+    return [e for e in (c.a, c.b, c.middle) if e is not None]
+
+
+def far_end(c, ids: Sequence[int]):
+    """Which of its ends, "a", "b" or "middle", is on what stays: the one
+    a copy takes to another place."""
+    some = set(ids)
+    return next(k for k in ("a", "b", "middle")
+                if getattr(c, k) is not None
+                and getattr(c, k).occurrence not in some)
+
+
+def fits(doc, c, ids: Sequence[int], place) -> bool:
+    """Whether ``place`` can take the place of what it is held to."""
+    key = far_end(c, ids)
+    was, new = doc.world_frame(getattr(c, key)), doc.world_frame(place)
+    if was is None or new is None or place.occurrence in ids:
+        return False
+    if key == "middle":
+        return new.kind == was.kind
+    other = doc.world_frame(c.b if key == "a" else c.a)
+    # a mate takes nearly anything, but in a face's place it is a face
+    # that was meant, and a hole in a hole's
+    return other is not None and new.axial == was.axial \
+        and (c.kind != c3.INSERT or new.kind == was.kind) \
+        and c3.compatible(other, new, c.kind)
+
+
+def carried(doc, ids: Sequence[int], places: Dict[int, Any],
+            flips: Sequence[int] = ()):
+    """What takes the components from where they are held to the new
+    ``places``, turned no more than it has to be: (the turn, as a matrix,
+    about where, and the move)."""
+    pairs = []
+    for c in outside(doc, ids):
+        if c.id not in places:
+            continue
+        old = getattr(c, far_end(c, ids))
+        new = doc.world_frame(places[c.id] or old)
+        old = doc.world_frame(old)
+        if old is not None and new is not None:
+            pairs.append((old, new, c.id in flips))
+    turn, move = np.eye(3), np.zeros(3)
+    if not pairs:
+        return turn, move, move
+    # a face says which way is out, a hole only along what
+    pairs.sort(key=lambda p: p[0].kind != c3.PLANE)
+    about = np.asarray(pairs[0][0].origin, dtype=float)
+    first = None
+    for old, new, flipped in pairs:
+        if c3.POINT in (old.kind, new.kind):
+            continue
+        a = turn @ np.asarray(old.direction, dtype=float)
+        b = np.asarray(new.direction, dtype=float)
+        if old.kind != c3.PLANE and a @ b < 0:
+            b = -b
+        if flipped:
+            # begun turned over: from right opposite, the solver sees no
+            # way to turn that is better than another
+            b = -b
+        if first is None:
+            turn, first = _least(a, b) @ turn, b
+            continue
+        # and then about the first, which stays as it is
+        a, b = a - (a @ first) * first, b - (b @ first) * first
+        if min(np.linalg.norm(a), np.linalg.norm(b)) > 1e-6:
+            a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+            angle = math.atan2(float(np.cross(a, b) @ first), float(a @ b))
+            turn = _about(first, angle) @ turn
+            break
+    for old, new, _flipped in sorted(
+            pairs, key=lambda p: p[0].kind == c3.PLANE):
+        here = about + turn @ (np.asarray(old.origin) - about) + move
+        gap, way = np.asarray(new.origin) - here, np.asarray(new.direction)
+        if new.kind == c3.PLANE:
+            gap = (gap @ way) * way
+        elif new.kind != c3.POINT:
+            gap = gap - (gap @ way) * way
+        move = move + gap
+    return turn, about, move
+
+
+def _about(way: np.ndarray, angle: float) -> np.ndarray:
+    return c3.rotation_matrix(np.asarray(way, dtype=float) * angle)
+
+
+def _least(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The smallest turn that takes one direction to the other."""
+    n, along = np.cross(a, b), float(a @ b)
+    if np.linalg.norm(n) > 1e-9:
+        return _about(n / np.linalg.norm(n), math.acos(
+            max(-1.0, min(1.0, along))))
+    if along > 0:
+        return np.eye(3)
+    n = np.cross(a, (0.0, 0.0, 1.0) if abs(a[2]) < 0.9 else (1.0, 0.0, 0.0))
+    return _about(n / np.linalg.norm(n), math.pi)
+
+
+def copy_held(doc, ids: Sequence[int], places: Dict[int, Any],
+              step: Sequence[float] = (0.0, 0.0, 0.0),
+              flips: Sequence[int] = (), keep: bool = True) -> List[int]:
+    """SolidWorks' Copy with Mates: one more of each component, held to the
+    rest as the originals are.  ``places`` says for a constraint what the
+    copy is held to instead, or None for the same as the original; one that
+    is not in it is left out.  ``flips`` are those to be met the other way
+    round.  Returns the copies; the assembly is still to be solved."""
+    from .assembly import AssemblyConstraint
+    from .constraints3d import Placement
+    ids = [i for i in ids if doc.occurrence(i) is not None]
+    held = [c for c in outside(doc, ids) if c.id in places]
+    turn, about, move = carried(doc, ids, places, flips)
+    if not any(places.get(c.id) is not None for c in held):
+        move = move + np.asarray(step, dtype=float)
+    ways = {}
+    for c in held:
+        if places[c.id] is not None:
+            old = doc.world_frame(getattr(c, far_end(c, ids)))
+            new = doc.world_frame(places[c.id])
+            if old is not None and new is not None:
+                ways[c.id] = float((turn @ np.asarray(old.direction))
+                                   @ np.asarray(new.direction)) * (
+                    -1.0 if c.id in flips else 1.0)
+    between_them = ties(doc, ids) if keep else {}
+    new_of: Dict[int, int] = {}
+    for oid in ids:
+        occ = doc.occurrence(oid)
+        at = about + turn @ (np.asarray(occ.placement.position) - about) \
+            + move
+        made = asmtools.copy_occurrence(doc, occ, Placement(
+            [float(v) for v in at], [float(v) for v in c3.rotation_vector(
+                turn @ occ.placement.matrix())]))
+        made.grounded = False
+        new_of[oid] = made.id
+    if keep:
+        tie(doc, between_them, new_of)
+    for c in held:
+        new = AssemblyConstraint.from_dict(c.to_dict())
+        new.id, key = 0, far_end(c, ids)
+        for end in _ends(new):
+            end.occurrence = new_of.get(end.occurrence, end.occurrence)
+        if places[c.id] is not None:
+            setattr(new, key, copy.deepcopy(places[c.id]))
+            if key == "a" and new.about:
+                new.about = None        # it was in the old one's own space
+            if (new.kind == c3.INSERT or new.kind in c3.JOINTS) \
+                    and ways.get(c.id, 1.0) < 0:
+                # a hole's axis runs whichever way it was drawn
+                new.flip = not new.flip
+        if c.id in flips:
+            if new.kind in (c3.MATE, c3.FLUSH) and all(
+                    e.frame.kind == c3.PLANE for e in (c.a, c.b)):
+                new.kind = c3.FLUSH if new.kind == c3.MATE else c3.MATE
+            else:
+                new.flip = not new.flip
+        new.name = _name(doc, c)
+        doc.add_constraint(new)
+        if new.kind == c3.ANGLE and c.about and not new.about:
+            new.about = asmtools.turn_axis(doc, new)
+    doc.modified = True
+    return list(new_of.values())
+
+
+def tried(doc, *args, **more) -> Tuple[Any, List[int]]:
+    """``copy_held`` on another assembly just like this one, solved: what
+    it would come to, with nothing here touched."""
+    from .assembly import AssemblyDocument
+    other = AssemblyDocument()
+    other.path, other.library = doc.path, doc.library
+    other.load_dict(copy.deepcopy(doc.to_dict()))
+    other.component_values = dict(doc.component_values or {})
+    for occ in other.occurrences:
+        was = doc.occurrence(occ.id)
+        occ.shape, occ._built, occ.error = was.shape, was._built, was.error
+    made = copy_held(other, *args, **more)
+    other.resolve()
+    return other, made
+
+
 def beside(doc, ids: Sequence[int], gap: float = 20.0) -> Tuple[float, float,
                                                                 float]:
     """The step that puts a copy clear of its originals, along X."""

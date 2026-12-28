@@ -231,8 +231,7 @@ menus = []
 
 def menu_of(component):
     menus.append(QtWidgets.QMenu())
-    win.viewport.menu_component = lambda: component.id
-    win.assembly_ui.context_menu(menus[-1])
+    win.assembly_ui._component_menu(menus[-1], component)
     return menus[-1]
 
 

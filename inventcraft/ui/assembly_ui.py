@@ -1208,6 +1208,7 @@ class AssemblyController(QtCore.QObject):
         b.adaptive_toggled.connect(self.toggle_adaptive)
         b.visibility_toggled.connect(self.toggle_visibility)
         b.visibility_set.connect(self.set_visibility)
+        b.component_menu = self._component_menu
         b.planes_set.connect(self.set_planes)
         b.transparency_toggled.connect(self.toggle_transparency)
         b.reference_toggled.connect(self.toggle_reference)
@@ -3909,6 +3910,42 @@ class AssemblyController(QtCore.QObject):
         self.host.status_message.setText(
             "Pasted %d component(s)." % len(arrivals))
 
+    def copy_onto(self, occurrence_ids, at) -> None:
+        """More of these components, dragged out of the tree with Ctrl:
+        turned as they are, the first with its middle under ``at``, a pixel
+        of the view, the others lying to it as they do."""
+        doc = self.document
+        sources = [doc.occurrence(int(i)) for i in occurrence_ids] \
+            if doc else []
+        sources = [o for o in sources if o is not None
+                   and doc.component_path(o)]
+        if not sources:
+            return
+        self.take_over()
+        doc.push_undo()
+        arrivals = []
+        for source in sources:
+            copy = doc.place(os.path.abspath(doc.component_path(source)),
+                             source.ref.label or "")
+            copy.grounded = False
+            copy.placement = source.placement.copy()
+            copy.model_state = source.model_state
+            copy.flexible, copy.flex = source.flexible, dict(source.flex)
+            copy.reference = source.reference
+            copy.transparent = source.transparent
+            arrivals.append(copy)
+        # the bodies have to be loaded to know where their middle is
+        doc.rebuild()
+        self._bring_under(arrivals, at)
+        doc.modified = True
+        self.rebuild(keep_camera=True)
+        self.browser.select_occurrences([o.id for o in arrivals])
+        self._occurrence_selected(arrivals[0].id)
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(
+            "Placed %d component(s). %s" % (
+                len(arrivals), "Use Constrain to tie them together."))
+
     def save_and_replace(self, occurrence_id: Optional[int] = None) -> None:
         """Save a component's file under a new name and point it at that.
 
@@ -4127,58 +4164,7 @@ class AssemblyController(QtCore.QObject):
                                        occurrence.label)
                 title.setEnabled(False)
                 menu.addSeparator()
-                ground = menu.addAction("Grounded")
-                ground.setCheckable(True)
-                ground.setChecked(occurrence.grounded)
-                ground.triggered.connect(
-                    lambda: self.toggle_ground(occurrence.id))
-                move = menu.addAction(icons.icon("move", 16), "Move...")
-                move.triggered.connect(
-                    lambda: self.place_dialog(occurrence.id))
-                visible = menu.addAction("Visible")
-                visible.setCheckable(True)
-                visible.setChecked(occurrence.visible)
-                visible.triggered.connect(
-                    lambda: self.toggle_visibility(occurrence.id))
-                suppress = menu.addAction("Suppressed")
-                suppress.setCheckable(True)
-                suppress.setChecked(occurrence.suppressed)
-                suppress.triggered.connect(
-                    lambda: self.toggle_suppress(occurrence.id))
-                isolate = menu.addAction("Isolate")
-                isolate.triggered.connect(lambda: self.isolate(occurrence.id))
-                for what, label in (("fit", "Fit Automatically"),
-                                    ("place_patterned", "Place Patterned"),
-                                    ("stack", "Stack...")):
-                    menu.addAction(label).triggered.connect(
-                        lambda _c=False, w=what: self.tools.action(
-                            w, occurrence.id))
-                if str(occurrence.ref.path).lower().endswith(".icasm"):
-                    menu.addAction("Flexible...").triggered.connect(
-                        lambda: self.tools.action("flexible", occurrence.id))
-                here = menu.addAction(icons.icon("edit_in_place", 16),
-                                      "Edit in Place")
-                here.triggered.connect(
-                    lambda: self.host.edit_in_place(occurrence.id))
-                open_part = menu.addAction(icons.icon("open", 16),
-                                           "Open in New Tab")
-                open_part.triggered.connect(
-                    lambda: self.open_component(occurrence.id))
-                from .browser import add_open_drawing
-                path = doc.component_path(occurrence) or ""
-                add_open_drawing(menu, path, lambda:
-                                 self.host.open_paired_drawing(path))
-                from ..core import standard_parts
-                if standard_parts.spec_of(doc.component_path(occurrence)):
-                    change = menu.addAction(icons.icon("change_size", 16),
-                                            "Change Size...")
-                    change.setToolTip("Its size, and its length, from the "
-                                      "library again")
-                    change.triggered.connect(
-                        lambda: self.change_size(occurrence.id))
-                delete = menu.addAction(icons.icon("delete", 16), "Delete")
-                delete.triggered.connect(
-                    lambda: self.delete_occurrence(occurrence.id))
+                self._component_menu(menu, occurrence)
                 menu.addSeparator()
 
         place = menu.addAction(icons.icon("place", 16), "Place Component...")
@@ -4198,6 +4184,164 @@ class AssemblyController(QtCore.QObject):
             self.viewport.fit_all)
         menu.addAction(icons.icon("iso", 16), "Home View").triggered.connect(
             lambda: self.viewport.set_view("iso"))
+
+    def _component_menu(self, menu, occurrence, row=None) -> None:
+        """What a component can be told, in the order Inventor's menu has
+        it: editing, its file, copies, hiding, moving, holding, its marks.
+        One list for the view and the tree; ``row`` is its row there, for
+        what is only for one or the other."""
+        doc, host, oid = self.document, self.host, occurrence.id
+
+        def add(words, does, icon="", tip="", key="", on=None, to=menu):
+            act = to.addAction(words)
+            if icon:
+                act.setIcon(icons.icon(icon, 16))
+            if tip:
+                act.setToolTip(tip)
+            if key:
+                act.setShortcut(QtGui.QKeySequence(key))
+                act.setShortcutVisibleInContextMenu(True)
+            if on is not None:
+                act.setCheckable(True)
+                act.setChecked(bool(on))
+            act.triggered.connect(lambda _on=False: does())
+            return act
+
+        path = doc.component_path(occurrence) or ""
+        # those selected with it, for what makes sense of several
+        several = self.selected_occurrences()
+        if oid not in several:
+            several = [oid]
+        add("Edit in Place", lambda: host.edit_in_place(oid),
+            "edit_in_place", "Edit it here, where it sits in the assembly")
+        add("Open in New Tab", lambda: self.open_component(oid), "open",
+            "Open the file this component places in its own tab, or go to "
+            "that tab if it is open")
+        from .browser import add_open_drawing
+        add_open_drawing(menu, path, lambda: host.open_paired_drawing(path))
+        if (occurrence.error or "").startswith("file not found"):
+            add("Find Missing File...", lambda: self.locate_component(oid),
+                "open", "Show where this file is now; every other missing "
+                "file from the same folder is found with it")
+        add("Open File Location", lambda: self.component_location(oid),
+            "folder_open").setEnabled(bool(path))
+        add("Copy File Path", lambda: QtWidgets.QApplication.clipboard()
+            .setText(os.path.normpath(os.path.abspath(path)))).setEnabled(
+                bool(path))
+        menu.addSeparator()
+
+        def copy():
+            if oid not in self.selected_occurrences():
+                self.browser.select_occurrences([oid])
+            self.copy_selected()
+
+        add("Copy", copy, "duplicate", key="Ctrl+C")
+        if row is None:
+            add("Paste", self.paste, key="Ctrl+V").setEnabled(
+                bool(read_clipboard()))
+        add("Delete", lambda: self.delete_occurrence(oid)
+            if len(several) == 1 else self.delete_items(several, []),
+            "delete", key="Del")
+        menu.addSeparator()
+
+        add("Isolate", lambda: self.isolate(oid),
+            tip="Hide everything except this component")
+        add("Undo Isolate", self.end_isolate).setEnabled(
+            bool(self._isolated))
+        add("Free Move", lambda: host.toggle_component_tool("move"),
+            "free_move", key="M")
+        add("Free Rotate", lambda: host.toggle_component_tool("rotate"),
+            "free_rotate")
+        add("Move...", lambda: self.place_dialog(oid), "move")
+        menu.addSeparator()
+
+        add("Replace...", lambda: self.replace_component(oid), "replace",
+            "Another file in its place, its constraints kept where the new "
+            "part has the same faces or ports")
+        from ..core import standard_parts
+        if standard_parts.spec_of(path):
+            add("Change Size...", lambda: self.change_size(oid),
+                "change_size", "Its size, and its length, from the library "
+                "again")
+        more = menu.addMenu("Component")
+        for what, label in (("fit", "Fit Automatically"),
+                            ("place_patterned", "Place Patterned"),
+                            ("stack", "Stack...")):
+            add(label, lambda w=what: self.tools.action(w, oid), to=more)
+        if path.lower().endswith(".icasm"):
+            add("Flexible...", lambda: self.tools.action("flexible", oid),
+                to=more)
+        from ..core.rigid import group_of
+        add("Release from Group" if group_of(doc, oid) else "Fix Together",
+            lambda: self.fix_together(oid), to=more,
+            tip="Several components moving as one: select them first")
+        if row is not None:
+            for words, what in (("Animate Component...", "component"),
+                                ("Animate Fade...", "fade")):
+                add(words, lambda w=what: self.tools.action(
+                    "animate_" + w, oid), "st_" + what,
+                    "Put it on Studio's timeline", to=more)
+            from ..core import frames
+            fd = frames.read_frame(path) if path.lower().endswith(".icasm") \
+                else None
+            if fd is not None and fd.members:
+                # the whole frame: every member of it
+                self.browser._frame_menu(
+                    menu.addMenu(icons.icon("frame_assembly", 16),
+                                 "Frame Generator"),
+                    oid, [m.id for m in fd.members])
+        if occurrence.weld:
+            add("Edit Weld Size...", lambda: self._edit_weld(oid))
+        menu.addSeparator()
+
+        add("Show Relationships", lambda: self.relations.of([oid]),
+            "c3d_constrain").setEnabled(any(
+                c.uses(oid) and not c.suppressed for c in doc.constraints))
+        add("Measure", host.open_measure, "measure")
+        menu.addSeparator()
+
+        add("Visible", lambda: self.set_visibility(
+            several, not occurrence.visible), on=occurrence.visible)
+        add("Grounded", lambda: self.toggle_ground(oid),
+            on=occurrence.grounded)
+        from ..core.adaptive import links_for
+        links = [link for link in links_for(doc, oid) if link.target == oid]
+        if links:
+            add("Adaptive", lambda: self.toggle_adaptive(oid),
+                on=any(link.adaptive for link in links))
+        add("Transparent", lambda: self.toggle_transparency(oid),
+            on=occurrence.transparent)
+        add("Reference", lambda: self.toggle_reference(oid),
+            on=occurrence.reference,
+            tip="Here to lay things out by: left out of the parts list, the "
+                "weight and the clash check")
+        add("Suppressed", lambda: self.toggle_suppress(oid),
+            on=occurrence.suppressed)
+        menu.addSeparator()
+
+        if row is None:
+            add("Find in Browser", lambda: self.find_in_tree(oid))
+        else:
+            add("Find in Window", lambda: self.viewport.zoom_shapes(
+                [occurrence.placed()] if occurrence.shape else []))
+            menu.addSeparator()
+            tree = self.browser
+            tree.add_rename_action(
+                menu, lambda: tree._rename(oid, occurrence.label, row))
+            if not occurrence.weld:
+                # right under it: that one names the component in this
+                # tree and leaves its file alone, as Inventor's does
+                from .browser import add_move_action
+                add_move_action(menu, path,
+                                lambda: self.move_component_file(oid))
+            menu.addSeparator()
+        add("icProperties...", lambda: self.component_properties(oid),
+            "properties")
+
+    def find_in_tree(self, occurrence_id: int) -> None:
+        """Its row in the tree, selected and scrolled to."""
+        self.host.browser_dock.setVisible(True)
+        self.browser.show_occurrence(occurrence_id)
 
     # -------------------------------------------- Create Component (#32)
 
