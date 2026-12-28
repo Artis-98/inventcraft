@@ -657,6 +657,15 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             for child_index, child in self._consumed_by(doc, consumers,
                                                         feature.id):
                 add_feature_item(item, child, child_index, as_shared=False)
+            if feature.type_name == "derive" and feature.source:
+                # the part it comes from, under it as a sketch is under the
+                # extrude it made: there to be opened and changed
+                base = QtWidgets.QTreeWidgetItem(item, [feature.source_name])
+                base.setIcon(0, icons.icon("doc_part", 16))
+                base.setData(0, ROLE_KIND, "derive_source")
+                base.setData(0, ROLE_ID, feature.id)
+                base.setToolTip(0, "Double-click to open the part this body "
+                                   "comes from; it follows once that is saved")
             if item.childCount():
                 item.setExpanded(False)
 
@@ -1014,6 +1023,8 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 self.sketch_on_plane_requested.emit(feature.name)
             else:
                 self.feature_activated.emit(fid)
+        elif kind == "derive_source":
+            self.derive_requested.emit("open", int(item.data(0, ROLE_ID)))
         elif kind == "plane":
             self.plane_activated.emit(str(item.data(0, ROLE_ID)))
         elif kind == "annotation":
@@ -1082,6 +1093,14 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             return None
         kind = item.data(0, ROLE_KIND)
         menu = QtWidgets.QMenu(self)
+
+        if kind == "derive_source":
+            fid = int(item.data(0, ROLE_ID))
+            menu.addAction(
+                icons.icon("open", 16), "Open Base Component"
+            ).triggered.connect(
+                lambda: self.derive_requested.emit("open", fid))
+            return menu
 
         if kind in ("states", "state"):
             name = str(item.data(0, ROLE_ID) or "")

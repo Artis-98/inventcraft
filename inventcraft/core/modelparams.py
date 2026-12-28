@@ -82,7 +82,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "surface_extend": ("distance",),
     "surface_thicken": ("distance",),
     "repair_body": ("tolerance",),
-    "derive": ("scale",),
+    "derive": ("scale", "dx", "dy", "dz", "rx", "ry", "rz"),
 }
 
 
@@ -122,13 +122,18 @@ def feature_fields(feature: Any) -> List[Tuple[str, str, str]]:
         return [("angle", "Angle", ANGLE)] + (
             [("angle2", "Angle B", ANGLE)]
             if feature.extent == "asymmetric" else [])
-    if kind == "derive":
-        return [("scale", "Scale factor", COUNT)]
     if kind == "sweep":
         if feature.orientation == "parallel":
             return []
         return [(attr, label, ANGLE) for attr, label in (
             ("taper", "Taper"), ("twist", "Twist Angle"))
+            if str(getattr(feature, attr)).strip() not in ("", "0")]
+    if kind == "derive":
+        return [("scale", "Scale factor", COUNT)] + [
+            (attr, label, unit) for attr, label, unit in (
+                ("dx", "Move X", LENGTH), ("dy", "Move Y", LENGTH),
+                ("dz", "Move Z", LENGTH), ("rx", "Rotate X", ANGLE),
+                ("ry", "Rotate Y", ANGLE), ("rz", "Rotate Z", ANGLE))
             if str(getattr(feature, attr)).strip() not in ("", "0")]
     if kind == "hole":
         if feature.hole_type == "bearing":
@@ -602,6 +607,9 @@ def rewrite(doc: Any, mapping: Dict[str, str]) -> None:
             continue
         if feature.type_name == "sketch3d":
             feature.each_text(lambda text, _l: _substitute(text, mapping))
+        if getattr(feature, "mates", None):
+            from .placing import each_text
+            each_text(feature, lambda text, _l: _substitute(text, mapping))
         for attr in EXPRESSION_ATTRS.get(feature.type_name, ()):
             value = getattr(feature, attr, None)
             if isinstance(value, str):

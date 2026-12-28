@@ -199,6 +199,9 @@ def names_of(document) -> dict:
     out, taken = {}, set()
     for body in bodies:
         name = labels.get(body.name, "")
+        if not name and hasattr(document, "solid_label"):
+            shown = document.solid_label(body.name)
+            name = shown if shown != body.name else ""
         if not name and len(bodies) == 1:
             name = getattr(document, "title", "") or body.name
         if not name and body.name.startswith("Solid") \

@@ -226,6 +226,7 @@ def _rebuild(key: str, path: str, data: Dict[str, Any], trusted: bool,
                 mesh.mesh(body.shape)
             entry["name"] = body.name
             bodies.append(entry)
+        bodies[-1]["made"] = body.made
         if any(body is q for q in document.quilts):
             bodies[-1]["quilt"] = True
         # which feature made which face, as an index map: the shape
@@ -476,7 +477,7 @@ def _build_branch(data: Dict[str, Any], path: str = "") -> Dict[str, Any]:
         if body.shape is None or body.shape.IsNull():
             continue
         builder.Add(comp, body.shape)
-        bodies.append({"name": body.name})
+        bodies.append({"name": body.name, "made": body.made})
 
     pack = ""
     if bodies:
