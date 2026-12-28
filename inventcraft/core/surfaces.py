@@ -865,44 +865,70 @@ def _run_on(face, sides, distance: float) -> List[Any]:
 def _grown(face, sides, distance: float, whole: bool = True):
     from OCP.BRepLib import BRepLib
     from OCP.TopoDS import TopoDS_Face
+    if whole:
+        on = _round_on(TopoDS.Face_s(face), sides, distance)
+        if on is not None:
+            return on
     out = TopoDS_Face()
     BRepLib.ExtendFace_s(TopoDS.Face_s(face), float(distance),
                          0 in sides, 1 in sides, 2 in sides, 3 in sides, out)
     if out.IsNull():
         raise KernelError("the surface cannot be extended there")
-    if whole:
-        out = _past_zero(TopoDS.Face_s(face), out, sides, distance)
     if out.Orientation() != face.Orientation():
         out = TopoDS.Face_s(out.Oriented(face.Orientation()))
     return out
 
 
-def _past_zero(face, out, sides, distance: float):
-    """A round face grown as far on the sides that stayed where they were:
-    one that starts at the surface's own zero angle does not go below it by
-    itself, though the surface goes round."""
+def _round_on(face, sides, distance: float):
+    """A face grown round the axis it turns about, or over a ball, by the
+    distance along it; None where it is no such face.  Growing it the usual
+    way measured straight across, so a small radius got too much, and a side
+    at the surface's own zero angle did not move at all."""
     from OCP.BRepTools import BRepTools
     skin = BRepAdaptor_Surface(face)
-    was, now = BRepTools.UVBounds_s(face), list(BRepTools.UVBounds_s(out))
+    ball = skin.GetType() == GeomAbs_SurfaceType.GeomAbs_Sphere
     turns = (skin.IsUPeriodic(), skin.IsVPeriodic())
-    again = False
+    if not any(turns[side // 2] or ball for side in sides):
+        return None
+    was = BRepTools.UVBounds_s(face)
+    now, others = list(was), []
     for side in sides:
         way = side // 2
-        if abs(now[side] - was[side]) > 1e-9 or not turns[way]:
+        if not turns[way] and not ball:
+            others.append(side)
             continue
-        step = (skin.VResolution if way else skin.UResolution)(distance)
-        full = skin.VPeriod() if way else skin.UPeriod()
-        room = full - (now[2 * way + 1] - now[2 * way])
-        if room < 1e-9:
-            continue
-        now[side] += min(step, room) * (1 if side % 2 else -1)
-        again = True
-    if not again:
-        return out
+        fast = 0.0              # the widest place along the edge counts
+        for part in range(5):
+            uv = [0.0, 0.0]
+            uv[way] = was[side]
+            low, high = was[2 - 2 * way], was[3 - 2 * way]
+            uv[1 - way] = low + (high - low) * part / 4
+            du, dv = gp_Vec(), gp_Vec()
+            skin.D1(uv[0], uv[1], gp_Pnt(), du, dv)
+            fast = max(fast, (du, dv)[way].Magnitude())
+        if fast < 1e-12:
+            raise KernelError("the surface cannot be extended there")
+        step = distance / fast
+        now[side] += step if side % 2 else -step
+    for way in (0, 1):
+        low, high = 2 * way, 2 * way + 1
+        if ball and way:
+            now[low] = max(now[low], -math.pi / 2)
+            now[high] = min(now[high], math.pi / 2)
+        elif turns[way]:
+            full = skin.VPeriod() if way else skin.UPeriod()
+            over = now[high] - now[low] - full
+            if over > 0:                    # once round and no further
+                a, b = was[low] - now[low], now[high] - was[high]
+                now[low] += over * a / (a + b)
+                now[high] -= over * b / (a + b)
     made = BRepBuilderAPI_MakeFace(BRep_Tool.Surface_s(face), *now, 1e-7)
     if not made.IsDone():
         raise KernelError("the surface cannot be extended there")
-    return made.Face()
+    out = made.Face()
+    if out.Orientation() != face.Orientation():
+        out = TopoDS.Face_s(out.Oriented(face.Orientation()))
+    return _grown(out, others, distance, False) if others else out
 
 
 def extend_to(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
