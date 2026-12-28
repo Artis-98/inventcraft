@@ -1,6 +1,9 @@
 {
 "name": "Español",
 "strings": {
+"the solver needs a processor with AVX2, which this computer does not seem to have": "el cálculo necesita un procesador con AVX2, que este equipo no parece tener",
+"this needs more memory than there is: use a coarser mesh": "esto necesita más memoria de la que hay: use una malla más gruesa",
+"the solver stopped without an answer: %s": "el cálculo se detuvo sin dar respuesta: %s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s se guardó en otro lugar después de cambiarse en el ensamblaje, y esos cambios no están guardados. ¿Abrir el archivo como está ahora y descartarlos?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s se guardó en otro lugar después de cambiarse en el ensamblaje. ¿Sobrescribirlo?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "Vista desde este boceto, esa arista no es una línea ni un círculo. Elija otra.",

@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"the solver needs a processor with AVX2, which this computer does not seem to have": "die Berechnung braucht einen Prozessor mit AVX2, den dieser Computer nicht zu haben scheint",
+"this needs more memory than there is: use a coarser mesh": "das braucht mehr Speicher, als vorhanden ist: ein gröberes Netz verwenden",
+"the solver stopped without an answer: %s": "die Berechnung hielt ohne Antwort an: %s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s wurde anderswo gespeichert, nachdem es in der Baugruppe geändert wurde, und diese Änderungen sind nicht gespeichert. Die Datei im jetzigen Stand öffnen und sie verwerfen?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s wurde anderswo gespeichert, nachdem es in der Baugruppe geändert wurde. Überschreiben?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "Von dieser Skizze aus ist diese Kante weder Linie noch Kreis. Eine andere wählen.",

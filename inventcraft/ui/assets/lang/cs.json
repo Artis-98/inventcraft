@@ -1,6 +1,9 @@
 {
   "name": "Čeština",
   "strings": {
+"the solver needs a processor with AVX2, which this computer does not seem to have": "výpočet potřebuje procesor s AVX2, který tento počítač zřejmě nemá",
+"this needs more memory than there is: use a coarser mesh": "na to je potřeba více paměti, než je k dispozici: použijte hrubší síť",
+"the solver stopped without an answer: %s": "výpočet skončil bez výsledku: %s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s byl uložen jinde poté, co byl změněn v sestavě, a tyto změny nejsou uloženy. Otevřít soubor v současném stavu a zahodit je?",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s byl uložen jinde poté, co byl změněn v sestavě. Přepsat ho?",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "Z tohoto náčrtu není tato hrana čára ani kružnice. Vyberte jinou.",

@@ -1,6 +1,9 @@
 {
 "name": "中文（简体）",
 "strings": {
+"the solver needs a processor with AVX2, which this computer does not seem to have": "求解器需要支持 AVX2 的处理器,而这台计算机似乎没有",
+"this needs more memory than there is: use a coarser mesh": "所需内存超过现有内存:请使用更粗的网格",
+"the solver stopped without an answer: %s": "求解器未给出结果就停止了:%s",
 "%s was saved somewhere else after it was changed in the assembly, and those changes are not saved. Open the file as it is now and drop them?": "%s 在装配中更改后又在别处保存过，而这些更改尚未保存。是否打开当前文件并放弃这些更改？",
 "%s was saved somewhere else after it was changed in the assembly. Save over it?": "%s 在装配中更改后又在别处保存过。是否覆盖？",
 "That edge is not a line or a circle seen from this sketch. Pick another.": "从此草图看，该边不是直线也不是圆。请选择其他边。",
