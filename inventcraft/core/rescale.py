@@ -24,7 +24,7 @@ from .modelstates import PRIMARY
 # feature fields that are not lengths; every other expression field is one
 ANGLE_ATTRS = {"angle", "angle2", "taper", "twist", "cs_angle", "tip",
                "rx", "ry", "rz"}
-COUNT_ATTRS = {"count1", "count2", "scale"}
+COUNT_ATTRS = {"count1", "count2", "scale", "shrinkage"}
 
 
 def length_attrs(type_name: str) -> List[str]:

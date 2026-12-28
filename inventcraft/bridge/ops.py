@@ -1671,8 +1671,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
 
 # ops that exist to change the solid: one that leaves it as it was failed
 SHAPE_OPS = {"extrude", "revolve", "sweep", "loft", "hole", "fillet",
-             "chamfer", "shell", "face_draft", "pattern", "mirror", "coil",
-             "thread",
+             "chamfer", "shell", "face_draft", "core_cavity", "pattern",
+             "mirror", "coil", "thread",
              "emboss", "combine", "split", "flange", "hem", "fold",
              "contour_flange", "corner_seam", "direct", "move",
              "bend_part", "twist"}
