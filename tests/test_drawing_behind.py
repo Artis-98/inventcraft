@@ -288,7 +288,7 @@ check("and it says which one", "Block.icpart" in says()[1], says())
 close_all()
 
 print("the assembly changed on purpose")
-from inventcraft.core import asmtools, filemove                         # noqa: E402
+from inventcraft.core import asmtools                                   # noqa: E402
 
 OWN = os.path.join(WORK, "own")
 os.mkdir(OWN)
@@ -362,8 +362,13 @@ check("with both open it is drawn new by itself", width() == 40.0, width())
 close_all()
 
 path, sheet, long = three("Renamed", A, B)
-new = filemove.target_for(B, "Bnew")
-filemove.move(B, new, filemove.users_of(B, [OWN]))
+# renamed outside, and the assembly pointed to it anew
+new = os.path.join(OWN, "Bnew.icpart")
+os.rename(B, new)
+pointed = AssemblyDocument.load(path)
+pointed.occurrences[-1].ref.path = "Bnew.icpart"
+pointed.occurrences[-1].ref.name = "Bnew.icpart"
+pointed.save(path)
 entry = opened(sheet)
 check("one renamed: nothing is lost", not entry.lost and width() == long,
       (says(), entry.lost))
