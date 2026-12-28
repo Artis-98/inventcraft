@@ -65,6 +65,18 @@ width = view.projection.width
 check("the front view is the block's 40 mm", abs(width - 40.0) < 0.01,
       width)
 
+print("the arrows of the quick bar")
+check("a view placed can be undone, and the arrow says so",
+      win.drawing.can_undo and win.qat_undo.isEnabled())
+win.undo()
+settle(200)
+check("undone it can be made again", not win.drawing.active().views
+      and win.qat_redo.isEnabled())
+win.redo()
+settle(200)
+check("and it is there again", len(win.drawing.active().views) == 1
+      and win.qat_undo.isEnabled() and not win.qat_redo.isEnabled())
+
 print("the block made longer in its own tab")
 win.open_path(BLOCK)
 settle(300)

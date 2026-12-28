@@ -6370,11 +6370,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._look_for_changes(document)
 
     def _update_title(self) -> None:
-        document = self.active_document
+        document = self.drawing if self.in_drawing else self.active_document
         entry = self.session.active
         self._look_for_changes(document)
-        if self.in_drawing:
-            self._look_for_changes(self.drawing)
         self._look_at_held()
         # with what was edited in place in an assembly: it is saved with it
         mark = " *" if document.modified \
