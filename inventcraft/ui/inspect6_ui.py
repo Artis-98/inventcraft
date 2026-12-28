@@ -703,6 +703,8 @@ class CheckDialog(_Panel):
         self.list = QtWidgets.QListWidget()
         self.list.itemClicked.connect(self.show_finding)
         self.layout_.insertWidget(1, self.list, 2)
+        # both, or the text is taller than its place and lies on the buttons
+        self.out.setMinimumHeight(40)
         self.out.setMaximumHeight(90)
         self.which.currentIndexChanged.connect(self._options)
         self.button("Run", self.run)
