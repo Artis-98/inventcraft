@@ -280,6 +280,10 @@ check("what did not fit is told and not cut",
       cam.left_out() and "did not fit" in report.message
       and all(p.sheet == NO_SHEET for p in cam.left_out()), report.message)
 at = next(i for i, s in enumerate(cam.sheets) if s.size)
+cam.show_sheet(1 - cam.current)
+check("switching without a rebuild exports each sheet's own parts", all(
+    {c.part_id for c in r.cuts} == {p.id for p in cam.on_sheet(i)}
+    for i, r in enumerate(cam.all_toolpaths())))
 cam.show_sheet(at)
 check("the stock is the size of the sheet looked at",
       (cam.stock().width, cam.stock().height) == (300.0, 260.0))

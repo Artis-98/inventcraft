@@ -1007,8 +1007,9 @@ class CamDocument:
         try:
             for index in range(len(self.sheets)):
                 self.current = index
-                out.append(self.last_report.toolpath if index == looked_at
-                           else self.sheet_toolpath())
+                # show_sheet can change current without rebuilding the
+                # cached report. Generate each sheet from its own parts.
+                out.append(self.sheet_toolpath())
         finally:
             self.current = looked_at
         return out
