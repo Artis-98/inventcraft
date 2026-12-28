@@ -7,6 +7,7 @@ it draws, whoever took it first: a part opened in a tab after the sheet was
 drawn, an assembly saved, and files changed while the drawing was closed.
 """
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -134,6 +135,145 @@ check("the drawing has it where it is", width() == 170.0, width())
 check("and that is all there was", not win.session.is_stale(sheet))
 
 close_all()
+
+print("a part changed while the drawings were closed")
+SHEETS = [os.path.join(WORK, n) for n in ("Two.icdraw", "Block.icdraw")]
+
+
+def says():
+    return win.status_build.text(), win.status_update.text()
+
+
+def opened(path):
+    win.open_path(path)
+    settle(250)
+    return win.session.active
+
+
+def part_saved(value):
+    length(opened(BLOCK), value)
+    win.save_document()
+    close_all()
+
+
+for path in SHEETS:
+    opened(path)
+    win.drawing_ui.update_views()
+    settle()
+    win.save_document()
+    close_all()
+    entry = opened(path)
+    check("nothing changed: no word and no star, %s" % entry.label,
+          not win.qat_update.isEnabled() and not says()[1]
+          and "out of date" not in says()[0] and not entry.modified, says())
+    close_all()
+part_saved(60)
+for path, long in zip(SHEETS, (160.0, 60.0)):
+    entry = opened(path)
+    check("it says so on opening, %s" % entry.label,
+          says()[1] == "Out of date: Block.icpart", says())
+    check("Update can be pressed, and there is no star",
+          win.qat_update.isEnabled() and not entry.modified)
+    win.local_update()
+    settle()
+    check("and draws it as it is", width() == long, width())
+    check("then it is level", not win.qat_update.isEnabled()
+          and not says()[1], says())
+    win.save_document()
+    close_all()
+
+print("one view of two drawn again")
+entry = opened(SHEETS[0])
+d, u = hlr.ORIENTATIONS["top"]
+win.drawing_ui.create_views({"path": TWO, "scale": 1.0, "name": "Top"},
+                            d, u, 120.0, 60.0, [])
+settle()
+win.save_document()
+close_all()
+part_saved(50)
+entry = opened(SHEETS[0])
+win.drawing_ui.update_view(win.drawing.active().views[0].id)
+win.drawing_ui.rebuild()
+check("the other is still old, and it says so", win.qat_update.isEnabled()
+      or win.session.is_stale(entry), says())
+win.drawing_ui.update_views()
+settle()
+win.save_document()
+close_all()
+
+print("the project copied to another folder")
+COPY = os.path.join(WORK, "copy")
+os.mkdir(COPY)
+for path in [BLOCK, TWO] + SHEETS:
+    shutil.copy(path, COPY)
+entry = opened(os.path.join(COPY, "Two.icdraw"))
+check("nothing is out of date there", not win.session.is_stale(entry)
+      and not entry.modified and not says()[1], says())
+close_all()
+part_saved(45)
+entry = opened(os.path.join(COPY, "Two.icdraw"))
+check("also not when the first one's part is changed",
+      not win.session.is_stale(entry), says())
+close_all()
+
+print("a drawing from before this was kept")
+OLD = os.path.join(COPY, "Old.icdraw")
+drawing = type(entry.document).load(os.path.join(COPY, "Two.icdraw"))
+drawing.hashes = {k: v for k, v in drawing.hashes.items()
+                  if not k.startswith("files|")}
+drawing.save(OLD)
+entry = opened(OLD)
+check("opens as it did, with no word", not win.session.is_stale(entry)
+      and not entry.modified and not says()[1], says())
+close_all()
+
+print("a part that is gone")
+os.rename(os.path.join(COPY, "Block.icpart"),
+          os.path.join(COPY, "Away.icpart_"))
+entry = opened(os.path.join(COPY, "Two.icdraw"))
+check("the old lines are there", width() == 150.0, width())
+check("and it says which one", "Block.icpart" in says()[1], says())
+close_all()
+
+print("what is drawn from a tab and not saved")
+entry = opened(SHEETS[1])
+win.drawing_ui.update_views()
+settle()
+win.save_document()
+block = opened(BLOCK)
+length(block, 90)
+win.activate(entry)
+settle()
+check("the change is drawn", width() == 90.0, width())
+win.save_document()
+win.activate(block)
+harness_answer = QtWidgets.QMessageBox.Discard
+QtWidgets.QMessageBox.question = staticmethod(lambda *a, **k: harness_answer)
+win.close_key(block.key)
+settle()
+if win.session.by_path(BLOCK) is None:
+    win.activate(entry)
+    settle()
+    check("thrown away, the drawing goes back", width() == 45.0, width())
+else:
+    check("the part could be closed", False)
+win.save_document()
+close_all()
+
+print("everything changed and saved together")
+entry = opened(SHEETS[1])
+block = opened(BLOCK)
+length(block, 65)
+win.activate(entry)
+settle()
+entry.document.modified = True
+win.save_all()
+close_all()
+entry = opened(SHEETS[1])
+check("Save All leaves the drawing level", width() == 65.0
+      and not win.session.is_stale(entry), says())
+close_all()
+
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %s" % FAILS))
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

@@ -3345,6 +3345,10 @@ class DrawingReport:
     generated: int = 0
     cached: int = 0
     stale: List[str] = field(default_factory=list)
+    # the files that changed since the lines were drawn, and those of them
+    # that are not there any more
+    behind: List[str] = field(default_factory=list)
+    lost: List[str] = field(default_factory=list)
     missing: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     duration: float = 0.0

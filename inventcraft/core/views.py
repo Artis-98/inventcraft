@@ -8,6 +8,7 @@ all: the cached projections in the file are enough.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -271,6 +272,50 @@ def model_properties(path: str, shape: Optional[TopoDS_Shape],
                 mass = volume / 1000.0 * density
             out["Model.Mass"] = "%.1f g" % mass
     return out
+
+
+def files_now(path: str, unsaved=()) -> List[List[str]]:
+    """What a model is made of as its files stand: the name of each, and
+    what it holds.  An assembly is not written when a part in it is.  By
+    name and not by folder, so a project copied somewhere else is still
+    what was drawn.  ``unsaved`` are files drawn as their tabs have them,
+    which is not what they hold."""
+    from .parts import files_under
+    return sorted([os.path.basename(p), _held_by(p, unsaved)]
+                  for p in [path] + files_under(path))
+
+
+def _held_by(path: str, unsaved=()) -> str:
+    if unsaved and os.path.normcase(os.path.abspath(path)) in unsaved:
+        return "unsaved"
+    return drawing.file_hash(path)
+
+
+def files_key(path: str, base: str) -> str:
+    """Where a drawing keeps files_now of a model, seen from its folder."""
+    try:
+        place = os.path.relpath(path, base) if base else path
+    except ValueError:                  # on another drive
+        place = path
+    return "files|" + os.path.normcase(place).replace("\\", "/")
+
+
+def files_since(known: str, now: List[List[str]]
+                ) -> Tuple[List[str], List[str]]:
+    """The names of the files that are not as they were, and of those that
+    are not there any more; nothing for a drawing from before this was
+    kept."""
+    try:
+        was = [list(row) for row in json.loads(known)] if known else None
+    except ValueError:
+        was = None
+    if was is None:
+        return [], []
+    names = {row[0] for row in now if row[1]}
+    lost = sorted({row[0] for row in was if row[1]} - names)
+    changed = sorted({row[0] for row in was if row not in now}
+                     | {row[0] for row in now if row not in was})
+    return changed, lost
 
 
 def load_model(path: str, library: PartLibrary):
@@ -901,6 +946,8 @@ class Generator:
 
         models: Dict[int, Tuple[Optional[TopoDS_Shape], object, str]] = {}
         self.draft = draft
+        self._files = {}
+        self._old_models = set()
         try:
             self._pending = (dict(handed) if handed is not None
                              else self._hand_out(doc, base, force))
@@ -925,6 +972,8 @@ class Generator:
         finally:
             self.draft = False
             self._pending = {}
+            self._files = None
+            self._old_models = set()
         report.duration = time.perf_counter() - started
         report.ok = not report.missing and not report.errors
         doc.last_report = report
@@ -954,6 +1003,21 @@ class Generator:
         self.library.forget()
         self._warmed = {}
         self.warm(doc, base_dir, fresh=True)
+
+    def level(self, doc: DrawingDocument, unsaved=(),
+              base_dir: Optional[str] = None) -> None:
+        """What every view shows is what the files hold now: a part drawn
+        while it was changed in its tab, and saved since, has another file
+        but no other shape.  Only for the caller that knows it is so.
+        ``unsaved`` are the files whose tabs hold something else yet."""
+        base = base_dir if base_dir is not None else doc.base_dir
+        for path in self._model_paths(doc, base):
+            key = os.path.normcase(os.path.abspath(path))
+            if key in doc.hashes:
+                doc.hashes[key] = _held_by(path, unsaved)
+            key = files_key(path, base)
+            if key in doc.hashes:
+                doc.hashes[key] = json.dumps(files_now(path, unsaved))
 
     def _model_paths(self, doc: DrawingDocument, base: str) -> List[str]:
         out = []
@@ -1084,6 +1148,7 @@ class Generator:
                base_dir: Optional[str] = None) -> DrawingReport:
         """Draw these views again, and only these."""
         report = DrawingReport()
+        was = dict(doc.hashes)
         base = base_dir if base_dir is not None else doc.base_dir
         wanted = {id(v) for v in views}
         models: Dict[int, Tuple[Optional[TopoDS_Shape], object, str]] = {}
@@ -1094,6 +1159,10 @@ class Generator:
             if view.projection is not None:
                 self._settle(doc, sheet, view, view.projection)
                 view.drawn_as = self._drawn_direction(doc, sheet, view)
+        if any(v.stale and id(v) not in wanted
+               for s in doc.live_sheets() for v in s.views):
+            # the others still show what the model was
+            doc.hashes = was
         self._reanchor(doc, sheet, models, report)
         report.ok = not report.missing and not report.errors
         return report
@@ -1703,6 +1772,17 @@ class Generator:
         key = os.path.normcase(os.path.abspath(path))
         known = doc.hashes.get(key)
         changed = known is not None and known != stamp
+        held = getattr(self, "_files", None)
+        made_of = held.get(key) if held is not None else None
+        if made_of is None:
+            made_of = files_now(path)
+            if held is not None:
+                held[key] = made_of
+        parts_key = files_key(path, base)
+        behind, lost = files_since(doc.hashes.get(parts_key, ""), made_of)
+        if changed and not behind:
+            behind = [os.path.basename(path)]
+        changed = changed or bool(behind)
 
         if view.projection is not None and not force and not changed:
             report.cached += 1
@@ -1710,6 +1790,9 @@ class Generator:
         if changed and not force:
             view.stale = True
             report.stale.append(view.label)
+            self._old_models.add(key)
+            report.behind += [n for n in behind if n not in report.behind]
+            report.lost += [n for n in lost if n not in report.lost]
             if view.projection is not None:
                 return
 
@@ -1773,7 +1856,11 @@ class Generator:
             projection.hatch = view.hatch_pattern or drawing.hatch_for_material(
                 getattr(document, "material", "")) or "steel"
         view.projection = projection
-        doc.hashes[key] = stamp
+        if key not in getattr(self, "_old_models", ()):
+            # with other views still showing what it was, the drawing is
+            # behind until they are drawn too
+            doc.hashes[key] = stamp
+            doc.hashes[parts_key] = json.dumps(made_of)
         report.generated += 1
 
     def _add_threads(self, doc: DrawingDocument, sheet: Sheet, view: View,

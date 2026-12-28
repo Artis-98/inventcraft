@@ -4180,8 +4180,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # in, so the assembly shows what was just done to them rather
             # than waiting on Local Update
             self._take_part_edits(entry)
-        elif entry.doc_type == fileformat.DRAWING \
-            and self.session.is_stale(entry):
+        elif entry.doc_type == fileformat.DRAWING and not entry.lost \
+            and (self.session.stale_sources(entry)
+                 or self.session.changed_on_disk(entry)):
             # and a sheet shows them too: its views of a part just edited
             # are drawn again, rough first on a big model, as an assembly
             # takes the edit on the way back in
@@ -5432,6 +5433,12 @@ class MainWindow(QtWidgets.QMainWindow):
             if not path:
                 return False
         self._run_event_rules(document, "before_save")
+        if entry.doc_type == fileformat.DRAWING \
+                and not self.session.is_stale(entry):
+            self.drawing_ui.generator.level(document, {
+                os.path.normcase(os.path.abspath(e.path))
+                for e in self.session.documents
+                if e.is_part and e.path and e.modified})
         try:
             written = document.save(path, thumbnail=self._thumbnail())
         except Exception as exc:
@@ -5523,7 +5530,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 except OSError:
                     stamp = None
                 current = (seen is not None and seen == entry.published
-                           and entry.revision == entry.published)
+                           and entry.revision == entry.published
+                           and not entry.modified)
                 other.sources.pop(key, None)
                 if stamp is not None:
                     other.on_disk[key] = stamp if current else -1.0
@@ -5553,7 +5561,9 @@ class MainWindow(QtWidgets.QMainWindow):
         for entry in self.session.documents:
             self._look_for_changes(entry.document)
         self._look_at_held()
-        for entry in list(self.session.modified()):
+        # the drawings last: they keep what the files they show hold
+        for entry in sorted(self.session.modified(),
+                            key=lambda e: e.doc_type == fileformat.DRAWING):
             if not entry.modified:
                 continue            # a part of two assemblies, just saved
             if not self.save_document(entry=entry):
@@ -5584,17 +5594,27 @@ class MainWindow(QtWidgets.QMainWindow):
         stale = (entry is not None and not entry.is_part
                  and self.session.is_stale(entry))
         self.qat_update.setEnabled(stale)
-        names = ", ".join(sorted(
-            {e.label for e in self.session.stale_sources(entry)}
-            | {os.path.basename(p)
-               for p in self.session.changed_on_disk(entry)})
-        ) if stale else ""
+        names = ", ".join(self._behind_names(entry)) if stale else ""
         self.qat_update.setToolTip(
             "Local Update - bring %s up to date with %s" % (
                 entry.label if entry else "this document", names)
             if stale else
             "Local Update - nothing has changed in the parts this uses")
-        self.status_update.setText("Out of date: %s" % names if stale else "")
+        unsaved = self.session.unsaved_models(entry) if entry else []
+        self.status_update.setText(
+            "Out of date: %s" % names if stale else
+            "Not saved, so not in this drawing: %s" % ", ".join(unsaved)
+            if unsaved else "")
+
+    def _behind_names(self, entry) -> List[str]:
+        """The files that changed since this document was built."""
+        found = {}
+        for name in ([e.label for e in self.session.stale_sources(entry)]
+                     + [os.path.basename(p)
+                        for p in self.session.changed_on_disk(entry)]
+                     + list(entry.behind)):
+            found.setdefault(name.lower(), name)
+        return sorted(found.values())
 
     def _take_part_edits(self, entry) -> List[str]:
         """Let the edits of open parts into one document, and files saved
@@ -5609,7 +5629,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 for holder in entry.holders_of(path):
                     library.forget(holder)
         if not stale:
-            return sorted({os.path.basename(p) for p in on_disk})
+            return self._behind_names(entry)
+        names = self._behind_names(entry)
         self.session.publish_all()
         library = getattr(entry.document, "library", None)
         if library is not None:
@@ -5620,7 +5641,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     # body of their own built from the part's old one
                     for holder in entry.holders_of(source.path):
                         library.forget(holder)
-        return sorted({s.label for s in stale})
+        return names
 
     LINKS_TIP = ("Everything open brought up to date at once: parameters "
                  "linked from other files, and the parts of assemblies and "
