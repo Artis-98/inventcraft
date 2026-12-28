@@ -233,7 +233,7 @@ class CamDocument:
     def title(self) -> str:
         if self.path:
             return os.path.splitext(os.path.basename(self.path))[0]
-        return "Sheet1"
+        return "Sheet%d" % getattr(self, "untitled", 1)
 
     @property
     def base_dir(self) -> str:

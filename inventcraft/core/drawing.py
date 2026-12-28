@@ -2549,6 +2549,9 @@ class DrawingDocument:
         self.active_sheet: int = 0
 
         self.path = ""
+        # one made from a model and not saved yet: the file it is meant to
+        # be, beside the model and named as it is
+        self.place = ""
         self.created = fileformat.now()
         self.modified = False
         self.thumbnail: Optional[bytes] = None
@@ -2573,13 +2576,15 @@ class DrawingDocument:
 
     @property
     def title(self) -> str:
-        if self.path:
-            return os.path.splitext(os.path.basename(self.path))[0]
-        return "Drawing1"
+        if self.path or self.place:
+            return os.path.splitext(os.path.basename(
+                self.path or self.place))[0]
+        return "Drawing%d" % getattr(self, "untitled", 1)
 
     @property
     def base_dir(self) -> str:
-        return os.path.dirname(os.path.abspath(self.path)) if self.path else ""
+        where = self.path or self.place
+        return os.path.dirname(os.path.abspath(where)) if where else ""
 
     @property
     def angle(self) -> str:
@@ -2945,6 +2950,7 @@ class DrawingDocument:
 
     def load_dict(self, data: Dict[str, Any]) -> None:
         self.format_version = int(data.get("format_version", FORMAT_VERSION))
+        self.place = str(data.get("place") or self.place)
         self.units = str(data.get("units", "mm"))
         self.standard = str(data.get("standard", "ISO"))
         self.properties = {str(k): str(v) for k, v
@@ -3025,7 +3031,12 @@ class DrawingDocument:
         return rows
 
     def snapshot(self) -> str:
-        return json.dumps(self.to_dict())
+        data = self.to_dict()
+        if self.place and not self.path:
+            # what its views refer to is written from there: brought back
+            # after a crash, it still has to find them
+            data["place"] = self.place
+        return json.dumps(data)
 
     # ------------------------------------------------------------ edit stack
 
@@ -3184,6 +3195,18 @@ class DrawingDocument:
                                   if os.path.isabs(view.ref.path) else None))
                 if absolute:
                     view.ref.path = fileformat.relative_path(absolute, base)
+
+
+def beside(model: str) -> str:
+    """Where the drawing of a model goes: next to it, by the same name."""
+    return os.path.splitext(os.path.abspath(model))[0] \
+        + fileformat.extension_for(fileformat.DRAWING)
+
+
+def paired(model: str) -> str:
+    """The drawing of that name next to a model, or "" for none."""
+    where = beside(model) if model else ""
+    return where if where and os.path.isfile(where) else ""
 
 
 def properties_for(doc: "DrawingDocument", sheet: Sheet,

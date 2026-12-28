@@ -509,7 +509,7 @@ class DrawingController(QtCore.QObject):
 
     # ----------------------------------------------------------------- views
 
-    def place_base_view(self) -> None:
+    def place_base_view(self, model: str = "") -> None:
         """Inventor's Base View: set the view up on the sheet, then OK.
 
         The Drawing View box offers the parts and assemblies open in tabs,
@@ -519,13 +519,16 @@ class DrawingController(QtCore.QObject):
         dragged anywhere, and a click beside it, above or below it, or off
         a corner adds a projection, which can be dragged too.  Nothing is
         made until OK; Cancel or Esc leaves the sheet as it was.
+
+        ``model`` is the file a drawing was just made from: its view comes
+        on the cursor, and a click puts it down.
         """
         doc = self.document
         sheet = doc.active() if doc else None
         if sheet is None:
             return
         self.end_placement()
-        if not doc.path:
+        if not doc.base_dir:
             QtWidgets.QMessageBox.information(
                 self.host, "Save first",
                 "Save the drawing before placing a view, so its reference to "
@@ -533,10 +536,19 @@ class DrawingController(QtCore.QObject):
             if not self.host.save_document():
                 return
         dialog = BaseViewDialog(self.host, self, doc, sheet)
-        self._start_placer(BaseViewSession(self, sheet, dialog))
+        if model:
+            dialog.choose_file(model)
+        session = BaseViewSession(self, sheet, dialog)
+        session.carried = bool(model)
+        self._start_placer(session)
         dialog.move(self.canvas.mapToGlobal(QtCore.QPoint(16, 16)))
         dialog.show()
         self.host.status_message.setStyleSheet("")
+        if model:
+            self.host.status_message.setText(
+                "Click where the view goes. Then point it with the cube, "
+                "click round it for projections, and OK.")
+            return
         self.host.status_message.setText(
             "Point the view with the cube and drag it where it goes. Click "
             "round it for projections, then OK.")
@@ -3856,6 +3868,8 @@ class BaseViewSession(QtCore.QObject):
         self.placed: List[int] = []
         self._press = None
         self._dragged = False
+        # on the cursor until a click puts it down
+        self.carried = False
         self._last_scale = dialog.scale_value()
         self._paths: Dict[int, Tuple[QtGui.QPainterPath,
                                      QtGui.QPainterPath]] = {}
@@ -3956,6 +3970,10 @@ class BaseViewSession(QtCore.QObject):
     # -- the canvas asks ------------------------------------------------------
 
     def press(self, point, device: QtCore.QPointF) -> None:
+        if self.carried:
+            self.x, self.y = point[0], point[1]
+            self.carried, self._press = False, None
+            return
         element = self.cube.element_at(device)
         if element or self.cube.contains(device):
             # the cube's panel is the cube's: a click on it never lands on
@@ -3971,6 +3989,9 @@ class BaseViewSession(QtCore.QObject):
 
     def move(self, point, device: QtCore.QPointF, held: bool) -> None:
         self.cursor = (point[0], point[1])
+        if self.carried:
+            self.x, self.y = self.cursor
+            return
         if self._press is not None and held:
             key, start, base_at, children_at = self._press
             dx, dy = point[0] - start[0], point[1] - start[1]
@@ -4009,6 +4030,8 @@ class BaseViewSession(QtCore.QObject):
         return True
 
     def cursor_shape(self, point, device: QtCore.QPointF):
+        if self.carried:
+            return QtCore.Qt.SizeAllCursor
         if self.cube.element_at(device):
             return QtCore.Qt.PointingHandCursor
         if self.cube.contains(device):
