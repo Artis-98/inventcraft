@@ -19,6 +19,7 @@ from PySide6 import QtWidgets  # noqa: E402
 from inventcraft.core.assembly import AssemblyDocument  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.core.features import PrimitiveFeature  # noqa: E402
+from inventcraft.ui import filemove_ui  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
 BOX = QtWidgets.QMessageBox
@@ -222,6 +223,35 @@ win.assembly.remove_occurrence(win.assembly.occurrences[0].id)
 win.save_document()
 edit_kept = length(plate)
 check("saved with the assembly all the same", edit_kept == "55", edit_kept)
+
+print("its file renamed or moved")
+folder, plate = start("move")
+rig = assembly(folder, "Rig.icasm", plate)
+win.open_path(rig)
+edit()
+os.mkdir(os.path.join(folder, "parts"))
+moved = os.path.join(folder, "parts", "Lid.icpart")
+check("the file moves", filemove_ui.move(win, plate, moved, [rig]))
+check("with the change in it", length(moved) == "55", length(moved))
+check("nothing is left at, or written to, the old place",
+      not os.path.exists(plate))
+check("the assembly shows it, and nothing is left to save",
+      win.assembly.component_path(win.assembly.occurrences[0]) is not None
+      and not win.session.active.modified and not win._in_place_docs)
+edit("58")
+win.save_document()
+check("changed again and saved, it is the new file that has it",
+      length(moved) == "58" and not os.path.exists(plate), length(moved))
+edit("59")
+held = next(iter(win._in_place_docs.values()))
+held.save = lambda *a, **k: (_ for _ in ()).throw(OSError("in use"))
+harness.shown.clear()
+check("one that cannot be saved stops the move", not filemove_ui.move(
+    win, moved, os.path.join(folder, "Third.icpart"), [rig]))
+check("the change is still there, and the file where it was",
+      held in win._in_place_docs.values() and held.modified
+      and os.path.exists(moved), list(win._in_place_docs))
+held.modified = False
 
 print("a file that cannot be written")
 folder, plate = start("locked")

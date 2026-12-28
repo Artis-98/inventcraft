@@ -237,6 +237,7 @@ class FileMoveDialog(QtWidgets.QDialog):
 
 def unsaved_parts(host) -> List[object]:
     """Parts changed from inside an assembly, saved when it is."""
+    host._look_at_held()
     return [d for d in host._in_place_docs.values()
             if getattr(d, "modified", False) and getattr(d, "path", "")
             and d is not host.assembly]
@@ -336,6 +337,10 @@ def move(host, path: str, new: str,
         if entry.modified and not host.save_document(entry=entry):
             return False
     host._save_components()
+    if unsaved_parts(host):
+        # one that could not be written, and that has been said: what is
+        # held is read again from the files after this, and it would be gone
+        return False
     if front is not None and host.session.active is not front:
         host.activate(front)
     try:
