@@ -3412,7 +3412,9 @@ async def drawing_export(ctx: Context, path: str, doc: str = "",
     values), SVG or PNG, chosen by the extension of the absolute path. Writing over an existing file is
     refused unless overwrite is true, which you should pass only if the
     user asked for it; the user is then asked too (or pass confirm=true
-    once they said yes), since an export keeps no old version."""
+    once they said yes), since an export keeps no old version. Views whose
+    model has changed are drawn again first; `warnings` says what the
+    drawing still does not show as it is: tell the user."""
     bad = await _guard(ctx, path, write=(path, overwrite, confirm))
     return bad or await _blocking(
         "drawing_export", path=path, doc=doc or None,

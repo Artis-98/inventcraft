@@ -38,6 +38,7 @@ from ..core import drawing as dwg
 from ..core import fileformat, hlr, kernel, templates
 from ..core import views as viewgen
 from ..core import balloons as core_balloons
+from ..core.parts import files_under
 from ..core.drawing import (ALIGNED, BALLOON, BASE, CENTRE_MARK, CENTRELINE,
                             DETAIL, DIAMETER, DrawingDocument, LEADER, LINEAR,
                             NOTE, PROJECTED, RADIUS, SECTION, Annotation,
@@ -1829,14 +1830,37 @@ def _properties(entry: Entry):
     return lambda sheet: found.get(sheet.id, {})
 
 
-def _refreshed(entry: Entry) -> int:
-    """Draw views again whose model changed since they were drawn."""
+def _refreshed(entry: Entry) -> Tuple[int, List[str]]:
+    """Draw views again whose model changed since they were drawn; how
+    many, and what the drawing still does not show as it is."""
     report = _rebuild(entry)
-    if report.stale:
+    warnings: List[str] = []
+    drawn = 0
+    if report.lost:
+        # drawn again it would lose them without anybody having said so
+        warnings.append("out of date: %s not found, so the views keep the "
+                        "lines they had" % ", ".join(report.lost))
+    elif report.stale:
         entry.document.modified = True
         _rebuild(entry, force=True)
-        return len(report.stale)
-    return 0
+        drawn = len(report.stale)
+    d = entry.document
+    shown = set()
+    for path in generator(entry)._model_paths(d, d.base_dir):
+        for each in [path] + files_under(path):
+            shown.add(os.path.normcase(os.path.abspath(each)))
+    ws = entry.workspace
+    unsaved = sorted(
+        os.path.basename(e.path)
+        for e in (ws.entries.values() if ws is not None else ())
+        if e.path and e.doc_type in ("part", "assembly")
+        and getattr(e.document, "modified", False)
+        and os.path.normcase(os.path.abspath(e.path)) in shown)
+    if unsaved:
+        warnings.append("%s: changed and not saved, so the drawing may not "
+                        "show it; save_document() and do this again"
+                        % ", ".join(unsaved))
+    return drawn, warnings
 
 
 def _sheets_for(d: DrawingDocument, sheet: str):
@@ -1852,7 +1876,7 @@ def drawing_render(ws: Workspace, doc: str = "", sheet: str = "",
     entry = ws.get(doc)
     d = need_drawing(entry)
     sh = _sheet(d, sheet)
-    refreshed = _refreshed(entry)
+    refreshed, warnings = _refreshed(entry)
     if not sh.views:
         raise BridgeError("NO_VIEW", "the sheet has no views yet",
                           ["drawing_base_view() puts a model on it."])
@@ -1882,6 +1906,8 @@ def drawing_render(ws: Workspace, doc: str = "", sheet: str = "",
            "views": len(sh.views), "annotations": len(sh.annotations)}
     if refreshed:
         out["refreshed_views"] = refreshed
+    if warnings:
+        out["warnings"] = warnings
     problems = [v.label + ": " + v.error for v in sh.views if v.error]
     if problems:
         out["problems"] = problems
@@ -1907,7 +1933,7 @@ def drawing_export(ws: Workspace, path: str, doc: str = "",
                           ["Pass overwrite: true only if the user asked."])
     if not any(s.views for s in d.live_sheets()):
         raise BridgeError("NO_VIEW", "the drawing has no views to export")
-    refreshed = _refreshed(entry)
+    refreshed, warnings = _refreshed(entry)
     qt_application()
     from ..ui import drawingexport
     props = _properties(entry)
@@ -1931,6 +1957,8 @@ def drawing_export(ws: Workspace, path: str, doc: str = "",
                                                   os.path.getsize(path))}
     if refreshed:
         out["refreshed_views"] = refreshed
+    if warnings:
+        out["warnings"] = warnings
     return out
 
 
