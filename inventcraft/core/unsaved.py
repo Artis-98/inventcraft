@@ -73,7 +73,8 @@ def look(document: Any) -> bool:
         document.modified = False
         # what marks it after this has a step, or a reason, of its own
         document._clean_step = None
-        return False
+        # not done yet: an earlier command may have changed it and not said
+        # so, and at closing there is no second look
     steps = getattr(document, "_undo", None)
     if not steps:
         return False                    # nothing done to it yet
