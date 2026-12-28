@@ -185,6 +185,13 @@ DESCRIPTIONS = {
     "chamfer": "Bevelled edges.",
     "shell": "The solid hollowed to a wall thickness, open where faces "
              "are picked.",
+    "core_cavity": "A mould's core and cavity as two solids about the part: "
+                   "the block is the part's box plus side, above and below, "
+                   "opening square to plane (the cavity the way it faces, "
+                   "flip the other way) along the part's own flat parting "
+                   "line, or parting, a plane or surface by name; holes "
+                   "right through are closed, shrinkage is in percent, "
+                   "opening draws the halves apart, keep leaves the part.",
     "face_draft": "Faces leaned by angle so a moulded part comes out: mode "
                   "plane turns the faces where plane (or plane_ref, a flat "
                   "face) crosses them, mode edge turns those beside the "
