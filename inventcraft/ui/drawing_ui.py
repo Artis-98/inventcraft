@@ -1344,6 +1344,12 @@ class DrawingController(QtCore.QObject):
         self.rebuild()
         self.canvas.update()
 
+    def _drag_step(self) -> None:
+        """The step for Ctrl+Z of what was just dragged: the drawing as it
+        was when it was taken hold of."""
+        self.document.push_undo(self.canvas.before_drag)
+        self.canvas.before_drag = None
+
     def _grip_moved(self, note_id: int, index: int) -> None:
         doc = self.document
         sheet = doc.active() if doc else None
@@ -1352,6 +1358,7 @@ class DrawingController(QtCore.QObject):
         view = sheet.view(note.view) if note is not None else None
         if view is None:
             return
+        self._drag_step()
         self._anchor_exact(doc, sheet, view, note, only=index)
         note.value = note.measure()
         doc.modified = True
@@ -2917,6 +2924,7 @@ class DrawingController(QtCore.QObject):
         sheet = doc.active() if doc else None
         if sheet is None:
             return
+        self._drag_step()
         doc.modified = True
         turned = self.generator.turned(doc, sheet)
         if turned:
