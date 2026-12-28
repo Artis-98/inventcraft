@@ -616,8 +616,9 @@ def _apply_checked(ctx: "BuildContext", feature: "Feature",
     for old, new in zip(before, after):
         if new is old:
             continue
-        # a cut nearly always changes the faces, and counting them is quick
-        if len(kernel.faces(old)) != len(kernel.faces(new)):
+        # a cut nearly always leaves more faces, and counting them is quick.
+        # Fewer say nothing: flat ones side by side are made one
+        if len(kernel.faces(new)) > len(kernel.faces(old)):
             return True
         size = kernel.volume(old)
         if abs(size - kernel.volume(new)) > max(1e-6, size * 1e-9):
