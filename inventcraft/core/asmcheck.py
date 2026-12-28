@@ -488,6 +488,7 @@ def _world_freedom(doc):
     """Per free component, the motions the constraints allow, in world
     terms: (translation basis, rotation basis, origin)."""
     from . import lstsq
+    from .asm_work import fixed_placements
     from .assembly import AssemblyReport
     from .constraints3d import _rows, _turn, unlimited
     from .rigid import holds
@@ -498,6 +499,8 @@ def _world_freedom(doc):
         c.error = saved.get(c.id, c.error)
     placements = {o.id: o.placement.copy() for o in doc.active()
                   if o.shape is not None}
+    # what holds on to the assembly's own planes and axes holds too
+    fixed_placements(placements, resolved)
     free = [o.id for o in doc.active()
             if o.shape is not None and not o.grounded and not o.pattern
             and o.id not in led]
