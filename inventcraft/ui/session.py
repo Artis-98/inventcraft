@@ -72,6 +72,9 @@ class OpenDocument:
     # digest of the document's contents the last time it was looked at, so a
     # rebuild that changed nothing does not count as a change
     signature: Optional[str] = None
+    # the session it is open in, which knows the parts held from an edit
+    # in place
+    session: Any = field(default=None, repr=False, compare=False)
 
     @property
     def path(self) -> str:
@@ -83,7 +86,16 @@ class OpenDocument:
 
     @property
     def modified(self) -> bool:
-        return bool(getattr(self.document, "modified", False))
+        return bool(getattr(self.document, "modified", False)) \
+            or bool(self.unsaved_parts)
+
+    @property
+    def unsaved_parts(self) -> List[Any]:
+        """The documents edited in place inside this assembly that are
+        still to be saved; one with a tab of its own is saved there."""
+        if self.session is None or self.doc_type != fileformat.ASSEMBLY:
+            return []
+        return self.session.unsaved_inside(self)
 
     @property
     def label(self) -> str:
@@ -206,6 +218,9 @@ class Session:
         self.active: Optional[OpenDocument] = None
         self._next_key = 1
         self._untitled: Dict[str, int] = {}
+        # {path: document} of what is held from an edit in place; the
+        # window's own
+        self.in_place: Dict[str, Any] = {}
 
     # ------------------------------------------------------------- contents
 
@@ -217,7 +232,7 @@ class Session:
 
     def add(self, document: Any, doc_type: str) -> OpenDocument:
         entry = OpenDocument(key="doc%d" % self._next_key, document=document,
-                             doc_type=doc_type)
+                             doc_type=doc_type, session=self)
         self._next_key += 1
         if not getattr(document, "path", ""):
             count = self._untitled.get(doc_type, 0) + 1
@@ -251,6 +266,39 @@ class Session:
 
     def modified(self) -> List[OpenDocument]:
         return [e for e in self.documents if e.modified]
+
+    # ---------------------------------------------- edited in place, unsaved
+
+    def unsaved_in_place(self) -> Dict[str, Any]:
+        """{path: document} edited in place, not saved, and in no tab."""
+        return {key: document for key, document in self.in_place.items()
+                if getattr(document, "modified", False)
+                and self.by_document(document) is None}
+
+    def unsaved_inside(self, entry: OpenDocument) -> List[Any]:
+        """Those of them that an assembly holds, however deep.  What is
+        held is read as it is now, a component just placed with it."""
+        waiting = self.unsaved_in_place()
+        if not waiting:
+            return []
+        from ..core.parts import files_under
+        found: List[Any] = []
+        seen = set()
+        ways = list(entry.direct_references)
+        while ways:
+            path = ways.pop()
+            key = os.path.normcase(os.path.abspath(path))
+            if key in seen:
+                continue
+            seen.add(key)
+            if key in waiting:
+                found.append(waiting[key])
+            held = self.in_place.get(key)
+            if getattr(held, "components", None):
+                ways += OpenDocument(document=held).direct_references
+            else:
+                ways += files_under(path)
+        return found
 
     # ------------------------------------------------------- live geometry
 

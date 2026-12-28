@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from OCP.TopoDS import TopoDS_Shape
 
 from . import comments, sections
-from . import constraints3d, fileformat, kernel, materials, prefs
+from . import constraints3d, fileformat, kernel, materials, prefs, unsaved
 from .constraints3d import (
     Frame, KIND_LABELS, Placement, ResolvedConstraint, frame_from_shape,
 )
@@ -2081,6 +2081,7 @@ class AssemblyDocument:
         )
         self.path = written
         self.modified = False
+        unsaved.note_saved(self)
         return written
 
     def _rebase(self, old_base: str, new_base: str) -> None:

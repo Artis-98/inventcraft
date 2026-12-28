@@ -465,8 +465,11 @@ class UpdateController(QtCore.QObject):
         if not running:
             return True
         servers = [pid for pid, cmd in running if swap.is_agent_server(cmd)]
-        windows = [pid for pid, cmd in running
-                   if not swap.is_agent_server(cmd)]
+        # every window has workers of its own from the start: counted as
+        # windows, they refused every restart (0.6.3 to 0.6.7)
+        helpers = [pid for pid, cmd in running if swap.is_helper(cmd)]
+        windows = [pid for pid, _cmd in running
+                   if pid not in servers and pid not in helpers]
         if windows:
             QtWidgets.QMessageBox.information(
                 self.host, "Restart InventCraft",
@@ -487,6 +490,8 @@ class UpdateController(QtCore.QObject):
                     ) != QtWidgets.QMessageBox.Ok:
                 return False
             swap.stop(servers)
+        if helpers:
+            swap.stop(helpers)
         return True
 
     # ---------------------------------------------------------------- extras

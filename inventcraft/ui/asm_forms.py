@@ -188,6 +188,7 @@ class _Form(QtWidgets.QDialog):
         host = self.tools.host
         if getattr(host, "_active_dialog", None) is self:
             host._active_dialog = None
+            host.update_title()     # what its OK changed is there to save
 
 
 # -------------------------------------------------- windows that pick

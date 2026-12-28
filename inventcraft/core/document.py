@@ -19,7 +19,7 @@ from OCP.TopoDS import TopoDS_Shape
 
 from . import comments, sections
 from . import (fileformat, kernel, materials, modelparams, modelstates,
-               naming, prefs)
+               naming, prefs, unsaved)
 from .requirements import RequirementSet
 from .rules import RuleSet
 from .viewsetup import ViewSetup
@@ -2604,6 +2604,7 @@ class Document:
         )
         self.path = written
         self.modified = False
+        unsaved.note_saved(self)
         return written
 
     @classmethod
