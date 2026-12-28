@@ -257,9 +257,16 @@ check("with bumping it goes on", wait(
       go._at[c.id].position)
 later(1.0, True)
 shot("free3")
-later(2.0)
-print("    pace %.2f" % go.live.pace)
-check("at real speed or near it", go.live.pace > 0.6, go.live.pace)
+# Measure simulation progress across the whole observation, not just
+# the worker's last half-second (which can straddle a scheduling pause).
+go.live.listen()
+start = go.live.states[-1][0]
+began = time.perf_counter()
+later(4.0)
+go.live.listen()
+pace = (go.live.states[-1][0] - start) / (time.perf_counter() - began)
+print("    pace %.2f" % pace)
+check("at real speed or near it", pace > 0.6, pace)
 
 print("stop")
 win._on_escape()
