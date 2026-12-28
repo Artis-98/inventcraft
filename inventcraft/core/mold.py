@@ -447,6 +447,8 @@ class CoreCavityFeature(Feature):
                 (self.side, "sides"), (self.above, "above"),
                 (self.below, "below")))
         opening = ctx.evaluate(self.opening or "0", "%s opening" % self.name)
+        if opening < 0:
+            raise FeatureError("%s: the opening cannot be negative" % self.name)
         part = body.shape
         if abs(grown) > 1e-12:
             part = kernel.scale(part, 1.0 + grown / 100.0, (0.0, 0.0, 0.0))
@@ -521,3 +523,13 @@ class CoreCavityFeature(Feature):
 
 
 MOLD_FEATURES: Sequence[type] = (CoreCavityFeature,)
+
+
+def _register() -> None:
+    # features skips its import when mold is already being initialised.
+    from . import features
+    for cls in MOLD_FEATURES:
+        features.FEATURE_TYPES.setdefault(cls.type_name, cls)
+
+
+_register()
