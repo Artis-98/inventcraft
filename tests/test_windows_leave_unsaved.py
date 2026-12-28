@@ -23,7 +23,7 @@ from inventcraft.core.drawing import DrawingDocument  # noqa: E402
 from inventcraft.core.features import (PrimitiveFeature,  # noqa: E402
                                        SketchFeature)
 from inventcraft.core.sketch import STANDARD_PLANES, Sketch  # noqa: E402
-from inventcraft.ui import drawing_ui  # noqa: E402
+from inventcraft.ui import drawing_ui, export_dialog  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
 
 FAILS = []
@@ -225,6 +225,46 @@ check("another material", win.document.material == other and star(),
       win.windowTitle())
 saved()
 quiet("saved")
+
+print("Save As")
+answer = ["", ""]
+export_dialog.ExportFileDialog.run = lambda self: (
+    answer[0], answer[1], export_dialog.ExportOptions())
+
+
+def save_as(name, kind=""):
+    answer[:] = [os.path.join(WORK, name), kind]
+    return win.save_document(as_new=True)
+
+
+def closes_quietly():
+    harness.shown.clear()
+    return win.close_entry(win.session.active) and not harness.shown
+
+
+win.document.set_parameter("wide", "48")
+win.rebuild()
+check("a STEP copy is written, and the part is still to be saved",
+      save_as("Copy.step", "step") and star()
+      and os.path.exists(answer[0]), win.windowTitle())
+was = open(win.document.path, "rb").read()
+kept = win.document.snapshot()
+old = win.document.path
+check("a part under another name", save_as("Other.icpart")
+      and win.document.path == answer[0], win.document.path)
+quiet("has nothing to save")
+check("and the first file is as it was", open(old, "rb").read() == was)
+check("it closes without a question", closes_quietly(), harness.shown)
+check("and holds the change", Document.load(
+    answer[0], build=False).snapshot() == kept)
+win.open_path(os.path.join(WORK, "Rig.icasm"))
+win.assembly.push_undo()
+win.assembly.occurrences[1].placement.position[0] += 5
+win.update_title()
+check("an assembly moved", star())
+check("under another name", save_as("Rig 2.icasm"))
+quiet("nothing to save")
+check("and it closes without a question", closes_quietly(), harness.shown)
 
 print("%d failures" % len(FAILS))
 sys.stdout.flush()
