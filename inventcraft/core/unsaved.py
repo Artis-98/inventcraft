@@ -48,6 +48,13 @@ def step_kept(document: Any, state: str) -> None:
         else state
 
 
+def changed_beside(document: Any) -> None:
+    """Marked for what its file holds and a step for Ctrl+Z does not, the
+    lines a view was drawn with: comparing the two would find nothing."""
+    document.modified = True
+    document._clean_step = None
+
+
 def _nothing_done(document: Any) -> bool:
     """Whether the command that marked it left it as it was: OK in a window
     with nothing changed is no change.  Asked until something has."""

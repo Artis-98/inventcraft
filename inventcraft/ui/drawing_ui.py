@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 from ..core import balloons
 from ..core import bom, drawing as dwg, fileformat, hlr, kernel
-from ..core import paramlink, templates, titleblocks, viewsetup
+from ..core import paramlink, templates, titleblocks, unsaved, viewsetup
 from ..core import views as viewgen
 from ..core.drawing import (
     ANGULAR, AUXILIARY, Annotation, BASE, DETAIL, DIAMETER, DrawingDocument,
@@ -167,7 +167,7 @@ class DrawingController(QtCore.QObject):
         self.generator.forget_models(doc)
         again = [view] + _descendants(sheet, view.id)
         report = self.generator.redraw(doc, sheet, again)
-        doc.modified = True
+        unsaved.changed_beside(doc)
         self.canvas.update()
         self.host.status_message.setStyleSheet("")
         self.host.status_message.setText(
