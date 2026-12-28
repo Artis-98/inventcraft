@@ -3918,7 +3918,7 @@ class MainWindow(QtWidgets.QMainWindow):
             act.setChecked(workspaces.shows(
                 mine.workspace, place, mine.workspace_changes,
                 mine.workspaces_own, mine.level))
-            act.setEnabled(place not in workspaces.KEPT)
+            act.setEnabled(not workspaces.kept(place))
             act.triggered.connect(
                 lambda on, p=place: self.show_place(p, on))
         panels = menu.addMenu("Show Panels")
@@ -10378,7 +10378,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._activating = False
         self._ghosts = []           # what to draw around whatever is open
         self._in_place_panels = []
-        for title in (TAB_MODEL, TAB_ASSEMBLE):
+        # on every tab, as Inventor has it: a sheet metal part's own tab is
+        # in front from the start and had no way back.  A sketch, the flat
+        # pattern and the environments have a Finish of their own
+        for title in dict.fromkeys((TAB_SHEET,) + PART_TABS + ASSEMBLY_TABS):
             tab = self.ribbon.tab(title)
             if tab is None:
                 continue
@@ -10724,6 +10727,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """Point the whole window at one document, without opening a tab."""
         is_assembly = isinstance(document, AssemblyDocument)
         doc_type = fileformat.ASSEMBLY if is_assembly else fileformat.PART
+        # what the row under the pointer lit up was drawn where it is in
+        # the document left, which is somewhere else in this one
+        self.assembly_ui.show_hover("", 0)
+        self._tree_hovered("", "")
         self.document = document if not is_assembly else Document()
         self.assembly = document if is_assembly else None
         self._set_workspace(doc_type)

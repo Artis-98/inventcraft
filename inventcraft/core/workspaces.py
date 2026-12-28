@@ -53,8 +53,14 @@ OWN_ICONS = ("feature", "sm_flange", "frame_member", "pipe_bends", "gusset",
 
 # never left out: without these there is no way to work, or back
 KEPT = ("3D Model", "Assemble", "Place Views", "CAM", "View", "Sketch",
-        "Studio", "Flat Pattern", "Assemble/Return", "3D Model/Return",
-        "Fabricate/Workspace", "View/Workspace")
+        "Studio", "Flat Pattern", "Fabricate/Workspace",
+        "View/Workspace")
+
+
+def kept(place: str) -> bool:
+    """One of those, or the Return of any tab."""
+    return place in KEPT or place.split("/")[1:2] == ["Return"]
+
 
 # somebody's own: name -> {"icon": name, "hides": [places]}
 Own = Dict[str, Dict[str, Any]]
@@ -95,7 +101,7 @@ def shows(name: str, place: str,
           own: Own = None, level: str = levels.EXPERT) -> bool:
     """Whether a workspace, at a level, shows a tab, a panel or a button of
     one ("tab/panel/button"), somebody's own changes to it first."""
-    if place in KEPT:
+    if kept(place):
         return True
     name = current(name, own)
     mine = (changed or {}).get(name, {})

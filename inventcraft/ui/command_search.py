@@ -205,6 +205,9 @@ def ribbon_commands(ribbon) -> List[Command]:
         for panel in tab.findChildren(rb.RibbonPanel):
             if panel.title == "User Commands":
                 continue                # the same commands over again
+            if panel.title == "Return" and title not in ("3D Model",
+                                                         "Assemble"):
+                continue                # on every tab, and found once
             for b in panel.findChildren(QtWidgets.QToolButton):
                 if isinstance(b, rb.FoldButton):
                     continue            # a group, not a command
