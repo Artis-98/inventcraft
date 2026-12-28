@@ -372,6 +372,38 @@ settle()
 check("and it is drawn", width() == long and not entry.lost, width())
 close_all()
 
+from inventcraft.core.derive import DeriveFeature                       # noqa: E402
+
+SRC = own("Source", 80)
+made = Document()
+made.path = os.path.join(OWN, "Derived.icpart")
+made.add_feature(DeriveFeature(name="Source", source="Source.icpart",
+                               source_name="Source"))
+made.rebuild()
+DERIVED = made.save(made.path)
+drawing_of(DERIVED, os.path.join("own", "Derived.icdraw"))
+close_all()
+sheet = os.path.join(OWN, "Derived.icdraw")
+held, held_sheet, long = three("Holds", A, DERIVED)
+own("Source", 120)
+for name, which, new in (("a derived part", sheet, 120.0),
+                         ("an assembly with one", held_sheet, 220.0)):
+    entry = opened(which)
+    check("%s: its source saved again is named" % name,
+          "Source.icpart" in says()[1] and not entry.lost, says())
+    win.local_update()
+    settle()
+    check("%s: and Update draws it" % name, width() == new
+          and not says()[1], (width(), says()))
+    win.save_document()
+    close_all()
+os.rename(SRC, SRC + "_")
+entry = opened(sheet)
+check("its source gone: nothing is lost, the part keeps its body",
+      not says()[1] and not entry.lost and width() == 120.0,
+      (says(), entry.lost, width()))
+close_all()
+
 inner, _s, _l = three("Inner", A, Q)
 path, sheet, long = three("Outer", A, inner)
 check("a subassembly in it", long == 280.0, long)
