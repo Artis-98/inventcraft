@@ -56,6 +56,10 @@ class OpenDocument:
     # absolute path -> when a file not open here was last written, at the
     # time this was built
     on_disk: Dict[str, float] = field(default_factory=dict)
+    # a sheet's: the files that were changed since its lines were drawn,
+    # as its own file tells, and those of them that are gone
+    behind: List[str] = field(default_factory=list)
+    lost: List[str] = field(default_factory=list)
 
     camera: Any = None
     # Navigation is per tab, independent of geometry undo and file contents.
@@ -424,9 +428,20 @@ class Session:
         return out
 
     def is_stale(self, entry: OpenDocument) -> bool:
+        if entry.behind:
+            return True
         with fileformat.one_look():
             return bool(self.stale_sources(entry)) \
                 or bool(self.changed_on_disk(entry))
+
+    def unsaved_models(self, entry: OpenDocument) -> List[str]:
+        """The assemblies a sheet draws, from their files, that have
+        changes in their tab that are not saved."""
+        if entry.doc_type != fileformat.DRAWING:
+            return []
+        found = [self.by_path(path) for path in entry.references]
+        return sorted({e.label for e in found
+                       if e is not None and not e.is_part and e.modified})
 
     def dependents_of(self, entry: OpenDocument) -> List[OpenDocument]:
         """Open assemblies and sheets that place this document."""

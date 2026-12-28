@@ -125,6 +125,7 @@ class DrawingController(QtCore.QObject):
         session = getattr(self.host, "session", None)
         entry = session.by_document(doc) if session is not None else None
         if entry is not None:
+            entry.behind, entry.lost = list(report.behind), list(report.lost)
             session.record_new_sources(entry)
         self.host.update_title()
 
