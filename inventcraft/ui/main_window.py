@@ -88,6 +88,11 @@ def _perpendicular(n):
 from .measure import MeasureDialog
 from .theme import C, stylesheet
 from .viewport import Viewport
+from ..core.drawing import beside, paired
+
+# File menu: a drawing made from the model in front
+FROM_PART = "Create Drawing from Part"
+FROM_ASSEMBLY = "Create Drawing from Assembly"
 
 TAB_MODEL = "3D Model"
 TAB_SKETCH = "Sketch"
@@ -2717,6 +2722,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         item("new", "New...", "Ctrl+N", self.new_any)
         item("open", "Open...", "Ctrl+O", self.open_document)
+        item("doc_drawing", FROM_PART, "", self.create_drawing)
+        item("doc_drawing", "Open Drawing", "",
+             lambda: self.open_paired_drawing())
         menu.addSeparator()
         item("save", "Save", "Ctrl+S", lambda: self.save_document())
         item("save_as", "Save As...", "Ctrl+Shift+S",
@@ -2780,10 +2788,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 Entry("doc_drawing", "Drawing", "Views and dimensions on a "
                       "sheet", self.new_drawing),
                 Entry("doc_cam", "CAM", "Toolpaths for a machine",
-                      self.new_cam))),
+                      self.new_cam),
+                Entry("doc_drawing", FROM_PART, "Its first view ready to "
+                      "put on the sheet", FROM_PART))),
             Command("open", "Open", "Open...", (
                 Entry("open", "Open", "A document of InventCraft",
                       "Open..."),
+                Entry("doc_drawing", "Open Drawing", "The one of the same "
+                      "name, in the same folder", "Open Drawing"),
                 Entry("import", "Import", "STEP, STL and other programs' "
                       "files, into this document", "Import..."))),
             Command("save", "Save", "Save", (
@@ -3620,6 +3632,9 @@ class MainWindow(QtWidgets.QMainWindow):
         b.copy_requested.connect(self.copy_document)
         b.open_location_requested.connect(
             lambda: self.open_file_location(self.document.path))
+        b.create_drawing_requested.connect(self.create_drawing)
+        b.open_drawing_requested.connect(self.open_paired_drawing)
+        b.move_file_requested.connect(self.move_file)
 
         self.viewport.selection_changed.connect(self._on_viewport_selection)
         self.viewport.selection_changed.connect(
@@ -4358,6 +4373,62 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(
             "New drawing. Place a base view to put a model on the sheet.")
 
+    def _model_open(self) -> Optional[session.OpenDocument]:
+        """The part or assembly in front, or None."""
+        entry = None if self.on_start_page else self.session.active
+        return entry if entry is not None and entry.doc_type in (
+            fileformat.PART, fileformat.ASSEMBLY) else None
+
+    def create_drawing(self) -> None:
+        """A drawing of the part or assembly in front, as SolidWorks' Make
+        Drawing from Part: its first view on the cursor, and the drawing to
+        be saved beside the model by the same name."""
+        entry = self._model_open()
+        if entry is None:
+            return
+        if self.in_place:
+            self.status_message.setStyleSheet("")
+            self.status_message.setText("Finish editing in place first.")
+            return
+        if not self._out_of_sketch():
+            return
+        if not entry.document.path and not self.save_document(entry=entry):
+            return
+        model = os.path.abspath(entry.document.path)
+        place, there = beside(model), paired(model)
+        if there:
+            Box = QtWidgets.QMessageBox
+            answer = Box.question(
+                self, "Create Drawing",
+                "%s is in the same folder already.\n\nOpen it? No makes "
+                "another drawing." % os.path.basename(there),
+                Box.Yes | Box.No | Box.Cancel, Box.Yes)
+            if answer == Box.Yes:
+                self.open_path(there)
+                return
+            if answer != Box.No:
+                return
+            stem, ext = os.path.splitext(place)
+            number = 2
+            while os.path.exists(place):
+                place = "%s (%d)%s" % (stem, number, ext)
+                number += 1
+        self.new_drawing()
+        if self.drawing is None:
+            return
+        self.drawing.place = place
+        self._update_title()
+        self.refresh_tabs()
+        self.drawing_ui.place_base_view(model)
+
+    def open_paired_drawing(self, model: str = "") -> bool:
+        """The drawing of the same name beside a model: Inventor's Open
+        Drawing."""
+        entry = self._model_open()
+        model = model or (entry.document.path if entry is not None else "")
+        path = paired(model)
+        return bool(path) and self.open_path(path)
+
     def open_drawing(self, path: str) -> bool:
         """Open a .icdraw, reporting any model it can no longer find."""
         from ..core.drawing import DrawingDocument
@@ -4962,6 +5033,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 action.setEnabled(has)
             elif label == "Print...":
                 action.setEnabled(has and self.in_drawing)
+            elif label == FROM_PART:
+                action.setEnabled(bool(self._model_open()))
+                said = FROM_ASSEMBLY if self.in_assembly else FROM_PART
+                action.setText(i18n.tr(said))
+                self.file_menu.said[FROM_PART] = said
+            elif label == "Open Drawing":
+                model = self._model_open()
+                action.setEnabled(bool(
+                    model and paired(model.document.path)))
             elif label == "Save Copy As Part...":
                 # an assembly into one part: only with an assembly open
                 action.setEnabled(has and self.in_assembly)
@@ -5325,7 +5405,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 return bool(self.save_copy_as_part(chosen))
             path = chosen
         elif as_new or not path:
-            suggested = self.in_project(
+            suggested = getattr(document, "place", "") or self.in_project(
                 document.title + fileformat.extension_for(document.doc_type))
             path, _ = QtWidgets.QFileDialog.getSaveFileName(
                 self, "Save %s" % fileformat.TYPE_LABELS.get(
@@ -9592,6 +9672,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.about_dialog = dialog
         dialog.exec()
 
+    def move_file(self) -> None:
+        """Another name or folder for this part's file."""
+        from . import filemove_ui
+        filemove_ui.ask(self, self.document.path)
+
     def open_file_location(self, path: str) -> None:
         """Show a document's file in Explorer, selected."""
         if not path or not os.path.exists(path):
@@ -12205,8 +12290,28 @@ class MainWindow(QtWidgets.QMainWindow):
                 if fileformat.type_for_path(path) in (
                     fileformat.PART, fileformat.ASSEMBLY)]
 
+    def _copies_at(self, event):
+        """Components on their way out of this window's assembly tree, and
+        the pixel of the view they are over; None for anything else."""
+        from .assembly_browser import COPIES
+        if self.in_part or self.assembly_ui.document is None \
+                or event.source() is not self.assembly_ui.browser \
+                or not event.mimeData().hasFormat(COPIES):
+            return None
+        at = self.viewport.mapFrom(self, event.position().toPoint())
+        if not self.viewport.rect().contains(at):
+            return None
+        ids = bytes(event.mimeData().data(COPIES)).decode("ascii")
+        return [int(i) for i in ids.split(",")], (at.x(), at.y())
+
     def dragEnterEvent(self, event) -> None:            # noqa: N802
-        if self._files_to_place(event.mimeData()):
+        from .assembly_browser import COPIES
+        if event.mimeData().hasFormat(COPIES):
+            # taken in everywhere, or the moves over the view never come
+            event.setDropAction(QtCore.Qt.CopyAction)
+            event.setAccepted(event.type() == QtCore.QEvent.DragEnter
+                              or self._copies_at(event) is not None)
+        elif self._files_to_place(event.mimeData()):
             event.setDropAction(QtCore.Qt.CopyAction)
             event.accept()
         else:
@@ -12215,6 +12320,13 @@ class MainWindow(QtWidgets.QMainWindow):
     dragMoveEvent = dragEnterEvent
 
     def dropEvent(self, event) -> None:                 # noqa: N802
+        copies = self._copies_at(event)
+        if copies is not None:
+            event.setDropAction(QtCore.Qt.CopyAction)
+            event.accept()
+            QtCore.QTimer.singleShot(
+                0, lambda: self.assembly_ui.copy_onto(*copies))
+            return
         paths = self._files_to_place(event.mimeData())
         if not paths:
             event.ignore()

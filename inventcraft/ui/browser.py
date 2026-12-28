@@ -23,8 +23,28 @@ ORIGIN_PLANES = (("XY Plane", "XY"), ("XZ Plane", "XZ"), ("YZ Plane", "YZ"))
 ORIGIN_AXES = (("X Axis", "X"), ("Y Axis", "Y"), ("Z Axis", "Z"))
 
 
+def add_drawing_actions(menu: QtWidgets.QMenu, doc, words: str, create,
+                        show) -> None:
+    """A drawing made from the document, and the one it has already."""
+    made = menu.addAction(icons.icon("doc_drawing", 16), words)
+    made.triggered.connect(lambda: create())
+    add_open_drawing(menu, getattr(doc, "path", "") or "", show)
+    menu.addSeparator()
+
+
+def add_open_drawing(menu: QtWidgets.QMenu, path: str, show) -> None:
+    from ..core.drawing import paired
+    there = bool(paired(path))
+    entry = menu.addAction(icons.icon("doc_drawing", 16), "Open Drawing")
+    entry.setEnabled(there)
+    entry.setToolTip("The drawing of the same name, in the same folder"
+                     if there else "There is no drawing of the same name in "
+                     "the same folder")
+    entry.triggered.connect(lambda: show())
+
+
 def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
-                     copy=None) -> None:
+                     copy=None, move=None) -> None:
     """icProperties and Open File Location, for a document or a component.
 
     The same two entries wherever a file is right-clicked in a tree: the
@@ -47,6 +67,18 @@ def add_file_actions(menu: QtWidgets.QMenu, doc, properties, location,
     where.setToolTip("Show the file in Explorer" if path
                      else "It has no file yet: save it first")
     where.triggered.connect(lambda: location())
+    if move is not None:
+        add_move_action(menu, path, move)
+
+
+def add_move_action(menu: QtWidgets.QMenu, path: str, move) -> None:
+    """The file's own name and folder, apart from the name in the tree."""
+    put = menu.addAction(icons.icon("rename", 16), "Rename or Move File...")
+    put.setEnabled(bool(path))
+    put.setToolTip("Give the file another name or folder; every file "
+                   "that uses it is kept working" if path
+                   else "It has no file yet: save it first")
+    put.triggered.connect(lambda: move())
 
 
 # Scroll the tree to the row the pointer lights in the view. Off for now
@@ -308,6 +340,9 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     # the part itself, from its node at the top of the tree
     properties_requested = QtCore.Signal()
     open_location_requested = QtCore.Signal()
+    create_drawing_requested = QtCore.Signal()
+    open_drawing_requested = QtCore.Signal()
+    move_file_requested = QtCore.Signal()
     copy_requested = QtCore.Signal()
 
     def __init__(self, parent=None) -> None:
@@ -1346,10 +1381,15 @@ class ModelBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                             and rolled < len(self._doc.features))
             drop.triggered.connect(self.delete_below_requested.emit)
         elif kind == "root":
+            add_drawing_actions(menu, self._doc,
+                                "Create Drawing from Part",
+                                self.create_drawing_requested.emit,
+                                self.open_drawing_requested.emit)
             add_file_actions(menu, self._doc,
                              self.properties_requested.emit,
                              self.open_location_requested.emit,
-                             self.copy_requested.emit)
+                             self.copy_requested.emit,
+                             self.move_file_requested.emit)
         else:
             return None
 

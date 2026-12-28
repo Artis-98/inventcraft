@@ -223,6 +223,9 @@ class Session:
             count = self._untitled.get(doc_type, 0) + 1
             self._untitled[doc_type] = count
             entry.untitled = count
+            # Part1, then Part2: a number is not used twice in a run, not
+            # even after its document is closed, as in Inventor
+            document.untitled = count
         self.documents.append(entry)
         return entry
 

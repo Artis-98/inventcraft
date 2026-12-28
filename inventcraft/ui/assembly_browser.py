@@ -35,6 +35,8 @@ BADGE = 16
 DOT = 14
 # whether a component shows: its dot is an eye, struck through, while not
 ROLE_HIDDEN = QtCore.Qt.UserRole + 7
+# components dragged out of the tree with Ctrl, to place more of them
+COPIES = "application/x-inventcraft-copies"
 
 
 def _paint_eye(painter, centre, colour, struck: bool) -> None:
@@ -200,6 +202,9 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     # 0 for the assembly itself, else the component's occurrence id
     properties_requested = QtCore.Signal(int)
     open_location_requested = QtCore.Signal(int)
+    create_drawing_requested = QtCore.Signal()
+    open_drawing_requested = QtCore.Signal()
+    move_file_requested = QtCore.Signal(int)
 
     constraint_selected = QtCore.Signal(int)
     constraint_activated = QtCore.Signal(int)        # double-click -> edit
@@ -292,6 +297,9 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         # So a feature in here can be renamed, deleted, suppressed and the
         # rest exactly as in the part's own tree (GitHub #39)
         self.part_menu = None
+        # fills in what a component's right click offers: the menu, the
+        # component and its row
+        self.component_menu = None
         # and its Delete and F2: a feature id, and a feature id plus name
         self.part_delete = None
         self.part_rename = None
@@ -1150,6 +1158,17 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                 item.setSelected(True)
         self.blockSignals(False)
 
+    def show_occurrence(self, occurrence_id: int) -> None:
+        """A component's row, selected and brought into sight."""
+        self.select_occurrences([occurrence_id])
+        item = self._find_tree_item(ROLE_KIND, ROLE_ID, "occurrence",
+                                    occurrence_id)
+        if item is not None:
+            if item.parent() is not None:
+                item.parent().setExpanded(True)
+            self.scrollToItem(
+                item, QtWidgets.QAbstractItemView.PositionAtCenter)
+
     def _selection_changed(self) -> None:
         occurrences = self.selected_occurrence_ids()
         if occurrences:
@@ -1421,6 +1440,14 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         item = self.eye_at(at) if left else None
         pencil = self.pencil_at(at) if left and item is None else None
         self._on_eye = item is not None or pencil is not None
+        self._copy_from = None
+        under = self.itemAt(at) if left and not self._on_eye \
+            and event.modifiers() == QtCore.Qt.ControlModifier else None
+        if under is not None and under.data(0, ROLE_KIND) == "occurrence":
+            # Ctrl and a click picks one more, as ever, but only once let
+            # go: Ctrl and a pull takes a copy to the view
+            self._copy_from = (at, int(under.data(0, ROLE_ID)))
+            return
         if pencil is not None:
             # once the click is over: the tree is made again by it
             oid = int(pencil.data(0, ROLE_ID))
@@ -1452,12 +1479,39 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                                  bool(item.data(0, ROLE_HIDDEN)))
 
     def mouseMoveEvent(self, event) -> None:            # noqa: N802
+        held = getattr(self, "_copy_from", None)
+        if held is not None:
+            if (event.position().toPoint() - held[0]).manhattanLength() \
+                    >= QtWidgets.QApplication.startDragDistance():
+                self._copy_from = None
+                self._drag_copies(held[1])
+            return
         if not getattr(self, "_on_eye", False):
             super().mouseMoveEvent(event)
+
+    def _drag_copies(self, oid: int) -> None:
+        """Take one, or all that are selected with it, to the view."""
+        picked = self.selected_occurrence_ids()
+        ids = [oid] + [i for i in picked if i != oid] \
+            if oid in picked else [oid]
+        mime = QtCore.QMimeData()
+        mime.setData(COPIES, ",".join(str(i) for i in ids).encode("ascii"))
+        drag = QtGui.QDrag(self)
+        drag.setMimeData(mime)
+        occurrence = self._doc.occurrence(oid) if self._doc else None
+        if occurrence is not None:
+            drag.setPixmap(icons.pixmap(self._icon_of(occurrence), 24, 1.0))
+        drag.exec(QtCore.Qt.CopyAction)
 
     def mouseReleaseEvent(self, event) -> None:         # noqa: N802
         if getattr(self, "_on_eye", False):
             self._on_eye = False
+            return
+        held, self._copy_from = getattr(self, "_copy_from", None), None
+        if held is not None:
+            item = self.itemAt(held[0])
+            if item is not None:
+                item.setSelected(not item.isSelected())
             return
         super().mouseReleaseEvent(event)
 
@@ -1709,166 +1763,12 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
                     self._frame_menu(menu, frame_oid, member_ids)
                     menu.addSeparator()
 
-            here = menu.addAction(icons.icon("edit_in_place", 16),
-                                  "Edit in Place")
-            here.setToolTip("Edit it here, where it sits in the assembly")
-            here.triggered.connect(
-                lambda: self.occurrence_activated.emit(oid))
-            # GitHub #35: the part on its own, in a tab of its own
-            open_tab = menu.addAction(icons.icon("open", 16),
-                                      "Open in New Tab")
-            open_tab.setToolTip("Open the file this component places in its "
-                                "own tab, or go to that tab if it is open")
-            open_tab.triggered.connect(lambda: self.open_requested.emit(oid))
-
-            if (occurrence.error or "").startswith("file not found"):
-                locate = menu.addAction(icons.icon("open", 16),
-                                        "Find Missing File...")
-                locate.setToolTip(
-                    "Show where this file is now; every other missing file "
-                    "from the same folder is found with it")
-                locate.triggered.connect(
-                    lambda: self.locate_requested.emit(oid))
-            replace = menu.addAction(icons.icon("replace", 16), "Replace...")
-            replace.setToolTip("Another file in its place, its constraints "
-                               "kept where the new part has the same faces "
-                               "or ports")
-            replace.triggered.connect(
-                lambda: self.replace_requested.emit(oid))
-            for what, label, tip in (
-                    ("fit", "Fit Automatically",
-                     "Into the closest free hole or onto the shaft its "
-                     "size"),
-                    ("place_patterned", "Place Patterned",
-                     "Put in one hole by its port: into every other hole "
-                     "like it"),
-                    ("stack", "Stack...", "Copies back to back")):
-                act = menu.addAction(label)
-                act.setToolTip(tip)
-                act.triggered.connect(
-                    lambda _c=False, w=what: self.action_requested.emit(w,
-                                                                        oid))
-            if str(occurrence.ref.path).lower().endswith(".icasm"):
-                flex = menu.addAction("Flexible...")
-                flex.setToolTip("Its own positions here: a representation, "
-                                "or its constraints' values")
-                flex.triggered.connect(
-                    lambda: self.action_requested.emit("flexible", oid))
-            from ..core import standard_parts
-            if standard_parts.spec_of(self._doc.component_path(occurrence)):
-                change = menu.addAction(icons.icon("change_size", 16),
-                                        "Change Size...")
-                change.setToolTip("Its size, and its length, from the "
-                                  "library again")
-                change.triggered.connect(
-                    lambda: self.change_size_requested.emit(oid))
-
-            from ..core import frames
-            path = self._doc.component_path(occurrence)
-            fd = frames.read_frame(path) if path and \
-                path.lower().endswith(".icasm") else None
-            if fd is not None and fd.members:
-                # the whole frame: every member of it
-                menu.addSeparator()
-                self._frame_menu(menu.addMenu(icons.icon("frame_assembly", 16),
-                                              "Frame Generator"),
-                                 oid, [m.id for m in fd.members])
-
-            from .browser import add_file_actions
-
-            class _Placed:
-                path = self._doc.component_path(occurrence) or ""
-
             if not item.isSelected():
                 self.clearSelection()
                 item.setSelected(True)
-            add_file_actions(
-                menu, _Placed,
-                lambda: self.properties_requested.emit(oid),
-                lambda: self.open_location_requested.emit(oid),
-                lambda: self.copy_requested.emit(oid))
-
-            menu.addSeparator()
-            ground = menu.addAction("Grounded")
-            ground.setCheckable(True)
-            ground.setChecked(occurrence.grounded)
-            ground.setToolTip("A grounded component never moves when the "
-                              "constraints are solved")
-            ground.triggered.connect(lambda: self.ground_toggled.emit(oid))
-
-            from ..core.adaptive import links_for
-            links = [link for link in links_for(self._doc, oid)
-                     if link.target == oid]
-            if links:
-                adaptive = menu.addAction("Adaptive")
-                adaptive.setCheckable(True)
-                adaptive.setChecked(any(link.adaptive for link in links))
-                adaptive.setToolTip(
-                    "Its sketches follow the edges they were projected from "
-                    "on other components. Off, they stay where they are.")
-                adaptive.triggered.connect(
-                    lambda: self.adaptive_toggled.emit(oid))
-
-            visible = menu.addAction("Visible")
-            visible.setCheckable(True)
-            visible.setChecked(occurrence.visible)
-            visible.triggered.connect(
-                lambda: self.visibility_toggled.emit(oid))
-
-            see_through = menu.addAction("Transparent")
-            see_through.setCheckable(True)
-            see_through.setChecked(occurrence.transparent)
-            see_through.setToolTip(
-                "Draw it see-through, to look at what is behind or inside it")
-            see_through.triggered.connect(
-                lambda: self.transparency_toggled.emit(oid))
-
-            if occurrence.weld:
-                size = menu.addAction("Edit Weld Size...")
-                size.triggered.connect(
-                    lambda: self.weld_size_requested.emit(oid))
-
-            layout_only = menu.addAction("Reference")
-            layout_only.setCheckable(True)
-            layout_only.setChecked(occurrence.reference)
-            layout_only.setToolTip(
-                "Here to lay things out by: left out of the parts list, the "
-                "weight and the clash check")
-            layout_only.triggered.connect(
-                lambda: self.reference_toggled.emit(oid))
-
-            from ..core.rigid import group_of
-            held = group_of(self._doc, oid)
-            together = menu.addAction("Release from Group" if held
-                                      else "Fix Together")
-            together.setToolTip(
-                "Several components moving as one: select them first")
-            together.triggered.connect(
-                lambda: self.together_requested.emit(oid))
-
-            isolate = menu.addAction("Isolate")
-            isolate.setToolTip("Hide everything except this component")
-            isolate.triggered.connect(lambda: self.isolate_requested.emit(oid))
-
-            for text, what in (("Animate Component...", "component"),
-                               ("Animate Fade...", "fade")):
-                animate = menu.addAction(icons.icon("st_" + what, 16), text)
-                animate.setToolTip("Put it on Studio's timeline")
-                animate.triggered.connect(
-                    lambda _c=False, w=what: self.action_requested.emit(
-                        "animate_" + w, oid))
-
-            suppress = menu.addAction(
-                icons.icon("suppress", 16),
-                "Unsuppress" if occurrence.suppressed else "Suppress")
-            suppress.triggered.connect(lambda: self.suppress_toggled.emit(oid))
-
-            menu.addSeparator()
-            self.add_rename_action(
-                menu, lambda: self._rename(oid, occurrence.label, item))
-            delete = menu.addAction(icons.icon("delete", 16), "Delete")
-            delete.triggered.connect(
-                lambda: self._delete_from_menu("occurrence", oid))
+            # the same list as on the component in the view
+            if self.component_menu is not None:
+                self.component_menu(menu, occurrence, item)
 
         elif kind == "constraint":
             cid = int(item.data(0, ROLE_ID))
@@ -1934,13 +1834,18 @@ class AssemblyBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
 
         else:
             if kind == "root":
-                from .browser import add_file_actions
+                from .browser import add_drawing_actions, add_file_actions
 
+                add_drawing_actions(menu, self._doc,
+                                    "Create Drawing from Assembly",
+                                    self.create_drawing_requested.emit,
+                                    self.open_drawing_requested.emit)
                 add_file_actions(
                     menu, self._doc,
                     lambda: self.properties_requested.emit(0),
                     lambda: self.open_location_requested.emit(0),
-                    lambda: self.copy_requested.emit(0))
+                    lambda: self.copy_requested.emit(0),
+                    lambda: self.move_file_requested.emit(0))
                 menu.addSeparator()
             place = menu.addAction(icons.icon("place", 16),
                                    "Place Component...")

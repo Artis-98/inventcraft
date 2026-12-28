@@ -406,6 +406,15 @@ def _know(root: str, path: str) -> None:
                             _rel(root, path): os.path.getmtime(path)})
 
 
+def forget(path: str) -> None:
+    """A file that went elsewhere: one by its name that comes from git
+    later is a new one, and not this one deleted here."""
+    root = root_of(path)
+    if root:
+        keep_local(root, known={n: t for n, t in _known(root).items()
+                                if n != _rel(root, path)})
+
+
 def before_save(path: str) -> bool:
     """A folder newer than the file about to be replaced, somebody else's
     work pulled while it was open, is packed first, so it ends up in

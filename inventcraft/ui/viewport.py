@@ -2195,8 +2195,11 @@ class Viewport(QtWidgets.QWidget):
     # ---------------------------------------------------------- camera work
 
     def zoom_selected(self):
+        return self.zoom_shapes(self.selected_shapes())
+
+    def zoom_shapes(self, shapes) -> bool:
+        """These brought to the middle of the view, near."""
         from OCP.Bnd import Bnd_Box
-        shapes = self.selected_shapes()
         if not shapes:
             return False
         box = Bnd_Box()
