@@ -1,6 +1,9 @@
 {
 "name": "中文（简体）",
 "strings": {
+"This drawing may be out of date. Saved after it: %s": "此工程图可能已过期。在其之后保存：%s",
+"May be out of date: %s": "可能已过期：%s",
+"Local Update - may be out of date: %s": "本地更新 - 可能已过期：%s",
 "Not found: %s. Drawn again, the views lose the lines of it.": "找不到：%s。重新绘制后，视图将失去它的线条。",
 "This drawing is out of date: %s": "此工程图已过期：%s",
 "Not found: %s. The drawing keeps the lines it has.": "找不到：%s。工程图保留现有线条。",

@@ -60,6 +60,8 @@ class OpenDocument:
     # as its own file tells, and those of them that are gone
     behind: List[str] = field(default_factory=list)
     lost: List[str] = field(default_factory=list)
+    # one from before 0.6.9 cannot tell: the files written after it
+    maybe: List[str] = field(default_factory=list)
 
     camera: Any = None
     # Navigation is per tab, independent of geometry undo and file contents.

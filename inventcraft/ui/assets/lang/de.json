@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"This drawing may be out of date. Saved after it: %s": "Diese Zeichnung ist vielleicht veraltet. Nach ihr gespeichert: %s",
+"May be out of date: %s": "Vielleicht veraltet: %s",
+"Local Update - may be out of date: %s": "Lokal aktualisieren - vielleicht veraltet: %s",
 "Not found: %s. Drawn again, the views lose the lines of it.": "Nicht gefunden: %s. Neu gezeichnet verlieren die Ansichten dessen Linien.",
 "This drawing is out of date: %s": "Diese Zeichnung ist veraltet: %s",
 "Not found: %s. The drawing keeps the lines it has.": "Nicht gefunden: %s. Die Zeichnung behält ihre jetzigen Linien.",

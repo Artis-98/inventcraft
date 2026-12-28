@@ -126,6 +126,7 @@ class DrawingController(QtCore.QObject):
         entry = session.by_document(doc) if session is not None else None
         if entry is not None:
             entry.behind, entry.lost = list(report.behind), list(report.lost)
+            entry.maybe = list(report.maybe)
             session.record_new_sources(entry)
         self.host.update_title()
 
@@ -2795,33 +2796,35 @@ class DrawingController(QtCore.QObject):
         self.host.update_title()
         return True
 
-    def behind(self) -> Tuple[List[str], List[str], List[str]]:
+    def behind(self) -> Tuple[List[str], List[str], List[str], List[str]]:
         """What the sheet does not show as it is: the files changed since
-        its lines were drawn, those not there any more, and the assemblies
-        with changes that are not saved."""
+        its lines were drawn, those not there any more, the assemblies
+        with changes that are not saved, and for one from before 0.6.9
+        what was written after it."""
         session = getattr(self.host, "session", None)
         entry = session.by_document(self.document) if session else None
         if entry is None:
-            return [], [], []
+            return [], [], [], []
         lost = self.generator.gone(self.document)
         names = [n for n in (self.host._behind_names(entry)
                              if session.is_stale(entry) else [])
                  if n not in lost]
-        return names, lost, session.unsaved_models(entry)
+        return (names, lost, session.unsaved_models(entry),
+                [n for n in entry.maybe if n not in names + lost])
 
     def may_go_out(self) -> bool:
         """Before the drawing is printed or written to a file: one that is
         out of date says so, and is updated, or goes out as it is."""
-        names, lost, unsaved = self.behind()
-        if not names and not lost and not unsaved:
+        found = self.behind()
+        if not any(found):
             return True
-        answer = self._ask_out_of_date(names, lost, unsaved)
+        answer = self._ask_out_of_date(*found)
         if answer == "update":
             self.host.local_update()
             self.refine_now()
         return bool(answer)
 
-    def _ask_out_of_date(self, names, lost, unsaved) -> str:
+    def _ask_out_of_date(self, names, lost, unsaved, maybe) -> str:
         """"update", "go on", or "" to leave it."""
         box = QtWidgets.QMessageBox(self.host)
         box.setIcon(QtWidgets.QMessageBox.Warning)
@@ -2830,6 +2833,9 @@ class DrawingController(QtCore.QObject):
         if names:
             say.append(i18n.tr("This drawing is out of date: %s")
                        % ", ".join(names))
+        if maybe:
+            say.append(i18n.tr("This drawing may be out of date. Saved after "
+                               "it: %s") % ", ".join(maybe))
         if lost:
             say.append(i18n.tr("Not found: %s. The drawing keeps the lines "
                                "it has.") % ", ".join(lost))
@@ -2838,7 +2844,7 @@ class DrawingController(QtCore.QObject):
                        % ", ".join(unsaved))
         box.setText("\n\n".join(say))
         update = None
-        if names and not lost:
+        if (names or maybe) and not lost:
             update = box.addButton("Update", QtWidgets.QMessageBox.AcceptRole)
         go_on = box.addButton("Go on", QtWidgets.QMessageBox.ActionRole)
         cancel = box.addButton(QtWidgets.QMessageBox.Cancel)

@@ -1840,10 +1840,13 @@ def _refreshed(entry: Entry) -> Tuple[int, List[str]]:
         # drawn again it would lose them without anybody having said so
         warnings.append("out of date: %s not found, so the views keep the "
                         "lines they had" % ", ".join(report.lost))
-    elif report.stale:
+    elif report.stale or report.maybe:
+        # one from before 0.6.9 cannot tell what it was drawn from
+        old = [v for s in entry.document.live_sheets() for v in s.views
+               if v.stale or getattr(v, "may_be_old", False)]
         entry.document.modified = True
         _rebuild(entry, force=True)
-        drawn = len(report.stale)
+        drawn = len(old)
     d = entry.document
     shown = set()
     for path in generator(entry)._model_paths(d, d.base_dir):

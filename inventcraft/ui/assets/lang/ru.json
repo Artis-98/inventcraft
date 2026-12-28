@@ -1,6 +1,9 @@
 {
 "name": "Русский",
 "strings": {
+"This drawing may be out of date. Saved after it: %s": "Этот чертёж, возможно, устарел. Сохранено после него: %s",
+"May be out of date: %s": "Возможно, устарело: %s",
+"Local Update - may be out of date: %s": "Локальное обновление - возможно, устарело: %s",
 "Not found: %s. Drawn again, the views lose the lines of it.": "Не найдено: %s. При перерисовке его линии исчезнут с видов.",
 "This drawing is out of date: %s": "Этот чертёж устарел: %s",
 "Not found: %s. The drawing keeps the lines it has.": "Не найдено: %s. На чертеже остаются прежние линии.",
