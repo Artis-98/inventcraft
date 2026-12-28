@@ -7675,7 +7675,11 @@ class MainWindow(QtWidgets.QMainWindow):
         could put a dialog off the edge of the screen, where it is as good
         as lost.
         """
-        size = dialog.sizeHint()
+        # as wide as it will be: what it asks for before it is shown can be
+        # less than the width it always has
+        dialog.ensurePolished()
+        dialog.adjustSize()
+        size = dialog.geometry().size()     # some have a field called size
         view = self.viewport
         spot = view.mapToGlobal(QtCore.QPoint(
             max(0, view.width() - size.width() - 24), 18))
