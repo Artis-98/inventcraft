@@ -276,13 +276,14 @@ def model_properties(path: str, shape: Optional[TopoDS_Shape],
 
 def files_now(path: str, unsaved=()) -> List[List[str]]:
     """What a model is made of as its files stand: the name of each, and
-    what it holds.  An assembly is not written when a part in it is.  By
+    what it holds, nothing for one it places that is not there.  An assembly is not written when a part in it is.  By
     name and not by folder, so a project copied somewhere else is still
     what was drawn.  ``unsaved`` are files drawn as their tabs have them,
     which is not what they hold."""
-    from .parts import files_under
-    return sorted([os.path.basename(p), _held_by(p, unsaved)]
-                  for p in [path] + files_under(path))
+    from .parts import placed_under
+    return sorted([name, _held_by(where, unsaved) if where else ""]
+                  for name, where in
+                  [(os.path.basename(path), path)] + placed_under(path))
 
 
 def _held_by(path: str, unsaved=()) -> str:
@@ -302,19 +303,19 @@ def files_key(path: str, base: str) -> str:
 
 def files_since(known: str, now: List[List[str]]
                 ) -> Tuple[List[str], List[str]]:
-    """The names of the files that are not as they were, and of those that
-    are not there any more; nothing for a drawing from before this was
-    kept."""
+    """The names of the files that are not as they were, and of those the
+    model still places that are not there any more; nothing for a drawing
+    from before this was kept.  One it does not place now was taken out or
+    replaced, which changed the assembly that placed it."""
     try:
         was = [list(row) for row in json.loads(known)] if known else None
     except ValueError:
         was = None
     if was is None:
         return [], []
-    names = {row[0] for row in now if row[1]}
-    lost = sorted({row[0] for row in was if row[1]} - names)
-    changed = sorted({row[0] for row in was if row not in now}
-                     | {row[0] for row in now if row not in was})
+    there = {row[0] for row in was if row[1]}
+    changed = sorted({row[0] for row in now if row not in was})
+    lost = sorted({row[0] for row in now if not row[1]} & there)
     return changed, lost
 
 
