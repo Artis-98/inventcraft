@@ -2760,6 +2760,10 @@ class HoleDialog(FeatureDialog):
                 % (n, "" if n == 1 else "s")
                 + (" Click another face to move it." if self._placing()
                    else ""))
+        # a longer text takes a line more: the window has its height already
+        label = self.centres_label
+        if label.isVisible():
+            label.setMinimumHeight(label.heightForWidth(label.width()))
         vp.redraw()
 
     def preview(self):

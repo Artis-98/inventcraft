@@ -68,6 +68,14 @@ for name in ("hole", "fillet", "chamfer", "extrude", "shell"):
     right = view.mapToGlobal(QtCore.QPoint(view.width(), 0)).x()
     check(name, d is not None and d.frameGeometry().right() <= right,
           (d and d.frameGeometry().getRect(), right))
+    if name == "hole":
+        d.place_on(kernel.faces(doc.shape)[-1])
+        pump()
+        label = d.centres_label
+        check("what it says about the holes is not cut", label.minimumHeight()
+              >= label.heightForWidth(label.width()),
+              (label.height(), label.heightForWidth(label.width()),
+               label.text()))
     if d is not None:
         d.close()
         pump()
