@@ -87,7 +87,7 @@ def _seams(shape) -> List[Any]:
 def _facts(edge) -> Dict[str, Any]:
     curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
     kind = curve.GetType()
-    facts = {"kind": kind, "box": kernel.bounding_box(edge),
+    facts = {"kind": kind, "box": kernel.exact_bounding_box(edge),
              "centre": kernel.shape_centre(edge),
              "length": kernel.edge_length(edge), "dir": None}
     if kind == GeomAbs_CurveType.GeomAbs_Line:
@@ -180,7 +180,10 @@ def edges(shape, where: Any, value=None) -> List[Any]:
     if where in ("all", None, True):
         return pool
     queries = where if isinstance(where, list) else [where]
-    box = kernel.bounding_box(shape)
+    # A display mesh pads the bounds by its deflection. Match geometric
+    # extremes before and after the part has been displayed.
+    box = (kernel.exact_bounding_box(shape) if any("at" in q for q in queries)
+           else kernel.bounding_box(shape))
     tol = 1e-4 * max(1.0, max(box[3] - box[0], box[4] - box[1],
                               box[5] - box[2]))
     found: List[Any] = []

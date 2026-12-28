@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
-from . import kernel, provenance
+from . import faceedit, kernel, provenance
 from .kernel import KernelError
 from .naming import RefSet, ShapeRef
 from .params import ExpressionError, evaluate
@@ -873,6 +873,26 @@ def adopt_sketch_sources(sketch, sketches) -> int:
             record.source = found
             tied += 1
     return tied
+
+
+def cast_unseen(sketch, edge, source):
+    """An edge of the model for a dimension to run to: its shadow on the
+    sketch, kept out of sight and apart from what is drawn.  The entity's
+    id, or None for an edge that is not one line, circle or arc there."""
+    cast = kernel.project_to_plane(edge, sketch.plane)
+    if len(cast) != 1 or cast[0][0] not in ("line", "circle", "arc"):
+        return None
+    kind, data = cast[0]
+    if kind == "line":
+        eid = sketch.add_line(data[0], data[1], construction=True, weld=False)
+    elif kind == "circle":
+        eid = sketch.add_circle(data[0], data[1], construction=True)
+    else:
+        eid = sketch.add_arc(*data, construction=True)
+    for pid in sketch.entities[eid].points:
+        sketch.points[pid].fixed = True
+    sketch.add_projection(source, [eid], True).unseen = True
+    return eid
 
 
 def cast_onto(sketch, shape, construction: bool = False, source=None):
@@ -5523,7 +5543,7 @@ class PatternFeature(Feature):
 
 @dataclass
 class MoveFeature(Feature):
-    """Translate / rotate the whole body."""
+    """Translate or rotate the picked bodies, or all bodies if none picked."""
 
     type_name: str = "move"
     icon: str = "move"
@@ -5549,7 +5569,16 @@ class MoveFeature(Feature):
                ("ucs", "A UCS, and turned square to it"))
 
     def build(self, ctx: BuildContext) -> None:
-        body = ctx.require_shape(self.name)
+        live = ctx.live
+        if self.solids:
+            wanted = set(self.solids)
+            live = [b for b in live if b.name in wanted]
+            missing = wanted.difference(b.name for b in live)
+            if missing:
+                raise FeatureError("%s: the solid %s no longer exists"
+                                   % (self.name, min(missing)))
+        if not live:
+            raise FeatureError("%s needs an existing body" % self.name)
         d = [ctx.evaluate(v, self.name) for v in (self.dx, self.dy, self.dz)]
         r = [ctx.evaluate(v, self.name) for v in (self.rx, self.ry, self.rz)]
         shift = frame = None
@@ -5561,8 +5590,8 @@ class MoveFeature(Feature):
                                    % self.name)
         elif self.origin:
             x0, y0, z0, x1, y1, z1 = kernel.bounding_box(
-                kernel.compound([s.shape for s in ctx.live])
-                if len(ctx.live) > 1 else body)
+                kernel.compound([s.shape for s in live])
+                if len(live) > 1 else live[0].shape)
             at = {"bottom": ((x0 + x1) / 2, (y0 + y1) / 2, z0),
                   "centre": ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
                   "corner": (x0, y0, z0)}.get(self.origin)
@@ -5592,13 +5621,8 @@ class MoveFeature(Feature):
                 shape = kernel.translate(shape, d)
             return shape
 
-        live = ctx.live
-        if len(live) > 1:
-            # every solid moves, and each stays a solid of its own
-            for solid in live:
-                solid.shape = moved(solid.shape)
-            return
-        ctx.shape = moved(body)
+        for solid in live:
+            solid.shape = moved(solid.shape)
 
     def summary(self) -> str:
         if self.origin:
@@ -5648,6 +5672,9 @@ class DirectEditFeature(Feature):
     axis: str = "Z"
     angle: str = "0"
     distance: str = "1"
+    # the faces round them follow; False in a file from before they did,
+    # which keeps the shape it was saved with
+    follow: bool = True
 
     def build(self, ctx: BuildContext) -> None:
         body = ctx.require_shape(self.name)
@@ -5684,6 +5711,8 @@ class DirectEditFeature(Feature):
 
     def _edit(self, ctx, shape, faces):
         if self.mode == "delete":
+            if self.follow:
+                return faceedit.delete(shape, faces)
             return kernel.remove_faces(shape, faces)
         if self.mode == "rotate":
             angle = ctx.evaluate(self.angle, "%s angle" % self.name)
@@ -5692,6 +5721,8 @@ class DirectEditFeature(Feature):
             centre = kernel.shape_centre(kernel.compound(faces))
             axis = {"X": (1, 0, 0), "Y": (0, 1, 0)}.get(self.axis,
                                                          (0, 0, 1))
+            if self.follow:
+                return faceedit.turn(shape, faces, centre, axis, angle)
             return kernel.move_faces(
                 shape, faces,
                 lambda piece: kernel.rotate(piece, centre, axis, angle))
@@ -5699,6 +5730,8 @@ class DirectEditFeature(Feature):
                 for v in (self.dx, self.dy, self.dz)]
         if all(abs(v) < 1e-12 for v in move):
             return shape
+        if self.follow:
+            return faceedit.move(shape, faces, move)
         try:
             return kernel.move_faces(
                 shape, faces, lambda piece: kernel.translate(piece, move))
@@ -5722,9 +5755,10 @@ class DirectEditFeature(Feature):
         return {"mode": self.mode, "refs": self.refs.to_list(),
                 "dx": self.dx, "dy": self.dy, "dz": self.dz,
                 "axis": self.axis, "angle": self.angle,
-                "distance": self.distance}
+                "distance": self.distance, "follow": self.follow}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
+        self.follow = bool(data.get("follow", False))
         self.mode = data.get("mode") if data.get("mode") in (
             "move", "rotate", "size", "delete") else "move"
         self.refs = RefSet.from_list(data.get("refs", []))

@@ -2686,6 +2686,50 @@ def sketch_regions(sketch: Sketch) -> List[Dict[str, Any]]:
     return out
 
 
+def outline_regions(regions: Sequence[Dict[str, Any]], sketch: Sketch
+                    ) -> List[Dict[str, Any]]:
+    """The regions a sketch means when nothing more is said: each closed
+    outline less the outlines inside it, and an outline inside one of those
+    again, as SolidWorks takes a sketch.  [] where that is not clear, with
+    regions side by side, parted by a line or by outlines that cross."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepTools import BRepTools
+    from OCP.TopAbs import TopAbs_IN
+    if not regions or len(regions) > 200:
+        return []
+    if len(regions) == 1:
+        return list(regions)
+    filled = []
+    for region in regions:
+        face = region["face"]
+        if face.ShapeType() != TopAbs_FACE:
+            filled.append((region, None, 0.0))          # a text
+            continue
+        whole = BRepBuilderAPI_MakeFace(
+            BRepTools.OuterWire_s(TopoDS.Face_s(face)), True)
+        if not whole.IsDone():
+            return []
+        filled.append((region, whole.Face(), face_area(whole.Face())))
+    out = []
+    for region, _face, size in filled:
+        at = pnt(sketch.plane.to_3d(*region["centre"]))
+        # a ring is round what is in it: only what is bigger can hold it
+        depth = sum(
+            1 for other, face, area in filled
+            if other is not region and face is not None and area > size
+            and BRepClass_FaceClassifier(face, at, 1e-7).State() == TopAbs_IN)
+        if depth % 2 == 0:
+            out.append(region)
+    seen: set = set()
+    for region in out:
+        bounds = set(region_bounds(region["face"], sketch))
+        if bounds & seen:
+            return []
+        seen |= bounds
+    return out
+
+
 def region_bounds(face: TopoDS_Shape, sketch: Sketch) -> Tuple[int, ...]:
     """Which of the sketch's curves a region's outline runs along, by id.
 
@@ -4375,6 +4419,7 @@ def offset_faces(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
 def offset_faces_h(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
                    distance: float) -> Tuple[TopoDS_Shape, "History"]:
     """``offset_faces``, and what became of every face."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
     from OCP.GeomAbs import GeomAbs_Intersection
 
@@ -4387,6 +4432,13 @@ def offset_faces_h(shape: TopoDS_Shape, faces: Sequence[TopoDS_Shape],
     if not maker.IsDone():
         raise KernelError("those faces cannot be moved that far")
     made = _solid_of(maker.Shape())
+    if not explore(made, TopAbs_SOLID):
+        # what comes back is the skin alone: a closed one is a solid still
+        shells = explore(made, TopAbs_SHELL)
+        if len(shells) == 1 and BRep_Tool.IsClosed_s(shells[0]):
+            whole = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(shells[0]))
+            if whole.IsDone():
+                made = whole.Solid()
     out = check(made, "Direct Edit")
 
     def image(face):

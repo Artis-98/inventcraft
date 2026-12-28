@@ -35,6 +35,17 @@ def _screen(hex_colour: str) -> str:
         int(round(v * 255)) for v in _linear(hex_colour))
 
 
+def shown(colour: str) -> str:
+    """One of the 3D view's colours as the view shows it, for the same
+    colour in a panel."""
+    out = []
+    for i in (1, 3, 5):
+        v = int(colour[i:i + 2], 16) / 255.0
+        out.append(v * 12.92 if v <= 0.0031308
+                   else 1.055 * v ** (1 / 2.4) - 0.055)
+    return "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in out)
+
+
 # InventCraft's own scheme: white chrome, dark text, and the beaver's amber
 # for whatever is picked, checked or in focus.  The 3D view is a white to
 # cool grey wash, as Inventor's light one, so a sketch is drawn in dark
@@ -154,22 +165,25 @@ DARK = {
     "error": "#e05561",
     "warn": "#e0a355",
     "ok": "#69c26b",
-    "sketch_line": "#e8ecef",
-    "sketch_free": "#9a8cf2",
-    "sketch_construction": "#8a93a0",
-    "sketch_projected": "#e9c15a",
+    # as Inventor's dark scheme shows them, over the backdrop and over a
+    # grey part alike: typed in plain they came out pastel, and a sketch
+    # on a face was hard to see
+    "sketch_line": "#ffffff",
+    "sketch_free": _screen("#a766ff"),
+    "sketch_construction": "#ffffff",
+    "sketch_projected": _screen("#e9e900"),
     "sketch_ground": "#67d08a",
     "sketch_axis": "#aeb7c2",
-    "sketch_dim": "#78c8a0",
-    "sketch_selected": "#ffcf4d",
+    "sketch_dim": _screen("#00b92f"),
+    "sketch_selected": _screen("#ffcc00"),
     "sketch_hover": "#4ee08a",
     "sketch_picked": "#2f7fd6",
-    "sketch_drag": "#ffcf4d",
+    "sketch_drag": _screen("#ffcc00"),
     "sketch_magnet": "#4ee08a",
     "sketch_fixed": "#67b96a",
-    "sketch_preview": "#aebbc9",
-    "sketch_reference": "#7f8894",
-    "sketch_reference_dim": "#95a0ad",
+    "sketch_preview": "#ffffff",
+    "sketch_reference": _screen("#7f8894"),
+    "sketch_reference_dim": _screen("#7f8894"),
     "annotation": "#ffcf4d",
     "axis_label": "#c8d0da",
     "cube_box": "#e4e7eb",

@@ -181,8 +181,9 @@ def cuts(sketch, eid) -> List[Tuple[float, int]]:
     found: List[Tuple[float, int]] = []
     closed = ent.kind == "circle"
     length = _length(sketch, eid)
+    unseen = sketch.unseen()[0]
     for other in sketch.entities:
-        if other == eid:
+        if other == eid or other in unseen:
             continue
         for p in crossings(sketch, eid, other):
             t = _param(sketch, eid, p)
@@ -206,8 +207,9 @@ def limits(sketch, eid) -> List[Tuple[float, int]]:
     ent = sketch.entities[eid]
     length = _length(sketch, eid)
     margin = EPS / max(length, EPS)
+    unseen = sketch.unseen()[0]
     for other, it in sketch.entities.items():
-        if other == eid or it.kind != "line":
+        if other == eid or other in unseen or it.kind != "line":
             continue
         ahead = run_on(sketch, _line(sketch, other))
         if ent.kind == "line":

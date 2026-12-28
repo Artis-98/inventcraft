@@ -96,11 +96,13 @@ class TypeTabs(QtWidgets.QTabWidget):
                 b.clicked.connect(lambda _=False, k=key: self.chosen.emit(k))
                 self.group.addButton(b)
                 self.buttons[key] = b
-                b.setHidden(key in SPARE)
                 if key in SPARE:                # below, for when it is shown
                     grid.addWidget(b, rows + i - offered, 0)
                 else:
                     grid.addWidget(b, i % rows, i // rows)
+                # in its place first: a button shown before it has one is a
+                # window of its own, flashed up on the screen
+                b.setHidden(key in SPARE)
             grid.setRowStretch(rows + len(mine) - offered, 1)
             grid.setColumnStretch(0, 1)
             grid.setColumnStretch(1, 1)

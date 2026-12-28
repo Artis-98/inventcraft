@@ -60,6 +60,29 @@ check("arrows at the body's middle", tri is not None and tri.origin
 vp = win.viewport
 length = tri._length()
 mid = tuple(tri.origin[i] + tri.axes[0][i] * length * 0.6 for i in range(3))
+# an arrow that goes along with what it moves, as every dialog's does: the
+# pointer held still must keep reading the same
+from inventcraft.ui.triad import Triad                              # noqa: E402
+
+heard = []
+
+
+def along(_kind, _index, amount):
+    heard.append(amount)
+    rider.place((0.0, 0.0, amount))
+
+
+rider = Triad(vp, along)
+rider.place((0.0, 0.0, 0.0))
+held = rider._grab_at(*vp.project((0.0, 0.0, rider._length() / 2)))
+there = vp.project((0.0, 0.0, rider._length() * 0.9))
+for _ in range(4):
+    held.move(*there)
+rider.close()
+check("an arrow that moves with the part reads the same for the same place",
+      len(heard) == 4 and max(heard) - min(heard) < 1e-6
+      and heard[0] > 1.0, heard)
+
 grab = vp.grabber(*vp.project(mid))
 check("the X arrow grabbed", grab is not None and grab.kind == "move"
       and grab.index == 0)

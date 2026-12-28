@@ -544,6 +544,7 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.addWidget(self.stack, 1)
         layout.addWidget(self.doc_tabs, 0)
         self.setCentralWidget(centre)
+        self.setAcceptDrops(True)       # parts, from the Explorer
 
         self.doc_tabs.document_selected.connect(self._tab_selected)
         self.doc_tabs.close_requested.connect(self.close_key)
@@ -907,6 +908,7 @@ class MainWindow(QtWidgets.QMainWindow):
             split.chosen.connect(self._tool_button)
             for key in split.keys:
                 self.tool_buttons[key] = split
+            split.remember_as("sketch/last_%s" % split.keys[0])
 
         # Rectangle, slot and polygon share one button with a drop-down, the
         # way Inventor groups them.  The button remembers the variant last
@@ -915,6 +917,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                            "Rectangles, slots and polygons",
                                            brief=True)
         self.rect_button.chosen.connect(self.set_sketch_tool)
+        self.rect_button.remember_as("sketch/last_rect")
         for key in self.rect_button.keys:
             self.tool_buttons[key] = self.rect_button
 
@@ -976,25 +979,41 @@ class MainWindow(QtWidgets.QMainWindow):
         btn.clicked.connect(lambda _=False: self._tool_button("dimension"))
         self.tool_buttons["dimension"] = btn
 
-        for key, icon_name, label in (
+        self.constraint_buttons: Dict[str, QtWidgets.QToolButton] = {}
+        for key, icon_name, label, tip in (
                 # Inventor's grid, read down its columns, Midpoint where
                 # it has Smooth
-                ("coincident", "c_coincident", "Coincident"),
-                ("parallel", "c_parallel", "Parallel"),
-                ("tangent", "c_tangent", "Tangent"),
-                ("collinear", "c_collinear", "Collinear"),
-                ("perpendicular", "c_perpendicular", "Perpendicular"),
-                ("midpoint", "c_midpoint", "Midpoint"),
-                ("concentric", "c_concentric", "Concentric"),
-                ("horizontal", "c_horizontal", "Horizontal"),
-                ("symmetric", "c_symmetric", "Symmetric"),
-                ("ground", "c_fix", "Fix"),
-                ("vertical", "c_vertical", "Vertical"),
-                ("equal", "c_equal", "Equal"),
-                ("point_on", "c_pointon", "Point On")):
-            b = panel.add_small(icon_name, label)
+                ("coincident", "c_coincident", "Coincident",
+                 "Coincident: joins two points, or puts a point on a line or a curve"),
+                ("parallel", "c_parallel", "Parallel",
+                 "Parallel: makes lines run the same way"),
+                ("tangent", "c_tangent", "Tangent",
+                 "Tangent: makes a curve touch a line or another curve smoothly"),
+                ("collinear", "c_collinear", "Collinear",
+                 "Collinear: puts lines on one straight line"),
+                ("perpendicular", "c_perpendicular", "Perpendicular",
+                 "Perpendicular: sets two lines at right angles"),
+                ("midpoint", "c_midpoint", "Midpoint",
+                 "Midpoint: holds a point at the middle of a line"),
+                ("concentric", "c_concentric", "Concentric",
+                 "Concentric: gives circles and arcs one centre"),
+                ("horizontal", "c_horizontal", "Horizontal",
+                 "Horizontal (-): levels lines, or two points with each other"),
+                ("symmetric", "c_symmetric", "Symmetric",
+                 "Symmetric: mirrors two points, lines or circles about a line"),
+                ("ground", "c_fix", "Fix",
+                 "Fix: holds geometry where it stands in the sketch"),
+                ("vertical", "c_vertical", "Vertical",
+                 "Vertical (I): makes lines upright, or sets two points one above the other"),
+                ("equal", "c_equal", "Equal",
+                 "Equal (=): gives lines the same length, and circles and arcs the same radius"),
+                ("point_on", "c_pointon", "Point On",
+                 "Point On: holds a point on a line or a curve")):
+            b = panel.add_small(icon_name, label, tip)
             # works either way round: pick geometry first, or the constraint
-            b.clicked.connect(lambda _=False, k=key: self.editor.start_constraint(k))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=key: self._constraint_button(k))
+            self.constraint_buttons[key] = b
 
         panel.add_small("sk_check", "Check Profile",
                         "Find open ends and preview joins before adding constraints"
@@ -2941,11 +2960,15 @@ class MainWindow(QtWidgets.QMainWindow):
     def _component_document(self, occurrence_id: int):
         """The part document behind a component, opened for editing.
 
-        Loaded from disk rather than from the shape cache, because setting
-        a material has to be saved back into the part's own file: that is
-        where it belongs, and it is what makes every other assembly using
-        the part agree about what it is made of.
+        One open in a tab, or in place, is that document: a second copy,
+        saved, would leave the tab with the old material, and the tab's
+        next save would put it back.  Otherwise loaded from disk rather
+        than from the shape cache, because setting a material has to be
+        saved back into the part's own file: that is where it belongs, and
+        it is what makes every other assembly using the part agree about
+        what it is made of.
         """
+        self._component_docs.pop(occurrence_id, None)
         doc = self.assembly
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None:
@@ -2953,11 +2976,12 @@ class MainWindow(QtWidgets.QMainWindow):
         path = occurrence.ref.resolve(doc.base_dir) if doc.base_dir else None
         if path is None or not os.path.exists(path):
             return None
-        # an open tab wins, so editing it in two places cannot disagree
-        entry = self.session.entry_for_path(path) \
-            if hasattr(self.session, "entry_for_path") else None
-        if entry is not None and getattr(entry, "document", None) is not None:
-            return entry.document
+        live = self._live_document(path)
+        # a copy left from an edit in place, all of it saved, is no more
+        # than the file, and nothing would save it again: then the file
+        if live is not None and (getattr(live, "modified", False)
+                                 or self.session.by_path(path) is not None):
+            return live
         try:
             from ..core.assembly import open_any
 
@@ -2981,6 +3005,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.status_message.setText("Could not save %s: %s"
                                         % (os.path.basename(path), exc))
             return
+        self._let_go_in_place(path)         # which has the old one still
         if self.assembly is not None:
             self.assembly.library.forget(path)
             if rebuild:
@@ -3114,7 +3139,28 @@ class MainWindow(QtWidgets.QMainWindow):
         if targets is None:
             picked = self.assembly_ui.selected_occurrences()
             targets = [(picked[0], None)] if picked else []
-        saving = [oid for oid, _document in targets if oid is not None]
+        for _oid, document in targets:
+            # open in a tab: changed there, and saved with the rest of the
+            # work in it.  This assembly has it already, so it is behind on
+            # nothing it was not behind on before
+            entry = self.session.by_document(document) \
+                if document is not None else None
+            if entry is not None:
+                level = entry.published == entry.revision
+                if entry.note_change() and level:
+                    entry.publish()
+                    here = self.session.active
+                    if here is not None:
+                        here.sources[os.path.normcase(entry.path)] = \
+                            entry.published
+            elif document is not None and self.assembly is not None \
+                    and any(held is document
+                            for held in self._in_place_docs.values()):
+                # still to be saved from an edit in place: it goes with
+                # the assembly, which has to ask before it is closed
+                self.assembly.modified = True
+        saving = [oid for oid, _document in targets
+                  if oid in self._component_docs]
         for i, oid in enumerate(saving):
             # the assembly is rebuilt once, after the last of them
             self._save_component_material(oid, rebuild=i == len(saving) - 1)
@@ -3460,15 +3506,17 @@ class MainWindow(QtWidgets.QMainWindow):
             "hole": lambda: self.new_feature(HoleFeature),
             "fillet": lambda: self.new_feature(FilletFeature),
             "press_pull": self.press_pull,
-            "line": lambda: self.set_sketch_tool("line"),
+            "line": lambda: self._last_tool(self.line_button),
             # the same keys mean the assembly commands while an assembly is
             # open, which is how Inventor's contextual shortcuts read
             "circle": lambda: (self.assembly_ui.constrain(MATE)
                                if self.in_assembly
-                               else self.set_sketch_tool("circle")),
-            "arc": lambda: self.set_sketch_tool("arc"),
-            "rectangle": lambda: self.set_sketch_tool("rect"),
+                               else self._last_tool(self.circle_button)),
+            "arc": lambda: self._last_tool(self.arc_button),
+            "rectangle": lambda: self._last_tool(self.rect_button),
             "dimension": lambda: self.set_sketch_tool("dimension"),
+            "show_constraints": lambda: self._show_constraints(True),
+            "hide_constraints": lambda: self._show_constraints(False),
             "place": self._place_shortcut,
             "joint": lambda: (self.assembly_ui.joint() if self.in_assembly
                               else None),
@@ -3610,6 +3658,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor.changed.connect(self._on_sketch_changed)
         self.editor.status_changed.connect(self._show_sketch_status)
         self.editor.hint_changed.connect(self.ribbon.set_hint)
+        self.editor.constraint_armed.connect(
+            lambda _kind: self._sync_tool_buttons())
         self.editor.tool_finished.connect(self._sync_tool_buttons)
         self.editor.tool_changed.connect(
             lambda _tool: self._sync_tool_buttons())
@@ -4013,6 +4063,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # a part being edited in another tab is what this should place,
             # once Local Update has let it through
             document.library.provider = self._shape_provider
+            document.library.live = self._live_document
         if hasattr(document, "part_opener"):
             # adaptive sketches move lines in the parts edited in place
             document.part_opener = self._in_place_document
@@ -5124,7 +5175,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
 
         try:
-            document = Document.load(path)
+            document = self._kept_in_place(path) or Document.load(path)
         except fileformat.FileFormatError as exc:
             QtWidgets.QMessageBox.critical(self, "Cannot open", str(exc))
             return False
@@ -5148,7 +5199,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def open_assembly(self, path: str) -> bool:
         """Open an .icasm, reporting broken links rather than hiding them."""
         try:
-            document = AssemblyDocument.load(path)
+            document = self._kept_in_place(path) or AssemblyDocument.load(path)
         except fileformat.FileFormatError as exc:
             QtWidgets.QMessageBox.critical(self, "Cannot open", str(exc))
             return False
@@ -5294,6 +5345,11 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Save failed", str(exc))
             return False
+        if hasattr(document, "held_stamp"):
+            # an assembly holds this one too: the file is this window's own
+            # work, not something written somewhere else
+            document.held_stamp = self._stamp(written)
+            self._saved_under(document, written)
         also = (self._save_components()
                 if isinstance(document, AssemblyDocument) else [])
         self._update_title()
@@ -5348,6 +5404,11 @@ class MainWindow(QtWidgets.QMainWindow):
         dependents = self.session.dependents_of(entry)
         was_active = self.session.active is entry
         self.session.remove(entry)
+        # what an assembly held of it goes with the tab: saved, it is in the
+        # file, and discarded, it is not to come back from here
+        for key, held in list(self._in_place_docs.items()):
+            if held is entry.document:
+                del self._in_place_docs[key]
         self.recovery.settled()
         # the copy a worker kept of it, to rebuild only what changed
         helpers = workers.pool() if workers.ENABLED else None
@@ -5452,6 +5513,7 @@ class MainWindow(QtWidgets.QMainWindow):
         library = getattr(entry.document, "library", None)
         if on_disk and library is not None:
             for path in on_disk:
+                self._let_go_in_place(path)
                 library.forget(path)
                 for holder in entry.holders_of(path):
                     library.forget(holder)
@@ -8464,6 +8526,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # the part as it stands under the sketch: its corners and edge
         # middles are places to snap to
         self.editor.set_model_shape(self.document.shape)
+        self.editor.edge_dimensions = True
         # the part keeps the pictures a sketch traces over
         self.editor.image_store = self.document.images
         self.editor.image_adder = self.document.add_image
@@ -8773,6 +8836,27 @@ class MainWindow(QtWidgets.QMainWindow):
             self.editor.set_tool(tool)
         self._sync_tool_buttons()
 
+    def _last_tool(self, button) -> None:
+        """A tool's key: the plain one, or where Application Options says
+        so the variant its button shows, the one last used.  Slots,
+        polygons and splines share a button and are not the key's: with
+        one of those in front it is the last rectangle or line."""
+        from ..core import prefs as user_prefs
+        kind = button.keys[0]
+        if not user_prefs.prefs().keys_last_variant:
+            self.set_sketch_tool(kind)
+            return
+        self.set_sketch_tool(next(
+            (key for key in button.used if key.split("_")[0].rstrip("3")
+             == kind), kind))
+
+    def _show_constraints(self, on: bool) -> None:
+        if not self.editor.active:
+            return
+        self.all_constraints_btn.setChecked(on)
+        if not on:
+            self.editor.hide_constraints()
+
     def _swap_driven(self) -> None:
         ed = self.editor
         s = ed.sketch
@@ -8803,7 +8887,19 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.set_sketch_tool(tool)
 
+    def _constraint_button(self, kind: str) -> None:
+        """A constraint's button: lit while it is the one being put on, and
+        clicked again it is let go, as a tool's (GitHub #61)."""
+        if self.editor.active and self.editor._pending_constraint == kind:
+            self.editor.escape()
+        else:
+            self.editor.start_constraint(kind)
+        self._sync_tool_buttons()
+
     def _sync_tool_buttons(self) -> None:
+        armed = self.editor._pending_constraint if self.editor.active else None
+        for key, btn in self.constraint_buttons.items():
+            btn.setChecked(key == armed)
         # one button can stand for several tools, so work out each button's
         # state from every key that points at it rather than the last one
         lit: Dict[int, bool] = {}
@@ -8859,7 +8955,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                self.editor.set_show_grid)
         self.snap_btn = toggle("point", "Snap to Grid", True, self._set_snap)
         self.all_constraints_btn = toggle(
-            "c_fix", "Show All Constraints", False,
+            "c_fix", "Show All Constraints (F8); F9 hides them", False,
             self.editor.set_show_all_constraints)
         self.freedom_btn = toggle(
             "dof", "Show Degrees of Freedom: an arrow for every way the "
@@ -9228,12 +9324,41 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if self._active_dialog is not None:
             self._active_dialog.on_selection()
+        elif self._mark_makers():
+            pass
         elif (self.in_part and not self.editor.active
               and not self.viewport.selected_shapes()
               and self.browser.selectedItems()):
             # a click on nothing, no command running: what was picked in
             # the tree is let go, and the faces it lit up with it
             self.browser.clearSelection()
+
+    def _mark_makers(self) -> bool:
+        """With no command running, the feature that made each face picked
+        on the part marked in the tree, as SolidWorks does.  Only the face
+        stays lit: the rest of what the feature made is not.  A setting,
+        off as it comes."""
+        if not self.in_part or self.editor.active or self.document is None:
+            return False
+        from ..core import prefs as user_prefs
+        if not user_prefs.prefs().click_marks_feature:
+            return False
+        faces = self.viewport.selected_faces()
+        makers = []
+        for face in faces:
+            try:
+                fid = self.document.feature_owning(face)
+            except Exception:                           # noqa: BLE001
+                fid = None
+            if fid is not None and fid not in makers:
+                makers.append(fid)
+        if not faces:
+            return False
+        if self.browser.selectedItems():
+            self.browser.clearSelection()
+        if makers:
+            self.browser.select_features(makers, show=True)
+        return True
 
     def open_measure(self) -> None:
         """Measure, the Inventor way: two picks (M)."""
@@ -9575,6 +9700,16 @@ class MainWindow(QtWidgets.QMainWindow):
             path = getattr(document, "path", "")
             if not path or document is self.assembly:
                 continue
+            if self._written_since(document, path) \
+                    and QtWidgets.QMessageBox.question(
+                        self, APP_NAME,
+                        "%s was saved somewhere else after it was changed in "
+                        "the assembly. Save over it?"
+                        % os.path.basename(path),
+                        QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                        QtWidgets.QMessageBox.No) \
+                    != QtWidgets.QMessageBox.Yes:
+                continue
             try:
                 document.save(path, thumbnail=getattr(document, "thumbnail",
                                                       None))
@@ -9583,6 +9718,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self, "Save", "%s could not be saved: %s"
                     % (os.path.basename(path), exc))
                 continue
+            document.held_stamp = self._stamp(path)
             saved.append(os.path.basename(path))
         return saved
 
@@ -10204,6 +10340,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         key = os.path.normcase(os.path.abspath(path))
         held = self._in_place_docs.get(key)
+        if held is not None and self.session.by_path(path) is None \
+                and getattr(held, "held_stamp", None) != self._stamp(path) \
+                and self._let_go_in_place(path):
+            held = None         # the file was written since, somewhere else
         if held is not None:
             return held
         entry = self.session.by_path(path)
@@ -10215,11 +10355,85 @@ class MainWindow(QtWidgets.QMainWindow):
             document = assembly_core.open_any(path)
             if hasattr(document, "library"):
                 document.library.provider = self._shape_provider
+                document.library.live = self._live_document
             if hasattr(document, "part_opener"):
                 document.part_opener = self._in_place_document
         self._in_place_docs[key] = document
+        document.held_stamp = self._stamp(path)
         document.rebuild()
         return document
+
+    @staticmethod
+    def _stamp(path: str):
+        """When a file was last written, None where it is not there."""
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return None
+
+    def _let_go_in_place(self, path: str) -> bool:
+        """Drop the copy kept from an edit in place, so that the file, or
+        the tab, is the part again; not one with changes still to save, nor
+        one being edited."""
+        key = os.path.normcase(os.path.abspath(path))
+        held = self._in_place_docs.get(key)
+        if held is None or getattr(held, "modified", False) \
+                or self.in_place and held is not None and (
+                    held in (self.document, self.assembly)
+                    or any(level["document"] is held
+                           for level in self.in_place)):
+            return False
+        del self._in_place_docs[key]
+        return True
+
+    def _saved_under(self, document, written: str) -> None:
+        """After a Save As the document is the new file. An assembly that
+        held it as the old one has the old file there again."""
+        now = os.path.normcase(os.path.abspath(written))
+        for key, held in list(self._in_place_docs.items()):
+            if held is not document or key == now:
+                continue
+            del self._in_place_docs[key]
+            for entry in self.session:
+                library = getattr(entry.document, "library", None)
+                if library is None:
+                    continue
+                library.forget(key)
+                for holder in entry.holders_of(key):
+                    library.forget(holder)
+
+    def _kept_in_place(self, path: str):
+        """For a file about to have a tab: the copy an edit in place left
+        with changes still to save, which the tab goes on with.  One part,
+        one document: a second one beside it hid the tab's edits from the
+        assembly, and was saved over them with it."""
+        if self._let_go_in_place(path):
+            return None
+        key = os.path.normcase(os.path.abspath(path))
+        held = self._in_place_docs.get(key)
+        if held is not None and self._written_since(held, path) \
+                and not any(level["document"] is held
+                            for level in self.in_place) \
+                and held not in (self.document, self.assembly):
+            # changed on both sides: only the person can say which
+            answer = QtWidgets.QMessageBox.question(
+                self, APP_NAME,
+                "%s was saved somewhere else after it was changed in the "
+                "assembly, and those changes are not saved. Open the file "
+                "as it is now and drop them?" % os.path.basename(path),
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No)
+            if answer == QtWidgets.QMessageBox.Yes:
+                del self._in_place_docs[key]
+                return None
+            held.held_stamp = self._stamp(path)     # and not asked again
+        return held
+
+    def _written_since(self, held, path: str) -> bool:
+        """Whether a file was written by something else since the copy kept
+        of it was read or saved."""
+        stamp = getattr(held, "held_stamp", None)
+        return stamp is not None and self._stamp(path) not in (None, stamp)
 
     def component_document(self, path: str):
         """The document behind a component, for listing what it is made of.
@@ -10230,15 +10444,19 @@ class MainWindow(QtWidgets.QMainWindow):
         than taking the tree down.
         """
         key = os.path.normcase(os.path.abspath(path))
-        held = self._in_place_docs.get(key) or self._browse_docs.get(key)
+        held = self._in_place_docs.get(key)
         if held is not None:
+            return held
+        stamp = self._stamp(path)
+        seen, held = self._browse_docs.get(key) or (None, None)
+        if held is not None and seen == stamp:
             return held
         try:
             document = assembly_core.open_any(path)
             document.rebuild()
         except Exception:
             return None
-        self._browse_docs[key] = document
+        self._browse_docs[key] = (stamp, document)
         return document
 
     def _live_document(self, path: str):
@@ -11914,18 +12132,32 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.showMaximized()
 
+    def back_in_front(self) -> None:
+        """Back from another program, perhaps another InventCraft that
+        saved a part this assembly places: taken in, as on the way back
+        from a tab.  In the middle of something, or on a sheet, the button
+        says so and it waits."""
+        try:
+            self._sync_update_button()
+            if self.in_assembly and not self.on_start_page \
+                    and self.qat_update.isEnabled() and not self.in_place \
+                    and self._active_dialog is None \
+                    and self.assembly_ui.tool is None \
+                    and self.assembly_ui.dialog is None \
+                    and QtWidgets.QApplication.activeModalWidget() is None \
+                    and QtWidgets.QApplication.mouseButtons() \
+                    == QtCore.Qt.NoButton:
+                self.local_update()
+        except Exception:                               # noqa: BLE001
+            pass
+
     def changeEvent(self, event: QtCore.QEvent) -> None:
         if event.type() == QtCore.QEvent.WindowStateChange:
             self.ribbon.set_maximised(self.isMaximized())
         elif (event.type() == QtCore.QEvent.ActivationChange
               and self.isActiveWindow()):
             self._raise_dialogs()
-            # back from another program, perhaps another InventCraft that
-            # saved a part this assembly places: say so on the button
-            try:
-                self._sync_update_button()
-            except Exception:                           # noqa: BLE001
-                pass
+            QtCore.QTimer.singleShot(0, self.back_in_front)
         super().changeEvent(event)
 
     def showEvent(self, event: QtGui.QShowEvent) -> None:
@@ -11964,6 +12196,44 @@ class MainWindow(QtWidgets.QMainWindow):
                                           self.ribbon.logo):
                 return _frame.HT_CAPTION
         return _frame.HT_CLIENT
+
+    # -- files dropped from the Explorer
+
+    def _files_to_place(self, mime) -> List[str]:
+        """The parts and assemblies among the files being dragged, where
+        an assembly is open to take them, and in sight: behind Home it is
+        still the one open."""
+        if not mime.hasUrls() or self.in_part or self.on_start_page \
+                or self.assembly_ui.document is None:
+            return []
+        return [path for path in (u.toLocalFile() for u in mime.urls()
+                                  if u.isLocalFile())
+                if fileformat.type_for_path(path) in (
+                    fileformat.PART, fileformat.ASSEMBLY)]
+
+    def dragEnterEvent(self, event) -> None:            # noqa: N802
+        if self._files_to_place(event.mimeData()):
+            event.setDropAction(QtCore.Qt.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event) -> None:                 # noqa: N802
+        paths = self._files_to_place(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        event.setDropAction(QtCore.Qt.CopyAction)
+        event.accept()
+        view = self.viewport
+        at = view.mapFrom(self, event.position().toPoint())
+        spot = (at.x(), at.y()) if view.rect().contains(at) else None
+        self.activateWindow()
+        # once the Explorer has its answer: it waits for this to return
+        QtCore.QTimer.singleShot(
+            0, lambda: self.assembly_ui.place_files(paths, at=spot))
 
     def nativeEvent(self, event_type, message):
         if self._custom_frame:

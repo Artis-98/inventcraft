@@ -320,8 +320,67 @@ class ExpressionEdit(QtWidgets.QWidget):
             return default
 
     def set_text(self, text: str) -> None:
+        # still as it was when it came up selected: typing replaces it
+        whole = self.edit.hasFocus() and not self.edit.isModified()
         self.edit.setText(self._for_display(str(text)))
         self._dress()
+        if whole:
+            self.edit.selectAll()
+
+    # the command window whose main value takes what is typed
+    _leading: Optional["weakref.ref"] = None
+
+    def showEvent(self, event) -> None:                  # noqa: N802
+        """A command's window comes up with its main value, the first one
+        in it, selected: what is typed goes there, as in Inventor."""
+        super().showEvent(event)
+        window = self.window()
+        if window.windowType() == QtCore.Qt.Tool \
+                and not window.property("led"):
+            window.setProperty("led", True)
+            QtCore.QTimer.singleShot(0, window, lambda: self._lead(window))
+
+    @staticmethod
+    def _lead(window) -> None:
+        box = ExpressionEdit.main_value(window)
+        if box is not None:
+            ExpressionEdit._leading = weakref.ref(window)
+            box.focus()
+
+    @staticmethod
+    def main_value(window) -> Optional["ExpressionEdit"]:
+        """The first length or angle to be seen in a window, or with
+        neither its first value."""
+        boxes = [b for b in window.findChildren(ExpressionEdit)
+                 if b.isVisibleTo(window) and b.isEnabled()
+                 and b.edit.isEnabled() and not b.edit.isReadOnly()]
+
+        def place(box):
+            at = box.mapTo(window, QtCore.QPoint(0, 0))
+            return (box.unit not in ("mm", "deg"), at.y(), at.x())
+        return min(boxes, key=place) if boxes else None
+
+    @classmethod
+    def type_ahead(cls, text: str) -> bool:
+        """A number typed over the model, after picking there, starts the
+        open command's value again; whether there was one to take it."""
+        window = cls._leading() if cls._leading is not None else None
+        if len(text) != 1 or text not in "0123456789.,-+(":
+            return False
+        try:
+            if window is None or not window.isVisible():
+                return False
+            last = cls.last_used()
+            box = last if last is not None and last.window() is window \
+                else cls.main_value(window)
+            if box is None:
+                return False
+            window.activateWindow()
+            box.focus()
+            box.edit.insert(text)
+            return True
+        except RuntimeError:            # its window has been closed
+            return False
 
     def setText(self, text: str) -> None:
         """As a plain line takes it."""

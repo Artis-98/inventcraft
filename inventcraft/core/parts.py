@@ -142,6 +142,8 @@ class PartLibrary:
         # visible, which is what makes Local Update a deliberate act rather
         # than the assembly twitching on every keystroke next door.
         self.provider: Optional[Callable[[str], Optional[TopoDS_Shape]]] = None
+        # and the document itself, for its colour: that shows at once
+        self.live: Optional[Callable[[str], Any]] = None
 
     @staticmethod
     def _key(path: str) -> str:
@@ -173,6 +175,11 @@ class PartLibrary:
         """
         from . import fileformat, materials
 
+        # open in a tab, it looks as it does there, saved or not
+        look = getattr(self.live(path) if self.live is not None else None,
+                       "material_appearance", None)
+        if look is not None:
+            return look
         key = self._key(path)
         try:
             stamp = (stamp_of(path), materials.library().version)

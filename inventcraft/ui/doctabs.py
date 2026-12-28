@@ -28,6 +28,34 @@ TYPE_ICONS = {
 }
 
 
+class TabCloseButton(QtWidgets.QToolButton):
+    """A tab's X: a plain one, big enough to see and to hit, on a square
+    of its own while the pointer is over it."""
+
+    SIZE, ARM = 20, 4.5
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(QtCore.Qt.ArrowCursor)
+
+    def paintEvent(self, _event) -> None:                # noqa: N802
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        over = self.underMouse()
+        if over:
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QColor(C.error))
+            painter.drawRoundedRect(self.rect(), 3, 3)
+        pen = QtGui.QPen(QtGui.QColor("#ffffff" if over else C.text), 1.6)
+        pen.setCapStyle(QtCore.Qt.RoundCap)
+        painter.setPen(pen)
+        at, arm = QtCore.QRectF(self.rect()).center(), self.ARM
+        for way in (1, -1):
+            painter.drawLine(at + QtCore.QPointF(-arm, -arm * way),
+                             at + QtCore.QPointF(arm, arm * way))
+
+
 class DocumentTabs(QtWidgets.QTabBar):
     """One tab per open document, with Home pinned at the front."""
 
@@ -41,7 +69,8 @@ class DocumentTabs(QtWidgets.QTabBar):
         self.setObjectName("DocumentTabs")
         self.setExpanding(False)
         self.setDrawBase(False)
-        self.setElideMode(QtCore.Qt.ElideMiddle)
+        # a name cut short keeps its beginning, which tells files apart
+        self.setElideMode(QtCore.Qt.ElideRight)
         self.setUsesScrollButtons(True)
         self.setFocusPolicy(QtCore.Qt.NoFocus)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -49,6 +78,8 @@ class DocumentTabs(QtWidgets.QTabBar):
         self.setTabsClosable(True)
         self.setMovable(False)
 
+        # the arrows are drawn over the last tab in sight: see through, its
+        # X showed on them
         self.setStyleSheet("""
             #DocumentTabs { background: %s; border-top: 1px solid %s; }
             #DocumentTabs::tab {
@@ -72,8 +103,18 @@ class DocumentTabs(QtWidgets.QTabBar):
                 margin-left: 4px;
             }
             #DocumentTabs QToolButton:hover { background: %s; }
+            #DocumentTabs QToolButton#ScrollLeftButton,
+            #DocumentTabs QToolButton#ScrollRightButton {
+                background: %s;
+                margin: 0;
+            }
+            #DocumentTabs QToolButton#ScrollLeftButton:hover,
+            #DocumentTabs QToolButton#ScrollRightButton:hover {
+                background: %s;
+            }
         """ % (C.ribbon_tab, C.border, C.ribbon_tab, C.text_dim, C.border,
-               C.panel_alt, C.text, C.accent, C.panel, C.border_light))
+               C.panel_alt, C.text, C.accent, C.panel, C.border_light,
+               C.ribbon_tab, C.border_light))
 
         self._keys: List[str] = []
         self._updating = False
@@ -83,6 +124,19 @@ class DocumentTabs(QtWidgets.QTabBar):
         self.customContextMenuRequested.connect(self._menu)
 
         self.reset([])
+
+    # ---------------------------------------------------------- when it fills
+
+    # how much of a name is always there: about a dozen letters.  Qt itself
+    # leaves two or three, and past this the arrows go through the tabs
+    NAME_KEPT = "Assembly 001"
+
+    def minimumTabSizeHint(self, index: int) -> QtCore.QSize:  # noqa: N802
+        full = self.tabSizeHint(index)
+        metrics = self.fontMetrics()
+        spare = metrics.horizontalAdvance(self.tabText(index)) \
+            - metrics.horizontalAdvance(self.NAME_KEPT + "\u2026")
+        return QtCore.QSize(full.width() - max(0, spare), full.height())
 
     # ------------------------------------------------------------- building
 
@@ -129,12 +183,7 @@ class DocumentTabs(QtWidgets.QTabBar):
         self._updating = False
 
     def _close_button(self, key: str) -> QtWidgets.QToolButton:
-        button = QtWidgets.QToolButton(self)
-        button.setIcon(icons.icon("cancel", 12))
-        button.setIconSize(QtCore.QSize(9, 9))
-        button.setFixedSize(15, 15)
-        button.setAutoRaise(True)
-        button.setCursor(QtCore.Qt.ArrowCursor)
+        button = TabCloseButton(self)
         button.setToolTip("Close")
         button.clicked.connect(
             lambda _=False, k=key: self.close_requested.emit(k))

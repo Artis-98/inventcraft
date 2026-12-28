@@ -482,6 +482,12 @@ class PreferencesDialog(QtWidgets.QDialog):
             "names are in the lists and in the tips.")
         self.balls_box.setChecked(self.prefs.balls_only)
         form.addRow("Material and appearance", self.balls_box)
+        self.marks_box = QtWidgets.QCheckBox("Marks its feature in the tree")
+        self.marks_box.setToolTip(
+            "With no command running, the feature that made the face is "
+            "marked in the tree.")
+        self.marks_box.setChecked(self.prefs.click_marks_feature)
+        form.addRow("A click on a face", self.marks_box)
         outer.addLayout(form)
 
         mouse = QtWidgets.QGroupBox("Mouse")
@@ -579,6 +585,27 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.autoproject_box.setChecked(self.prefs.sketch_autoproject)
         outer.addWidget(self.autoproject_box)
         outer.addWidget(self.look_at_box)
+        self.edge_dims_box = QtWidgets.QCheckBox(
+            "Dimension to edges of the part without projecting them")
+        self.edge_dims_box.setToolTip(
+            "The Dimension tool takes an edge of the part, and nothing is "
+            "drawn in the sketch for it. Off: project the edge first.")
+        self.edge_dims_box.setChecked(self.prefs.dimension_to_edges)
+        outer.addWidget(self.edge_dims_box)
+        self.last_variant_box = QtWidgets.QCheckBox(
+            "Keys start the kind of line, circle, arc or rectangle last used")
+        self.last_variant_box.setToolTip(
+            "Off: always the plain one. The buttons remember the kind last "
+            "used either way.")
+        self.last_variant_box.setChecked(self.prefs.keys_last_variant)
+        outer.addWidget(self.last_variant_box)
+        self.outlines_box = QtWidgets.QCheckBox(
+            "Take every closed outline for a new feature")
+        self.outlines_box.setToolTip(
+            "Off: the sketch's one outline is taken, with its holes left "
+            "out. With several side by side none is, and you pick.")
+        self.outlines_box.setChecked(self.prefs.outlines_all)
+        outer.addWidget(self.outlines_box)
         self.ask_leaving_box = QtWidgets.QCheckBox(
             "Ask before finishing a sketch to save or close")
         self.ask_leaving_box.setToolTip(
@@ -975,6 +1002,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.cube_automatic = self.cube_auto_box.isChecked()
         self.prefs.tools_below = self.tools_below_box.isChecked()
         self.prefs.balls_only = self.balls_box.isChecked()
+        self.prefs.click_marks_feature = self.marks_box.isChecked()
         self.prefs.mouse_orbit = (self.mouse_orbit_combo.currentData()
                                   or core_prefs.MOUSE_RIGHT)
         self.prefs.mouse_pan = (self.mouse_pan_combo.currentData()
@@ -993,6 +1021,9 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.prefs.sketch_look_at = self.look_at_box.isChecked()
         self.prefs.ask_leaving_sketch = self.ask_leaving_box.isChecked()
         self.prefs.sketch_autoproject = self.autoproject_box.isChecked()
+        self.prefs.dimension_to_edges = self.edge_dims_box.isChecked()
+        self.prefs.keys_last_variant = self.last_variant_box.isChecked()
+        self.prefs.outlines_all = self.outlines_box.isChecked()
         self.prefs.sketch_minimum_rotation = self.look_behavior.currentIndex() == 0
         from . import shortcuts
         self.prefs.shortcuts = shortcuts.changes(self.shortcut_keys())

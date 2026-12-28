@@ -479,10 +479,16 @@ class Airflow(Simulation):
         return super().enter()
 
     def open(self, name: str) -> None:
-        if name == self.study.name:
-            return
+        previous = self.study
         super().open(name)
-        self._bring_back()
+        if self.study is previous:
+            return
+        if name == previous.name:
+            # A replacement with the same name invalidates the cached run.
+            self.kept.pop(name, None)
+            self.old.discard(name)
+        else:
+            self._bring_back()
 
     def new(self) -> None:
         super().new()

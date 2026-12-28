@@ -1107,6 +1107,10 @@ class View:
     # on the view is carried back to the same place on the part
     middle: List[float] = field(default_factory=list)
 
+    # its centre marks and lines are put on by themselves: again when it is
+    # turned, since those of another side say nothing about this one
+    centres: bool = False
+
     # filled in by a rebuild; never written to the drawing.json
     projection: Optional[hlr.Projection] = None
     error: str = ""
@@ -1143,6 +1147,7 @@ class View:
             **({"exploded": self.exploded, "step": self.step,
                 "arrows": self.arrows} if self.exploded else {}),
             **({"middle": list(self.middle)} if self.middle else {}),
+            **({"centres": True} if self.centres else {}),
         }
 
     @classmethod
@@ -1183,6 +1188,7 @@ class View:
             exploded=str(d.get("exploded", "") or ""),
             step=max(0, int(d.get("step", 0) or 0)),
             middle=[float(v) for v in d.get("middle") or []],
+            centres=bool(d.get("centres", False)),
             arrows=bool(d.get("arrows", True)))
 
     @property
@@ -1351,6 +1357,8 @@ NOTE = "note"
 LEADER = "leader"
 CENTRE_MARK = "centre_mark"
 CENTRELINE = "centreline"
+# the text of a centre mark or line that Automated Centerlines put there
+AUTO_CENTRES = "auto"
 # symbols, as Inventor's Annotate tab has them
 SURFACE = "surface"         # surface texture: the tick, and Ra above it
 FCF = "fcf"                 # feature control frame, GD&T

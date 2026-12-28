@@ -2,6 +2,7 @@
 thicken, sculpt and repair, each against an area or volume worked out by
 hand."""
 import math
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 import os
 import sys
 
@@ -68,6 +69,38 @@ tilt=s.big_plane((20,15,25),(0.2,0,1),k.box(80,80,80)); t("replace face up",lamb
 t("repair",lambda:(round(k.volume(s.repair(box)),6),s.faults(box)),(24000.0,[])); t("repair broken",lambda:round(k.volume(s.repair(k.compound([s.solid_of(s.quilt([five,lid]))]))),3),24000)
 
 
+
+# A top replacement below the centre still leaves the bottom in place.
+
+block = k.box(110, 66, 44, (-55, -33, 0))
+uprights = [e for e in k.edges(block) if k.bounding_box(e)[5] -
+            k.bounding_box(e)[2] > 43]
+curve = k._spline_curve([(x, -60, z) for x, z in
+                         [(-90, 20), (-45, 8), (0, 20), (45, 32), (90, 20)]],
+                        (0, 1, 0), True, False)
+skin = k.extrude(BRepBuilderAPI_MakeEdge(curve).Edge(), (0, 1, 0), 120)
+for label, solid in (("plain", block), ("rounded", k.fillet(block, uprights, 10))):
+    lid = max(k.faces(solid), key=lambda f: k.shape_centre(f)[2])
+    result = s.replace_faces(solid, [lid], skin)
+    check(label + " keeps bottom under wavy replacement",
+          k.point_inside(result, (0, 0, 2)) and
+          not k.point_inside(result, (0, 0, 42)), k.bounding_box(result))
+    floor = min(k.faces(solid), key=lambda f: k.shape_centre(f)[2])
+    upper = s.replace_faces(solid, [floor], skin.Reversed())
+    check(label + " keeps top when replacing bottom",
+          k.point_inside(upper, (0, 0, 42)) and
+          not k.point_inside(upper, (0, 0, 2)), k.bounding_box(upper))
+
+print("a ruled surface that would close to a point")
+rim_of_hole = [e for e in k.edges(cyl)
+               if abs(k.shape_centre(e)[2] - 30) < 1e-6][:1]
+try:
+    s.ruled(cyl, rim_of_hole, 10, "tangent", flip=True,
+            faces=[max(k.faces(cyl), key=lambda f: k.shape_centre(f)[2])])
+    said = ""
+except k.KernelError as exc:
+    said = str(exc)
+check("is refused with a reason", "to a point" in said, said)
 
 print("a patch in line with what is beside it")
 

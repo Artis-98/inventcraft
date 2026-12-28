@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import math
+import os
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -268,8 +270,9 @@ class _Squeezable:
             name = " ".join(self.text().split())
             tip = self.toolTip()
             text = name if not tip or tip == name else (
-                tip if name.lower() in tip.lower() else "%s - %s" % (name, tip))
-            QtWidgets.QToolTip.showText(event.globalPos(), text, self)
+                tip if name.lower() in tip.lower() else "%s: %s" % (name, tip))
+            QtWidgets.QToolTip.showText(event.globalPos(),
+                                        named_tip(name, text), self)
             return True
         return QtWidgets.QToolButton.event(self, event)
 
@@ -312,6 +315,17 @@ def repeat_last() -> bool:
         return False
     _LastCommand.button.click()
     return True
+
+
+def named_tip(name: str, text: str) -> str:
+    """A tip as it is shown: the command's name, where the tip begins with
+    it, in bold, and as wide as it was without: Qt folds a tip with bold in
+    it into a narrow column."""
+    if not name or text[:len(name)].lower() != name.lower():
+        return text
+    said, rest = text[:len(name)], text[len(name):]
+    return '<div style="white-space:pre"><b>%s</b>%s</div>' % (
+        html.escape(said), html.escape(rest).replace("\n", "<br>"))
 
 
 class _LeftOut:
@@ -373,6 +387,28 @@ class _LeftOut:
         if on != self.left_out:
             self.left_out = on
             super().setVisible(self._wanted and not on)
+
+    def tip_name(self) -> str:
+        return " ".join(self.text().replace("&&", "&").split())
+
+    def tip_text(self) -> str:
+        """What hovering says: the command's name, a colon and what it
+        does, as the words beside a small icon go when there is no room."""
+        name, tip = self.tip_name(), self.toolTip()
+        if not name or not tip or getattr(self, "options", None) \
+                or tip.lower().startswith(name.lower()):
+            return tip
+        return "%s: %s" % (name, tip)
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        # put together here and not kept: name and words are translated
+        # each by itself, as they are about to be shown
+        if event.type() == QtCore.QEvent.ToolTip and self.toolTip():
+            QtWidgets.QToolTip.showText(
+                event.globalPos(), named_tip(self.tip_name(),
+                                             self.tip_text()), self)
+            return True
+        return super().event(event)
 
     def english(self) -> str:
         """The name it goes by in any language: its own, or for one with a
@@ -516,6 +552,18 @@ class SplitMenuEntry(QtWidgets.QWidget):
         layout.addLayout(text, 1)
 
 
+def _settings() -> QtCore.QSettings:
+    """Where the variant last used is kept; in a configuration folder of
+    its own when there is one, so what one test drew with is not what the
+    next one starts with."""
+    folder = os.environ.get("INVENTCRAFT_CONFIG_DIR")
+    if folder:
+        return QtCore.QSettings(os.path.join(folder, "variants.ini"),
+                                QtCore.QSettings.IniFormat)
+    from .browser import _settings as store
+    return store()
+
+
 class RibbonSplitButton(RibbonButton):
     """A big button with a list of variants under an arrow.
 
@@ -541,6 +589,9 @@ class RibbonSplitButton(RibbonButton):
         super().__init__(first[1], first[2], tip, True, parent)
         self.options = list(options)
         self.current = first[0]
+        # the variants used, newest first, and where that is kept
+        self.used: list = []
+        self._kept_as = ""
 
         menu = QtWidgets.QMenu(self)
         menu.setStyleSheet(
@@ -575,10 +626,24 @@ class RibbonSplitButton(RibbonButton):
             self.setChecked(True)
         self.chosen.emit(key)
 
+    def remember_as(self, name: str) -> None:
+        """Keep the variant last used on this computer, under this name,
+        and start with the one kept."""
+        kept = str(_settings().value(name, "") or "").split(",")
+        used = [k for k in kept if k in self.keys]
+        if used:
+            self.set_current(used[0])
+        self.used = used or [self.current]
+        self._kept_as = name
+
     def set_current(self, key: str) -> None:
         for option_key, icon_name, title, subtitle, *_w in self.options:
             if option_key != key:
                 continue
+            if key != self.current:
+                self.used = [key] + [k for k in self.used if k != key]
+                if self._kept_as:
+                    _settings().setValue(self._kept_as, ",".join(self.used))
             self.current = key
             self.setIcon(icons.icon(icon_name, BIG_ICON))
             # the caption is the variant, because "Rectangle" alone does not

@@ -163,6 +163,12 @@ class HostClient:
         """One request. ``progress(done, total, message)`` is told as a
         long one goes on."""
         with self._lock:
+            if self._proc is not None and not self.alive():
+                # it died between two calls: what was open in it is gone,
+                # and that is said, not passed over with a fresh start
+                self._lost("the host process exited (code %s) before %s%s"
+                           % (self._exit_code(), method,
+                              self._crash_where()))
             if not self.alive():
                 # one that died under us is a restart; the first start,
                 # or one after stop(), is not

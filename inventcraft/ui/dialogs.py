@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import fileformat, kernel
+from ..core import prefs as core_prefs
 from ..core import units as unitlib
 from ..core.derive import ABOUT, DeriveFeature
 from ..core.document import Document
@@ -675,6 +676,9 @@ class FeatureDialog(QtWidgets.QDialog):
                          key=lambda r: self.doc.index_of(r["sketch_id"]))
             own = [r for r in regions
                    if r["sketch_id"] == newest["sketch_id"]]
+        if core_prefs.prefs().outlines_all:
+            self._propose_outlines(own)
+            return
         best = max(own, key=lambda r: r.get("area", 0.0))
         if not all(r is best or _in_hole_of(r, best) for r in own):
             # Regions side by side: nothing is taken for you, as in
@@ -685,6 +689,32 @@ class FeatureDialog(QtWidgets.QDialog):
             # A plate and the holes in it still get the plate.
             return
         self.on_profile_clicked(best["sketch_id"], best["centre"])
+
+    def _propose_outlines(self, own) -> None:
+        """Every closed outline, less the holes in it: a setting, off as
+        it comes.  Regions side by side, parted by a line: nothing is
+        taken for you here either (GitHub #55)."""
+        try:
+            wanted = kernel.outline_regions(own, own[0]["sketch"])
+        except Exception:                               # noqa: BLE001
+            return
+        profiles = self.feature.profiles
+        for region in wanted:
+            profiles.add(region["sketch_id"], region["centre"])
+        # two so near that the click of one is the click of the other
+        if len(profiles) != len(wanted) or any(
+                profiles.contains(r["sketch_id"], r["centre"])
+                for r in own if not any(r is w for w in wanted)):
+            self._clear_profiles()
+            return
+        if wanted:
+            self.profiles.set_count(len(profiles), "profile")
+            self.host.refresh_profile_overlay()
+            self.preview()
+            self._profile_in()
+
+    def _profile_in(self) -> None:
+        """A profile was taken, by a click or for you: what comes next."""
 
     def _toggle_profile_pick(self, on: bool) -> None:
         if on:
@@ -2132,6 +2162,9 @@ class SweepDialog(FeatureDialog):
 
     def on_profile_clicked(self, sketch_id: int, centre) -> None:
         super().on_profile_clicked(sketch_id, centre)
+        self._profile_in()
+
+    def _profile_in(self) -> None:
         # the profile in, the path is what comes next, as in Inventor;
         # where only one sketch could be it, it is taken
         self._fill_path_sketches()

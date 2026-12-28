@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence, Tuple
 
-from . import kernel, provenance, surfaces
+from . import faceedit, kernel, provenance, surfaces
 from .features import (CUT, JOIN, NEW_BODY, SURFACE, Body, BuildContext,
                        Feature, FeatureError, KernelError)
 from .naming import RefSet
@@ -453,7 +453,11 @@ class ReplaceFaceFeature(SurfaceStep):
     name: str = "Replace Face"
     faces: RefSet = _refs()
     tool_name: str = ""
+    # a fillet beside them is in the way, as in Inventor; False in a file
+    # from before it was, which keeps the shape it was saved with
+    fillets_stop: bool = True
 
+    FLAGS = (("fillets_stop", False),)
     PICKS = ("faces",)
     WORDS = ("tool_name",)
 
@@ -462,8 +466,22 @@ class ReplaceFaceFeature(SurfaceStep):
         for held, mine in self.owners(ctx, picked):
             if held in ctx.quilts:
                 raise self.fail("only the faces of a solid are replaced")
-            held.shape = surfaces.replace_faces(
-                held.shape, mine, self.tool(ctx, held.shape))
+            tool = self.tool(ctx, held.shape)
+            if self.fillets_stop and faceedit.rounded(held.shape, mine):
+                raise self.fail("a fillet runs into those faces: take it "
+                                "off first")
+            try:
+                held.shape = surfaces.replace_faces(held.shape, mine, tool)
+            except KernelError as exc:
+                # a face with a hole in it, or one on a boss, that a cut
+                # right across the solid does not do
+                flat = kernel.faces(tool)
+                if len(flat) != 1:
+                    raise
+                try:
+                    held.shape = faceedit.replace(held.shape, mine, flat[0])
+                except KernelError:
+                    raise exc from None
 
     def summary(self) -> str:
         return "%s: %d face(s) by %s" % (self.name, len(self.faces),

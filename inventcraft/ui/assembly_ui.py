@@ -14,6 +14,7 @@ import json
 import math
 import os
 import shutil
+import weakref
 from typing import Any, Dict, List, Optional, Sequence
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -335,7 +336,6 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.cancel_button = QtWidgets.QPushButton("Cancel")
         self.apply_button = QtWidgets.QPushButton("Add, then next")
         self.apply_button.setToolTip(again)
-        self.apply_button.setVisible(self.is_new)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addWidget(self.apply_button)
         buttons.addStretch(1)
@@ -344,6 +344,8 @@ class ConstraintDialog(QtWidgets.QDialog):
         for b in (self.ok_button, self.cancel_button, self.apply_button):
             b.setAutoDefault(b is self.ok_button)
         root.addLayout(buttons)
+        # once it is in the window, or it is shown as one of its own
+        self.apply_button.setVisible(self.is_new)
 
         self.apply_button.clicked.connect(self.apply_and_continue)
         self.ok_button.clicked.connect(self.commit)
@@ -1205,6 +1207,8 @@ class AssemblyController(QtCore.QObject):
         b.ground_toggled.connect(self.toggle_ground)
         b.adaptive_toggled.connect(self.toggle_adaptive)
         b.visibility_toggled.connect(self.toggle_visibility)
+        b.visibility_set.connect(self.set_visibility)
+        b.planes_set.connect(self.set_planes)
         b.transparency_toggled.connect(self.toggle_transparency)
         b.reference_toggled.connect(self.toggle_reference)
         b.weld_size_requested.connect(self._edit_weld)
@@ -1252,6 +1256,8 @@ class AssemblyController(QtCore.QObject):
 
         v = self.viewport
         v.component_drag_started.connect(self._drag_started)
+        v.component_drag_begun.connect(self._drag_begun)
+        v.empty_clicked.connect(self._empty_clicked)
         v.component_drag_pointer.connect(self._drag_pointer)
         v.component_drag_moved.connect(self._drag_moved)
         v.component_drag_finished.connect(self._drag_finished)
@@ -1502,11 +1508,16 @@ class AssemblyController(QtCore.QObject):
         # after, because they live in the same overlay.
         # what was picked has to survive the redraw, because the redraw
         # rebuilds every AIS object and the selection lives on those
-        held = self.viewport.selected_components()
+        idle = (self.tool is None and self.dialog is None
+                and getattr(self.host, "measure_dialog", None) is None)
+        # a command that is picking has taken its picks already, and those
+        # on another assembly, in view until now, are not this one's
+        shown = self.viewport.components_of
+        held = self.viewport.component_picks() \
+            if idle and shown is not None and shown() is doc else []
 
         self.viewport.box_select_enabled = True
-        if (self.tool is None and self.dialog is None
-                and getattr(self.host, "measure_dialog", None) is None):
+        if idle:
             # an assembly picks whole components unless something has
             # deliberately asked for faces; it used to rest in face mode
             # until a tool had been used once, which is not the state it
@@ -1518,6 +1529,7 @@ class AssemblyController(QtCore.QObject):
         before = {item["id"]: item["shape"] for item in items}
         items = explode_ui.shown_items(self, items)
         self.viewport.set_components(items + ghosts, keep_camera=keep_camera)
+        self.viewport.components_of = weakref.ref(doc)
         self._show_decals(items, before)
         # where each was drawn, so a solve can shift the pictures into
         # line rather than draw them all again; see resolve()
@@ -1530,7 +1542,7 @@ class AssemblyController(QtCore.QObject):
         self._drawn_shapes = {item["id"]: doc.occurrence(item["id"]).shape
                               for item in items}
         if held:
-            self.viewport.select_components(held)
+            self.viewport.pick_again(held)
         self.show_planes()
         self.draw_component_sketches()
         # the components were just rebuilt underneath them, so the arrows
@@ -1869,7 +1881,11 @@ class AssemblyController(QtCore.QObject):
         the window turns to something else."""
         from OCP.BRep import BRep_Builder
         from OCP.TopoDS import TopoDS_Compound
+        from . import explode_ui
+        apart = explode_ui.places(self)
         for occurrence, _sid, sketch in self._component_sketches():
+            if apart is not None and occurrence.id not in apart:
+                continue                # the exploded view leaves it out
             builder = BRep_Builder()
             compound = TopoDS_Compound()
             builder.MakeCompound(compound)
@@ -1885,9 +1901,11 @@ class AssemblyController(QtCore.QObject):
                     builder.Add(compound, edge)
                     count += 1
             if count:
-                self.viewport.draw_shape(
-                    compound.Moved(occurrence.placement.location()),
-                    C.sketch_line, 1.6, fittable=True)
+                placed = compound.Moved(occurrence.placement.location())
+                if apart is not None and apart[occurrence.id] is not None:
+                    placed = placed.Moved(apart[occurrence.id])
+                self.viewport.draw_component_sketch(
+                    occurrence.id, placed, C.sketch_line, 1.6)
         # the assembly's own sketches, where they are (GitHub #56)
         sketching = getattr(self.host, "asm_sketch", None)
         for compound in (sketching.lines() if sketching is not None else []):
@@ -1942,6 +1960,12 @@ class AssemblyController(QtCore.QObject):
             return 45.0
         xmin, ymin, zmin, xmax, ymax, zmax = kernel.bounding_box(doc.shape)
         return max(25.0, max(xmax - xmin, ymax - ymin, zmax - zmin) * 0.7)
+
+    def set_planes(self, on: bool) -> None:
+        """All three of the assembly's origin planes, shown or not."""
+        self.browser.hidden_planes = set() if on else {"XY", "XZ", "YZ"}
+        self.browser.refresh()
+        self.show_planes()
 
     def toggle_plane(self, key: str) -> None:
         if key in self.browser.hidden_planes:
@@ -2571,9 +2595,17 @@ class AssemblyController(QtCore.QObject):
                 fileformat.patterns(fileformat.PART, fileformat.ASSEMBLY),
                 fileformat.type_filter(fileformat.PART),
                 fileformat.type_filter(fileformat.ASSEMBLY)))
-        if not paths:
-            return
+        self.place_files(paths, at_origin)
 
+    def place_files(self, paths: List[str], at_origin: bool = False,
+                    at=None) -> None:
+        """These files into the assembly: chosen in Place Component, or
+        dropped on the window, ``at`` the pixel of the view under them."""
+        doc = self.document
+        if doc is None or not paths:
+            return
+        self.take_over()
+        first = not doc.occurrences
         target = os.path.normcase(os.path.abspath(doc.path)) if doc.path else ""
         doc.push_undo()
         arrivals: List[Occurrence] = []
@@ -2602,7 +2634,9 @@ class AssemblyController(QtCore.QObject):
                 occurrence.grounded = True
         else:
             self._spread(arrivals)
-        report = self.rebuild(keep_camera=False)
+            if at is not None and not first:
+                self._bring_under(arrivals, at)
+        report = self.rebuild(keep_camera=at is not None and not first)
 
         self.host.status_message.setStyleSheet("")
         if at_origin:
@@ -2649,6 +2683,29 @@ class AssemblyController(QtCore.QObject):
         shift = theirs[3] + PLACE_GAP - ours[0]
         for occurrence in arrivals:
             occurrence.placement.position[0] += shift
+
+    def _bring_under(self, arrivals: List[Occurrence], at) -> None:
+        """Move new components, as they lie, so that the first of them has
+        its middle under a pixel of the view.  They slide along the pair of
+        axes the view looks at most squarely, and keep the third."""
+        ray = self.viewport.ray_at(*at)
+        lead = next((o for o in arrivals if o.shape is not None), None)
+        if ray is None or lead is None:
+            return
+        try:
+            b = kernel.bounding_box(lead.placed())
+        except Exception:                               # noqa: BLE001
+            return
+        middle = [(b[i] + b[i + 3]) / 2.0 for i in range(3)]
+        eye, way = ray
+        # from a corner all three are as square: the ground, then
+        across = max((2, 1, 0), key=lambda i: round(abs(way[i]), 3))
+        far = (middle[across] - eye[across]) / way[across]
+        shift = [0.0 if i == across else eye[i] + way[i] * far - middle[i]
+                 for i in range(3)]
+        for occurrence in arrivals:
+            for i in range(3):
+                occurrence.placement.position[i] += shift[i]
 
     def _spread(self, arrivals: List[Occurrence]) -> None:
         """Set new components down in a row rather than inside each other.
@@ -3123,7 +3180,17 @@ class AssemblyController(QtCore.QObject):
         occurrence = doc.occurrence(occurrence_id) if doc else None
         if occurrence is None:
             return
-        occurrence.visible = not occurrence.visible
+        self.set_visibility([occurrence_id], not occurrence.visible)
+
+    def set_visibility(self, occurrence_ids, on: bool) -> None:
+        """Show or hide components, all of them in one redraw."""
+        doc = self.document
+        for occurrence_id in occurrence_ids:
+            occurrence = doc.occurrence(occurrence_id) if doc else None
+            if occurrence is not None:
+                occurrence.visible = bool(on)
+        if doc is None:
+            return
         doc.modified = True
         self._isolated = None
         self.show_components()
@@ -3535,6 +3602,30 @@ class AssemblyController(QtCore.QObject):
             return None                 # looking straight down the axis
         s = (float(np.dot(n, w)) - b * float(np.dot(d, w))) / denom
         return centre + n * s
+
+    def _empty_clicked(self) -> None:
+        """A click beside everything lets go of what was selected, in the
+        tree and in the view; a window open keeps what it has."""
+        if self.document is None or not self.host.in_assembly \
+                or self.dialog is not None \
+                or getattr(self.host, "_active_dialog", None) is not None:
+            return
+        self.browser.clearSelection()
+        self.viewport.mark_components([])
+        self.host.status_message.setText("")
+        self._sync_material_bar()
+
+    def _drag_begun(self, occurrence_id: int) -> None:
+        """What is dragged is what is selected, from the first move on, in
+        the view and the tree.  One of several selected leaves them so, and
+        a window open keeps what was picked for it."""
+        if self.dialog is not None or self.tool == "explode" \
+                or getattr(self.host, "_active_dialog", None) is not None \
+                or occurrence_id in self.viewport.selected_components():
+            return
+        self.viewport.select_pressed()
+        self.browser.select_occurrences([occurrence_id])
+        self._occurrence_selected(occurrence_id)
 
     def _drag_pointer(self, x: int, y: int) -> None:
         self._drag_pointer_at = QtCore.QPoint(x, y)

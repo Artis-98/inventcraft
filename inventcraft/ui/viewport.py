@@ -320,6 +320,8 @@ class Viewport(QtWidgets.QWidget):
     """Interactive 3D view."""
 
     selection_changed = QtCore.Signal()
+    # a plain click with nothing under it
+    empty_clicked = QtCore.Signal()
     # what the pointer has lit up on the model: (the sub-shape or None, the
     # occurrence it is on or -1), so the tree can light up its row too
     hover_changed = QtCore.Signal(object, int)
@@ -344,6 +346,8 @@ class Viewport(QtWidgets.QWidget):
     axis_drag_finished = QtCore.Signal(float)
     # dragging a component about in an assembly
     component_drag_started = QtCore.Signal(int)             # occurrence id
+    # the same one, once the mouse has really moved: a drag and no click
+    component_drag_begun = QtCore.Signal(int)
     component_drag_moved = QtCore.Signal(object)            # 3 world floats
     # where the cursor is during a drag, for a constrained part to follow
     # it exactly on the plane or axis it may move along (#29)
@@ -507,6 +511,7 @@ class Viewport(QtWidgets.QWidget):
         # plane of the screen, "rotate" spins it about the screen axes
         self.component_tool: Optional[str] = None
         self._component_drag: Optional[int] = None
+        self._component_pulled: Optional[int] = None
         # where the last right-click landed, so the menu can ask what is
         # there after the selection has been rebuilt out from under it
         self._menu_pos: Optional[QtCore.QPoint] = None
@@ -1573,6 +1578,7 @@ class Viewport(QtWidgets.QWidget):
         for ais in self._component_ais.values():
             self.context.Remove(ais, False)
         self._component_ais = {}
+        self.components_of = None
         self._component_looks = {}
         self._faded = {}
         self._part_cuts = {}
@@ -1634,26 +1640,89 @@ class Viewport(QtWidgets.QWidget):
         return found
 
     def select_components(self, occurrence_ids) -> None:
-        """Put the selection back on these components.
+        """Select these components, each of them whole, and nothing else."""
+        if self._ready:
+            self.context.ClearSelected(False)
+            self.pick_again((int(i), None, 0) for i in occurrence_ids)
 
-        Showing an assembly rebuilds every AIS object, which throws the
-        selection away.  Anything that reads the selection straight after
-        a redraw - a context menu, a box select, the Delete key - then
-        finds nothing.  Restoring it here means callers do not each have
-        to work around the same thing.
-        """
+    # the assembly whose components these are, a weak reference to it: the
+    # next one shown numbers its own from one too
+    components_of = None
+
+    def component_picks(self) -> List[Tuple[int, Any, int]]:
+        """What is picked on the components, said so that it can be found
+        again once they are drawn anew: (component, the face or edge, which
+        of them it is), or (component, None, 0) for one picked whole."""
         if not self._ready or not self._component_ais:
-            return
-        ctx = self.context
-        wanted = [self._component_ais.get(int(i)) for i in occurrence_ids]
-        wanted = [ais for ais in wanted if ais is not None]
-        if not wanted:
-            return
-        for ais in wanted:
+            return []
+        ctx, picks, maps = self.context, [], {}
+        ctx.InitSelected()
+        while ctx.MoreSelected():
             try:
-                ctx.AddOrRemoveSelected(ais, False)
+                ais = ctx.SelectedInteractive()
+                oid = self._occurrence_of(ais)
+                shape = ctx.SelectedOwner().Shape()
+                if oid is not None and shape.IsSame(ais.Shape()):
+                    picks.append((oid, None, 0))
+                elif oid is not None \
+                        and shape.ShapeType() in (TopAbs_FACE, TopAbs_EDGE):
+                    at = self._pieces(maps, oid, ais,
+                                      shape.ShapeType()).FindIndex(shape)
+                    if at:
+                        picks.append((oid, shape, at))
             except Exception:
                 pass
+            ctx.NextSelected()
+        return picks
+
+    @staticmethod
+    def _pieces(maps, oid, ais, kind):
+        """The faces, or the edges, of one component's picture, by number."""
+        if (oid, kind) not in maps:
+            from OCP.TopExp import TopExp
+            from OCP.TopTools import TopTools_IndexedMapOfShape
+            maps[oid, kind] = TopTools_IndexedMapOfShape()
+            TopExp.MapShapes_s(ais.Shape(), kind, maps[oid, kind])
+        return maps[oid, kind]
+
+    def pick_again(self, picks) -> None:
+        """Select what component_picks() told of, on the components as they
+        are drawn now.
+
+        Showing an assembly makes every picture anew, and the selection is
+        kept on those.  A component as such cannot be handed to OpenCASCADE
+        to select: only its faces and edges are there to be picked, and it
+        passes over the rest without a word.  A face or an edge comes back
+        only where it is the very same one, moved perhaps: a part changed
+        since has others, and one of those was never picked.
+        """
+        from OCP.StdSelect import StdSelect_BRepOwner
+        if not self._ready:
+            return
+        maps = {}
+        for oid, piece, at in picks:
+            ais = self._component_ais.get(oid)
+            if ais is None or oid in self._component_wires:
+                continue
+            shape = ais.Shape()
+            if piece is not None:
+                pieces = self._pieces(maps, oid, ais, piece.ShapeType())
+                if at > pieces.Extent():
+                    continue
+                shape = pieces.FindKey(at)
+                if not shape.IsPartner(piece):
+                    continue
+            self.context.AddOrRemoveSelected(
+                StdSelect_BRepOwner(shape, ais, 0), False)
+        self.request_frame()
+
+    def select_pressed(self) -> None:
+        """What the button went down on, selected as a click there selects
+        it, with no word of it: for a component picked up to be dragged."""
+        if self._ready:
+            self._detect(self._press_pos.x(), self._press_pos.y())
+            self.context.SelectDetected()
+            self.request_frame()
 
     def selected_component_shapes(self) -> List[Tuple[int, TopoDS_Shape]]:
         """(occurrence, picked sub-shape) for everything currently selected.
@@ -3190,6 +3259,15 @@ class Viewport(QtWidgets.QWidget):
             except Exception:
                 pass
 
+    # the sketches drawn with each component, which go where it goes
+    _sketches_by_id: Dict[int, list] = {}
+
+    def draw_component_sketch(self, occurrence_id: int, shape, colour: str,
+                              width: float) -> None:
+        ais = self.draw_shape(shape, colour, width, fittable=True)
+        self.__dict__.setdefault("_sketches_by_id", {}).setdefault(
+            int(occurrence_id), []).append(ais)
+
     def move_component(self, occurrence_id: int, trsf) -> bool:
         """Shift one component's picture, without rebuilding anything.
 
@@ -3209,6 +3287,8 @@ class Viewport(QtWidgets.QWidget):
         for decal in getattr(self, "_decals_by_id", {}).get(
                 int(occurrence_id), ()):
             self.context.SetLocation(decal, TopLoc_Location(trsf))
+        for sketch in self._sketches_by_id.get(int(occurrence_id), ()):
+            self.context.SetLocation(sketch, TopLoc_Location(trsf))
         self.request_frame()
         return True
 
@@ -4103,6 +4183,7 @@ class Viewport(QtWidgets.QWidget):
         for obj in self._overlay:
             self.context.Remove(obj, False)
         self._overlay = []
+        self._sketches_by_id = {}
         self.fit_shown = ()
 
     def show_images(self, owner: str, items) -> None:
@@ -4781,9 +4862,10 @@ class Viewport(QtWidgets.QWidget):
         ais.SetWidth(4.0)
         drawer = ais.Attributes()
         drawer.SetFaceBoundaryDraw(False)
-        if shape.ShapeType() == TopAbs_FACE or (
-                shape.ShapeType() == TopAbs_COMPOUND and kernel.faces(shape)
-                and not kernel.solids(shape)):
+        filled = shape.ShapeType() == TopAbs_FACE or (
+            shape.ShapeType() == TopAbs_COMPOUND and bool(kernel.faces(shape))
+            and not kernel.solids(shape))
+        if filled:
             ais.SetDisplayMode(1)
             ais.SetTransparency(0.25)
             try:
@@ -4792,7 +4874,10 @@ class Viewport(QtWidgets.QWidget):
                     Aspect_PolygonOffsetMode.Aspect_POM_Fill, -2.0, -2.0)
             except Exception:
                 pass
-        return self._add(ais, preview, Graphic3d_ZLayerId_Top)
+        # what is marked infinite is drawn as its outline only, so a face
+        # is not: it lies on the model, and changes nothing for Fit All
+        return self._add(ais, preview, Graphic3d_ZLayerId_Top,
+                         fittable=filled)
 
     def draw_point(self, p: Sequence[float], colour: str, size: float = 3.0,
                    preview: bool = False,
@@ -6549,6 +6634,9 @@ class Viewport(QtWidgets.QWidget):
                 # a click that has not really moved is still a click, so
                 # selecting a loose part does not nudge it
                 return
+            if self._component_pulled != self._component_drag:
+                self._component_pulled = self._component_drag
+                self.component_drag_begun.emit(self._component_drag)
             # the hover highlight is drawn where the part was, and would
             # stay hanging there while the part itself follows the cursor
             if self.context.HasDetected():
@@ -6737,15 +6825,19 @@ class Viewport(QtWidgets.QWidget):
             else:
                 # a click, not a drag: treat it as one
                 self._detect(pos.x(), pos.y())
+                empty = not self.context.HasDetected()
                 self.context.SelectDetected()
                 self.view.Redraw()
                 self.selection_changed.emit()
+                if empty and event.modifiers() == QtCore.Qt.NoModifier:
+                    self.empty_clicked.emit()
             self._button = QtCore.Qt.NoButton
             return
 
         if (event.button() == QtCore.Qt.LeftButton
                 and self._component_drag is not None):
             self._component_drag = None
+            self._component_pulled = None
             if self._free_drag and not moved:
                 # it never actually moved, so treat it as the selection
                 # click it was
@@ -6813,9 +6905,12 @@ class Viewport(QtWidgets.QWidget):
                           if event.modifiers() & QtCore.Qt.ControlModifier
                           else AIS_SelectionScheme.AIS_SelectionScheme_Replace)
                 self._detect(pos.x(), pos.y())
+                empty = not self.context.HasDetected()
                 self.context.SelectDetected(scheme)
                 self.view.Redraw()
                 self.selection_changed.emit()
+                if empty and event.modifiers() == QtCore.Qt.NoModifier:
+                    self.empty_clicked.emit()
         self._button = QtCore.Qt.NoButton
 
     _wheel_left = 0.0           # turned, but too little to zoom yet
@@ -6908,6 +7003,12 @@ class Viewport(QtWidgets.QWidget):
                 if self.nav_mode != self.HELD_KEYS[key]:
                     self.set_nav_mode(self.HELD_KEYS[key])
             return
+        # a command's window is open: a number typed here is its value
+        if not event.modifiers() & ~(QtCore.Qt.ShiftModifier
+                                     | QtCore.Qt.KeypadModifier):
+            from .widgets import ExpressionEdit
+            if ExpressionEdit.type_ahead(event.text()):
+                return
         # while sketching, keystrokes belong to the heads-up dimension input
         if self.plane_mode and key not in (QtCore.Qt.Key_Escape,
                                            QtCore.Qt.Key_Delete):
