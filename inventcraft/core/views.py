@@ -276,10 +276,11 @@ def model_properties(path: str, shape: Optional[TopoDS_Shape],
 
 def files_now(path: str, unsaved=()) -> List[List[str]]:
     """What a model is made of as its files stand: the name of each, and
-    what it holds, nothing for one it places that is not there.  An assembly is not written when a part in it is.  By
-    name and not by folder, so a project copied somewhere else is still
-    what was drawn.  ``unsaved`` are files drawn as their tabs have them,
-    which is not what they hold."""
+    what it holds, nothing for one it places that is not there.  An
+    assembly is not written when a part in it is.  By name and not by
+    folder, so a project copied somewhere else is still what was drawn.
+    ``unsaved`` are files drawn as their tabs have them, which is not what
+    they hold."""
     from .parts import made_of
     return sorted([name, _held_by(where, unsaved) if where else ""]
                   for name, where in made_of(path))
@@ -351,8 +352,9 @@ def files_since(known: str, now: List[List[str]]
                 ) -> Tuple[List[str], List[str]]:
     """The names of the files that are not as they were, and of those the
     model still places that are not there any more.  For a drawing from
-    before this was kept only the second can be told.  One it does not place now was taken out or
-    replaced, which changed the assembly that placed it."""
+    before this was kept only the second can be told.  One it does not
+    place now was taken out or replaced, which changed the assembly that
+    placed it."""
     try:
         was = json.loads(known) if known else None
     except ValueError:
