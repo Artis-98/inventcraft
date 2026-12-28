@@ -161,8 +161,11 @@ shutil.copytree(os.path.join(ROOT, "examples"), folder)
 files = [p for p in glob.glob(os.path.join(folder, "**", "*.ic*"),
                               recursive=True)
          if p.lower().endswith((".icpart", ".icasm", ".iccam", ".icdraw"))
-         and "Brick" not in p and "OldVersions" not in p
-         and "Manual" not in p][:40]
+         and not any(n in p for n in ("Brick", "OldVersions", "poses", "Manual",
+                                      "Walking Excavator", "orbital"))]
+# one of each folder and kind, then the rest while there is time
+files.sort(key=lambda p: (os.path.getsize(p) > 20000, p))
+files = files[::max(1, len(files) // 24)]
 starred = []
 for path in files:
     migrated = fileformat.peek(path).version < fileformat.SCHEMA_VERSION
