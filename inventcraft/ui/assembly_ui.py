@@ -1585,6 +1585,7 @@ class AssemblyController(QtCore.QObject):
         cache = getattr(self, "_thread_cache", None)
         if cache is None:
             cache = self._thread_cache = {}
+        pictures = self.__dict__.setdefault("_thread_pictures", {})
 
         def marks(path):
             try:
@@ -1595,6 +1596,7 @@ class AssemblyController(QtCore.QObject):
             if held is None or held[0] != stamp:
                 held = (stamp, threads.marks_in_file(path))
                 cache[path] = held
+                pictures[path] = threads.picture(held[1])
             return held[1]
 
         from OCP.TopLoc import TopLoc_Location
@@ -1638,9 +1640,8 @@ class AssemblyController(QtCore.QObject):
             return held[1]
 
         def place(wires, path, trsf):
-            for mark in marks(path):
-                for wire in threads.helix(mark):
-                    wires.append(wire.Moved(TopLoc_Location(trsf)))
+            if marks(path):
+                wires.append(pictures[path].Moved(TopLoc_Location(trsf)))
 
         for occurrence in doc.occurrences:
             if occurrence.suppressed or not occurrence.visible:

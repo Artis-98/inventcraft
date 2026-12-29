@@ -2599,12 +2599,13 @@ class Document:
         if not path:
             raise ValueError("no path given")
 
-        from . import paramlink
+        from . import paramlink, threads
         paramlink.rebase(self, path)
         blobs = self.file_blobs()
         blobs.update(self._finished_blob(path))
         written = fileformat.write(
-            path, self.doc_type, self.to_dict(), units=self.units,
+            path, self.doc_type,
+            dict(self.to_dict(), **threads.written(self)), units=self.units,
             references=paramlink.references(self),
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),

@@ -6965,8 +6965,8 @@ class MainWindow(QtWidgets.QMainWindow):
         from ..core import threads
         wires = []
         try:
-            for mark in threads.marks_of(self.document):
-                wires += threads.helix(mark)
+            drawn = threads.picture(threads.marks_of(self.document))
+            wires = [drawn] if drawn is not None else []
         except Exception:  # noqa: BLE001
             wires = []
         # cosmetic knurls, drawn the same way
