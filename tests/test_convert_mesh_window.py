@@ -51,6 +51,11 @@ def pump(n=6):
 
 
 win.new_document(prompt=False)
+harness.reset()
+win.new_feature(ConvertMeshFeature)
+check("with no body it says so, under its own name",
+      [title for _kind, title, _text in harness.shown] == ["Convert Mesh"],
+      harness.shown)
 win.document.add_feature(ImportFeature(path=path))
 win.document.rebuild()
 pump()

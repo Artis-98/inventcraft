@@ -73,6 +73,46 @@ for name, solid in (
     check(name + ": ends as long as each other alike", all(
         near(g, h) for n, g in gains for m, h in gains if n == m), gains)
 
+print("up to a plane")
+flat = k.extrude(BRepBuilderAPI_MakeEdge(gp_Pnt(-10, 0, 0),
+                                         gp_Pnt(100, 0, 0)).Edge(),
+                 (0, 0, 1), 40)
+
+
+def at(shape, x, z):
+    return min(k.edges(shape), key=lambda e: math.dist(
+        k.shape_centre(e), (x, 0, z)))
+
+
+def upto(shape, picks, origin, normal, whole=True):
+    try:
+        return k.surface_area(s.extend_to(shape, picks, s.big_plane(
+            origin, normal, shape), whole))
+    except k.KernelError as exc:
+        return str(exc)
+
+
+right, left, top = at(flat, 100, 20), at(flat, -10, 20), at(flat, 45, 40)
+got = upto(flat, [right], (130, 0, 0), (1, 0, 0))
+check("ahead of the edge", near(got, 140 * 40), got)
+got = upto(flat, [right], (130, 0, 0), (1, 0, 1))
+check("a leaning one", near(got, 140 * 40 - 800), got)
+got = upto(flat, [right], (0, 0, 0), (1, 0, 0))
+check("behind the edge, through the surface: it says so",
+      isinstance(got, str), got)
+got = upto(flat, [right, left], (130, 0, 0), (1, 0, 0))
+check("two edges, and one never gets there", isinstance(got, str), got)
+got = upto(flat, [top, right], (130, 0, 0), (1, 0, 0))
+check("nor the one beside it", isinstance(got, str), got)
+got = upto(flat, [right], (0, 0, 0), (1, 0, 0), False)
+check("a file from before builds as it did", not isinstance(got, str), got)
+half = k.cylinder(20, 40, (0, 0, 0), (0, 0, 1))
+tube = s.quilt([max(k.faces(half), key=k.surface_area)])
+rim = min(k.edges(tube), key=lambda e: math.dist(k.shape_centre(e),
+                                                 (0, 0, 40)))
+got = upto(tube, [rim], (0, 0, 55), (0, 0.3, 1))
+check("a tube up to a leaning plane", near(got, 40 * math.pi * 55), got)
+
 print("files from before")
 step = sf.ExtendFeature(distance="10")
 check("a new step says it is new", step.to_dict().get("whole") is True)

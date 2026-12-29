@@ -6597,6 +6597,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.run_rules()
         self.draw_cog()
         self._simulations_changed()
+        if self.measure_dialog is not None:
+            self.measure_dialog.model_changed()
 
     # -- View, Centre of Gravity ------------------------------------------------
 
@@ -7530,7 +7532,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 held += len(self.document.curve_features())
             if held < wanted:
                 QtWidgets.QMessageBox.information(
-                    self, cls.type_name.title(),
+                    self, cls.name,
                     "This feature needs %s. Create %s first."
                     % ("two sketches" if wanted == 2 else "a sketch profile",
                        "them" if wanted == 2 else "one"))
@@ -7541,7 +7543,7 @@ class MainWindow(QtWidgets.QMainWindow):
                    ConvertMeshFeature) \
                 and self.document.shape is None:
             QtWidgets.QMessageBox.information(
-                self, cls.type_name.title(),
+                self, cls.name,
                 "There is no body yet. Create one first.")
             return
 

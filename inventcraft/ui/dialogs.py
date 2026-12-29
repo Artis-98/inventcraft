@@ -2685,6 +2685,11 @@ class HoleDialog(FeatureDialog):
                 best, gap = pid, d
         return best
 
+    def waiting(self) -> bool:
+        # no face clicked yet: it has not failed, it is not begun
+        return self.is_new and not self.feature.sketch_id \
+            or super().waiting()
+
     def placed(self, own: int) -> None:
         """The sketch the window made for this Hole on a face, if any."""
         self._own = own
