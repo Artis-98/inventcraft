@@ -28,7 +28,7 @@ from ..core import requirements as reqs
 from ..core import rules as core_rules
 from ..core.document import Document
 from ..core.features import FEATURE_TYPES, SketchFeature
-from . import PROTOCOL_VERSION, ir, refs, render, sketchir
+from . import PROTOCOL_VERSION, ir, misses, refs, render, sketchir
 from .build import Build, set_properties
 from .errors import BridgeError, classify
 from .workspace import Entry, Workspace, same_path
@@ -849,6 +849,11 @@ def _properties(ws: Workspace, entry: Entry,
     d = _need_part(entry)
     changed = bool(parameters or remove or props or material or appearance
                    or body_colours or print_as)
+    sizes = bool(parameters or remove)
+    said: Dict[str, Any] = {}
+    if sizes:
+        size, had = metrics(d.shape), set(d.params.names())
+        lost, pieces = misses.lost_cuts(d), misses.pieces_of(d)
     if changed:
         _check_revision(entry, expected_revision)
         d.push_undo()
@@ -856,8 +861,7 @@ def _properties(ws: Workspace, entry: Entry,
         job = Build(entry)
         try:
             for name, spec in (parameters or {}).items():
-                expr, comment = (spec.get("expression"), spec.get("comment")) \
-                    if isinstance(spec, dict) else (spec, None)
+                expr, comment = _given(name, spec)
                 tol = spec.get("tolerance") if isinstance(spec, dict) \
                     else None
                 if tol is not None and expr is None and comment is None:
@@ -928,7 +932,13 @@ def _properties(ws: Workspace, entry: Entry,
             d.rebuild()
             raise
         entry.touch()
-    return {"doc": entry.handle, "revision": entry.revision,
+    if sizes:
+        said = _what_it_did(entry, size, had, lost, pieces)
+        gone = [n for n in remove or [] if n not in had]
+        if gone:
+            said.setdefault("warnings", []).append(
+                "no parameter %s to remove" % ", ".join(map(str, gone)))
+    return {"doc": entry.handle, "revision": entry.revision, **said,
             "parameters": _parameters(d), "properties": dict(d.properties),
             "material": d.material, "appearance": d.appearance,
             "colour": d.material_appearance.colour,
@@ -938,6 +948,53 @@ def _properties(ws: Workspace, entry: Entry,
             "rebuild": _report(d),
             **({"reqs": _requirements(d)["summary"]}
                if d.requirements else {})}
+
+
+def _given(name: str, spec: Any) -> tuple:
+    """A parameter as properties() is given it: (expression, comment)."""
+    if not isinstance(spec, dict):
+        return spec, None
+    unknown = set(spec) - {"expression", "value", "comment", "tolerance"}
+    if unknown:
+        raise BridgeError("BAD_VALUE", "parameter %s: unknown field(s) %s"
+                          % (name, ", ".join(sorted(map(str, unknown)))),
+                          ["Known: expression, comment, tolerance."])
+    return spec.get("expression", spec.get("value")), spec.get("comment")
+
+
+def _what_it_did(entry: Entry, before: Dict[str, Any], names: set,
+                 lost: Dict[int, str], pieces: Dict[str, int]
+                 ) -> Dict[str, Any]:
+    """New parameter values as build() would tell it: the summary line, the
+    names made and what went wrong with the solid."""
+    d = entry.document
+    after = metrics(d.shape)
+    now = d.params.names()
+    warnings = misses.stray_parameters(d, names)
+    if after["solids"]:
+        # every cut may have been moved by them
+        warnings += [text for fid, text in misses.lost_cuts(
+            d, [f.id for f in d.features]).items() if text != lost.get(fid)]
+        if after["volume"] < before["volume"]:
+            warnings += misses.came_apart(pieces, misses.pieces_of(d))
+    errors = d.last_report.errors
+    out: Dict[str, Any] = {}
+    made = [n for n in now if n not in names]
+    if made:
+        out["created_parameters"] = made
+    if warnings:
+        out["warnings"] = warnings
+    bits = ["FAILED: %s" % "; ".join(str(m) for _f, m in errors)
+            if errors else "ok",
+            "V %s mm³ (%s) | %d solid%s" % (
+                _fmt(after["volume"]),
+                _signed(after["volume"] - before["volume"]),
+                after["solids"], "" if after["solids"] == 1 else "s"),
+            "rev %d" % entry.revision]
+    if warnings:
+        bits.append("WARNING: %s" % warnings[0])
+    out["summary"] = " | ".join(bits)
+    return out
 
 
 def _requirements(d: Document) -> Dict[str, Any]:
@@ -1533,6 +1590,9 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     before = metrics(d.shape)
     known_errors = {fid for fid, _ in d.last_report.errors}
     known_warnings = set(d.last_report.warnings)
+    known_lost = misses.lost_cuts(d)
+    known_pieces = misses.pieces_of(d)
+    known_names = set(d.params.names())
     path_check = None
     job = Build(entry)
     waiting: Dict[int, str] = {}
@@ -1639,9 +1699,19 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         result["refs"] = job.vias
     if getattr(job, "sketch_dof", None) and not roll_back:
         result["sketches"] = job.sketch_dof
-    if (strays or job.warnings) and not roll_back:
+    # a dry run is asked to learn just this, so it says it too
+    tell = not roll_back or (dry_run and failure is None)
+    if tell:
+        made = {int(c["id"]) for c in job.created + job.changed}
+        strays += [text for fid, text in misses.lost_cuts(d, made).items()
+                   if text != known_lost.get(fid)]
+        strays += misses.stray_parameters(d, known_names)
+        strays += misses.left_out(d, made)
+        if after["volume"] < before["volume"]:
+            strays += misses.came_apart(known_pieces, misses.pieces_of(d))
+    if (strays or job.warnings) and tell:
         result.setdefault("warnings", []).extend(strays + job.warnings)
-    if no_effect and not roll_back:
+    if no_effect and tell:
         result["no_effect"] = no_effect
         result.setdefault("warnings", [])
         for item in no_effect:
@@ -1653,7 +1723,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     # what the rebuild noticed: a pick found by where it was and not by the
     # feature that made it, an edge that could not be found
     fresh = [w for w in d.last_report.warnings if w not in known_warnings]
-    if fresh and not roll_back:
+    if fresh and tell:
         result["warnings"] = fresh + result.get("warnings", [])
     still = {f.id: f.name for f in d.features}
     waiting_names = [still[fid] for fid in waiting if fid in still]

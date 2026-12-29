@@ -290,6 +290,18 @@ SKETCH_ALIAS = {"sketch": {"type": ["string", "integer"],
 CHOICES: Dict[str, Dict[str, Any]] = {
     "emboss": {"mode": ("emboss", "engrave")},
     "rib": {"way": ("normal", "parallel")},
+    # a word it did not know was taken as the plain distance, or as the
+    # other kind of pattern, and answered ok: "through" cut a blind pocket
+    "extrude": {"extent": ("distance", "symmetric", "through_all",
+                           "asymmetric", "to_plane", "to_next", "from_to"),
+                "thin_side": ("one", "other", "middle")},
+    "pattern": {"mode": ("rectangular", "circular"),
+                "of": ("features", "bodies")},
+    "mirror": {"scope": ("body", "features")},
+    "split": {"mode": ("solid", "faces"), "keep": ("both", "front", "back")},
+    "workplane": {"mode": ("offset", "placed", "two_lines", "three_points",
+                           "line_point", "line_plane")
+                  + FEATURE_TYPES["workplane"].FRAME_MODES},
     "revolve": {"extent": ("angle", "symmetric", "asymmetric", "to",
                            "to_next")},
     "sweep": {"orientation": ("follow", "parallel")},

@@ -54,6 +54,17 @@ def field_unit(name: str) -> str:
     return "length"
 
 
+def truth(value: Any, what: str) -> bool:
+    """A yes or no as an agent writes it. bool("false") is true: a blind
+    hole went right through the part."""
+    said = {"true": True, "false": False}.get(str(value).strip().lower(),
+                                              value)
+    if said not in (True, False):
+        raise BridgeError("BAD_VALUE", "%s: true or false, not %r"
+                          % (what, value))
+    return bool(said)
+
+
 def mm_explicit(text: str) -> str:
     """An expression with every bare length in it written as mm, so a
     person reading it in an inch part cannot take 5 for 5 in."""
@@ -552,7 +563,7 @@ class Build:
             if key in spec:
                 data[key] = spec[key] if key == "suppressed" else str(spec[key])
         if "suppressed" in data:
-            data["suppressed"] = bool(data["suppressed"])
+            data["suppressed"] = truth(data["suppressed"], "suppressed")
         if "solids" in spec:
             data["solids"] = [str(s) for s in spec["solids"] or []]
         if "param_names" in spec:
@@ -602,6 +613,12 @@ class Build:
                        "axis", "origin_axis") and isinstance(value, str) \
                     and value.startswith("$"):
                 return self.datum(value, what)
+            if type_name == "workplane" and key == "base" \
+                    and str(value) not in self.doc.planes:
+                # the core falls back to XY, and the sketch on it with it
+                raise BridgeError("BAD_REF", "%s: there is no plane %r"
+                                  % (what, value), ["Planes: %s" % ", ".join(
+                                      list(self.doc.planes)[:20])])
             words = ir.CHOICES.get(type_name, {}).get(key)
             if words and str(value) not in words:
                 raise BridgeError("BAD_VALUE", "%s: there is no %r"
@@ -609,7 +626,7 @@ class Build:
                                   ["It is one of: %s" % ", ".join(words)])
             return str(value)
         if kind == "bool":
-            return bool(value)
+            return truth(value, what)
         if kind == "int":
             if type_name in ("fold", "bend_part") and key == "line" \
                     and isinstance(value, str):
@@ -1504,9 +1521,9 @@ class Build:
         feature.reverse_face = reverse
         feature.sketch.plane = derived
         self.notes.append(
-            "%s on a face: origin %s, normal %s, x along %s" % (
+            "%s on a face: origin %s, normal %s, x along %s, y along %s" % (
                 feature.name, _vec(derived.origin), _vec(derived.normal),
-                _vec(derived.xdir)))
+                _vec(derived.xdir), _vec(derived.ydir)))
 
     # tree ops ----------------------------------------------------------
 

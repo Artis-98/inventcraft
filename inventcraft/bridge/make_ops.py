@@ -554,6 +554,7 @@ def cam_sheet(ws: Workspace, action: str, path: str,
     CAM_ACTIONS.  Every change is saved; the old file is kept in
     OldVersions as any save keeps it."""
     from ..core import cam
+    from ..core.params import ExpressionError, evaluate
     args = dict(args or {})
     if action not in CAM_ACTIONS:
         raise BridgeError("BAD_VALUE", "no cam action %r" % action, [
@@ -568,13 +569,23 @@ def cam_sheet(ws: Workspace, action: str, path: str,
     def settle(sheet, given) -> None:
         for key, value in given.items():
             if key in keys:
+                least = key in ("margin", "lead_length")
+                try:
+                    size = evaluate(str(value), sheet.scope())
+                except ExpressionError as exc:
+                    raise BridgeError("BAD_VALUE", "%s: %s" % (key, exc))
+                if size < 0 or (size == 0 and not least):
+                    raise BridgeError("BAD_VALUE", "%s must be %s, not %g mm"
+                                      % (key, "0 or more" if least else
+                                         "above 0", size))
                 setattr(sheet, keys[key], str(value))
             elif key == "process":
                 if not sheet.apply_process(str(value)):
                     from ..core import gcode
                     raise BridgeError("BAD_VALUE", "no process %r; there "
-                                      "are %s" % (value, ", ".join(
-                                          p.name for p in gcode.processes())))
+                                      "are %s" % (value, "; ".join(
+                                          '"%s"' % p.name
+                                          for p in gcode.processes())))
             elif key == "material":
                 sheet.material = str(value)
             else:
@@ -610,7 +621,15 @@ def cam_sheet(ws: Workspace, action: str, path: str,
         file = str(args.get("file", ""))
         if not os.path.isfile(file):
             raise BridgeError("NOT_FOUND", "file: no part at %r" % file)
-        for _n in range(max(int(args.get("count", 1) or 1), 1)):
+        count = args.get("count", 1)
+        try:
+            many = int(count)
+            if many != float(count) or many < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise BridgeError("BAD_VALUE", "count is a whole number of "
+                              "pieces from 1, not %r" % (count,))
+        for _n in range(many):
             sheet.add_part(file, str(args.get("label", "") or ""))
         sheet.rebuild()
         sheet.auto_arrange(only_new=True)
