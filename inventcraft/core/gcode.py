@@ -32,7 +32,8 @@ from typing import List, Optional, Tuple
 PLASMA = "plasma"
 SPINDLE = "spindle"
 KNIFE = "knife"
-KINDS = (PLASMA, SPINDLE, KNIFE)
+WATERJET = "waterjet"
+KINDS = (PLASMA, SPINDLE, KNIFE, WATERJET)
 
 
 @dataclass
@@ -53,8 +54,9 @@ class Process:
     arcs: bool = False              # true XY circles as G2/G3 with incremental I,J
 
     def describe(self) -> str:
-        if self.kind == PLASMA:
-            return ("Plasma, kerf %g mm, %g mm/min, pierce %g s at %g mm, "
+        if self.kind in (PLASMA, WATERJET):
+            label = "Waterjet" if self.kind == WATERJET else "Plasma"
+            return (label + ", kerf %g mm, %g mm/min, pierce %g s at %g mm, "
                     "cut at %g mm" % (self.kerf, self.feed, self.pierce_delay,
                                       self.pierce_height, self.cut_height))
         if self.kind == SPINDLE:
@@ -83,6 +85,10 @@ BUILT_IN = [
     Process("Spindle, 3 mm cutter, light passes", SPINDLE, kerf=3.0,
             feed=500.0, plunge_feed=120.0, safe_z=5.0, step_down=0.3,
             spindle_rpm=20000.0),
+    Process("Waterjet, generic example", WATERJET, kerf=1.0, feed=500.0,
+            pierce_height=3.0, pierce_delay=1.0, cut_height=2.0,
+            notes="Illustrative only. Check material, kerf, feed, piercing "
+                  "and controller commands before use."),
     Process("Drag knife", KNIFE, kerf=0.0, feed=1500.0, safe_z=3.0),
 ]
 
@@ -247,7 +253,8 @@ def _header(name: str, process: Process) -> List[str]:
 
 
 def plasma(report, process: Process, name: str = "InventCraft") -> str:
-    """The cuts as G-code for MyPlasm's plasma table."""
+    """Pierce-and-cut program with M3/M5 switching."""
+    tool = "jet" if process.kind == WATERJET else "torch"
     lines = _header(name, process)
     lines.append("G0 Z%s" % _f(process.safe_z))
     for cut in report.cuts:
@@ -258,12 +265,12 @@ def plasma(report, process: Process, name: str = "InventCraft") -> str:
                                    cut.label or cut.key))
         lines.append("G0 X%s Y%s" % (_f(pts[0][0]), _f(pts[0][1])))
         lines.append("G0 Z%s" % _f(process.pierce_height))
-        lines.append("M3 (torch on)")
+        lines.append("M3 (%s on)" % tool)
         lines.append("G4 P%s (pierce)" % _f(process.pierce_delay))
         lines.append("G1 Z%s F%s" % (_f(process.cut_height),
                                      _f(process.plunge_feed)))
         lines.extend(moves)
-        lines.append("M5 (torch off)")
+        lines.append("M5 (%s off)" % tool)
         lines.append("G0 Z%s" % _f(process.safe_z))
     lines.append("G0 X0 Y0")
     lines.append("M30")
