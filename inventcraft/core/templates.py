@@ -297,6 +297,9 @@ def new_from(template: Optional[Template]) -> "dwg.DrawingDocument":
         sheet.views = []
         sheet.annotations = []
     document.hashes = {}
+    # the title block says what the sizes are in, also from "ANSI (in)":
+    # it said in over sizes in millimetres
+    document.units = dwg.SIZE_UNIT
     return document
 
 

@@ -3334,9 +3334,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_units.setText("mm")
         self.status_units.setAutoRaise(True)
         self.status_units.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        self.status_units.setToolTip(
-            "Units of this document. Changing them changes how lengths are "
-            "shown and what a bare number means; nothing in the model moves.")
         # a line before each of the two, as between Inventor's
         apart = ("color: %s; border: none; border-left: 1px solid %s;"
                  " padding: 1px 12px 1px 8px;" % (C.text_dim, C.border_light))
@@ -3417,7 +3414,8 @@ class MainWindow(QtWidgets.QMainWindow):
         document = self.active_document
         unit = unitlib.known(unit)
         old = unitlib.known(getattr(document, "units", "mm") or "mm")
-        if document is None or unit == old:
+        if document is None or unit == old or self.in_drawing:
+            # on a sheet the active document is an empty part behind it
             self._sync_units()
             return
         how = "convert"
@@ -3504,8 +3502,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(text)
 
     def _sync_units(self) -> None:
+        from ..core.drawing import SIZE_UNIT
+        from .panels import DRAWING_UNITS
+
         document = self.active_document
         unit = getattr(document, "units", "mm") or "mm"
+        if self.in_drawing:
+            unit = SIZE_UNIT
+        self.status_units.setEnabled(not self.in_drawing)
+        self.status_units.setToolTip(
+            DRAWING_UNITS if self.in_drawing else
+            "Units of this document. Changing them changes how lengths are "
+            "shown and what a bare number means; nothing in the model moves.")
         self.status_units.setText(unit)
         action = self._unit_actions.get(unit)
         if action is not None:

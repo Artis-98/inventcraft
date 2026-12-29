@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"The sizes on a drawing are in millimetres.": "Размеры на чертеже указаны в миллиметрах.",
 "Convert Mesh": "Преобразовать сетку",
 "Make the round holes and posts of an imported mesh truly round": "Делает круглые отверстия и бобышки импортированной сетки действительно круглыми",
 "How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Насколько углы отверстия или бобышки могут отходить от своей окружности. То, что неясно, сохраняет свои грани",

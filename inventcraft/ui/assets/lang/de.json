@@ -1,6 +1,7 @@
 {
 "name": "Deutsch",
 "strings": {
+"The sizes on a drawing are in millimetres.": "Die Maße auf einer Zeichnung sind in Millimetern.",
 "Convert Mesh": "Netz konvertieren",
 "Make the round holes and posts of an imported mesh truly round": "Macht die runden Bohrungen und Zapfen eines importierten Netzes wirklich rund",
 "How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Wie weit die Ecken einer Bohrung oder eines Zapfens neben ihrem Kreis liegen dürfen. Was nicht sicher ist, behält seine Facetten",

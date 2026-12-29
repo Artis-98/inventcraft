@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"The sizes on a drawing are in millimetres.": "工程图上的尺寸以毫米为单位。",
 "Convert Mesh": "转换网格",
 "Make the round holes and posts of an imported mesh truly round": "将导入网格中的圆孔和圆柱变为真正的圆形",
 "How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "孔或圆柱的角点可以偏离其圆多远。不确定的部分保留其小平面",

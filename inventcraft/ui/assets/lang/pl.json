@@ -1,6 +1,7 @@
 {
 "name": "Polski",
 "strings": {
+"The sizes on a drawing are in millimetres.": "Wymiary na rysunku są w milimetrach.",
 "Convert Mesh": "Konwertuj siatkę",
 "Make the round holes and posts of an imported mesh truly round": "Zamienia okrągłe otwory i czopy zaimportowanej siatki w naprawdę okrągłe",
 "How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Jak daleko narożniki otworu lub czopa mogą leżeć od swojego okręgu. To, co niepewne, zachowuje płaskie ścianki",

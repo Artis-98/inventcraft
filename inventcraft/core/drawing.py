@@ -255,6 +255,8 @@ class Style:
 
 
 # the units a length can be given in besides millimetres
+# what every size on a sheet is written in, whatever its template is called
+SIZE_UNIT = "mm"
 SECOND_UNITS = {"in": 25.4, "ft": 304.8, "cm": 10.0, "m": 1000.0}
 
 

@@ -11,6 +11,7 @@ from ..core import kernel
 from ..core import units as unitlib
 from ..core.document import Document
 from ..core.params import ExpressionError, decimal_points
+from ..core.drawing import SIZE_UNIT
 from ..core.titleblocks import NO_COMPANY
 from . import icons
 from .theme import MONO_STACK, C, shown
@@ -658,6 +659,10 @@ class LinkParametersDialog(QtWidgets.QDialog):
                 if r.checkState(0) == QtCore.Qt.Checked]
 
 
+# said where the unit of a part can be changed, and a drawing's cannot
+DRAWING_UNITS = "The sizes on a drawing are in millimetres."
+
+
 class DocumentProperties(QtWidgets.QWidget):
     """What the document says about itself, and what it is called.
 
@@ -708,10 +713,6 @@ class DocumentProperties(QtWidgets.QWidget):
         self.units_combo = QtWidgets.QComboBox()
         for key, label in unitlib.LABELS.items():
             self.units_combo.addItem("%s  (%s)" % (label, key), key)
-        self.units_combo.setToolTip(
-            "What this document's lengths are in. Changing it asks whether "
-            "to convert, so the part keeps its size, or to keep the "
-            "numbers, so the part is rescaled.")
         self.units_combo.activated.connect(self._units_picked)
         form.addRow("Units", self.units_combo)
 
@@ -746,7 +747,15 @@ class DocumentProperties(QtWidgets.QWidget):
         self.document = doc if hasattr(doc, "properties") else None
         held = getattr(self.document, "properties", None) or {}
         self.setEnabled(self.document is not None)
-        self.show_units(getattr(self.document, "units", "mm"))
+        drawing = hasattr(doc, "title_blocks")
+        self.units_combo.setEnabled(not drawing)
+        self.units_combo.setToolTip(
+            DRAWING_UNITS if drawing else
+            "What this document's lengths are in. Changing it asks whether "
+            "to convert, so the part keeps its size, or to keep the "
+            "numbers, so the part is rescaled.")
+        self.show_units(SIZE_UNIT if drawing
+                        else getattr(self.document, "units", "mm"))
         for key, edit in self.edits.items():
             was = edit.blockSignals(True)
             edit.setText(str(held.get(key, "")))
