@@ -54,6 +54,17 @@ def field_unit(name: str) -> str:
     return "length"
 
 
+def truth(value: Any, what: str) -> bool:
+    """A yes or no as an agent writes it. bool("false") is true: a blind
+    hole went right through the part."""
+    said = {"true": True, "false": False}.get(str(value).strip().lower(),
+                                              value)
+    if said not in (True, False):
+        raise BridgeError("BAD_VALUE", "%s: true or false, not %r"
+                          % (what, value))
+    return bool(said)
+
+
 def mm_explicit(text: str) -> str:
     """An expression with every bare length in it written as mm, so a
     person reading it in an inch part cannot take 5 for 5 in."""
@@ -552,7 +563,7 @@ class Build:
             if key in spec:
                 data[key] = spec[key] if key == "suppressed" else str(spec[key])
         if "suppressed" in data:
-            data["suppressed"] = bool(data["suppressed"])
+            data["suppressed"] = truth(data["suppressed"], "suppressed")
         if "solids" in spec:
             data["solids"] = [str(s) for s in spec["solids"] or []]
         if "param_names" in spec:
@@ -609,7 +620,7 @@ class Build:
                                   ["It is one of: %s" % ", ".join(words)])
             return str(value)
         if kind == "bool":
-            return bool(value)
+            return truth(value, what)
         if kind == "int":
             if type_name in ("fold", "bend_part") and key == "line" \
                     and isinstance(value, str):
