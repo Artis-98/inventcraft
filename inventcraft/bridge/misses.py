@@ -71,3 +71,42 @@ def came_apart(before: Dict[str, int], after: Dict[str, int]) -> List[str]:
     return ["%s came apart: it was one piece and is now %d that do not touch"
             % (name, count) for name, count in after.items()
             if count > 1 and before.get(name) == 1]
+
+
+def stray_parameters(d: Any, known: Collection[str]) -> List[str]:
+    """Parameters made since ``known`` that nothing reads and whose name is
+    nearly another's: a mistyped name makes a new one and changes nothing."""
+    import difflib
+    from ..core import modelparams
+    out: List[str] = []
+    models = {p.name: p for p in getattr(
+        d, "model_parameters", lambda: [])()}
+    for name in d.params.names():
+        if name in known:
+            continue
+        if name in models:
+            out.append("%s is a dimension of the model: this made a user "
+                       "parameter beside it and changed no size; set the "
+                       "dimension with build's edit op" % name)
+            continue
+        if d.params.dependents(name) or _read(modelparams, d, name):
+            continue
+        plain = _bare(name)
+        names = {k.lower(): k for k in known}
+        near = difflib.get_close_matches(name.lower(), list(names), 1, 0.8)
+        # d1 beside d2 is a name of its own, Thicknes beside Thickness not
+        if near and (_bare(near[0]) != plain or near[0] == name.lower()):
+            out.append("%s is a new parameter that nothing uses; did you "
+                       "mean %s?" % (name, names[near[0]]))
+    return out
+
+
+def _bare(name: str) -> str:
+    return "".join(c for c in name.lower() if not c.isdigit())
+
+
+def _read(modelparams: Any, d: Any, name: str) -> bool:
+    try:
+        return bool(modelparams.consumers(d, name))
+    except AttributeError:                      # an assembly has no features
+        return False

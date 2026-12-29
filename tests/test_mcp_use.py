@@ -153,6 +153,40 @@ _doc, out = plate({"op": "split", "plane": "YZ"})
 check("a split into two solids is meant", out.get("ok") and "came apart"
       not in str(out.get("warnings")), out)
 
+print("a mistyped parameter")
+_doc = call("new_document", type="part")["doc"]
+build(_doc, {"op": "parameter", "name": "Thickness", "value": 10},
+      sketch("s", "XY", {"rect": {"center": [0, 0], "size": [80, 50]}}),
+      {"op": "extrude", "name": "Plate", "sketch": "$s",
+       "distance": "Thickness"})
+out = call("properties", doc=_doc, parameters={"Thicknes": 6})
+check("properties says it made a new one", "did you mean Thickness" in str(
+    out.get("warnings")) and out["created_parameters"] == ["Thicknes"], out)
+out = build(_doc, {"op": "parameter", "name": "thickness", "value": 6})
+check("so does build", "did you mean Thickness" in str(out.get("warnings")),
+      out)
+out = call("properties", doc=_doc, parameters={"Holes": 4})
+check("a new name of its own is not remarked on",
+      not out.get("warnings") and out["created_parameters"] == ["Holes"], out)
+out = call("properties", doc=_doc, parameters={"Thickness": 6})
+check("the right one: the summary gives the new volume",
+      "(-16 000)" in out.get("summary", ""), out)
+out = call("properties", doc=_doc, parameters={"Thickness": 0})
+check("a feature that fails now stands in the summary",
+      "FAILED: Plate" in out.get("summary", ""), out)
+out = call("properties", doc=_doc, parameters={"Thickness": {"valeu": 9}})
+check("a wrong word inside is refused", refused(out, "valeu"), out)
+out = call("properties", doc=_doc, remove=["Nothing"])
+check("removing what is not there is said",
+      "no parameter Nothing" in str(out.get("warnings")), out)
+check("reading stays as it was", not {"summary", "warnings"} & set(
+    call("properties", doc=_doc)), "")
+_doc = call("new_document", type="assembly")["doc"]
+call("properties", doc=_doc, parameters={"Distance": 5})
+out = call("properties", doc=_doc, parameters={"Distence": 6})
+check("in an assembly too", "did you mean Distance" in str(
+    out.get("warnings")), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

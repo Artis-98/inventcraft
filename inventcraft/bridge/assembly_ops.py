@@ -50,7 +50,7 @@ from ..core.assembly import (AssemblyConstraint, AssemblyDocument,
                              AssemblyReport, Attachment, Occurrence)
 from ..core.naming import ShapeRef
 from ..core.params import ExpressionError, evaluate
-from . import ops, refs
+from . import misses, ops, refs
 from .build import set_properties
 from .errors import BridgeError
 from .workspace import Entry, Workspace, same_path
@@ -1410,6 +1410,7 @@ def properties(ws: Workspace, entry: Entry, parameters: Optional[Dict],
     may be expressions over them), iProperties and material."""
     d = need_assembly(entry)
     changed = bool(parameters or remove or props or material or appearance)
+    known = set(d.params.names())
     if changed:
         def mutate():
             for pname, spec in (parameters or {}).items():
@@ -1454,7 +1455,11 @@ def properties(ws: Workspace, entry: Entry, parameters: Optional[Dict],
 
         _apply(entry, mutate, finish, False, "properties",
                expected_revision)
+    made = [n for n in d.params.names() if n not in known]
+    stray = misses.stray_parameters(d, known)
     return {"doc": entry.handle, "revision": entry.revision,
+            **({"created_parameters": made} if made else {}),
+            **({"warnings": stray} if stray else {}),
             "parameters": ops._parameters(d),
             "properties": dict(d.properties), "material": d.material,
             "appearance": d.appearance,
