@@ -610,6 +610,8 @@ class Build:
             if isinstance(value, (bool, dict, list)) or value is None:
                 raise BridgeError("BAD_VALUE", "%s: a number or expression, "
                                   "not %r" % (what, value))
+            if field_unit(key) == "count":
+                self.whole(value, what)
             return self.stored(value, field_unit(key), what)
         if kind == "exprs":
             if not isinstance(value, (list, tuple)) or len(value) != 3:
@@ -648,8 +650,10 @@ class Build:
                     and isinstance(value, str):
                 return self.sketch_part(value, sid, what)[1]
             try:
-                return int(value)
-            except (TypeError, ValueError) as exc:
+                if float(value) != int(float(value)):
+                    raise ValueError(value)
+                return int(float(value))
+            except (TypeError, ValueError, OverflowError) as exc:
                 raise BridgeError("BAD_VALUE", "%s: an integer, not %r"
                                   % (what, value)) from exc
         if kind == "number":
@@ -793,6 +797,25 @@ class Build:
 
     UCS_PARTS = {"XY": "plane", "XZ": "plane", "YZ": "plane", "X": "axis",
                  "Y": "axis", "Z": "axis", "O": "wpoint"}
+
+    def whole(self, value: Any, what: str) -> None:
+        """A count is rounded when it is built, and is one at least: a
+        number that is none is refused, a sum that gives none is told."""
+        try:
+            number, written = float(value), True
+        except (TypeError, ValueError):
+            written = False
+            try:
+                number = float(self.doc.params.eval(value))
+            except Exception:                           # noqa: BLE001
+                return                          # the rebuild says what of it
+        if number >= 1 and abs(number - round(number)) < 1e-6:
+            return
+        if written:
+            raise BridgeError("BAD_VALUE", "%s: a whole number from 1, not %s"
+                              % (what, value))
+        self.warnings.append("%s: %s is %g now, taken as %d" % (
+            what, value, number, max(1, int(round(number)))))
 
     def datum(self, value: str, what: str) -> str:
         """The name of a work feature, or of a UCS's own plane or axis

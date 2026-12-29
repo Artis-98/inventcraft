@@ -204,6 +204,21 @@ out = build(DOC, dict(MIRROR, plane="Side"))
 check("a plane that is not there names the real ones",
       "XY, XZ or YZ" in said(out), out)
 
+print("counts")
+DOC, _out = plate({"op": "parameter", "name": "L", "value": 26}, POINT, HOLE)
+ROW["dir1"] = "X"
+for count in (2.6, 0, -2, "2.6"):
+    out = build(DOC, dict(ROW, count1=count))
+    check("%r copies are refused" % (count,), "whole number" in said(out), out)
+out = build(DOC, dict(ROW, count1="L/10"))
+check("a sum that is not whole is built, and told", out.get("ok")
+      and "L/10 is 2.6 now, taken as 3" in str(out.get("warnings")), out)
+out = build(DOC, dict(ROW, name="Row 2", count1="3", spacing1=-5))
+check("a whole one in words is not spoken of", out.get("ok")
+      and "taken as" not in str(out.get("warnings")), out)
+out = build(DOC, {"op": "hole", "sketch": "$Sketch1", "bearing_count": 1.5})
+check("half a bearing is refused", "an integer" in said(out), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
