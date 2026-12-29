@@ -314,6 +314,20 @@ out = call("cam_sheet", action="settings", path=CUTS, args={"thickness": 6})
 check("a part of another thickness is told an agent too",
       "check the stock" in " ".join(out.get("warnings", [])), out)
 
+print("an open line makes a surface, as the schema says")
+OPEN = {"op": "sketch", "id": "o", "plane": "XZ", "entities": [
+    {"line": [[10, 0], [10, 20]], "id": "l"}]}
+for spec, area in (({"op": "extrude", "distance": 5}, 100.0),
+                   ({"op": "revolve", "axis": "Z", "angle": 360},
+                    400 * 3.14159265)):
+    out = build(new(), OPEN, dict(spec, sketch="$o", operation="surface"))
+    check("%s of a line" % spec["op"], out["ok"] and abs(
+        out["surfaces"][0]["area"] - area) < 0.1, out)
+    out = build(new(), OPEN, dict(spec, sketch="$o"))
+    check("%s of a line to a solid is refused as before" % spec["op"],
+          not out["ok"] and out["error"]["kind"] == "PROFILE_NOT_CLOSED",
+          out["summary"])
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

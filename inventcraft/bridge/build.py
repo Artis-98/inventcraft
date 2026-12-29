@@ -576,7 +576,11 @@ class Build:
             data[key] = self.convert(type_name, key, kind, value, sid, data)
         if "profiles" in kinds and "profiles" not in spec and sid and (
                 "sketch" in spec or "sketch_id" in spec):
-            data["profiles"] = self.profiles("outer", sid)
+            # an open line has no region, and makes a surface
+            data["profiles"] = [] if (
+                data.get("operation") == "surface"
+                and type_name in ("extrude", "revolve")
+                and not self.regions(sid)) else self.profiles("outer", sid)
         return data
 
     def convert(self, type_name, key, kind, value, sid, data):
