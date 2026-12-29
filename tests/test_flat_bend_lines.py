@@ -18,7 +18,8 @@ from PySide6 import QtCore, QtWidgets                              # noqa: E402
 from OCP.Aspect import Aspect_TypeOfLine                           # noqa: E402
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox                   # noqa: E402
 
-from inventcraft.core import fileio, kernel, sheetmetal as sm            # noqa: E402
+from inventcraft.core import fileio, kernel, materials  # noqa: E402
+from inventcraft.core import sheetmetal as sm                            # noqa: E402
 from inventcraft.core.features import ImportFeature                      # noqa: E402
 from inventcraft.ui.main_window import MainWindow                        # noqa: E402
 from inventcraft.ui.theme import stylesheet                              # noqa: E402
@@ -200,6 +201,26 @@ layers = on_layer(sm.flat_to_dxf(flat, os.path.join(WORK, "cut.dxf"),
                                  bend_lines=False))
 check("and without them nothing but the outline",
       set(layers) == {"OUTER_PROFILE"}, set(layers))
+
+print("another look while it is flat")
+
+
+def lies_flat():
+    box = kernel.bounding_box(win.viewport._model_shape)
+    return box[5] - box[2] < T + 0.01 and len(drawn()) == 2
+
+
+check("flat to begin with", lies_flat())
+win.set_material(next(n for n in materials.library().materials
+                      if n != win.document.material))
+app.processEvents()
+check("another material, and it is still the flat", lies_flat())
+win.redisplay_body_colours()
+app.processEvents()
+check("a body's colour likewise", lies_flat())
+win.set_separate_colours("")
+app.processEvents()
+check("and Display Separate Colors", lies_flat())
 
 print("away with the flat")
 win.exit_flat()

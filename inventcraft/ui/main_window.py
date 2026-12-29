@@ -3209,9 +3209,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             self.assembly_ui.rebuild()
         elif self.document is not None:
-            self.viewport.set_shape(
-                self.document.shown_shape(), keep_camera=True,
-                appearance=self.document.material_appearance)
+            self._show_again(self.document)
         self.properties.update_from(self._material_target())
         self.material_bar.set_document(self._material_target())
         self.refresh_tabs()     # the star of a part with a tab of its own
@@ -4888,6 +4886,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rebuild(keep_camera=False)
         self.viewport.set_view("iso")
         self.viewport.fit_all()
+
+    def _show_again(self, document) -> None:
+        """A part drawn again for its looks alone: laid flat while the
+        flat pattern is what is on screen, else folded."""
+        if self.flat_mode and document is self.document:
+            self._show_flat(True)
+            return
+        self.viewport.set_shape(document.shown_shape(), keep_camera=True,
+                                appearance=document.material_appearance)
 
     def _show_flat(self, keep_camera: bool) -> None:
         from ..core import sheetmetal
@@ -7232,8 +7239,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.in_assembly:
             self.assembly_ui.show_components(keep_camera=True)
         else:
-            self.viewport.set_shape(doc.shown_shape(), keep_camera=True,
-                                    appearance=doc.material_appearance)
+            self._show_again(doc)
             self._draw_visible_sketches()
         self._sync_separate()
 
@@ -7255,8 +7261,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def redisplay_body_colours(self) -> None:
         document = self.active_document
-        self.viewport.set_shape(document.shown_shape(), keep_camera=True,
-                                appearance=document.material_appearance)
+        self._show_again(document)
         if self.in_part:
             self._draw_visible_sketches()
         self._refresh_trees()
