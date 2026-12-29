@@ -384,13 +384,19 @@ def version_for(doc_type: str, geometry: Dict[str, Any]) -> int:
 
     A body derived from a file is held by constraints, and some of a part's
     solids can be left out (derive.py).  A build from before that leaves
-    both unread: the body would lie at the origin, with every solid."""
+    both unread: the body would lie at the origin, with every solid.  Extend
+    Surface and Ruled Surface treat every edge picked, where the step says
+    ``whole`` (surfacefeatures.py): a build from before that leaves some of
+    the edges as they were.  Neither would say a word."""
     if doc_type == PART:
         for feature in geometry.get("features") or ():
             if feature.get("type") == "derive" and (
                     feature.get("placed") is not None
                     or any(not e.get("sole")
                            for e in feature.get("only") or ())):
+                return NEEDS_NEWER
+            if feature.get("type") in ("surface_extend", "surface_ruled") \
+                    and feature.get("whole") is True:
                 return NEEDS_NEWER
     return SCHEMA_VERSION
 
