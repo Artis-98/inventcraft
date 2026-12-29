@@ -80,8 +80,11 @@ def export_all(document, folder: str, kinds: Sequence[str] = KINDS,
             written.append(path)
         elif kind == "3mf":
             path = base + ".3mf"
-            threemf.write(path, threemf.at_origin(
-                threemf.pieces_of(document), keep), stl_deflection)
+            if is_assembly:
+                threemf.write_assembly(path, document, stl_deflection, keep)
+            else:
+                threemf.write(path, threemf.at_origin(
+                    threemf.pieces_of(document), keep), stl_deflection)
             written.append(path)
         elif kind == "dxf":
             if is_assembly:

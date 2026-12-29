@@ -5,6 +5,8 @@
 "Placed. Click for one more; Esc or a right click ends.": "Wstawiono. Kliknij, aby wstawić kolejny; Esc lub kliknięcie prawym przyciskiem kończy.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "Otwory: %d%.0s. Kliknij ścianę, aby dodać kolejny, punkt, aby go wiercić lub nie, inną ścianę, aby zacząć tam.",
 "Nothing left to undo in this window.": "W tym oknie nie ma już czego cofnąć.",
+"3MF, each component by name and colour (*.3mf)": "3MF, każdy komponent z nazwą i kolorem (*.3mf)",
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Rozwinięcie: %.3f x %.3f, zgięcia w górę: %d (linie punktowe), w dół: %d (linie kreskowe).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s jest przeznaczony do %g mm, a arkusz ma %g mm - wybierz inny proces",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nic nie jest usuwane, nie ma materiału w odległości %g mm po obu stronach szkicu",
 "This drawing may be out of date. Saved after it: %s": "Ten rysunek może być nieaktualny. Zapisano po nim: %s",

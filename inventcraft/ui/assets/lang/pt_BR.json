@@ -5,6 +5,8 @@
 "Placed. Click for one more; Esc or a right click ends.": "Colocado. Clique para mais um; Esc ou um clique direito encerra.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d furo(s)%.0s. Clique na face para mais um, em um ponto para furá-lo ou não, em outra face para começar lá.",
 "Nothing left to undo in this window.": "Não há mais nada a desfazer nesta janela.",
+"3MF, each component by name and colour (*.3mf)": "3MF, cada componente com nome e cor (*.3mf)",
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Planificação: %.3f x %.3f, %d dobra(s) para cima (traço e ponto), %d para baixo (tracejadas).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s é indicado para até %g mm, mas a chapa tem %g mm - escolha outro processo",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nada é removido, não há material a até %g mm de cada lado do esboço",
 "This drawing may be out of date. Saved after it: %s": "Este desenho pode estar desatualizado. Salvo depois dele: %s",

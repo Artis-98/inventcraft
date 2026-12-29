@@ -424,8 +424,11 @@ def export(ws: Workspace, path: str, doc: str = "",
     coloured = getattr(entry.document, "coloured_bodies", None)
     if ext == ".3mf":
         from ..core import threemf
-        threemf.write(path, threemf.at_origin(
-            threemf.pieces_of(entry.document), keep_position))
+        if entry.doc_type == "assembly":
+            threemf.write_assembly(path, entry.document, keep=keep_position)
+        else:
+            threemf.write(path, threemf.at_origin(
+                threemf.pieces_of(entry.document), keep_position))
     elif ext in (".step", ".stp") and (coloured is not None
                                        or entry.doc_type == "assembly"):
         # a part's solids, or an assembly's parts, by name and colour

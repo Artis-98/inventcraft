@@ -5,6 +5,8 @@
 "Placed. Click for one more; Esc or a right click ends.": "Umístěno. Klepnutím přidáte další; Esc nebo klepnutí pravým tlačítkem ukončí.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "Díry: %d%.0s. Klepnutím na plochu přidáte další, na bod určíte, zda se vrtá, na jinou plochu začnete tam.",
 "Nothing left to undo in this window.": "V tomto okně už není co vrátit.",
+"3MF, each component by name and colour (*.3mf)": "3MF, každá komponenta se jménem a barvou (*.3mf)",
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Rozvin: %.3f x %.3f, ohyby nahoru: %d (čerchovaně), dolů: %d (čárkovaně).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s je určen nejvýše pro %g mm, ale tabule má %g mm - zvolte jiný proces",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nic se neodebírá, do %g mm na každou stranu od náčrtu není žádný materiál",
 "This drawing may be out of date. Saved after it: %s": "Tento výkres možná není aktuální. Uloženo po něm: %s",

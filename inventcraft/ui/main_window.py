@@ -4907,8 +4907,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self._flat = flat
         self.viewport.set_shape(flat.solid, keep_camera=keep_camera,
                                 appearance=self.document.material_appearance)
+        from .sheetmetal_ui import show_bend_lines
+        show_bend_lines(self.viewport, flat)
         length, width = flat.extents()
         self.status_message.setStyleSheet("")
+        if flat.bends:
+            ways = flat.bend_ways()
+            self.status_message.setText(
+                "Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), "
+                "%d down (dashed lines).%s"
+                % (length, width, ways.count("up"), ways.count("down"),
+                   "".join(" Note: %s." % n for n in flat.left_out)))
+            return
         self.status_message.setText(
             "Flat pattern: %.3f x %.3f, %d bend(s).%s"
             % (length, width, len(flat.bends),
@@ -5403,13 +5413,14 @@ class MainWindow(QtWidgets.QMainWindow):
         elif as_new and getattr(document, "shape", None) is not None \
                 and document.doc_type in (fileformat.PART,
                                           fileformat.ASSEMBLY):
-            from .export_dialog import (SHAPE_FORMATS, ExportFileDialog,
-                                        write_shape)
+            from .export_dialog import (ASSEMBLY_FORMATS, SHAPE_FORMATS,
+                                        ExportFileDialog, write_shape)
             dialog = ExportFileDialog(
                 self, "Save As", self.in_project(
                     document.title
                     + fileformat.extension_for(document.doc_type)),
-                SHAPE_FORMATS, native=fileformat.save_filter(
+                ASSEMBLY_FORMATS if document.doc_type == fileformat.ASSEMBLY
+                else SHAPE_FORMATS, native=fileformat.save_filter(
                     document.doc_type).split(";;")[0],
                 frames=self._ucs_frames())
             chosen, kind, options = dialog.run()
@@ -6316,12 +6327,12 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.information(self, "Export",
                                               "There is no body to export.")
             return
-        from .export_dialog import SHAPE_FORMATS, ExportFileDialog, \
-            write_shape
+        from .export_dialog import ASSEMBLY_FORMATS, SHAPE_FORMATS, \
+            ExportFileDialog, write_shape
         formats = SHAPE_FORMATS
         if self.in_assembly:
             # an assembly can also go out as a robot, for ROS and Gazebo
-            formats = SHAPE_FORMATS + (("urdf", "URDF robot (*.urdf)"),)
+            formats = ASSEMBLY_FORMATS + (("urdf", "URDF robot (*.urdf)"),)
         dialog = ExportFileDialog(
             self, "Export", self.in_project(document.title + ".step"),
             formats, default="step", frames=self._ucs_frames())

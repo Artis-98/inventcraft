@@ -6,6 +6,7 @@ others in dialogs.py; these two are about the part as a whole.
 
 from __future__ import annotations
 
+import math
 import os
 from typing import List, Optional, Tuple
 
@@ -141,6 +142,43 @@ class FlatView(QtWidgets.QWidget):
         for a, b in self.bends:
             painter.drawLine(at(a), at(b))
         painter.end()
+
+
+def show_bend_lines(viewport, flat: sheetmetal.FlatPattern) -> None:
+    """Each bend's centre line on the flat in the view, to be looked at
+    and never picked: up in chain lines, down in dashes, so they are told
+    apart without their colours.  On the sheet's front and on its back,
+    whichever is seen.  The view takes them away with the flat."""
+    viewport.remove_drawn(viewport.bend_lines)
+    viewport.bend_lines = []
+    if flat.solid is None or not flat.bends:
+        return
+    from OCP.AIS import AIS_Shape
+    from OCP.Aspect import Aspect_TypeOfLine
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    from OCP.Graphic3d import Graphic3d_ZLayerId_Default
+    from OCP.Prs3d import Prs3d_LineAspect
+    from OCP.gp import gp_Pnt
+    from .viewport import _col
+    ways = flat.bend_ways()
+    with viewport.collecting() as drawn:
+        for way, colour, kind in (
+                ("up", C.annotation, Aspect_TypeOfLine.Aspect_TOL_DOTDASH),
+                ("down", C.material_edge, Aspect_TypeOfLine.Aspect_TOL_DASH)):
+            edges = [BRepBuilderAPI_MakeEdge(gp_Pnt(*a, z),
+                                             gp_Pnt(*b, z)).Edge()
+                     for (a, b, _angle), own in zip(flat.bends, ways)
+                     if own == way and math.dist(a, b) > 1e-6
+                     for z in (0.0, -flat.thickness)]
+            if not edges:
+                continue
+            ais = AIS_Shape(kernel.compound(edges))
+            ais.Attributes().SetWireAspect(
+                Prs3d_LineAspect(_col(colour), kind, 1.6))
+            # in the model's own depth: the sheet hides its far side's
+            viewport._add(ais, False, Graphic3d_ZLayerId_Default)
+    viewport.bend_lines = list(drawn)
+    viewport.redraw()
 
 
 class FlatPatternDialog(QtWidgets.QDialog):
@@ -382,6 +420,7 @@ class BendPerforationDialog(QtWidgets.QDialog):
         viewport = getattr(self.host, "viewport", None)
         if viewport is not None and flat.solid is not None:
             viewport.set_shape(flat.solid, keep_camera=True)
+            show_bend_lines(viewport, flat)
         return True
 
     def _ok(self) -> None:

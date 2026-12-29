@@ -5,6 +5,8 @@
 "Placed. Click for one more; Esc or a right click ends.": "已放置。单击可再放一个；按 Esc 或单击右键结束。",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d 个孔%.0s。单击该面再加一个，单击点可切换是否钻孔，单击其他面则在那里重新开始。",
 "Nothing left to undo in this window.": "此窗口中没有可撤销的操作了。",
+"3MF, each component by name and colour (*.3mf)": "3MF，每个零部件带名称和颜色 (*.3mf)",
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "展开图：%.3f x %.3f，向上折弯 %d 处（点划线），向下 %d 处（虚线）。%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s 适用于最厚 %g mm，但板材为 %g mm - 请选择其他工艺",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s：未移除任何材料，草图两侧各 %g mm 内没有材料",
 "This drawing may be out of date. Saved after it: %s": "此工程图可能已过期。在其之后保存：%s",
