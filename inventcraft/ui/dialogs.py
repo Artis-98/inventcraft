@@ -586,6 +586,9 @@ class FeatureDialog(QtWidgets.QDialog):
                                           self.feature.error)
             self.host.rebuild(keep_camera=True)
             return
+        if self.feature.check_wall:
+            self.feature.check_wall = False
+            self.host.rebuild(keep_camera=True)
         # the part is built and drawn as it is: the window need not again
         self.host._rebuilt_on_commit = True
         self.committed.emit(self.feature.id)
@@ -1299,6 +1302,11 @@ class ExtrudeDialog(FeatureDialog):
 
     def build(self):
         from .cadform import option_button
+        if self.doc.wall_dependents(self.feature):
+            warning = QtWidgets.QLabel(
+                "OK rebuilds this wall or fit. Check the edges and faces picked in later steps.")
+            warning.setWordWrap(True)
+            self.layout().insertWidget(1, warning)
         # Inventor's order: what to extrude, how, what it does, the rest
         self.form.add_section("Input Geometry")
         self.form.add("Profiles", self.profile_field())
@@ -1589,6 +1597,7 @@ class ExtrudeDialog(FeatureDialog):
                             and self._aimed_for in (CUT, INTERSECT))
 
     def store(self):
+        self.doc.upgrade_wall(self.feature)
         self.store_boolean()
         mode = self.extent.currentData()
         direction = self.direction.value()
@@ -1635,7 +1644,6 @@ class ExtrudeDialog(FeatureDialog):
         self.feature.match_shape = matching
         self.feature.match_flip = self.match_side.isChecked()
         self.feature.thin = thin
-        self.feature.thin_version = 2
         self.feature.thickness = self.thickness.text()
         self.feature.thin_side = self.thin_side.currentData()
         # thin with no region picked: the open profile's sketch
