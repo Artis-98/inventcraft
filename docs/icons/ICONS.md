@@ -334,6 +334,9 @@ image model; "Now shows" is what it borrows until then.
 | `cam_add_part` | CAM, Add Part | A flat part shape with a plus over a sheet | `import` |
 | `cam_sheet` | CAM, Sheet and Tool | A rectangular sheet of plate with a small torch or cutter beside it | `rect` |
 | `auto_arrange` | CAM, Auto Arrange | Several flat parts nested tightly on a sheet | `pattern` |
+| `nest` | CAM, Nest Parts | Flat parts fitted into each other on a sheet | its own |
+| `sheet_prev` | CAM, Previous Sheet | A sheet with an arrow to the left | its own |
+| `sheet_next` | CAM, Next Sheet | A sheet with an arrow to the right | its own |
 | `rotate_90` | CAM, Rotate 90 | A flat part with a quarter circle arrow and a right angle mark | `revolve` |
 | `cut_face` | CAM, Cut Face | A part with one face filled accent and a cutter path round it | `shell` |
 | `toolpath` | CAM, Show Toolpath | A dashed accent path running round a part outline with a direction arrow | `offset` |

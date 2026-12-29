@@ -227,7 +227,7 @@ def _start_of(wire: TopoDS_Wire
             (direction[0] / length, direction[1] / length))
 
 
-def _segment(a: Sequence[float], b: Sequence[float]) -> Optional[TopoDS_Edge]:
+def segment(a: Sequence[float], b: Sequence[float]) -> Optional[TopoDS_Edge]:
     if math.dist(a, b) < 1e-9:
         return None
     try:
@@ -289,6 +289,12 @@ def offset_wire(wire: TopoDS_Wire, distance: float, outward: bool
     if best[2] < COLLAPSE_AREA:
         return (None, "this opening closes up completely at %.3g mm offset"
                       % distance)
+    # a round loop comes back at the height it had in the part, where it
+    # never meets the ones lying on the sheet
+    lift = kernel.bounding_box(wire)[2] - kernel.bounding_box(best[1])[2]
+    if abs(lift) > 1e-6:
+        return (TopoDS.Wire_s(kernel.translate(best[1], (0.0, 0.0, lift))),
+                "")
     return (best[1], "")
 
 
@@ -303,7 +309,7 @@ def lead_edges(wire: TopoDS_Wire, length: float
     (px, py), (tx, ty) = start
     before = (px - tx * length, py - ty * length)
     after = (px + tx * length, py + ty * length)
-    return (_segment(before, (px, py)), _segment((px, py), after))
+    return (segment(before, (px, py)), segment((px, py), after))
 
 
 # --------------------------------------------------------------------------
@@ -358,7 +364,7 @@ def generate(jobs: Sequence[Job], tool: Tool, stock: Sheet,
             report.passes.append(cut)
 
     _check_sheet(report, stock)
-    _check_overlaps(report)
+    _inside_first(report, _check_overlaps(report))
 
     for cut in report.passes:
         if cut.error:
@@ -395,8 +401,11 @@ def _check_sheet(report: ToolpathReport, stock: Sheet) -> None:
                          "%.0f mm clamp margin" % stock.margin)
 
 
-def _check_overlaps(report: ToolpathReport) -> None:
-    """Two parts whose toolpaths touch would cut into each other."""
+def _check_overlaps(report: ToolpathReport) -> List[Tuple[int, int]]:
+    """Two parts whose toolpaths touch would cut into each other.  A part
+    lying in the hole of another does not: those pairs come back, by part,
+    the one inside first."""
+    within: List[Tuple[int, int]] = []
     outers = [cut for cut in report.passes
               if cut.outer and cut.wire is not None and not cut.error]
     boxes = [kernel.bounding_box(cut.wire) for cut in outers]
@@ -408,27 +417,86 @@ def _check_overlaps(report: ToolpathReport) -> None:
                 continue                      # bounding boxes miss entirely
             if not _really_overlaps(outers[i].wire, outers[j].wire):
                 continue
+            nested = next(((one.part_id, two.part_id) for one, two in
+                           ((outers[i], outers[j]), (outers[j], outers[i]))
+                           if _in_a_hole(report, one, two)), None)
+            if nested is not None:
+                within.append(nested)
+                continue
             names = (outers[i].part_name or "a part",
                      outers[j].part_name or "another part")
             message = "%s and %s overlap once the tool offset is applied" % names
             for cut in (outers[i], outers[j]):
                 if not cut.error:
                     cut.error = message
+    return within
 
 
-def _really_overlaps(a: TopoDS_Wire, b: TopoDS_Wire) -> bool:
-    """Bounding boxes can touch when rotated parts do not; this is the truth."""
+def _in_a_hole(report: ToolpathReport, one: Pass, other: Pass) -> bool:
+    """Whether the whole of a part's cut lies in a hole of the other, which
+    is cut inside its line and so falls out whole."""
+    box = kernel.bounding_box(one.wire)
+    area = _area(one.wire)
+    for hole in report.passes:
+        if (hole.part_id != other.part_id or hole.outer or not hole.ok
+                or hole.side != INSIDE):
+            continue
+        around = kernel.bounding_box(hole.wire)
+        if (around[0] > box[0] + 1e-6 or around[1] > box[1] + 1e-6
+                or around[3] < box[3] - 1e-6 or around[4] < box[4] - 1e-6):
+            continue
+        shared = _shared_area(one.wire, hole.wire)
+        if shared is not None and area - shared <= OVERLAP_AREA:
+            return True
+    return False
+
+
+def _inside_first(report: ToolpathReport,
+                  within: Sequence[Tuple[int, int]]) -> None:
+    """A part in the hole of another is cut before that hole is: after it,
+    the piece it is made in has come loose."""
+    if not within:
+        return
+    order = list(dict.fromkeys(cut.part_id for cut in report.passes))
+    inside: Dict[int, List[int]] = {}
+    for small, large in within:
+        inside.setdefault(large, []).append(small)
+    done: List[int] = []
+
+    def take(part: int) -> None:
+        if part in done:
+            return
+        for small in sorted(inside.get(part, ()), key=order.index):
+            take(small)
+        done.append(part)
+
+    for part in order:
+        take(part)
+    report.passes.sort(key=lambda cut: (done.index(cut.part_id), cut.order))
+    for number, cut in enumerate(report.passes, 1):
+        cut.order = number
+
+
+def _shared_area(a: TopoDS_Wire, b: TopoDS_Wire) -> Optional[float]:
+    """How much the insides of two loops share; None if it cannot be told."""
     face_a, face_b = _face_of(a), _face_of(b)
     if face_a is None or face_b is None:
-        return True          # cannot prove they are clear, so say they are not
+        return None
     try:
         common = BRepAlgoAPI_Common(face_a, face_b)
         common.Build()
         if not common.IsDone():
-            return False
+            return 0.0
         shared = common.Shape()
     except Exception:
-        return False
+        return 0.0
     if shared is None or shared.IsNull():
-        return False
-    return sum(kernel.face_area(f) for f in kernel.faces(shared)) > OVERLAP_AREA
+        return 0.0
+    return sum(kernel.face_area(f) for f in kernel.faces(shared))
+
+
+def _really_overlaps(a: TopoDS_Wire, b: TopoDS_Wire) -> bool:
+    """Bounding boxes can touch when rotated parts do not; this is the truth."""
+    shared = _shared_area(a, b)
+    # cannot prove they are clear, so say they are not
+    return shared is None or shared > OVERLAP_AREA
