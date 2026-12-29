@@ -107,6 +107,37 @@ check("says what the build itself says", real.get("warnings")
 check("and still changes nothing",
       len(call("model_tree", doc=_doc)["features"]) == 2)
 
+print("some of several cuts miss")
+OFF = "meet no material"
+TWO = sketch("p", "Plate.end", {"point": [5, 5]}, {"point": [300, 5]})
+_doc, out = plate(TWO, dict(HOLE, through=True))
+said = " ".join(out.get("warnings", []))
+check("a hole at two points, one beside the plate", "1 of its 2" in said
+      and OFF in said and "300, 5" in said, out)
+check("which the summary says too", OFF in out["summary"], out["summary"])
+_doc, out = plate(sketch("c", "XY", circle(5, 5, 4), circle(300, 5, 4)), CUT)
+check("two circles cut as one", OFF in str(out.get("warnings")), out)
+ROW = [sketch("c", "XY", circle(30, 5, 4)), CUT,
+       {"op": "pattern", "name": "Row", "parents": ["Cut"], "count1": 4,
+        "spacing1": 3, "dir1": "X"}]
+_doc, out = plate(*ROW)
+check("a row that stays on the plate is not spoken of",
+      OFF not in str(out.get("warnings")), out)
+out = build(_doc, {"op": "edit", "feature": "Row", "set": {"spacing1": 9}})
+check("moved off its edge it is", "Row: 2 of its 3" in str(
+    out.get("warnings")), out)
+out = build(_doc, {"op": "parameter", "name": "w", "value": 3})
+check("said once, not with every later build",
+      OFF not in str(out.get("warnings")), out)
+_doc, out = plate(sketch("w", "XY", {"rect": {"center": [0, 0],
+                                              "size": [30, 30]}}),
+                  {"op": "extrude", "name": "Window", "sketch": "$w",
+                   "distance": 20, "operation": "cut"},
+                  sketch("p", "XY", {"point": [0, 0]}, {"point": [30, 0]}),
+                  HOLE)
+check("a hole inside a window is found as well",
+      "Hole: 1 of its 2" in str(out.get("warnings")), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

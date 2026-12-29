@@ -28,7 +28,7 @@ from ..core import requirements as reqs
 from ..core import rules as core_rules
 from ..core.document import Document
 from ..core.features import FEATURE_TYPES, SketchFeature
-from . import PROTOCOL_VERSION, ir, refs, render, sketchir
+from . import PROTOCOL_VERSION, ir, misses, refs, render, sketchir
 from .build import Build, set_properties
 from .errors import BridgeError, classify
 from .workspace import Entry, Workspace, same_path
@@ -1530,6 +1530,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     before = metrics(d.shape)
     known_errors = {fid for fid, _ in d.last_report.errors}
     known_warnings = set(d.last_report.warnings)
+    known_lost = misses.lost_cuts(d)
     path_check = None
     job = Build(entry)
     waiting: Dict[int, str] = {}
@@ -1638,6 +1639,10 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         result["sketches"] = job.sketch_dof
     # a dry run is asked to learn just this, so it says it too
     tell = not roll_back or (dry_run and failure is None)
+    if tell:
+        made = {int(c["id"]) for c in job.created + job.changed}
+        strays += [text for fid, text in misses.lost_cuts(d, made).items()
+                   if text != known_lost.get(fid)]
     if (strays or job.warnings) and tell:
         result.setdefault("warnings", []).extend(strays + job.warnings)
     if no_effect and tell:
