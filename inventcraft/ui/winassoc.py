@@ -266,6 +266,17 @@ def register(exe: str = "", folder: str = "",
     return written
 
 
+def has_uninstaller() -> bool:
+    """Inno Setup leaves an uninstaller beside the executable, even in a custom folder."""
+    folder = os.path.dirname(os.path.abspath(sys.executable))
+    try:
+        return any(name.lower().startswith("unins") and name.lower().endswith(".exe")
+                   and os.path.isfile(os.path.join(folder, name))
+                   for name in os.listdir(folder))
+    except OSError:
+        return False
+
+
 def register_if_installed() -> int:
     """On start, in an installed (frozen) copy only: running from the
     source tree must not point Explorer at a Python interpreter."""
@@ -279,12 +290,7 @@ def register_if_installed() -> int:
     if here.startswith(temp + os.sep):
         return 0
     try:
-        # A portable copy is frozen too. Only Inno Setup leaves an
-        # uninstaller beside the program, including in a custom folder.
-        folder = os.path.dirname(here)
-        if not any(name.lower().startswith("unins") and name.lower().endswith(".exe")
-                   and os.path.isfile(os.path.join(folder, name))
-                   for name in os.listdir(folder)):
+        if not has_uninstaller():
             return 0
         return register()
     except Exception:  # noqa: BLE001

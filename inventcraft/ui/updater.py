@@ -12,6 +12,7 @@ neither belongs on the thread that is drawing the application.
 
 from __future__ import annotations
 
+import sys
 from typing import Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -356,6 +357,14 @@ class UpdateController(QtCore.QObject):
             return
         self.release = release
         allowed, why = update.can_update()
+        if sys.platform == "win32" and update.frozen() and release.needs_reinstall:
+            from .winassoc import has_uninstaller
+            if not has_uninstaller():
+                self.banner.problem(
+                    "This portable copy cannot patch to %s. Download "
+                    "InventCraft-%s-windows-x64.tar.xz from ic.iiteg.com."
+                    % (release.version, release.version))
+                return
         if not allowed:
             self.banner.offer(release.version, release.notes, why)
             return
