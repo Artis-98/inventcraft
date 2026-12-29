@@ -6,8 +6,8 @@ from .dialogs import FeatureDialog
 
 class ConvertMeshDialog(FeatureDialog):
     def __init__(self, host, feature, is_new, snapshot=None):
-        super().__init__(host, feature, "Convert Mesh", "cylinder", is_new,
-                         snapshot)
+        super().__init__(host, feature, "Convert Mesh", "convert_mesh",
+                         is_new, snapshot)
 
     def build(self):
         self.tolerance = self.expression(self.feature.tolerance)

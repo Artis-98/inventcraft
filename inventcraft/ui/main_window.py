@@ -917,7 +917,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Make this part sheet metal: it keeps its file and "
                         "its features, and gains the Sheet Metal tab"
                         ).clicked.connect(self.convert_to_sheet_metal)
-        panel.add_small("cylinder", "Convert Mesh",
+        panel.add_small("convert_mesh", "Convert Mesh",
                         "Make the round holes and posts of an imported mesh "
                         "truly round"
                         ).clicked.connect(

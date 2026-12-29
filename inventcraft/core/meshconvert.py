@@ -388,7 +388,7 @@ class ConvertMeshFeature(Feature):
     does not know it says so, and shows the body with its facets."""
 
     type_name: str = "convert_mesh"
-    icon: str = "cylinder"
+    icon: str = "convert_mesh"
     name: str = "Convert Mesh"
     # how far the corners of a ring may lie off their circle
     tolerance: str = "0.01"
