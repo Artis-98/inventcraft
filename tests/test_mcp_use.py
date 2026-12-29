@@ -138,6 +138,21 @@ _doc, out = plate(sketch("w", "XY", {"rect": {"center": [0, 0],
 check("a hole inside a window is found as well",
       "Hole: 1 of its 2" in str(out.get("warnings")), out)
 
+print("a part cut in two")
+SLOT = [sketch("c", "XY", {"rect": {"center": [0, 0], "size": [4, 40]}}),
+        dict(CUT, name="Slot", distance=20)]
+_doc, out = plate(*SLOT)
+check("a slot that leaves it whole is not spoken of",
+      not out.get("warnings"), out)
+tree = [f["name"] for f in call("model_tree", doc=_doc)["features"]]
+out = build(_doc, {"op": "edit", "feature": tree[-2], "entities": [
+    {"rect": {"center": [0, 0], "size": [4, 60]}}]})
+check("one that cuts it through is", "came apart" in str(
+    out.get("warnings")) and "came apart" in out["summary"], out)
+_doc, out = plate({"op": "split", "plane": "YZ"})
+check("a split into two solids is meant", out.get("ok") and "came apart"
+      not in str(out.get("warnings")), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

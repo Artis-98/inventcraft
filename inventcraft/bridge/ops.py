@@ -1531,6 +1531,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     known_errors = {fid for fid, _ in d.last_report.errors}
     known_warnings = set(d.last_report.warnings)
     known_lost = misses.lost_cuts(d)
+    known_pieces = misses.pieces_of(d)
     path_check = None
     job = Build(entry)
     waiting: Dict[int, str] = {}
@@ -1643,6 +1644,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         made = {int(c["id"]) for c in job.created + job.changed}
         strays += [text for fid, text in misses.lost_cuts(d, made).items()
                    if text != known_lost.get(fid)]
+        if after["volume"] < before["volume"]:
+            strays += misses.came_apart(known_pieces, misses.pieces_of(d))
     if (strays or job.warnings) and tell:
         result.setdefault("warnings", []).extend(strays + job.warnings)
     if no_effect and tell:
