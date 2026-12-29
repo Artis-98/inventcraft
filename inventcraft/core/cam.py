@@ -20,6 +20,7 @@ would throw away decisions the user made:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -186,8 +187,8 @@ class UsedSheet:
     cuts: List[Tuple[float, float, float, float]] = field(
         default_factory=list)
     offcut: Optional[Tuple[float, float, float, float]] = None
-    # In memory only, captured when a layout is made or opened.
-    saw_layout: Optional[tuple] = field(default=None, repr=False, compare=False)
+    # Only a new nest may establish the geometry behind these saw lines.
+    saw_signature: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
@@ -195,6 +196,7 @@ class UsedSheet:
             out["size"] = list(self.size)
         if self.cuts:
             out["cuts"] = [list(c) for c in self.cuts]
+            out["saw_signature"] = self.saw_signature
         if self.offcut:
             out["offcut"] = list(self.offcut)
         return out
@@ -203,8 +205,13 @@ class UsedSheet:
     def from_dict(cls, data: Dict[str, Any]) -> "UsedSheet":
         def of(row):
             return tuple(float(v) for v in row) if row else None
+        signature = data.get("saw_signature")
+        if data.get("cuts") and not signature:
+            # Older files cannot prove which linked geometry was nested.
+            return cls(size=of(data.get("size")))
         return cls(size=of(data.get("size")), offcut=of(data.get("offcut")),
-                   cuts=[of(c) for c in data.get("cuts", [])])
+                   cuts=[of(c) for c in data.get("cuts", [])],
+                   saw_signature=signature or "")
 
 
 @dataclass
@@ -488,20 +495,40 @@ class CamDocument:
         if 0 <= index < len(self.sheets):
             self.sheets[index].cuts = []
             self.sheets[index].offcut = None
+            self.sheets[index].saw_signature = ""
 
-    def _check_saw_layout(self) -> None:
-        """Also catch edits outside move_part, such as a kerf or stock change."""
-        for i, sheet in enumerate(self.sheets):
-            if not sheet.cuts:
-                continue
-            parts = tuple((p.id, tuple(p.position), p.rotation, p.mirror,
-                           p.cut_face.flip) for p in self.on_sheet(i))
-            layout = (sheet.size or self.own_size(), self.margin,
-                      self.tool().diameter, parts)
-            if sheet.saw_layout is None:
-                sheet.saw_layout = layout
-            elif sheet.saw_layout != layout:
-                self._disturbed(i)
+    def _saw_signature(self, index: int, items=None) -> str:
+        """Fingerprint the actual nest inputs, independent of file names.
+
+        At layout time use the search's original rings. On rebuild compare
+        them with the newly flattened profiles, even on first open.
+        """
+        sheet = self.sheets[index]
+        parts = []
+        for p in self.on_sheet(index):
+            if items is None:
+                if p.profile is None or p.profile.outer is None:
+                    return ""
+                item = self.nest_item(p, self.nest.turns)
+            else:
+                item = items.get(p.id)
+                if item is None:
+                    return ""
+            parts.append((p.id, p.position, float(p.rotation), p.mirror,
+                          p.cut_face.flip, item.rings, item.slack))
+        if not parts:
+            return ""
+        layout = (sheet.size or self.own_size(),
+                  _number(self.margin, self.scope(), 15.0), self.tool().diameter,
+                  parts, sheet.cuts, sheet.offcut)
+        encoded = json.dumps(layout, separators=(",", ":")).encode("ascii")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _check_saw_layout(self, index: int) -> None:
+        sheet = self.sheets[index]
+        if sheet.cuts and (not sheet.saw_signature or
+                           sheet.saw_signature != self._saw_signature(index)):
+            self._disturbed(index)
 
     def part_path(self, placed: PlacedPart,
                   base_dir: Optional[str] = None) -> Optional[str]:
@@ -560,7 +587,8 @@ class CamDocument:
 
             self._resolve_cut_face(placed, report)
 
-        self._check_saw_layout()
+        for index in range(len(self.sheets)):
+            self._check_saw_layout(index)
         report.toolpath = self.sheet_toolpath()
         report.warnings.extend(report.toolpath.warnings)
         report.errors.extend(e for e in report.toolpath.errors
@@ -914,7 +942,13 @@ class CamDocument:
             if placed.sheet >= len(self.sheets):
                 placed.sheet = NO_SHEET
         self.current = min(self.current, len(self.sheets) - 1)
-        self._check_saw_layout()
+        if job.straight:
+            items = {item.key: item for item in job.search.items}
+            for index, sheet in enumerate(self.sheets):
+                if sheet.cuts:
+                    sheet.saw_signature = self._saw_signature(index, items)
+                    if not sheet.saw_signature:
+                        self._disturbed(index)
         self.modified = True
 
     def run_nest(self, seconds: Optional[float] = None, progress=None,
@@ -1026,7 +1060,7 @@ class CamDocument:
                 "%d cut(s) could not be generated, so this nest is "
                 "incomplete:\n\n  %s"
                 % (len(report.errors), "\n  ".join(report.errors[:6])))
-        self._check_saw_layout()
+        self._check_saw_layout(self.current)
         saw = self.sheets[self.current].cuts if (
             self.nest.mode == STRAIGHT_CUTS and not report.errors) else ()
         return dxf.toolpath_to_dxf(report, path, saw)
@@ -1195,7 +1229,6 @@ class CamDocument:
         for placed in self.parts:
             if not placed.id:
                 placed.id = self.new_id()
-        self._check_saw_layout()
 
     def save(self, path: Optional[str] = None,
              thumbnail: Optional[bytes] = None) -> str:

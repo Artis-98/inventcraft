@@ -327,8 +327,8 @@ for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
     check("replace both " + kind, len(pair) == 2 and
           cam.export_all(kind, target) == pair)
     moved = cam.on_sheet(1)
-    for part in moved:
-        part.sheet = NO_SHEET
+    for placed in moved:
+        placed.sheet = NO_SHEET
     with open(pair[0], "ab") as stream:
         stream.write(b"sentinel")
     for action in (lambda: cam.already_there(target),
@@ -344,8 +344,8 @@ for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
         check("no partial write " + kind, stream.read().endswith(b"sentinel"))
     check("fresh " + kind, cam.export_all(kind, os.path.join(WORK, "fresh" + ext))
           == [os.path.join(WORK, "fresh-1" + ext)])
-    for part in moved:
-        part.sheet = 1
+    for placed in moved:
+        placed.sheet = 1
 
 cam.load_dict(json.loads(saved))
 cam.rebuild()
@@ -364,6 +364,46 @@ cam.rebuild()
 changed = cam.export_all("dxf", os.path.join(WORK, "kerf.dxf"), force=True)
 check("no stale saw lines after changing kerf",
       all("SAW_CUTS" not in entities(f) for f in changed))
+
+def reopen(snapshot):
+    opened = CamDocument()
+    opened.load_dict(json.loads(snapshot))
+    opened.rebuild()
+    return opened
+
+
+legacy = json.loads(saved)
+for stock in legacy["sheets"]:
+    stock.pop("saw_signature", None)
+old = reopen(json.dumps(legacy))
+legacy_files = old.export_all("dxf", os.path.join(WORK, "legacy.dxf"))
+check("unverified old cuts cannot be exported", all(
+    "SAW_CUTS" not in entities(f) and "CUT_OUTER" in entities(f)
+    for f in legacy_files))
+
+live = reopen(saved)
+check("fresh document retains verified cuts", all(s.cuts for s in live.sheets))
+# On one copy only the first sheet follows a different, identical part.
+mixed = reopen(saved)
+twin = part("Twin", (30, 30), ell(260, 200, 60))
+for placed in mixed.on_sheet(0):
+    placed.ref.path = twin
+mixed.rebuild()
+check("same geometry at another path is still valid", all(s.cuts for s in mixed.sheets))
+
+part("Angle", (30, 30), ell(240, 190, 60))
+live.rebuild()
+mixed.rebuild()
+check("only sheets using the revised link lose cuts",
+      mixed.sheets[0].cuts and not mixed.sheets[1].cuts)
+for label, doc in (("live", live), ("reopened", reopen(saved))):
+    revised = doc.export_all("dxf", os.path.join(WORK, label + ".dxf"))
+    check(label + " changed geometry drops stale cuts and offcuts", all(
+        not s.cuts and s.offcut is None for s in doc.sheets))
+    check(label + " changed outlines still export without saw lines", all(
+        "SAW_CUTS" not in entities(new) and "CUT_OUTER" in entities(new)
+        and entities(new) != entities(original).split("0\nLINE\n8\nSAW_CUTS")[0]
+        for new, original in zip(revised, files)))
 
 shutil.rmtree(WORK, ignore_errors=True)
 print("\nALL PASSED" if not FAILS else "\n%d FAILED: %s" % (len(FAILS), FAILS))
