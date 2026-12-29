@@ -1497,7 +1497,23 @@ def _same_shape(before, after) -> bool:
     alone is measured."""
     if _counts(before) != _counts(after):
         return False
-    return _unchanged(metrics(before), metrics(after))
+    if not _unchanged(metrics(before), metrics(after)):
+        return False
+    # a twist, or a body moved, leaves all of those as they were
+    a, b = kernel.geometry_properties(before), \
+        kernel.geometry_properties(after)
+    near = 1e-4 * max(1.0, *a["bbox"])
+    if abs(a["area_mm2"] - b["area_mm2"]) > 1e-6 * max(1.0, a["area_mm2"]) \
+            or any(abs(p - q) > near for key in ("centre", "bbox", "bbox_min")
+                   for p, q in zip(a[key], b[key])):
+        return False
+    return _face_kinds(before) == _face_kinds(after)
+
+
+def _face_kinds(shape) -> List[int]:
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    return sorted(int(BRepAdaptor_Surface(f).GetType())
+                  for f in kernel.faces(shape))
 
 
 @op
@@ -1568,6 +1584,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
             # elsewhere report success on a cut that cut nothing)
             now = d.shape
             if (spec.get("op") in SHAPE_OPS
+                    and not (spec["op"] == "thread"
+                             and not spec.get("modelled"))
                     and spec.get("operation") not in ("new", "intersect",
                                                       "surface")
                     and not spec.get("suppressed")

@@ -106,6 +106,35 @@ check("100 reaches both walls", abs(out["delta"]["volume"] + 421.425) < 0.01
 check("the tool says the distance is the whole of it",
       "half to each side" in " ".join((server.BUILD_DOC).split()))
 
+print("no effect: said where nothing happened, and only there")
+ROD = [circles("s", "XY", (0, 0, 10)),
+       {"op": "extrude", "id": "e", "sketch": "$s", "distance": 30}]
+HOLE = [circles("t", "XY", (10, 0, 5)),
+        {"op": "extrude", "id": "c", "sketch": "$t", "operation": "cut",
+         "extent": "through_all"}]
+for name, ops, nothing in (
+        ("a bar twisted", block(12, 12, 60) + [
+            {"op": "twist", "axis": "Z", "angle": 90}], False),
+        ("a bar twisted once round", block(12, 12, 60) + [
+            {"op": "twist", "axis": "Z", "angle": 360}], False),
+        ("a body moved", block(12, 12, 60) + [{"op": "move", "dx": 20}],
+         False),
+        ("a cosmetic thread", ROD + [
+            {"op": "thread", "refs": {"faces": {"kind": "cylinder"}},
+             "pitch": 1.5, "modelled": False}], False),
+        ("a cut beside the body", block(12, 12, 60) + [
+            circles("t", "XY", (50, 0, 5)),
+            {"op": "extrude", "sketch": "$t", "distance": 30,
+             "operation": "cut"}], True),
+        ("a hole where one is already", block(60, 60, 10) + HOLE + [
+            dict(HOLE[1], id="c2")], True),
+        ("a body moved by nothing", block(12, 12, 60) + [
+            {"op": "move", "dx": 0}], True)):
+    out = build(new(), *ops)
+    check(name + (": said" if nothing else ": not said"),
+          bool(out.get("no_effect")) == nothing and out.get("ok"),
+          out.get("summary", out))
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
