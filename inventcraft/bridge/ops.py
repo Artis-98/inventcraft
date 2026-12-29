@@ -206,9 +206,11 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
                 "already_open": True, "type": held.doc_type}
     if not os.path.exists(path):
         raise BridgeError("NOT_FOUND", "no such file: %s" % path)
-    from ..core import plugins, stepimport
+    from ..core import meshimport, plugins, stepimport
     if os.path.splitext(path)[1].lower() in stepimport.FOREIGN:
         return _open_foreign(ws, path)
+    if meshimport.is_mesh(path):
+        return _open_mesh(ws, path)
     if plugins.format_for(path) is not None:
         return _open_with_plugin(ws, path)
     off = plugins.registry().switched_off_for(path)
@@ -283,6 +285,42 @@ def _open_foreign(ws: Workspace, path: str) -> Dict[str, Any]:
             "note": "a new part holding the file's one body, not saved yet: "
                     "save_document() keeps it. recognize() makes features "
                     "of it"}
+
+
+def _open_mesh(ws: Workspace, path: str) -> Dict[str, Any]:
+    """An STL, OBJ or 3MF as a new part: a solid, or past what the app
+    advises for one the triangles only."""
+    from ..core import meshimport
+    from ..core.features import ImportFeature
+    try:
+        many = meshimport.read(path).triangles
+    except Exception as exc:                            # noqa: BLE001
+        raise BridgeError("IMPORT_FAILED", "%s could not be opened: %s"
+                          % (os.path.basename(path), exc)) from exc
+    document = Document()
+    feature = ImportFeature()
+    feature.path, feature.operation = path, "new"
+    feature.name = os.path.splitext(os.path.basename(path))[0]
+    feature.mesh_only = many > meshimport.SOLID_ADVISED
+    document.add_feature(feature)
+    report = document.rebuild()
+    if not report.ok:
+        raise BridgeError("IMPORT_FAILED", "%s could not be opened: %s"
+                          % (os.path.basename(path), report.message))
+    entry = ws.add(document, "part")
+    warnings = misses.left_out(document, [feature.id])
+    return {"doc": entry.handle, "type": "part", "revision": entry.revision,
+            "units": _units(entry), "imported_from": path,
+            "triangles": many,
+            "note": "a new part, not saved yet: save_document() keeps it. " + (
+                "Too many triangles for a solid: they are there to look at "
+                "and measure, nothing can be cut. For a solid build "
+                "{\"op\": \"import\", \"path\": ..., \"mesh_target\": %d} "
+                "in a new part" % meshimport.SOLID_ADVISED
+                if feature.mesh_only else
+                "Its round holes are rings of flat facets: build "
+                "{\"op\": \"convert_mesh\"} makes them round"),
+            **({"warnings": warnings} if warnings else {})}
 
 
 def _open_with_plugin(ws: Workspace, path: str) -> Dict[str, Any]:

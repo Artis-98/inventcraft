@@ -130,6 +130,60 @@ out = build(DOC, {"op": "mirror", "plane": "XZ"})
 check("without parents it is the whole body, as before",
       out.get("ok") and abs(out["after"]["volume"] - 40000) < 0.01, out)
 
+print("a mesh opened")
+VERTS = [(x, y, z) for z in (0, 30) for x, y in ((0, 0), (10, 0), (10, 20),
+                                                 (0, 20))]
+TRIS = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+        (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+
+
+def threemf(name, *items):
+    """A 3MF with a plain box, 1, and an object made of it, 2."""
+    path = os.path.join(WORK, name)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("3D/3dmodel.model", (
+            '<?xml version="1.0"?><model unit="millimeter" xmlns="http://'
+            'schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+            '<object id="1" type="model"><mesh><vertices>%s</vertices>'
+            '<triangles>%s</triangles></mesh></object><object id="2" '
+            'type="model"><components><component objectid="1"/></components>'
+            '</object></resources><build>%s</build></model>') % (
+                "".join('<vertex x="%d" y="%d" z="%d"/>' % p for p in VERTS),
+                "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % t
+                        for t in TRIS),
+                "".join('<item objectid="%d"/>' % i for i in items)))
+    return path
+
+
+out = call("open_document", path=MESH)
+check("an STL opens as a new part", out.get("type") == "part"
+      and "convert_mesh" in out.get("note", ""), out)
+if out.get("doc"):
+    out = build(out["doc"], {"op": "convert_mesh"})
+check("and can be made round there", out.get("ok"), out)
+out = call("open_document", path=threemf("plain.3mf", 1))
+check("a 3MF too, and one that is whole says nothing more",
+      out.get("doc") and not out.get("warnings"), out)
+MIXED = threemf("mixed.3mf", 1, 2)
+out = call("open_document", path=MIXED)
+check("what the reader leaves out is said", "1 object of mixed.3mf not "
+      "imported" in str(out.get("warnings")), out)
+out = build(new(), imported(MIXED))
+check("by the import op as well, with a real file", "1 object of mixed.3mf "
+      "not imported" in str(out.get("warnings")), out)
+from inventcraft.core import meshimport                          # noqa: E402
+advised, meshimport.SOLID_ADVISED = meshimport.SOLID_ADVISED, 5
+out = call("open_document", path=MESH)
+meshimport.SOLID_ADVISED = advised
+check("a very large one comes in as triangles, and it says so",
+      "nothing can be cut" in out.get("note", ""), out)
+broken = os.path.join(WORK, "broken.3mf")
+with open(broken, "wb") as f:
+    f.write(b"not a mesh")
+out = call("open_document", path=broken)
+check("a broken one is refused by name", "broken.3mf could not be opened"
+      in said(out), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
