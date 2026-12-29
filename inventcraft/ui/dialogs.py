@@ -1412,6 +1412,8 @@ class ExtrudeDialog(FeatureDialog):
         self.boolean_row()
         self._open_sketch = self._find_open_sketch()
         self._sketch_id = self.feature.sketch_id
+        self._whole_wall = (not self.is_new and self.feature.thin
+                            and self._sketch_id and not len(self.feature.profiles))
         self.match = QtWidgets.QCheckBox("Match Shape")
         self.match.setToolTip(
             "The sketch's open profile, its ends run on to the part: a cut "
@@ -1652,8 +1654,9 @@ class ExtrudeDialog(FeatureDialog):
         self.feature.thin = thin
         self.feature.thickness = self.thickness.text()
         self.feature.thin_side = self.thin_side.currentData()
-        # thin with no region picked: the open profile's sketch
-        open_thin = thin and not len(self.feature.profiles)
+        # A saved wall can use a whole closed sketch without region picks.
+        # Editing it must not substitute a different, open sketch or zero.
+        open_thin = thin and not len(self.feature.profiles) and not self._whole_wall
         self.feature.sketch_id = (self._open_sketch if matching or open_thin
                                   else self._sketch_id)
 
