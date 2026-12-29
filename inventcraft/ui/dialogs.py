@@ -1635,6 +1635,7 @@ class ExtrudeDialog(FeatureDialog):
         self.feature.match_shape = matching
         self.feature.match_flip = self.match_side.isChecked()
         self.feature.thin = thin
+        self.feature.thin_version = 2
         self.feature.thickness = self.thickness.text()
         self.feature.thin_side = self.thin_side.currentData()
         # thin with no region picked: the open profile's sketch

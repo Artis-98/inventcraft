@@ -1866,13 +1866,73 @@ def flat_offset(shape: TopoDS_Shape, distance: float, join
     return _face_loops(rest)
 
 
-def _offset_face(face: TopoDS_Shape, distance: float) -> TopoDS_Shape:
+def _legacy_flat_offset(shape: TopoDS_Shape, distance: float, join
+                ) -> Optional[List[TopoDS_Shape]]:
+    """The loops of a flat face grown (distance > 0) or shrunk, holes and
+    all, or of one closed wire, whose direction says which way is out; None
+    when it cannot be done.  Every flat offset of a loop that may be a
+    circle goes through here: the small ones that get smaller are made by
+    their radius, since the kernel does not survive them."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+
+    def loops_of(what) -> Optional[List[TopoDS_Shape]]:
+        maker = BRepOffsetAPI_MakeOffset(what, join)
+        maker.Perform(float(distance))
+        return list(explore(maker.Shape(), TopAbs_WIRE)) \
+            if maker.IsDone() else None
+
+    if shape.ShapeType() == TopAbs_WIRE:
+        if _small_circle(shape):
+            out = _whole_circle(shape).Orientation() != TopAbs_REVERSED
+            return _circle_resized(shape, distance if out else -distance)
+        return loops_of(TopoDS.Wire_s(shape))
+
+    face = TopoDS.Face_s(shape)
+    outer, *holes = _face_loops(face)
+    if distance > 0:
+        # the outline grows and the holes close: they never meet
+        small = [w for w in holes if _small_circle(w)]
+        if not small:
+            return loops_of(face)
+        from OCP.BRepTools import BRepTools_ReShape
+        without = BRepTools_ReShape()
+        for wire in small:
+            without.Remove(wire)
+        loops = loops_of(TopoDS.Face_s(without.Apply(face)))
+        if loops is not None:
+            for wire in small:
+                loops += _circle_resized(wire, -distance)
+        return loops
+    if not _small_circle(outer):
+        return loops_of(face)
+    # the outline closes and the holes in it grow, maybe out through it
+    left = _circle_resized(outer, distance)
+    if not left or not holes:
+        return left
+    rest = BRepBuilderAPI_MakeFace(TopoDS.Wire_s(left[0]), True).Face()
+    for wire in holes:
+        grown = _legacy_flat_offset(BRepBuilderAPI_MakeFace(
+            TopoDS.Wire_s(wire), True).Face(), -distance, join)
+        if not grown:
+            return None
+        maker = BRepAlgoAPI_Cut(rest, BRepBuilderAPI_MakeFace(
+            TopoDS.Wire_s(grown[0]), True).Face())
+        maker.Build()
+        pieces = explore(maker.Shape(), TopAbs_FACE) if maker.IsDone() else []
+        if not pieces:
+            return []
+        rest = max(pieces, key=lambda f: abs(face_area(f)))
+    return _face_loops(rest)
+
+
+def _offset_face(face: TopoDS_Shape, distance: float, *, legacy=False) -> TopoDS_Shape:
     """A flat face grown (distance > 0) or shrunk, holes and all; None
     when it shrinks away to nothing."""
     from OCP.GeomAbs import GeomAbs_Intersection
     if abs(distance) < 1e-9:
         return face
-    wires = flat_offset(face, distance, GeomAbs_Intersection)
+    offset = _legacy_flat_offset if legacy else flat_offset
+    wires = offset(face, distance, GeomAbs_Intersection)
     if not wires:
         return None
     surface = BRep_Tool.Surface_s(TopoDS.Face_s(face))
@@ -1889,8 +1949,110 @@ def _offset_face(face: TopoDS_Shape, distance: float) -> TopoDS_Shape:
     return _fixed_face(made.Face())
 
 
+def _square_inset(face, wire, t):
+    """Erode a right-angled outline by square strips. Unlike the offset
+    builder this also works where two opposing sides disappear together."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line
+    normal = gp_Vec(*_face_plane(face)[1])
+    strips = []
+    first = None
+    for edge in _ordered_edges(wire):
+        c = BRepAdaptor_Curve(edge)
+        if c.GetType() != GeomAbs_Line:
+            return None
+        a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
+        along = gp_Vec(a, b).Normalized()
+        if first is None:
+            first = along
+        dot = abs(first.Dot(along))
+        if min(dot, 1 - dot) > 1e-10:
+            return None
+        across = normal.Crossed(along).Multiplied(t)
+        start = a.Translated(along.Multiplied(-t))
+        end = b.Translated(along.Multiplied(t))
+        polygon = BRepBuilderAPI_MakePolygon()
+        for p in (start, end):
+            polygon.Add(p.Translated(across))
+        for p in (end, start):
+            polygon.Add(p.Translated(across.Reversed()))
+        polygon.Close()
+        strips.append(BRepBuilderAPI_MakeFace(polygon.Wire(), True).Face())
+    for strip in strips:
+        cut = BRepAlgoAPI_Cut(face, strip)
+        if not cut.IsDone() or not is_valid(cut.Shape()):
+            raise KernelError("cannot verify the pockets inside this wall")
+        face = cut.Shape()
+        if not faces(face):
+            return []
+    return faces(face)
+
+
+def _profile_offset(face, distance):
+    """Offset each boundary separately. Keep every island of the inset."""
+    from OCP.GeomAbs import GeomAbs_Intersection
+    if abs(distance) < 1e-9:
+        return face
+
+    def offset(wire, amount):
+        filled = BRepBuilderAPI_MakeFace(TopoDS.Wire_s(wire), True).Face()
+        if _whole_circle(wire):
+            wires = _circle_resized(wire, amount)
+        else:
+            if amount < 0 and len(edges(wire)) > 4:
+                inset = _square_inset(filled, wire, -amount)
+                if inset is not None:
+                    return inset
+            wires = flat_offset(filled, amount, GeomAbs_Intersection)
+        if not wires:
+            # Empty and failed offsets are indistinguishable for general
+            # polygons. A circle, however, has a known limiting radius.
+            if _whole_circle(wire) and not _circle_resized(wire, amount):
+                return []
+            raise KernelError("cannot tell how much of the profile remains "
+                              "at this thickness. Try a smaller value")
+        pieces = [BRepBuilderAPI_MakeFace(TopoDS.Wire_s(w), True).Face()
+                  for w in wires]
+        if (not all(is_valid(p) for p in pieces)
+                or (sum(abs(face_area(p)) for p in pieces)
+                    > abs(face_area(filled))) != (amount > 0)):
+            raise KernelError("cannot verify the offset of this profile")
+        return pieces
+
+    outline, *holes = _face_loops(face)
+    pieces = offset(outline, distance)
+    if not pieces:
+        return None
+    rest = pieces[0] if len(pieces) == 1 else compound(pieces)
+    for hole in holes:
+        for tool in offset(hole, -distance):
+            cut = BRepAlgoAPI_Cut(rest, tool)
+            if not cut.IsDone() or not is_valid(cut.Shape()):
+                raise KernelError("cannot build the wall around this hole")
+            rest = cut.Shape()
+            if not faces(rest):
+                return None
+    return rest
+
+
+def _profile_area(shape):
+    return sum(abs(face_area(f)) for f in faces(shape))
+
+
+def same_profile(a, b):
+    """Area alone misses pockets exchanged between equally sized lobes."""
+    if a is None or b is None:
+        return a is b
+    area = _profile_area(a)
+    eps = max(1e-7, 1e-9 * area)
+    if abs(area - _profile_area(b)) > eps:
+        return False
+    common = BRepAlgoAPI_Common(a, b)
+    return common.IsDone() and abs(_profile_area(common.Shape()) - area) <= eps
+
+
 def thin_region(face: TopoDS_Shape, thickness: float,
-                side: str = "one") -> TopoDS_Shape:
+                side: str = "one", *, legacy=False) -> TopoDS_Shape:
     """A closed region given a wall along its edges instead of filled in:
     the wall inside the outline ("one"), outside it ("other"), or half each
     side ("middle").  Holes in the region get walls round them too."""
@@ -1898,10 +2060,13 @@ def thin_region(face: TopoDS_Shape, thickness: float,
         raise KernelError("the wall thickness must be more than 0")
     grow = {"one": (0.0, -thickness), "other": (thickness, 0.0),
             "middle": (thickness / 2.0, -thickness / 2.0)}[side]
-    outer = _offset_face(face, grow[0])
+    def offset(face, by):
+        return _offset_face(face, by, legacy=True) if legacy else _profile_offset(face, by)
+
+    outer = offset(face, grow[0])
     if outer is None:
         raise KernelError("the region cannot be thickened that much")
-    inner = _offset_face(face, grow[1])
+    inner = offset(face, grow[1])
     if inner is None:
         return outer        # thicker than the region: it is all wall
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
@@ -1911,9 +2076,11 @@ def thin_region(face: TopoDS_Shape, thickness: float,
     faces = list(explore(cut.Shape(), TopAbs_FACE))
     if not faces:
         raise KernelError("the wall is thicker than the region")
-    whole = abs(face_area(outer))
-    if abs(whole - abs(face_area(inner))
-           - sum(abs(face_area(f)) for f in faces)) > 1e-3 * whole:
+    if legacy:
+        return faces[0] if len(faces) == 1 else compound(faces)
+    whole = _profile_area(outer)
+    if (not is_valid(cut.Shape()) or abs(whole - _profile_area(inner)
+            - _profile_area(cut.Shape())) > max(1e-7, 1e-8 * whole)):
         raise KernelError("the wall does not come out right all the way "
                           "round")
     return faces[0] if len(faces) == 1 else compound(faces)

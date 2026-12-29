@@ -398,6 +398,11 @@ def version_for(doc_type: str, geometry: Dict[str, Any]) -> int:
         return NEEDS_NEWER
     if doc_type == PART:
         for feature in geometry.get("features") or ():
+            # A legacy rebuild could silently move picks on a later step.
+            if (feature.get("type") == "extrude"
+                    and feature.get("thin_version") == 2
+                    and feature.get("wall_changed", True)):
+                return NEEDS_NEWER
             if feature.get("type") == "derive" and (
                     feature.get("placed") is not None
                     or any(not e.get("sole")

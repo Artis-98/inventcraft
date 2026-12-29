@@ -154,6 +154,11 @@ def independent_body_branches(
     )
 
     feats = doc.features[:limit]
+    # Branch workers return solids, not the result of the compatibility
+    # comparison or its warnings. Keep those steps on the normal build path.
+    if any(isinstance(f, ExtrudeFeature) and (f.thin or f.fit not in ("0", ""))
+           for f in feats):
+        return None
     if len(feats) < 4:
         return None
     from .surfacefeatures import any_surface

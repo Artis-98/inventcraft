@@ -2027,6 +2027,8 @@ class ExtrudeFeature(Feature):
     thin: bool = False
     thickness: str = "2"
     thin_side: str = "one"
+    thin_version: int = 2
+    wall_changed: bool = True  # guarded until the profiles have been compared
     # a fitting clearance: a pocket's profile grown by it, a pad's shrunk,
     # so a tab drawn to the same sketch as its slot goes in (0.1 to 0.3
     # for a print, 0 for drawn size)
@@ -2044,6 +2046,7 @@ class ExtrudeFeature(Feature):
         return ids or ([self.sketch_id] if self.sketch_id else [])
 
     def build(self, ctx: BuildContext) -> None:
+        self.wall_changed = False
         square = None
         if self.operation == SURFACE and not self.thin \
                 and not self.match_shape and not self.profiles:
@@ -2102,6 +2105,40 @@ class ExtrudeFeature(Feature):
             tags = None
         ctx.add_quilt(made, self.body_name, tags)
 
+    def _versioned_profile(self, ctx, build):
+        if self.thin_version == 2:
+            current = build(False)
+            try:
+                if not kernel.same_profile(current, build(True)):
+                    self.wall_changed = True
+            except Exception:
+                # The older kernel cannot make a verified equivalent.
+                self.wall_changed = True
+            return current
+        if self.thin_version != 1:
+            raise FeatureError("Unknown wall or fit version")
+        try:
+            old = build(True)
+        except Exception:
+            return build(False)
+        if old is None:
+            return build(False)
+        try:
+            if kernel.same_profile(old, build(False)):
+                return old
+        except Exception:
+            pass  # a failed comparison must never replace a saved body
+        kind = "wall" if self.thin else "fit"
+        message = ("%s: This %s was built differently by an older version. "
+                   "Edit the step and press OK to rebuild it." % (self.name, kind))
+        if message not in ctx.log:
+            ctx.log.append(message)
+        return old
+
+    def _wall(self, ctx, face, t, side):
+        return self._versioned_profile(ctx, lambda legacy:
+            kernel.thin_region(face, t, side, legacy=legacy))
+
     def _fitted(self, ctx: BuildContext, profile):
         """The profile grown by the fit for a pocket, shrunk for a pad."""
         fit = ctx.evaluate(self.fit, "%s fit" % self.name)
@@ -2110,7 +2147,9 @@ class ExtrudeFeature(Feature):
         grow = fit if self.operation == CUT else -fit
         out = []
         for face in kernel.faces(profile):
-            moved = kernel._offset_face(face, grow)
+            moved = self._versioned_profile(ctx, lambda legacy:
+                kernel._offset_face(face, grow, legacy=True) if legacy
+                else kernel._profile_offset(face, grow))
             if moved is None:
                 raise FeatureError("%s: a fit of %g leaves nothing of the "
                                    "profile" % (self.name, fit))
@@ -2542,7 +2581,7 @@ class ExtrudeFeature(Feature):
             if len(self.profiles):
                 region, plane = resolve_profile(ctx, self.profiles,
                                                 self.name, self.sketch_id)
-                walls = [kernel.thin_region(face, t, side) for face in
+                walls = [self._wall(ctx, face, t, side) for face in
                          kernel.explore(region, kernel.TopAbs_FACE)]
                 return (walls[0] if len(walls) == 1
                         else kernel.compound(walls)), plane
@@ -2557,7 +2596,7 @@ class ExtrudeFeature(Feature):
                 return kernel.thin_open(wire, t, side), sketch.plane
             region, plane = resolve_profile(ctx, self.profiles, self.name,
                                             sid)
-            walls = [kernel.thin_region(face, t, side) for face in
+            walls = [self._wall(ctx, face, t, side) for face in
                      kernel.explore(region, kernel.TopAbs_FACE)]
             return (walls[0] if len(walls) == 1
                     else kernel.compound(walls)), plane
@@ -2693,6 +2732,9 @@ class ExtrudeFeature(Feature):
             "match_flip": self.match_flip,
             **({"thin": True, "thickness": self.thickness,
                 "thin_side": self.thin_side} if self.thin else {}),
+            **({"thin_version": self.thin_version,
+                "wall_changed": self.wall_changed} if self.thin_version != 1
+               and (self.thin or self.fit not in ("0", "")) else {}),
             **({"fit": self.fit} if self.fit not in ("0", "") else {}),
             **({"one_way": True} if self.one_way else {}),
             # not written for an older one: it saves as it was
@@ -2722,6 +2764,8 @@ class ExtrudeFeature(Feature):
         self.match_shape = bool(data.get("match_shape", False))
         self.match_flip = bool(data.get("match_flip", False))
         self.thin = bool(data.get("thin", False))
+        self.thin_version = int(data.get("thin_version", 1))
+        self.wall_changed = bool(data.get("wall_changed", True))
         self.thickness = str(data.get("thickness", "2"))
         self.thin_side = str(data.get("thin_side", "one"))
         self.fit = str(data.get("fit", "0"))
