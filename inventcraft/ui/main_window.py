@@ -9927,8 +9927,11 @@ class MainWindow(QtWidgets.QMainWindow):
             # survives being re-parented
             self.properties.show()
             self.properties_window = window
-        self.doc_properties.update_from(self.active_document)
-        self.properties.update_from(self.active_document)
+        # on a sheet the active document is an empty part behind it, and
+        # what was typed went there and was lost
+        document = self.drawing if self.in_drawing else self.active_document
+        self.doc_properties.update_from(document)
+        self.properties.update_from(document)
         self.properties_window.show()
         self.properties_window.raise_()
 
@@ -10014,6 +10017,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _title_changed(self) -> None:
         """A document property was edited, so the tab is out of date."""
         self.refresh_tabs()
+        if self.in_drawing:
+            self.drawing_ui.canvas.update()     # its title block shows it
 
     def edit_parameters(self) -> None:
         components = None
