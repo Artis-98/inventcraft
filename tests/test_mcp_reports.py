@@ -152,6 +152,35 @@ check("one through both says it cut the first only", out["ok"] and any(
     "passes through Solid2 too" in w for w in out.get("warnings", [])),
     out["summary"])
 
+print("a hinge that prints in place is two bodies, and meant so")
+HINGE = {"op": "hinge", "id": "h", "name": "Hinge", "length": 40,
+         "knuckles": 5, "diameter": 8, "pin": 2, "leaf": 12, "thickness": 2,
+         "clearance": 0.3}
+
+
+def apart(*ops):
+    doc = new()
+    build(doc, *ops)
+    got = call("self_check", doc=doc)
+    return [f for f in got["findings"] if "separate solids" in f], got
+
+
+found, got = apart(HINGE)
+check("the hinge alone passes", not found and got["ok"], got)
+check("and it says why", any("Hinge" in p for p in got["passed"]), got)
+STRAY = [circles("t", "XY", (0, 80, 5)),
+         {"op": "extrude", "sketch": "$t", "distance": 5, "operation": "new"}]
+found, got = apart(HINGE, *STRAY)
+check("a piece beside it is found", bool(found), got)
+found, got = apart(HINGE, {"op": "sketch", "id": "t", "plane": "XY",
+                           "entities": [{"rect": {"center": [20, 8],
+                                                  "size": [60, 3]}}]},
+                   {"op": "extrude", "sketch": "$t", "operation": "cut",
+                    "extent": "through_all"})
+check("a leaf cut in two is found", bool(found), got)
+found, got = apart(*block(20, 20, 5), *STRAY)
+check("a part in two pieces is found as ever", bool(found), got)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

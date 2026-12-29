@@ -2836,6 +2836,21 @@ def _assembly_review(check, findings, passed):
     return detail
 
 
+def _only_hinges(d: Document) -> List[str]:
+    """The print-in-place hinges a part's bodies come from, when every
+    one is a leaf of such a hinge and whole: those are apart on purpose.
+    Any other body, or a leaf in pieces, and there are none."""
+    makers = []
+    for body in d.bodies:
+        f = d.feature(body.made) if body.made else None
+        if getattr(f, "type_name", "") != "hinge" \
+                or len(kernel.solids(body.shape)) != 1:
+            return []
+        if f.name not in makers:
+            makers.append(f.name)
+    return makers
+
+
 @op
 def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
     """Everything worth checking before calling a design done, in one call:
@@ -2859,7 +2874,11 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                 findings.append("the solid is not valid: a feature left "
                                 "bad geometry (check the last few)")
             solids = len(kernel.solids(shape))
-            if solids > 1:
+            hinges = _only_hinges(d) if solids > 1 else []
+            if hinges:
+                passed.append("%d solids, the leaves of %s"
+                              % (solids, ", ".join(hinges)))
+            elif solids > 1:
                 findings.append("%d separate solids: something does not "
                                 "touch, unless several bodies were meant"
                                 % solids)
