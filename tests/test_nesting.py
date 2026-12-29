@@ -335,6 +335,20 @@ cam.show_sheet(at)
 cam.rebuild()
 saved = cam.snapshot()
 for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
+    blocked = os.path.join(WORK, "blocked" + ext)
+    first, second = (cam.sheet_file(blocked, i) for i in range(2))
+    os.mkdir(second)
+    for force in (False, True):
+        with open(first, "wb") as stream:
+            stream.write(b"sentinel")
+        try:
+            name = os.path.splitext(blocked)[0] if kind == "dxf" and force else blocked
+            cam.export_all(kind, name, force=force)
+            check("blocked " + kind, False, "no error")
+        except (OSError, fileformat.FileFormatError) as exc:
+            with open(first, "rb") as stream:
+                check("blocked %s preserves first force=%s" % (kind, force),
+                      stream.read() == b"sentinel" and second in str(exc), exc)
     target = os.path.join(WORK, "job" + ext)
     pair = cam.export_all(kind, target)
     check("replace both " + kind, len(pair) == 2 and

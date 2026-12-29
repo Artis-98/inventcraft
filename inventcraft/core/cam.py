@@ -1100,17 +1100,44 @@ class CamDocument:
 
     def already_there(self, path: str) -> List[str]:
         """The files that writing every sheet would write over."""
-        existing = [self.sheet_file(path, i) for i in range(len(self.sheets))]
-        existing = [f for f in existing if os.path.exists(f)]
+        existing_targets = [self.sheet_file(path, i) for i in range(len(self.sheets))]
+        existing = [f for f in existing_targets if os.path.exists(f)]
         if existing and len(self.sheets) > 1:
-            self._check_skipped(path, self.all_toolpaths())
+            self._check_skipped(existing_targets, self.all_toolpaths())
         return existing
 
-    def _check_skipped(self, path, reports):
+    @staticmethod
+    def _check_destinations(paths):
+        """Probe existing outputs without creating or truncating any file."""
+        import stat
+        seen = set()
+        for path in paths:
+            try:
+                try:
+                    info = os.stat(path)
+                except FileNotFoundError:
+                    parent = os.path.dirname(path) or "."
+                    if (os.path.lexists(path) or not os.path.isdir(parent)
+                            or not os.access(parent, os.W_OK)):
+                        raise FileFormatError("Cannot create output file %s" % path)
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise FileFormatError("Output is not a regular file: %s" % path)
+                identity = (info.st_dev, info.st_ino)
+                if info.st_ino and identity in seen:
+                    raise FileFormatError("Two sheets would overwrite the same "
+                                          "file: %s" % path)
+                seen.add(identity)
+                # No O_TRUNC or O_CREAT. This also checks Windows sharing locks.
+                os.close(os.open(path, os.O_WRONLY))
+            except OSError as exc:
+                raise FileFormatError("Cannot write %s: %s" % (path, exc)) from exc
+
+    def _check_skipped(self, targets, reports):
         """Refuse a mixed batch of old and new sheet files before writing."""
         if len(reports) > 1:
             for index, report in enumerate(reports):
-                target = self.sheet_file(path, index)
+                target = targets[index]
                 if not report.cuts and os.path.exists(target):
                     raise FileFormatError(
                         "Sheet %d has no cuts. The old file %s would remain. "
@@ -1118,10 +1145,14 @@ class CamDocument:
 
     def export_all(self, kind: str, path: str, force: bool = False
                    ) -> List[str]:
-        """Every sheet to a file of its own, "dxf" or "gcode".  Nothing is
-        written unless all of them can be."""
+        """Preflight the whole batch. A later I/O failure can still interrupt it."""
         reports = self.all_toolpaths()
-        self._check_skipped(path, reports)
+        targets = [self.sheet_file(path, i) for i in range(len(reports))]
+        if kind == "dxf":
+            # DxfDocument.save adds the extension after sheet numbering.
+            targets = [p if p.lower().endswith((".dxf", ".dwg")) else p + ".dxf"
+                       for p in targets]
+        self._check_skipped(targets, reports)
         wrong = ["sheet %d: %s" % (i + 1, e) for i, r in enumerate(reports)
                  for e in r.errors]
         if wrong and not force and len(reports) > 1:
@@ -1129,13 +1160,15 @@ class CamDocument:
                 "%d cut(s) could not be generated, so this nest is "
                 "incomplete:\n\n  %s" % (len(wrong), "\n  ".join(wrong[:6])))
         looked_at, out = self.current, []
+        self._check_destinations(target for target, report in zip(targets, reports)
+                                 if report.cuts)
         write = self._write_dxf if kind == "dxf" else self._write_gcode
         try:
             for index, report in enumerate(reports):
                 if not report.cuts and len(reports) > 1:
                     continue
                 self.current = index
-                out.append(write(report, self.sheet_file(path, index), force))
+                out.append(write(report, targets[index], force))
         finally:
             self.current = looked_at
         return out
