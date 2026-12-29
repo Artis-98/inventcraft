@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import fileformat, kernel
+from ..core import fileformat, kernel, undostep
 from ..core import prefs as core_prefs
 from ..core import units as unitlib
 from ..core.derive import ABOUT, DeriveFeature
@@ -99,6 +99,9 @@ class FeatureDialog(QtWidgets.QDialog):
         # whether there was something to save before; a new feature's is
         # told by what adds it
         self._was_modified = self.doc.modified
+        # Undo and Redo as they were before the command that opened this
+        # kept its step: Cancel leaves them so
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._updating = False
         self._closed = False
         # guards against re-entry: handling a pick clears the viewport
@@ -598,6 +601,9 @@ class FeatureDialog(QtWidgets.QDialog):
             self.doc.modified = False
         self.host.rebuild(keep_camera=True)
         self.cancelled.emit()
+        # after everything that builds the part again, which can keep a
+        # step of its own
+        undostep.back(self.doc, self._before)
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

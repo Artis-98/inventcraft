@@ -25,6 +25,7 @@ def note_saved(document: Any) -> None:
     """The document as it is now is what its file says."""
     document._as_saved = document.snapshot()
     document._clean_step = None
+    document._saves = getattr(document, "_saves", 0) + 1
 
 
 def _alike(a: Any, b: Any) -> bool:

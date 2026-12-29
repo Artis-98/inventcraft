@@ -45,7 +45,7 @@ from ..core import rules as core_rules
 from ..core import document as core_document
 from ..core import ahead as core_ahead
 from ..core import mesh as mesh_core
-from ..core import sections, stepimport, unsaved, workers
+from ..core import sections, stepimport, undostep, unsaved, workers
 from .rules_ui import CODE_STARTER, RulesPanel, open_form
 from .assembly_ui import AssemblyController
 from .browser import ModelBrowser
@@ -7512,6 +7512,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._last_feature = (cls, preset)
         if self.editor.active:
             self.finish_sketch()
+        # a window still open is cancelled before anything is kept or
+        # added, or its Cancel would take the new feature out again
+        self.close_dialogs()
         needs_sketch = (ExtrudeFeature, RevolveFeature, HoleFeature,
                         SweepFeature, LoftFeature, CoilFeature)
         # a Hole with a flat face picked makes its own sketch there, as
@@ -7776,6 +7779,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.editor.active:
             self.finish_sketch()
+        self.close_dialogs()
         snapshot = self.document.snapshot()
         self.document.push_undo()
         feature = PrimitiveFeature()
@@ -7800,6 +7804,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if isinstance(feature, SketchFeature):
             self.edit_sketch(feature_id)
             return
+        # a window still open is cancelled first: that makes every feature
+        # anew, and takes out the one it was adding
+        self.close_dialogs()
+        feature = self.document.feature(feature_id)
+        if feature is None:
+            return
         self.document.push_undo()
         self._open_dialog(feature, is_new=False)
 
@@ -7808,7 +7818,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.close_dialogs()
         dialog = dialogs.dialog_for(self, feature, is_new, snapshot)
         if dialog is None:
+            before = None if is_new else undostep.opened(
+                self.document, self.document.snapshot())
             self.rebuild()
+            if before is not None:
+                # nothing to edit it with: nothing to undo either
+                undostep.back(self.document, before)
+                self._update_title()
             return
         self._show_dialog(dialog)
 
@@ -8471,6 +8487,9 @@ class MainWindow(QtWidgets.QMainWindow):
         redefining one, make that one from them instead."""
         target = self._redefined_plane()
         self._end_plane_tool()
+        if self._active_dialog is not None:
+            self.close_dialogs()
+            target = target and self.document.feature(target.id)
         if target is not None:
             self.document.push_undo()
             target.mode, target.refs = mode, list(refs)
@@ -8619,6 +8638,9 @@ class MainWindow(QtWidgets.QMainWindow):
         base, ref, datum, _centre = self._plane_base
         target = self._redefined_plane()
         self._end_plane_tool()
+        if self._active_dialog is not None:
+            self.close_dialogs()
+            target = target and self.document.feature(target.id)
         if target is not None:
             # redefined as an offset off what was dragged from
             self.document.push_undo()
@@ -11253,6 +11275,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.editor.active:
             self.finish_sketch()
+        self.close_dialogs()
         snapshot = self.document.snapshot()
         self.document.push_undo()
         feature = CodeFeature()
