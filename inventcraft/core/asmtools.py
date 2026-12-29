@@ -2078,7 +2078,7 @@ def holes_from(doc, source_id: int, target_id: int, diameter: float = 0.0,
         seen.append((w.origin, axis, port.diameter))
         d = diameter or port.diameter + clearance
         out.append(add_hole(doc, w.origin, axis, d, depth, [target_id],
-                            "Hole from %s %s" % (source.label, port.name)))
+                            "Hole from %s, %s" % (source.label, port.said())))
     return out
 
 

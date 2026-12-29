@@ -75,7 +75,20 @@ class Port:
                                                     (0, 0, 1))),
                    float(data.get("diameter", 0.0)))
 
+    def said(self) -> str:
+        """The name as one reads it: "Bore 9.2.7", which connections are
+        kept by, is the seventh bore of 9.2 mm."""
+        size, _dot_, number = self.name[len(self.kind) + 1:].rpartition(".")
+        if self.kind in (BORE, SHAFT) and number.isdigit() and \
+                self.name == "%s %s.%s" % (self.kind.capitalize(),
+                                           _size(self.diameter), number):
+            return "%s %s mm, no. %s" % (self.kind.capitalize(), size, number)
+        return self.name
+
     def describe(self) -> str:
+        said = self.said()
+        if said != self.name:
+            return said + (", " + self.thread if self.thread else "")
         if self.kind == FACE:
             return "%s (face)" % self.name
         if self.kind == CONNECTOR:
@@ -84,8 +97,12 @@ class Port:
                                  ", " + self.thread if self.thread else "")
 
 
+def _size(value: float) -> str:
+    return ("%.2f" % value).rstrip("0").rstrip(".")
+
+
 def _mm(value: float) -> str:
-    return "%s mm" % ("%.2f" % value).rstrip("0").rstrip(".")
+    return "%s mm" % _size(value)
 
 
 def _unit(v) -> Tuple[float, float, float]:
@@ -165,8 +182,7 @@ def found(shape, limit: int = 400) -> List[Port]:
                             p.origin[1]))
     count: Dict[str, int] = {}
     for port in out:
-        stem = "%s %s" % (port.kind.capitalize(),
-                          ("%.2f" % port.diameter).rstrip("0").rstrip("."))
+        stem = "%s %s" % (port.kind.capitalize(), _size(port.diameter))
         count[stem] = count.get(stem, 0) + 1
         port.name = "%s.%d" % (stem, count[stem])
     return out
