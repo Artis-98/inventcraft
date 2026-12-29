@@ -2733,7 +2733,10 @@ class HoleDialog(FeatureDialog):
         place = getattr(self.host, "place_hole", None)
         if place is None:
             return False
-        if spot is not None and self._same_face(face):
+        if self._same_face(face):
+            if spot is None:
+                # its very edge, where no hole goes: those placed stay
+                return True
             self._remember()
             sketch = self._sketch_now()
             u, v = sketch.plane.to_2d(spot)

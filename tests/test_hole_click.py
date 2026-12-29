@@ -113,6 +113,21 @@ check("what the window says stands clear of the row below",
       told.height() >= told.heightForWidth(told.width())
       and told.geometry().bottom() < below.geometry().top(),
       (told.geometry(), below.geometry()))
+print("a click on the very edge")
+real_spot, count = win.hole_spot, len(dialog._clicks)
+x0, y0 = vp.project((-50.0, 0.0, 10.0))
+beside = [(x, y) for y in range(int(y0) - 3, int(y0) + 4)
+          for x in range(int(x0) - 6, int(x0) + 7)
+          for f in [win.hole_face_at(x, y)]
+          if f is not None and dialog._same_face(f)
+          and win.hole_spot(f, x, y) is None]
+print("  pixels there with the face and no spot: %d" % len(beside))
+win.hole_spot = lambda face, x, y: None
+click((-30.0, -20.0, 10.0))
+win.hole_spot = real_spot
+check("the face without a spot on it: the holes stay",
+      close(holes(), [A, B, C]), holes())
+check("and there is nothing to undo", len(dialog._clicks) == count)
 print("undo, a click at a time")
 win.undo()
 settle(200)
