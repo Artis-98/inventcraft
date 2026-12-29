@@ -1591,6 +1591,7 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
     scale = d.view_scale(sh, v)
     place = _at(at, "at")
     pointed = _at(tip, "tip")
+    there: List[Annotation] = []        # hole notes the view has already
 
     def mutate():
         made: List[Annotation] = []
@@ -1621,7 +1622,17 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
                     raise BridgeError(
                         "NO_MATCH", "%s shows no hole end on" % v.name,
                         ["Hole notes read holes seen along their axis."])
+                noted = [a for a in sh.annotations
+                         if a.view == v.id and a.kind == LEADER]
                 for label, spot, _n in found:
+                    # one note says it once, also with words of its own now
+                    old = min((a for a in noted if label in (a.text, a.read)),
+                              key=lambda a: math.dist(a.points[0], spot),
+                              default=None)
+                    if old is not None:
+                        noted.remove(old)
+                        there.append(old)
+                        continue
                     made.append(Annotation(
                         kind=LEADER, view=v.id, points=[list(spot)],
                         offset=list(offset) if offset else [10.0, 10.0],
@@ -1663,8 +1674,10 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
     def finish(made, report):
         rows = [_note_info(d, sh, n) for n in made]
         return {"annotations": rows[:30], "count": len(rows),
-                "summary": "%d %s on %s | rev @REV@" % (
-                    len(rows), kind.replace("_", " "), v.name)}
+                "summary": "%d %s on %s%s | rev @REV@" % (
+                    len(rows), kind.replace("_", " "), v.name,
+                    ", %d already there (%s)" % (len(there), ", ".join(
+                        "#%d" % n.id for n in there)) if there else "")}
 
     return _apply(entry, mutate, finish, dry_run, "drawing_note",
                   expected_revision)

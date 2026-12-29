@@ -257,6 +257,28 @@ for wrong in (None, [1], "far", [1, None]):
     check("offset %r is refused" % (wrong,), "refused" in out
           and leaders(sheet)[0] == first, out)
 
+print("hole notes asked for again are not written twice")
+sheet = drawn()
+texts = sorted(a["text"] for a in leaders(sheet))
+out = call("drawing_note", doc=sheet, view="View1", kind="hole_notes")
+check("the layout's notes are left as they are", out.get("count") == 0
+      and sorted(a["text"] for a in leaders(sheet)) == texts
+      and len(texts) == 2, (out, texts))
+check("and the answer says they are there", "2 already" in out["summary"],
+      out["summary"])
+call("edit_feature", doc=sheet, feature="#%d" % leaders(sheet)[0]["id"],
+     params={"text": "4 holes for the feet"})
+out = call("drawing_note", doc=sheet, view="View1", kind="hole_notes")
+check("one with words of its own counts too", out.get("count") == 0, out)
+call("edit_feature", doc=sheet, feature="#%d" % leaders(sheet)[1]["id"],
+     delete=True)
+out = call("drawing_note", doc=sheet, view="View1", kind="hole_notes")
+check("one that was deleted is written again", out.get("count") == 1
+      and "Ø17" in out["annotations"][0]["text"], out)
+sheet = drawn(tool=False)
+out = call("drawing_note", doc=sheet, view="View1", kind="hole_notes")
+check("an empty view gets them all", out.get("count") == 2, out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

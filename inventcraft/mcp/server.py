@@ -3304,7 +3304,8 @@ def drawing_note(view: str, doc: str = "", kind: str = "note",
     """Text on a view. kind: note (text at `at`, model mm in the view,
     default above the view); leader (text at `at` with an arrow to `tip`);
     hole_notes (a note for every size of hole seen end on, "4x Ø6.6 THRU",
-    "CBORE Ø12 DEPTH 5", with a leader to the first of each; automatic);
+    "CBORE Ø12 DEPTH 5", with a leader to the first of each; automatic,
+    and one that is there already is not written again);
     centre_marks (centre marks on round features seen end on and centre
     lines down those seen from the side; run again and they follow the
     model).
