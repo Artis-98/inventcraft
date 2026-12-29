@@ -729,21 +729,39 @@ def fastener_callout(diameter: float, slack: float = 0.02) -> str:
     return ", %s clearance" % found[0] if len(found) == 1 else ""
 
 
-def _drill_point(surface):
-    """A cone that closes to its apex, as (the centre of its open end, the
-    apex, the radius there); None for a countersink or a taper."""
+def _cone_ends(surface):
+    """A cone's two ends, the narrow one first: (radius, centre) each."""
     cone = surface.Cone()
     slant, base = cone.SemiAngle(), cone.RefRadius()
     ends = [(abs(base + v * math.sin(slant)), v * math.cos(slant))
             for v in (surface.FirstVParameter(), surface.LastVParameter())]
     ends.sort()
-    if ends[0][0] > 1e-6 or ends[1][0] <= 1e-6:
-        return None
     axis = cone.Axis()
     o, a = axis.Location(), axis.Direction()
-    apex, rim = ([o.X() + a.X() * h, o.Y() + a.Y() * h, o.Z() + a.Z() * h]
-                 for _r, h in ends)
-    return rim, apex, ends[1][0]
+    return [(r, [o.X() + a.X() * h, o.Y() + a.Y() * h, o.Z() + a.Z() * h])
+            for r, h in ends]
+
+
+def _drill_point(surface):
+    """A cone that closes to its apex, as (the centre of its open end, the
+    apex, the radius there); None for a countersink or a taper."""
+    (narrow, apex), (wide, rim) = _cone_ends(surface)
+    if narrow > 1e-6 or wide <= 1e-6:
+        return None
+    return rim, apex, wide
+
+
+def _sink_at(flares, sinks, radius: float, ends):
+    """The countersink of a bore of that radius whose axis has those ends,
+    and how deep it is; None without one."""
+    for sink in sinks:
+        if abs(sink.bore - radius) > 1e-4:
+            continue
+        for (narrow, at), (wide, rim) in flares:
+            if abs(narrow - radius) < 1e-4 and abs(wide - sink.wide) < 1e-3 \
+                    and any(math.dist(at, end) < 1e-3 for end in ends):
+                return sink, math.dist(at, rim)
+    return None
 
 
 def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
@@ -756,7 +774,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
     given; a wider, shallower hole round the same axis is its counterbore.
     ``threads`` are the part's threaded bores (threads.callouts_of): one of
     those is called by its thread, with its drill after it, as Inventor's
-    is: M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16).
+    is: M8x1.25 DEPTH 12 (Ø6.8 DEPTH 16).  The part's countersinks come
+    with them (threads.Sink): Ø5 THRU  CSK Ø10 X 90°.
     """
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
@@ -768,6 +787,7 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
     frame = hlr.camera(direction, up)
     bores = []                  # (axis point, axis, radius, v0, v1)
     points = []                 # a drill's: (rim centre, apex, radius)
+    flares = []                 # a cone's ends that is no drill's point
     from .requirements import circular_faces, cylinder_facts
     for face in kernel.faces(shape):
         surface = BRepAdaptor_Surface(TopoDS.Face_s(face))
@@ -775,6 +795,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             found = _drill_point(surface)
             if found is not None:
                 points.append(found)
+            else:
+                flares.append(_cone_ends(surface))
     for face in circular_faces(shape):
         # A ring's outer cylinder also has an empty axis. Only inward
         # facing walls can be bores, including the step of a counterbore.
@@ -833,7 +855,12 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
                     past[sample] = [apex[i] + a[i] * way for i in range(3)]
         through = not any(kernel.point_inside(shape, p) for p in past)
         text = "%s%s" % ("\u00d8", _mm(2 * r))
-        run = " THRU" if through else " DEPTH %s" % _mm(v1 - v0)
+        sink = _sink_at(flares, [s for s in threads if hasattr(s, "wide")],
+                        r, [[loc[i] + a[i] * end for i in range(3)]
+                            for end in (v0, v1)])
+        # a countersunk hole is as deep as it goes in from the face
+        run = " THRU" if through else " DEPTH %s" % _mm(
+            v1 - v0 + (sink[1] if sink else 0.0))
         tapped = next((c for c in threads if c.fits(loc, a, r)), None)
         if tapped is None:
             text += run
@@ -854,8 +881,14 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             bore = wider[-1]
             text += "  CBORE %s%s DEPTH %s" % ("\u00d8", _mm(2 * bore[2]),
                                                _mm(bore[4] - bore[3]))
+        if sink:
+            text += "  CSK \u00d8%s X %s\u00b0" % (_mm(2 * sink[0].wide),
+                                                _mm(sink[0].angle))
         if infer_fasteners and tapped is None:
-            text += fastener_callout(2 * r)
+            guess = fastener_callout(2 * r)
+            # nobody taps a hole a screw's head is sunk in
+            if not (sink and guess.endswith("tap drill")):
+                text += guess
         centre = hlr.to_paper(loc, frame, middle)
         widest = max(b[2] for b in group)
         at = (centre[0] * scale + widest * scale * 0.7071,

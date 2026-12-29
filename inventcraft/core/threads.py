@@ -294,6 +294,41 @@ class Callout:
         return sum((a - t * b) ** 2 for a, b in zip(off, d)) < 1e-4
 
 
+@dataclass
+class Sink:
+    """A countersink a Hole of the part makes, for its hole notes: told
+    from a chamfer round a hole, which a drawing does not call out.  By
+    its sizes, so a pattern's or a mirror's copies are known by it too."""
+    bore: float             # the radius of the hole
+    wide: float             # the radius at the face
+    angle: float            # degrees, all of it
+
+    def fits(self, *_bore) -> bool:
+        """It is no thread."""
+        return False
+
+
+def sinks_of(document) -> List[Sink]:
+    """The countersinks of a part's holes, one of each size."""
+    out: List[Sink] = []
+    scope = None
+    for f in getattr(document, "features", None) or []:
+        if f.suppressed or getattr(f, "type_name", "") != "hole" \
+                or f.hole_type != "countersink":
+            continue
+        try:
+            from .params import evaluate
+            scope = document.parameter_scope() if scope is None else scope
+            one = Sink(evaluate(f.diameter, scope) / 2.0,
+                       evaluate(f.cb_diameter, scope) / 2.0,
+                       evaluate(f.cs_angle, scope))
+        except Exception:                               # noqa: BLE001
+            continue
+        if one not in out:
+            out.append(one)
+    return out
+
+
 def called(designation: str, pitch: float, left_hand: bool = False) -> str:
     """A thread as a drawing calls it: M8x1.25, its pitch always given,
     as Inventor has it; G1/2 as it is; LH for a left hand one."""
@@ -386,13 +421,14 @@ def callouts_of(document, by_size: bool = False) -> List[Callout]:
             except ValueError:
                 pass
         of[f.id] = out[first:]
+    sinks = sinks_of(document)
     if not by_size:
-        return out
+        return out + sinks
     held: Dict[float, set] = {}
     for c in out:
         held.setdefault(round(c.radius, 3), set()).add(c.text)
     return [Callout(texts.pop(), radius) for radius, texts in held.items()
-            if len(texts) == 1 and radius not in plain]
+            if len(texts) == 1 and radius not in plain] + sinks
 
 
 def named(mark: Mark) -> str:
