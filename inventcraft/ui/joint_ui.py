@@ -12,7 +12,7 @@ from typing import Any, List, Optional
 
 from PySide6 import QtCore, QtWidgets
 
-from ..core import asmtools, constraints3d
+from ..core import asmtools, constraints3d, undostep
 from ..core.assembly import AssemblyConstraint, Attachment
 from ..core.constraints3d import (
     BALL, GAPPED, HINGE, JOINTS, KIND_HINTS, KIND_LABELS, OFFSET_LABELS,
@@ -373,6 +373,7 @@ class JointDialog(ConstraintDialog):
         placed = self.constraint
         self.doc.push_undo()
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self.constraint = AssemblyConstraint(kind=placed.kind,
                                              loose=placed.kind in VALUED)
         self._live, self.is_new, self._said_for = False, True, None

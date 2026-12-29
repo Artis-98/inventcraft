@@ -22,7 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopLoc import TopLoc_Location
 
-from ..core import constraints3d, fileformat, kernel
+from ..core import constraints3d, fileformat, kernel, undostep
 from ..core.assembly import (
     AssemblyConstraint, AssemblyDocument, AssemblyReport, Attachment,
     Occurrence,
@@ -162,6 +162,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.doc: AssemblyDocument = controller.document
         self.is_new = constraint is None
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
         # handling a pick clears the viewport selection, which fires the
         # selection signal straight back at us
@@ -413,6 +414,7 @@ class ConstraintDialog(QtWidgets.QDialog):
             self.status.setText(str(exc)[:1].upper() + str(exc)[1:])
             return False
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self.status.setStyleSheet("color: %s;" % C.ok)
         self.status.setText("Placed.")
         return True
@@ -821,6 +823,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         # Applies takes them back one at a time, not all three at once
         self.doc.push_undo()
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self.constraint = AssemblyConstraint(kind=committed.kind)
         self._live = False
         self.is_new = True
@@ -860,6 +863,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         self._closed = True
         self.controller.restore(self._snapshot)
         self.cancelled.emit()
+        undostep.back(self.doc, self._before)
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -892,6 +896,7 @@ class PlacementDialog(QtWidgets.QDialog):
         self.doc = controller.document
         self.occurrence = occurrence
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
 
         self.setWindowTitle("Move Component")
@@ -998,6 +1003,7 @@ class PlacementDialog(QtWidgets.QDialog):
     def cancel(self) -> None:
         self._closed = True
         self.controller.restore(self._snapshot)
+        undostep.back(self.doc, self._before)
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

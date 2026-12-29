@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.TopoDS import TopoDS_Shape
 
-from . import comments, sections
+from . import comments, sections, undostep
 from . import constraints3d, fileformat, kernel, materials, prefs, unsaved
 from .constraints3d import (
     Frame, KIND_LABELS, Placement, ResolvedConstraint, frame_from_shape,
@@ -1848,11 +1848,13 @@ class AssemblyDocument:
         it when the edit about to happen writes files there."""
         entry = (self.snapshot(), self._folders_now(list(folders))) \
             if folders else self.snapshot()
+        before = undostep.Before(self, None if folders else entry)
         self._undo.append(entry)
         del self._undo[:-60]
         self._redo.clear()
         # an edit that writes files of its own always is something
         unsaved.step_kept(self, None if folders else entry)
+        undostep.pushed(self, before)
 
     def drop_undo(self) -> None:
         """Forget the last step without going back to it."""

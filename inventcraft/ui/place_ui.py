@@ -13,7 +13,7 @@ from typing import Dict, List, Optional
 
 from PySide6 import QtCore, QtWidgets
 
-from ..core import asmtools, constraints3d as c3, positions, linked
+from ..core import asmtools, constraints3d as c3, positions, linked, undostep
 from ..core.assembly import AssemblyConstraint, Attachment
 from ..core.constraints3d import FLUSH, MATE
 from ..core.positions import (
@@ -1041,6 +1041,7 @@ class PlaceDialog(ConstraintDialog):
         # each one placed is a step of its own for Ctrl+Z
         self.doc.push_undo()
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self.constraint = AssemblyConstraint()
         self._live, self.is_new = False, True
         self.raw, self.typed, self.turned = {}, False, False
