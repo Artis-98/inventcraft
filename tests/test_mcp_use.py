@@ -215,6 +215,36 @@ _doc, out = plate({"op": "sketch", "id": "u", "plane": "$Plate.start",
 _note = " ".join(out.get("notes") or [])
 check("the note says which way y runs", "y along [" in _note, out)
 
+print("a constraint driven")
+_doc, _out = plate()
+_file = os.path.join(WORK, "arm.icpart")
+call("save_document", doc=_doc, path=_file)
+_asm = call("new_document", type="assembly")["doc"]
+call("save_document", doc=_asm, path=os.path.join(WORK, "two.icasm"))
+out = call("assemble", doc=_asm, steps=[
+    {"place_component": {"file": _file, "name": "A", "grounded": True}},
+    {"place_component": {"file": _file, "name": "B", "grounded": True,
+                         "transform": {"position": [0, 100, 0]}}},
+    {"place_component": {"file": _file, "name": "C",
+                         "transform": {"position": [0, 0, 10]}}},
+    {"constrain": {"kind": "flush", "a": "A:1/origin.XY",
+                   "b": "C:1/origin.XY", "offset": 5}},
+    {"constrain": {"kind": "mate", "a": "A:1/origin.Z",
+                   "b": "C:1/origin.Z"}},
+    {"constrain": {"kind": "angle", "a": "A:1/origin.XZ",
+                   "b": "C:1/origin.XZ", "offset": 0, "name": "Turn"}}])
+check("an arm that turns", out.get("ok", True) and not out.get("refused"),
+      out)
+out = call("assembly_tool", doc=_asm, action="drive", constraint="Turn",
+           start=0, end=40, steps=2)
+_turned = [s["placements"]["C:1"].get("rotate", {}).get("angle", 0)
+           for s in out.get("steps", [])]
+check("each step says how far it turned", _turned == [0, 20, 40], out)
+out = call("assembly_tool", doc=_asm, action="drive", constraint="Turn",
+           start=0, end=40, steps=2, collisions=True)
+check("stopped at a clash, it says so", len(out["steps"]) == 1 and
+      "stopped there" in out.get("summary", ""), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

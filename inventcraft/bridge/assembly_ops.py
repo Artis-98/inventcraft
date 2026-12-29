@@ -492,8 +492,9 @@ def _frame_word(frame: Optional[c3.Frame]) -> str:
     return frame.kind if frame is not None else ""
 
 
-def transform_of(o: Occurrence) -> Dict[str, Any]:
-    p = o.placement
+def transform_of(o: Any) -> Dict[str, Any]:
+    """Where a component, or a placement, stands."""
+    p = getattr(o, "placement", o)
     w = [float(c) for c in p.rotation]
     angle = math.sqrt(sum(c * c for c in w))
     out: Dict[str, Any] = {"position": [_num(c) for c in p.position]}

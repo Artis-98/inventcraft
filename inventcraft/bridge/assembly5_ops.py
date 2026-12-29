@@ -536,19 +536,30 @@ def assembly_tool(ws: Workspace, action: str, doc: str = "",
         except ValueError as exc:
             raise BridgeError("BAD_VALUE", str(exc))
         stuck = [st for st in steps if st.unmet]
+        said = []
+        if stuck:
+            said.append("%s cannot get to %s: the other constraints do not "
+                        "hold there" % (c.name, ", ".join(
+                            "%g" % st.value for st in stuck[:8])))
+        end = float(args.get("end", 90))
+        if steps and steps[-1].clashes:
+            a, b, v = steps[-1].clashes[0]
+            said.append("%s runs into %s at %g (%g mm³): stopped there, "
+                        "nothing past it was looked at"
+                        % (a, b, steps[-1].value, round(v, 3)))
+        elif steps and abs(steps[-1].value - end) > 1e-6:
+            said.append("its limits hold it at %g" % steps[-1].value)
+        from .assembly_ops import transform_of
         return {"doc": entry.handle, "constraint": c.name, "steps": [
             {"value": round(st.value, 6), "unreachable": st.unmet}
             if st.unmet else
             {"value": round(st.value, 6),
-             "placements": {d.occurrence(i).name: {
-                 "position": [round(v, 4) for v in p.position]}
+             "placements": {d.occurrence(i).name: transform_of(p)
                  for i, p in st.placements.items() if d.occurrence(i)},
              **({"clashes": [{"a": a, "b": b, "volume": round(v, 3)}
                              for a, b, v in st.clashes]}
                 if st.clashes else {})} for st in steps],
-            **({"summary": "%s cannot get to %s: the other constraints do "
-                "not hold there" % (c.name, ", ".join(
-                    "%g" % st.value for st in stuck[:8]))} if stuck else {})}
+            **({"summary": "; ".join(said)} if said else {})}
     if action == "keepouts":
         return {"doc": entry.handle, "in_the_way": [
             {"keepout": k, "component": who, "volume": round(v, 3)}
