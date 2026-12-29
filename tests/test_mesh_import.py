@@ -117,6 +117,17 @@ if two is not None:
           and np.allclose(two.vertices.max(axis=0), there.max(axis=0)),
           (two.triangles, two.vertices.min(axis=0),
            two.vertices.max(axis=0)))
+# a part reads its 3MF again each time it is opened: one with plain objects
+# in it gives the body it always gave
+mixed = os.path.join(WORK, "mixed.3mf")
+with zipfile.ZipFile(mixed, "w") as z:
+    z.writestr("3D/3dmodel.model", pair.replace(
+        '<item objectid="3"', '<item objectid="1"/><item objectid="3"'))
+same = mi.read(mixed)
+check("a 3MF of plain objects and components builds as it did",
+      same.triangles == 12
+      and np.allclose(same.vertices.max(axis=0), m.vertices.max(axis=0)),
+      (same.triangles, same.vertices.max(axis=0)))
 
 print("simplifying")
 n = 120

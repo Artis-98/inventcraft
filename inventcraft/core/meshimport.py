@@ -169,6 +169,10 @@ def _read_3mf(path: str) -> Mesh:
         meshes[obj.get("id")] = (np.array(vs), np.array(ts, dtype=np.int64))
     items = [(i.get("objectid"), i.get("transform"))
              for i in root.iter(ns + "item")] or [(k, None) for k in meshes]
+    if any(oid in meshes for oid, _at in items):
+        # a file that was read before objects made of others were: a part
+        # reads it again when opened, and has to get the body it had
+        made_of = {}
 
     def pieces(oid, transform, inside=()):
         """(points, triangles) of an object's meshes, where it is put."""
