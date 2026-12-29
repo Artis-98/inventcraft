@@ -110,3 +110,29 @@ def _read(modelparams: Any, d: Any, name: str) -> bool:
         return bool(modelparams.consumers(d, name))
     except AttributeError:                      # an assembly has no features
         return False
+
+
+def left_out(d: Document, fids: Collection[int]) -> List[str]:
+    """What the imported 3MF files among these features hold and a part does
+    not get: the reader counts it, the feature keeps only the body."""
+    import os
+    from ..core import meshimport
+    out: List[str] = []
+    base = os.path.dirname(os.path.abspath(d.path)) if d.path else ""
+    for fid in fids:
+        f = d.feature(fid)
+        if f is None or f.type_name != "import" or getattr(f, "error", ""):
+            continue
+        source = f.resolved(base)
+        if os.path.splitext(source)[1].lower() != ".3mf":
+            continue
+        try:
+            count = int(getattr(meshimport.read(source), "left_out", 0) or 0)
+        except Exception:                               # noqa: BLE001
+            continue                    # a part it follows may be there
+        if count:
+            out.append("%s: %d object%s of %s not imported: made of other "
+                       "objects, and the file has plain ones as well"
+                       % (f.name, count, "" if count == 1 else "s",
+                          os.path.basename(source)))
+    return out

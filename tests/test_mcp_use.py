@@ -268,6 +268,45 @@ out = call("cam_sheet", action="add_part", path=_cuts,
            args={"file": _file, "count": 2})
 check("two pieces are two", len(out.get("parts", [])) == 2, out)
 
+print("a 3MF of which something stays behind")
+import zipfile                                                  # noqa: E402
+from inventcraft.core import meshimport                         # noqa: E402
+_v = [(x, y, z) for z in (0, 30) for x, y in ((0, 0), (10, 0), (10, 20),
+                                              (0, 20))]
+_f = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+      (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+_file = os.path.join(WORK, "box.3mf")
+with zipfile.ZipFile(_file, "w") as _z:
+    _z.writestr("3D/3dmodel.model", (
+        '<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas'
+        '.microsoft.com/3dmanufacturing/core/2015/02"><resources><object '
+        'id="1" type="model"><mesh><vertices>%s</vertices><triangles>%s'
+        '</triangles></mesh></object></resources><build><item objectid="1"/>'
+        '</build></model>') % (
+            "".join('<vertex x="%d" y="%d" z="%d"/>' % p for p in _v),
+            "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % t for t in _f)))
+IMPORT = {"op": "import", "name": "Box", "path": _file, "operation": "new"}
+_doc = call("new_document", type="part")["doc"]
+out = build(_doc, IMPORT)
+check("a file that comes in whole is not spoken of", out.get("ok")
+      and not out.get("warnings"), out)
+_read = meshimport.read
+
+
+def _short_of(path):
+    """The reader's count of what it left out, made up."""
+    mesh = _read(path)
+    mesh.left_out = 2
+    return mesh
+
+
+meshimport.read = _short_of
+_doc = call("new_document", type="part")["doc"]
+out = build(_doc, IMPORT)
+meshimport.read = _read
+check("what stays behind is said", "2 objects of box.3mf not imported" in
+      str(out.get("warnings")) and "2 objects" in out["summary"], out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

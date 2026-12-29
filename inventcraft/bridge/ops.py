@@ -1703,6 +1703,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         strays += [text for fid, text in misses.lost_cuts(d, made).items()
                    if text != known_lost.get(fid)]
         strays += misses.stray_parameters(d, known_names)
+        strays += misses.left_out(d, made)
         if after["volume"] < before["volume"]:
             strays += misses.came_apart(known_pieces, misses.pieces_of(d))
     if (strays or job.warnings) and tell:
