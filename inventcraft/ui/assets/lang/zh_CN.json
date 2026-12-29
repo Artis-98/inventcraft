@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+"%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s 适用于最厚 %g mm，但板材为 %g mm - 请选择其他工艺",
+"%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s：未移除任何材料，草图两侧各 %g mm 内没有材料",
 "This drawing may be out of date. Saved after it: %s": "此工程图可能已过期。在其之后保存：%s",
 "May be out of date: %s": "可能已过期：%s",
 "Local Update - may be out of date: %s": "本地更新 - 可能已过期：%s",

@@ -576,7 +576,11 @@ class Build:
             data[key] = self.convert(type_name, key, kind, value, sid, data)
         if "profiles" in kinds and "profiles" not in spec and sid and (
                 "sketch" in spec or "sketch_id" in spec):
-            data["profiles"] = self.profiles("outer", sid)
+            # an open line has no region, and makes a surface
+            data["profiles"] = [] if (
+                data.get("operation") == "surface"
+                and type_name in ("extrude", "revolve")
+                and not self.regions(sid)) else self.profiles("outer", sid)
         return data
 
     def convert(self, type_name, key, kind, value, sid, data):
@@ -1641,7 +1645,7 @@ class Build:
     def op_press_pull(self, spec) -> None:
         """A face pulled, as Press Pull in the window does it."""
         from ..core import presspull
-        extra = set(spec) - {"op", "id", "face", "by", "to"}
+        extra = set(spec) - {"op", "id", "name", "face", "by", "to"}
         if extra or "face" not in spec or ("by" in spec) == ("to" in spec):
             raise BridgeError(
                 "BAD_OP", "press_pull: %s" % (
@@ -1669,7 +1673,8 @@ class Build:
                     ["Use by: the face is then pushed with a Direct Edit."])
             self.add({"op": "direct", "mode": "size", "refs": [spec["face"]],
                       "distance": spec["by"], **(
-                          {"id": spec["id"]} if spec.get("id") else {})})
+                          {k: spec[k] for k in ("id", "name")
+                           if spec.get(k)})})
             self.notes.append("press_pull: no one size moves this face, so "
                               "a Direct Edit pushes it")
             return
@@ -1681,6 +1686,9 @@ class Build:
                              "type": f.type_name, "fields": [plan.what]})
         self.notes.append("press_pull: %s, %.6g to %.6g" % (
             plan.what, plan.start, plan.value(pull)))
+        if spec.get("name"):
+            self.notes.append("press_pull: no step was added, so nothing is "
+                              "called %s" % spec["name"])
 
     def dependents(self, fid: int) -> List[Feature]:
         """Everything that uses fid, directly or through another."""

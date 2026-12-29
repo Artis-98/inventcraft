@@ -194,7 +194,9 @@ from inventcraft.core.features import FEATURE_TYPES  # noqa: E402
 
 idx = InProcessHost().call("op_schema")["ops"]
 check("every core feature type has an op",
-      sorted(o["op"] for o in idx if "uri" in o) == sorted(FEATURE_TYPES))
+      sorted(o["op"] for o in idx if "fields" in o) == sorted(FEATURE_TYPES))
+check("and every op says where its schema is",
+      all(o.get("uri") == "ic://schema/op/" + o["op"] for o in idx))
 check("and the tree ops are listed",
       {"parameter", "edit", "remove", "move"} <= {o["op"] for o in idx})
 hole_schema = InProcessHost().call("op_schema", {"type": "hole"})

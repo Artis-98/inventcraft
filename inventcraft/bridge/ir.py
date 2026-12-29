@@ -206,7 +206,8 @@ NOTES = {
     "operation": "join | cut | intersect | new; extrude, revolve, sweep, "
                  "loft and coil also take surface (the sides, no ends; "
                  "extrude and revolve then take an open line too)",
-    "extent": "distance | symmetric | through_all | asymmetric | to_plane "
+    "extent": "distance | symmetric (half of it to each side) | "
+              "through_all | asymmetric | to_plane "
               "| to_next | from_to",
     "hole_type": "simple | counterbore | countersink | spotface (as a "
                  "counterbore, with `depth` measured from its floor) | "
@@ -496,7 +497,25 @@ def index() -> List[Dict[str, Any]]:
                     "fields": [k for k in s["properties"]
                                if k not in BASE_KEYS]})
     for name, text in TREE_OPS.items():
-        out.append({"op": name, "description": text})
+        out.append({"op": name, "uri": "ic://schema/op/%s" % name,
+                    "description": text})
+    return out
+
+
+def step_schema(name: str) -> Dict[str, Any]:
+    """The JSON schema of any op, those that work on the tree too."""
+    if name not in TREE_FIELDS:
+        return schema(name)
+    fields, needed = TREE_FIELDS[name]
+    out = schema(name) if name in FEATURE_TYPES else {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "ic://schema/op/%s" % name, "title": name, "type": "object",
+        "properties": {"op": {"const": name}}, "required": ["op"] + needed,
+        # edit takes the fields of the feature it changes
+        "additionalProperties": name == "edit"}
+    out["description"] = TREE_OPS[name]
+    for key, text in fields.items():
+        out["properties"].setdefault(key, {"description": text})
     return out
 
 
@@ -522,6 +541,41 @@ TREE_OPS = {
     "move": "{op, feature, before?|after?: feature, to?: index|\"end\"}: "
             "reorder the tree. Without feature it is the Move feature: "
             "{op, dx?, dy?, dz?, rx?, ry?, rz?} moves the solid",
+}
+
+
+# op -> ({field: what it is}, the fields it cannot do without)
+TREE_FIELDS = {
+    "press_pull": ({
+        "face": "the face: a reference or a query, {\"faces\": {...}}",
+        "by": "mm to pull it out, in: negative; by or to, not both",
+        "to": "the size itself instead, a diameter for a hole",
+        "name": "for the Direct Edit, where one is added",
+        "id": "for the Direct Edit, where one is added"}, ["face"]),
+    "properties": ({
+        "appearance": "\"#rrggbb\", an appearance by name, or \"material\"",
+        "material": "a material by name",
+        "props": "{name: text}, the iProperties"}, []),
+    "parameter": ({
+        "name": "the parameter", "value": "a number or an expression",
+        "expression": "the same as value", "comment": "what it is for",
+        "unit": "mm unless said",
+        "control": "how it stands on the Customize panel, null takes it off",
+        "link": "the file it is taken from", "names": "which ones of it",
+        "of": "its name there", "prefix": "put before the names taken",
+        "unlink": "true lets go of the file",
+        "remove": "true removes it"}, []),
+    "edit": ({
+        "feature": "the feature to change",
+        "set": "{field: value}, any field its op takes"}, ["feature"]),
+    "remove": ({
+        "feature": "the feature to delete",
+        "dependents": "\"refuse\" (default) or \"remove\""}, ["feature"]),
+    "move": ({
+        "feature": "the feature to move in the tree",
+        "before": "the feature it goes before",
+        "after": "the feature it goes after",
+        "to": "an index, or \"end\""}, []),
 }
 
 

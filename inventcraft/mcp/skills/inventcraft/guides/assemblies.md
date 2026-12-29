@@ -63,12 +63,12 @@ survive changes to the part, then taken on the placed body:
 | `planar` | Slides about on a flat face and turns on it, like a plate on a table. |
 | `ball` | Turns every way round one point, like a ball in its socket. |
 
-`offset` is mm (or an expression over the assembly's parameters,
-set with properties(parameters={...}); `angle` for kind angle).
-`flip` reverses the facing (insert, parallel, tangent). Geometry that is
-not a plane, cylinder, cone, line or circle (a spline) cannot be used.
-For a part that moves use one joint, not several mates: it says what stays
-free. `limits` ([least, most]) and offset or angle say how far and where.
+`offset` is mm (or an expression over the assembly's parameters, set with
+properties(parameters={...}); `angle` for kind angle). `flush`: b stands it
+along a's normal, so name the fixed face as a, or use a minus; `mate`: it is
+the gap. `flip` reverses the facing (insert, parallel, tangent). A spline
+cannot be used. For a part that moves use one joint, not several mates;
+`limits` ([least, most]) and offset or angle say how far and where.
 
 ## Editing
 

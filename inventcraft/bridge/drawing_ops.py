@@ -212,6 +212,19 @@ def _at(at: Any, what: str = "at") -> Optional[Tuple[float, float]]:
         raise BridgeError("BAD_VALUE", "%s is [x, y] in mm" % what)
 
 
+def _offset(value: Any) -> List[float]:
+    """Where a note's text stands from what it points at, in sheet mm."""
+    if not (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in value)):
+        raise BridgeError("BAD_VALUE", "offset is [x, y], sheet mm from what "
+                          "the note points at to its text", [
+                              "[0, 0] puts the text on the arrow, not back "
+                              "where it was laid out; the answer to a change "
+                              "says what it was before."])
+    return [float(v) for v in value]
+
+
 def frame_of(d: DrawingDocument, sheet: Sheet) -> Tuple[float, ...]:
     width, height = sheet.extent()
     border = d.borders.get(sheet.border)
@@ -431,6 +444,11 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
             out["attached"] = [os.path.basename(c) for c in n.attached]
     else:
         out["text"] = n.text
+    if n.points and n.kind in (LEADER, NOTE):
+        out["tip" if n.kind == LEADER else "at"] = [
+            _num(c / scale) for c in n.points[0][:2]]
+    if n.kind not in (NOTE, CENTRE_MARK, CENTRELINE):
+        out["offset"] = [_num(c) for c in n.offset]
     if n.sick:
         out["sick"] = True
     return out
@@ -972,12 +990,25 @@ def drawing_projected_view(ws: Workspace, doc: str = "", parent: Any = "",
         _rebuild(entry)
     if not place and not shows and at is None:
         place = "below"
+    elsewhere = ""
     if shows:
         shows = shows.lower()
+        asked_place = place
         if shows == "iso":
             place = "iso"
         else:
             place = _place_for(d, sh, par, shows)
+        if asked_place and asked_place != place:
+            words = {"right": "to the right of %s", "left": "to the left of "
+                     "%s", "above": "above %s", "below": "below %s",
+                     "iso": "in a corner of %s"}
+            elsewhere = (
+                "%s angle projection puts what shows %r %s, not %s: move %s "
+                "with edit_feature (x, y in sheet mm) if it needs room there"
+                % (d.angle, shows, words[place] % par.name, asked_place,
+                   par.name) if place != "iso" else
+                "an isometric stands %s, not %s: corner says which"
+                % (words[place] % par.name, asked_place))
     if place and place not in PLACES:
         raise BridgeError("BAD_VALUE", "place is one of %s"
                           % ", ".join(PLACES))
@@ -1036,7 +1067,7 @@ def drawing_projected_view(ws: Workspace, doc: str = "", parent: Any = "",
                " at %s | rev @REV@" % (
                    view.name, par.name, info.get("looks", "?"),
                    info["scale"], info["at"])}
-        warn = _overflow(d, sh)
+        warn = ([elsewhere] if elsewhere else []) + _overflow(d, sh)
         if warn:
             out["warnings"] = warn
         return out
@@ -1573,6 +1604,7 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
     scale = d.view_scale(sh, v)
     place = _at(at, "at")
     pointed = _at(tip, "tip")
+    there: List[Annotation] = []        # hole notes the view has already
 
     def mutate():
         made: List[Annotation] = []
@@ -1603,7 +1635,17 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
                     raise BridgeError(
                         "NO_MATCH", "%s shows no hole end on" % v.name,
                         ["Hole notes read holes seen along their axis."])
+                noted = [a for a in sh.annotations
+                         if a.view == v.id and a.kind == LEADER]
                 for label, spot, _n in found:
+                    # one note says it once, also with words of its own now
+                    old = min((a for a in noted if label in (a.text, a.read)),
+                              key=lambda a: math.dist(a.points[0], spot),
+                              default=None)
+                    if old is not None:
+                        noted.remove(old)
+                        there.append(old)
+                        continue
                     made.append(Annotation(
                         kind=LEADER, view=v.id, points=[list(spot)],
                         offset=list(offset) if offset else [10.0, 10.0],
@@ -1645,8 +1687,10 @@ def drawing_note(ws: Workspace, doc: str = "", view: Any = "",
     def finish(made, report):
         rows = [_note_info(d, sh, n) for n in made]
         return {"annotations": rows[:30], "count": len(rows),
-                "summary": "%d %s on %s | rev @REV@" % (
-                    len(rows), kind.replace("_", " "), v.name)}
+                "summary": "%d %s on %s%s | rev @REV@" % (
+                    len(rows), kind.replace("_", " "), v.name,
+                    ", %d already there (%s)" % (len(there), ", ".join(
+                        "#%d" % n.id for n in there)) if there else "")}
 
     return _apply(entry, mutate, finish, dry_run, "drawing_note",
                   expected_revision)
@@ -2035,6 +2079,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 queue.append(c.id)
         return out
 
+    was: Dict[str, Any] = {}
+
     def mutate():
         if delete:
             if kind == "view":
@@ -2126,6 +2172,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 raise BridgeError("BAD_OP", "an annotation takes: %s"
                                   % ", ".join(sorted(EDITABLE_NOTE)))
             for key, value in changes.items():
+                if key == "offset":
+                    value = _offset(value)
                 if value not in NOTE_WORDS.get(key, (value,)):
                     raise BridgeError("BAD_VALUE", "%s is one of %s" % (
                         key, ", ".join(w or '""' for w in NOTE_WORDS[key])))
@@ -2133,6 +2181,7 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                     value = float(value)
                 elif key == "precision":
                     value = int(value)
+                was[key] = getattr(item, key)
                 setattr(item, key, value)
         elif kind == "parts_list":
             own = ("columns", "x", "y", "corner", "recurse", "heading",
@@ -2169,6 +2218,9 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 item.name, ", ".join(sorted(changes)))
         else:
             out["summary"] = "changed %s | rev @REV@" % kind
+            if kind == "annotation":
+                out["annotation"] = _note_info(d, sh, item)
+                out["was"] = was
         return out
 
     return _apply(entry, mutate, finish, dry_run, "edit_feature",

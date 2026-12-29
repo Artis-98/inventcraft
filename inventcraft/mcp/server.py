@@ -1070,8 +1070,9 @@ Features (conveniences on top of each type's own fields):
 {"op":"extrude","id":"e1","sketch":"$s1","distance":"t",
  "operation":"join","extent":"distance","profiles":"outer","reversed":false}
     operation: join (default), cut, intersect, new (separate solid).
-    extent: distance, symmetric, through_all (both ways unless "one_way":
-    true), asymmetric (distance2).
+    extent: distance, symmetric (distance is the whole of it, half to each
+    side), through_all (both ways unless "one_way": true), asymmetric
+    (distance2).
     profiles: outer (default: circles inside an outline become holes),
     all, largest, smallest, or region indices / "$s1.region[1]".
 {"op":"revolve","sketch":"$s1","axis":"$s1.l1","angle":360}  (or axis X, Y)
@@ -2196,6 +2197,8 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
     tangent (a round face touching a flat or round one), angle (degrees
     between two directions), parallel. offset is a distance in mm (or an
     expression over the assembly's parameters); angle is for kind angle.
+    flush: b stands offset along a's normal, so name the fixed face as a,
+    or use a minus; mate: offset is the gap, whichever comes first.
     An angle alone is 0..180 either way round. For anything that turns
     (a wheel, a crank, a gear) add about, an axis on a, square to it:
     a="Base:1/origin.XZ", b="Wheel:1/origin.XZ", about="Base:1/origin.Z"
@@ -3207,7 +3210,8 @@ def drawing_projected_view(parent: str, doc: str = "", place: str = "",
     from underneath in a lower one; `seen_from` answers which. Which view results follows the drawing's
     standard (first angle puts the right-hand view on the left), so ask for
     what you want with shows="top" | "bottom" | "left" | "right" | "front"
-    | "back" | "iso" instead, and the answer's `looks` says what you got.
+    | "back" | "iso" instead, and the answer's `looks` says what you got;
+    shows decides over a place given with it, and a warning says so.
     It is laid out clear of the other views; scale defaults to the
     parent's (an iso takes the largest standard scale that fits); at
     overrides the position."""
@@ -3301,10 +3305,16 @@ def drawing_note(view: str, doc: str = "", kind: str = "note",
     """Text on a view. kind: note (text at `at`, model mm in the view,
     default above the view); leader (text at `at` with an arrow to `tip`);
     hole_notes (a note for every size of hole seen end on, "4x Ø6.6 THRU",
-    "CBORE Ø12 DEPTH 5", with a leader to the first of each; automatic);
+    "CBORE Ø12 DEPTH 5", with a leader to the first of each; automatic,
+    and one that is there already is not written again);
     centre_marks (centre marks on round features seen end on and centre
     lines down those seen from the side; run again and they follow the
-    model)."""
+    model).
+
+    offset is where a hole note's text stands from its arrow, in sheet mm.
+    model_tree gives each note's, and edit_feature(feature="#13",
+    params={"offset": [10, 10]}) moves it: [0, 0] puts the text on the
+    arrow, not back where it was; the answer's `was` puts it back."""
     return _call("drawing_note", doc=doc or None, view=view, kind=kind,
                  text=text or None, at=at, tip=tip, offset=offset,
                  sheet=sheet or None, dry_run=dry_run,

@@ -1,6 +1,8 @@
 {
 "name": "Français",
 "strings": {
+"%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s est prévu jusqu'à %g mm mais la tôle fait %g mm - choisissez un autre procédé",
+"%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s : rien n'est enlevé, il n'y a pas de matière à moins de %g mm de chaque côté de l'esquisse",
 "This drawing may be out of date. Saved after it: %s": "Ce dessin n'est peut-être plus à jour. Enregistré après lui : %s",
 "May be out of date: %s": "Peut-être plus à jour : %s",
 "Local Update - may be out of date: %s": "Mise à jour locale - peut-être plus à jour : %s",

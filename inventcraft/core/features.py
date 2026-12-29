@@ -628,6 +628,15 @@ def _apply_checked(ctx: "BuildContext", feature: "Feature",
         size = kernel.volume(old)
         if abs(size - kernel.volume(new)) > max(1e-6, size * 1e-9):
             return True
+    if getattr(feature, "extent", "") == "symmetric" \
+            and getattr(feature, "type_name", "") == "extrude":
+        # there is no other direction to try, only further
+        ctx.log.append("%s: it removes nothing, there is no material within "
+                       "%g mm to each side of the sketch"
+                       % (feature.name, abs(ctx.evaluate(
+                           feature.distance, "%s distance" % feature.name))
+                          / 2.0))
+        return False
     ctx.log.append("%s: it removes nothing, there is no material where it "
                    "goes; try the other direction" % feature.name)
     return False

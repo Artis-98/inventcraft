@@ -1497,7 +1497,23 @@ def _same_shape(before, after) -> bool:
     alone is measured."""
     if _counts(before) != _counts(after):
         return False
-    return _unchanged(metrics(before), metrics(after))
+    if not _unchanged(metrics(before), metrics(after)):
+        return False
+    # a twist, or a body moved, leaves all of those as they were
+    a, b = kernel.geometry_properties(before), \
+        kernel.geometry_properties(after)
+    near = 1e-4 * max(1.0, *a["bbox"])
+    if abs(a["area_mm2"] - b["area_mm2"]) > 1e-6 * max(1.0, a["area_mm2"]) \
+            or any(abs(p - q) > near for key in ("centre", "bbox", "bbox_min")
+                   for p, q in zip(a[key], b[key])):
+        return False
+    return _face_kinds(before) == _face_kinds(after)
+
+
+def _face_kinds(shape) -> List[int]:
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    return sorted(int(BRepAdaptor_Surface(f).GetType())
+                  for f in kernel.faces(shape))
 
 
 @op
@@ -1568,6 +1584,8 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
             # elsewhere report success on a cut that cut nothing)
             now = d.shape
             if (spec.get("op") in SHAPE_OPS
+                    and not (spec["op"] == "thread"
+                             and not spec.get("modelled"))
                     and spec.get("operation") not in ("new", "intersect",
                                                       "surface")
                     and not spec.get("suppressed")
@@ -1708,8 +1726,9 @@ def _join_went(d: Document, job, spec: Dict[str, Any]) -> str:
     held = d._built[f.id][0][1].tool_bodies.get(f.id)
     if f.operation == "cut":
         from ..core.features import _overlaps
+        tool = parts["tool"][0]         # with it, the word for what it did
         whole = [n for n, s in before.items() if n != held
-                 and any(_overlaps(s, t) for t in parts["tool"][:20])]
+                 and _overlaps(s, tool)]
         if not whole:
             return ""
         return ("%s cut only %s and passes through %s too: a cut works on "
@@ -1929,10 +1948,13 @@ def op_schema(ws: Workspace, type: str = "") -> Dict[str, Any]:
     if not type:
         return {"ops": ir.index()}
     try:
-        return ir.schema(type)
+        return ir.step_schema(type)
     except KeyError as exc:
         raise BridgeError("UNKNOWN_OP", "no op %r" % type,
-                          ["Ops: %s" % ", ".join(FEATURE_TYPES)]) from exc
+                          ["Ops: %s" % ", ".join(
+                              list(FEATURE_TYPES) + [
+                                  n for n in ir.TREE_OPS
+                                  if n not in FEATURE_TYPES])]) from exc
 
 
 # ---------------------------------------------------------------- sketches
@@ -2817,6 +2839,21 @@ def _assembly_review(check, findings, passed):
     return detail
 
 
+def _only_hinges(d: Document) -> List[str]:
+    """The print-in-place hinges a part's bodies come from, when every
+    one is a leaf of such a hinge and whole: those are apart on purpose.
+    Any other body, or a leaf in pieces, and there are none."""
+    makers = []
+    for body in d.bodies:
+        f = d.feature(body.made) if body.made else None
+        if getattr(f, "type_name", "") != "hinge" \
+                or len(kernel.solids(body.shape)) != 1:
+            return []
+        if f.name not in makers:
+            makers.append(f.name)
+    return makers
+
+
 @op
 def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
     """Everything worth checking before calling a design done, in one call:
@@ -2840,7 +2877,11 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                 findings.append("the solid is not valid: a feature left "
                                 "bad geometry (check the last few)")
             solids = len(kernel.solids(shape))
-            if solids > 1:
+            hinges = _only_hinges(d) if solids > 1 else []
+            if hinges:
+                passed.append("%d solids, the leaves of %s"
+                              % (solids, ", ".join(hinges)))
+            elif solids > 1:
                 findings.append("%d separate solids: something does not "
                                 "touch, unless several bodies were meant"
                                 % solids)
