@@ -865,7 +865,7 @@ def thickness(shape, minimum: float = 1.2, maximum: float = 0.0,
     got = np.full(n, np.nan)
     # A flat face may have vertices only at its corners. At a corner
     # a normal ray can run down an adjoining wall. Sample inside an
-    # incident triangle instead, never across a hole in the face.
+    # incident triangle as well, never across a hole in the face.
     origins = m.points.copy()
     if m.faces:
         flat = np.array([kernel.face_normal(f) is not None for f in m.faces])
@@ -882,10 +882,15 @@ def thickness(shape, minimum: float = 1.2, maximum: float = 0.0,
         p, d = origins[i], -m.normals[i]
         if not np.any(d):
             continue
-        hits = kernel.ray_hits(shape, tuple(p + d * 1e-3), tuple(d))
-        hits = [h for h in hits if h > 2e-3]
-        if hits:
-            got[i] = hits[0] + 1e-3
+        # A centroid can miss the thin end of a taper. Keep the shorter
+        # valid measurement, casting just once for unchanged origins.
+        samples = (p,) if np.array_equal(p, m.points[i]) else (m.points[i], p)
+        for origin in samples:
+            hits = kernel.ray_hits(shape, tuple(origin + d * 1e-3), tuple(d))
+            for hit in hits:
+                if hit > 2e-3:
+                    got[i] = np.fmin(got[i], hit + 1e-3)
+                    break
     # A rim has several face-local copies of the same vertex. Use the
     # shortest incident wall there rather than the length of the rim.
     if m.faces and len(pick):
