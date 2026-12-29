@@ -106,6 +106,17 @@ DESCRIPTIONS = {
     "surface_stitch": "Surfaces (by name) made one, and a solid once no "
                       "edge is open; tolerance is the widest gap closed, "
                       "0.05 after a tangent patch.",
+    "convert_mesh": "Convert Mesh: the round holes and posts of an imported "
+                    "STL, OBJ or 3MF made truly round, after its import op "
+                    "(as a solid, not mesh_only). A ring of 12 corners or "
+                    "more, even within tolerance (0.01 mm) and square "
+                    "between two flat faces, becomes a cylinder that can "
+                    "be measured, drilled wider, chamfered or threaded; "
+                    "the rest of the body is not touched. Chamfered, "
+                    "countersunk, sloping and crossing holes, drill tips "
+                    "and rounded edges keep their facets, and so does a "
+                    "part lying askew in the file. notes says how many "
+                    "were made round.",
     "surface_ruled": "A strip straight out from edges by distance: kind "
                      "normal or tangent to the face beside them, or along "
                      "axis (kind vector); angle leans it, flip turns it.",
@@ -199,7 +210,8 @@ DESCRIPTIONS = {
                   "the other way, material taken away that way; both leans "
                   "away from the plane on each side of it, angle2 the far "
                   "side's own.",
-    "mirror": "Features or the whole body mirrored about a plane.",
+    "mirror": "Features (parents) or, without parents, the whole body "
+              "mirrored about a plane and joined to itself.",
 }
 
 NOTES = {
@@ -369,7 +381,8 @@ def kinds(type_name: str) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for name, default in fields.items():
         attr = getattr(inst, name, default)
-        if name in ("solids", "marks", "solved", "names"):
+        if name in ("solids", "marks", "solved", "names") \
+                or (type_name, name) == ("convert_mesh", "done"):
             continue                                # found by building
         if name in declared and not declared[name].compare:
             continue        # what a build works out, for the view only
@@ -646,6 +659,9 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
         for name, kind in kinds(f.type_name).items():
             if name not in d:
                 continue
+            if f.type_name == "mirror" and name == "parents" \
+                    and d.get("scope") == "body":
+                continue        # left from before; named, they would count
             value = d[name]
             if kind != "sketch" and name in dflt and dflt[name] == value:
                 continue

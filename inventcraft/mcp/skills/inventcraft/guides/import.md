@@ -49,6 +49,17 @@ a tree that looks parametric and is not the part is worse than none.
 Then rebuild by hand (find_geometry, measure, build), or give
 `plan={"ops": [...]}` of your own, which is checked the same way.
 
+## A mesh: STL, OBJ or 3MF
+
+open_document() opens one as a new part, and the import op takes it like a
+STEP. Its round holes and posts are rings of flat facets. After it, build()
+the op `{"op":"convert_mesh"}`: every ring it is sure of becomes a true
+cylinder, to measure, drill wider or chamfer. `notes` says how many were
+made round, a warning how many kept their facets, and when none was found
+the error says why. Chamfered, countersunk, sloping and crossing holes and
+rounded edges stay as they are. Then recognize() has real holes to read;
+parametrize() asks for replace_tree=true, as Convert Mesh is a feature.
+
 ## What it reads, and what it does not
 
 - Reads: a prism (the end face's outline, lines, arcs and circles),

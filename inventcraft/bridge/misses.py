@@ -136,3 +136,59 @@ def left_out(d: Document, fids: Collection[int]) -> List[str]:
                        % (f.name, count, "" if count == 1 else "s",
                           os.path.basename(source)))
     return out
+
+
+def why_not_round(d: Document, feature: Any) -> List[str]:
+    """Why Convert Mesh found nothing to make round, from the body it was
+    given: the step itself only says that it did not."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+    from OCP.TopoDS import TopoDS
+    from ..core.meshconvert import convert
+    try:
+        tolerance = d.params.eval(feature.tolerance)
+        solids = [s for b in d.bodies if b.valid
+                  and (not feature.solids or b.name in feature.solids)
+                  for s in kernel.explore(b.shape, TopAbs_SOLID)]
+        rings = sum(convert(s, tolerance)[2] for s in solids)
+        round_already = any(BRepAdaptor_Surface(TopoDS.Face_s(f)).GetType()
+                            == GeomAbs_Cylinder
+                            for s in solids for f in kernel.faces(s))
+        hollow = any(len(kernel.explore(s, TopAbs_SHELL)) > 1
+                     for s in solids)
+    except Exception:                                   # noqa: BLE001
+        return []
+    if not solids:
+        return []
+    if hollow:
+        return ["The solid is hollow inside; such a one is left alone."]
+    if rings:
+        return ["%d round edge%s seen, but every one keeps its facets: "
+                "fewer than 12 corners, more uneven than the tolerance (%g "
+                "mm), or no straight wall square between two flat faces "
+                "(chamfered, sloping, crossing, a rounded edge)."
+                % (rings, "" if rings == 1 else "s", tolerance)]
+    if round_already:
+        return ["Its round faces are true cylinders already; there is no "
+                "ring of facets left."]
+    return ["No ring of facets was seen on a flat face: the body has no "
+            "round hole or post, its corners lie further off a circle than "
+            "the tolerance (%g mm), or it lies askew in the mesh file."
+            % tolerance]
+
+
+def made_round(d: Document, fids: Collection[int]) -> List[str]:
+    """What the Convert Mesh steps among these did.  How many kept their
+    facets the rebuild says itself, as a warning."""
+    out: List[str] = []
+    for fid in fids:
+        f = d.feature(fid)
+        if f is None or f.type_name != "convert_mesh" or f.suppressed:
+            continue
+        holes, posts = (tuple(getattr(f, "done", ())) + (0, 0))[:2]
+        if holes or posts:
+            out.append("%s: %d hole%s and %d post%s made round" % (
+                f.name, holes, "" if holes == 1 else "s",
+                posts, "" if posts == 1 else "s"))
+    return out

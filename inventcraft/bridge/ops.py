@@ -206,9 +206,11 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
                 "already_open": True, "type": held.doc_type}
     if not os.path.exists(path):
         raise BridgeError("NOT_FOUND", "no such file: %s" % path)
-    from ..core import plugins, stepimport
+    from ..core import meshimport, plugins, stepimport
     if os.path.splitext(path)[1].lower() in stepimport.FOREIGN:
         return _open_foreign(ws, path)
+    if meshimport.is_mesh(path):
+        return _open_mesh(ws, path)
     if plugins.format_for(path) is not None:
         return _open_with_plugin(ws, path)
     off = plugins.registry().switched_off_for(path)
@@ -283,6 +285,42 @@ def _open_foreign(ws: Workspace, path: str) -> Dict[str, Any]:
             "note": "a new part holding the file's one body, not saved yet: "
                     "save_document() keeps it. recognize() makes features "
                     "of it"}
+
+
+def _open_mesh(ws: Workspace, path: str) -> Dict[str, Any]:
+    """An STL, OBJ or 3MF as a new part: a solid, or past what the app
+    advises for one the triangles only."""
+    from ..core import meshimport
+    from ..core.features import ImportFeature
+    try:
+        many = meshimport.read(path).triangles
+    except Exception as exc:                            # noqa: BLE001
+        raise BridgeError("IMPORT_FAILED", "%s could not be opened: %s"
+                          % (os.path.basename(path), exc)) from exc
+    document = Document()
+    feature = ImportFeature()
+    feature.path, feature.operation = path, "new"
+    feature.name = os.path.splitext(os.path.basename(path))[0]
+    feature.mesh_only = many > meshimport.SOLID_ADVISED
+    document.add_feature(feature)
+    report = document.rebuild()
+    if not report.ok:
+        raise BridgeError("IMPORT_FAILED", "%s could not be opened: %s"
+                          % (os.path.basename(path), report.message))
+    entry = ws.add(document, "part")
+    warnings = misses.left_out(document, [feature.id])
+    return {"doc": entry.handle, "type": "part", "revision": entry.revision,
+            "units": _units(entry), "imported_from": path,
+            "triangles": many,
+            "note": "a new part, not saved yet: save_document() keeps it. " + (
+                "Too many triangles for a solid: they are there to look at "
+                "and measure, nothing can be cut. For a solid build "
+                "{\"op\": \"import\", \"path\": ..., \"mesh_target\": %d} "
+                "in a new part" % meshimport.SOLID_ADVISED
+                if feature.mesh_only else
+                "Its round holes are rings of flat facets: build "
+                "{\"op\": \"convert_mesh\"} makes them round"),
+            **({"warnings": warnings} if warnings else {})}
 
 
 def _open_with_plugin(ws: Workspace, path: str) -> Dict[str, Any]:
@@ -1046,6 +1084,9 @@ def inspect(ws: Workspace, doc: str = "",
         mp = entry.document.mass_properties()
         out["mass_g"] = round(mp.get("mass_g", 0.0), 3)
         out["material"] = entry.document.material
+        if out["material"] in ("", "Generic"):
+            out["mass_note"] = ("no material is set: the mass is for 1 "
+                                "g/cm3. properties(material=...) sets one")
         out["centre_of_mass"] = [round(c, 4) for c in mp.get("centre", ())]
         if "contents_g" in mp:
             out["contents"] = {"name": mp["contents"],
@@ -1639,6 +1680,10 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                     where = job.gap_words(held, sid) if held else []
                     if where:
                         said += ": " + "; ".join(where[:4])
+                failed = d.feature(new_errors[0][0])
+                if getattr(failed, "type_name", "") == "convert_mesh":
+                    got["hints"] = got["hints"] \
+                        or misses.why_not_round(d, failed)
                 raise BridgeError(
                     "FEATURE_FAILED", said, got["hints"],
                     **({"largest_mm": round(fits, 6)} if fits else {}))
@@ -1707,6 +1752,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                    if text != known_lost.get(fid)]
         strays += misses.stray_parameters(d, known_names)
         strays += misses.left_out(d, made)
+        job.notes.extend(misses.made_round(d, made))
         if after["volume"] < before["volume"]:
             strays += misses.came_apart(known_pieces, misses.pieces_of(d))
     if (strays or job.warnings) and tell:

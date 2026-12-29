@@ -540,7 +540,10 @@ async def open_document(ctx: Context, path: str) -> Any:
     Fusion .f3d) is first written out as InventCraft documents in a new
     folder beside it; the answer adds that folder and the import report.
     A STEP or IGES file opens as it does in the app: one body as a new
-    part, several as an assembly of parts in a new folder beside it.
+    part, several as an assembly of parts in a new folder beside it. An
+    STL, OBJ or 3MF opens as a new part, its round holes still flat facets
+    (build's convert_mesh op makes them round); a very large mesh is there
+    to look at and measure only.
     Returns its handle. Opening a file that is already open returns the
     handle it has. The path must lie in the client's roots or the project
     folder (PATH_NOT_ALLOWED lists them)."""
