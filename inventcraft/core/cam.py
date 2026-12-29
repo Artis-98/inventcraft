@@ -546,7 +546,8 @@ class CamDocument:
 
         report.toolpath = self.sheet_toolpath()
         report.warnings.extend(report.toolpath.warnings)
-        report.errors.extend(report.toolpath.errors)
+        report.errors.extend(e for e in report.toolpath.errors
+                             if e not in report.errors)
         missed = self.left_out()
         if missed:
             report.warnings.insert(0, "%d part(s) did not fit on the sheets "
@@ -567,8 +568,16 @@ class CamDocument:
                     position=(p.position[0], p.position[1]),
                     rotation=p.rotation, mirror=p.mirror, sides=dict(p.sides))
                 for p in self.on_sheet() if p.profile is not None]
-        return toolpath.generate(jobs, self.tool(), self.stock(),
-                                 self.leads())
+        report = toolpath.generate(jobs, self.tool(), self.stock(), self.leads())
+        # A failed part never reaches generate(). Keep it in the export
+        # checks so writing only the remaining cuts needs explicit consent.
+        for part in self.on_sheet():
+            if part.profile is None:
+                error = part.error or "no cutting profile"
+                if part.label not in error:
+                    error = "%s: %s" % (part.label, error)
+                report.errors.append(error)
+        return report
 
     def _resolve_cut_face(self, placed: PlacedPart, report: CamReport) -> None:
         """Rebind the stored face, or detect one and say that is what happened.
