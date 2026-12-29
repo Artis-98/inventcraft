@@ -80,6 +80,22 @@ box = canvas._table_box(table)
 box = drag(table, (frame[2] - box[2] + 1.2, 0.0), alt=True)
 check("not pulled onto the frame", abs(box[2] - frame[2]) > 0.5, box)
 
+print("the paper's edge")
+for by, alt in (((900.0, -900.0), False), ((-900.0, 900.0), True)):
+    box = drag(table, by, alt)
+    check("a table dragged past it stays on the paper",
+          box[0] > -1e-6 and box[1] > -1e-6 and box[2] < width + 1e-6
+          and box[3] < height + 1e-6, box)
+from inventcraft.ui.drawing_forms import TablePlacer              # noqa: E402
+from types import SimpleNamespace as Bare                        # noqa: E402
+placer = TablePlacer(Bare(canvas=canvas, host=Bare(status_message=QtWidgets
+                                                   .QLabel())), sheet, table,
+                     "")
+placer.move((3.0, height - 1.0), None, False)
+box = canvas._table_box(table)
+check("nor does one just made hang over it", box[0] > -1e-6
+      and box[1] > -1e-6 and box[3] < height + 1e-6, box)
+
 if revisions is not None:
     print("a revision table")
     box = canvas._table_box(revisions)

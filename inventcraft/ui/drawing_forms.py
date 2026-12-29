@@ -2513,6 +2513,7 @@ class TablePlacer:
         self.table.x, self.table.y = float(point[0]), float(point[1])
         canvas = self.controller.canvas
         self._guides = canvas._snap_table(self.sheet, self.table)
+        canvas.keep_on_sheet(self.sheet, self.table)
         canvas.update()
 
     def press(self, point, device) -> None:

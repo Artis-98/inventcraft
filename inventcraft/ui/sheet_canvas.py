@@ -653,6 +653,20 @@ class SheetCanvas(QtWidgets.QWidget):
             guides.append(((0.0, snap_y[1]), (width, snap_y[1])))
         return guides
 
+    def keep_on_sheet(self, sheet: Sheet, table) -> None:
+        """A table put past the paper's edge brought back onto it; one
+        larger than the paper keeps its upper left corner there."""
+        box = self._table_box(table)
+        width, height = sheet.extent()
+        if box[0] < 0.0 or box[2] - box[0] > width:
+            table.x -= box[0]
+        elif box[2] > width:
+            table.x -= box[2] - width
+        if box[3] > height or box[3] - box[1] > height:
+            table.y -= box[3] - height
+        elif box[1] < 0.0:
+            table.y -= box[1]
+
     # --------------------------------------------------------------- mouse
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
@@ -806,6 +820,7 @@ class SheetCanvas(QtWidgets.QWidget):
                 held = QtWidgets.QApplication.keyboardModifiers()
                 self._guides = [] if held & QtCore.Qt.AltModifier \
                     else self._snap_table(sheet, table)
+                self.keep_on_sheet(sheet, table)
                 self.update()
 
     # how near, in screen pixels, a label is pulled level with another
