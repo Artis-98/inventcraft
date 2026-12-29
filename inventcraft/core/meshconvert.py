@@ -77,6 +77,7 @@ class _Body:
         # by face, by loop: [(corner, edge)] in the order they run
         self.loops: List[List[List[Tuple[int, int]]]] = []
         self.beside: Dict[int, List[int]] = {}
+        self._outlines: Dict[int, int] = {}
         for n, face in enumerate(self.faces):
             surface = BRepAdaptor_Surface(face)
             flat = surface.GetType() == GeomAbs_Plane
@@ -103,6 +104,18 @@ class _Body:
                 loops.append(loop)
             self.wires.append(wires)
             self.loops.append(loops)
+
+    def is_outline(self, face: int, k: int) -> bool:
+        """Whether that loop is the outside of the face, not a hole in it.
+        Asked once of each face: in one with a hundred holes it takes the
+        kernel a while to say."""
+        if face not in self._outlines:
+            from OCP.BRepTools import BRepTools
+            outer = BRepTools.OuterWire_s(self.faces[face])
+            self._outlines[face] = next(
+                (n for n, wire in enumerate(self.wires[face])
+                 if outer.IsSame(wire)), -1)
+        return self._outlines[face] == k
 
     def across(self, edge: int, face: int) -> int:
         """The face on the other side of an edge; -1 without just one."""
@@ -223,7 +236,7 @@ def _room(body: _Body, one: Round, others: Sequence[Round],
     """Whether its circle, which reaches out past the facets, stays clear
     of everything else on the two flat faces."""
     for (face, k, _way), middle in zip(one.ends, (one.start, one.end)):
-        outline = _is_outline(body, face, k)
+        outline = body.is_outline(face, k)
         if outline:
             continue                    # a disc only grows
         rounds = {(f, j): (r, at) for r in others
@@ -232,7 +245,7 @@ def _room(body: _Body, one: Round, others: Sequence[Round],
             if j == k:
                 continue
             other = rounds.get((face, j))
-            if other is not None and not _is_outline(body, face, j):
+            if other is not None and not body.is_outline(face, j):
                 if math.dist(middle, other[1]) < one.radius \
                         + other[0].radius + tolerance:
                     return False
@@ -242,13 +255,6 @@ def _room(body: _Body, one: Round, others: Sequence[Round],
                    for a, b in zip(at, at[1:] + at[:1])):
                 return False
     return True
-
-
-def _is_outline(body: _Body, face: int, k: int) -> bool:
-    """Whether that loop is the outside of the face, not a hole in it."""
-    from OCP.BRepTools import BRepTools
-    return BRepTools.OuterWire_s(body.faces[face]).IsSame(
-        body.wires[face][k])
 
 
 def _rebuilt(body: _Body, rounds: Sequence[Round]):
