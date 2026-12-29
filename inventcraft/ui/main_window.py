@@ -4907,8 +4907,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self._flat = flat
         self.viewport.set_shape(flat.solid, keep_camera=keep_camera,
                                 appearance=self.document.material_appearance)
+        from .sheetmetal_ui import show_bend_lines
+        show_bend_lines(self.viewport, flat)
         length, width = flat.extents()
         self.status_message.setStyleSheet("")
+        if flat.bends:
+            ways = flat.bend_ways()
+            self.status_message.setText(
+                "Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), "
+                "%d down (dashed lines).%s"
+                % (length, width, ways.count("up"), ways.count("down"),
+                   "".join(" Note: %s." % n for n in flat.left_out)))
+            return
         self.status_message.setText(
             "Flat pattern: %.3f x %.3f, %d bend(s).%s"
             % (length, width, len(flat.bends),

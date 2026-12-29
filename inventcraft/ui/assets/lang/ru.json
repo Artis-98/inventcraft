@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Развёртка: %.3f x %.3f, сгибов вверх: %d (штрихпунктир), вниз: %d (штрихи).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s рассчитан не более чем на %g мм, а лист %g мм - выберите другой процесс",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: ничего не удаляется, в пределах %g мм по обе стороны от эскиза нет материала",
 "This drawing may be out of date. Saved after it: %s": "Этот чертёж, возможно, устарел. Сохранено после него: %s",

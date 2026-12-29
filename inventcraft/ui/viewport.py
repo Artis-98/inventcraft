@@ -1145,10 +1145,15 @@ class Viewport(QtWidgets.QWidget):
     # few of them redraws those few and not the rest.
     CHUNK_MIN = 8
 
+    # a flat pattern's bend lines, gone as soon as another body is shown
+    bend_lines: Sequence[Any] = ()
+
     def set_shape(self, shape: Optional[TopoDS_Shape],
                   keep_camera: bool = True, appearance=None) -> None:
         """Show the document body, preserving selection-free camera state,
         with its appearance's texture laid over it when it has one."""
+        self.remove_drawn(self.bend_lines)
+        self.bend_lines = ()
         self._set_shape_body(shape, keep_camera, appearance)
         if not self._ready or self.context is None:
             return

@@ -1,6 +1,7 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Planificação: %.3f x %.3f, %d dobra(s) para cima (traço e ponto), %d para baixo (tracejadas).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s é indicado para até %g mm, mas a chapa tem %g mm - escolha outro processo",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nada é removido, não há material a até %g mm de cada lado do esboço",
 "This drawing may be out of date. Saved after it: %s": "Este desenho pode estar desatualizado. Salvo depois dele: %s",

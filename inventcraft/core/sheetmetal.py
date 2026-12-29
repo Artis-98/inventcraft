@@ -220,6 +220,15 @@ class FlatPattern:
         x0, y0, x1, y1 = self.box()
         return (x1 - x0, y1 - y0)
 
+    def bend_ways(self) -> List[str]:
+        """Which way each bend folds, in the order of ``bends``: "up",
+        toward the face the flat lies on, or "down", as the bend table
+        calls them."""
+        told = [info.get("toward", "front") for info in self.bend_info]
+        told += ["front"] * (len(self.bends) - len(told))
+        return ["up" if way == "front" else "down"
+                for way in told[:len(self.bends)]]
+
 
 def base_face(solid) -> TopoDS_Shape:
     """The biggest flat face: where Inventor's flat pattern lies by default.

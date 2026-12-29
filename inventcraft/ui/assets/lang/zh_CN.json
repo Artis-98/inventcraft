@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "展开图：%.3f x %.3f，向上折弯 %d 处（点划线），向下 %d 处（虚线）。%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s 适用于最厚 %g mm，但板材为 %g mm - 请选择其他工艺",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s：未移除任何材料，草图两侧各 %g mm 内没有材料",
 "This drawing may be out of date. Saved after it: %s": "此工程图可能已过期。在其之后保存：%s",
