@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+"%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d Bohrung(en)%.0s. Klicken Sie auf die Fläche für eine weitere, auf einen Punkt, um ihn zu bohren oder nicht, auf eine andere Fläche, um dort zu beginnen.",
+"Nothing left to undo in this window.": "In diesem Fenster gibt es nichts mehr rückgängig zu machen.",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s ist für höchstens %g mm gedacht, die Tafel ist aber %g mm dick - wählen Sie ein anderes Verfahren",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: es wird nichts entfernt, innerhalb von %g mm zu jeder Seite der Skizze ist kein Material",
 "This drawing may be out of date. Saved after it: %s": "Diese Zeichnung ist vielleicht veraltet. Nach ihr gespeichert: %s",

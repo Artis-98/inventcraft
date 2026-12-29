@@ -1,6 +1,8 @@
 {
 "name": "Español",
 "strings": {
+"%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d agujero(s)%.0s. Haga clic en la cara para añadir otro, en un punto para taladrarlo o no, en otra cara para empezar allí.",
+"Nothing left to undo in this window.": "No queda nada que deshacer en esta ventana.",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s está pensado para un máximo de %g mm, pero la chapa es de %g mm: elija otro proceso",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: no se quita nada, no hay material a %g mm a cada lado del boceto",
 "This drawing may be out of date. Saved after it: %s": "Es posible que este dibujo no esté actualizado. Guardado después: %s",

@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d 個の穴%.0s。面をクリックすると穴を追加、点をクリックすると穴あけの有無を切り替え、別の面をクリックするとそこからやり直します。",
+"Nothing left to undo in this window.": "このウィンドウで元に戻す操作はもうありません。",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s は %g mm までの設定ですが、板は %g mm です - 別の加工条件を選んでください",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: 何も削除されません。スケッチの両側 %g mm 以内に材料がありません",
 "This drawing may be out of date. Saved after it: %s": "この図面は最新でない可能性があります。図面より後に保存: %s",

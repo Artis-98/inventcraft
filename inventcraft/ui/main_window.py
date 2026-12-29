@@ -7597,7 +7597,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def hole_face_at(self, x: int, y: int):
         """The flat face of the body under the pointer, or None."""
-        shape = self.document.shape
+        shape = self._undrilled()
         ray = self.viewport.ray_at(x, y)
         if shape is None or ray is None:
             return None
@@ -7616,23 +7616,77 @@ class MainWindow(QtWidgets.QMainWindow):
             return None
         return hit[0]
 
-    def place_hole(self, hole, face, previous: int = 0) -> Optional[int]:
+    def _undrilled(self):
+        """The body as it is before the Hole whose window is open: a click
+        in one of its holes is on the face it was drilled in."""
+        hole = getattr(self._active_dialog, "feature", None)
+        if isinstance(hole, HoleFeature):
+            kept = self.document.preview_parts(hole.id)
+            if kept and kept["before"]:
+                return kernel.compound([s for _n, s in kept["before"]])
+        return self.document.shape
+
+    def hole_spot(self, face, x: int, y: int):
+        """Where on ``face`` the pointer is: the middle of a round edge of
+        it close by, as a sketch snaps to one, else the spot itself; None
+        beside the face."""
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.GeomAbs import GeomAbs_CurveType
+        best, gap = None, 12.0
+        for edge in kernel.edges(face):
+            curve = BRepAdaptor_Curve(edge)
+            if curve.GetType() != GeomAbs_CurveType.GeomAbs_Circle:
+                continue
+            c = curve.Circle().Location()
+            c = (c.X(), c.Y(), c.Z())
+            sx, sy = self.viewport.project(c)
+            off = math.hypot(sx - x, sy - y)
+            if off < gap:
+                best, gap = c, off
+        if best is not None:
+            return best
+        plane, ray = plane_from_face(face), self.viewport.ray_at(x, y)
+        if plane is None or ray is None:
+            return None
+        origin, way = ray
+        slope = sum(a * b for a, b in zip(way, plane.normal))
+        if abs(slope) < 1e-9:
+            return None
+        reach = -plane.distance_to(origin) / slope
+        spot = tuple(o + w * reach for o, w in zip(origin, way))
+        return spot if kernel.on_face(face, spot) else None
+
+    def restore_hole(self, hole, own: int, kept: Optional[dict]) -> int:
+        """Put back the sketch a Hole had on a face before the last click:
+        ``kept`` as saved, or none; ``own`` is the one it has now."""
+        if own and self.document.feature(own) is not None:
+            self.document.remove_feature(own)
+        hole.sketch_id = 0
+        if kept is None:
+            return 0
+        sketch = SketchFeature.from_dict(kept)
+        self.document.add_feature(sketch, self.document.index_of(hole.id))
+        hole.sketch_id = sketch.id
+        return sketch.id
+
+    def place_hole(self, hole, face, previous: int = 0,
+                   spot=None) -> Optional[int]:
         """Give ``hole`` a sketch of its own on ``face``, picked after
         Hole started, in place of ``previous``, the one made for it
-        before."""
+        before; its point at ``spot``, or in the middle."""
         if previous and self.document.feature(previous) is not None:
             self.document.remove_feature(previous)
             hole.sketch_id = 0
             self.document.rebuild()
-        made = self._hole_sketch(face, self.document.index_of(hole.id))
+        made = self._hole_sketch(face, self.document.index_of(hole.id), spot)
         if made is not None:
             hole.sketch_id = made
             hole.points = []
         return made
 
-    def _hole_sketch(self, face, index=None) -> Optional[int]:
+    def _hole_sketch(self, face, index=None, spot=None) -> Optional[int]:
         """A sketch of the Hole's own on ``face``, with one centre point:
-        the middle of a round face, else the middle of the face.  It goes
+        where it was clicked, or else the middle of the face.  It goes
         just before the Hole, so the tree nests it under it."""
         from ..core.features import reversed_plane
         from ..core.naming import RefSet
@@ -7646,7 +7700,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if behind:
             plane = reversed_plane(plane)
         plane.name = "Face"
-        centre = self._face_middle(face)
+        centre = spot or self._face_middle(face)
         sketch = SketchFeature()
         sketch.sketch = Sketch(plane, "Sketch")
         sketch.face_ref = ref
@@ -10330,6 +10384,13 @@ class MainWindow(QtWidgets.QMainWindow):
     # ============================================================ edit stack
 
     def undo(self) -> None:
+        # with Hole's window open, the last click that placed one; the Hole
+        # itself is a step only once it is OK
+        taken = getattr(self._active_dialog, "undo_click", None)
+        if taken is not None and not self.editor.active:
+            self.status_message.setText(
+                "Undo" if taken() else "Nothing left to undo in this window.")
+            return
         # inside a sketch, undo steps back through sketch edits; it should
         # never throw you out of the sketch you are working in,
         # nor change the drawing or the assembly it is drawn in under it

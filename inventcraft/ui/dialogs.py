@@ -2409,6 +2409,9 @@ class HoleDialog(FeatureDialog):
         # the sketch made for this Hole on a picked face, replaced when
         # another face is picked (GitHub #76)
         self._own = 0
+        # its point went in the middle by itself: the first click moves it
+        self._unasked = False
+        self._clicks: list = []     # what each click changed, for undo
         if not self.feature.sketch_id:
             self.sketch.blockSignals(True)
             self.sketch.setCurrentIndex(-1)
@@ -2652,6 +2655,7 @@ class HoleDialog(FeatureDialog):
         sketch, offered = self._offered()
         if pid not in offered:
             return False
+        self._remember()
         drilled = self._drilled()
         if pid in drilled:
             drilled.remove(pid)
@@ -2678,6 +2682,7 @@ class HoleDialog(FeatureDialog):
     def placed(self, own: int) -> None:
         """The sketch the window made for this Hole on a face, if any."""
         self._own = own
+        self._unasked = bool(own)
         self._draw_centres()
 
     def _placing(self) -> bool:
@@ -2686,18 +2691,80 @@ class HoleDialog(FeatureDialog):
         sid = int(self.sketch.currentData() or 0)
         return sid == 0 or (self._own and sid == self._own)
 
-    def place_on(self, face) -> bool:
+    def _remember(self) -> None:
+        """What a click is about to change, for undo to put back."""
+        own = self.doc.feature(self._own) if self._own else None
+        self._clicks.append((own.to_dict() if own is not None else None,
+                             list(self._chosen), self._unasked))
+
+    def undo_click(self) -> bool:
+        """Take back the last click that placed a hole or left one out."""
+        if not self._clicks:
+            return False
+        kept, chosen, self._unasked = self._clicks.pop()
+        if self._own or kept is not None:
+            self.store()
+            self._own = self.host.restore_hole(self.feature, self._own, kept)
+            self._show_sketch(self._own)
+        self._chosen = chosen
+        self._refresh()
+        return True
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.matches(QtGui.QKeySequence.Undo):
+            self.host.undo()
+            return
+        super().keyPressEvent(event)
+
+    def _same_face(self, face) -> bool:
+        """Whether ``face`` lies in the plane of the Hole's own sketch."""
+        from ..core.features import plane_from_face
+        own = self._sketch_now() if self._own else None
+        plane = plane_from_face(face) if own is not None else None
+        return (plane is not None
+                and abs(own.plane.distance_to(plane.origin)) < 1e-6
+                and abs(sum(a * b for a, b in zip(
+                    own.plane.normal, plane.normal))) > 1.0 - 1e-9)
+
+    def place_on(self, face, spot=None) -> bool:
         """Put the Hole on ``face``: a sketch of its own there, with a
-        point in the middle, in place of any made before."""
+        point at ``spot``, or in the middle.  Clicked again, the face it is
+        on gets one more hole; another face gets it in place of those."""
         place = getattr(self.host, "place_hole", None)
         if place is None:
             return False
+        if spot is not None and self._same_face(face):
+            self._remember()
+            sketch = self._sketch_now()
+            u, v = sketch.plane.to_2d(spot)
+            if self._unasked:
+                point = next(p for p in sketch.points.values()
+                             if not p.origin)
+                point.x, point.y = u, v
+            else:
+                drilled = self._drilled()
+                pid = sketch.add_point(u, v)
+                pid = getattr(pid, "id", pid)
+                if self._chosen:
+                    self._chosen = drilled + [pid]
+            self._unasked = False
+            self._refresh()
+            return True
         self.store()
-        made = place(self.feature, face, self._own)
+        self._remember()
+        made = place(self.feature, face, self._own, spot)
         if made is None:
+            self._clicks.pop()
             return False
         self._own = made
+        self._unasked = spot is None
         self._chosen = []
+        self._show_sketch(made)
+        self._refresh()
+        return True
+
+    def _show_sketch(self, made: int) -> None:
+        """The list of sketches filled again, with ``made`` chosen."""
         self._updating = True
         try:
             self.sketch.blockSignals(True)
@@ -2710,10 +2777,11 @@ class HoleDialog(FeatureDialog):
         finally:
             self.sketch.blockSignals(False)
             self._updating = False
+
+    def _refresh(self) -> None:
         if hasattr(self.host, "_refresh_trees"):
             self.host._refresh_trees()
         self.preview()
-        return True
 
     def eventFilter(self, watched, event) -> bool:
         kind = event.type()
@@ -2729,7 +2797,10 @@ class HoleDialog(FeatureDialog):
             if self._placing():
                 find = getattr(self.host, "hole_face_at", None)
                 face = find(pos.x(), pos.y()) if find is not None else None
-                if face is not None and self.place_on(face):
+                spot = getattr(self.host, "hole_spot", None)
+                if face is not None and self.place_on(
+                        face, spot(face, pos.x(), pos.y())
+                        if spot is not None else None):
                     self._eaten = True
                     return True
         if kind == QtCore.QEvent.MouseButtonRelease and self._eaten:
@@ -2766,16 +2837,31 @@ class HoleDialog(FeatureDialog):
         if sketch is None:
             self.centres_label.setText(
                 "Click a flat face in the view to place the hole.")
+        elif self._placing():
+            self.centres_label.setText(
+                "%d hole%s. Click the face for one more, a point to drill it "
+                "or not, another face to start there."
+                % (n, "" if n == 1 else "s"))
         else:
             self.centres_label.setText(
                 "%d hole%s. Click a point in the view to drill it or not."
-                % (n, "" if n == 1 else "s")
-                + (" Click another face to move it." if self._placing()
-                   else ""))
-        # a longer text takes a line more: the window has its height already
+                % (n, "" if n == 1 else "s"))
+        # a longer text takes a line more, and the window grows by it: at the
+        # height it had, the text ran into the row below
         label = self.centres_label
         if label.isVisible():
-            label.setMinimumHeight(label.heightForWidth(label.width()))
+            high = label.heightForWidth(label.width())
+            label.setMinimumHeight(high)
+            # told to the row itself: put in their groups, the rows go on
+            # with the height the text had before
+            grid = self.form.grid
+            grid.setRowMinimumHeight(
+                grid.getItemPosition(grid.indexOf(label))[0], high)
+            grid.activate()
+            self.layout().activate()
+            wanted = self.layout().sizeHint().height()
+            if self.height() < wanted:
+                self.resize(self.width(), wanted)
         vp.redraw()
 
     def preview(self):

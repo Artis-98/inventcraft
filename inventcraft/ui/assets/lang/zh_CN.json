@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+"%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d 个孔%.0s。单击该面再加一个，单击点可切换是否钻孔，单击其他面则在那里重新开始。",
+"Nothing left to undo in this window.": "此窗口中没有可撤销的操作了。",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s 适用于最厚 %g mm，但板材为 %g mm - 请选择其他工艺",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s：未移除任何材料，草图两侧各 %g mm 内没有材料",
 "This drawing may be out of date. Saved after it: %s": "此工程图可能已过期。在其之后保存：%s",

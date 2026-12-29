@@ -45,7 +45,7 @@ from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TopAbs import (
     TopAbs_EDGE, TopAbs_FACE, TopAbs_ShapeEnum, TopAbs_SHELL, TopAbs_SOLID,
     TopAbs_VERTEX, TopAbs_FORWARD, TopAbs_REVERSED,
-    TopAbs_WIRE, TopAbs_COMPOUND, TopAbs_IN, TopAbs_OUT,
+    TopAbs_WIRE, TopAbs_COMPOUND, TopAbs_IN, TopAbs_ON, TopAbs_OUT,
 )
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -5677,6 +5677,13 @@ def _walls_hold(shape: TopoDS_Shape, open_faces, result: TopoDS_Shape,
             if distance_to_point(outside, p) < t * 0.98 - 1e-4:
                 return False
     return True
+
+
+def on_face(face: TopoDS_Shape, p: Sequence[float]) -> bool:
+    """Whether a point in the plane of a flat face is on it, its edge too."""
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    return BRepClass_FaceClassifier(TopoDS.Face_s(face), pnt(p), 1e-7
+                                    ).State() in (TopAbs_IN, TopAbs_ON)
 
 
 def _face_points(face: TopoDS_Shape, spots):
