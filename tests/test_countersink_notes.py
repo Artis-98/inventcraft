@@ -47,6 +47,22 @@ def notes(doc):
 
 SUNK = dict(hole_type="countersink", diameter="5", cb_diameter="10",
             cs_angle="90")
+for reverse in (False, True):
+    for field, a, b, expected in (
+            ("cs_angle", SUNK, dict(SUNK, cs_angle="82"),
+             ["Ø5 THRU  CSK Ø10 X 82°", "Ø5 THRU  CSK Ø10 X 90°"]),
+            ("opening", SUNK, dict(SUNK, cb_diameter="11"),
+             ["Ø5 THRU  CSK Ø10 X 90°", "Ø5 THRU  CSK Ø11 X 90°"]),
+            ("depth", dict(SUNK, through=False, depth="10"),
+             dict(SUNK, through=False, depth="12"),
+             ["Ø5 DEPTH 10  CSK Ø10 X 90°", "Ø5 DEPTH 12  CSK Ø10 X 90°"]),
+            ("thread", dict(diameter="5"),
+             dict(hole_type="tapped", size="M6", process="machine"),
+             ["M6x1 THRU (Ø5)", "Ø5 THRU, M6 tap drill"])):
+        pair = [((-30, 0), a), ((30, 0), b)]
+        got = notes(part(*(pair[::-1] if reverse else pair)))
+        check("separate %s, reversed=%s" % (field, reverse), got == expected, got)
+
 doc = part(((-30, 0), SUNK))
 check("right through", notes(doc)
       == ["\u00d85 THRU  CSK \u00d810 X 90\u00b0"], notes(doc))

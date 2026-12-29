@@ -755,15 +755,19 @@ def _drill_point(surface):
 
 
 def _sink_at(flares, sinks, radius: float, ends):
-    """The countersink of a bore of that radius whose axis has those ends,
-    and how deep it is; None without one."""
+    """Measured opening radius, depth and included angle of a known sink."""
     for sink in sinks:
         if abs(sink.bore - radius) > 1e-4:
             continue
         for (narrow, at), (wide, rim) in flares:
             if abs(narrow - radius) < 1e-4 and abs(wide - sink.wide) < 1e-3 \
                     and any(math.dist(at, end) < 1e-3 for end in ends):
-                return sink, math.dist(at, rim)
+                depth = math.dist(at, rim)
+                angle = math.degrees(2 * math.atan2(wide - narrow, depth))
+                # Equal openings can have different tools. Match the flank
+                # as well, so a chamfer is not labelled as a countersink.
+                if abs(angle - sink.angle) < 1e-3:
+                    return wide, depth, angle
     return None
 
 
@@ -885,8 +889,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
             text += "  CBORE %s%s DEPTH %s" % ("\u00d8", _mm(2 * bore[2]),
                                                _mm(bore[4] - bore[3]))
         if sink:
-            text += "  CSK \u00d8%s X %s\u00b0" % (_mm(2 * sink[0].wide),
-                                                _mm(sink[0].angle))
+            text += "  CSK \u00d8%s X %s\u00b0" % (_mm(2 * sink[0]),
+                                                _mm(sink[2]))
         if infer_fasteners and tapped is None:
             guess = fastener_callout(2 * r)
             # nobody taps a hole a screw's head is sunk in
