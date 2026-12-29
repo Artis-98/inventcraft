@@ -1279,7 +1279,14 @@ class WorkPlaneFeature(Feature):
             if plane is None:
                 raise FeatureError("%s: that face is not flat" % self.name)
             return plane
-        return ctx.planes.get(self.base) or STANDARD_PLANES["XY"]
+        plane = ctx.planes.get(self.base)
+        if plane is None:
+            # built all the same, for what stands on it in a saved part
+            ctx.log.append("%s: the plane %s it was made from no longer "
+                           "exists, so it goes by XY - check the plane"
+                           % (self.name, self.base))
+            return STANDARD_PLANES["XY"]
+        return plane
 
     def build(self, ctx: BuildContext) -> None:
         if self.mode == "placed":
