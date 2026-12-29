@@ -1070,8 +1070,9 @@ Features (conveniences on top of each type's own fields):
 {"op":"extrude","id":"e1","sketch":"$s1","distance":"t",
  "operation":"join","extent":"distance","profiles":"outer","reversed":false}
     operation: join (default), cut, intersect, new (separate solid).
-    extent: distance, symmetric, through_all (both ways unless "one_way":
-    true), asymmetric (distance2).
+    extent: distance, symmetric (distance is the whole of it, half to each
+    side), through_all (both ways unless "one_way": true), asymmetric
+    (distance2).
     profiles: outer (default: circles inside an outline become holes),
     all, largest, smallest, or region indices / "$s1.region[1]".
 {"op":"revolve","sketch":"$s1","axis":"$s1.l1","angle":360}  (or axis X, Y)

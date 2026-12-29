@@ -85,6 +85,27 @@ for name, text in (("the tool", server.constrain.__doc__ or ""),
     check(name + " says which way", "along a's normal" in " ".join(
         text.split()))
 
+print("a symmetric cut that ends short of the walls says how far it went")
+doc = new()
+build(doc, {"op": "parameter", "name": "Thickness", "value": 3.175},
+      {"op": "parameter", "name": "BendRadius", "value": 3.175},
+      rect(160, 100), {"op": "sheet_face", "id": "b", "sketch": "$s"},
+      {"op": "flange", "height": 45, "edges": {"edges": {
+          "at": "+z", "kind": "line", "along": "x"}}})
+CUT = {"op": "extrude", "id": "c", "name": "Holes", "sketch": "$h",
+       "operation": "cut", "profiles": "all", "extent": "symmetric"}
+out = build(doc, circles("h", "XZ", (-40, 22, 6.5), (40, 22, 6.5)),
+            dict(CUT, distance=60))
+said = " ".join(out.get("warnings", []))
+check("60 is 30 to each side, and that is said",
+      "30 mm to each side" in said and "other direction" not in said, said)
+out = call("edit_feature", doc=doc, feature="Holes",
+           params={"distance": "100"})
+check("100 reaches both walls", abs(out["delta"]["volume"] + 421.425) < 0.01
+      and not out.get("warnings"), out)
+check("the tool says the distance is the whole of it",
+      "half to each side" in " ".join((server.BUILD_DOC).split()))
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

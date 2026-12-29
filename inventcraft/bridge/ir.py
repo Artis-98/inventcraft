@@ -206,7 +206,8 @@ NOTES = {
     "operation": "join | cut | intersect | new; extrude, revolve, sweep, "
                  "loft and coil also take surface (the sides, no ends; "
                  "extrude and revolve then take an open line too)",
-    "extent": "distance | symmetric | through_all | asymmetric | to_plane "
+    "extent": "distance | symmetric (half of it to each side) | "
+              "through_all | asymmetric | to_plane "
               "| to_next | from_to",
     "hole_type": "simple | counterbore | countersink | spotface (as a "
                  "counterbore, with `depth` measured from its floor) | "

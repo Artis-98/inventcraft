@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nic se neodebírá, do %g mm na každou stranu od náčrtu není žádný materiál",
 "This drawing may be out of date. Saved after it: %s": "Tento výkres možná není aktuální. Uloženo po něm: %s",
 "May be out of date: %s": "Možná neaktuální: %s",
 "Local Update - may be out of date: %s": "Místní aktualizace - možná neaktuální: %s",

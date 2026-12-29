@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: ничего не удаляется, в пределах %g мм по обе стороны от эскиза нет материала",
 "This drawing may be out of date. Saved after it: %s": "Этот чертёж, возможно, устарел. Сохранено после него: %s",
 "May be out of date: %s": "Возможно, устарело: %s",
 "Local Update - may be out of date: %s": "Локальное обновление - возможно, устарело: %s",

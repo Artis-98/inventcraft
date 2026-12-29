@@ -1,6 +1,7 @@
 {
 "name": "Polski",
 "strings": {
+"%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nic nie jest usuwane, nie ma materiału w odległości %g mm po obu stronach szkicu",
 "This drawing may be out of date. Saved after it: %s": "Ten rysunek może być nieaktualny. Zapisano po nim: %s",
 "May be out of date: %s": "Może być nieaktualne: %s",
 "Local Update - may be out of date: %s": "Aktualizacja lokalna - może być nieaktualne: %s",
