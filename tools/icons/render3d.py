@@ -410,6 +410,10 @@ exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "models066.py"), encoding="utf-8").read(),
              "models066.py", "exec"), globals())
+# 0.7.0's: Convert Mesh
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "models070.py"), encoding="utf-8").read(),
+             "models070.py", "exec"), globals())
 MODELS.update(MORE)
 # drawn icons that read better than their renders, picked 2026-11-18
 FLAT = {"move", "replace", "sm_perforation",

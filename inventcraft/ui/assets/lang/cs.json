@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"The sizes on a drawing are in millimetres.": "Rozměry na výkresu jsou v milimetrech.",
 "Convert Mesh": "Převést síť",
 "Make the round holes and posts of an imported mesh truly round": "Udělá kulaté otvory a čepy importované sítě skutečně kulatými",
 "How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Jak daleko smí rohy otvoru nebo čepu ležet od své kružnice. Co není jisté, zůstane z plošek",

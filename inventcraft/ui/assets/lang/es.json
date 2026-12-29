@@ -1,6 +1,7 @@
 {
 "name": "Español",
 "strings": {
+"The sizes on a drawing are in millimetres.": "Las cotas de un dibujo están en milímetros.",
 "Convert Mesh": "Convertir malla",
 "Make the round holes and posts of an imported mesh truly round": "Hace realmente redondos los agujeros y salientes redondos de una malla importada",
 "How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Cuánto pueden apartarse de su círculo las esquinas de un agujero o saliente. Lo que no es seguro conserva sus facetas",

@@ -209,6 +209,28 @@ def helix(mark: Mark, per_turn: int = 18):
     return out
 
 
+def picture(marks: Sequence[Mark]):
+    """Every thread as one thing to draw, None for none.  Threads alike
+    are worked out once and put in their places: a plate can have
+    hundreds."""
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
+    from OCP.TopLoc import TopLoc_Location
+    from . import kernel
+    alike: Dict[Tuple, Any] = {}
+    out = []
+    for m in marks:
+        key = (round(m.radius, 6), round(m.length, 6), m.pitch, m.internal,
+               m.left_hand)
+        if key not in alike:
+            alike[key] = kernel.compound(helix(replace(
+                m, origin=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0))))
+        place = gp_Trsf()
+        place.SetTransformation(gp_Ax3(gp_Pnt(*m.origin), gp_Dir(*m.axis)),
+                                gp_Ax3())
+        out.append(alike[key].Moved(TopLoc_Location(place)))
+    return kernel.compound(out) if out else None
+
+
 def _sub(a, b):
     return tuple(a[i] - b[i] for i in range(3))
 
@@ -358,20 +380,27 @@ def _copies(document, feature) -> List:
         return []
 
 
-def _moved(called_out: Callout, move) -> Callout:
-    """A callout for the copy of its bore: as long, the same thread, for a
-    hole on the mirrored side is tapped with the same tap."""
+def _sources(feature, of, so_far) -> List:
+    """What a pattern or a mirror copies, of what each feature before it
+    made (``of``) or of all there is when it copies bodies."""
+    single = feature.scope == "features" if feature.type_name == "mirror" \
+        else feature.of == "features"
+    return [x for fid in feature.parents for x in of.get(fid, ())] \
+        if single else list(so_far)
+
+
+def _moved(m: Mark, move) -> Mark:
+    """The mark of the copy: as long, the same thread, for a hole on the
+    mirrored side is tapped with the same tap."""
     from . import kernel
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
     from OCP.gp import gp_Pnt
-    m = called_out.mark
     line = move(BRepBuilderAPI_MakeEdge(gp_Pnt(*m.origin), gp_Pnt(
         *(o + a for o, a in zip(m.origin, m.axis)))).Edge())
     a, b = (kernel.vertex_point(v) for v in kernel.vertices(line))
     if line.Orientation().name == "TopAbs_REVERSED":
         a, b = b, a
-    return replace(called_out, mark=replace(
-        m, origin=tuple(a), axis=_unit(_sub(b, a))))
+    return replace(m, origin=tuple(a), axis=_unit(_sub(b, a)))
 
 
 def callouts_of(document, by_size: bool = False) -> List[Callout]:
@@ -389,14 +418,11 @@ def callouts_of(document, by_size: bool = False) -> List[Callout]:
         kind = getattr(f, "type_name", "")
         first = len(out)
         if kind in ("pattern", "mirror"):
-            single = kind == "mirror" and f.scope == "features" or \
-                kind == "pattern" and f.of == "features"
-            source = [c for fid in f.parents for c in of.get(fid, ())] \
-                if single else list(out)
-            source = [c for c in source if c.mark is not None]
+            source = [c for c in _sources(f, of, out)
+                      if c.mark is not None]
             if source and not getattr(f, "error", ""):
-                out += [_moved(c, move) for move in _copies(document, f)
-                        for c in source]
+                out += [replace(c, mark=_moved(c.mark, move))
+                        for move in _copies(document, f) for c in source]
         if kind == "thread":
             size = f.designation if f.designation != CUSTOM else \
                 "M%g" % f.diameter
@@ -445,21 +471,131 @@ def named(mark: Mark) -> str:
     return called(best, mark.pitch, mark.left_hand)
 
 
+def _round_faces(shape):
+    """The cylinders of a shape, a row for each: the radius, a point on
+    the axis, the axis, from where to where along it."""
+    import numpy as np
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_SurfaceType
+    from OCP.TopoDS import TopoDS
+    from . import kernel
+    out = []
+    for face in kernel.faces(shape):
+        surf = BRepAdaptor_Surface(TopoDS.Face_s(face))
+        if surf.GetType() == GeomAbs_SurfaceType.GeomAbs_Cylinder:
+            cyl = surf.Cylinder()
+            out.append((cyl.Radius(),) + cyl.Axis().Location().Coord()
+                       + cyl.Axis().Direction().Coord()
+                       + (surf.FirstVParameter(), surf.LastVParameter()))
+    return np.array(out, float).reshape(-1, 9)
+
+
+def _reach(mark: Mark, rounds) -> Optional[Tuple[float, float]]:
+    """From where to where, along the mark's axis from its origin, the
+    round face under it goes; None when there is no face under it."""
+    import numpy as np
+    axis = np.array(mark.axis)
+    along = rounds[:, 4:7] @ axis
+    off = rounds[:, 1:4] - np.array(mark.origin)
+    t = off @ axis
+    side = off - t[:, None] * axis
+    ends = np.sort(t[:, None] + along[:, None] * rounds[:, 7:9], axis=1)
+    here = (abs(rounds[:, 0] - mark.radius) < 1e-4) \
+        & (abs(along) > 0.99999) & ((side * side).sum(axis=1) < 1e-6) \
+        & (np.minimum(ends[:, 1], mark.length)
+           - np.maximum(ends[:, 0], 0.0) > 1e-4)
+    if not here.any():
+        return None
+    return float(ends[here, 0].min()), float(ends[here, 1].max())
+
+
+def copied_marks(document) -> List[Mark]:
+    """The threads on the copies that patterns and mirrors made.  Only
+    where the part has the round face: a copy that landed in the air, or
+    was cut away since, has no thread.  A thread as long as its face is as
+    long as the copy's, which can go through more or through less."""
+    shape = getattr(document, "shape", None)
+    features = list(getattr(document, "features", None) or [])
+    if shape is None or not any(
+            f.type_name in ("pattern", "mirror") for f in features) \
+            or not any(getattr(f, "marks", None) for f in features):
+        return []
+    limit = getattr(document, "rollback_index", None)
+    rounds = None
+    every: List[Mark] = []
+    copied: List[Mark] = []
+    of: Dict[int, List[Mark]] = {}
+    seen = set()
+
+    def ends(m):
+        a = [round(c, 3) + 0.0 for c in m.origin]
+        b = [round(o + d * m.length, 3) + 0.0
+             for o, d in zip(m.origin, m.axis)]
+        return tuple(sorted((tuple(a), tuple(b)))) + (round(m.radius, 3),)
+
+    for f in features[:limit]:
+        if f.suppressed:
+            continue
+        mine: List[Mark] = []
+        if f.type_name in _THREADED:
+            mine = [Mark.from_list(m) for m in getattr(f, "marks", [])]
+            seen.update(map(ends, mine))
+        elif f.type_name in ("pattern", "mirror") and not f.error:
+            source = _sources(f, of, every)
+            moves = _copies(document, f) if source else []
+            if moves and rounds is None:
+                rounds = _round_faces(shape)
+            for m in source if moves else ():
+                there = _reach(m, rounds)
+                whole = there is not None and there[0] > -1e-3 \
+                    and there[1] < m.length + 1e-3
+                for move in moves:
+                    copy = _moved(m, move)
+                    face = _reach(copy, rounds)
+                    if face is None:
+                        continue
+                    low, high = face if whole else (
+                        max(face[0], 0.0), min(face[1], copy.length))
+                    copy = replace(copy, length=high - low, origin=tuple(
+                        o + d * low for o, d in zip(copy.origin, copy.axis)))
+                    if ends(copy) in seen:
+                        continue        # turned or mirrored onto another
+                    seen.add(ends(copy))
+                    mine.append(copy)
+            copied += mine
+        of[f.id] = mine
+        every += mine
+    return copied
+
+
 def marks_of(document) -> List[Mark]:
     """Every thread on a part, from its Thread and tapped Hole features
-    as last built."""
+    as last built, and those on their copies."""
     out = []
-    for f in getattr(document, "features", []):
+    features = getattr(document, "features", None) or []
+    for f in features[:getattr(document, "rollback_index", None)]:
         if getattr(f, "type_name", "") in _THREADED and not f.suppressed:
             out += [Mark.from_list(m) for m in getattr(f, "marks", [])]
-    return out
+    return out + copied_marks(document)
+
+
+def written(document) -> Dict[str, List]:
+    """The threads on copies, for the part's file: an assembly draws the
+    threads of its parts from their files without building them."""
+    try:
+        copied = copied_marks(document)
+    except Exception:                                   # noqa: BLE001
+        copied = []                 # a picture never stops a save
+    return {"copied_threads": [m.to_list() for m in copied]} \
+        if copied else {}
 
 
 def marks_in_file(path: str) -> List[Mark]:
     """A part file's threads, read from it without building it."""
     from . import fileformat
     try:
-        features = (fileformat.read(path).geometry or {}).get("features", [])
+        geometry = fileformat.read(path).geometry or {}
+        features = geometry.get("features", [])
     except Exception:  # noqa: BLE001
         return []
     out = []
@@ -467,7 +603,9 @@ def marks_in_file(path: str) -> List[Mark]:
         if isinstance(f, dict) and f.get("type") in _THREADED \
                 and not f.get("suppressed"):
             out += [Mark.from_list(m) for m in f.get("marks", [])]
-    return out
+    # a file from before 0.7.0 has none of these until it is saved again
+    return out + [Mark.from_list(m)
+                  for m in geometry.get("copied_threads") or []]
 
 
 # ---------------------------------------------------------- modelled threads

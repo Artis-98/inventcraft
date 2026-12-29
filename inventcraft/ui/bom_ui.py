@@ -550,7 +550,9 @@ class BomDialog(QtWidgets.QDialog):
     # -- out ------------------------------------------------------------------
 
     def export(self) -> None:
-        tab = self.tabs.tabText(self.tabs.currentIndex())
+        # by the table, not by the words on its tab: those are translated
+        tab = next(name for name, table in self.tables.items()
+                   if table is self.tabs.currentWidget())
         start = os.path.splitext(getattr(self.assembly, "path", "") or
                                  "Bill of Materials")[0] + " BOM.csv"
         path, _ = QtWidgets.QFileDialog.getSaveFileName(

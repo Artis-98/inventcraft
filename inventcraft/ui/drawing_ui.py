@@ -152,6 +152,11 @@ class DrawingController(QtCore.QObject):
         if doc is None:
             return None
         self.generator.forget_models(doc)
+        if doc.units != dwg.SIZE_UNIT:
+            # one from an inch template of 0.6.9 or before: its title block
+            # said in, and its sizes always were millimetres
+            doc.units = dwg.SIZE_UNIT
+            doc.modified = True
         report = self.rebuild(force=True, draft=True)
         session = getattr(self.host, "session", None)
         entry = session.by_document(doc) if session is not None else None

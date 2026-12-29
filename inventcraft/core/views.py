@@ -893,8 +893,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
                                                 _mm(sink[2]))
         if infer_fasteners and tapped is None:
             guess = fastener_callout(2 * r)
-            # nobody taps a hole a screw's head is sunk in
-            if not (sink and guess.endswith("tap drill")):
+            # nobody taps a hole a screw's head is sunk in, either way
+            if not ((sink or wider) and guess.endswith("tap drill")):
                 text += guess
         centre = hlr.to_paper(loc, frame, middle)
         widest = max(b[2] for b in group)

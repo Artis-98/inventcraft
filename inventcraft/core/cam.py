@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape
 
 from . import (fileformat, kernel, nesting, sheet as sheetlib, toolpath,
-               unsaved)
+               undostep, unsaved)
 from .fileformat import CAM, PART, BrokenLink, ComponentRef, FileFormatError
 from .naming import ShapeRef
 from .params import ExpressionError, ParameterTable, evaluate
@@ -1179,10 +1179,13 @@ class CamDocument:
         return json.dumps(self.to_dict())
 
     def push_undo(self) -> None:
-        self._undo.append(self.snapshot())
+        state = self.snapshot()
+        before = undostep.Before(self, state)
+        self._undo.append(state)
         del self._undo[:-60]
         self._redo.clear()
-        unsaved.step_kept(self, self._undo[-1])
+        unsaved.step_kept(self, state)
+        undostep.pushed(self, before)
 
     @property
     def can_undo(self) -> bool:

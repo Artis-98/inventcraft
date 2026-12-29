@@ -18,7 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from OCP.TopoDS import TopoDS
 
 from ..core import (cam as camcore, fileformat, kernel, sheet as sheetlib,
-                    toolpath)
+                    toolpath, undostep)
 from ..core.cam import CamDocument, CamReport, PlacedPart
 from ..core.dxf import DXF_FILTER
 from ..core.toolpath import INSIDE, OUTSIDE, SIDE_LABELS
@@ -69,6 +69,7 @@ class SheetDialog(QtWidgets.QDialog):
         self.doc: CamDocument = controller.document
         self._snapshot = self.doc.snapshot()
         self._was_modified = self.doc.modified
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
         self._updating = True
 
@@ -195,6 +196,8 @@ class SheetDialog(QtWidgets.QDialog):
         self._closed = True
         self.doc.load_dict(json.loads(self._snapshot))
         self.controller.rebuild()
+        undostep.back(self.doc, self._before)
+        self._was_modified = self.doc.modified
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -223,6 +226,7 @@ class CutFaceDialog(QtWidgets.QDialog):
         self.part_id = placed.id
         self._snapshot = self.doc.snapshot()
         self._was_modified = self.doc.modified
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
         self._in_selection = False
 
@@ -401,6 +405,8 @@ class CutFaceDialog(QtWidgets.QDialog):
         self.controller.set_face_picking(None)
         self.doc.load_dict(json.loads(self._snapshot))
         self.controller.rebuild()
+        undostep.back(self.doc, self._before)
+        self._was_modified = self.doc.modified
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -428,6 +434,7 @@ class PartPlacementDialog(QtWidgets.QDialog):
         self.part_id = placed.id
         self._snapshot = self.doc.snapshot()
         self._was_modified = self.doc.modified
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
 
         self.setWindowTitle("Move Part")
@@ -509,6 +516,8 @@ class PartPlacementDialog(QtWidgets.QDialog):
         self._closed = True
         self.doc.load_dict(json.loads(self._snapshot))
         self.controller.rebuild()
+        undostep.back(self.doc, self._before)
+        self._was_modified = self.doc.modified
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

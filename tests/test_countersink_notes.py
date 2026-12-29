@@ -83,6 +83,15 @@ doc = part(((-30, 0), SUNK), ((0, 0), dict(diameter="5")),
 check("a plain and a tapped one beside it", notes(doc) == sorted([
     "\u00d85 THRU  CSK \u00d810 X 90\u00b0", "\u00d85 THRU, M6 tap drill",
     "M6x1 THRU (\u00d85)"]), notes(doc))
+BORED = dict(hole_type="counterbore", cb_diameter="10", cb_depth="4")
+doc = part(((-30, 0), dict(BORED, diameter="5")),
+           ((0, 0), dict(BORED, diameter="5.5")), ((30, 0), dict(diameter="5")))
+check("a counterbored one is not for a tap either", notes(doc) == sorted([
+    "\u00d85 THRU  CBORE \u00d810 DEPTH 4",
+    "\u00d85.5 THRU  CBORE \u00d810 DEPTH 4, M5 clearance",
+    "\u00d85 THRU, M6 tap drill"]), notes(doc))
+doc = part(((-30, 0), SUNK), ((0, 0), dict(diameter="5")),
+           ((30, 0), dict(hole_type="tapped", size="M6", process="machine")))
 # a chamfer of one millimetre round that plain hole
 eased = kernel.boolean(doc.shape, kernel.cone(
     3.5, 2.5, 1.0, (0, 0, 0), (0, 0, 1)), "cut")

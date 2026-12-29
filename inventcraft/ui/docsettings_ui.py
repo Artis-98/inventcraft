@@ -14,7 +14,9 @@ import os
 from PySide6 import QtWidgets
 
 from ..core import fileformat
+from ..core.drawing import SIZE_UNIT
 from . import icons
+from .panels import DRAWING_UNITS
 
 STYLES = (("shaded_edges", "Shaded with edges"), ("shaded", "Shaded"),
           ("wireframe", "Wireframe"), ("xray", "X-ray"))
@@ -78,6 +80,10 @@ class DocumentSettingsDialog(QtWidgets.QDialog):
         self.units.setCurrentIndex(max(0, self.units.findData(
             unitlib.known(getattr(self.document, "units", "mm") or "mm"))))
         self.units.setToolTip("What lengths are shown and typed in")
+        if self.drawing:
+            self.units.setCurrentIndex(self.units.findData(SIZE_UNIT))
+            self.units.setEnabled(False)
+            self.units.setToolTip(DRAWING_UNITS)
         form.addRow("Length", self.units)
         angle = QtWidgets.QLabel("Degrees")
         angle.setProperty("hint", True)
@@ -119,11 +125,13 @@ class DocumentSettingsDialog(QtWidgets.QDialog):
     def apply(self) -> None:
         host, document = self.host, self.document
         unit = self.units.currentData()
-        if unit and unit != getattr(document, "units", "mm"):
+        if unit and not self.drawing \
+                and unit != getattr(document, "units", "mm"):
             host.change_units(unit)
         if self.drawing:
             standard = self.standard.currentData() or "ISO"
             if standard != getattr(document, "standard", "ISO"):
+                document.push_undo()
                 document.standard = standard
                 document.modified = True
                 host.drawing_ui.rebuild()
@@ -160,7 +168,8 @@ class DocumentSettingsDialog(QtWidgets.QDialog):
 
 
 def open_dialog(host) -> None:
-    document = host.active_document
+    # on a sheet the active document is an empty part behind it
+    document = host.drawing if host.in_drawing else host.active_document
     if document is None:
         return
     DocumentSettingsDialog(host, document).exec()

@@ -100,6 +100,9 @@ win.new_feature(HoleFeature)
 settle(300)
 dialog = win._active_dialog
 A, B, C = (-35.0, 12.0, 10.0), (-10.0, -15.0, 10.0), (5.0, 20.0, 10.0)
+check("before the first click it asks for one, and has not failed",
+      dialog.waiting() and dialog.status.text().startswith("Pick the flat")
+      and not dialog.ok_button.isEnabled(), dialog.status.text())
 print("clicks on the face")
 click(A)
 check("the hole is where the click was", close(holes(), [A]), holes())
@@ -147,6 +150,8 @@ check("undo: back on the first", close(holes(), [A, B]), holes())
 win.undo()
 win.undo()
 settle(200)
+check("and it asks again", dialog.status.text().startswith("Pick the flat"),
+      dialog.status.text())
 check("undo to none", holes() == [] and win._active_dialog is dialog
       and "face" in dialog.centres_label.text(), holes())
 win.undo()

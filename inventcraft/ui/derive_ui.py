@@ -492,6 +492,8 @@ class DerivePartDialog(DeriveDialog):
         self._write_list()
         self._draw_ends()
         self._place_triad()
+        if self.feature.error:
+            return              # why it fails, not what to click next
         if self.first.pick.picking:
             self._say("Click a face, an edge or a corner of the inserted "
                       "part.")

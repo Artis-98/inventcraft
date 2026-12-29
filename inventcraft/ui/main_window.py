@@ -45,7 +45,7 @@ from ..core import rules as core_rules
 from ..core import document as core_document
 from ..core import ahead as core_ahead
 from ..core import mesh as mesh_core
-from ..core import sections, stepimport, unsaved, workers
+from ..core import sections, stepimport, undostep, unsaved, workers
 from .rules_ui import CODE_STARTER, RulesPanel, open_form
 from .assembly_ui import AssemblyController
 from .browser import ModelBrowser
@@ -917,7 +917,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Make this part sheet metal: it keeps its file and "
                         "its features, and gains the Sheet Metal tab"
                         ).clicked.connect(self.convert_to_sheet_metal)
-        panel.add_small("cylinder", "Convert Mesh",
+        panel.add_small("convert_mesh", "Convert Mesh",
                         "Make the round holes and posts of an imported mesh "
                         "truly round"
                         ).clicked.connect(
@@ -3345,9 +3345,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_units.setText("mm")
         self.status_units.setAutoRaise(True)
         self.status_units.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        self.status_units.setToolTip(
-            "Units of this document. Changing them changes how lengths are "
-            "shown and what a bare number means; nothing in the model moves.")
         # a line before each of the two, as between Inventor's
         apart = ("color: %s; border: none; border-left: 1px solid %s;"
                  " padding: 1px 12px 1px 8px;" % (C.text_dim, C.border_light))
@@ -3428,7 +3425,8 @@ class MainWindow(QtWidgets.QMainWindow):
         document = self.active_document
         unit = unitlib.known(unit)
         old = unitlib.known(getattr(document, "units", "mm") or "mm")
-        if document is None or unit == old:
+        if document is None or unit == old or self.in_drawing:
+            # on a sheet the active document is an empty part behind it
             self._sync_units()
             return
         how = "convert"
@@ -3515,8 +3513,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(text)
 
     def _sync_units(self) -> None:
+        from ..core.drawing import SIZE_UNIT
+        from .panels import DRAWING_UNITS
+
         document = self.active_document
         unit = getattr(document, "units", "mm") or "mm"
+        if self.in_drawing:
+            unit = SIZE_UNIT
+        self.status_units.setEnabled(not self.in_drawing)
+        self.status_units.setToolTip(
+            DRAWING_UNITS if self.in_drawing else
+            "Units of this document. Changing them changes how lengths are "
+            "shown and what a bare number means; nothing in the model moves.")
         self.status_units.setText(unit)
         action = self._unit_actions.get(unit)
         if action is not None:
@@ -6608,6 +6616,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.run_rules()
         self.draw_cog()
         self._simulations_changed()
+        if self.measure_dialog is not None:
+            self.measure_dialog.model_changed()
 
     # -- View, Centre of Gravity ------------------------------------------------
 
@@ -6976,8 +6986,8 @@ class MainWindow(QtWidgets.QMainWindow):
         from ..core import threads
         wires = []
         try:
-            for mark in threads.marks_of(self.document):
-                wires += threads.helix(mark)
+            drawn = threads.picture(threads.marks_of(self.document))
+            wires = [drawn] if drawn is not None else []
         except Exception:  # noqa: BLE001
             wires = []
         # cosmetic knurls, drawn the same way
@@ -7523,6 +7533,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._last_feature = (cls, preset)
         if self.editor.active:
             self.finish_sketch()
+        # a window still open is cancelled before anything is kept or
+        # added, or its Cancel would take the new feature out again
+        self.close_dialogs()
         needs_sketch = (ExtrudeFeature, RevolveFeature, HoleFeature,
                         SweepFeature, LoftFeature, CoilFeature)
         # a Hole with a flat face picked makes its own sketch there, as
@@ -7538,7 +7551,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 held += len(self.document.curve_features())
             if held < wanted:
                 QtWidgets.QMessageBox.information(
-                    self, cls.type_name.title(),
+                    self, cls.name,
                     "This feature needs %s. Create %s first."
                     % ("two sketches" if wanted == 2 else "a sketch profile",
                        "them" if wanted == 2 else "one"))
@@ -7549,7 +7562,7 @@ class MainWindow(QtWidgets.QMainWindow):
                    ConvertMeshFeature) \
                 and self.document.shape is None:
             QtWidgets.QMessageBox.information(
-                self, cls.type_name.title(),
+                self, cls.name,
                 "There is no body yet. Create one first.")
             return
 
@@ -7787,6 +7800,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.editor.active:
             self.finish_sketch()
+        self.close_dialogs()
         snapshot = self.document.snapshot()
         self.document.push_undo()
         feature = PrimitiveFeature()
@@ -7811,6 +7825,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if isinstance(feature, SketchFeature):
             self.edit_sketch(feature_id)
             return
+        # a window still open is cancelled first: that makes every feature
+        # anew, and takes out the one it was adding
+        self.close_dialogs()
+        feature = self.document.feature(feature_id)
+        if feature is None:
+            return
         self.document.push_undo()
         self._open_dialog(feature, is_new=False)
 
@@ -7819,7 +7839,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.close_dialogs()
         dialog = dialogs.dialog_for(self, feature, is_new, snapshot)
         if dialog is None:
+            before = None if is_new else undostep.opened(
+                self.document, self.document.snapshot())
             self.rebuild()
+            if before is not None:
+                # nothing to edit it with: nothing to undo either
+                undostep.back(self.document, before)
+                self._update_title()
             return
         self._show_dialog(dialog)
 
@@ -8482,6 +8508,9 @@ class MainWindow(QtWidgets.QMainWindow):
         redefining one, make that one from them instead."""
         target = self._redefined_plane()
         self._end_plane_tool()
+        if self._active_dialog is not None:
+            self.close_dialogs()
+            target = target and self.document.feature(target.id)
         if target is not None:
             self.document.push_undo()
             target.mode, target.refs = mode, list(refs)
@@ -8630,6 +8659,9 @@ class MainWindow(QtWidgets.QMainWindow):
         base, ref, datum, _centre = self._plane_base
         target = self._redefined_plane()
         self._end_plane_tool()
+        if self._active_dialog is not None:
+            self.close_dialogs()
+            target = target and self.document.feature(target.id)
         if target is not None:
             # redefined as an offset off what was dragged from
             self.document.push_undo()
@@ -9906,8 +9938,11 @@ class MainWindow(QtWidgets.QMainWindow):
             # survives being re-parented
             self.properties.show()
             self.properties_window = window
-        self.doc_properties.update_from(self.active_document)
-        self.properties.update_from(self.active_document)
+        # on a sheet the active document is an empty part behind it, and
+        # what was typed went there and was lost
+        document = self.drawing if self.in_drawing else self.active_document
+        self.doc_properties.update_from(document)
+        self.properties.update_from(document)
         self.properties_window.show()
         self.properties_window.raise_()
 
@@ -9993,6 +10028,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _title_changed(self) -> None:
         """A document property was edited, so the tab is out of date."""
         self.refresh_tabs()
+        if self.in_drawing:
+            self.drawing_ui.canvas.update()     # its title block shows it
 
     def edit_parameters(self) -> None:
         components = None
@@ -11264,6 +11301,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.editor.active:
             self.finish_sketch()
+        self.close_dialogs()
         snapshot = self.document.snapshot()
         self.document.push_undo()
         feature = CodeFeature()

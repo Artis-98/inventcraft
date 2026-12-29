@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS_Shape
 
-from . import comments, sections
+from . import comments, sections, undostep
 from . import (fileformat, kernel, materials, modelparams, modelstates,
                naming, prefs, unsaved)
 from .requirements import RequirementSet
@@ -2380,6 +2380,7 @@ class Document:
 
     def push_undo(self) -> None:
         state = self.snapshot()
+        before = undostep.Before(self, state)
         # the same state twice is one step, not two presses for nothing
         if not self._undo or self._undo[-1] != state:
             self._undo.append(state)
@@ -2387,6 +2388,7 @@ class Document:
         self._redo.clear()
         self._settled = state
         unsaved.step_kept(self, state)
+        undostep.pushed(self, before)
 
     def undo_last_mark(self) -> None:
         """Take back a push_undo whose change never happened."""
@@ -2629,12 +2631,13 @@ class Document:
         if not path:
             raise ValueError("no path given")
 
-        from . import paramlink
+        from . import paramlink, threads
         paramlink.rebase(self, path)
         blobs = self.file_blobs()
         blobs.update(self._finished_blob(path))
         written = fileformat.write(
-            path, self.doc_type, self.to_dict(), units=self.units,
+            path, self.doc_type,
+            dict(self.to_dict(), **threads.written(self)), units=self.units,
             references=paramlink.references(self),
             thumbnail=thumbnail, created=self.created,
             application="%s %s" % (APP_NAME, __version__),

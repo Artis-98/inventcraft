@@ -3670,7 +3670,10 @@ class HoleFeature(Feature):
         body = ctx.require_shape(self.name)
         sketch = ctx.sketches.get(self.sketch_id)
         if sketch is None:
-            raise FeatureError("%s: its sketch is missing or suppressed" % self.name)
+            raise FeatureError((
+                "%s: its sketch is missing or suppressed" if self.sketch_id
+                else "%s: pick the flat face it goes in, or its sketch")
+                % self.name)
 
         pids = self.centres(sketch)
         centres = [sketch.points[pid] for pid in pids]

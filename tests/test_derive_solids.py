@@ -93,6 +93,19 @@ check("the four are listed, the hidden one not ticked",
       dialog.chosen.isVisibleTo(dialog)
       and [r.checkState() == QtCore.Qt.Checked for r in rows]
       == [True, True, True, False], len(rows))
+check("it asks for the first pick",
+      dialog.status.text().startswith("Click a face"), dialog.status.text())
+dialog.scale.set_text("0")
+dialog.preview()
+pump()
+check("a scale that cannot be: it says so, not what to click",
+      "scale must be more than zero" in dialog.status.text()
+      and not dialog.ok_button.isEnabled(), dialog.status.text())
+dialog.scale.set_text("1")
+dialog.preview()
+pump()
+check("put right, it asks for the pick again",
+      dialog.status.text().startswith("Click a face"), dialog.status.text())
 rows[1].setCheckState(QtCore.Qt.Unchecked)
 pump()
 dialog.commit()

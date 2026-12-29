@@ -272,6 +272,51 @@ m.take(face(30, 5, 20))
 m.take(circle(30, 45, 40, 5))
 check("a hole goes by its axis", near(value("results", "Center to Center"),
                                       40), results())
+
+print("the greatest distance, against what it is by hand")
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere  # noqa: E402
+
+flat = max(kernel.faces(kernel.box(100, 60, 10)),
+           key=lambda f: kernel.shape_centre(f)[2])
+disc = max(kernel.faces(kernel.cylinder(20, 40, (30, 30, 0), (0, 0, 1))),
+           key=lambda f: kernel.shape_centre(f)[2])
+half = BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(
+    gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 40), 0.3, 2.0).Edge()
+ball = kernel.faces(BRepPrimAPI_MakeSphere(gp_Pnt(500, 0, 0), 15).Face())[0]
+corner = kernel.explore(flat, kernel.TopAbs_VERTEX)
+across = max(kernel.explore(flat, kernel.TopAbs_VERTEX),
+             key=lambda v: -kernel.shape_centre(v)[0])
+for name, one, two, want in (
+        ("a face and a disc over it", flat, disc,
+         math.hypot(math.hypot(70, 30) + 20, 30)),
+        ("the other way about", disc, flat,
+         math.hypot(math.hypot(70, 30) + 20, 30)),
+        ("a disc and a corner", disc, edge(100, 10, 20), None),
+        ("an arc and a circle by it", half, circle(-60, -90, 0, 7),
+         math.hypot(60, 90) + 47),
+        ("an arc the farthest of whose circle is not there", half,
+         circle(100, 0, 0, 5), 105 + 40 * 0),
+        ("a ball and a circle", ball, circle(0, 0, 0, 10), 525)):
+    m.restart()
+    m.take(one)
+    m.take(two)
+    got = value("results", "Maximum Distance")
+    if name.startswith("an arc the"):
+        end = (40 * math.cos(2.0), 40 * math.sin(2.0))
+        want = math.dist(end, (100, 0)) + 5
+    if want is None:
+        want = max(math.hypot(math.dist((x, y), (30, 30)) + 20, 40 - z)
+                   for x, y, z in ((100, 10, 0), (100, 10, 40)))
+    check(name, near(got, want), (got, want))
+from OCP.gp import gp_Elips  # noqa: E402
+
+m.restart()
+m.take(BRepBuilderAPI_MakeEdge(gp_Elips(gp_Ax2(
+    gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 30, 10)).Edge())
+m.take(circle(0, 200, 0, 5))
+check("an ellipse, to a hundredth",
+      abs(value("results", "Maximum Distance") - 215) < 0.01,
+      value("results", "Maximum Distance"))
 m.restart()
 m.take(edge(0, 0, 20))
 m.take(edge(100, 10, 20))
@@ -284,6 +329,26 @@ m.kind.setCurrentIndex(0)
 print("a click on nothing")
 win.viewport.empty_clicked.emit()
 check("forgets the picks", not m.picks)
+
+print("the part changes while its numbers are on show")
+m.take(face(0, 5, 20))
+rebuilt = value("pick0", "Area")
+win.rebuild()
+pump()
+check("built again and nothing else: they stay",
+      near(value("pick0", "Area"), rebuilt), m.sections())
+win.document.features[1].distance = "50"
+win.rebuild()
+pump()
+check("made taller: the old area is gone", not m.picks, m.sections())
+part = win.document.shape
+m.take(face(0, 5, 25))
+check("picked again, the new one", near(value("pick0", "Area"), 500),
+      m.sections())
+win.document.features[1].distance = "40"
+win.rebuild()
+pump()
+part = win.document.shape
 
 print("folding")
 m.take(edge(0, 0, 20))

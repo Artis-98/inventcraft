@@ -22,7 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopLoc import TopLoc_Location
 
-from ..core import constraints3d, fileformat, kernel
+from ..core import constraints3d, fileformat, kernel, undostep
 from ..core.assembly import (
     AssemblyConstraint, AssemblyDocument, AssemblyReport, Attachment,
     Occurrence,
@@ -162,6 +162,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         self.doc: AssemblyDocument = controller.document
         self.is_new = constraint is None
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
         # handling a pick clears the viewport selection, which fires the
         # selection signal straight back at us
@@ -413,6 +414,7 @@ class ConstraintDialog(QtWidgets.QDialog):
             self.status.setText(str(exc)[:1].upper() + str(exc)[1:])
             return False
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self.status.setStyleSheet("color: %s;" % C.ok)
         self.status.setText("Placed.")
         return True
@@ -821,6 +823,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         # Applies takes them back one at a time, not all three at once
         self.doc.push_undo()
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self.constraint = AssemblyConstraint(kind=committed.kind)
         self._live = False
         self.is_new = True
@@ -860,6 +863,7 @@ class ConstraintDialog(QtWidgets.QDialog):
         self._closed = True
         self.controller.restore(self._snapshot)
         self.cancelled.emit()
+        undostep.back(self.doc, self._before)
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -892,6 +896,7 @@ class PlacementDialog(QtWidgets.QDialog):
         self.doc = controller.document
         self.occurrence = occurrence
         self._snapshot = self.doc.snapshot()
+        self._before = undostep.opened(self.doc, self._snapshot)
         self._closed = False
 
         self.setWindowTitle("Move Component")
@@ -998,6 +1003,7 @@ class PlacementDialog(QtWidgets.QDialog):
     def cancel(self) -> None:
         self._closed = True
         self.controller.restore(self._snapshot)
+        undostep.back(self.doc, self._before)
         self.close()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -1450,6 +1456,9 @@ class AssemblyController(QtCore.QObject):
         self.host.properties.update_from(doc)
         self.host.update_title()
         self.relations.sync()
+        measure = getattr(self.host, "measure_dialog", None)
+        if measure is not None:
+            measure.model_changed()
 
         host = self.host
         host.status_build.setText(report.message)
@@ -1585,6 +1594,7 @@ class AssemblyController(QtCore.QObject):
         cache = getattr(self, "_thread_cache", None)
         if cache is None:
             cache = self._thread_cache = {}
+        pictures = self.__dict__.setdefault("_thread_pictures", {})
 
         def marks(path):
             try:
@@ -1595,6 +1605,7 @@ class AssemblyController(QtCore.QObject):
             if held is None or held[0] != stamp:
                 held = (stamp, threads.marks_in_file(path))
                 cache[path] = held
+                pictures[path] = threads.picture(held[1])
             return held[1]
 
         from OCP.TopLoc import TopLoc_Location
@@ -1638,9 +1649,8 @@ class AssemblyController(QtCore.QObject):
             return held[1]
 
         def place(wires, path, trsf):
-            for mark in marks(path):
-                for wire in threads.helix(mark):
-                    wires.append(wire.Moved(TopLoc_Location(trsf)))
+            if marks(path):
+                wires.append(pictures[path].Moved(TopLoc_Location(trsf)))
 
         for occurrence in doc.occurrences:
             if occurrence.suppressed or not occurrence.visible:

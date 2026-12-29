@@ -64,6 +64,12 @@ try:
     check("an icon with no render is still its drawing",
           opaque(icons.pixmap("line", 20)) > 0
           and "line" not in light)
+    # it had the Cylinder's, two panels away
+    from inventcraft.core.meshconvert import ConvertMeshFeature
+    own = ConvertMeshFeature().icon
+    check("Convert Mesh has an icon of its own", own != "cylinder"
+          and own in light and icons.pixmap(own, 20).toImage()
+          != icons.pixmap("cylinder", 20).toImage(), own)
 finally:
     icons.use_theme("light")
 
