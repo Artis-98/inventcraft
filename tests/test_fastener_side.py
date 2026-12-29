@@ -14,7 +14,7 @@ import harness  # noqa: E402,F401
 
 from PySide6 import QtWidgets  # noqa: E402
 
-from inventcraft.core import content, kernel  # noqa: E402
+from inventcraft.core import asmtools, content, kernel  # noqa: E402
 from inventcraft.core.document import Document  # noqa: E402
 from inventcraft.ui.inspect6_ui import BoltedDialog  # noqa: E402
 from inventcraft.ui.main_window import MainWindow  # noqa: E402
@@ -99,11 +99,17 @@ for look, above in (("top", True), ("bottom", False), ("iso", True)):
         check("  their heads on the side looked at",
               got and all(h > n for h, n in got), got)
     else:
-        port = dialog.port.currentText()
-        check("it is entered from below", any(
-            p.direction[2] < 0 and p.name in port
-            for p in __import__("inventcraft.core.asmtools",
-                                fromlist=["x"]).ports_of(doc, top)), port)
+        # the stored name: what the list shows is written for reading
+        port = next((p for p in asmtools.ports_of(doc, top)
+                     if p.name == dialog.port.currentData()), None)
+        check("a hole of the part is chosen", port is not None,
+              (dialog.port.currentText(), dialog.port.currentData()))
+        check("it is entered from below",
+              port is not None and port.direction[2] < 0, port)
+        axis = kernel.shape_centre(wall(top))
+        check("and it is the hole clicked", port is not None and all(
+            abs(a - b) < 1e-3 for a, b in zip(port.origin[:2], axis[:2])),
+            (port, axis))
     dialog.close()
 
 print("a flat face first says the side, whatever the view")
