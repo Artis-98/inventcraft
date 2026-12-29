@@ -199,6 +199,26 @@ check("Go to Folded Part shows the bent part again",
           win.viewport._model_shape)[5] > 20)
 
 # ==========================================================================
+print("a failed unfold followed by a folded rebuild")
+for newer in ("", "Pick a face"):
+    check("start with the valid bracket flat", win.enter_flat())
+    sheet = win.document.sheet_metal
+    good = sheet.k_factor
+    sheet.k_factor = "2"
+    win.rebuild()
+    pump()
+    check("the failure is visible on returning to folded",
+          not win.flat_mode and "K-factor" in win.status_message.text()
+          and win.status_message.styleSheet(), win.status_message.text())
+    if newer:
+        win.status_message.setText(newer)
+    sheet.k_factor = good
+    win.rebuild()
+    pump()
+    check("retire only the flat failure on rebuild",
+          win.status_message.text() == newer and not win.status_message.styleSheet(),
+          win.status_message.text())
+
 print("the new features' dialogs")
 
 

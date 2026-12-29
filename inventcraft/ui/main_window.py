@@ -4882,6 +4882,7 @@ class MainWindow(QtWidgets.QMainWindow):
     # -- the flat pattern, as its own environment ------------------------
 
     flat_mode = False
+    _flat_failure = ""
 
     def enter_flat(self) -> bool:
         """Lay the part flat in the view, with the Flat Pattern tab, as
@@ -4936,6 +4937,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ribbon.set_tab_visible(TAB_FLAT, False)
             self.status_message.setStyleSheet("color: %s;" % C.error)
             self.status_message.setText("The flat pattern failed: %s" % exc)
+            self._flat_failure = self.status_message.text()
             self.viewport.set_shape(self.document.shown_shape(),
                                     keep_camera=keep_camera,
                                     appearance=self.document
@@ -6545,6 +6547,13 @@ class MainWindow(QtWidgets.QMainWindow):
             return self._rebuild(keep_camera)
 
     def _rebuild(self, keep_camera: bool = True):
+        # A failed unfold already returned to the folded view. Its message
+        # belongs to that attempt, unless another command spoke since.
+        if self._flat_failure:
+            if self.status_message.text() == self._flat_failure:
+                self.status_message.setStyleSheet("")
+                self.status_message.setText("")
+            self._flat_failure = ""
         if self.in_cam or self.in_assembly:
             self.viewport.show_images("visible", [])
         if self.in_cam:
