@@ -267,7 +267,9 @@ def write_stl(mesh: Mesh, path: str) -> None:
         ("normal", "<f4", (3,)), ("corners", "<f4", (9,)), ("attr", "<u2")]))
     rows["corners"] = corners
     with open(path, "wb") as handle:
-        handle.write(b"InventCraft mesh".ljust(80, b" "))
+        # the kernel's reader takes a file for text when nothing near its
+        # start is past "~": the first triangle alone need not have that
+        handle.write(b"InventCraft mesh \xff".ljust(80, b" "))
         handle.write(struct.pack("<I", len(rows)))
         handle.write(rows.tobytes())
 
