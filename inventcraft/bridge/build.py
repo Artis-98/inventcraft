@@ -613,6 +613,12 @@ class Build:
                        "axis", "origin_axis") and isinstance(value, str) \
                     and value.startswith("$"):
                 return self.datum(value, what)
+            if type_name == "workplane" and key == "base" \
+                    and str(value) not in self.doc.planes:
+                # the core falls back to XY, and the sketch on it with it
+                raise BridgeError("BAD_REF", "%s: there is no plane %r"
+                                  % (what, value), ["Planes: %s" % ", ".join(
+                                      list(self.doc.planes)[:20])])
             words = ir.CHOICES.get(type_name, {}).get(key)
             if words and str(value) not in words:
                 raise BridgeError("BAD_VALUE", "%s: there is no %r"

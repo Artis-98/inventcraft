@@ -72,6 +72,30 @@ _doc, out = plate(POINT, dict(HOLE, suppressed="false"))
 check("suppressed 'false' is not suppressed",
       out.get("ok") and out["delta"]["volume"] < -1, out)
 
+print("an option word that does not exist")
+CUT = {"op": "extrude", "name": "Cut", "sketch": "$c", "distance": 3,
+       "operation": "cut"}
+SPOT = sketch("c", "XY", circle(5, 5, 4))
+for spec in (dict(CUT, extent="through"), dict(CUT, extent="Through All")):
+    _doc, out = plate(SPOT, spec)
+    check("extent %r is refused, with the words there are" % spec["extent"],
+          refused(out, "extent", "through_all"), out)
+for word in ("distance", "symmetric", "through_all"):
+    _doc, out = plate(SPOT, dict(CUT, extent=word))
+    check("extent %r is taken" % word, out.get("ok"), out)
+for spec in ({"op": "pattern", "parents": ["Cut"], "mode": "round",
+              "count1": 3},
+             {"op": "mirror", "parents": ["Cut"], "scope": "feature",
+              "plane": "YZ"},
+             {"op": "workplane", "base": "XZZ", "offset": 5}):
+    _doc, out = plate(SPOT, CUT, spec)
+    check("so is a wrong word of a %s" % spec["op"],
+          refused(out, spec["op"], "there is no"), out)
+_doc, out = plate({"op": "workplane", "id": "w", "base": "XZ", "offset": 5},
+                  {"op": "workplane", "base": "$w", "offset": 5},
+                  {"op": "workplane", "base": "Work Plane", "offset": 5})
+check("a plane that is there is taken, by id and by name", out.get("ok"), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
