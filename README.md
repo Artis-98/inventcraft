@@ -7,7 +7,7 @@
 **Free, open source parametric CAD for people who make things.**<br>
 Sketch, model, assemble, simulate, draw, print and cut, in one desktop app, in your language.
 
-**New in 0.6.8: parts are edited right inside the assembly, sketching is
+**New since 0.6.8: parts are edited right inside the assembly, sketching is
 quicker, and Brazilian Portuguese is here.** Plus the simulations: will it hold, how warm does it get, where does
 the air go? [Everything it can work out](#simulation).
 
