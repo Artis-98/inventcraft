@@ -607,10 +607,13 @@ def _overlaps(a: TopoDS_Shape, b: TopoDS_Shape) -> bool:
 
 
 def _apply_checked(ctx: "BuildContext", feature: "Feature",
-                   tool: TopoDS_Shape, op: str, **how) -> bool:
+                   tool: TopoDS_Shape, op: str, both_ways=None,
+                   **how) -> bool:
     """``ctx.apply``, saying so when a cut met no material, as Inventor
     does: the part looks right and the cut is simply not there.  Returns
-    whether it took anything away (or was not a cut at all)."""
+    whether it took anything away (or was not a cut at all).
+    ``both_ways`` gives, when asked, what it would cut going either way: no
+    use in saying to turn it round when there is nothing there either."""
     before = [b.shape for b in ctx.live] if op == CUT else []
     ctx.apply(tool, op, feature.id, **how)
     if not before:
@@ -636,6 +639,11 @@ def _apply_checked(ctx: "BuildContext", feature: "Feature",
                        % (feature.name, abs(ctx.evaluate(
                            feature.distance, "%s distance" % feature.name))
                           / 2.0))
+        return False
+    if both_ways is not None and not any(
+            _overlaps(old, one) for one in both_ways() for old in before):
+        ctx.log.append("%s: it removes nothing, it lies beside the material"
+                       % feature.name)
         return False
     ctx.log.append("%s: it removes nothing, there is no material where it "
                    "goes; try the other direction" % feature.name)
@@ -3781,8 +3789,13 @@ class HoleFeature(Feature):
                     depth if shallowest is None else shallowest) + 1e-6:
                 raise FeatureError("%s: the thread is deeper than its hole"
                                    % self.name)
-        cuts = _apply_checked(ctx, self, combined, CUT, targets=targets,
-                              tool_tags=tags)
+        cuts = _apply_checked(
+            ctx, self, combined, CUT, targets=targets, tool_tags=tags,
+            both_ways=lambda: [kernel.cylinder(
+                dia / 2.0, 2 * reach, tuple(
+                    p - d * reach for p, d in zip(plane.to_3d(c.x, c.y),
+                                                  drill)), drill)
+                for c in centres])
         if in_air and cuts:
             what = self.hole_type if self.hole_type in (
                 "counterbore", "countersink", "spotface") else "recess"
