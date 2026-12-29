@@ -1,6 +1,7 @@
 """Nesting: parts laid out by their outline, or for straight cuts, over as
 many sheets as they take."""
 
+import json
 import math
 import os
 import random
@@ -13,7 +14,7 @@ import harness  # noqa: E402,F401
 
 import numpy as np                                                # noqa: E402
 
-from inventcraft.core import fileformat, nesting, sheet, toolpath             # noqa: E402
+from inventcraft.core import dxf, fileformat, gcode, nesting, sheet, toolpath             # noqa: E402
 from inventcraft.core.cam import (                                # noqa: E402
     NO_SHEET, STRAIGHT_CUTS, CamDocument)
 from inventcraft.core.document import Document                    # noqa: E402
@@ -263,6 +264,14 @@ report = cam.rebuild()
 check("the nest puts it back in the hole", report.ok
       and len(cam.sheets) == 1 and not cam.left_out(), report.message)
 
+def entities(path):
+    with open(path, encoding="ascii") as stream:
+        return stream.read().split("2\nENTITIES\n")[1].split("0\nENDSEC")[0]
+
+
+ordinary = cam.export_all("dxf", os.path.join(WORK, "ordinary.dxf"))
+check("ordinary nests have only outlines", "SAW_CUTS" not in entities(ordinary[0]))
+
 print("sizes, straight cuts and files")
 cam = CamDocument()
 cam.sheet_width, cam.sheet_height, cam.margin = "600", "500", "0"
@@ -295,6 +304,23 @@ check("each sheet is written to its own file", len(files) == 2
       and all(os.path.isfile(f) for f in files)
       and files[0].endswith("out-1.dxf"), files)
 check("and the one looked at has not changed", cam.current == at)
+programs = cam.export_all("gcode", os.path.join(WORK, "saw.nc"))
+reports = cam.all_toolpaths()
+for i, path in enumerate(files):
+    toolpaths = reports[i]
+    plain = dxf.toolpath_to_dxf(toolpaths, os.path.join(WORK, "plain.dxf"))
+    outlines = entities(plain)
+    drawing = entities(path)
+    check("outlines unchanged", drawing.startswith(outlines))
+    lines = dxf.DxfDocument()
+    for x0, y0, x1, y1 in cam.sheets[i].cuts:
+        lines.line((x0, y0), (x1, y1), "SAW_CUTS")
+    check("only this sheet's saw cuts in order",
+          drawing[len(outlines):] == "".join(lines.entities))
+    with open(programs[i], encoding="ascii") as stream:
+        check("no saw cuts in G-code", stream.read() == gcode.plasma(
+            toolpaths, cam.cutting_process(), cam.title))
+saved = cam.snapshot()
 for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
     target = os.path.join(WORK, "job" + ext)
     pair = cam.export_all(kind, target)
@@ -321,9 +347,23 @@ for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
     for part in moved:
         part.sheet = 1
 
+cam.load_dict(json.loads(saved))
+cam.rebuild()
+restored = cam.export_all("dxf", os.path.join(WORK, "restored.dxf"))
+check("straight cuts survive reopening", all(
+    entities(a) == entities(b) for a, b in zip(restored, files)))
 cam.move_part(cam.on_sheet(other)[0].id, (150, 150))
 check("moved by hand, its straight cuts no longer hold",
       not cam.sheets[other].cuts)
+
+edited = cam.export_all("dxf", os.path.join(WORK, "edited.dxf"), force=True)
+check("no stale saw lines after a move", "SAW_CUTS" not in entities(edited[other]))
+check("other sheet retains saw lines", entities(edited[at]) == entities(files[at]))
+cam.tool_diameter = "2"
+cam.rebuild()
+changed = cam.export_all("dxf", os.path.join(WORK, "kerf.dxf"), force=True)
+check("no stale saw lines after changing kerf",
+      all("SAW_CUTS" not in entities(f) for f in changed))
 
 shutil.rmtree(WORK, ignore_errors=True)
 print("\nALL PASSED" if not FAILS else "\n%d FAILED: %s" % (len(FAILS), FAILS))

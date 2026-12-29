@@ -186,6 +186,8 @@ class UsedSheet:
     cuts: List[Tuple[float, float, float, float]] = field(
         default_factory=list)
     offcut: Optional[Tuple[float, float, float, float]] = None
+    # In memory only, captured when a layout is made or opened.
+    saw_layout: Optional[tuple] = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
@@ -487,6 +489,20 @@ class CamDocument:
             self.sheets[index].cuts = []
             self.sheets[index].offcut = None
 
+    def _check_saw_layout(self) -> None:
+        """Also catch edits outside move_part, such as a kerf or stock change."""
+        for i, sheet in enumerate(self.sheets):
+            if not sheet.cuts:
+                continue
+            parts = tuple((p.id, tuple(p.position), p.rotation, p.mirror,
+                           p.cut_face.flip) for p in self.on_sheet(i))
+            layout = (sheet.size or self.own_size(), self.margin,
+                      self.tool().diameter, parts)
+            if sheet.saw_layout is None:
+                sheet.saw_layout = layout
+            elif sheet.saw_layout != layout:
+                self._disturbed(i)
+
     def part_path(self, placed: PlacedPart,
                   base_dir: Optional[str] = None) -> Optional[str]:
         base = base_dir if base_dir is not None else self.base_dir
@@ -544,6 +560,7 @@ class CamDocument:
 
             self._resolve_cut_face(placed, report)
 
+        self._check_saw_layout()
         report.toolpath = self.sheet_toolpath()
         report.warnings.extend(report.toolpath.warnings)
         report.errors.extend(e for e in report.toolpath.errors
@@ -897,6 +914,7 @@ class CamDocument:
             if placed.sheet >= len(self.sheets):
                 placed.sheet = NO_SHEET
         self.current = min(self.current, len(self.sheets) - 1)
+        self._check_saw_layout()
         self.modified = True
 
     def run_nest(self, seconds: Optional[float] = None, progress=None,
@@ -1008,7 +1026,10 @@ class CamDocument:
                 "%d cut(s) could not be generated, so this nest is "
                 "incomplete:\n\n  %s"
                 % (len(report.errors), "\n  ".join(report.errors[:6])))
-        return dxf.toolpath_to_dxf(report, path)
+        self._check_saw_layout()
+        saw = self.sheets[self.current].cuts if (
+            self.nest.mode == STRAIGHT_CUTS and not report.errors) else ()
+        return dxf.toolpath_to_dxf(report, path, saw)
 
     def all_toolpaths(self) -> List[ToolpathReport]:
         """The cuts of every sheet, in turn."""
@@ -1174,6 +1195,7 @@ class CamDocument:
         for placed in self.parts:
             if not placed.id:
                 placed.id = self.new_id()
+        self._check_saw_layout()
 
     def save(self, path: Optional[str] = None,
              thumbnail: Optional[bytes] = None) -> str:
