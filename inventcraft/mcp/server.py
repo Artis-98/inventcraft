@@ -3307,7 +3307,12 @@ def drawing_note(view: str, doc: str = "", kind: str = "note",
     "CBORE Ø12 DEPTH 5", with a leader to the first of each; automatic);
     centre_marks (centre marks on round features seen end on and centre
     lines down those seen from the side; run again and they follow the
-    model)."""
+    model).
+
+    offset is where a hole note's text stands from its arrow, in sheet mm.
+    model_tree gives each note's, and edit_feature(feature="#13",
+    params={"offset": [10, 10]}) moves it: [0, 0] puts the text on the
+    arrow, not back where it was; the answer's `was` puts it back."""
     return _call("drawing_note", doc=doc or None, view=view, kind=kind,
                  text=text or None, at=at, tip=tip, offset=offset,
                  sheet=sheet or None, dry_run=dry_run,

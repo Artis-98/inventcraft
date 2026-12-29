@@ -212,6 +212,51 @@ check("where a Direct Edit is added, it has the name", [
     f.name for f in host.workspace.get(doc).document.features
     if f.type_name == "direct"] == ["Pull top"], out["summary"])
 
+print("where a drawing's note stands can be read, and put back")
+PLATE4 = saved("plate4", *block(100, 60, 14), circles(
+    "h", "XY", (-40, -20, 6.6), (40, -20, 6.6), (-40, 20, 6.6),
+    (40, 20, 6.6)), {"op": "extrude", "sketch": "$h", "operation": "cut",
+                     "extent": "through_all"},
+    circles("m", "XY", (0, 0, 17)), {
+        "op": "extrude", "sketch": "$m", "operation": "cut",
+        "extent": "through_all"})
+
+
+def drawn(tool=True):
+    """A drawing of the plate from above, dimensioned if asked."""
+    d = call("drawing_create", source=PLATE4, size="A3")["doc"]
+    call("drawing_base_view", doc=d, orientation="top")
+    if tool:
+        call("drawing_tool", doc=d, action="auto_dimension", view="View1",
+             args={"outer_sizes": True})
+    return d
+
+
+def leaders(d):
+    return [a for a in call("model_tree", doc=d)["sheets"][0]["annotations"]
+            if a["kind"] == "leader"]
+
+
+sheet = drawn()
+first = leaders(sheet)[0]
+check("the tree says where the text and the arrow are",
+      len(first.get("offset", [])) == 2 and len(first.get("tip", [])) == 2
+      and abs(abs(first["tip"][0]) - 40) < 5, first)
+laid = first.get("offset")
+out = call("edit_feature", doc=sheet, feature="#%d" % first["id"],
+           params={"offset": [0, 0]})
+check("a change says what it was before",
+      [round(v, 3) for v in out.get("was", {}).get("offset", [])] == laid
+      and out.get("annotation", {}).get("offset") == [0, 0], out)
+out = call("edit_feature", doc=sheet, feature="#%d" % first["id"],
+           params=out.get("was", {}))
+check("and that puts it back", leaders(sheet)[0] == first, leaders(sheet)[0])
+for wrong in (None, [1], "far", [1, None]):
+    out = call("edit_feature", doc=sheet, feature="#%d" % first["id"],
+               params={"offset": wrong})
+    check("offset %r is refused" % (wrong,), "refused" in out
+          and leaders(sheet)[0] == first, out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

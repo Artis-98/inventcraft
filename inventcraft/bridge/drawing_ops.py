@@ -212,6 +212,19 @@ def _at(at: Any, what: str = "at") -> Optional[Tuple[float, float]]:
         raise BridgeError("BAD_VALUE", "%s is [x, y] in mm" % what)
 
 
+def _offset(value: Any) -> List[float]:
+    """Where a note's text stands from what it points at, in sheet mm."""
+    if not (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in value)):
+        raise BridgeError("BAD_VALUE", "offset is [x, y], sheet mm from what "
+                          "the note points at to its text", [
+                              "[0, 0] puts the text on the arrow, not back "
+                              "where it was laid out; the answer to a change "
+                              "says what it was before."])
+    return [float(v) for v in value]
+
+
 def frame_of(d: DrawingDocument, sheet: Sheet) -> Tuple[float, ...]:
     width, height = sheet.extent()
     border = d.borders.get(sheet.border)
@@ -431,6 +444,11 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
             out["attached"] = [os.path.basename(c) for c in n.attached]
     else:
         out["text"] = n.text
+    if n.points and n.kind in (LEADER, NOTE):
+        out["tip" if n.kind == LEADER else "at"] = [
+            _num(c / scale) for c in n.points[0][:2]]
+    if n.kind not in (NOTE, CENTRE_MARK, CENTRELINE):
+        out["offset"] = [_num(c) for c in n.offset]
     if n.sick:
         out["sick"] = True
     return out
@@ -2035,6 +2053,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 queue.append(c.id)
         return out
 
+    was: Dict[str, Any] = {}
+
     def mutate():
         if delete:
             if kind == "view":
@@ -2126,6 +2146,8 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 raise BridgeError("BAD_OP", "an annotation takes: %s"
                                   % ", ".join(sorted(EDITABLE_NOTE)))
             for key, value in changes.items():
+                if key == "offset":
+                    value = _offset(value)
                 if value not in NOTE_WORDS.get(key, (value,)):
                     raise BridgeError("BAD_VALUE", "%s is one of %s" % (
                         key, ", ".join(w or '""' for w in NOTE_WORDS[key])))
@@ -2133,6 +2155,7 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                     value = float(value)
                 elif key == "precision":
                     value = int(value)
+                was[key] = getattr(item, key)
                 setattr(item, key, value)
         elif kind == "parts_list":
             own = ("columns", "x", "y", "corner", "recurse", "heading",
@@ -2169,6 +2192,9 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 item.name, ", ".join(sorted(changes)))
         else:
             out["summary"] = "changed %s | rev @REV@" % kind
+            if kind == "annotation":
+                out["annotation"] = _note_info(d, sh, item)
+                out["was"] = was
         return out
 
     return _apply(entry, mutate, finish, dry_run, "edit_feature",
