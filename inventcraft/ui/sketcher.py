@@ -2545,6 +2545,18 @@ class SketchEditor(QtCore.QObject):
         self._dimension_created(tool, created, start, point, locked)
         self.live.dismiss()
         self._touch()
+        self._bring_into_view(created)
+
+    def _bring_into_view(self, created: List[int]) -> None:
+        """The whole sketch fitted when what was made to a typed size runs
+        out of the window; drawn by the pointer it never does."""
+        s, view = self.sketch, self.viewport
+        spots = [p for e in created if e in s.entities
+                 for p in s.entity_polyline(e, 16)]
+        if any(not (0 <= x <= view.width() and 0 <= y <= view.height())
+               for x, y in (view.project(s.plane.to_3d(u, v))
+                            for u, v in spots)):
+            view.fit_all(animate=True)
 
     def _ordered_axis_points(self, a: int, b: int, axis: str) -> List[int]:
         """Order two points low-to-high along ``axis`` ('x' or 'y').
