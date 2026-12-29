@@ -1636,9 +1636,11 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
         result["refs"] = job.vias
     if getattr(job, "sketch_dof", None) and not roll_back:
         result["sketches"] = job.sketch_dof
-    if (strays or job.warnings) and not roll_back:
+    # a dry run is asked to learn just this, so it says it too
+    tell = not roll_back or (dry_run and failure is None)
+    if (strays or job.warnings) and tell:
         result.setdefault("warnings", []).extend(strays + job.warnings)
-    if no_effect and not roll_back:
+    if no_effect and tell:
         result["no_effect"] = no_effect
         result.setdefault("warnings", [])
         for item in no_effect:
@@ -1650,7 +1652,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
     # what the rebuild noticed: a pick found by where it was and not by the
     # feature that made it, an edge that could not be found
     fresh = [w for w in d.last_report.warnings if w not in known_warnings]
-    if fresh and not roll_back:
+    if fresh and tell:
         result["warnings"] = fresh + result.get("warnings", [])
     still = {f.id: f.name for f in d.features}
     waiting_names = [still[fid] for fid in waiting if fid in still]

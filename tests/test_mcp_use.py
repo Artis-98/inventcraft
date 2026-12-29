@@ -96,6 +96,17 @@ _doc, out = plate({"op": "workplane", "id": "w", "base": "XZ", "offset": 5},
                   {"op": "workplane", "base": "Work Plane", "offset": 5})
 check("a plane that is there is taken, by id and by name", out.get("ok"), out)
 
+print("a dry run of a cut that misses")
+AWAY = sketch("c", "XY", circle(300, 5, 4))
+_doc, real = plate(AWAY, CUT)
+_doc, dry = plate()
+dry = build(_doc, AWAY, CUT, dry_run=True)
+check("says what the build itself says", real.get("warnings")
+      and dry.get("warnings") == real["warnings"]
+      and "NO EFFECT" in dry["summary"], dry)
+check("and still changes nothing",
+      len(call("model_tree", doc=_doc)["features"]) == 2)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
