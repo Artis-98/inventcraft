@@ -295,6 +295,25 @@ out = call("drawing_projected_view", doc=sheet, parent="View1",
 check("a place alone is where it goes", out["view"]["at"][1] < call(
     "model_tree", doc=sheet)["sheets"][0]["views"][0]["at"][1], out)
 
+print("a sheet thicker than the cutting process is meant for")
+THICK = saved("thick", *block(100, 60, 12))
+CUTS = os.path.join(WORK, "cuts.iccam")
+call("cam_sheet", action="create", path=CUTS, args={
+    "process": "Plasma, 1 to 3 mm steel", "thickness": 12})
+out = call("cam_sheet", action="add_part", path=CUTS, args={"file": THICK})
+said = " ".join(out.get("warnings", []))
+check("is warned of", "up to 3 mm" in said and "12" in said, out)
+check("and is still laid out", len(out["parts"]) == 1
+      and not out.get("errors"), out)
+from inventcraft.core import gcode                                     # noqa: E402
+
+fits = gcode.for_thickness(12.0).name
+out = call("cam_sheet", action="settings", path=CUTS, args={"process": fits})
+check("the process for it says nothing", not out.get("warnings"), out)
+out = call("cam_sheet", action="settings", path=CUTS, args={"thickness": 6})
+check("a part of another thickness is told an agent too",
+      "check the stock" in " ".join(out.get("warnings", [])), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

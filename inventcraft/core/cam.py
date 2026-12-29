@@ -405,6 +405,13 @@ class CamDocument:
         report.toolpath = toolpath.generate(jobs, self.tool(), self.stock(),
                                             self.leads())
         report.warnings.extend(report.toolpath.warnings)
+        from . import gcode
+        picked, sheet = gcode.find(self.process), self.stock().thickness
+        if picked is not None and 0 < picked.max_thickness < sheet - 1e-9:
+            report.warnings.append(
+                "%s is meant for up to %g mm but the sheet is %g mm - pick "
+                "another process" % (picked.name, picked.max_thickness,
+                                     sheet))
         report.errors.extend(report.toolpath.errors)
 
         self.shape = self.preview_shape()

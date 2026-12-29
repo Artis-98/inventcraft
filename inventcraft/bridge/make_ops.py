@@ -637,6 +637,8 @@ def cam_sheet(ws: Workspace, action: str, path: str,
                                         "tool": sheet.tool_diameter}}
     if report.errors:
         out["errors"] = list(report.errors)
+    if report.warnings:
+        out["warnings"] = list(report.warnings)
     if changed:
         sheet.save(path)
     if action in ("dxf", "gcode"):

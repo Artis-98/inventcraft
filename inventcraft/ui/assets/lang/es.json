@@ -1,6 +1,7 @@
 {
 "name": "Español",
 "strings": {
+"%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s está pensado para un máximo de %g mm, pero la chapa es de %g mm: elija otro proceso",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: no se quita nada, no hay material a %g mm a cada lado del boceto",
 "This drawing may be out of date. Saved after it: %s": "Es posible que este dibujo no esté actualizado. Guardado después: %s",
 "May be out of date: %s": "Quizá desactualizado: %s",
