@@ -20,7 +20,7 @@ G (BSP) pipe threads, typed in from the standards.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 METRIC = "ISO Metric"
@@ -303,6 +303,42 @@ def called(designation: str, pitch: float, left_hand: bool = False) -> str:
     return text + (" LH" if left_hand else "")
 
 
+def _copies(document, feature) -> List:
+    """How a pattern or a mirror moves what it copies, each as something to
+    do to a shape: worked out on the part as it stands, for a file does not
+    keep it."""
+    from . import kernel
+    from .features import BuildContext
+    ctx = BuildContext(document.parameter_scope())
+    ctx.bodies = list(document.bodies)
+    ctx.planes, ctx.axes = dict(document.planes), dict(document.axes)
+    try:
+        if feature.type_name == "mirror":
+            plane = feature.mirror_plane(ctx)
+            return [lambda shape: kernel.mirror(shape, plane)]
+        return (feature._rect_placements(ctx)
+                if feature.mode == "rectangular"
+                else feature._circ_placements(ctx))[1:]
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def _moved(called_out: Callout, move) -> Callout:
+    """A callout for the copy of its bore: as long, the same thread, for a
+    hole on the mirrored side is tapped with the same tap."""
+    from . import kernel
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    from OCP.gp import gp_Pnt
+    m = called_out.mark
+    line = move(BRepBuilderAPI_MakeEdge(gp_Pnt(*m.origin), gp_Pnt(
+        *(o + a for o, a in zip(m.origin, m.axis)))).Edge())
+    a, b = (kernel.vertex_point(v) for v in kernel.vertices(line))
+    if line.Orientation().name == "TopAbs_REVERSED":
+        a, b = b, a
+    return replace(called_out, mark=replace(
+        m, origin=tuple(a), axis=_unit(_sub(b, a))))
+
+
 def callouts_of(document, by_size: bool = False) -> List[Callout]:
     """Every threaded bore of a part, for its hole notes.  ``by_size``
     for a flat pattern, whose holes are not where the folded part has
@@ -311,10 +347,21 @@ def callouts_of(document, by_size: bool = False) -> List[Callout]:
     from . import holes
     out: List[Callout] = []
     plain = set()
+    of: Dict[int, List[Callout]] = {}       # by the feature that made them
     for f in getattr(document, "features", None) or []:
         if f.suppressed:
             continue
         kind = getattr(f, "type_name", "")
+        first = len(out)
+        if kind in ("pattern", "mirror"):
+            single = kind == "mirror" and f.scope == "features" or \
+                kind == "pattern" and f.of == "features"
+            source = [c for fid in f.parents for c in of.get(fid, ())] \
+                if single else list(out)
+            source = [c for c in source if c.mark is not None]
+            if source and not getattr(f, "error", ""):
+                out += [_moved(c, move) for move in _copies(document, f)
+                        for c in source]
         if kind == "thread":
             size = f.designation if f.designation != CUSTOM else \
                 "M%g" % f.diameter
@@ -338,6 +385,7 @@ def callouts_of(document, by_size: bool = False) -> List[Callout]:
                 plain.add(round(float(f.diameter) / 2.0, 3))
             except ValueError:
                 pass
+        of[f.id] = out[first:]
     if not by_size:
         return out
     held: Dict[float, set] = {}
